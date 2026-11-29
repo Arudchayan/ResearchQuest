@@ -26,9 +26,12 @@ async function insertLeads(page: Page, titles: string[]) {
 test("Feeds pages older leads, reconciles realtime counts, and undoes a promotion", async ({ page, context }) => {
   await enableDemoMode(context);
   await gotoDemoView(page, "/tasks");
+  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
   const oldest = "Oldest demo lead";
   await insertLeads(page, [oldest, ...Array.from({ length: 100 }, (_, index) => `Lead ${index + 1}`)]);
-  await gotoDemoView(page, "/feeds");
+  const library = page.getByRole("button", { name: "Library", exact: true });
+  if (await library.isVisible()) await library.click();
+  await page.getByRole("link", { name: "Feeds", exact: true }).click();
   const inbox = page.getByRole("region", { name: "Feed items", exact: true });
   const count = inbox.getByRole("status").filter({ hasText: /of \d+ items/ });
   await expect(count).toHaveText("100 of 101 items");
