@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import type {
@@ -13,7 +13,6 @@ import {
   readListCache,
   writeListCache,
 } from "../lib/idbCache";
-import { useFeedItemsStore } from "../store/feedItemsStore";
 import { doisMatch } from "../utils/paperUtils";
 
 export const FEED_ITEM_TYPES = ["paper", "job", "news", "custom"] as const;
@@ -26,9 +25,6 @@ export const FEED_ITEM_STATUSES = [
 
 /** Server page cap: the feed list is windowed, never unbounded. */
 export const FEED_ITEMS_PAGE_SIZE = 100;
-/** @deprecated Client windowing was replaced by server keyset pagination. */
-export const FEED_ITEMS_INITIAL_WINDOW = 50;
-export const FEED_ITEMS_WINDOW_STEP = 50;
 
 export type FeedTypeFilter = FeedItemType | "all";
 export type FeedStatusFilter = FeedItemStatus | "all";
@@ -37,20 +33,6 @@ export interface FeedListCursor {
   published_at: string | null;
   created_at: string;
   id: string;
-}
-
-interface UseFeedItemsOptions {
-  type?: FeedTypeFilter;
-  status?: FeedStatusFilter;
-  limit?: number;
-  enabled?: boolean;
-  /** Sole network/realtime owner. Non-owners read the hoisted store. */
-  owner?: boolean;
-  /**
-   * Inbox mode: apply type/status filters on the server, exact-count the
-   * active filter, and page older rows with a keyset cursor.
-   */
-  paged?: boolean;
 }
 
 interface PromoteResponse {
@@ -74,7 +56,6 @@ export interface RealtimeMergeOptions {
   type: FeedTypeFilter;
   status: FeedStatusFilter;
   userId?: string;
-  cap?: number;
   hasMore?: boolean;
   windowTail?: FeedListCursor | null;
 }
@@ -141,10 +122,6 @@ function shouldMergeIntoLoadedWindow(
   if (!options.hasMore) return true;
   if (!options.windowTail) return true;
   return feedItemAtOrAboveCursor(row, options.windowTail);
-}
-
-function capFeedItems(items: FeedItem[], cap?: number) {
-  return typeof cap === "number" ? items.slice(0, cap) : items;
 }
 
 function oldPayloadHasFilterColumns(
@@ -286,7 +263,7 @@ export function mergeRealtimeFeedItem(
     const merged = existingIndex === -1
       ? [row, ...current]
       : current.map((item) => (item.id === row.id ? row : item));
-    return capFeedItems(sortFeedItems(merged), options.cap);
+    return sortFeedItems(merged);
   };
 
   if (payload.eventType === "INSERT") {
@@ -451,11 +428,6 @@ function extractApiErrorMessage(body: unknown, fallback: string) {
   return fallback;
 }
 
-/**
- * Single transport error surface: every feed fetch/mutation maps failures
- * through here so the rail and the full view show the same message and the
- * same retry affordance (refreshFeedItems).
- */
 export const FEED_LIST_ERROR_MESSAGE = "Couldn't load feeds. Retry?";
 export const FEED_MUTATION_ERROR_MESSAGE = "Feed update failed. Retry?";
 
@@ -509,694 +481,319 @@ function scopedFeedQuery<T>(
   return next as T;
 }
 
-export function useFeedItems(
-  userId: string | undefined,
-  options: UseFeedItemsOptions = {},
-) {
-  const {
-    type = "all",
-    status = "all",
-    limit,
-    enabled = true,
-    // Single-owner default: AppDataOwners holds the only fetcher/realtime
-    // subscription (owner: true). Views/rails read the hoisted store.
-    owner = false,
-    paged = false,
-  } = options;
-  const allItems = useFeedItemsStore((state) => state.items);
-  const storeLoading = useFeedItemsStore((state) => state.loading);
-  const storeError = useFeedItemsStore((state) => state.error);
-  const setItems = useFeedItemsStore((state) => state.setItems);
-  const setLoading = useFeedItemsStore((state) => state.setLoading);
-  const setError = useFeedItemsStore((state) => state.setError);
-  const [actionItemId, setActionItemId] = useState<string | null>(null);
-  const [pagedItems, setPagedItems] = useState<FeedItem[]>([]);
-  const [pagedTotalCount, setPagedTotalCount] = useState(0);
-  const [pagedLoading, setPagedLoading] = useState(paged);
-  const [pagedError, setPagedError] = useState<string | null>(null);
-  const [loadingOlder, setLoadingOlder] = useState(false);
-  const pagedItemsRef = useRef<FeedItem[]>([]);
-  const pagedTotalCountRef = useRef(0);
-  const serverCursorRef = useRef<FeedListCursor | null>(null);
-  const fetchGenerationRef = useRef(0);
-  const promoteInFlightRef = useRef(new Set<string>());
+interface FeedScope {
+  userId: string;
+  type: FeedTypeFilter;
+  status: FeedStatusFilter;
+}
 
-  pagedItemsRef.current = pagedItems;
-  pagedTotalCountRef.current = pagedTotalCount;
+const emptyInbox = {
+  items: [] as FeedItem[],
+  totalCount: 0,
+  loading: false,
+  loadingOlder: false,
+  hasMore: false,
+  error: null as string | null,
+};
+type FeedInbox = typeof emptyInbox;
+type TriageStatus = Extract<FeedItemStatus, "new" | "triaged" | "archived">;
 
-  const storeItems = useMemo(() => {
-    const filtered = allItems.filter((item) =>
-      feedItemMatchesFilters(item, type, status),
-    );
-    return typeof limit === "number" ? filtered.slice(0, limit) : filtered;
-  }, [allItems, limit, status, type]);
+function mountInbox(scope: FeedScope, publish: (inbox: FeedInbox) => void) {
+  const { userId, type, status } = scope;
+  const cacheKey = cacheKeyForList("feed_items", `${userId}:${type}:${status}`);
+  let inbox = emptyInbox;
+  let active = true;
+  let serverCursor: FeedListCursor | null = null;
+  let failedCursor: FeedListCursor | null = null;
+  let pageEvents: RealtimePayload[] | null = null;
+  let countTimer: ReturnType<typeof setTimeout> | undefined;
+  let countVersion = 0;
 
-  const items = paged ? pagedItems : storeItems;
-  const loading = paged ? pagedLoading : storeLoading;
-  const error = paged ? pagedError : storeError;
-  const totalCount = paged ? pagedTotalCount : storeItems.length;
-  const hasMore = paged && pagedItems.length < pagedTotalCount;
+  const update = (patch: Partial<FeedInbox>) => {
+    if (!active) return;
+    inbox = { ...inbox, ...patch };
+    inbox.totalCount = Math.max(inbox.items.length, inbox.totalCount);
+    inbox.hasMore = serverCursor !== null && inbox.items.length < inbox.totalCount;
+    publish(inbox);
+  };
 
-  const fetchFeedItems = useCallback(async () => {
-    if (!userId || !enabled) {
-      setItems([]);
-      setLoading(false);
-      return;
+  const recount = () => {
+    if (countTimer) clearTimeout(countTimer);
+    const version = ++countVersion;
+    // One exact count per burst. Mutation results and their realtime echoes
+    // share this path, so the same status change cannot be counted twice.
+    countTimer = setTimeout(async () => {
+      try {
+        const { count, error } = await scopedFeedQuery(
+          supabase.from("feed_items").select("*", { count: "exact", head: true }),
+          scope,
+        );
+        if (!active || version !== countVersion) return;
+        if (error) throw error;
+        if (count !== null) update({ totalCount: count });
+      } catch (error) {
+        logger.error("Failed to count feed items", error);
+      }
+    }, 75);
+  };
+
+  const merge = (items: FeedItem[], payload: RealtimePayload, totalCount: number) =>
+    mergeRealtimeFeedItem(items, payload, {
+      ...scope,
+      windowTail: serverCursor,
+      hasMore: items.length < totalCount,
+    });
+
+  const load = async (cursor: FeedListCursor | null = null) => {
+    if (!active) return;
+    const events: RealtimePayload[] = [];
+    pageEvents = events;
+    if (!cursor) {
+      if (countTimer) clearTimeout(countTimer);
+      ++countVersion;
+      serverCursor = null;
     }
-
-    setLoading(true);
-    setError(null);
-    const cacheKey = cacheKeyForList("feed_items", userId);
-
+    const isCurrent = () => active && pageEvents === events;
+    update({ loading: !cursor, loadingOlder: !!cursor, error: null });
+    failedCursor = cursor;
     try {
-      const cached = await readListCache<FeedItem>(cacheKey);
-      if (cached?.data.length) {
-        setItems(sortFeedItems(cached.data));
-        setLoading(false);
+      if (!cursor && inbox.items.length === 0) {
+        const cached = await readListCache<FeedItem>(cacheKey);
+        if (!isCurrent()) return;
+        if (cached?.data.length && events.length === 0) {
+          update({ items: cached.data, totalCount: cached.data.length, loading: false });
+        }
       }
 
-      const { data, error: fetchError } = await supabase
-        .from("feed_items")
-        .select("*")
-        .eq("user_id", userId)
+      const query = scopedFeedQuery(
+        supabase.from("feed_items").select("*", cursor ? undefined : { count: "exact" }),
+        scope,
+        { cursor },
+      );
+      const { data, count, error } = await query
         .order("published_at", { ascending: false, nullsFirst: false })
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .limit(FEED_ITEMS_PAGE_SIZE);
+      if (!isCurrent()) return;
+      if (error) throw error;
 
-      if (fetchError) {
-        logger.error("Failed to fetch feed items", fetchError);
-        setError(toFeedErrorMessage(fetchError, FEED_LIST_ERROR_MESSAGE));
-        return;
-      }
-
-      const rows = sortFeedItems((data ?? []) as FeedItem[]).slice(
-        0,
-        FEED_ITEMS_PAGE_SIZE,
-      );
-      setItems(rows);
-      setError(null);
-      await writeListCache(cacheKey, rows);
-    } catch (fetchError) {
-      logger.error("Failed to fetch feed items", fetchError);
-      setError(toFeedErrorMessage(fetchError, FEED_LIST_ERROR_MESSAGE));
+      const rows = (data ?? []) as FeedItem[];
+      const last = rows[rows.length - 1];
+      if (last || !cursor) serverCursor = last ? feedItemCursorFromRow(last) : null;
+      const totalCount = cursor ? inbox.totalCount : count ?? rows.length;
+      const previous = cursor ? inbox.items : [];
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      for (const row of previous) byId.set(row.id, row);
+      let items = sortFeedItems([...byId.values()]);
+      // A page response can predate an event delivered while it was loading.
+      for (const event of events) items = merge(items, event, totalCount).items;
+      update({ items, totalCount });
+      failedCursor = null;
+      if (!cursor) void writeListCache(cacheKey, items.slice(0, FEED_ITEMS_PAGE_SIZE));
+    } catch (error) {
+      if (!isCurrent()) return;
+      logger.error("Failed to fetch feed items", error);
+      const message = toFeedErrorMessage(error, FEED_LIST_ERROR_MESSAGE);
+      update({ error: message });
+      if (cursor) toast.error(message);
     } finally {
-      setLoading(false);
+      if (isCurrent()) {
+        pageEvents = null;
+        update({ loading: false, loadingOlder: false });
+        if (events.length) recount();
+      }
     }
-  }, [enabled, setError, setItems, setLoading, userId]);
+  };
 
-  const persistFeedCache = useCallback(
-    async (nextItems: FeedItem[]) => {
-      if (!userId) return;
-      try {
-        await writeListCache(
-          cacheKeyForList("feed_items", userId),
-          nextItems.slice(0, FEED_ITEMS_PAGE_SIZE),
-        );
-      } catch (cacheError) {
-        logger.error("Failed to persist feed items cache", cacheError);
-      }
-    },
-    [userId],
-  );
-
-  const fetchPagedFeedItems = useCallback(
-    async (cursor: FeedListCursor | null = null) => {
-      if (!userId || !enabled) {
-        setPagedItems([]);
-        setPagedTotalCount(0);
-        setPagedLoading(false);
-        setLoadingOlder(false);
-        serverCursorRef.current = null;
-        return;
-      }
-
-      const generation = ++fetchGenerationRef.current;
-
-      if (cursor) {
-        setLoadingOlder(true);
-      } else {
-        setPagedLoading(true);
-        setPagedError(null);
-      }
-
-      const cacheKey = cacheKeyForList(
-        "feed_items",
-        `${userId}:${type}:${status}`,
-      );
-
-      const applyIfCurrent = () => generation === fetchGenerationRef.current;
-
-      try {
-        if (!cursor) {
-          const cached = await readListCache<FeedItem>(cacheKey);
-          if (cached?.data.length && applyIfCurrent()) {
-            setPagedItems(sortFeedItems(cached.data));
-            setPagedLoading(false);
-          }
-        }
-
-        const listQuery = scopedFeedQuery(
-          supabase.from("feed_items").select("*"),
-          { userId, type, status },
-          { cursor },
-        );
-        const { data, error: fetchError } = await listQuery
-          .order("published_at", { ascending: false, nullsFirst: false })
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .limit(FEED_ITEMS_PAGE_SIZE);
-
-        if (!applyIfCurrent()) return;
-
-        if (fetchError) {
-          logger.error("Failed to fetch feed items", fetchError);
-          const message = toFeedErrorMessage(fetchError, FEED_LIST_ERROR_MESSAGE);
-          setPagedError(message);
-          if (cursor) toast.error(message);
-          return;
-        }
-
-        const rows = (data ?? []) as FeedItem[];
-
-        if (!cursor) {
-          const { count, error: countError } = await scopedFeedQuery(
-            supabase
-              .from("feed_items")
-              .select("*", { count: "exact", head: true }),
-            { userId, type, status },
-          );
-          if (!applyIfCurrent()) return;
-          if (countError) {
-            logger.error("Failed to count feed items", countError);
-            setPagedError(
-              toFeedErrorMessage(countError, FEED_LIST_ERROR_MESSAGE),
-            );
-            return;
-          }
-          const nextItems = sortFeedItems(rows);
-          const last = nextItems[nextItems.length - 1];
-          serverCursorRef.current = last ? feedItemCursorFromRow(last) : null;
-          pagedItemsRef.current = nextItems;
-          setPagedItems(nextItems);
-          const nextCount = count ?? nextItems.length;
-          pagedTotalCountRef.current = nextCount;
-          setPagedTotalCount(nextCount);
-          setPagedError(null);
-          await writeListCache(cacheKey, nextItems);
-          return;
-        }
-
-        if (rows.length === 0) {
-          return;
-        }
-        const last = rows[rows.length - 1];
-        if (last) serverCursorRef.current = feedItemCursorFromRow(last);
-        const existingIds = new Set(
-          pagedItemsRef.current.map((item) => item.id),
-        );
-        const added = rows.filter((row) => !existingIds.has(row.id));
-        if (added.length === 0) {
-          return;
-        }
-        const combined = [...pagedItemsRef.current, ...added];
-        pagedItemsRef.current = combined;
-        setPagedItems(combined);
-        setPagedError(null);
-      } catch (fetchError) {
-        if (!applyIfCurrent()) return;
-        logger.error("Failed to fetch feed items", fetchError);
-        const message = toFeedErrorMessage(fetchError, FEED_LIST_ERROR_MESSAGE);
-        setPagedError(message);
-        if (cursor) toast.error(message);
-      } finally {
-        if (applyIfCurrent()) {
-          setPagedLoading(false);
-          setLoadingOlder(false);
-        }
-      }
-    },
-    [enabled, status, type, userId],
-  );
-
-  const refetchPagedCount = useCallback(async () => {
-    if (!userId || !enabled) return;
-    const generation = fetchGenerationRef.current;
-    const { count, error: countError } = await scopedFeedQuery(
-      supabase
-        .from("feed_items")
-        .select("*", { count: "exact", head: true }),
-      { userId, type, status },
-    );
-    if (generation !== fetchGenerationRef.current) return;
-    if (countError) {
-      logger.error("Failed to count feed items", countError);
+  const apply = (event: RealtimePayload) => {
+    if (!active) return;
+    const result = merge(inbox.items, event, inbox.totalCount);
+    if (result.refetch) {
+      void load();
       return;
     }
-    const nextCount = count ?? pagedTotalCountRef.current;
-    pagedTotalCountRef.current = nextCount;
-    setPagedTotalCount(nextCount);
-  }, [enabled, status, type, userId]);
+    pageEvents?.push(event);
+    if (result.items !== inbox.items) update({ items: result.items });
+    if (!pageEvents && (result.countDelta || result.refetchCount)) recount();
+  };
 
-  /**
-   * Incremental realtime merge: INSERT/UPDATE upsert by id, DELETE removes by
-   * id. Falls back to a full fetch on unknown payload shapes so the list can
-   * never silently diverge. Manual refresh stays available via
-   * refreshFeedItems (fetchFeedItems).
-   */
-  const applyFeedItemEvent = useCallback(
-    (payload: {
-      eventType: string;
-      new: Record<string, unknown> | null;
-      old: Record<string, unknown> | null;
-    }) => {
-      const merged = mergeRealtimeFeedItem(
-        useFeedItemsStore.getState().items,
-        {
-          eventType: payload.eventType,
-          new: payload.new as FeedItem | null,
-          old: payload.old,
-        },
-        { type: "all", status: "all", userId, cap: FEED_ITEMS_PAGE_SIZE },
-      );
-      if (merged.refetch) {
-        void fetchFeedItems();
-        return;
-      }
-      setItems(merged.items);
-      void persistFeedCache(merged.items);
+  const subscription = supabase
+    .channel(`feed_items_inbox_${userId}_${type}_${status}`)
+    .on("postgres_changes", {
+      event: "*",
+      schema: "public",
+      table: "feed_items",
+      filter: `user_id=eq.${userId}`,
+    }, (payload) => {
+      apply({
+        eventType: payload.eventType,
+        new: (payload.new ?? null) as FeedItem | null,
+        old: payload.old ?? null,
+      });
+    })
+    .subscribe();
+  void load();
+
+  return {
+    userId,
+    find: (id: string) => inbox.items.find((item) => item.id === id),
+    applyRow: (row: FeedItem) => apply({ eventType: "UPDATE", new: row, old: null }),
+    fail: (error: string) => {
+      failedCursor = null;
+      update({ error });
     },
-    [fetchFeedItems, persistFeedCache, setItems, userId],
+    refresh: () => load(),
+    retry: () => load(failedCursor),
+    loadOlder: () => {
+      if (inbox.hasMore && serverCursor && !pageEvents) return load(serverCursor);
+    },
+    dispose: () => {
+      active = false;
+      if (countTimer) clearTimeout(countTimer);
+      void subscription.unsubscribe();
+    },
+  };
+}
+
+async function linkExistingPaper(current: FeedItem, userId: string): Promise<PromoteResponse | null> {
+  const { data, error } = await supabase.from("papers")
+    .select("id, doi, source_url, title, authors")
+    .eq("user_id", userId);
+  const existing = !error && data?.find((paper: { id: string; doi?: string | null; source_url?: string | null }) =>
+    paperMatchesFeedItem(paper, current),
   );
+  if (!existing) return null;
+
+  const payload = {
+    ...current.payload,
+    promotion: { target: "paper", entity_id: existing.id, promoted_at: new Date().toISOString() },
+  };
+  const { data: item, error: linkError } = await supabase.from("feed_items")
+    .update({ status: "promoted", payload })
+    .eq("id", current.id)
+    .eq("user_id", userId)
+    .select("*")
+    .single();
+  if (linkError || !item) throw linkError ?? new Error("Failed to promote feed item");
+  return { target: "paper", entity: existing, item };
+}
+
+export function useFeedItems(
+  userId: string | undefined,
+  { type, status }: { type: FeedTypeFilter; status: FeedStatusFilter },
+) {
+  const scopeKey = userId ? `${userId}:${type}:${status}` : "";
+  const [state, setState] = useState({ scopeKey: "", inbox: emptyInbox });
+  const inbox = state.scopeKey === scopeKey ? state.inbox : { ...emptyInbox, loading: !!userId };
+  const activeInbox = useRef<ReturnType<typeof mountInbox> | null>(null);
+  const itemActions = useRef(new Set<string>());
+  const [busyItemIds, setBusyItemIds] = useState<ReadonlySet<string>>(new Set());
+  const archiveRunning = useRef(false);
+  const [archiving, setArchiving] = useState(false);
 
   useEffect(() => {
-    if (!owner) return;
-
-    void fetchFeedItems();
-
-    if (!userId || !enabled) {
-      return;
-    }
-
-    const subscription = supabase
-      .channel(`feed_items_realtime_${userId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "feed_items",
-          filter: `user_id=eq.${userId}`,
-        },
-        (payload) => {
-          applyFeedItemEvent({
-            eventType: payload.eventType,
-            new: (payload.new ?? null) as Record<string, unknown> | null,
-            old: (payload.old ?? null) as Record<string, unknown> | null,
-          });
-        },
-      )
-      .subscribe((subscriptionStatus) => {
-        logger.log("Feed items subscription status:", subscriptionStatus);
-      });
-
+    if (!userId) return;
+    const mounted = mountInbox({ userId, type, status }, (inbox) => setState({ scopeKey, inbox }));
+    activeInbox.current = mounted;
     return () => {
-      subscription.unsubscribe();
+      activeInbox.current = null;
+      mounted.dispose();
     };
-  }, [applyFeedItemEvent, enabled, fetchFeedItems, owner, userId]);
+  }, [scopeKey, status, type, userId]);
 
-  useEffect(() => {
-    if (!paged) return;
+  const forUser = () => activeInbox.current?.userId === userId ? activeInbox.current : null;
+  const reportError = (error: unknown, fallback: string) => {
+    const message = toFeedErrorMessage(error, fallback);
+    logger.error(fallback, error);
+    forUser()?.fail(message);
+    toast.error(message);
+  };
 
-    void fetchPagedFeedItems(null);
-
-    if (!userId || !enabled) {
-      return;
+  const runItemAction = async <T,>(itemId: string, action: () => Promise<T>) => {
+    const key = `${userId}:${itemId}`;
+    if (itemActions.current.has(key)) return null;
+    itemActions.current.add(key);
+    setBusyItemIds(new Set(itemActions.current));
+    try {
+      return await action();
+    } finally {
+      itemActions.current.delete(key);
+      setBusyItemIds(new Set(itemActions.current));
     }
+  };
 
-    const subscription = supabase
-      .channel(`feed_items_inbox_${userId}_${type}_${status}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "feed_items",
-          filter: `user_id=eq.${userId}`,
-        },
-        (payload) => {
-          const merged = mergeRealtimeFeedItem(
-            pagedItemsRef.current,
-            {
-              eventType: payload.eventType,
-              new: (payload.new ?? null) as FeedItem | null,
-              old: (payload.old ?? null) as {
-                id?: unknown;
-                type?: unknown;
-                status?: unknown;
-                user_id?: unknown;
-              } | null,
-            },
-            {
-              type,
-              status,
-              userId,
-              hasMore: pagedItemsRef.current.length < pagedTotalCountRef.current,
-              windowTail: serverCursorRef.current,
-            },
-          );
-          if (merged.refetch) {
-            void fetchPagedFeedItems(null);
-            return;
-          }
-          pagedItemsRef.current = merged.items;
-          setPagedItems(merged.items);
-          if (merged.refetchCount) {
-            void refetchPagedCount();
-            return;
-          }
-          if (merged.countDelta !== 0) {
-            const nextCount = Math.max(
-              0,
-              pagedTotalCountRef.current + merged.countDelta,
-            );
-            pagedTotalCountRef.current = nextCount;
-            setPagedTotalCount(nextCount);
-          }
-        },
-      )
-      .subscribe((subscriptionStatus) => {
-        logger.log("Feed inbox subscription status:", subscriptionStatus);
-      });
-
-    return () => {
-      subscription.unsubscribe();
-    };
-  }, [enabled, fetchPagedFeedItems, paged, refetchPagedCount, status, type, userId]);
-
-  const updateFeedItemStatus = useCallback(
-    async (itemId: string, nextStatus: Extract<FeedItemStatus, "new" | "triaged" | "archived">) => {
-      if (!userId) {
-        toast.error("You must be logged in to triage feeds");
-        return false;
-      }
-
-      const previousStoreItems = useFeedItemsStore.getState().items;
-      const previousPagedItems = pagedItemsRef.current;
-      const previousPagedCount = pagedTotalCountRef.current;
-      setActionItemId(itemId);
-      const patch = (current: FeedItem[]) =>
-        current.map((item) =>
-          item.id === itemId
-            ? { ...item, status: nextStatus, updated_at: new Date().toISOString() }
-            : item,
-        );
-      setItems(patch);
-      if (paged) setPagedItems(patch);
-
-      const { data, error: updateError } = await supabase
-        .from("feed_items")
-        .update({ status: nextStatus })
-        .eq("id", itemId)
-        .eq("user_id", userId)
-        .select("*")
-        .single();
-
-      setActionItemId(null);
-
-      if (updateError || !data) {
-        logger.error("Failed to update feed item status", updateError);
-        setItems(previousStoreItems);
-        if (paged) {
-          setPagedItems(previousPagedItems);
-          setPagedTotalCount(previousPagedCount);
-          setPagedError(
-            toFeedErrorMessage(updateError, FEED_MUTATION_ERROR_MESSAGE),
-          );
-        }
-        const message = toFeedErrorMessage(updateError, FEED_MUTATION_ERROR_MESSAGE);
-        setError(message);
-        toast.error(message);
-        return false;
-      }
-
-      const applyRow = (current: FeedItem[]) => {
-        const merged = mergeRealtimeFeedItem(
-          current,
-          { eventType: "UPDATE", new: data as FeedItem, old: { id: itemId } },
-          {
-            type: paged ? type : "all",
-            status: paged ? status : "all",
-            userId,
-            cap: paged ? undefined : FEED_ITEMS_PAGE_SIZE,
-          },
-        );
-        return merged;
-      };
-      const storeMerged = applyRow(useFeedItemsStore.getState().items);
-      setItems(storeMerged.items);
-      void persistFeedCache(storeMerged.items);
-      if (paged) {
-        const pagedMerged = applyRow(pagedItemsRef.current);
-        pagedItemsRef.current = pagedMerged.items;
-        setPagedItems(pagedMerged.items);
-        if (pagedMerged.countDelta !== 0) {
-          const nextCount = Math.max(
-            0,
-            pagedTotalCountRef.current + pagedMerged.countDelta,
-          );
-          pagedTotalCountRef.current = nextCount;
-          setPagedTotalCount(nextCount);
-        }
-      }
-
-      if (nextStatus === "archived") {
-        toast.success("Feed item archived");
-      }
-      return true;
-    },
-    [paged, persistFeedCache, setError, setItems, status, type, userId],
-  );
-
-  /**
-   * Batch/txn write: one `.in()` UPDATE for many items with a single
-   * optimistic patch and single rollback. Used by "Archive all visible".
-   */
-  const updateFeedItemsStatusBatch = useCallback(
-    async (
-      itemIds: string[],
-      nextStatus: Extract<FeedItemStatus, "new" | "triaged" | "archived">,
-    ) => {
-      if (!userId) {
-        toast.error("You must be logged in to triage feeds");
-        return false;
-      }
-      if (itemIds.length === 0) return true;
-
-      const previousItems = useFeedItemsStore.getState().items;
-      const now = new Date().toISOString();
-      setItems((current) =>
-        current.map((item) =>
-          itemIds.includes(item.id)
-            ? { ...item, status: nextStatus, updated_at: now }
-            : item,
-        ),
-      );
-
-      const { data, error: batchError } = await supabase
-        .from("feed_items")
-        .update({ status: nextStatus })
-        .in("id", itemIds)
-        .eq("user_id", userId)
-        .select("*");
-
-      if (batchError || !data || data.length !== itemIds.length) {
-        logger.error("Failed to batch-update feed items", batchError);
-        setItems(previousItems);
-        const message =
-          !batchError && data
-            ? `Only ${data.length} of ${itemIds.length} feed items updated — retry the remainder`
-            : toFeedErrorMessage(batchError, FEED_MUTATION_ERROR_MESSAGE);
-        setError(message);
-        toast.error(message);
-        return false;
-      }
-
-      const updatedById = new Map(
-        (data as FeedItem[]).map((row) => [row.id, row]),
-      );
-      setItems((current) => {
-        const sorted = sortFeedItems(
-          current.map((item) => updatedById.get(item.id) ?? item),
-        );
-        void persistFeedCache(sorted);
-        return sorted;
-      });
-      toast.success(
-        `${itemIds.length} feed item${itemIds.length === 1 ? "" : "s"} ${nextStatus}`,
-      );
-      return true;
-    },
-    [persistFeedCache, setError, setItems, userId],
-  );
-
-  const loadOlderFeedItems = useCallback(async () => {
-    if (!paged || loadingOlder || pagedLoading) return;
-    const cursor = serverCursorRef.current;
-    if (!cursor) return;
-    if (pagedItemsRef.current.length >= pagedTotalCountRef.current) return;
-    await fetchPagedFeedItems(cursor);
-  }, [fetchPagedFeedItems, loadingOlder, paged, pagedLoading]);
-
-  const archiveMatchingFeedItems = useCallback(
-    async (olderThanDays?: number | null) => {
-      if (!userId) {
-        toast.error("You must be logged in to triage feeds");
-        return false;
-      }
-
-      const cutoffDays =
-        olderThanDays != null && Number.isFinite(olderThanDays) && olderThanDays > 0
-          ? olderThanDays
-          : null;
-      const cutoffNow = new Date();
-
+  const updateStatus = async (itemId: string, nextStatus: TriageStatus) => {
+    if (!userId) return false;
+    return (await runItemAction(itemId, async () => {
       try {
-        const { count, error: countError } = await scopedFeedQuery(
-          supabase.from("feed_items").select("*", { count: "exact", head: true }),
-          { userId, type, status },
-          {
-            olderThanDays: cutoffDays,
-            olderThanNow: cutoffNow,
-            excludeArchivedAndPromoted: true,
-          },
-        );
-
-        if (countError) {
-          const message = toFeedErrorMessage(countError, FEED_MUTATION_ERROR_MESSAGE);
-          if (paged) setPagedError(message);
-          setError(message);
-          toast.error(message);
-          return false;
-        }
-
-        const archiveCount = count ?? 0;
-        if (archiveCount === 0) {
-          toast.info("No matching feed items to archive.");
-          return true;
-        }
-
-        const daysLabel = cutoffDays
-          ? ` older than ${cutoffDays} day${cutoffDays === 1 ? "" : "s"}`
-          : "";
-        const confirmed =
-          typeof window === "undefined" ||
-          window.confirm(
-            `Archive ${archiveCount} matching feed item${archiveCount === 1 ? "" : "s"}${daysLabel}?`,
-          );
-        if (!confirmed) return false;
-
-        const previousStoreItems = useFeedItemsStore.getState().items;
-        const previousPagedItems = pagedItemsRef.current;
-        const previousPagedCount = pagedTotalCountRef.current;
-        const cutoffMs = cutoffDays
-          ? cutoffNow.getTime() - cutoffDays * 24 * 60 * 60 * 1000
-          : null;
-        const shouldDrop = (item: FeedItem) => {
-          if (item.status === "archived" || item.status === "promoted") return false;
-          if (!feedItemMatchesFilters(item, type, status)) return false;
-          if (cutoffMs != null) {
-            const timestamp = Date.parse(item.published_at ?? item.created_at);
-            if (!(timestamp < cutoffMs)) return false;
-          }
-          return true;
-        };
-
-        setItems((current) => current.filter((item) => !shouldDrop(item)));
-        if (paged) {
-          const nextItems = previousPagedItems.filter((item) => !shouldDrop(item));
-          pagedItemsRef.current = nextItems;
-          setPagedItems(nextItems);
-          const nextCount = Math.max(0, previousPagedCount - archiveCount);
-          pagedTotalCountRef.current = nextCount;
-          setPagedTotalCount(nextCount);
-        }
-
-        const { data, error: updateError } = await scopedFeedQuery(
-          supabase.from("feed_items").update({ status: "archived" }),
-          { userId, type, status },
-          {
-            olderThanDays: cutoffDays,
-            olderThanNow: cutoffNow,
-            excludeArchivedAndPromoted: true,
-          },
-        ).select("id");
-
-        if (updateError) {
-          logger.error("Failed to archive matching feed items", updateError);
-          setItems(previousStoreItems);
-          if (paged) {
-            pagedItemsRef.current = previousPagedItems;
-            setPagedItems(previousPagedItems);
-            pagedTotalCountRef.current = previousPagedCount;
-            setPagedTotalCount(previousPagedCount);
-            setPagedError(
-              toFeedErrorMessage(updateError, FEED_MUTATION_ERROR_MESSAGE),
-            );
-          }
-          const message = toFeedErrorMessage(
-            updateError,
-            FEED_MUTATION_ERROR_MESSAGE,
-          );
-          setError(message);
-          toast.error(message);
-          return false;
-        }
-
-        const archivedRows = Array.isArray(data) ? data.length : archiveCount;
-        toast.success(
-          `${archivedRows} feed item${archivedRows === 1 ? "" : "s"} archived`,
-        );
-        if (paged) void fetchPagedFeedItems(null);
+        const { data, error } = await supabase.from("feed_items")
+          .update({ status: nextStatus })
+          .eq("id", itemId)
+          .eq("user_id", userId)
+          .select("*")
+          .single();
+        if (error || !data) throw error ?? new Error(FEED_MUTATION_ERROR_MESSAGE);
+        forUser()?.applyRow(data);
+        if (nextStatus === "archived") toast.success("Feed item archived");
         return true;
-      } catch (archiveError) {
-        logger.error("Failed to archive matching feed items", archiveError);
-        const message = toFeedErrorMessage(
-          archiveError,
-          FEED_MUTATION_ERROR_MESSAGE,
-        );
-        if (paged) setPagedError(message);
-        setError(message);
-        toast.error(message);
+      } catch (error) {
+        reportError(error, FEED_MUTATION_ERROR_MESSAGE);
         return false;
       }
-    },
-    [fetchPagedFeedItems, paged, setError, setItems, status, type, userId],
-  );
+    })) ?? false;
+  };
 
-  const archiveFeedItem = useCallback(
-    (itemId: string) => updateFeedItemStatus(itemId, "archived"),
-    [updateFeedItemStatus],
-  );
-
-  const markFeedItemTriaged = useCallback(
-    (itemId: string) => updateFeedItemStatus(itemId, "triaged"),
-    [updateFeedItemStatus],
-  );
-
-  const promoteFeedItem = useCallback(
-    async (itemId: string, target: FeedPromoteTarget) => {
-      if (!userId) {
-        toast.error("You must be logged in to promote feeds");
-        return null;
+  const archiveMatchingFeedItems = async (olderThanDays?: number | null) => {
+    if (!userId || archiveRunning.current) return false;
+    const scope = { userId, type, status };
+    const cutoffDays = olderThanDays && Number.isFinite(olderThanDays) && olderThanDays > 0
+      ? olderThanDays
+      : null;
+    const filters = {
+      olderThanDays: cutoffDays,
+      olderThanNow: new Date(),
+      excludeArchivedAndPromoted: true,
+    };
+    archiveRunning.current = true;
+    setArchiving(true);
+    try {
+      const { count, error } = await scopedFeedQuery(
+        supabase.from("feed_items").select("*", { count: "exact", head: true }),
+        scope,
+        filters,
+      );
+      if (error) throw error;
+      if (!count) {
+        toast.info("No matching feed items to archive.");
+        return true;
       }
-      if (promoteInFlightRef.current.has(itemId)) {
-        return null;
-      }
+      const daysLabel = cutoffDays ? ` older than ${cutoffDays} day${cutoffDays === 1 ? "" : "s"}` : "";
+      if (!window.confirm(`Archive ${count} matching feed item${count === 1 ? "" : "s"}${daysLabel}?`)) return false;
 
-      const current =
-        pagedItemsRef.current.find((item) => item.id === itemId) ??
-        useFeedItemsStore.getState().items.find((item) => item.id === itemId);
+      const { data, error: updateError } = await scopedFeedQuery(
+        supabase.from("feed_items").update({ status: "archived" }),
+        scope,
+        filters,
+      ).select("id");
+      if (updateError) throw updateError;
+      const archived = data?.length ?? count;
+      toast.success(`${archived} feed item${archived === 1 ? "" : "s"} archived`);
+      await forUser()?.refresh();
+      return true;
+    } catch (error) {
+      reportError(error, FEED_MUTATION_ERROR_MESSAGE);
+      return false;
+    } finally {
+      archiveRunning.current = false;
+      setArchiving(false);
+    }
+  };
+
+  const promoteFeedItem = async (itemId: string, target: FeedPromoteTarget) => {
+    if (!userId) return null;
+    return runItemAction(itemId, async () => {
+      const current = forUser()?.find(itemId);
       if (!current) {
         toast.error("Feed item not found. Refresh and try again.");
         return null;
@@ -1209,231 +806,69 @@ export function useFeedItems(
         toast.error("Archived items can't be promoted. Mark it new first.");
         return null;
       }
-
-      promoteInFlightRef.current.add(itemId);
-      setActionItemId(itemId);
+      if (!window.confirm(`Promote "${current.title}" to ${target}? This creates a new ${target}.`)) return null;
 
       try {
-        const confirmed =
-          typeof window === "undefined" ||
-          window.confirm(
-            `Promote "${current.title}" to ${target}? This creates a new ${target}.`,
-          );
-        if (!confirmed) return null;
-
-        if (target === "paper") {
-          const { data: papers, error: papersError } = await supabase
-            .from("papers")
-            .select("id, doi, source_url, title, authors")
-            .eq("user_id", userId);
-          if (!papersError) {
-            const existing = (
-              (papers ?? []) as Array<{
-                id: string;
-                doi?: string | null;
-                source_url?: string | null;
-                title?: string;
-                authors?: string[];
-              }>
-            ).find((paper) => paperMatchesFeedItem(paper, current));
-            if (existing) {
-              const payload = {
-                ...(isRecord(current.payload) ? current.payload : {}),
-                promotion: {
-                  target,
-                  entity_id: existing.id,
-                  promoted_at: new Date().toISOString(),
-                },
-              };
-              const { data: updatedItem, error: linkError } = await supabase
-                .from("feed_items")
-                .update({ status: "promoted", payload })
-                .eq("id", itemId)
-                .eq("user_id", userId)
-                .select("*")
-                .single();
-              if (linkError || !updatedItem) {
-                const message = toFeedErrorMessage(
-                  linkError,
-                  "Failed to promote feed item",
-                );
-                toast.error(message);
-                if (paged) setPagedError(message);
-                setError(message);
-                return null;
-              }
-              const promotedItem = updatedItem as FeedItem;
-              const previousStatus = current.status;
-              const applyPromoted = (prev: FeedItem[]) =>
-                sortFeedItems(
-                  prev.map((item) =>
-                    item.id === promotedItem.id ? promotedItem : item,
-                  ),
-                );
-              setItems((prev) => {
-                const sorted = applyPromoted(prev);
-                void persistFeedCache(sorted);
-                return sorted;
-              });
-              if (paged) {
-                setPagedItems((prev) => {
-                  const next = applyPromoted(prev);
-                  pagedItemsRef.current = next;
-                  return next;
-                });
-                if (status !== "all" && status !== "promoted") {
-                  const nextItems = pagedItemsRef.current.filter(
-                    (item) => item.id !== itemId,
-                  );
-                  pagedItemsRef.current = nextItems;
-                  setPagedItems(nextItems);
-                  const nextCount = Math.max(0, pagedTotalCountRef.current - 1);
-                  pagedTotalCountRef.current = nextCount;
-                  setPagedTotalCount(nextCount);
-                }
-              }
-              toast.success(`Promoted to ${target}`, {
-                description:
-                  "Linked an existing paper. Undo reverts the feed status; the paper is kept.",
-                action: {
-                  label: "Undo",
-                  onClick: () => {
-                    void updateFeedItemStatus(
-                      itemId,
-                      previousStatus === "triaged" ? "triaged" : "new",
-                    );
-                  },
-                },
-              });
-              return { target, entity: existing, item: promotedItem };
-            }
+        const linked = target === "paper" ? await linkExistingPaper(current, userId) : null;
+        let promoted = linked;
+        if (!promoted) {
+          const { data: { session } } = await supabase.auth.getSession();
+          if (!session?.access_token) {
+            toast.error("Your session expired. Please sign in again.");
+            return null;
           }
-        }
-
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-
-        if (!session?.access_token) {
-          toast.error("Your session expired. Please sign in again.");
-          return null;
-        }
-
-        const response = await fetch(
-          `${getApiBaseUrl()}/feed-items/${encodeURIComponent(itemId)}/promote`,
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${session.access_token}`,
-              "Content-Type": "application/json",
+          const response = await fetch(
+            `${getApiBaseUrl()}/feed-items/${encodeURIComponent(itemId)}/promote`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${session.access_token}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                target,
+                ...(target === "paper" ? buildPromotePaperFields(current) : {}),
+              }),
             },
-            body: JSON.stringify({
-              target,
-              ...(target === "paper" ? buildPromotePaperFields(current) : {}),
-            }),
-          },
-        );
-        const body = await response.json();
-
-        if (response.status === 409) {
-          toast.info("Already promoted — no duplicate created.");
-          const promotedItem = { ...current, status: "promoted" as const };
-          setItems((prev) =>
-            sortFeedItems(
-              prev.map((item) => (item.id === itemId ? promotedItem : item)),
-            ),
           );
-          if (paged) {
-            setPagedItems((prev) => {
-              const next = prev.map((item) =>
-                item.id === itemId ? promotedItem : item,
-              );
-              pagedItemsRef.current = next;
-              return next;
-            });
+          if (response.status === 409) {
+            toast.info("Already promoted — no duplicate created.");
+            forUser()?.applyRow({ ...current, status: "promoted" });
+            return null;
           }
-          return null;
+          const body = await response.json();
+          if (!response.ok) throw new Error(extractApiErrorMessage(body, "Failed to promote feed item"));
+          promoted = body as PromoteResponse;
         }
 
-        if (!response.ok) {
-          const message = extractApiErrorMessage(body, "Failed to promote feed item");
-          toast.error(message);
-          if (paged) setPagedError(message);
-          setError(message);
-          return null;
-        }
-
-        const promoted = body as PromoteResponse;
-        const previousStatus = current.status;
-        const applyPromoted = (prev: FeedItem[]) =>
-          sortFeedItems(
-            prev.map((item) =>
-              item.id === promoted.item.id ? promoted.item : item,
-            ),
-          );
-        setItems((prev) => {
-          const sorted = applyPromoted(prev);
-          void persistFeedCache(sorted);
-          return sorted;
-        });
-        if (paged) {
-          setPagedItems((prev) => {
-            const next = applyPromoted(prev);
-            pagedItemsRef.current = next;
-            return next;
-          });
-          if (status !== "all" && status !== "promoted") {
-            const nextItems = pagedItemsRef.current.filter(
-              (item) => item.id !== itemId,
-            );
-            pagedItemsRef.current = nextItems;
-            setPagedItems(nextItems);
-            const nextCount = Math.max(0, pagedTotalCountRef.current - 1);
-            pagedTotalCountRef.current = nextCount;
-            setPagedTotalCount(nextCount);
-          }
-        }
+        forUser()?.applyRow(promoted.item);
         toast.success(`Promoted to ${target}`, {
-          description: "Undo reverts the feed status; the new copy is kept.",
+          description: linked
+            ? "Linked an existing paper. Undo reverts the feed status; the paper is kept."
+            : "Undo reverts the feed status; the new copy is kept.",
           action: {
             label: "Undo",
-            onClick: () => {
-              void updateFeedItemStatus(
-                itemId,
-                previousStatus === "triaged" ? "triaged" : "new",
-              );
-            },
+            onClick: () => { void updateStatus(itemId, current.status === "triaged" ? "triaged" : "new"); },
           },
         });
         return promoted;
-      } catch (promoteError) {
-        logger.error("Failed to promote feed item", promoteError);
-        toast.error("Failed to promote feed item");
-        if (paged) setPagedError("Failed to promote feed item");
-        setError("Failed to promote feed item");
+      } catch (error) {
+        reportError(error, "Failed to promote feed item");
         return null;
-      } finally {
-        promoteInFlightRef.current.delete(itemId);
-        setActionItemId(null);
       }
-    },
-    [paged, persistFeedCache, setError, setItems, status, updateFeedItemStatus, userId],
-  );
+    });
+  };
 
   return {
-    items,
-    totalCount,
-    loading,
-    loadingOlder,
-    hasMore,
-    error,
-    actionItemId,
-    refreshFeedItems: paged ? () => fetchPagedFeedItems(null) : fetchFeedItems,
-    archiveFeedItem,
-    markFeedItemTriaged,
+    ...inbox,
+    archiving,
+    isItemBusy: (itemId: string) => busyItemIds.has(`${userId}:${itemId}`),
+    refreshFeedItems: () => forUser()?.refresh(),
+    retryFeedItems: () => forUser()?.retry(),
+    loadOlderFeedItems: () => forUser()?.loadOlder(),
+    archiveFeedItem: (itemId: string) => updateStatus(itemId, "archived"),
+    markFeedItemTriaged: (itemId: string) => updateStatus(itemId, "triaged"),
     promoteFeedItem,
-    updateFeedItemsStatusBatch,
-    loadOlderFeedItems,
     archiveMatchingFeedItems,
   };
 }

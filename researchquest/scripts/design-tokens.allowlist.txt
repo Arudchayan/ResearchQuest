@@ -15,45 +15,6 @@ src/components/settings/DataManagementDialog.tsx :: <Tabs.Content value="export"
 src/components/dashboard/TodayPlan.tsx :: className="h-4 w-4 shrink-0 accent-primary-500"
 
 # --- GRANDFATHERED (ratchet; fix source to remove) ---
-src/components/analysis/AdversarialReviewPanel.tsx :: high: "bg-coral-soft text-coral-strong border border-coral/20",
-src/components/analysis/AdversarialReviewPanel.tsx :: medium: "bg-gold-soft text-gold-strong border border-gold/20",
-src/components/analysis/AdversarialReviewPanel.tsx :: <p className="mt-2 flex items-start gap-1.5 text-caption text-accent-strong">
-src/components/analysis/AdversarialReviewPanel.tsx :: <span className="icon-tile bg-coral-soft text-coral-strong">
-src/components/analysis/AdversarialReviewPanel.tsx :: <span className="icon-tile h-14 w-14 bg-coral-soft text-coral-strong">
-src/components/analysis/AdversarialReviewPanel.tsx :: className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-text-primary px-5 text-sm font-semibold text-bg-base shadow-lift transition-transform hover:-translate-y-0.5"
-src/components/analysis/AdversarialReviewPanel.tsx :: className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-border-moderate bg-bg-surface px-4 text-small font-semibold text-text-primary transition-colors hover:border-accent disabled:opacity-50"
-src/components/analysis/AdversarialReviewPanel.tsx :: <Sparkles className="h-4 w-4 text-accent-strong" aria-hidden="true" />
-src/components/analysis/AdversarialReviewPanel.tsx :: <Loader2 className="h-7 w-7 animate-spin text-accent-strong" aria-hidden="true" />
-src/components/analysis/AdversarialReviewPanel.tsx :: <div className="mb-2 flex items-center gap-2 text-caption font-semibold uppercase tracking-wider text-accent-strong">
-src/components/analysis/AdversarialReviewPanel.tsx :: <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-caption font-bold text-accent-strong">
-src/components/analysis/AnalysisView.tsx :: high: "bg-coral-soft text-coral-strong border border-coral/20",
-src/components/analysis/AnalysisView.tsx :: medium: "bg-gold-soft text-gold-strong border border-gold/20",
-src/components/analysis/AnalysisView.tsx :: <span className="icon-tile bg-coral-soft text-coral-strong">
-src/components/analysis/AnalysisView.tsx :: <span className="icon-tile bg-accent-soft text-accent-strong">
-src/components/analysis/AnalysisView.tsx :: "inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-small font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
-src/components/analysis/AnalysisView.tsx :: ? "bg-accent-soft text-accent-strong"
-src/components/analysis/AnalysisView.tsx :: "inline-flex h-8 items-center rounded-full border px-3 text-caption font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
-src/components/analysis/AnalysisView.tsx :: ? "border-accent/30 bg-accent-soft text-accent-strong"
-src/components/analysis/WorkspaceAuditDialog.tsx :: high: "bg-coral-soft text-coral-strong border border-coral/20",
-src/components/analysis/WorkspaceAuditDialog.tsx :: medium: "bg-gold-soft text-gold-strong border border-gold/20",
-src/components/analysis/WorkspaceAuditDialog.tsx :: <span className="icon-tile bg-accent-soft text-accent-strong">
-src/components/analysis/WorkspaceAuditDialog.tsx :: <div className="rounded-lg bg-coral-soft px-2 py-2">
-src/components/analysis/WorkspaceAuditDialog.tsx :: <div className="rounded-lg bg-gold-soft px-2 py-2">
-src/components/analysis/WorkspaceAuditDialog.tsx :: className={`h-full rounded-full ${CATEGORY_BARS[category] ?? "bg-accent"}`}
-src/components/analysis/WorkspaceAuditDialog.tsx :: <span className="status-chip bg-accent-soft text-accent-strong">
-src/components/dashboard/ResearchRadar.tsx :: <div className="relative flex h-full min-h-64 w-full flex-col overflow-hidden rounded-xl border border-border-subtle bg-bg-surface shadow-card">
-src/components/dashboard/ResearchRadar.tsx :: <span className="status-chip bg-accent-soft text-accent-strong">Live</span>
-src/components/dashboard/ResearchRadar.tsx :: className="pointer-events-none absolute z-10 max-w-52 rounded-lg border border-border-subtle bg-bg-surface/95 px-3 py-2 shadow-lift backdrop-blur"
-src/components/dashboard/ResearchRadar.tsx :: <Hash className="h-3.5 w-3.5 text-accent" aria-hidden="true" /> Topics
-src/components/dashboard/SprintBoard.tsx :: ? "border-accent/40 bg-accent-soft shadow-glow"
-src/components/dashboard/SprintBoard.tsx :: isToday ? "brand-gradient" : "bg-accent/35"
-src/components/dashboard/SprintBoard.tsx :: <TrendingUp className="h-4 w-4 shrink-0 text-accent-strong" aria-hidden="true" />
-src/components/dashboard/SprintBoard.tsx :: className="icon-btn bg-accent-soft text-accent-strong hover:bg-accent/20"
-src/components/dashboard/SprintBoard.tsx :: className="mb-3 rounded-xl border border-accent/30 bg-accent-soft p-3"
-src/components/dashboard/SprintBoard.tsx :: className="w-full rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
-src/components/dashboard/SprintBoard.tsx :: className="mt-2 inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-accent-strong px-3 text-small font-semibold text-accent-contrast shadow-sm transition-transform hover:-translate-y-0.5"
-src/components/dashboard/SprintBoard.tsx :: className="mt-0.5 shrink-0 text-text-tertiary transition-colors hover:text-accent-strong"
-src/components/dashboard/SprintBoard.tsx :: className="icon-btn h-7 w-7 shrink-0 text-text-tertiary hover:bg-coral-soft hover:text-coral-strong"
 src/components/editor/sub-components/EditorFooter.tsx :: <Sparkles className="h-3.5 w-3.5 text-accent-strong" aria-hidden="true" />
 src/components/editor/sub-components/LinkDialog.tsx :: <div className="w-full max-w-md rounded-xl border border-border-moderate bg-bg-surface shadow-lift animate-fade-slide-in">
 src/components/editor/sub-components/LinkDialog.tsx :: className="w-full rounded-lg border border-border-moderate bg-bg-surface px-3 py-2.5 text-small text-text-primary shadow-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30"
@@ -67,10 +28,6 @@ src/components/feeds/FeedItemCard.tsx :: className="inline-flex items-center gap
 src/components/feeds/FeedItemCard.tsx :: className="inline-flex items-center gap-1 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
 src/components/feeds/FeedItemCard.tsx :: className="inline-flex items-center gap-1 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
 src/components/feeds/FeedItemCard.tsx :: className="inline-flex items-center gap-1 rounded-lg bg-text-primary px-2.5 py-1 text-caption font-medium text-bg-base shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
-src/components/feeds/FeedsRail.tsx :: <span className="icon-tile h-8 w-8 bg-accent-soft text-accent-strong">
-src/components/feeds/FeedsRail.tsx :: className="rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-src/components/feeds/FeedsRail.tsx :: "rounded-full border px-2 py-1 text-caption font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
-src/components/feeds/FeedsRail.tsx :: ? "border-accent bg-accent-soft text-accent-strong"
 src/components/feeds/FeedsView.tsx :: <div className="icon-tile bg-accent-soft text-accent-strong">
 src/components/feeds/FeedsView.tsx :: className="inline-flex items-center justify-center gap-2 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
 src/components/feeds/FeedsView.tsx :: "rounded-full border px-3 py-1.5 text-small font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
@@ -95,7 +52,6 @@ src/components/feeds/FeedSourcesPanel.tsx :: className="rounded-lg border border
 src/components/feeds/FeedSourcesPanel.tsx :: "relative h-6 w-11 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
 src/components/feeds/FeedSourcesPanel.tsx :: source.enabled ? "bg-accent" : "bg-border-strong",
 src/components/feeds/FeedSourcesPanel.tsx :: className="rounded-lg border border-border-moderate bg-bg-surface p-1.5 text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-src/components/feeds/FeedsRail.tsx :: className="shrink-0 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
 src/components/feeds/FeedsView.tsx :: className="rounded-xl border border-gold-strong/30 bg-gold-soft px-4 py-3 text-small text-text-secondary"
 src/components/feeds/FeedsView.tsx :: className="inline-flex items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1.5 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
 src/components/feeds/FeedsView.tsx :: className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"

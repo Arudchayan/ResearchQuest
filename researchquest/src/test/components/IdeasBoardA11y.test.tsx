@@ -104,9 +104,11 @@ describe("IdeasBoard Accessibility", () => {
     // Check if input is associated with label
     const titleInput = screen.getByLabelText("Title");
     expect(titleInput).toHaveAttribute("id", "create-idea-title");
+    expect(titleInput).toHaveAttribute("maxLength", "255");
 
     const descInput = screen.getByLabelText("Description");
     expect(descInput).toHaveAttribute("id", "create-idea-description");
+    expect(descInput).toHaveAttribute("maxLength", "5000");
   });
 
   it("renders close button with accessible label in detail view", async () => {

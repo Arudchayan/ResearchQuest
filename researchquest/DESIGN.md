@@ -217,7 +217,7 @@ Every view starts with a clear `PageHeader` or a view-specific list header, then
 - Keep the rail/detail split: the rail lists leads with source and recency; detail shows the summary with explicit Promote actions. On mobile, list and detail are mutually exclusive with Back returning to the inbox.
 - Loading uses `ListSkeleton`; an empty inbox uses `EmptyState`; sync failures use `InlineError`. Do not change ingest or promotion semantics.
 
-**Sources:** [`src/components/feeds/FeedsView.tsx`](src/components/feeds/FeedsView.tsx), [`src/components/feeds/FeedsRail.tsx`](src/components/feeds/FeedsRail.tsx), [`src/components/feeds/FeedItemCard.tsx`](src/components/feeds/FeedItemCard.tsx), route wrapper in [`src/App.tsx`](src/App.tsx).
+**Sources:** [`src/components/feeds/FeedsView.tsx`](src/components/feeds/FeedsView.tsx), [`src/components/feeds/FeedItemCard.tsx`](src/components/feeds/FeedItemCard.tsx), route wrapper in [`src/App.tsx`](src/App.tsx).
 
 ## 6. Reusable Patterns & States
 
@@ -332,7 +332,7 @@ The previous extraction-only draft claimed that Notes, Papers, Ideas, and Topics
 | Focus Studio still uses rounded-2xl/full/xl surfaces, gradient progress, and direct dark/white fallbacks | [`src/components/focus/FocusWorkspace.tsx`](src/components/focus/FocusWorkspace.tsx), [`src/components/focus/FocusTargetAside.tsx`](src/components/focus/FocusTargetAside.tsx) | Normalize later to 2–8px geometry, solid tokenized progress, shared buttons/chips, and the documented mono metric treatment; preserve timer behavior and target selection. |
 | Notes/Papers/Ideas/Topics are tokenized but retain a few local radius/width exceptions | [`NotesSidebar.tsx`](src/components/notes/NotesSidebar.tsx), [`PapersView.tsx`](src/components/papers/PapersView.tsx), [`IdeasBoard.tsx`](src/components/ideas/IdeasBoard.tsx), [`TopicsView.tsx`](src/components/topics/TopicsView.tsx) | Treat the current token usage as the baseline. Consolidate only documented exceptions (drawer widths, board scroller, circular clear buttons) during the view redesign. |
 | Shared shadcn metadata does not describe the active CSS-variable palette | [`components.json`](components.json) | Retain as source context; do not broaden this scoped task into shadcn configuration or component migration. |
-| Route fallback and Not Found surfaces have older red/yellow/white utilities | [`src/App.tsx`](src/App.tsx), [`src/components/ui/NotFound.tsx`](src/components/ui/NotFound.tsx) | Out of the eight-view scope. Do not change here; schedule with global error-surface normalization. |
+| Route fallback and Not Found surfaces have older red/yellow/white utilities | [`src/App.tsx`](src/App.tsx) | Out of the eight-view scope. Do not change here; schedule with global error-surface normalization. |
 
 No new debt is accepted silently. If a later view agent needs a new semantic role, add its variable, light/dark value, Tailwind mapping, and this document entry before using it.
 

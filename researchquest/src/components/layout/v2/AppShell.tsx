@@ -132,6 +132,7 @@ export function AppShell({ children }: AppShellProps) {
       {showChrome ? (
       <a
         href="#main-content"
+        tabIndex={0}
         className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-bg-surface focus:text-primary-500 focus:font-medium focus:outline-none focus:ring-2 focus:ring-focus focus:ring-offset-2 focus:ring-offset-bg-base focus:rounded-sm focus:shadow-md"
       >
         Skip to content

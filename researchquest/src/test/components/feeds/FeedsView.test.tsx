@@ -28,8 +28,10 @@ const hookState = {
   loadingOlder: false,
   hasMore: false,
   error: null as string | null,
-  actionItemId: null as string | null,
+  archiving: false,
+  isItemBusy: () => false,
   refreshFeedItems: vi.fn(),
+  retryFeedItems: vi.fn(),
   archiveFeedItem: vi.fn(),
   markFeedItemTriaged: vi.fn(),
   promoteFeedItem: vi.fn(),
@@ -66,8 +68,9 @@ describe("FeedsView", () => {
     hookState.loadingOlder = false;
     hookState.hasMore = false;
     hookState.error = null;
-    hookState.actionItemId = null;
+    hookState.archiving = false;
     hookState.refreshFeedItems.mockReset();
+    hookState.retryFeedItems.mockReset();
     hookState.archiveFeedItem.mockReset();
     hookState.markFeedItemTriaged.mockReset();
     hookState.promoteFeedItem.mockReset();
@@ -89,7 +92,7 @@ describe("FeedsView", () => {
     expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Feed filters" })).toBeInTheDocument();
     expect(
-      screen.getByText(/source and RSS management is not fully shipped/i),
+      screen.getByText(/adding a source does not start automatic RSS ingestion/i),
     ).toBeInTheDocument();
     expect(
       screen.queryByText(/inbox stays empty/i),
@@ -176,15 +179,17 @@ describe("FeedsView", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("keeps loaded items visible when Load older fails", () => {
+  it("keeps loaded items visible and offers one retry when loading older fails", async () => {
     hookState.error = "n.or is not a function";
     hookState.hasMore = true;
     hookState.totalCount = 200;
+    const user = userEvent.setup();
     render(<FeedsView />);
 
     expect(screen.getByText("Orphan paper lead")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(/n\.or is not a function/i);
-    expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /load older/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /load older/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /retry/i }));
+    expect(hookState.retryFeedItems).toHaveBeenCalledTimes(1);
   });
 });

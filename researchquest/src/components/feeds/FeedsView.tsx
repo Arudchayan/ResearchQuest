@@ -152,14 +152,16 @@ export function FeedsView() {
     loadingOlder,
     hasMore,
     error,
-    actionItemId,
+    archiving,
+    isItemBusy,
     refreshFeedItems,
+    retryFeedItems,
     archiveFeedItem,
     markFeedItemTriaged,
     promoteFeedItem,
     loadOlderFeedItems,
     archiveMatchingFeedItems,
-  } = useFeedItems(userId, { type, status, paged: true });
+  } = useFeedItems(userId, { type, status });
 
   const handlePromote = (itemId: string, target: FeedPromoteTarget) => {
     void promoteFeedItem(itemId, target);
@@ -185,7 +187,7 @@ export function FeedsView() {
               Feeds
             </span>
           }
-          description="Source and RSS management is not fully shipped yet. Inbox items still appear here even without a linked source."
+          description="Triage incoming leads and turn them into papers, tasks, or notes."
           actions={
             <button
               type="button"
@@ -204,8 +206,8 @@ export function FeedsView() {
           className="rounded-xl border border-gold-strong/30 bg-gold-soft px-4 py-3 text-small text-text-secondary"
         >
           <strong className="font-semibold text-text-primary">Alpha:</strong>{" "}
-          Items arrive from your connected agent or API key. Promoting is how
-          an item becomes a paper, task, or note.
+          Items arrive from a connected agent or API key, even without a linked source.
+          Adding a source does not start automatic RSS ingestion.
         </div>
 
         <FeedSourcesPanel userId={userId} />
@@ -224,7 +226,7 @@ export function FeedsView() {
 
         <section aria-label="Feed items">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-small text-text-secondary">
+            <p role="status" className="text-small text-text-secondary">
               {loading
                 ? "Loading feed items..."
                 : `${items.length} of ${totalCount} item${totalCount === 1 ? "" : "s"}`}
@@ -248,10 +250,11 @@ export function FeedsView() {
                 <button
                   type="button"
                   onClick={handleArchiveAllMatching}
+                  disabled={archiving || loading}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1.5 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
                 >
                   <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                  Archive all matching
+                  {archiving ? "Archiving…" : "Archive all matching"}
                 </button>
               </div>
             )}
@@ -264,21 +267,7 @@ export function FeedsView() {
               ))}
               <span className="sr-only">Loading feeds</span>
             </div>
-          ) : items.length === 0 && error ? (
-            <div className="surface-card flex items-center justify-between gap-3 p-6">
-              <p className="text-small text-text-secondary" role="alert">
-                {error}
-              </p>
-              <button
-                type="button"
-                onClick={() => void refreshFeedItems()}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-              >
-                <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                Retry
-              </button>
-            </div>
-          ) : items.length === 0 ? (
+          ) : items.length === 0 && !error ? (
             <FeedsInboxEmpty
               filtersNarrowed={type !== "all" || status !== "all"}
               onShowAll={() => {
@@ -292,7 +281,7 @@ export function FeedsView() {
                 <FeedItemCard
                   key={item.id}
                   item={item}
-                  actionItemId={actionItemId}
+                  actionItemId={isItemBusy(item.id) ? item.id : null}
                   onArchive={archiveFeedItem}
                   onMarkTriaged={markFeedItemTriaged}
                   onPromote={handlePromote}
@@ -305,7 +294,7 @@ export function FeedsView() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => void loadOlderFeedItems()}
+                    onClick={() => void retryFeedItems()}
                     className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
                   >
                     <RefreshCw className="h-4 w-4" aria-hidden="true" />
@@ -313,7 +302,7 @@ export function FeedsView() {
                   </button>
                 </div>
               )}
-              {hasMore && (
+              {hasMore && !error && (
                 <button
                   type="button"
                   onClick={() => void loadOlderFeedItems()}

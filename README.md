@@ -287,8 +287,8 @@ lands only when the previous phase's exit checks stay green
   scheduled ingest, collaborative research sessions, mobile-optimized view.
 - **Moat (PDF/Zotero/offline)** — PDF workspace, Zotero/Mendeley import,
   bibliography export (BibTeX, CSL), offline support / PWA.
-- **Polish** — Analysis / adversarial review workspace (experimental code
-  exists, not productized), performance budgets, final a11y pass.
+- **Polish** — Analysis / adversarial review workspace, performance budgets,
+  final a11y pass.
 
 Quality gates that ship with every phase:
 

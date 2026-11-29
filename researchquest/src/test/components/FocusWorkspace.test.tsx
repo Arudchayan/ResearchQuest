@@ -149,7 +149,7 @@ describe("FocusWorkspace", () => {
   it("fresh Focus is empty until a target is picked", () => {
     render(<FocusWorkspace userId={userId} />);
     expect(
-      screen.getByText(/Design an intentional deep work session/i),
+      screen.getByRole("heading", { name: "Focus Studio", level: 1 }),
     ).toBeInTheDocument();
     expect(screen.getByText("Select a focus target")).toBeInTheDocument();
     expect(screen.getByText("25:00")).toBeInTheDocument();
@@ -159,9 +159,9 @@ describe("FocusWorkspace", () => {
       screen.queryByRole("button", { name: /^Continue$/i }),
     ).not.toBeInTheDocument();
     expect(window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY)).toBeNull();
-    expect(
-      screen.getByText(/Select a target from Today or the library to enable Start/i),
-    ).toBeInTheDocument();
+    expect(startButton).toHaveAccessibleDescription(
+      "Select a target from Today or the library, or enter a freeform intention.",
+    );
 
     fireEvent.click(screen.getByText("My Note"));
     expect(screen.getByRole("button", { name: /Start focus/i })).not.toBeDisabled();

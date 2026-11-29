@@ -15,25 +15,6 @@ vi.mock("../../../components/layout/OnboardingGuide", () => ({
   OnboardingGuide: () => null,
 }));
 
-// Mock lucide-react icons
-vi.mock("lucide-react", () => ({
-  Menu: () => <svg data-testid="icon-menu" />,
-  X: () => <svg data-testid="icon-x" />,
-  Minimize2: () => <svg data-testid="icon-minimize" />,
-  PanelRightClose: () => <svg data-testid="icon-panel-close" />,
-  PanelRightOpen: () => <svg data-testid="icon-panel-open" />,
-  Search: () => <svg data-testid="icon-search" />,
-  FileText: () => <svg data-testid="icon-file-text" />,
-  BookOpen: () => <svg data-testid="icon-book-open" />,
-  Lightbulb: () => <svg data-testid="icon-lightbulb" />,
-  CheckSquare: () => <svg data-testid="icon-check-square" />,
-  Plus: () => <svg data-testid="icon-plus" />,
-  LayoutDashboard: () => <svg data-testid="icon-layout-dashboard" />,
-  Target: () => <svg data-testid="icon-target" />,
-  Hash: () => <svg data-testid="icon-hash" />,
-  Inbox: () => <svg data-testid="icon-inbox" />,
-}));
-
 describe("AppShell Zen Mode", () => {
   const renderAppShell = () => {
     return render(
@@ -55,7 +36,7 @@ describe("AppShell Zen Mode", () => {
     renderAppShell();
     expect(screen.getAllByTestId("sidebar")).toHaveLength(1);
     expect(screen.getByTestId("right-sidebar")).toBeInTheDocument();
-    expect(screen.queryByTestId("icon-minimize")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Exit Zen Mode" })).not.toBeInTheDocument();
   });
 
   it("hides sidebars when Zen Mode is active", () => {
