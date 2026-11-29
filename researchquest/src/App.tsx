@@ -25,7 +25,6 @@ import { useIdeas } from "./hooks/useIdeas";
 import { useTopics } from "./hooks/useTopics";
 import { useNotes } from "./hooks/useNotes";
 import { useTasks } from "./hooks/useTasks";
-import { useFeedItems } from "./hooks/useFeedItems";
 import { useDataSync } from "./hooks/useDataSync";
 import { AuthScreen } from "./components/auth/AuthScreen";
 import { SupabaseConfigErrorScreen } from "./components/auth/SupabaseConfigErrorScreen";
@@ -457,7 +456,6 @@ function AppDataOwners({
   useTopics(userId, { owner: true });
   useNotes(userId);
   useTasks(userId, { owner: true });
-  useFeedItems(userId, { owner: true });
 
   const notesLoading = useLibraryStore((state) => state.notesLoading);
   const papersLoading = useLibraryStore((state) => state.papersLoading);

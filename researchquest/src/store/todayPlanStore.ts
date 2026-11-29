@@ -7,29 +7,27 @@ import { parseDateInput, todayKey } from "../utils/time";
 import type { Task } from "../types/database";
 import { completeOnboardingTip } from "./onboardingTipsStore";
 
-export interface TodayPlanState {
+interface TodayPlanDay {
   dayKey: string;
+  // Keep the persisted field name for older plans; these IDs are manual pins.
   orderedIds: string[];
+  displayOrder: string[];
+}
+
+interface TodayPlanState extends TodayPlanDay {
   pendingFocusTaskId: string | null;
-  ensureDay: () => void;
   pin: (id: string) => void;
   unpin: (id: string) => void;
-  move: (id: string, direction: -1 | 1) => void;
-  moveToIndex: (id: string, toIndex: number) => void;
-  setOrder: (ids: string[]) => void;
+  setDisplayOrder: (ids: string[]) => void;
   setPendingFocusTaskId: (id: string | null) => void;
   consumePendingFocusTaskId: () => string | null;
 }
 
-function rollDay(state: Pick<TodayPlanState, "dayKey" | "orderedIds">): {
-  dayKey: string;
-  orderedIds: string[];
-} {
-  const key = todayKey();
-  if (state.dayKey === key) {
-    return { dayKey: state.dayKey, orderedIds: state.orderedIds };
-  }
-  return { dayKey: key, orderedIds: [] };
+function rollDay({ dayKey, orderedIds, displayOrder }: TodayPlanDay): TodayPlanDay {
+  const today = todayKey();
+  return dayKey === today
+    ? { dayKey, orderedIds, displayOrder }
+    : { dayKey: today, orderedIds: [], displayOrder: [] };
 }
 
 export const useTodayPlanStore = create<TodayPlanState>()(
@@ -37,13 +35,8 @@ export const useTodayPlanStore = create<TodayPlanState>()(
     (set, get) => ({
       dayKey: todayKey(),
       orderedIds: [],
+      displayOrder: [],
       pendingFocusTaskId: null,
-      ensureDay: () => {
-        const next = rollDay(get());
-        if (next.dayKey !== get().dayKey) {
-          set(next);
-        }
-      },
       pin: (id) => {
         const rolled = rollDay(get());
         if (rolled.orderedIds.includes(id)) {
@@ -58,39 +51,11 @@ export const useTodayPlanStore = create<TodayPlanState>()(
         set({
           ...rolled,
           orderedIds: rolled.orderedIds.filter((itemId) => itemId !== id),
+          displayOrder: rolled.displayOrder.filter((itemId) => itemId !== id),
         });
       },
-      move: (id, direction) => {
-        const rolled = rollDay(get());
-        const index = rolled.orderedIds.indexOf(id);
-        if (index < 0) return;
-        get().moveToIndex(id, index + direction);
-      },
-      moveToIndex: (id, toIndex) => {
-        const rolled = rollDay(get());
-        const from = rolled.orderedIds.indexOf(id);
-        if (from < 0) return;
-        const bounded = Math.max(0, Math.min(toIndex, rolled.orderedIds.length - 1));
-        if (from === bounded) {
-          if (rolled.dayKey !== get().dayKey) set(rolled);
-          return;
-        }
-        const orderedIds = [...rolled.orderedIds];
-        const [removed] = orderedIds.splice(from, 1);
-        if (!removed) return;
-        orderedIds.splice(bounded, 0, removed);
-        set({ ...rolled, orderedIds });
-      },
-      setOrder: (ids) => {
-        const rolled = rollDay(get());
-        const seen = new Set<string>();
-        const orderedIds = ids.filter((id) => {
-          if (seen.has(id)) return false;
-          seen.add(id);
-          return true;
-        });
-        set({ ...rolled, orderedIds });
-      },
+      setDisplayOrder: (ids) =>
+        set({ ...rollDay(get()), displayOrder: [...new Set(ids)] }),
       setPendingFocusTaskId: (pendingFocusTaskId) => set({ pendingFocusTaskId }),
       consumePendingFocusTaskId: () => {
         const id = get().pendingFocusTaskId;
@@ -103,6 +68,7 @@ export const useTodayPlanStore = create<TodayPlanState>()(
       partialize: (state) => ({
         dayKey: state.dayKey,
         orderedIds: state.orderedIds,
+        displayOrder: state.displayOrder,
       }),
     },
   ),
@@ -115,28 +81,22 @@ export function isLocalDueToday(dueDate: string | undefined | null): boolean {
 }
 
 /** Incomplete tasks due today, plus pinned ids, in the user's Today order. */
-export function resolveTodayTasks(tasks: Task[]): Task[] {
-  const store = useTodayPlanStore.getState();
-  store.ensureDay();
-  const { orderedIds } = useTodayPlanStore.getState();
-  const incomplete = tasks.filter((task) => !task.completed);
-  const byId = new Map(incomplete.map((task) => [task.id, task]));
-  const seen = new Set<string>();
+export function resolveTodayTasks(tasks: Task[], plan: TodayPlanDay): Task[] {
+  const { orderedIds, displayOrder } = rollDay(plan);
+  const pins = new Set(orderedIds);
+  const eligible = new Map(
+    tasks
+      .filter((task) => !task.completed && (pins.has(task.id) || isLocalDueToday(task.due_date)))
+      .map((task) => [task.id, task]),
+  );
   const result: Task[] = [];
 
-  for (const id of orderedIds) {
-    const task = byId.get(id);
+  for (const id of [...displayOrder, ...orderedIds]) {
+    const task = eligible.get(id);
     if (!task) continue;
     result.push(task);
-    seen.add(id);
+    eligible.delete(id);
   }
 
-  for (const task of incomplete) {
-    if (seen.has(task.id)) continue;
-    if (isLocalDueToday(task.due_date)) {
-      result.push(task);
-    }
-  }
-
-  return result;
+  return [...result, ...eligible.values()];
 }

@@ -28,6 +28,7 @@ describe("todayPlanStore", () => {
     useTodayPlanStore.setState({
       dayKey: todayKey(),
       orderedIds: [],
+      displayOrder: [],
       pendingFocusTaskId: null,
     });
     useOnboardingTipsStore.setState({ doneIds: [] });
@@ -40,30 +41,38 @@ describe("todayPlanStore", () => {
       task({ id: "pinned", title: "Pinned" }),
       task({ id: "done", title: "Done", due_date: todayKey(), completed: true }),
     ];
-    expect(resolveTodayTasks(tasks).map((item) => item.id)).toEqual([
+    expect(resolveTodayTasks(tasks, useTodayPlanStore.getState()).map((item) => item.id)).toEqual([
       "pinned",
       "due",
     ]);
     expect(tipForView("dashboard")).toBeNull();
   });
 
-  it("clears order when the calendar day rolls", () => {
-    useTodayPlanStore.setState({ dayKey: "1999-01-01", orderedIds: ["old"] });
-    useTodayPlanStore.getState().ensureDay();
-    expect(useTodayPlanStore.getState().dayKey).toBe(todayKey());
-    expect(useTodayPlanStore.getState().orderedIds).toEqual([]);
+  it("ignores yesterday's pins and ordering", () => {
+    const tasks = [
+      task({ id: "old" }),
+      task({ id: "first", due_date: todayKey() }),
+      task({ id: "second", due_date: todayKey() }),
+    ];
+    expect(resolveTodayTasks(tasks, {
+      dayKey: "1999-01-01",
+      orderedIds: ["old"],
+      displayOrder: ["second", "first", "old"],
+    }).map(({ id }) => id)).toEqual(["first", "second"]);
   });
 
-  it("moves pinned ids and consumes a pending focus target once", () => {
+  it("hydrates pins created before display order was persisted", async () => {
+    localStorage.setItem("researchquest-today-plan", JSON.stringify({
+      state: { dayKey: todayKey(), orderedIds: ["b", "a"] },
+      version: 0,
+    }));
+    await useTodayPlanStore.persist.rehydrate();
+    const tasks = [task({ id: "a" }), task({ id: "b" })];
+    expect(resolveTodayTasks(tasks, useTodayPlanStore.getState()).map(({ id }) => id)).toEqual(["b", "a"]);
+  });
+
+  it("consumes a pending focus target once", () => {
     const store = useTodayPlanStore.getState();
-    store.pin("a");
-    store.pin("b");
-    store.move("b", -1);
-    expect(useTodayPlanStore.getState().orderedIds).toEqual(["b", "a"]);
-
-    store.moveToIndex("a", 0);
-    expect(useTodayPlanStore.getState().orderedIds).toEqual(["a", "b"]);
-
     store.setPendingFocusTaskId("b");
     expect(useTodayPlanStore.getState().consumePendingFocusTaskId()).toBe("b");
     expect(useTodayPlanStore.getState().pendingFocusTaskId).toBeNull();

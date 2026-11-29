@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   Clock,
   Play,
@@ -82,7 +83,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const { tasks, loading: tasksLoading, completeTask } = useTasks(userId, {
     owner: false,
   });
-  const todayOrderedIds = useTodayPlanStore((state) => state.orderedIds);
+  const todayPlan = useTodayPlanStore(
+    useShallow(({ dayKey, orderedIds, displayOrder }) => ({ dayKey, orderedIds, displayOrder })),
+  );
   const pendingFocusTaskId = useTodayPlanStore(
     (state) => state.pendingFocusTaskId,
   );
@@ -469,7 +472,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       }
     }
 
-    const todayQueue = resolveTodayTasks(tasks);
+    const todayQueue = resolveTodayTasks(tasks, todayPlan);
     const todayIds = new Set(todayQueue.map((task) => task.id));
     const taskItems = [];
     const MAX_TASK_SUGGESTIONS = 20;
@@ -516,7 +519,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
         items: taskItems,
       },
     ];
-  }, [notes, papers, tasks, todayOrderedIds]);
+  }, [notes, papers, tasks, todayPlan]);
 
   const focusInsights = useMemo(() => {
     const insights: { title: string; detail: string }[] = [];
@@ -702,44 +705,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
             Focus Studio
           </span>
         }
-        description="Design an intentional deep work session. Choose one target from Today, set a duration, and stay in flow. When a task session ends, you can mark it done."
+        description="Choose a target, set a timer, and mark the task done when you finish."
       />
-
-      {showOnboarding && (
-        <Card className="border-primary-100 bg-primary-50 p-4 sm:p-6">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-primary-500 text-bg-base">
-              <Info className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0 space-y-2">
-              <h2 className="font-serif text-body-lg font-semibold text-text-primary">
-                How to settle into a Focus Studio sprint
-              </h2>
-              <ul className="list-disc space-y-2 pl-5 text-body text-text-secondary">
-                <li>Pick one item and set a meaningful session length.</li>
-                <li>
-                  Capture what you learn in the preview or open the full
-                  workspace.
-                </li>
-                <li>Complete the sprint to earn streak-protecting XP.</li>
-              </ul>
-            </div>
-          </div>
-          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-small text-text-tertiary">
-              Reopen this guide from the session controls at any time.
-            </p>
-            <Button
-              type="button"
-              size="sm"
-              onClick={dismissOnboarding}
-              className="self-start sm:self-auto"
-            >
-              Got it
-            </Button>
-          </div>
-        </Card>
-      )}
 
       <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-6">
@@ -781,9 +748,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
               </div>
             </CardHeader>
 
-            <CardContent className="space-y-6 px-4 pb-4 pt-6 sm:px-6 sm:pb-6">
-              <div className="flex flex-col items-center gap-6">
-                <div className="w-full rounded-control border border-border-subtle bg-bg-elevated bg-[repeating-linear-gradient(to_right,var(--border-subtle)_0_1px,transparent_1px_8px),repeating-linear-gradient(to_bottom,var(--border-subtle)_0_1px,transparent_1px_8px)] px-4 py-6 text-center sm:px-8 sm:py-8">
+            <CardContent className="space-y-6 px-4 py-4 sm:p-6">
+              <div className="flex flex-col items-center gap-4 sm:gap-6">
+                <div className="w-full rounded-control border border-border-subtle bg-bg-elevated bg-[repeating-linear-gradient(to_right,var(--border-subtle)_0_1px,transparent_1px_8px),repeating-linear-gradient(to_bottom,var(--border-subtle)_0_1px,transparent_1px_8px)] px-4 py-4 text-center sm:px-8 sm:py-8">
                   <div className="font-mono text-hero font-bold leading-none tabular-nums text-text-primary">
                     {formatTime(effectiveTimeLeft)}
                   </div>
@@ -794,7 +761,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     {selectedTarget ? selectedTarget.type.toUpperCase() : "FOCUS"}
                   </p>
 
-                  <div className="mt-6 w-full space-y-2">
+                  <div className="mt-4 w-full space-y-2 sm:mt-6">
                     <div className="flex items-center justify-between gap-4 text-caption text-text-secondary">
                       <span>Time remaining</span>
                       <span className="font-mono tabular-nums">
@@ -823,6 +790,54 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     </div>
                   </div>
                 </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button
+                    type="button"
+                    size="lg"
+                    onClick={toggleTimer}
+                    disabled={!canStartFocus}
+                    aria-describedby={!selectedTarget ? "focus-start-hint" : undefined}
+                  >
+                    {isRunning ? (
+                      <Pause className="h-5 w-5" aria-hidden="true" />
+                    ) : (
+                      <Play className="h-5 w-5" aria-hidden="true" />
+                    )}
+                    {isRunning ? "Pause" : isPaused ? "Continue" : "Start focus"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="lg"
+                    onClick={() => {
+                      awardedRunRef.current = null;
+                      setAwardedXp(null);
+                      useFocusTimerStore.getState().resetRun();
+                    }}
+                  >
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" /> Reset
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="lg"
+                    aria-expanded={showOnboarding}
+                    aria-controls="focus-tips"
+                    onClick={showOnboarding ? dismissOnboarding : () => setShowOnboarding(true)}
+                  >
+                    <Info className="h-4 w-4" aria-hidden="true" /> Tips
+                  </Button>
+                </div>
+                {!selectedTarget && (
+                  <p id="focus-start-hint" className="text-center text-small text-text-secondary">
+                    Select a target from Today or the library, or enter a freeform intention.
+                  </p>
+                )}
+                <p id="focus-tips" hidden={!showOnboarding} className="w-full rounded-control bg-bg-elevated p-3 text-small text-text-secondary">
+                  Pick one thing to work on. Use a preset or set your own duration.
+                  Open the target in your workspace to take notes. Finish your session to earn XP.
+                </p>
 
                 <div
                   className="grid w-full gap-2 sm:grid-cols-2"
@@ -887,51 +902,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                   </div>
                 </form>
 
-                <div className="flex flex-wrap items-center justify-center gap-3">
-                  <Button
-                    type="button"
-                    size="lg"
-                    onClick={toggleTimer}
-                    disabled={!canStartFocus}
-                    title={
-                      !selectedTarget
-                        ? "Select a target from Today or the library to start"
-                        : undefined
-                    }
-                    aria-describedby={
-                      !selectedTarget ? "focus-start-hint" : undefined
-                    }
-                  >
-                    {isRunning ? (
-                      <Pause className="h-5 w-5" aria-hidden="true" />
-                    ) : (
-                      <Play className="h-5 w-5" aria-hidden="true" />
-                    )}
-                    {isRunning ? "Pause" : isPaused ? "Continue" : "Start focus"}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="lg"
-                    onClick={() => {
-                      awardedRunRef.current = null;
-                      setAwardedXp(null);
-                      useFocusTimerStore.getState().resetRun();
-                    }}
-                  >
-                    <RotateCcw className="h-4 w-4" aria-hidden="true" /> Reset
-                  </Button>
-                </div>
-                {!selectedItem && (
-                  <p
-                    id="focus-start-hint"
-                    className="text-center text-small text-text-secondary"
-                  >
-                    Select a target from Today or the library to enable Start
-                    focus.
-                  </p>
-                )}
-
                 <div className="flex w-full max-w-sm flex-wrap items-center justify-center gap-2 border-t border-border-subtle pt-4">
                   <Button
                     type="button"
@@ -969,15 +939,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     {isNotificationEnabled ? "Notifications on" : "Notifications off"}
                   </Button>
 
-                  <span className="h-4 w-px bg-border-subtle" aria-hidden="true" />
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => setShowOnboarding(true)}
-                  >
-                    <Info aria-hidden="true" /> Tips
-                  </Button>
                 </div>
               </div>
 

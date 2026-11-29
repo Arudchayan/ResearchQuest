@@ -6,31 +6,28 @@ import {
   ActivityLogIcon,
 } from "@radix-ui/react-icons";
 import {
-  FileText,
-  Lightbulb,
-  CheckSquare,
   Sun,
   Moon,
   Flame,
   Database,
   Keyboard,
   Maximize2,
-  Hash,
-  BookOpen,
-  Inbox,
-  LayoutDashboard,
-  Target,
 } from "lucide-react";
 import { useAppStore } from "../../../store/appStore";
 import { cn } from "../../../lib/utils";
 import { supabase, isDemoMode } from "../../../lib/supabase";
 import { navigateToView, pathForView } from "../../../lib/softNavigation";
-import type { AppView } from "../../../lib/router";
+import { libraryItems, planItems } from "./navigation";
 import { XPExplainer } from "../XPExplainer";
 import { ProfileDialog } from "../ProfileDialog";
 import { DataManagementDialog } from "../../settings/DataManagementDialog";
 import { useShallow } from "zustand/react/shallow";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../../ui/tooltip";
+
+const navGroups = [
+  { label: "Plan", items: planItems },
+  { label: "Library", items: libraryItems },
+];
 
 export function Sidebar() {
   const {
@@ -67,33 +64,6 @@ export function Sidebar() {
         handleOpenDataManagement,
       );
   }, []);
-
-  const navGroups: {
-    id: "plan" | "library";
-    label: string;
-    items: { id: AppView; label: string; icon: typeof FileText }[];
-  }[] = [
-    {
-      id: "plan",
-      label: "Plan",
-      items: [
-        { id: "dashboard", label: "Today", icon: LayoutDashboard },
-        { id: "tasks", label: "Tasks", icon: CheckSquare },
-        { id: "focus", label: "Focus Studio", icon: Target },
-      ],
-    },
-    {
-      id: "library",
-      label: "Library",
-      items: [
-        { id: "notes", label: "Notes", icon: FileText },
-        { id: "papers", label: "Papers", icon: BookOpen },
-        { id: "ideas", label: "Ideas", icon: Lightbulb },
-        { id: "topics", label: "Topics", icon: Hash },
-        { id: "feeds", label: "Feeds", icon: Inbox },
-      ],
-    },
-  ];
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
@@ -151,7 +121,7 @@ export function Sidebar() {
 
       <nav aria-label="Primary" className="sidebar-scroll min-h-0 flex-1 space-y-6 overflow-y-auto px-4">
         {navGroups.map((group) => (
-          <div key={group.id}>
+          <div key={group.label}>
             <h2 className="mb-1 px-3 font-mono text-caption uppercase tracking-wider text-text-tertiary">
               {group.label}
             </h2>
@@ -159,7 +129,7 @@ export function Sidebar() {
               {group.items.map((item) => (
           <a
             key={item.id}
-            href={item.id === "dashboard" ? "/" : `/${item.id}`}
+            href={pathForView(item.id)}
             onClick={(e) => {
               // Allow default behavior (new tab) if modifier keys are pressed
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {

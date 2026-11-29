@@ -73,6 +73,39 @@ test.describe("a11y interactions", () => {
       page.getByRole("link", { name: "Skip to content" }),
     ).toBeFocused();
   });
+
+  test("mobile sheets contain focus, expose the current view, and soft-navigate", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await gotoDemoView(page, "/tasks");
+    const nav = page.getByRole("navigation", { name: "Primary" });
+    const library = nav.getByRole("button", { name: "Library" });
+    const quickAdd = nav.getByRole("button", { name: "Quick add" });
+    const documentStart = await page.evaluate(() => performance.timeOrigin);
+
+    await quickAdd.focus();
+    await page.keyboard.press("Enter");
+    const addSheet = page.getByRole("dialog", { name: "Quick add" });
+    await expect(addSheet.getByRole("button", { name: "New Note" })).toBeFocused();
+    await assertFocusContained(page, '[role="dialog"]', 5);
+    await page.keyboard.press("Escape");
+    await expect(quickAdd).toBeFocused();
+    await quickAdd.click();
+    await expect(addSheet).toBeVisible();
+    await page.mouse.click(10, 10);
+    await expect(addSheet).toBeHidden();
+
+    await library.click();
+    await page.getByRole("dialog", { name: "Library" }).getByRole("link", { name: "Feeds" }).click();
+    await expect(page).toHaveURL(/\/feeds$/);
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart);
+    await library.click();
+    const librarySheet = page.getByRole("dialog", { name: "Library" });
+    await expect(librarySheet.getByRole("link", { name: "Feeds" })).toHaveAttribute("aria-current", "page");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(librarySheet).toHaveCount(0);
+    await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Tasks" }).click();
+    await expect(page).toHaveURL(/\/tasks$/);
+  });
 });
 
 test.describe("reduced motion", () => {

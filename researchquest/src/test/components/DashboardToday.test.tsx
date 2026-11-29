@@ -109,6 +109,7 @@ describe("Dashboard Today plan", () => {
     useTodayPlanStore.setState({
       dayKey: todayKey(),
       orderedIds: [],
+      displayOrder: [],
       pendingFocusTaskId: null,
     });
     window.history.replaceState(null, "", "/");
@@ -162,7 +163,7 @@ describe("Dashboard Today plan", () => {
     ).toBeNull();
   });
 
-  it("quick-adds a task onto Today without implicitly pinning due-today rows", async () => {
+  it("moves an automatically included task ahead of a pinned task without pinning it", async () => {
     resetStore({
       tasks: [
         fakeTask({ id: "t-today", title: "Submit abstract", due_date: dateOffset(0) }),
@@ -187,10 +188,13 @@ describe("Dashboard Today plan", () => {
       "Open task: Submit abstract",
     ]);
 
-    // Reordering across the pinned/due-today boundary must not pin the
-    // due-today row into the persisted order.
     fireEvent.click(screen.getByRole("button", { name: "Move Gym down" }));
+    expect(screen.getAllByRole("button", { name: /^Open task:/ })).toEqual([
+      screen.getByRole("button", { name: "Open task: Submit abstract" }),
+      screen.getByRole("button", { name: "Open task: Gym" }),
+    ]);
     expect(useTodayPlanStore.getState().orderedIds).toEqual(["created-Gym"]);
+    expect(useTodayPlanStore.getState().displayOrder).toEqual(["t-today", "created-Gym"]);
   });
 
   it("offers an explicit unpin control per pinned row", () => {

@@ -127,7 +127,7 @@ describe("PR12 layout wrappers + containment (static guards)", () => {
     const feeds = src("src/components/feeds/FeedsView.tsx");
     expect(feeds).not.toContain("const ingestReady = (sourceCount ?? 0) > 0");
     expect(feeds).not.toContain("const visibleItems = ingestReady ? items : []");
-    expect(feeds).toContain("Source and RSS management is not fully shipped");
+    expect(feeds).toContain("Adding a source does not start automatic RSS ingestion");
     expect(feeds).not.toContain("visibleItems.map");
     expect(feeds).toContain("items.map((item) => (");
     expect(feeds).toContain("Load older");

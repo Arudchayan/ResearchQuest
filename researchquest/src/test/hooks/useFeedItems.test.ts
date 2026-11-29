@@ -14,7 +14,7 @@ import {
   paperMatchesFeedItem,
   useFeedItems,
 } from "../../hooks/useFeedItems";
-import { useFeedItemsStore } from "../../store/feedItemsStore";
+import { clearListCache } from "../../lib/idbCache";
 import type { FeedItem } from "../../types/database";
 
 vi.mock("sonner", () => ({
@@ -541,8 +541,8 @@ describe("paperMatchesFeedItem", () => {
 describe("useFeedItems missing-env path", () => {
   const fetchMock = vi.fn();
 
-  beforeEach(() => {
-    useFeedItemsStore.setState({ items: [], loading: true, error: null });
+  beforeEach(async () => {
+    await clearListCache();
     vi.stubEnv("VITE_SUPABASE_URL", "");
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockReset();
@@ -558,14 +558,15 @@ describe("useFeedItems missing-env path", () => {
   });
 
   it("promoteFeedItem fails closed without calling fetch when the URL is not configured", async () => {
-    useFeedItemsStore.setState({
-      items: [createFeedItem()],
-      loading: false,
-      error: null,
-    });
+    mockSupabaseClient.from.mockImplementation((table: string) =>
+      table === "feed_items"
+        ? createBuilder({ data: [createFeedItem()], count: 1 })
+        : createBuilder({ data: [] }),
+    );
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     try {
-      const { result } = renderHook(() => useFeedItems("user-1"));
+      const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "new" }));
+      await waitFor(() => expect(result.current.items).toHaveLength(1));
 
       let promoted: unknown = "unset";
       await act(async () => {
@@ -575,7 +576,7 @@ describe("useFeedItems missing-env path", () => {
       expect(promoted).toBeNull();
       expect(fetchMock).not.toHaveBeenCalled();
       await waitFor(() => {
-        expect(result.current.error).toBe("Failed to promote feed item");
+        expect(result.current.error).toBe("Supabase URL is not configured.");
       });
     } finally {
       confirmSpy.mockRestore();
@@ -586,8 +587,8 @@ describe("useFeedItems missing-env path", () => {
 describe("useFeedItems paged inbox", () => {
   const fetchMock = vi.fn();
 
-  beforeEach(() => {
-    useFeedItemsStore.setState({ items: [], loading: true, error: null });
+  beforeEach(async () => {
+    await clearListCache();
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockReset();
@@ -615,22 +616,17 @@ describe("useFeedItems paged inbox", () => {
     vi.unstubAllGlobals();
   });
 
-  it("applies status/type filters server-side and uses an exact head count", async () => {
+  it("loads one server-filtered page with its exact count and opens one subscription", async () => {
     const listBuilder = createBuilder({
-      data: [createFeedItem()],
-      count: null,
+      data: [createFeedItem({ type: "job" })],
+      count: 859,
     });
-    const countBuilder = createBuilder({ data: [], count: 859 });
-    mockSupabaseClient.from.mockImplementation(() => {
-      const select = mockSupabaseClient.from.mock.calls.length;
-      return select % 2 === 1 ? listBuilder : countBuilder;
-    });
+    mockSupabaseClient.from.mockReturnValue(listBuilder);
 
-    const { result } = renderHook(() =>
+    const { result, unmount } = renderHook(() =>
       useFeedItems("user-1", {
         type: "job",
         status: "new",
-        paged: true,
       }),
     );
 
@@ -639,14 +635,14 @@ describe("useFeedItems paged inbox", () => {
     });
 
     expect(result.current.totalCount).toBe(859);
+    expect(listBuilder.select).toHaveBeenCalledWith("*", { count: "exact" });
     expect(listBuilder.eq).toHaveBeenCalledWith("type", "job");
     expect(listBuilder.eq).toHaveBeenCalledWith("status", "new");
-    expect(countBuilder.select).toHaveBeenCalledWith("*", {
-      count: "exact",
-      head: true,
-    });
-    expect(countBuilder.eq).toHaveBeenCalledWith("type", "job");
-    expect(countBuilder.eq).toHaveBeenCalledWith("status", "new");
+    expect(mockSupabaseClient.from).toHaveBeenCalledTimes(1);
+    expect(mockSupabaseClient.channel).toHaveBeenCalledTimes(1);
+    const subscription = mockSupabaseClient.channel.mock.results[0]?.value.subscribe.mock.results[0]?.value;
+    unmount();
+    expect(subscription?.unsubscribe).toHaveBeenCalledTimes(1);
   });
 
   it("loadOlder pages with a keyset cursor instead of replacing the first page", async () => {
@@ -655,30 +651,12 @@ describe("useFeedItems paged inbox", () => {
       id: "item-2",
       published_at: "2026-01-01T00:00:00.000Z",
     });
-    let listCalls = 0;
-    mockSupabaseClient.from.mockImplementation(() => {
-      const isCount = mockSupabaseClient.from.mock.calls.some(
-        (call, index, calls) =>
-          calls[index] === call &&
-          false,
-      );
-      void isCount;
-      listCalls += 1;
-      if (listCalls === 1) {
-        return createBuilder({ data: [firstPage] });
-      }
-      if (listCalls === 2) {
-        return createBuilder({ data: [], count: 2 });
-      }
-      if (listCalls === 3) {
-        const olderBuilder = createBuilder({ data: [older] });
-        return olderBuilder;
-      }
-      return createBuilder({ data: [], count: 2 });
-    });
+    mockSupabaseClient.from
+      .mockReturnValueOnce(createBuilder({ data: [firstPage], count: 2 }))
+      .mockReturnValueOnce(createBuilder({ data: [older] }));
 
     const { result } = renderHook(() =>
-      useFeedItems("user-1", { type: "all", status: "new", paged: true }),
+      useFeedItems("user-1", { type: "all", status: "new" }),
     );
 
     await waitFor(() => {
@@ -697,15 +675,13 @@ describe("useFeedItems paged inbox", () => {
     });
   });
 
-  it("archiveMatchingFeedItems confirms the exact count, updates once, and rolls back on error", async () => {
+  it("confirms the exact archive count, writes once, and keeps the list intact on error", async () => {
     const item = createFeedItem();
     const builders: ReturnType<typeof createBuilder>[] = [];
     mockSupabaseClient.from.mockImplementation(() => {
       const next = builders.length === 0
-        ? createBuilder({ data: [item] })
+        ? createBuilder({ data: [item], count: 3 })
         : builders.length === 1
-        ? createBuilder({ data: [], count: 3 })
-        : builders.length === 2
         ? createBuilder({ data: [], count: 3 })
         : createBuilder({ data: null, error: { message: "archive failed" } });
       builders.push(next);
@@ -714,7 +690,7 @@ describe("useFeedItems paged inbox", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
     const { result } = renderHook(() =>
-      useFeedItems("user-1", { type: "all", status: "new", paged: true }),
+      useFeedItems("user-1", { type: "all", status: "new" }),
     );
 
     await waitFor(() => {
@@ -758,7 +734,7 @@ describe("useFeedItems paged inbox", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
     const { result } = renderHook(() =>
-      useFeedItems("user-1", { type: "all", status: "new", paged: true }),
+      useFeedItems("user-1", { type: "all", status: "new" }),
     );
     await waitFor(() => {
       expect(result.current.items).toHaveLength(1);
@@ -816,7 +792,7 @@ describe("useFeedItems paged inbox", () => {
           : listBuilders.length === 1
           ? []
           : [older],
-        count: listBuilders.length === 1 ? 3 : null,
+        count: listBuilders.length === 0 ? 3 : listBuilders.length === 1 ? 4 : null,
       });
       listBuilders.push(next);
       return next;
@@ -848,7 +824,7 @@ describe("useFeedItems paged inbox", () => {
     });
 
     const { result } = renderHook(() =>
-      useFeedItems("user-1", { type: "all", status: "new", paged: true }),
+      useFeedItems("user-1", { type: "all", status: "new" }),
     );
     await waitFor(() => {
       expect(result.current.items).toHaveLength(1);
@@ -864,7 +840,7 @@ describe("useFeedItems paged inbox", () => {
     });
 
     expect(result.current.items.map((item) => item.id)).toEqual(["item-1"]);
-    expect(result.current.totalCount).toBe(4);
+    await waitFor(() => expect(result.current.totalCount).toBe(4));
 
     await act(async () => {
       await result.current.loadOlderFeedItems();
@@ -887,13 +863,12 @@ describe("useFeedItems paged inbox", () => {
     let listCalls = 0;
     mockSupabaseClient.from.mockImplementation(() => {
       listCalls += 1;
-      if (listCalls === 1) return createBuilder({ data: [newest] });
-      if (listCalls === 2) return createBuilder({ data: [], count: 851 });
+      if (listCalls === 1) return createBuilder({ data: [newest], count: 851 });
       return createBuilder({ data: [] });
     });
 
     const { result } = renderHook(() =>
-      useFeedItems("user-1", { type: "all", status: "new", paged: true }),
+      useFeedItems("user-1", { type: "all", status: "new" }),
     );
     await waitFor(() => {
       expect(result.current.totalCount).toBe(851);
@@ -909,19 +884,16 @@ describe("useFeedItems paged inbox", () => {
 
   it("toasts a Load older failure and keeps the loaded page", async () => {
     const newest = createFeedItem({ id: "item-1" });
-    let listCalls = 0;
-    mockSupabaseClient.from.mockImplementation(() => {
-      listCalls += 1;
-      if (listCalls === 1) return createBuilder({ data: [newest] });
-      if (listCalls === 2) return createBuilder({ data: [], count: 200 });
-      return createBuilder({
-        data: null,
-        error: { message: "n.or is not a function" },
-      });
-    });
+    const older = createFeedItem({ id: "item-2", published_at: null });
+    const failingPage = createBuilder({ error: { message: "Connection lost" } });
+    const retryPage = createBuilder({ data: [older] });
+    mockSupabaseClient.from
+      .mockReturnValueOnce(createBuilder({ data: [newest], count: 2 }))
+      .mockReturnValueOnce(failingPage)
+      .mockReturnValueOnce(retryPage);
 
     const { result } = renderHook(() =>
-      useFeedItems("user-1", { type: "all", status: "new", paged: true }),
+      useFeedItems("user-1", { type: "all", status: "new" }),
     );
     await waitFor(() => {
       expect(result.current.items).toHaveLength(1);
@@ -932,8 +904,13 @@ describe("useFeedItems paged inbox", () => {
     });
 
     expect(result.current.items).toEqual([newest]);
-    expect(result.current.error).toMatch(/n\.or is not a function/i);
+    expect(result.current.error).toBe("Connection lost");
     expect(toast.error).toHaveBeenCalled();
+    await act(async () => { await result.current.retryFeedItems(); });
+    expect(retryPage.or).toHaveBeenCalledWith(failingPage.or.mock.calls[0]?.[0]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.items.map(({ id }) => id)).toEqual(["item-1", "item-2"]);
+    expect(result.current.hasMore).toBe(false);
   });
 
   it("freezes the older-than cutoff and toasts the actual updated row count", async () => {
@@ -941,19 +918,19 @@ describe("useFeedItems paged inbox", () => {
     const builders: ReturnType<typeof createBuilder>[] = [];
     mockSupabaseClient.from.mockImplementation(() => {
       const next = builders.length === 0
-        ? createBuilder({ data: [item] })
+        ? createBuilder({ data: [item], count: 1 })
         : builders.length === 1
-        ? createBuilder({ data: [], count: 1 })
-        : builders.length === 2
         ? createBuilder({ data: [], count: 3 })
-        : createBuilder({ data: [{ id: "a" }, { id: "b" }] });
+        : builders.length === 2
+        ? createBuilder({ data: [{ id: "a" }, { id: "b" }] })
+        : createBuilder({ data: [], count: 0 });
       builders.push(next);
       return next;
     });
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
     const { result } = renderHook(() =>
-      useFeedItems("user-1", { type: "all", status: "new", paged: true }),
+      useFeedItems("user-1", { type: "all", status: "new" }),
     );
     await waitFor(() => {
       expect(result.current.totalCount).toBe(1);
@@ -985,7 +962,7 @@ describe("useFeedItems paged inbox", () => {
     });
 
     const { result } = renderHook(() =>
-      useFeedItems("user-1", { type: "all", status: "new", paged: true }),
+      useFeedItems("user-1", { type: "all", status: "new" }),
     );
 
     let archived = true;
@@ -1021,14 +998,13 @@ describe("useFeedItems paged inbox", () => {
         return createBuilder({ data: [existingPaper] });
       }
       feedCalls += 1;
-      if (feedCalls === 1) return createBuilder({ data: [item] });
-      if (feedCalls === 2) return createBuilder({ data: [], count: 1 });
+      if (feedCalls === 1) return createBuilder({ data: [item], count: 1 });
       return createBuilder({ data: promotedItem });
     });
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
     const { result } = renderHook(() =>
-      useFeedItems("user-1", { type: "all", status: "new", paged: true }),
+      useFeedItems("user-1", { type: "all", status: "new" }),
     );
     await waitFor(() => {
       expect(result.current.items).toHaveLength(1);
@@ -1068,17 +1044,18 @@ describe("useFeedItems paged inbox", () => {
         return builder;
       }
       if (listCalls === 2) {
-        return createBuilder({ data: [jobItem] });
+        return createBuilder({ data: [jobItem], count: 1 });
       }
       return createBuilder({ data: [], count: 1 });
     });
 
     const { result, rerender } = renderHook(
       ({ type }: { type: "all" | "job" }) =>
-        useFeedItems("user-1", { type, status: "new", paged: true }),
+        useFeedItems("user-1", { type, status: "new" }),
       { initialProps: { type: "all" as const } },
     );
 
+    await waitFor(() => expect(mockSupabaseClient.from).toHaveBeenCalledTimes(1));
     rerender({ type: "job" });
     await waitFor(() => {
       expect(result.current.items[0]?.id).toBe("job-1");
@@ -1089,5 +1066,79 @@ describe("useFeedItems paged inbox", () => {
     });
 
     expect(result.current.items.map((item) => item.id)).toEqual(["job-1"]);
+  });
+
+  it("replays an off-window delete during a pending page and reconciles the exact count", async () => {
+    const newest = createFeedItem();
+    const older = createFeedItem({ id: "older", published_at: null });
+    let resolvePage!: (page: unknown) => void;
+    const pendingPage = new Promise((resolve) => { resolvePage = resolve; });
+    const olderPage = createBuilder();
+    olderPage.then = (settle: (value: unknown) => unknown) => pendingPage.then(settle);
+    mockSupabaseClient.from
+      .mockReturnValueOnce(createBuilder({ data: [newest], count: 2 }))
+      .mockReturnValueOnce(olderPage)
+      .mockReturnValueOnce(createBuilder({ count: 1 }));
+
+    const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "new" }));
+    await waitFor(() => expect(result.current.totalCount).toBe(2));
+    const onEvent = mockSupabaseClient.channel.mock.results[0]?.value.on.mock.calls[0]?.[2];
+    act(() => { void result.current.loadOlderFeedItems(); });
+    act(() => onEvent({ eventType: "DELETE", new: null, old: { id: older.id } }));
+    await act(async () => resolvePage({ data: [older], error: null }));
+
+    await waitFor(() => expect(result.current.totalCount).toBe(1));
+    expect(result.current.items).toEqual([newest]);
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  it("counts promotion and Undo once each, including when the filter changes before Undo", async () => {
+    const item = createFeedItem();
+    const promoted = { ...item, status: "promoted" };
+    const second = createFeedItem({ id: "item-2" });
+    const headAfterPromotion = createBuilder({ count: 1 });
+    const undoUpdate = createBuilder({ data: item });
+    const headAfterUndo = createBuilder({ count: 2 });
+    mockSupabaseClient.from
+      .mockReturnValueOnce(createBuilder({ data: [item, second], count: 2 }))
+      .mockReturnValueOnce(headAfterPromotion)
+      .mockReturnValueOnce(createBuilder({ data: [second], count: 1 }))
+      .mockReturnValueOnce(undoUpdate)
+      .mockReturnValueOnce(headAfterUndo);
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ target: "task", entity: { id: "task-1" }, item: promoted }),
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      const { result, rerender } = renderHook(
+        ({ type }: { type: "all" | "paper" }) => useFeedItems("user-1", { type, status: "new" }),
+        { initialProps: { type: "all" as const } },
+      );
+      await waitFor(() => expect(result.current.totalCount).toBe(2));
+      await act(async () => { await result.current.promoteFeedItem(item.id, "task"); });
+      const channel = mockSupabaseClient.channel.mock.results[0]?.value;
+      act(() => channel.on.mock.calls[0][2]({ eventType: "UPDATE", new: promoted, old: item }));
+      await waitFor(() => expect(result.current.totalCount).toBe(1));
+      expect(result.current.items).toEqual([second]);
+      expect(headAfterPromotion.select).toHaveBeenCalledTimes(1);
+
+      rerender({ type: "paper" });
+      await waitFor(() => expect(result.current.items).toEqual([second]));
+      const undo = vi.mocked(toast.success).mock.calls[0]?.[1]?.action;
+      if (!undo || !("onClick" in undo)) throw new Error("Expected a promotion Undo action");
+      await act(async () => { undo.onClick({} as never); });
+      const active = mockSupabaseClient.channel.mock.results[1]?.value;
+      act(() => active.on.mock.calls[0][2]({ eventType: "UPDATE", new: item, old: promoted }));
+
+      await waitFor(() => expect(result.current.totalCount).toBe(2));
+      expect(result.current.items.map(({ id }) => id).sort()).toEqual(["item-1", "item-2"]);
+      expect(undoUpdate.update).toHaveBeenCalledWith({ status: "new" });
+      await waitFor(() => expect(headAfterUndo.select).toHaveBeenCalledTimes(1));
+      expect(headAfterUndo.eq).toHaveBeenCalledWith("type", "paper");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      confirmSpy.mockRestore();
+    }
   });
 });

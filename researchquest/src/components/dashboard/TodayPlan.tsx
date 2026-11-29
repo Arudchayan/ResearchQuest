@@ -32,22 +32,23 @@ export function TodayPlan({
   const tasks = useTasksStore((state) => state.tasks);
   const setSelectedTask = useTasksStore((state) => state.setSelectedTask);
   const { createTask, completeTask } = useTasks(userId, { owner: false });
-  const { orderedIds, pin, unpin, setOrder, setPendingFocusTaskId } = useTodayPlanStore(
+  const { dayKey, orderedIds, displayOrder, pin, unpin, setDisplayOrder, setPendingFocusTaskId } = useTodayPlanStore(
     useShallow((state) => ({
+      dayKey: state.dayKey,
       orderedIds: state.orderedIds,
+      displayOrder: state.displayOrder,
       pin: state.pin,
       unpin: state.unpin,
-      setOrder: state.setOrder,
+      setDisplayOrder: state.setDisplayOrder,
       setPendingFocusTaskId: state.setPendingFocusTaskId,
     })),
   );
   const [draft, setDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
 
   const todayTasks = useMemo(
-    () => resolveTodayTasks(tasks),
-    [tasks, orderedIds],
+    () => resolveTodayTasks(tasks, { dayKey, orderedIds, displayOrder }),
+    [tasks, dayKey, orderedIds, displayOrder],
   );
   const pinnedIds = useMemo(() => new Set(orderedIds), [orderedIds]);
 
@@ -82,48 +83,14 @@ export function TodayPlan({
     [createTask, draft, pin, submitting],
   );
 
-  const persistVisibleOrder = useCallback(
-    (visible: { id: string }[]) => {
-      // Reorder must not implicitly pin pure due-today rows: only ids that
-      // are already pinned join the persisted order.
-      const pinned = new Set(useTodayPlanStore.getState().orderedIds);
-      setOrder(visible.map((task) => task.id).filter((id) => pinned.has(id)));
-    },
-    [setOrder],
-  );
-
-  const moveVisible = useCallback(
-    (taskId: string, direction: -1 | 1) => {
-      const index = todayTasks.findIndex((task) => task.id === taskId);
-      if (index < 0) return;
-      const next = index + direction;
-      if (next < 0 || next >= todayTasks.length) return;
-      const reordered = [...todayTasks];
-      const [removed] = reordered.splice(index, 1);
-      if (!removed) return;
-      reordered.splice(next, 0, removed);
-      persistVisibleOrder(reordered);
-    },
-    [persistVisibleOrder, todayTasks],
-  );
-
-  const moveVisibleToIndex = useCallback(
-    (taskId: string, toIndex: number) => {
-      const from = todayTasks.findIndex((task) => task.id === taskId);
-      if (from < 0) return;
-      const bounded = Math.max(0, Math.min(toIndex, todayTasks.length - 1));
-      if (from === bounded) {
-        // No-op: persisting here would implicitly pin pure due-today rows.
-        return;
-      }
-      const reordered = [...todayTasks];
-      const [removed] = reordered.splice(from, 1);
-      if (!removed) return;
-      reordered.splice(bounded, 0, removed);
-      persistVisibleOrder(reordered);
-    },
-    [persistVisibleOrder, todayTasks],
-  );
+  const moveTask = (from: number, to: number) => {
+    const task = todayTasks[from];
+    if (!task || from === to || to < 0 || to >= todayTasks.length) return;
+    const ids = todayTasks.map(({ id }) => id);
+    ids.splice(from, 1);
+    ids.splice(to, 0, task.id);
+    setDisplayOrder(ids);
+  };
 
   const handleToggleComplete = useCallback(
     (taskId: string, completed: boolean) => {
@@ -215,7 +182,6 @@ export function TodayPlan({
                 key={task.id}
                 draggable
                 onDragStart={(event) => {
-                  setDraggingId(task.id);
                   event.dataTransfer.setData("text/plain", task.id);
                   event.dataTransfer.effectAllowed = "move";
                 }}
@@ -225,13 +191,9 @@ export function TodayPlan({
                 }}
                 onDrop={(event) => {
                   event.preventDefault();
-                  const sourceId =
-                    event.dataTransfer.getData("text/plain") || draggingId;
-                  setDraggingId(null);
-                  if (!sourceId || sourceId === task.id) return;
-                  moveVisibleToIndex(sourceId, index);
+                  const sourceId = event.dataTransfer.getData("text/plain");
+                  moveTask(todayTasks.findIndex(({ id }) => id === sourceId), index);
                 }}
-                onDragEnd={() => setDraggingId(null)}
                 className="flex items-center gap-2 p-2 hover:bg-bg-elevated"
               >
                 <input
@@ -281,9 +243,7 @@ export function TodayPlan({
                     type="button"
                     aria-label={`Move ${task.title} up`}
                     disabled={index === 0}
-                    onClick={() => {
-                      moveVisible(task.id, -1);
-                    }}
+                    onClick={() => moveTask(index, index - 1)}
                     className="inline-flex min-h-6 min-w-8 items-center justify-center text-text-tertiary hover:text-text-primary disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
                   >
                     <ChevronUp className="h-4 w-4" aria-hidden="true" />
@@ -292,9 +252,7 @@ export function TodayPlan({
                     type="button"
                     aria-label={`Move ${task.title} down`}
                     disabled={index === todayTasks.length - 1}
-                    onClick={() => {
-                      moveVisible(task.id, 1);
-                    }}
+                    onClick={() => moveTask(index, index + 1)}
                     className="inline-flex min-h-6 min-w-8 items-center justify-center text-text-tertiary hover:text-text-primary disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
                   >
                     <ChevronDown className="h-4 w-4" aria-hidden="true" />
