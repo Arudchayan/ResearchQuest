@@ -28,7 +28,7 @@ import {
 import { logger } from "../../utils/logger";
 import { toast } from "sonner";
 import { useAppStore } from "../../store/appStore";
-import { InlineError } from "../ui/ErrorFallback";
+import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { PageHeader } from "../ui/PageHeader";
@@ -371,7 +371,7 @@ export function TaskManager() {
     }
   };
 
-  if (loading) {
+  if (loading && tasks.length === 0) {
     return (
       <div className="p-4 sm:p-6">
         <ListSkeleton count={6} itemType="task" />
@@ -593,14 +593,9 @@ export function TaskManager() {
         </div>
       </div>
 
-      {tasksSyncError && (
-        <InlineError
-          message={tasksSyncError.message}
-          className="mx-4 mt-4 sm:mx-6"
-        />
-      )}
+      <SyncErrorNotice error={tasksSyncError} className="mx-4 mt-4 shrink-0 sm:mx-6" />
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-        {sortedTasks.length === 0 ? (
+        {sortedTasks.length === 0 ? !tasksSyncError && (
           <EmptyState
             className="min-h-64 py-16"
             icon={<CheckCircle2 className="h-6 w-6" />}

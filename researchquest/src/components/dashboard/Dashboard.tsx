@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, type ReactElement, type ReactNode } from "react";
 import { getTopN } from "../../utils/collections";
 import {
   FileText,
@@ -10,6 +10,7 @@ import {
   BookOpen,
   Lightbulb,
   Hash,
+  type LucideIcon,
 } from "lucide-react";
 import {
   ActivityLogIcon,
@@ -25,7 +26,7 @@ import {
 import { useShallow } from "zustand/react/shallow";
 import { getLevelTitle } from "../../utils/gamification";
 import { ListSkeleton } from "../ui/Skeleton";
-import { InlineError } from "../ui/ErrorFallback";
+import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { Badge, type BadgeVariant } from "../ui/Badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
@@ -36,6 +37,7 @@ import type { Idea, Note, Paper, Task, TopicWithCounts } from "../../types/datab
 import { navigateToView } from "../../lib/softNavigation";
 import { isDemoMode } from "../../lib/supabase";
 import { formatDueDate } from "../../utils/time";
+import type { DataSyncResource } from "../../store/shellStore";
 
 type DashboardView = "notes" | "papers" | "focus" | "tasks" | "ideas" | "topics";
 
@@ -66,17 +68,107 @@ const SectionIndex = ({ number, label }: SectionIndexProps) => (
   </span>
 );
 
+function DashboardSection({
+  resource,
+  number,
+  title,
+  icon: Icon,
+  viewLabel,
+  onOpen,
+  loading,
+  empty,
+  children,
+}: {
+  resource: DataSyncResource;
+  number: string;
+  title: string;
+  icon: LucideIcon;
+  viewLabel: string;
+  onOpen: () => void;
+  loading: boolean;
+  empty: { title: string; description: string; action: string };
+  children: ReactElement[];
+}) {
+  const error = useShellStore((state) => state.dataSyncErrors?.[resource] ?? null);
+  const itemType = {
+    notes: "note",
+    papers: "paper",
+    ideas: "idea",
+    topics: "topic",
+    tasks: "task",
+  } as const;
+
+  return (
+    <section>
+      <SectionIndex number={number} label={title} />
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle pb-2">
+        <h2 className="flex min-w-0 items-center gap-2 font-serif text-body-lg font-bold text-text-primary">
+          <Icon className="h-5 w-5 shrink-0 text-text-tertiary" aria-hidden="true" />
+          {title}
+        </h2>
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          onClick={onOpen}
+          className="shrink-0 px-0 text-small uppercase tracking-wider"
+        >
+          {viewLabel} <ArrowRightIcon aria-hidden="true" />
+        </Button>
+      </div>
+      <SyncErrorNotice error={error} className="mb-4" />
+      <div className="space-y-3">
+        {children.length > 0 ? children : loading ? (
+          <ListSkeleton count={3} itemType={itemType[resource]} />
+        ) : !error && (
+          <EmptyState
+            icon={<Icon className="h-5 w-5" />}
+            title={empty.title}
+            description={empty.description}
+            className="rounded-surface border border-dashed border-border-strong bg-bg-elevated"
+            action={
+              <Button type="button" variant="outline" onClick={onOpen}>
+                <Plus aria-hidden="true" /> {empty.action}
+              </Button>
+            }
+          />
+        )}
+      </div>
+    </section>
+  );
+}
+
+function DashboardItem({
+  onOpen,
+  className,
+  children,
+}: {
+  onOpen: () => void;
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card className="overflow-hidden transition-colors hover:border-border-strong">
+      <button
+        type="button"
+        onClick={onOpen}
+        className={`w-full text-left transition-colors hover:bg-bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 ${className}`}
+      >
+        {children}
+      </button>
+    </Card>
+  );
+}
+
 export function Dashboard() {
   // Item 31: subscribe per domain store (shell/library/topics/tasks) instead
   // of the old 18-key god-store subscription, so Dashboard only re-renders
   // when data it actually renders changes.
-  const { user, focusSessionSecondsToday, dataSyncErrors, retryDataSync } =
+  const { user, focusSessionSecondsToday } =
     useShellStore(
       useShallow((state) => ({
         user: state.user,
         focusSessionSecondsToday: state.focusSessionSecondsToday,
-        dataSyncErrors: state.dataSyncErrors,
-        retryDataSync: state.retryDataSync,
       })),
     );
   const {
@@ -251,33 +343,6 @@ export function Dashboard() {
     [navigateTo, setSelectedTopic],
   );
 
-  const handleRetryNotes = useCallback(
-    () => retryDataSync("notes"),
-    [retryDataSync],
-  );
-  const handleRetryPapers = useCallback(
-    () => retryDataSync("papers"),
-    [retryDataSync],
-  );
-  const handleRetryIdeas = useCallback(
-    () => retryDataSync("ideas"),
-    [retryDataSync],
-  );
-  const handleRetryTasks = useCallback(
-    () => retryDataSync("tasks"),
-    [retryDataSync],
-  );
-  const handleRetryTopics = useCallback(
-    () => retryDataSync("topics"),
-    [retryDataSync],
-  );
-
-  const notesSyncError = dataSyncErrors?.notes ?? null;
-  const papersSyncError = dataSyncErrors?.papers ?? null;
-  const ideasSyncError = dataSyncErrors?.ideas ?? null;
-  const tasksSyncError = dataSyncErrors?.tasks ?? null;
-  const topicsSyncError = dataSyncErrors?.topics ?? null;
-
   if (!user) {
     return null;
   }
@@ -306,11 +371,7 @@ export function Dashboard() {
         }
       />
 
-      <TodayPlan
-        tasksLoading={tasksLoading}
-        tasksSyncError={tasksSyncError}
-        onRetryTasks={handleRetryTasks}
-      />
+      <TodayPlan tasksLoading={tasksLoading} />
 
       {/* RQ-M2-07 entity counts — source: store */}
       <Card
@@ -326,376 +387,169 @@ export function Dashboard() {
       </Card>
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         <div className="space-y-8">
-          {/* Recent Notes */}
-          <section>
-            <SectionIndex number="02" label="Recent Notes" />
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle pb-2">
-              <h2 className="flex min-w-0 items-center gap-2 font-serif text-body-lg font-bold text-text-primary">
-                <FileText className="h-5 w-5 shrink-0 text-text-tertiary" aria-hidden="true" />
-                Recent Notes
-              </h2>
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                onClick={handleNotesNavigation}
-                className="shrink-0 px-0 text-small uppercase tracking-wider"
-              >
-                View all <ArrowRightIcon aria-hidden="true" />
-              </Button>
-            </div>
+          <DashboardSection
+            resource="notes"
+            number="02"
+            title="Recent Notes"
+            icon={FileText}
+            viewLabel="View all"
+            onOpen={handleNotesNavigation}
+            loading={notesLoading}
+            empty={{
+              title: "No notes yet",
+              description: "Create a note to keep your latest thinking close at hand.",
+              action: "Create note",
+            }}
+          >
+            {recentNotes.map((note) => (
+              <DashboardItem key={note.id} onOpen={() => handleOpenNote(note)} className="group block p-4">
+                <h3 className="mb-1 truncate font-semibold text-text-primary group-hover:underline group-hover:decoration-border-strong group-hover:underline-offset-2">
+                  {note.title || "Untitled Note"}
+                </h3>
+                <p className="line-clamp-2 text-small text-text-secondary">
+                  {note.markdown_body.slice(0, 150) || "No content"}
+                </p>
+                <div className="mt-3 text-caption text-text-tertiary">
+                  Updated {new Date(note.updated_at).toLocaleDateString()}
+                </div>
+              </DashboardItem>
+            ))}
+          </DashboardSection>
 
-            {notesSyncError && (
-              <InlineError
-                message={notesSyncError.message}
-                onRetry={handleRetryNotes}
-                className="mb-4"
-              />
-            )}
-
-            <div className="space-y-3">
-              {notesLoading ? (
-                <ListSkeleton count={3} itemType="note" />
-              ) : recentNotes.length === 0 ? (
-                <EmptyState
-                  icon={<FileText className="h-5 w-5" />}
-                  title="No notes yet"
-                  description="Create a note to keep your latest thinking close at hand."
-                  className="rounded-surface border border-dashed border-border-strong bg-bg-elevated"
-                  action={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleNotesNavigation}
-                    >
-                      <Plus aria-hidden="true" /> Create note
-                    </Button>
-                  }
-                />
-              ) : (
-                recentNotes.map((note) => (
-                  <Card key={note.id} className="overflow-hidden transition-colors hover:border-border-strong">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenNote(note)}
-                      className="group block w-full p-4 text-left transition-colors hover:bg-bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-                    >
-                      <h3 className="mb-1 truncate font-semibold text-text-primary group-hover:underline group-hover:decoration-border-strong group-hover:underline-offset-2">
-                        {note.title || "Untitled Note"}
-                      </h3>
-                      <p className="line-clamp-2 text-small text-text-secondary">
-                        {note.markdown_body.slice(0, 150) || "No content"}
+          <DashboardSection
+            resource="ideas"
+            number="03"
+            title="Active Ideas"
+            icon={Lightbulb}
+            viewLabel="View Board"
+            onOpen={handleIdeasNavigation}
+            loading={ideasLoading}
+            empty={{
+              title: "No active ideas",
+              description: "Add an idea to start developing your next line of inquiry.",
+              action: "Add idea",
+            }}
+          >
+            {activeIdeas.map((idea) => (
+              <DashboardItem key={idea.id} onOpen={() => handleOpenIdea(idea)} className="group block p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="mb-1 truncate font-semibold text-text-primary group-hover:underline group-hover:decoration-border-strong group-hover:underline-offset-2">
+                      {idea.title}
+                    </h3>
+                    {idea.description && (
+                      <p className="mt-1 line-clamp-2 text-small text-text-secondary">
+                        {idea.description}
                       </p>
-                      <div className="mt-3 text-caption text-text-tertiary">
-                        Updated {new Date(note.updated_at).toLocaleDateString()}
-                      </div>
-                    </button>
-                  </Card>
-                ))
-              )}
-            </div>
-          </section>
+                    )}
+                  </div>
+                  <Badge variant={ideaStageBadgeVariants[idea.stage]} className="shrink-0">
+                    {idea.stage}
+                  </Badge>
+                </div>
+              </DashboardItem>
+            ))}
+          </DashboardSection>
 
-          {/* Active Ideas */}
-          <section>
-            <SectionIndex number="03" label="Active Ideas" />
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle pb-2">
-              <h2 className="flex min-w-0 items-center gap-2 font-serif text-body-lg font-bold text-text-primary">
-                <Lightbulb className="h-5 w-5 shrink-0 text-text-tertiary" aria-hidden="true" />
-                Active Ideas
-              </h2>
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                onClick={handleIdeasNavigation}
-                className="shrink-0 px-0 text-small uppercase tracking-wider"
+          <DashboardSection
+            resource="topics"
+            number="04"
+            title="Active Topics"
+            icon={Hash}
+            viewLabel="View Directory"
+            onOpen={handleTopicsNavigation}
+            loading={topicsLoading}
+            empty={{
+              title: "No active topics",
+              description: "Create a topic to organize related research.",
+              action: "Add topic",
+            }}
+          >
+            {activeTopics.map((topic) => (
+              <DashboardItem
+                key={topic.id}
+                onOpen={() => handleOpenTopic(topic)}
+                className="flex items-center justify-between gap-3 p-3"
               >
-                View Board <ArrowRightIcon aria-hidden="true" />
-              </Button>
-            </div>
-
-            {ideasSyncError && (
-              <InlineError
-                message={ideasSyncError.message}
-                onRetry={handleRetryIdeas}
-                className="mb-4"
-              />
-            )}
-
-            <div className="space-y-3">
-              {ideasLoading ? (
-                <ListSkeleton count={3} itemType="idea" />
-              ) : activeIdeas.length === 0 ? (
-                <EmptyState
-                  icon={<Lightbulb className="h-5 w-5" />}
-                  title="No active ideas"
-                  description="Add an idea to start developing your next line of inquiry."
-                  className="rounded-surface border border-dashed border-border-strong bg-bg-elevated"
-                  action={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleIdeasNavigation}
-                    >
-                      <Plus aria-hidden="true" /> Add idea
-                    </Button>
-                  }
-                />
-              ) : (
-                activeIdeas.map((idea) => (
-                  <Card key={idea.id} className="overflow-hidden transition-colors hover:border-border-strong">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenIdea(idea)}
-                      className="group block w-full p-4 text-left transition-colors hover:bg-bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <h3 className="mb-1 truncate font-semibold text-text-primary group-hover:underline group-hover:decoration-border-strong group-hover:underline-offset-2">
-                            {idea.title}
-                          </h3>
-                          {idea.description && (
-                            <p className="mt-1 line-clamp-2 text-small text-text-secondary">
-                              {idea.description}
-                            </p>
-                          )}
-                        </div>
-                        <Badge
-                          variant={ideaStageBadgeVariants[idea.stage]}
-                          className="shrink-0"
-                        >
-                          {idea.stage}
-                        </Badge>
-                      </div>
-                    </button>
-                  </Card>
-                ))
-              )}
-            </div>
-          </section>
-
-          {/* Active Topics */}
-          <section>
-            <SectionIndex number="04" label="Active Topics" />
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle pb-2">
-              <h2 className="flex min-w-0 items-center gap-2 font-serif text-body-lg font-bold text-text-primary">
-                <Hash className="h-5 w-5 shrink-0 text-text-tertiary" aria-hidden="true" />
-                Active Topics
-              </h2>
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                onClick={handleTopicsNavigation}
-                className="shrink-0 px-0 text-small uppercase tracking-wider"
-              >
-                View Directory <ArrowRightIcon aria-hidden="true" />
-              </Button>
-            </div>
-
-            {topicsSyncError && (
-              <InlineError
-                message={topicsSyncError.message}
-                onRetry={handleRetryTopics}
-                className="mb-4"
-              />
-            )}
-
-            <div className="space-y-3">
-              {topicsLoading ? (
-                <ListSkeleton count={3} itemType="topic" />
-              ) : activeTopics.length === 0 ? (
-                <EmptyState
-                  icon={<Hash className="h-5 w-5" />}
-                  title="No active topics"
-                  description="Create a topic to organize related research."
-                  className="rounded-surface border border-dashed border-border-strong bg-bg-elevated"
-                  action={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleTopicsNavigation}
-                    >
-                      <Plus aria-hidden="true" /> Add topic
-                    </Button>
-                  }
-                />
-              ) : (
-                activeTopics.map((topic) => (
-                  <Card key={topic.id} className="overflow-hidden transition-colors hover:border-border-strong">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenTopic(topic)}
-                      className="flex w-full items-center justify-between gap-3 p-3 text-left transition-colors hover:bg-bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="shrink-0 rounded-sm border border-border-moderate bg-bg-base p-2 text-text-primary">
-                          <Hash className="h-4 w-4" aria-hidden="true" />
-                        </div>
-                        <span className="truncate text-small font-medium text-text-primary">
-                          {topic.name}
-                        </span>
-                      </div>
-                      <span className="shrink-0 font-mono text-caption text-text-tertiary">
-                        {formatCount(topic.note_count + topic.paper_count + topic.idea_count, "item")}
-                      </span>
-                    </button>
-                  </Card>
-                ))
-              )}
-            </div>
-          </section>
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="shrink-0 rounded-sm border border-border-moderate bg-bg-base p-2 text-text-primary">
+                    <Hash className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  <span className="truncate text-small font-medium text-text-primary">
+                    {topic.name}
+                  </span>
+                </div>
+                <span className="shrink-0 font-mono text-caption text-text-tertiary">
+                  {formatCount(topic.note_count + topic.paper_count + topic.idea_count, "item")}
+                </span>
+              </DashboardItem>
+            ))}
+          </DashboardSection>
         </div>
 
         {/* Reading List & Tasks */}
         <div className="space-y-8">
-          {/* Reading List */}
-          <section>
-            <SectionIndex number="05" label="Up Next to Read" />
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle pb-2">
-              <h2 className="flex min-w-0 items-center gap-2 font-serif text-body-lg font-bold text-text-primary">
-                <BookOpen className="h-5 w-5 shrink-0 text-text-tertiary" aria-hidden="true" />
-                Up Next to Read
-              </h2>
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                onClick={handlePapersNavigation}
-                className="shrink-0 px-0 text-small uppercase tracking-wider"
-              >
-                View Library <ArrowRightIcon aria-hidden="true" />
-              </Button>
-            </div>
+          <DashboardSection
+            resource="papers"
+            number="05"
+            title="Up Next to Read"
+            icon={BookOpen}
+            viewLabel="View Library"
+            onOpen={handlePapersNavigation}
+            loading={papersLoading}
+            empty={{
+              title: "Your reading list is empty",
+              description: "Add a paper to keep the next useful reference in view.",
+              action: "Add paper",
+            }}
+          >
+            {readingList.map((paper) => (
+              <DashboardItem key={paper.id} onOpen={() => handleOpenPaper(paper)} className="flex items-start gap-3 p-3">
+                <div className="shrink-0 rounded-sm border border-border-moderate bg-bg-base p-2 text-text-primary">
+                  <BookOpen className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="truncate font-medium text-text-primary">{paper.title}</h3>
+                  <p className="mt-0.5 truncate text-small text-text-secondary">
+                    {paper.authors?.join(", ") || "Unknown Author"}
+                  </p>
+                </div>
+              </DashboardItem>
+            ))}
+          </DashboardSection>
 
-            {papersSyncError && (
-              <InlineError
-                message={papersSyncError.message}
-                onRetry={handleRetryPapers}
-                className="mb-4"
-              />
-            )}
-
-            <div className="space-y-3">
-              {papersLoading ? (
-                <ListSkeleton count={3} itemType="paper" />
-              ) : readingList.length === 0 ? (
-                <EmptyState
-                  icon={<BookOpen className="h-5 w-5" />}
-                  title="Your reading list is empty"
-                  description="Add a paper to keep the next useful reference in view."
-                  className="rounded-surface border border-dashed border-border-strong bg-bg-elevated"
-                  action={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handlePapersNavigation}
-                    >
-                      <Plus aria-hidden="true" /> Add paper
-                    </Button>
-                  }
-                />
-              ) : (
-                readingList.map((paper) => (
-                  <Card key={paper.id} className="overflow-hidden transition-colors hover:border-border-strong">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenPaper(paper)}
-                      className="flex w-full items-start gap-3 p-3 text-left transition-colors hover:bg-bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-                    >
-                      <div className="shrink-0 rounded-sm border border-border-moderate bg-bg-base p-2 text-text-primary">
-                        <BookOpen className="h-4 w-4" aria-hidden="true" />
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="truncate font-medium text-text-primary">{paper.title}</h3>
-                        <p className="mt-0.5 truncate text-small text-text-secondary">
-                          {paper.authors?.join(", ") || "Unknown Author"}
-                        </p>
-                      </div>
-                    </button>
-                  </Card>
-                ))
-              )}
-            </div>
-          </section>
-
-          {/* Due Soon */}
-          <section>
-            <SectionIndex number="06" label="Tasks Due Soon" />
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle pb-2">
-              <h2 className="flex min-w-0 items-center gap-2 font-serif text-body-lg font-bold text-text-primary">
-                <CheckSquare className="h-5 w-5 shrink-0 text-text-tertiary" aria-hidden="true" />
-                Tasks Due Soon
-              </h2>
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                onClick={handleTasksNavigation}
-                className="shrink-0 px-0 text-small uppercase tracking-wider"
-              >
-                All Tasks <ArrowRightIcon aria-hidden="true" />
-              </Button>
-            </div>
-
-            {tasksSyncError && (
-              <InlineError
-                message={tasksSyncError.message}
-                onRetry={handleRetryTasks}
-                className="mb-4"
-              />
-            )}
-
-            <div className="space-y-3">
-              {tasksLoading ? (
-                <ListSkeleton count={3} itemType="task" />
-              ) : upcomingTasks.length === 0 ? (
-                <EmptyState
-                  icon={<CheckSquare className="h-5 w-5" />}
-                  title="No upcoming tasks"
-                  description="You&apos;re all caught up for now."
-                  className="rounded-surface border border-dashed border-border-strong bg-bg-elevated"
-                  action={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleTasksNavigation}
-                    >
-                      <Plus aria-hidden="true" /> Add task
-                    </Button>
-                  }
-                />
-              ) : (
-                upcomingTasks.map((task) => (
-                  <Card key={task.id} className="overflow-hidden transition-colors hover:border-border-strong">
-                    <button
-                      type="button"
-                      onClick={handleTasksNavigation}
-                      className="flex w-full items-center justify-between gap-3 p-3 text-left transition-colors hover:bg-bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-                    >
-                      <span className="min-w-0 truncate text-small font-medium text-text-primary">
-                        {task.title}
-                      </span>
-                      <span className="flex shrink-0 items-center gap-2">
-                        <Badge
-                          variant={taskPriorityBadgeVariants[task.priority]}
-                          className="capitalize"
-                        >
-                          {task.priority}
-                        </Badge>
-                        {task.due_date && (
-                          <span className="font-mono text-caption text-text-tertiary">
-                            {formatDueDate(task.due_date)}
-                          </span>
-                        )}
-                      </span>
-                    </button>
-                  </Card>
-                ))
-              )}
-            </div>
-          </section>
+          <DashboardSection
+            resource="tasks"
+            number="06"
+            title="Tasks Due Soon"
+            icon={CheckSquare}
+            viewLabel="All Tasks"
+            onOpen={handleTasksNavigation}
+            loading={tasksLoading}
+            empty={{
+              title: "No upcoming tasks",
+              description: "You're all caught up for now.",
+              action: "Add task",
+            }}
+          >
+            {upcomingTasks.map((task) => (
+              <DashboardItem key={task.id} onOpen={handleTasksNavigation} className="flex items-center justify-between gap-3 p-3">
+                <span className="min-w-0 truncate text-small font-medium text-text-primary">
+                  {task.title}
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  <Badge variant={taskPriorityBadgeVariants[task.priority]} className="capitalize">
+                    {task.priority}
+                  </Badge>
+                  {task.due_date && (
+                    <span className="font-mono text-caption text-text-tertiary">
+                      {formatDueDate(task.due_date)}
+                    </span>
+                  )}
+                </span>
+              </DashboardItem>
+            ))}
+          </DashboardSection>
         </div>
       </div>
 

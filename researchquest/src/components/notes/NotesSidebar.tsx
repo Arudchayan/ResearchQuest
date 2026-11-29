@@ -22,11 +22,12 @@ import {
   convertNotesToMarkdown,
   downloadFile,
 } from "../../utils/export";
-import { InlineError } from "../ui/ErrorFallback";
+import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { ListSkeleton } from "../ui/Skeleton";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import type { Note } from "../../types/database";
+import type { DataSyncError } from "../../store/shellStore";
 import { NoteCard } from "./NoteCard";
 
 type SortOption =
@@ -41,7 +42,7 @@ interface NotesSidebarProps {
   readonly notes: Note[];
   readonly selectedNote: Note | null;
   readonly notesLoading: boolean;
-  readonly notesSyncError: { readonly message: string } | null;
+  readonly notesSyncError: DataSyncError | null;
   readonly isCreating: boolean;
   readonly isMobileEditorOpen: boolean;
   readonly listRef: Ref<HTMLElement>;
@@ -173,11 +174,20 @@ export function NotesSidebar({
         </div>
       </div>
 
+      <SyncErrorNotice error={notesSyncError} className="mx-4 mt-4 shrink-0" />
       <div ref={parentRef} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
-        {notesSyncError ? <div className="p-4"><InlineError message={notesSyncError.message} /></div> : notesLoading ? <div className="p-4"><ListSkeleton count={6} itemType="note" /></div> : filteredNotes.length === 0 ? <NotesEmptyState searchQuery={searchQuery} isCreating={isCreating} onCreateNote={onCreateNote} /> : <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: "relative" }}>{rowVirtualizer.getVirtualItems().map((virtualRow) => {
-          const note = filteredNotes[virtualRow.index];
-          return note ? <div key={note.id} ref={rowVirtualizer.measureElement} data-index={virtualRow.index} style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }} className="border-b border-border-subtle"><NoteCard note={note} isSelected={selectedNote?.id === note.id} highlightQuery={searchQuery} onSelect={onSelectNote} onDelete={onDeleteNote} /></div> : null;
-        })}</div>}
+        {notesLoading && notes.length === 0 ? (
+          <div className="p-4"><ListSkeleton count={6} itemType="note" /></div>
+        ) : filteredNotes.length === 0 ? !notesSyncError && (
+          <NotesEmptyState searchQuery={searchQuery} isCreating={isCreating} onCreateNote={onCreateNote} />
+        ) : (
+          <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: "relative" }}>
+            {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+              const note = filteredNotes[virtualRow.index];
+              return note ? <div key={note.id} ref={rowVirtualizer.measureElement} data-index={virtualRow.index} style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }} className="border-b border-border-subtle"><NoteCard note={note} isSelected={selectedNote?.id === note.id} highlightQuery={searchQuery} onSelect={onSelectNote} onDelete={onDeleteNote} /></div> : null;
+            })}
+          </div>
+        )}
       </div>
     </aside>
   );

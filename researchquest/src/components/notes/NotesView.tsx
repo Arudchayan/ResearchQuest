@@ -10,6 +10,7 @@ import type { Note } from "../../types/database";
 import { parseRoute } from "../../lib/router";
 import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { NotesSidebar } from "./NotesSidebar";
+import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 
 export function NotesView() {
   const { selectedNote, setSelectedNote, userId, notesSyncError } = useAppStore(
@@ -157,6 +158,7 @@ export function NotesView() {
       />
 
       <section className={`min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-bg-base lg:flex ${isMobileEditorOpen ? "flex" : "hidden"}`} aria-label="Note editor">
+        {!selectedNote && <SyncErrorNotice error={notesSyncError} className="m-4 shrink-0 lg:hidden" />}
         {selectedNote ? (
           <MarkdownEditor key={selectedNote.id} onBackToList={handleBackToList} />
         ) : (
