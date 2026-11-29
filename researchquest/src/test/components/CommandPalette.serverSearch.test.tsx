@@ -193,4 +193,31 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
       expect(screen.getByText("Test Topic")).toBeInTheDocument();
     });
   });
+
+  it("shows matches from a note body and clears those hits when the query changes", async () => {
+    mocks.rpc.mockResolvedValueOnce({
+      data: [
+        {
+          entity_type: "note",
+          entity_id: "1",
+          title: "Test Note",
+          snippet: "An experiment on longitudinal neuroplasticity",
+          rank: 0.9,
+          updated_at: new Date().toISOString(),
+        },
+      ],
+      error: null,
+    }).mockResolvedValue({ data: null, error: null });
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("neuroplasticity");
+
+    expect(await screen.findByText("An experiment on longitudinal neuroplasticity")).toBeVisible();
+    expect(screen.getByRole("option", { name: /Test Note/ })).toBeVisible();
+    expect(screen.queryByText("No results found.")).not.toBeInTheDocument();
+
+    searchFor("Test Task");
+    expect(screen.queryByText("An experiment on longitudinal neuroplasticity")).not.toBeInTheDocument();
+    expect(screen.getByText("Test Task")).toBeVisible();
+  });
 });

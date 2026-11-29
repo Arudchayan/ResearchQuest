@@ -238,57 +238,32 @@ export async function listWithGatewayFallback<T>(
   }
 }
 
-// ---------------------------------------------------------------------------
-// Server search — single path shared by live and demo.
-// ---------------------------------------------------------------------------
-
-export const GLOBAL_SEARCH_RPC = "global_search";
+const GLOBAL_SEARCH_RPC = "global_search";
 
 export interface GlobalSearchRow {
-  entity_type: "note" | "paper" | "idea";
+  entity_type: "note" | "paper" | "idea" | "task" | "topic";
   entity_id: string;
-  title: string;
-  snippet: string;
+  title: string | null;
+  snippet: string | null;
   rank: number;
   updated_at: string;
 }
 
-export interface ServerSearchOptions {
-  limit?: number;
-}
-
-/**
- * Full-text search via the `global_search` Postgres RPC
- * (`supabase/migrations/1762624300_add_search_functions.sql`).
- * Live resolves against Postgres; demo resolves against the demoSupabase
- * `rpc()` stub, which implements the same signature — so demo search works
- * through the exact path the server-search overlay uses.
- */
+/** Null means the RPC is unavailable and the caller can show local matches. */
 export async function serverSearch(
   userId: string,
   query: string,
-  opts: ServerSearchOptions = {},
-): Promise<{ data: GlobalSearchRow[]; error: { message: string } | null }> {
-  const trimmed = query.trim();
-  if (!userId || !trimmed) {
-    return { data: [], error: null };
+): Promise<GlobalSearchRow[] | null> {
+  try {
+    const result = await supabase.rpc(GLOBAL_SEARCH_RPC, {
+      search_user_id: userId,
+      search_query: query,
+      limit_count: 20,
+    });
+    return result?.error || !Array.isArray(result?.data) ? null : result.data;
+  } catch {
+    return null;
   }
-  const limit = clampGatewayLimit(opts.limit ?? 20);
-  if (typeof supabase.rpc !== "function") {
-    return { data: [], error: { message: "Search is unavailable" } };
-  }
-  const { data, error } = await supabase.rpc(GLOBAL_SEARCH_RPC, {
-    search_user_id: userId,
-    search_query: trimmed,
-    limit_count: limit,
-  });
-  if (error) {
-    return {
-      data: [],
-      error: { message: error.message ?? "Search failed" },
-    };
-  }
-  return { data: (data ?? []) as GlobalSearchRow[], error: null };
 }
 
 // ---------------------------------------------------------------------------
@@ -300,7 +275,7 @@ export const GATEWAY_SURFACE = {
   lists: [...GATEWAY_LIST_RESOURCES],
   rpc: [
     {
-      name: "global_search",
+      name: GLOBAL_SEARCH_RPC,
       args: ["search_user_id", "search_query", "limit_count"],
     },
     {
