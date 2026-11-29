@@ -15,20 +15,11 @@ import { Badge } from "../ui/Badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { ListSkeleton } from "../ui/Skeleton";
-import { InlineError } from "../ui/ErrorFallback";
+import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 
-interface TodayPlanProps {
-  tasksLoading: boolean;
-  tasksSyncError: { message: string } | null;
-  onRetryTasks: () => void;
-}
-
-export function TodayPlan({
-  tasksLoading,
-  tasksSyncError,
-  onRetryTasks,
-}: TodayPlanProps) {
+export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
   const userId = useShellStore((state) => state.user?.id);
+  const tasksSyncError = useShellStore((state) => state.dataSyncErrors?.tasks ?? null);
   const tasks = useTasksStore((state) => state.tasks);
   const setSelectedTask = useTasksStore((state) => state.setSelectedTask);
   const { createTask, completeTask } = useTasks(userId, { owner: false });
@@ -141,13 +132,7 @@ export function TodayPlan({
           </p>
         </div>
 
-        {tasksSyncError && (
-          <InlineError
-            message={tasksSyncError.message}
-            onRetry={onRetryTasks}
-            className="mb-4"
-          />
-        )}
+        <SyncErrorNotice error={tasksSyncError} className="mb-4" />
 
         <form onSubmit={handleAdd} className="mb-4 flex gap-2">
           <label htmlFor="today-add-title" className="sr-only">
@@ -169,7 +154,7 @@ export function TodayPlan({
         {todayTasks.length === 0 ? (
           tasksLoading ? (
             <ListSkeleton count={3} itemType="task" />
-          ) : (
+          ) : !tasksSyncError && (
             <p className="text-small text-text-tertiary">
               Add what you&apos;ll do today. Due-today tasks land here
               automatically.

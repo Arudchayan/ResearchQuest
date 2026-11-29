@@ -256,7 +256,6 @@ const CREATE_FAIL_REASON_MESSAGE: Record<
 };
 
 export function usePapers(userId: string | undefined) {
-  const setSelectedPaper = useAppStore(selectSetSelectedPaper);
 
   const crud = useEntityCrud<Paper, PaperDraft>({
     userId,
@@ -375,31 +374,6 @@ export function usePapers(userId: string | undefined) {
   });
 
   const { error, setError, setItems } = crud;
-
-  const fetchPapers = useCallback(async () => {
-    if (!userId) return;
-
-    const { data, error: fetchError } = await supabase
-      .from("papers")
-      .select("*")
-      .eq("user_id", userId)
-      .order("updated_at", { ascending: false });
-
-    if (fetchError) {
-      setError(fetchError.message);
-    } else {
-      // Data is already sorted by updated_at desc from the DB query above
-      const rows = data || [];
-      setItems(rows);
-      const selected = useAppStore.getState().selectedPaper;
-      if (selected) {
-        const fresh = rows.find((paper) => paper.id === selected.id);
-        if (fresh) {
-          setSelectedPaper(fresh);
-        }
-      }
-    }
-  }, [userId, setError, setItems, setSelectedPaper]);
 
   const searchPaperByDOI = useCallback(
     async (doi: string): Promise<CrossrefPaper | null> => {
@@ -682,6 +656,5 @@ export function usePapers(userId: string | undefined) {
     updatePaper: crud.update,
     deletePaper: crud.delete,
     restorePaper: crud.restore,
-    refreshPapers: fetchPapers,
   };
 }

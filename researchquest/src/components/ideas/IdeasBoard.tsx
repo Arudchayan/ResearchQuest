@@ -29,7 +29,7 @@ import { Badge } from "../ui/Badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { EmptyState } from "../ui/EmptyState";
-import { InlineError } from "../ui/ErrorFallback";
+import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ListSkeleton } from "../ui/Skeleton";
@@ -461,9 +461,7 @@ export function IdeasBoard() {
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4 sm:p-6">
-          {ideasSyncError && (
-            <InlineError message={ideasSyncError.message} className="mb-4" />
-          )}
+          <SyncErrorNotice error={ideasSyncError} className="mb-4 shrink-0" />
           <div className="flex min-h-0 min-w-0 flex-1 gap-4 overflow-x-auto pb-2 sm:gap-6">
             {IDEA_STAGES.map((stage) => {
               const stageIdeas = stageBuckets[stage.id];
@@ -502,7 +500,7 @@ export function IdeasBoard() {
                   </div>
 
                   <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
-                    {ideasLoading ? (
+                    {ideasLoading && ideas.length === 0 ? (
                       <ListSkeleton count={3} itemType="idea" />
                     ) : (
                       <>
@@ -592,7 +590,7 @@ export function IdeasBoard() {
                             </Card>
                           ))}
 
-                        {stageIdeas.length === 0 && (
+                        {stageIdeas.length === 0 && !ideasSyncError && (
                           <EmptyState
                             icon={<Lightbulb aria-hidden="true" className="h-6 w-6" />}
                             title={searchQuery ? "No matches found" : "No ideas yet"}

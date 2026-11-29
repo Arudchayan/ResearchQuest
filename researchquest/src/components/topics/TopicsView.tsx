@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { convertTopicsToCSV, convertTopicsToJSON, convertTopicsToMarkdown, downloadFile } from "../../utils/export";
 import { logger } from "../../utils/logger";
 import { Button } from "../ui/button";
-import { InlineError } from "../ui/ErrorFallback";
+import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { PageHeader } from "../ui/PageHeader";
 import { parseRoute } from "../../lib/router";
 import { navigateToView } from "../../lib/softNavigation";
@@ -33,17 +33,16 @@ type SortOption =
   | "count_desc";
 
 export function TopicsView() {
-  const { user, selectedTopic, setSelectedTopic, dataSyncErrors } = useAppStore(
+  const { user, selectedTopic, setSelectedTopic, topicsSyncError } = useAppStore(
     useShallow((state) => ({
       user: state.user,
       selectedTopic: state.selectedTopic,
       setSelectedTopic: state.setSelectedTopic,
-      dataSyncErrors: state.dataSyncErrors,
+      topicsSyncError: state.dataSyncErrors?.topics ?? null,
     }))
   );
 
   const { topics, loading, createTopic, updateTopic, deleteTopic } = useTopics(user?.id, { owner: false });
-  const topicsSyncError = dataSyncErrors?.topics ?? null;
   const [isCreating, setIsCreating] = useState(false);
   const [isSubmittingTopic, setIsSubmittingTopic] = useState(false);
   const [newTopicName, setNewTopicName] = useState("");
@@ -459,14 +458,16 @@ export function TopicsView() {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          {topicsSyncError && <InlineError message={topicsSyncError.message} />}
-          <TopicList
-            topics={filteredTopics}
-            loading={loading}
-            highlightQuery={searchQuery}
-            onSelectTopic={handleSelectTopic}
-            onDeleteTopic={handleDeleteWithUndo}
-          />
+          <SyncErrorNotice error={topicsSyncError} className="mb-4" />
+          {(!topicsSyncError || filteredTopics.length > 0 || loading) && (
+            <TopicList
+              topics={filteredTopics}
+              loading={loading && topics.length === 0}
+              highlightQuery={searchQuery}
+              onSelectTopic={handleSelectTopic}
+              onDeleteTopic={handleDeleteWithUndo}
+            />
+          )}
         </div>
       </div>
 

@@ -11,7 +11,6 @@ const mockSearchPaperByDOI = vi.fn();
 const mockSearchPapersByQuery = vi.fn();
 const mockUpdatePaper = vi.fn();
 const mockDeletePaper = vi.fn();
-const mockRefreshPapers = vi.fn();
 
 vi.mock("../../hooks/usePapers", () => ({
   usePapers: (userId: string | undefined) => {
@@ -25,7 +24,6 @@ vi.mock("../../hooks/usePapers", () => ({
       searchPapersByQuery: mockSearchPapersByQuery,
       updatePaper: mockUpdatePaper,
       deletePaper: mockDeletePaper,
-      refreshPapers: mockRefreshPapers,
     };
   },
 }));

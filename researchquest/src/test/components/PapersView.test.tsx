@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { PapersView } from "../../components/papers/PapersView";
+import { useShellStore } from "../../store/shellStore";
 import type { Paper } from "../../types/database";
 
 vi.mock("@tanstack/react-virtual", () => ({
@@ -128,7 +129,7 @@ describe("PapersView", () => {
     mockState.selectedPaper = null;
   });
 
-  it("renders a papers sync error instead of silently showing an empty state", () => {
+  it("keeps cached papers available and lets users retry on the same screen", () => {
     mockState.dataSyncErrors.papers = {
       resource: "papers",
       message: "Papers unavailable",
@@ -136,7 +137,14 @@ describe("PapersView", () => {
 
     render(<PapersView />);
 
-    expect(screen.getByText("Papers unavailable")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Papers unavailable");
+    expect(screen.getByText("Optimized React")).toBeInTheDocument();
+    const before = useShellStore.getState().dataSyncRetryCounters;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(useShellStore.getState().dataSyncRetryCounters).toEqual({
+      ...before,
+      papers: before.papers + 1,
+    });
 
     mockState.dataSyncErrors.papers = null;
   });

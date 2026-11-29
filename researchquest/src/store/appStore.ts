@@ -26,7 +26,6 @@ import type { AppView } from "../lib/router";
 
 export type { AppView };
 export type { DataSyncError, DataSyncResource };
-export type { DashboardLibrarySnapshot } from "./libraryStore";
 export { useShellStore } from "./shellStore";
 export { useLibraryStore } from "./libraryStore";
 export { useTopicsStore } from "./topicsStore";

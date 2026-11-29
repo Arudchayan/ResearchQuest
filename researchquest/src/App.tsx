@@ -20,10 +20,7 @@ import { AppLoadingSkeleton } from "./components/ui/Skeleton";
 import { StaleBanner } from "./components/layout/StaleBanner";
 import { AlertCircle, Home } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
-import { usePapers } from "./hooks/usePapers";
-import { useIdeas } from "./hooks/useIdeas";
 import { useTopics } from "./hooks/useTopics";
-import { useNotes } from "./hooks/useNotes";
 import { useTasks } from "./hooks/useTasks";
 import { useDataSync } from "./hooks/useDataSync";
 import { AuthScreen } from "./components/auth/AuthScreen";
@@ -451,10 +448,7 @@ function AppDataOwners({
   currentView: string;
 }) {
   useDataSync(userId);
-  usePapers(userId);
-  useIdeas(userId);
   useTopics(userId, { owner: true });
-  useNotes(userId);
   useTasks(userId, { owner: true });
 
   const notesLoading = useLibraryStore((state) => state.notesLoading);

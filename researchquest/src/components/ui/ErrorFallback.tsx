@@ -158,9 +158,9 @@ export function InlineError({
         className={`p-4 rounded-surface bg-destructive-bg border border-destructive ${className}`}
     >
       <div className="flex items-start gap-3">
-        <AlertTriangle className="w-5 h-5 text-destructive flex-shrink-0 mt-0.5" />
-        <div className="flex-1">
-          <p className="text-small text-destructive mb-2">
+        <AlertTriangle className="w-5 h-5 text-destructive flex-shrink-0 mt-0.5" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <p role="alert" className="mb-2 break-words text-small text-destructive">
             {message}
           </p>
           {onRetry && (
