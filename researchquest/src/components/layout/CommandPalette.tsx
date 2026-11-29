@@ -4,7 +4,6 @@ import {
   FileText,
   BookOpen,
   Lightbulb,
-  Target,
   CheckSquare,
   Plus,
   Moon,
@@ -13,9 +12,7 @@ import {
   Download,
   Keyboard,
   Database,
-  LayoutDashboard,
   Hash,
-  Inbox,
   Maximize2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -25,14 +22,15 @@ import { useNotes } from "../../hooks/useNotes";
 import { usePapers } from "../../hooks/usePapers";
 import { useIdeas } from "../../hooks/useIdeas";
 import { useTasks } from "../../hooks/useTasks";
-import { supabase } from "../../lib/supabase";
+import { serverSearch, type GlobalSearchRow } from "../../lib/apiGateway";
 import { exportData } from "../../utils/export";
 import { DataManagementDialog } from "../settings/DataManagementDialog";
 import { navigateToView } from "../../lib/softNavigation";
 import type { AppView } from "../../lib/router";
+import { libraryItems, planItems } from "./v2/navigation";
 import "./CommandPalette.css";
 
-type SearchEntryType = "note" | "paper" | "idea" | "task" | "topic";
+type SearchEntryType = GlobalSearchRow["entity_type"];
 
 interface SearchEntry {
   type: SearchEntryType;
@@ -41,19 +39,17 @@ interface SearchEntry {
   snippet?: string | null;
 }
 
-interface GlobalSearchRow {
-  entity_type: string;
-  entity_id: string;
-  title: string | null;
-  snippet: string | null;
-  rank: number;
-  updated_at: string;
-}
-
 /** Client-side page size: ranking runs over the full collection BEFORE capping. */
 const SEARCH_PAGE_SIZE = 50;
-const GLOBAL_SEARCH_LIMIT = 20;
 const GLOBAL_SEARCH_DEBOUNCE_MS = 250;
+const navigationItems = [...planItems, ...libraryItems];
+const searchIcons = {
+  note: { icon: FileText, className: "text-primary-500" },
+  paper: { icon: BookOpen, className: "text-info" },
+  idea: { icon: Lightbulb, className: "text-warning" },
+  task: { icon: CheckSquare, className: "text-success" },
+  topic: { icon: Hash, className: "text-purple" },
+} satisfies Record<SearchEntryType, { icon: typeof FileText; className: string }>;
 
 /**
  * Rank a client-side label against the query (higher is better, < 0 is no
@@ -67,12 +63,7 @@ function rankLabel(label: string, query: string): number {
   if (haystack === needle) return 100;
   if (haystack.startsWith(needle)) return 75;
   const index = haystack.indexOf(needle);
-  if (index >= 0) return 50 - Math.min(index, 40);
-  if (
-    haystack.split(/[\s_/-]+/).some((word) => word.startsWith(needle))
-  )
-    return 25;
-  return -1;
+  return index >= 0 ? 50 - Math.min(index, 40) : -1;
 }
 
 export function CommandPalette() {
@@ -147,7 +138,11 @@ function CommandPaletteIndex({
   onOpenDataManagement: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const [serverRows, setServerRows] = useState<GlobalSearchRow[] | null>(null);
+  const [remote, setRemote] = useState<{
+    userId: string;
+    query: string;
+    rows: GlobalSearchRow[] | null;
+  } | null>(null);
 
   // ⚡ PERFORMANCE OPTIMIZATION:
   // Using useShallow with an object selector to prevent CommandPalette from
@@ -184,44 +179,24 @@ function CommandPaletteIndex({
   const { ideas, createIdea } = useIdeas(user?.id);
   const { tasks, createTask } = useTasks(user?.id, { owner: false });
 
-  // Server-ranked search via the global_search RPC (rank + snippet + group),
-  // gated with a client-filter fallback for demo mode (where the RPC stub
-  // returns null) and for any RPC failure.
+  const trimmedQuery = query.trim();
+  const userId = user?.id;
+  const serverRows = remote?.query === trimmedQuery && remote.userId === userId
+    ? remote.rows
+    : null;
+
   useEffect(() => {
-    const trimmed = query.trim();
-    if (!trimmed || !user?.id) {
-      setServerRows(null);
-      return;
-    }
+    if (!trimmedQuery || !userId) return;
     let cancelled = false;
-    const timer = setTimeout(() => {
-      void (async () => {
-        try {
-          const response = (await supabase.rpc("global_search", {
-            search_user_id: user.id,
-            search_query: trimmed,
-            limit_count: GLOBAL_SEARCH_LIMIT,
-          })) as unknown as {
-            data?: unknown;
-            error?: unknown;
-          };
-          if (cancelled) return;
-          if (response?.error || !Array.isArray(response?.data)) {
-            // Demo mode / RPC unavailable: fall back to client filtering.
-            setServerRows(null);
-            return;
-          }
-          setServerRows(response.data as GlobalSearchRow[]);
-        } catch {
-          if (!cancelled) setServerRows(null);
-        }
-      })();
+    const timer = setTimeout(async () => {
+      const rows = await serverSearch(userId, trimmedQuery);
+      if (!cancelled) setRemote({ userId, query: trimmedQuery, rows });
     }, GLOBAL_SEARCH_DEBOUNCE_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, user?.id]);
+  }, [trimmedQuery, userId]);
 
   // Navigation handlers using App's custom routing
   const handleNavigate = (view: AppView) => {
@@ -356,109 +331,64 @@ function CommandPaletteIndex({
     onOpenChange(false);
   };
 
-  const handleOpenDataManagement = () => {
-    onOpenDataManagement();
-  };
-
-  const handleOpenChange = (next: boolean) => {
-    onOpenChange(next);
-    if (!next) {
-      setQuery("");
-      setServerRows(null);
-    }
+  const updateQuery = (next: string) => {
+    if (next.trim() !== trimmedQuery) setRemote(null);
+    setQuery(next);
   };
 
   // Client-side rank-then-cap: score every candidate BEFORE slicing so deep
   // matches are never cut off by a pre-slice.
-  const clientEntries = useMemo<SearchEntry[]>(() => {
-    const all: SearchEntry[] = [
-      ...notes.map((n) => ({
-        type: "note" as const,
-        item: n,
-        label: n.title || "Untitled Note",
-      })),
-      ...papers.map((p) => ({
-        type: "paper" as const,
-        item: p,
-        label: p.title || "Untitled Paper",
-      })),
-      ...ideas.map((i) => ({
-        type: "idea" as const,
-        item: i,
-        label: i.title || "Untitled Idea",
-      })),
-      ...tasks.map((t) => ({
-        type: "task" as const,
-        item: t,
-        label: t.title || "Untitled Task",
-      })),
-      ...(topicsArray || []).map((t) => ({
-        type: "topic" as const,
-        item: t,
-        label: t.name || "Untitled Topic",
-      })),
-    ];
-    const trimmed = query.trim();
-    if (!trimmed) return all.slice(0, SEARCH_PAGE_SIZE);
-    return all
-      .map((entry) => ({ entry, score: rankLabel(entry.label, trimmed) }))
+  const index = useMemo<SearchEntry[]>(() => [
+    ...notes.map((note) => ({
+      type: "note" as const,
+      item: note,
+      label: note.title || "Untitled Note",
+    })),
+    ...papers.map((paper) => ({
+      type: "paper" as const,
+      item: paper,
+      label: paper.title || "Untitled Paper",
+    })),
+    ...ideas.map((idea) => ({
+      type: "idea" as const,
+      item: idea,
+      label: idea.title || "Untitled Idea",
+    })),
+    ...tasks.map((task) => ({
+      type: "task" as const,
+      item: task,
+      label: task.title || "Untitled Task",
+    })),
+    ...topicsArray.map((topic) => ({
+      type: "topic" as const,
+      item: topic,
+      label: topic.name || "Untitled Topic",
+    })),
+  ], [notes, papers, ideas, tasks, topicsArray]);
+
+  const searchEntries = useMemo(() => {
+    if (!trimmedQuery) return index.slice(0, SEARCH_PAGE_SIZE);
+    const clientEntries = index
+      .map((entry) => ({ entry, score: rankLabel(entry.label, trimmedQuery) }))
       .filter(({ score }) => score >= 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, SEARCH_PAGE_SIZE)
       .map(({ entry }) => entry);
-  }, [notes, papers, ideas, tasks, topicsArray, query]);
+    if (!serverRows) return clientEntries;
 
-  // Server-ranked rows (already ordered by rank server-side); resolve each
-  // row to its store entity for selection, falling back to the row payload.
-  // Tasks/topics resolve from their own collections (never mislabeled as notes).
-  const serverEntries = useMemo<SearchEntry[] | null>(() => {
-    if (!serverRows) return null;
-    const notesById = new Map(notes.map((n) => [n.id, n]));
-    const papersById = new Map(papers.map((p) => [p.id, p]));
-    const ideasById = new Map(ideas.map((i) => [i.id, i]));
-    const tasksById = new Map(tasks.map((t) => [t.id, t]));
-    const topicsById = new Map(topicsArray.map((t) => [t.id, t]));
-    const resolveServerType = (entityType: string): SearchEntryType => {
-      switch (entityType) {
-        case "paper":
-          return "paper";
-        case "idea":
-          return "idea";
-        case "task":
-          return "task";
-        case "topic":
-          return "topic";
-        default:
-          return "note";
-      }
-    };
-    return serverRows.slice(0, SEARCH_PAGE_SIZE).map((row) => {
-      const type = resolveServerType(row.entity_type);
-      const full =
-        type === "paper"
-          ? papersById.get(row.entity_id)
-          : type === "idea"
-            ? ideasById.get(row.entity_id)
-            : type === "task"
-              ? tasksById.get(row.entity_id)
-              : type === "topic"
-                ? topicsById.get(row.entity_id)
-                : notesById.get(row.entity_id);
+    const byKey = new Map(index.map(({ type, item }) => [`${type}:${item.id}`, item]));
+    const serverEntries = serverRows.slice(0, SEARCH_PAGE_SIZE).map((row) => {
+      const type = Object.prototype.hasOwnProperty.call(searchIcons, row.entity_type)
+        ? row.entity_type
+        : "note";
       return {
         type,
-        item: full ?? { id: row.entity_id },
+        item: byKey.get(`${type}:${row.entity_id}`) ?? { id: row.entity_id },
         label: row.title || `Untitled ${type}`,
         snippet: row.snippet,
       };
     });
-  }, [serverRows, notes, papers, ideas, tasks, topicsArray]);
-
-  // Server rows cover note/paper/idea/task/topic (global_search RPC); union
-  // them with client-side task/topic matches (demo mode has no server rows,
-  // and the client index may know fresher entities) so those types never
-  // disappear when the server returns rows. Deduped by type:id, server first.
-  const searchEntries = useMemo<SearchEntry[]>(() => {
-    if (!serverEntries) return clientEntries;
+    // Keep local task and topic matches which haven't appeared in the RPC yet.
     const seen = new Set(
       serverEntries.map((entry) => `${entry.type}:${entry.item.id}`),
     );
@@ -468,15 +398,14 @@ function CommandPaletteIndex({
         !seen.has(`${entry.type}:${entry.item.id}`),
     );
     return [...serverEntries, ...extras].slice(0, SEARCH_PAGE_SIZE);
-  }, [serverEntries, clientEntries]);
-  const trimmedQuery = query.trim();
+  }, [index, serverRows, trimmedQuery]);
 
   return (
     <>
       <Command.Dialog
         className="w-[calc(100vw-2rem)] max-w-xl"
         open={open}
-        onOpenChange={handleOpenChange}
+        onOpenChange={onOpenChange}
         label="Command Menu"
       >
         <div
@@ -488,48 +417,24 @@ function CommandPaletteIndex({
             className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             placeholder="Type a command or search..."
             value={query}
-            onValueChange={setQuery}
+            onValueChange={updateQuery}
           />
         </div>
 
         <Command.List>
-          <Command.Empty role="status" aria-live="polite">
-            No results found.
-          </Command.Empty>
+          {searchEntries.length === 0 && (
+            <Command.Empty role="status" aria-live="polite">
+              No results found.
+            </Command.Empty>
+          )}
 
           <Command.Group heading="Navigation">
-            <Command.Item onSelect={() => handleNavigate("dashboard")}>
-              <LayoutDashboard />
-              <span>Go to Today</span>
-            </Command.Item>
-            <Command.Item onSelect={() => handleNavigate("notes")}>
-              <FileText />
-              <span>Go to Notes</span>
-            </Command.Item>
-            <Command.Item onSelect={() => handleNavigate("papers")}>
-              <BookOpen />
-              <span>Go to Papers</span>
-            </Command.Item>
-            <Command.Item onSelect={() => handleNavigate("ideas")}>
-              <Lightbulb />
-              <span>Go to Ideas</span>
-            </Command.Item>
-            <Command.Item onSelect={() => handleNavigate("tasks")}>
-              <CheckSquare />
-              <span>Go to Tasks</span>
-            </Command.Item>
-            <Command.Item onSelect={() => handleNavigate("topics")}>
-              <Hash />
-              <span>Go to Topics</span>
-            </Command.Item>
-            <Command.Item onSelect={() => handleNavigate("feeds")}>
-              <Inbox />
-              <span>Go to Feeds</span>
-            </Command.Item>
-            <Command.Item onSelect={() => handleNavigate("focus")}>
-              <Target />
-              <span>Go to Focus</span>
-            </Command.Item>
+            {navigationItems.map(({ id, label, icon: Icon }) => (
+              <Command.Item key={id} onSelect={() => handleNavigate(id)}>
+                <Icon />
+                <span>Go to {id === "focus" ? "Focus" : label}</span>
+              </Command.Item>
+            ))}
           </Command.Group>
 
           <Command.Group heading="Actions">
@@ -568,7 +473,7 @@ function CommandPaletteIndex({
               </Command.Item>
             )}
 
-            <Command.Item onSelect={handleOpenDataManagement}>
+            <Command.Item onSelect={onOpenDataManagement}>
               <Database />
               <span>Data Management...</span>
             </Command.Item>
@@ -601,39 +506,33 @@ function CommandPaletteIndex({
             </Command.Item>
           </Command.Group>
 
-          <Command.Group heading="Search Results">
-            {searchEntries.map((entry) => (
-              <Command.Item
-                key={`${entry.type}-${entry.item.id}`}
-                onSelect={() => selectEntry(entry)}
-                value={`${entry.type} ${entry.item.id} ${entry.label}`}
-                className="command-palette-result"
-              >
-                {entry.type === "note" && (
-                  <FileText className="text-primary-500" />
-                )}
-                {entry.type === "paper" && <BookOpen className="text-info" />}
-                {entry.type === "idea" && (
-                  <Lightbulb className="text-warning" />
-                )}
-                {entry.type === "task" && (
-                  <CheckSquare className="text-success" />
-                )}
-                {entry.type === "topic" && <Hash className="text-purple" />}
-                <div className="flex min-w-0 flex-col">
-                  <span>{entry.label}</span>
-                  {entry.snippet ? (
-                    <span className="command-palette-snippet">
-                      {entry.snippet}
-                    </span>
-                  ) : null}
-                  <span className="text-xs text-text-tertiary capitalize">
-                    {entry.type}
-                  </span>
-                </div>
-              </Command.Item>
-            ))}
-          </Command.Group>
+          {/* These hits are already ranked. cmdk only filters the commands above. */}
+          {searchEntries.length > 0 && (
+            <Command.Group heading="Search Results" forceMount>
+              {searchEntries.map((entry) => {
+                const { icon: Icon, className } = searchIcons[entry.type];
+                return (
+                  <Command.Item
+                    key={`${entry.type}-${entry.item.id}`}
+                    onSelect={() => selectEntry(entry)}
+                    value={`${entry.type} ${entry.item.id} ${entry.label}`}
+                    className="command-palette-result"
+                  >
+                    <Icon className={className} />
+                    <div className="flex min-w-0 flex-col">
+                      <span>{entry.label}</span>
+                      {entry.snippet && (
+                        <span className="command-palette-snippet">{entry.snippet}</span>
+                      )}
+                      <span className="text-xs text-text-tertiary capitalize">
+                        {entry.type}
+                      </span>
+                    </div>
+                  </Command.Item>
+                );
+              })}
+            </Command.Group>
+          )}
         </Command.List>
       </Command.Dialog>
     </>
