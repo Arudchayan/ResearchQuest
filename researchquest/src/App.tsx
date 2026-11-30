@@ -16,6 +16,7 @@ import { useTopicsStore } from "./store/topicsStore";
 import { useTasksStore } from "./store/tasksStore";
 import { useGamificationStore } from "./store/gamificationStore";
 import { AppShell } from "./components/layout/v2/AppShell";
+import { CommandPalette } from "./components/layout/CommandPalette";
 import { AppLoadingSkeleton } from "./components/ui/Skeleton";
 import { StaleBanner } from "./components/layout/StaleBanner";
 import { AlertCircle, Home } from "lucide-react";
@@ -92,12 +93,6 @@ const FocusWorkspace = lazyWithReload(() =>
 const FeedsView = lazyWithReload(() =>
   import("./components/feeds/FeedsView").then((module) => ({
     default: module.FeedsView,
-  })),
-);
-
-const CommandPalette = lazyWithReload(() =>
-  import("./components/layout/CommandPalette").then((module) => ({
-    default: module.CommandPalette,
   })),
 );
 
@@ -401,8 +396,8 @@ function App() {
   return (
     <div className="min-h-screen bg-bg-base text-text-primary selection:bg-primary-500 selection:text-bg-base">
       <TooltipProvider delayDuration={300}>
+        <CommandPalette />
         <Suspense fallback={null}>
-          <CommandPalette />
           <ShortcutsDialog />
         </Suspense>
 

@@ -1,0 +1,474 @@
+import { useEffect, useMemo, useState } from "react";
+import { Command } from "cmdk";
+import {
+  FileText,
+  BookOpen,
+  Lightbulb,
+  CheckSquare,
+  Plus,
+  Moon,
+  Sun,
+  Search,
+  Download,
+  Keyboard,
+  Database,
+  Hash,
+  Maximize2,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useAppStore } from "../../store/appStore";
+import { useShallow } from "zustand/react/shallow";
+import { useNotes } from "../../hooks/useNotes";
+import { usePapers } from "../../hooks/usePapers";
+import { useIdeas } from "../../hooks/useIdeas";
+import { useTasks } from "../../hooks/useTasks";
+import { serverSearch, type GlobalSearchRow } from "../../lib/apiGateway";
+import { exportData } from "../../utils/export";
+import { navigateToView } from "../../lib/softNavigation";
+import type { AppView } from "../../lib/router";
+import { libraryItems, planItems } from "./v2/navigation";
+import "./CommandPalette.css";
+
+type SearchEntryType = GlobalSearchRow["entity_type"];
+
+interface SearchEntry {
+  type: SearchEntryType;
+  item: { id: string };
+  label: string;
+  snippet?: string | null;
+}
+
+/** Client-side page size: ranking runs over the full collection BEFORE capping. */
+const SEARCH_PAGE_SIZE = 50;
+const GLOBAL_SEARCH_DEBOUNCE_MS = 250;
+const navigationItems = [...planItems, ...libraryItems];
+const searchIcons = {
+  note: { icon: FileText, className: "text-primary-500" },
+  paper: { icon: BookOpen, className: "text-info" },
+  idea: { icon: Lightbulb, className: "text-warning" },
+  task: { icon: CheckSquare, className: "text-success" },
+  topic: { icon: Hash, className: "text-purple" },
+} satisfies Record<SearchEntryType, { icon: typeof FileText; className: string }>;
+
+/**
+ * Rank a client-side label against the query (higher is better, < 0 is no
+ * match). Runs over the full collection before the 50-item cap so deep
+ * matches are never cut off by a pre-slice.
+ */
+function rankLabel(label: string, query: string): number {
+  const haystack = label.toLowerCase();
+  const needle = query.toLowerCase();
+  if (!needle) return 0;
+  if (haystack === needle) return 100;
+  if (haystack.startsWith(needle)) return 75;
+  const index = haystack.indexOf(needle);
+  return index >= 0 ? 50 - Math.min(index, 40) : -1;
+}
+
+/** Store-backed search index — mounted only while the palette is open. */
+export function CommandPaletteIndex({
+  onOpenChange,
+  onOpenDataManagement,
+}: {
+  onOpenChange: (open: boolean) => void;
+  onOpenDataManagement: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [remote, setRemote] = useState<{
+    userId: string;
+    query: string;
+    rows: GlobalSearchRow[] | null;
+  } | null>(null);
+
+  // ⚡ PERFORMANCE OPTIMIZATION:
+  // Using useShallow with an object selector to prevent CommandPalette from
+  // unnecessarily re-rendering on unrelated state changes in the global appStore.
+  const {
+    setTheme,
+    effectiveTheme,
+    setSelectedNote,
+    setSelectedPaper,
+    setSelectedIdea,
+    setSelectedTopic,
+    setSelectedTask,
+    user,
+    topics,
+  } = useAppStore(
+    useShallow((state) => ({
+      setTheme: state.setTheme,
+      effectiveTheme: state.effectiveTheme,
+      setSelectedNote: state.setSelectedNote,
+      setSelectedPaper: state.setSelectedPaper,
+      setSelectedIdea: state.setSelectedIdea,
+      setSelectedTopic: state.setSelectedTopic,
+      setSelectedTask: state.setSelectedTask,
+      user: state.user,
+      topics: state.topics,
+    })),
+  );
+
+  const topicsArray = useMemo(() => Object.values(topics), [topics]);
+
+  // Fetch data for search (create* fns back the honest "New X" actions)
+  const { notes, createNote } = useNotes(user?.id);
+  const { papers } = usePapers(user?.id);
+  const { ideas, createIdea } = useIdeas(user?.id);
+  const { tasks, createTask } = useTasks(user?.id, { owner: false });
+
+  const trimmedQuery = query.trim();
+  const userId = user?.id;
+  const serverRows = remote?.query === trimmedQuery && remote.userId === userId
+    ? remote.rows
+    : null;
+
+  useEffect(() => {
+    if (!trimmedQuery || !userId) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const rows = await serverSearch(userId, trimmedQuery);
+      if (!cancelled) setRemote({ userId, query: trimmedQuery, rows });
+    }, GLOBAL_SEARCH_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [trimmedQuery, userId]);
+
+  // Navigation handlers using App's custom routing
+  const handleNavigate = (view: AppView) => {
+    navigateToView(view);
+    onOpenChange(false);
+  };
+
+  const handleSelectNote = (note: any) => {
+    setSelectedNote(note);
+    navigateToView("notes", `/notes/${note.id}`);
+    onOpenChange(false);
+  };
+
+  const handleSelectPaper = (paper: any) => {
+    setSelectedPaper(paper);
+    navigateToView("papers", `/papers/${paper.id}`);
+    onOpenChange(false);
+  };
+
+  const handleSelectIdea = (idea: any) => {
+    setSelectedIdea(idea);
+    navigateToView("ideas", `/ideas/${idea.id}`);
+    onOpenChange(false);
+  };
+
+  const handleSelectTask = (task: any) => {
+    setSelectedTask(task);
+    navigateToView("tasks", `/tasks/${task.id}`);
+    onOpenChange(false);
+  };
+
+  const handleSelectTopic = (topic: any) => {
+    setSelectedTopic(topic);
+    navigateToView("topics", `/topics/${topic.id}`);
+    onOpenChange(false);
+  };
+
+  // Honest "New X" actions: create the entity for real, then deep-link to it.
+  // (The crud hooks own their success/error toasts.)
+  const handleCreateNote = async (title?: string) => {
+    const trimmed = title?.trim();
+    const created = await createNote({
+      ...(trimmed ? { title: trimmed } : {}),
+      markdown_body: trimmed ?? "",
+    });
+    if (created) {
+      setSelectedNote(created);
+      navigateToView("notes", `/notes/${created.id}`);
+    }
+    onOpenChange(false);
+  };
+
+  const handleCreateIdea = async (title?: string) => {
+    const created = await createIdea({
+      title: title?.trim() ? title.trim() : "Untitled Idea",
+    });
+    if (created) {
+      setSelectedIdea(created);
+      navigateToView("ideas", `/ideas/${created.id}`);
+    }
+    onOpenChange(false);
+  };
+
+  const handleCreateTask = async (title?: string) => {
+    const created = await createTask({
+      title: title?.trim() ? title.trim() : "Untitled Task",
+    });
+    if (created) {
+      setSelectedTask(created);
+      navigateToView("tasks", `/tasks/${created.id}`);
+    }
+    onOpenChange(false);
+  };
+
+  const selectEntry = (entry: SearchEntry) => {
+    if (entry.type === "note") handleSelectNote(entry.item);
+    if (entry.type === "paper") handleSelectPaper(entry.item);
+    if (entry.type === "idea") handleSelectIdea(entry.item);
+    if (entry.type === "task") handleSelectTask(entry.item);
+    if (entry.type === "topic") handleSelectTopic(entry.item);
+  };
+
+  const toggleTheme = () => {
+    const newTheme = effectiveTheme === "light" ? "dark" : "light";
+    document.body.classList.add("theme-transitioning");
+    setTheme(newTheme);
+    setTimeout(() => {
+      document.body.classList.remove("theme-transitioning");
+    }, 300);
+    onOpenChange(false);
+  };
+
+  const handleToggleZenMode = () => {
+    useAppStore.getState().toggleZenMode();
+    onOpenChange(false);
+  };
+
+  const handleExport = async () => {
+    const { user, notes, papers, ideas, topics, tasks } =
+      useAppStore.getState();
+    if (!user?.id) {
+      toast.error("Sign in to export your data.");
+      onOpenChange(false);
+      return;
+    }
+
+    try {
+      const cleanTopics = Object.values(topics).map((t) => ({
+        id: t.id,
+        user_id: t.user_id,
+        name: t.name,
+        ...(t.description !== undefined ? { description: t.description } : {}),
+        created_at: t.created_at,
+        updated_at: t.updated_at,
+      }));
+
+      await exportData({
+        userId: user.id,
+        user,
+        notes,
+        papers,
+        ideas,
+        topics: cleanTopics,
+        tasks,
+      });
+      toast.success("Backup download started");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Backup export failed",
+      );
+    }
+    onOpenChange(false);
+  };
+
+  const updateQuery = (next: string) => {
+    if (next.trim() !== trimmedQuery) setRemote(null);
+    setQuery(next);
+  };
+
+  // Client-side rank-then-cap: score every candidate BEFORE slicing so deep
+  // matches are never cut off by a pre-slice.
+  const index = useMemo<SearchEntry[]>(() => [
+    ...notes.map((note) => ({
+      type: "note" as const,
+      item: note,
+      label: note.title || "Untitled Note",
+    })),
+    ...papers.map((paper) => ({
+      type: "paper" as const,
+      item: paper,
+      label: paper.title || "Untitled Paper",
+    })),
+    ...ideas.map((idea) => ({
+      type: "idea" as const,
+      item: idea,
+      label: idea.title || "Untitled Idea",
+    })),
+    ...tasks.map((task) => ({
+      type: "task" as const,
+      item: task,
+      label: task.title || "Untitled Task",
+    })),
+    ...topicsArray.map((topic) => ({
+      type: "topic" as const,
+      item: topic,
+      label: topic.name || "Untitled Topic",
+    })),
+  ], [notes, papers, ideas, tasks, topicsArray]);
+
+  const searchEntries = useMemo(() => {
+    if (!trimmedQuery) return index.slice(0, SEARCH_PAGE_SIZE);
+    const clientEntries = index
+      .map((entry) => ({ entry, score: rankLabel(entry.label, trimmedQuery) }))
+      .filter(({ score }) => score >= 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, SEARCH_PAGE_SIZE)
+      .map(({ entry }) => entry);
+    if (!serverRows) return clientEntries;
+
+    const byKey = new Map(index.map(({ type, item }) => [`${type}:${item.id}`, item]));
+    const serverEntries = serverRows.slice(0, SEARCH_PAGE_SIZE).map((row) => {
+      const type = Object.prototype.hasOwnProperty.call(searchIcons, row.entity_type)
+        ? row.entity_type
+        : "note";
+      return {
+        type,
+        item: byKey.get(`${type}:${row.entity_id}`) ?? { id: row.entity_id },
+        label: row.title || `Untitled ${type}`,
+        snippet: row.snippet,
+      };
+    });
+    // Keep local task and topic matches which haven't appeared in the RPC yet.
+    const seen = new Set(
+      serverEntries.map((entry) => `${entry.type}:${entry.item.id}`),
+    );
+    const extras = clientEntries.filter(
+      (entry) =>
+        (entry.type === "task" || entry.type === "topic") &&
+        !seen.has(`${entry.type}:${entry.item.id}`),
+    );
+    return [...serverEntries, ...extras].slice(0, SEARCH_PAGE_SIZE);
+  }, [index, serverRows, trimmedQuery]);
+
+  return (
+      <Command.Dialog
+        className="w-[calc(100vw-2rem)] max-w-xl"
+        open
+        onOpenChange={onOpenChange}
+        label="Command Menu"
+      >
+        <div
+          className="flex items-center border-b border-border-subtle px-3"
+          cmdk-input-wrapper=""
+        >
+          <Search className="w-5 h-5 text-text-tertiary mr-2" />
+          <Command.Input
+            className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            placeholder="Type a command or search..."
+            value={query}
+            onValueChange={updateQuery}
+          />
+        </div>
+
+        <Command.List>
+          {searchEntries.length === 0 && (
+            <Command.Empty role="status" aria-live="polite">
+              No results found.
+            </Command.Empty>
+          )}
+
+          <Command.Group heading="Navigation">
+            {navigationItems.map(({ id, label, icon: Icon }) => (
+              <Command.Item key={id} onSelect={() => handleNavigate(id)}>
+                <Icon />
+                <span>Go to {id === "focus" ? "Focus" : label}</span>
+              </Command.Item>
+            ))}
+          </Command.Group>
+
+          <Command.Group heading="Actions">
+            <Command.Item onSelect={() => void handleCreateNote()}>
+              <Plus />
+              <span>New Note</span>
+            </Command.Item>
+
+            <Command.Item onSelect={() => handleNavigate("papers")}>
+              <BookOpen />
+              <span>Go to Papers to add</span>
+            </Command.Item>
+
+            <Command.Item onSelect={() => void handleCreateIdea()}>
+              <Plus />
+              <span>New Idea</span>
+            </Command.Item>
+
+            <Command.Item onSelect={() => void handleCreateTask()}>
+              <Plus />
+              <span>New Task</span>
+            </Command.Item>
+
+            <Command.Item onSelect={() => handleNavigate("topics")}>
+              <Hash />
+              <span>Go to Topics to manage</span>
+            </Command.Item>
+
+            {trimmedQuery && (
+              <Command.Item
+                value={`Create note "${trimmedQuery}"`}
+                onSelect={() => void handleCreateNote(trimmedQuery)}
+              >
+                <Plus />
+                <span>Create note &ldquo;{trimmedQuery}&rdquo;</span>
+              </Command.Item>
+            )}
+
+            <Command.Item onSelect={onOpenDataManagement}>
+              <Database />
+              <span>Data Management...</span>
+            </Command.Item>
+
+            <Command.Item onSelect={() => void handleExport()}>
+              <Download />
+              <span>Quick Export All Data</span>
+            </Command.Item>
+
+            <Command.Item onSelect={toggleTheme}>
+              {effectiveTheme === "light" ? <Moon /> : <Sun />}
+              <span>Toggle Theme</span>
+            </Command.Item>
+
+            <Command.Item onSelect={handleToggleZenMode}>
+              <Maximize2 />
+              <span>Toggle Zen Mode</span>
+            </Command.Item>
+
+            <Command.Item
+              onSelect={() => {
+                document.dispatchEvent(
+                  new CustomEvent("open-shortcuts-help"),
+                );
+                onOpenChange(false);
+              }}
+            >
+              <Keyboard />
+              <span>Keyboard Shortcuts</span>
+            </Command.Item>
+          </Command.Group>
+
+          {/* These hits are already ranked. cmdk only filters the commands above. */}
+          {searchEntries.length > 0 && (
+            <Command.Group heading="Search Results" forceMount>
+              {searchEntries.map((entry) => {
+                const { icon: Icon, className } = searchIcons[entry.type];
+                return (
+                  <Command.Item
+                    key={`${entry.type}-${entry.item.id}`}
+                    onSelect={() => selectEntry(entry)}
+                    value={`${entry.type} ${entry.item.id} ${entry.label}`}
+                    className="command-palette-result"
+                  >
+                    <Icon className={className} />
+                    <div className="flex min-w-0 flex-col">
+                      <span>{entry.label}</span>
+                      {entry.snippet && (
+                        <span className="command-palette-snippet">{entry.snippet}</span>
+                      )}
+                      <span className="text-xs text-text-tertiary capitalize">
+                        {entry.type}
+                      </span>
+                    </div>
+                  </Command.Item>
+                );
+              })}
+            </Command.Group>
+          )}
+        </Command.List>
+      </Command.Dialog>
+  );
+}

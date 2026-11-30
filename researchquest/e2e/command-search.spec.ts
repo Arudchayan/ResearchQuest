@@ -3,13 +3,24 @@ import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test("finds a note by a phrase inside its body and opens it from search", async ({ page, context, isMobile }) => {
   await enableDemoMode(context);
+  let releaseSearch!: () => void;
+  const waitForFirstClick = new Promise<void>((resolve) => { releaseSearch = resolve; });
+  await page.route("**/src/components/layout/CommandPaletteIndex.tsx", async (route) => {
+    await waitForFirstClick;
+    await route.continue();
+  });
   await gotoDemoView(page, "/tasks");
   await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
   const search = page.getByRole("button", {
     name: isMobile ? "Open search" : "Search or type a command",
     exact: true,
   });
-  await search.click();
+  try {
+    await search.click();
+    await expect(page.getByText("Opening search…")).toBeVisible();
+  } finally {
+    releaseSearch();
+  }
   const input = page.getByRole("combobox", { name: "Command Menu" });
   await input.fill("jointly");
 

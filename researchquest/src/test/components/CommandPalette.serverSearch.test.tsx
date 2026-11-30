@@ -81,7 +81,8 @@ function searchFor(value: string) {
 describe("CommandPalette server search parity (tasks/topics)", () => {
   const originalScrollIntoView = window.HTMLElement.prototype.scrollIntoView;
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    await import("../../components/layout/CommandPaletteIndex");
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
   });
 
