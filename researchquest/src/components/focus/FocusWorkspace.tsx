@@ -108,7 +108,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const hasCompletedSession = timerStatus === "complete";
 
   const applyTargetSelection = useCallback((target: SelectedTarget) => {
-    awardedRunRef.current = null;
     setAwardedXp(null);
     useFocusTimerStore.getState().selectTarget(target);
   }, []);
@@ -186,27 +185,10 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     return _exhaustive;
   }, [notes, papers, tasks, selectedTarget]);
 
-  // Exactly-once completion per live run. The key is the store's run id, so
-  // double-invoked effects, visibility races, and remounts cannot double-award.
-  const awardedRunRef = useRef<string | null>(null);
-
   const completeSession = useCallback(() => {
-    const timerState = useFocusTimerStore.getState();
-    const runKey = timerState.runId;
-    if (!runKey) return;
-    if (
-      awardedRunRef.current === runKey ||
-      timerState.awardedRunId === runKey
-    ) {
-      if (timerState.status !== "complete") timerState.markComplete();
-      return;
-    }
-    awardedRunRef.current = runKey;
-    timerState.markComplete();
-    timerState.markAwarded(runKey);
-
-    const completedTarget = timerState.selectedTarget;
-    const completedLength = timerState.sessionLength;
+    const completed = useFocusTimerStore.getState().completeRun();
+    if (!completed) return;
+    const { selectedTarget: completedTarget, sessionLength: completedLength } = completed;
 
     if (isSoundEnabled) {
       playTimerCompleteSound();
@@ -232,7 +214,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
           durationMinutes,
         })
           .then((result) => {
-            setAwardedXp(result?.xpEarned ?? null);
+            if (useFocusTimerStore.getState().runId === completed.runId) {
+              setAwardedXp(result?.xpEarned ?? null);
+            }
             notifyGamificationResult(result);
           })
           .catch((err) => logger.error("Failed to award XP", err));
@@ -308,24 +292,28 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       Date.now() + FOCUS_DOCUMENT_RELOAD_START_QUIET_MS;
   }, [timerStatus, selectedTarget]);
 
-  // Deadline-derived countdown. The interval only re-renders from
-  // `deadline - Date.now()`, so navigation, unmount/remount, and hidden tabs
-  // cannot stall the timer — wall time always counts. Completion fires when
-  // the deadline passes, including on the first tick after returning.
   useEffect(() => {
     if (timerStatus !== "running" || storeDeadlineMs == null) return;
     const reconcile = () => {
-      const remaining = remainingSecondsForRun(
-        useFocusTimerStore.getState(),
-      );
+      const timer = useFocusTimerStore.getState();
+      if (timer.status !== "running") return;
+      const remaining = remainingSecondsForRun(timer);
       setTimeLeft(remaining);
       if (remaining <= 0) {
         completeSessionRef.current();
       }
     };
+    // The browser may throttle the interval in a hidden tab.
+    const onVisibilityChange = () => {
+      if (!document.hidden && document.visibilityState !== "hidden") reconcile();
+    };
     reconcile();
     const timer = window.setInterval(reconcile, 500);
-    return () => window.clearInterval(timer);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, [timerStatus, storeDeadlineMs, storeRunId]);
 
   // While idle/paused/complete the display mirrors the store's frozen value.
@@ -333,24 +321,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     if (timerStatus === "running") return;
     setTimeLeft(useFocusTimerStore.getState().remainingSec);
   }, [timerStatus, storeRemainingSec, storeRunId]);
-
-  // A hidden tab throttles intervals; on return, reconcile immediately from
-  // the deadline and complete if it elapsed while hidden.
-  useEffect(() => {
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "hidden" || document.hidden) return;
-      const timerState = useFocusTimerStore.getState();
-      if (timerState.status !== "running") return;
-      const remaining = remainingSecondsForRun(timerState);
-      setTimeLeft(remaining);
-      if (remaining <= 0) {
-        completeSessionRef.current();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () =>
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-  }, []);
 
   const isLoading = notesLoading || papersLoading || tasksLoading;
   const effectiveTimeLeft = Math.max(0, timeLeft);
@@ -617,7 +587,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       // A live run keeps its frozen length; retargeting the length stops it
       // (same observable behavior as before) and arms the next session.
       timerState.resetRun();
-      awardedRunRef.current = null;
       setAwardedXp(null);
     }
     timerState.setSessionLength(seconds);
@@ -647,7 +616,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     if (hasCompletedSession || timeLeft <= 0) {
       setTimeLeft(sessionLength);
     }
-    awardedRunRef.current = null;
     setAwardedXp(null);
     warmupAudio();
     if (isNotificationEnabled) {
@@ -811,7 +779,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     variant="outline"
                     size="lg"
                     onClick={() => {
-                      awardedRunRef.current = null;
                       setAwardedXp(null);
                       useFocusTimerStore.getState().resetRun();
                     }}

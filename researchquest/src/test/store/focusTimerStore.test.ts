@@ -8,6 +8,11 @@ import {
   saveFocusSession,
   type FocusSessionSnapshot,
 } from "../../components/focus/focusUtils";
+import {
+  FOCUS_TIMER_STORAGE_KEY,
+  initialFocusTimerData,
+  useFocusTimerStore,
+} from "../../store/focusTimerStore";
 
 const SESSION_LENGTH = 25 * 60; // 1500s
 const T0 = 1_700_000_000_000;
@@ -24,6 +29,63 @@ const liveSnapshot = (
   hasCompletedSession: false,
   sessionCount: 1,
   ...overrides,
+});
+
+describe("Focus run completion", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T0);
+    useFocusTimerStore.setState(initialFocusTimerData);
+    useFocusTimerStore.getState().start({
+      selectedTarget: { type: "note", id: "note-1" },
+      sessionLength: SESSION_LENGTH,
+    });
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it("publishes and persists completion with its claim in a single transition", async () => {
+    const running = useFocusTimerStore.getState();
+    expect(running.completeRun()).toBeNull();
+    expect(useFocusTimerStore.getState()).toBe(running);
+
+    vi.setSystemTime(T0 + SESSION_LENGTH * 1000);
+    const listener = vi.fn((state) => {
+      expect(state.completeRun()).toBeNull();
+    });
+    const unsubscribe = useFocusTimerStore.subscribe(listener);
+    expect(running.completeRun()).toBe(running);
+    unsubscribe();
+
+    const completion = {
+      status: "complete",
+      remainingSec: 0,
+      deadlineMs: null,
+      endsAt: null,
+      awardedRunId: running.runId,
+    };
+    expect(listener).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining(completion),
+      running,
+    );
+    const saved = window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)!;
+    expect(JSON.parse(saved).state).toMatchObject(completion);
+
+    useFocusTimerStore.setState(initialFocusTimerData);
+    window.localStorage.setItem(FOCUS_TIMER_STORAGE_KEY, saved);
+    await useFocusTimerStore.persist.rehydrate();
+    expect(useFocusTimerStore.getState()).toMatchObject(completion);
+    expect(useFocusTimerStore.getState().completeRun()).toBeNull();
+  });
+
+  it("finishes a restored running snapshot whose award was already claimed", () => {
+    const { runId, completeRun } = useFocusTimerStore.getState();
+    useFocusTimerStore.setState({ awardedRunId: runId });
+    vi.setSystemTime(T0 + SESSION_LENGTH * 1000);
+
+    expect(completeRun()).toBeNull();
+    expect(useFocusTimerStore.getState().status).toBe("complete");
+  });
 });
 
 describe("focus timer persisted store shape", () => {

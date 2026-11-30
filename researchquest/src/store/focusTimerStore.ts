@@ -39,7 +39,7 @@ export interface FocusTimerData {
   /** Stable id for the live run; completion XP is awarded once per run. */
   runId: string | null;
   sessionCount: number;
-  /** Run already completed + awarded (exactly-once across restores). */
+  /** Run whose completion effects have been claimed, including across restores. */
   awardedRunId: string | null;
 }
 
@@ -104,8 +104,8 @@ interface FocusTimerActions {
   selectTarget: (target: SelectedTarget | null) => void;
   /** Set the idle session length (live runs keep their frozen length). */
   setSessionLength: (sessionLength: number) => void;
-  markComplete: () => void;
-  markAwarded: (runId: string) => void;
+  /** Finish an expired run and return its snapshot only to the first caller. */
+  completeRun: () => FocusTimerData | null;
   /** One-way restore of a legacy rq_focus_session snapshot. */
   importSession: (snapshot: FocusTimerSessionImport) => void;
 }
@@ -142,24 +142,14 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
       resume: (nowMs = Date.now()) => {
         const snapshot = get();
         if (snapshot.status !== "paused") return;
-        if (snapshot.remainingSec <= 0) {
-          // Nothing left to run: go live with an already-passed deadline so
-          // the next tick reconcile completes through the award path
-          // (completeSession keys on runId) instead of silently dropping XP.
-          set({
-            status: "running",
-            deadlineMs: nowMs,
-            endsAt: nowMs,
-            remainingSec: 0,
-            runId: snapshot.runId ?? makeFocusRunId(nowMs),
-          });
-          return;
-        }
-        const deadlineMs = nowMs + snapshot.remainingSec * 1000;
+        // An expired pause resumes with a due deadline so completion still runs.
+        const remainingSec = Math.max(0, snapshot.remainingSec);
+        const deadlineMs = nowMs + remainingSec * 1000;
         set({
           status: "running",
           deadlineMs,
           endsAt: deadlineMs,
+          remainingSec,
           // Imported pauses predate run ids; mint one so completion awards
           // exactly once per run.
           runId: snapshot.runId ?? makeFocusRunId(nowMs),
@@ -200,14 +190,22 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
         }
         set({ sessionLength, remainingSec: sessionLength });
       },
-      markComplete: () =>
+      completeRun: () => {
+        const snapshot = get();
+        const { runId, awardedRunId, status } = snapshot;
+        if (status !== "running" || !runId || remainingSecondsForRun(snapshot) > 0) {
+          return null;
+        }
+
         set({
           status: "complete",
           deadlineMs: null,
           endsAt: null,
           remainingSec: 0,
-        }),
-      markAwarded: (runId) => set({ awardedRunId: runId }),
+          awardedRunId: runId,
+        });
+        return awardedRunId === runId ? null : snapshot;
+      },
       importSession: (snapshot) =>
         set({
           ...snapshot,
