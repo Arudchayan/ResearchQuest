@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { buildDemoTables } from "../src/lib/demoData";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test.describe("Today plan smoke", () => {
@@ -71,5 +72,52 @@ test.describe("Today plan smoke", () => {
 
     await start.click();
     await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  });
+
+  test("Focus pauses on reload and records background completion once", async ({ page }) => {
+    await page.clock.install();
+    await gotoDemoView(page, "/tasks");
+    await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+    const tasks = page.getByRole("link", { name: "Tasks", exact: true });
+    const focus = page.getByRole("link", { name: /^Focus( Studio)?$/ });
+    const title = "Read RAG paper and capture three takeaways";
+    const pause = page.getByRole("button", { name: "Pause", exact: true });
+    const resume = page.getByRole("button", { name: "Continue", exact: true });
+    const countdown = page.getByText(/^\d+:\d{2}$/).first();
+
+    await page.getByRole("link", { name: "Today", exact: true }).click();
+    await page.getByRole("button", { name: `Start focus: ${title}` }).click();
+    await page.getByRole("button", { name: "Start focus", exact: true }).click();
+    await expect(pause).toBeVisible();
+    await expect(countdown).not.toHaveText("25:00");
+    await tasks.click();
+    await focus.click();
+    await expect(pause).toBeVisible();
+
+    await page.reload();
+    await expect(resume).toBeVisible();
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    const frozenTime = await countdown.textContent();
+    await page.clock.runFor(1_500);
+    await expect(countdown).toHaveText(frozenTime!);
+    await resume.click();
+    await expect(pause).toBeVisible();
+
+    const sessionCount = () => page.evaluate(() => {
+      const tables = JSON.parse(localStorage.getItem("rq_demo_tables_v1") ?? "{}");
+      return (tables.focus_sessions ?? []).length;
+    });
+    // Seed rows live in memory until the first demo write flushes them.
+    const expectedCount = (buildDemoTables()["focus_sessions"]?.length ?? 0) + 1;
+    await tasks.click();
+    await page.clock.fastForward(25 * 60 * 1000);
+    await expect.poll(sessionCount).toBe(expectedCount);
+    await focus.click();
+    const complete = page.getByText("Session complete", { exact: true });
+    await expect(complete).toBeVisible();
+
+    await page.reload();
+    await expect(complete).toBeVisible();
+    expect(await sessionCount()).toBe(expectedCount);
   });
 });

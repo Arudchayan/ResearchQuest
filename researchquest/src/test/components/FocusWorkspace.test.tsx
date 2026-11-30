@@ -383,6 +383,23 @@ describe("FocusWorkspace", () => {
     document.dispatchEvent(new Event("visibilitychange"));
   }
 
+  it("logs and awards once when the tab returns after an expired deadline", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByText("Start focus"));
+
+    await act(async () => {
+      dispatchVisibility(true);
+      vi.setSystemTime(Date.now() + 25 * 60 * 1000);
+      dispatchVisibility(false);
+      vi.advanceTimersByTime(500);
+    });
+
+    expect(screen.getByText("Session complete")).toBeInTheDocument();
+    expect(awardXP).toHaveBeenCalledTimes(1);
+    expect(supabaseInsert).toHaveBeenCalledTimes(1);
+  });
+
   it("persists the live run with isRunning true and a deadline after Start", async () => {
     render(<FocusWorkspace userId={userId} />);
     fireEvent.click(screen.getByText("My Note"));
