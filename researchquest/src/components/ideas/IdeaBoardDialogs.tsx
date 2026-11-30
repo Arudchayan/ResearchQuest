@@ -1,0 +1,252 @@
+import { useRef, useState } from "react";
+import { ArrowLeft, X } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import type { Idea } from "../../types/database";
+import { IdeaDetailView } from "../entities/IdeaDetailView";
+import { Button } from "../ui/button";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
+import type { IdeaBoardActions } from "./useIdeaBoardActions";
+
+interface IdeaDetailsProps {
+  selectedIdea: Idea | null;
+  setSelectedIdea: (idea: Idea | null) => void;
+  updateIdea: IdeaBoardActions["updateIdea"];
+  handleDeleteWithUndo: IdeaBoardActions["handleDeleteWithUndo"];
+}
+
+export function IdeaBoardDetails({
+  selectedIdea,
+  setSelectedIdea,
+  updateIdea,
+  handleDeleteWithUndo,
+}: IdeaDetailsProps) {
+  const lastFocusedBeforeDetailRef = useRef<Element | null>(null);
+
+  // Keep the desktop board interactive alongside this non-modal drawer.
+  return (
+    <Dialog.Root
+      open={!!selectedIdea}
+      modal={false}
+      onOpenChange={(open) => {
+        if (!open) setSelectedIdea(null);
+      }}
+    >
+      {selectedIdea && (
+        <Dialog.Content
+          aria-describedby={undefined}
+          onEscapeKeyDown={() => setSelectedIdea(null)}
+          onOpenAutoFocus={() => {
+            // Non-modal Radix dialogs don't guarantee focus placement;
+            // remember the opener so close can restore it.
+            lastFocusedBeforeDetailRef.current = document.activeElement;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const opener = lastFocusedBeforeDetailRef.current;
+            if (opener instanceof HTMLElement) opener.focus();
+            lastFocusedBeforeDetailRef.current = null;
+          }}
+          onInteractOutside={(event) => {
+            if (
+              typeof window !== "undefined" &&
+              window.matchMedia("(min-width: 1024px)").matches
+            ) {
+              event.preventDefault();
+              return;
+            }
+            setSelectedIdea(null);
+          }}
+          className="absolute inset-0 z-20 flex h-full min-h-0 w-full flex-col border-l-0 border-border-subtle bg-bg-surface shadow-lg lg:relative lg:inset-auto lg:w-[450px] lg:border-l"
+        >
+          <div className="flex items-center justify-between border-b border-border-subtle p-4">
+            <div className="flex items-center gap-3">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setSelectedIdea(null)}
+                className="-ml-2 rounded-full lg:hidden"
+                aria-label="Back to board"
+              >
+                <ArrowLeft aria-hidden="true" />
+              </Button>
+              <Dialog.Title className="font-semibold text-text-primary">
+                Idea Details
+              </Dialog.Title>
+            </div>
+            <Dialog.Close asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Close details"
+                className="hidden rounded-full lg:inline-flex"
+              >
+                <X aria-hidden="true" />
+              </Button>
+            </Dialog.Close>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4">
+            <IdeaDetailView
+              idea={selectedIdea}
+              onUpdate={updateIdea}
+              onDelete={handleDeleteWithUndo}
+            />
+          </div>
+        </Dialog.Content>
+      )}
+    </Dialog.Root>
+  );
+}
+
+interface CreateDialogProps {
+  isCreateDialogOpen: boolean;
+  setIsCreateDialogOpen: (open: boolean) => void;
+  createIdea: IdeaBoardActions["createIdea"];
+}
+
+export function IdeaBoardCreateDialog({
+  isCreateDialogOpen,
+  setIsCreateDialogOpen,
+  createIdea,
+}: CreateDialogProps) {
+  const [newIdeaTitle, setNewIdeaTitle] = useState("");
+  const [newIdeaDesc, setNewIdeaDesc] = useState("");
+  const [isTitleFocused, setIsTitleFocused] = useState(false);
+  const [isCreating, setIsCreating] = useState(false);
+
+  const handleCreate = async () => {
+    if (!newIdeaTitle.trim() || isCreating) return;
+    setIsCreating(true);
+    try {
+      const idea = await createIdea({
+        title: newIdeaTitle,
+        description: newIdeaDesc,
+        stage: "Seed",
+      });
+      if (idea) {
+        setNewIdeaTitle("");
+        setNewIdeaDesc("");
+        setIsCreateDialogOpen(false);
+      }
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
+  return (
+    <Dialog.Root open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-overlay bg-overlay backdrop-blur-sm animate-fade-in" />
+        <Dialog.Content
+          className="fixed left-1/2 top-1/2 z-modal max-h-[85vh] w-11/12 max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-surface border border-border-subtle bg-bg-surface p-6 shadow-lg focus:outline-none animate-slide-in"
+          aria-describedby={undefined}
+        >
+          <Dialog.Title className="mb-4 font-serif text-subtitle font-bold text-text-primary">
+            Capture New Idea
+          </Dialog.Title>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleCreate();
+            }}
+            className="space-y-4"
+            aria-busy={isCreating}
+          >
+            <div>
+              <label
+                htmlFor="create-idea-title"
+                className="mb-1 block text-small font-medium text-text-primary"
+              >
+                Title
+              </label>
+              <input
+                id="create-idea-title"
+                autoFocus
+                className="w-full rounded-control border border-border-subtle bg-bg-base px-4 py-2 text-body text-text-primary placeholder:text-text-tertiary outline-none focus:ring-2 focus:ring-focus disabled:cursor-not-allowed disabled:opacity-60"
+                placeholder="e.g. Quantum Entanglement in Biology"
+                value={newIdeaTitle}
+                onChange={(e) => setNewIdeaTitle(e.target.value)}
+                onFocus={() => setIsTitleFocused(true)}
+                onBlur={() => setIsTitleFocused(false)}
+                maxLength={255}
+                disabled={isCreating}
+              />
+              <div className="flex justify-end h-5 mt-1">
+                {isTitleFocused && (
+                  <span className="text-caption text-text-tertiary animate-in fade-in duration-fast">
+                    {newIdeaTitle.length}/255
+                  </span>
+                )}
+              </div>
+            </div>
+            <div>
+              <label
+                htmlFor="create-idea-description"
+                className="mb-1 block text-small font-medium text-text-primary"
+              >
+                Description
+              </label>
+              <textarea
+                id="create-idea-description"
+                className="h-32 w-full resize-none rounded-control border border-border-subtle bg-bg-base px-4 py-2 text-body text-text-primary placeholder:text-text-tertiary outline-none focus:ring-2 focus:ring-focus disabled:cursor-not-allowed disabled:opacity-60"
+                placeholder="Briefly describe your hypothesis..."
+                value={newIdeaDesc}
+                onChange={(e) => setNewIdeaDesc(e.target.value)}
+                maxLength={5000}
+                disabled={isCreating}
+              />
+            </div>
+            <div className="flex justify-end gap-3 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsCreateDialogOpen(false)}
+                disabled={isCreating}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={!newIdeaTitle.trim() || isCreating}
+              >
+                {isCreating ? "Creating…" : "Create Idea"}
+              </Button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+type DeleteDialogProps = Pick<
+  IdeaBoardActions,
+  "ideaToDelete" | "setIdeaToDelete" | "isDeleting" | "confirmDelete"
+>;
+
+export function IdeaBoardDeleteDialog({
+  ideaToDelete,
+  setIdeaToDelete,
+  isDeleting,
+  confirmDelete,
+}: DeleteDialogProps) {
+  return (
+    <ConfirmDialog
+      isOpen={Boolean(ideaToDelete)}
+      onClose={() => {
+        if (!isDeleting) {
+          setIdeaToDelete(null);
+        }
+      }}
+      onConfirm={() => {
+        void confirmDelete();
+      }}
+      title="Delete idea"
+      message={`Are you sure you want to delete "${ideaToDelete?.title || "Untitled Idea"}"? You can undo for a short time after deleting.`}
+      confirmText="Delete"
+      cancelText="Cancel"
+      isLoading={isDeleting}
+    />
+  );
+}
