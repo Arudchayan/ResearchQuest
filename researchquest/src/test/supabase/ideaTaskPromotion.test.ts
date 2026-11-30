@@ -14,6 +14,16 @@ describe.skipIf(!PG17_AVAILABLE)("idea task promotion in PostgreSQL 17", () => {
   it("inserts once, rejects a cross-account association, and keeps the task when its idea is removed", () => {
     const db = startReplica();
     try {
+      // The XP replica does not install the normal idea policies.
+      // Mirror the owner-only rules from 1765100000 in this fixture only.
+      db.exec(`
+        CREATE POLICY "Promotion test: read own ideas" ON public.ideas
+          FOR SELECT USING ((select auth.uid()) = user_id);
+        CREATE POLICY "Promotion test: insert own ideas" ON public.ideas
+          FOR INSERT WITH CHECK ((select auth.uid()) = user_id);
+        CREATE POLICY "Promotion test: delete own ideas" ON public.ideas
+          FOR DELETE USING ((select auth.uid()) = user_id);
+      `);
       db.exec(migration);
       db.execAs(USER_A, `INSERT INTO public.ideas (id, user_id, title) VALUES ('${idea}', '${USER_A}', 'Idea');`);
       const promote = (user: string, title: string) => db.execAs(user, `
