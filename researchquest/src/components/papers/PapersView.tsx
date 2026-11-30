@@ -1,5 +1,5 @@
 import { logger } from "../../utils/logger";
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useState, useCallback, useRef, useEffect, type ComponentProps } from "react";
 import { useFilteredList } from "../../hooks/useFilteredList";
 import {
   Plus,
@@ -19,6 +19,9 @@ import { useShallow } from "zustand/react/shallow";
 import { usePapers } from "../../hooks/usePapers";
 import { AddPaperView } from "../entities/AddPaperView";
 import { PaperDetailView } from "../entities/PaperDetailView";
+import { useTopics } from "../../hooks/useTopics";
+import { parseRoute } from "../../lib/router";
+import { navigateToView } from "../../lib/softNavigation";
 import { PaperCard } from "./PaperCard";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
@@ -29,7 +32,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { cn } from "../../lib/utils";
 import * as Dialog from "@radix-ui/react-dialog";
-import type { Paper } from "../../types/database";
+import type { Note, Paper } from "../../types/database";
 import { toast } from "sonner";
 import {
   convertPapersToMarkdown,
@@ -49,6 +52,29 @@ type SortOption =
   | "title_desc"
   | "year_desc"
   | "year_asc";
+
+function paperSourceTopic(paperId: string): string | null {
+  const route = parseRoute(window.location.pathname);
+  if (route.view !== "papers" || route.itemId !== paperId) return null;
+  return new URLSearchParams(window.location.search).get("fromTopic");
+}
+
+function TopicPaperDetails({
+  userId, ...details
+}: Pick<ComponentProps<typeof PaperDetailView>, "paper" | "onUpdate" | "onDelete"> & { userId: string }) {
+  const { getTopicIdsForEntity, attachTopicToEntity } = useTopics(userId, { owner: false });
+
+  const linkSourceTopic = async (note: Note) => {
+    const topicId = paperSourceTopic(details.paper.id);
+    if (!topicId) return;
+    const topicIds = await getTopicIdsForEntity(details.paper.id, "paper");
+    // The URL only carries a hint. An actual paper-topic link is required.
+    if (!topicIds.includes(topicId) || useAppStore.getState().user?.id !== userId) return;
+    await attachTopicToEntity(topicId, note.id, "note");
+  };
+
+  return <PaperDetailView {...details} onLinkedNoteCreated={linkSourceTopic} />;
+}
 
 export function PapersView() {
   // ⚡ PERFORMANCE OPTIMIZATION:
@@ -127,6 +153,9 @@ export function PapersView() {
 
   const handleSelectPaper = useCallback(
     (paper: Paper) => {
+      if (new URLSearchParams(window.location.search).has("fromTopic")) {
+        navigateToView("papers", "/papers");
+      }
       setSelectedPaper(paper);
     },
     [setSelectedPaper],
@@ -530,11 +559,11 @@ export function PapersView() {
               </Dialog.Close>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-              <PaperDetailView
-                paper={selectedPaper}
-                onUpdate={updatePaper}
-                onDelete={handlePaperDelete}
-              />
+              {userId && paperSourceTopic(selectedPaper.id) ? (
+                <TopicPaperDetails userId={userId} paper={selectedPaper} onUpdate={updatePaper} onDelete={handlePaperDelete} />
+              ) : (
+                <PaperDetailView paper={selectedPaper} onUpdate={updatePaper} onDelete={handlePaperDelete} />
+              )}
             </div>
           </Dialog.Content>
         )}

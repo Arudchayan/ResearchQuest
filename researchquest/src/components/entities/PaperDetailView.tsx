@@ -16,7 +16,7 @@ import {
   FileJson,
 } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import type { Paper, ReadingStatus } from "../../types/database";
+import type { Note, Paper, ReadingStatus } from "../../types/database";
 import { toast } from "sonner";
 import { isValidUrl } from "../../utils/security";
 import { TopicSelector } from "../topics/TopicSelector";
@@ -39,12 +39,14 @@ interface PaperDetailViewProps {
   paper: Paper;
   onUpdate: (paperId: string, updates: Partial<Paper>) => Promise<boolean>;
   onDelete?: (paperId: string) => Promise<boolean>;
+  onLinkedNoteCreated?: (note: Note) => Promise<void>;
 }
 
 export function PaperDetailView({
   paper,
   onUpdate,
   onDelete,
+  onLinkedNoteCreated,
 }: PaperDetailViewProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editedTitle, setEditedTitle] = useState(paper.title);
@@ -55,6 +57,7 @@ export function PaperDetailView({
   const [showCitation, setShowCitation] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const isMounted = useRef(true);
+  const [creatingNote, setCreatingNote] = useState(false);
 
   const { createNote } = useNotes(useAppStore.getState().user?.id);
 
@@ -123,16 +126,30 @@ export function PaperDetailView({
   };
 
   const handleCreateNote = async () => {
-    const newNote = await createNote({
-      title: `Notes on: ${paper.title}`,
-      markdown_body: `# ${paper.title}\n\n[Paper Source](${paper.source_url || (paper.doi ? `https://doi.org/${paper.doi}` : "#")})\n\n## Summary\n${paper.abstract || ""}\n\n## Notes\n`,
-      linked_entity_ids: [paper.id],
-    });
+    const userId = useAppStore.getState().user?.id;
+    setCreatingNote(true);
+    try {
+      const newNote = await createNote({
+        title: `Notes on: ${paper.title}`,
+        markdown_body: `# ${paper.title}\n\n[Paper Source](${paper.source_url || (paper.doi ? `https://doi.org/${paper.doi}` : "#")})\n\n## Summary\n${paper.abstract || ""}\n\n## Notes\n`,
+        linked_entity_ids: [paper.id],
+      });
 
-    if (newNote) {
-      useAppStore.getState().setSelectedNote(newNote);
-      useAppStore.getState().setSelectedPaper(null);
-      navigateToView("notes", `/notes/${newNote.id}`);
+      if (newNote) {
+        try {
+          await onLinkedNoteCreated?.(newNote);
+        } catch (error) {
+          logger.error("Failed to attach the paper's topic to its note:", error);
+          toast.error("Note created, but the topic could not be linked. Add it under Topics.");
+        }
+        const store = useAppStore.getState();
+        if (store.user?.id !== userId) return;
+        store.setSelectedNote(newNote);
+        store.setSelectedPaper(null);
+        navigateToView("notes", `/notes/${newNote.id}`);
+      }
+    } finally {
+      setCreatingNote(false);
     }
   };
 
@@ -336,7 +353,8 @@ export function PaperDetailView({
                       <TooltipTrigger asChild>
                         <button
                           onClick={handleCreateNote}
-                          className="p-2 bg-bg-elevated text-text-secondary rounded-md hover:bg-bg-base transition-colors"
+                          disabled={creatingNote}
+                          className="p-2 bg-bg-elevated text-text-secondary rounded-md hover:bg-bg-base transition-colors disabled:opacity-50"
                           aria-label="Create linked note"
                         >
                           <FileText className="w-5 h-5" aria-hidden="true" />

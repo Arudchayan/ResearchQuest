@@ -251,13 +251,13 @@ export function TopicDetailView({
         navigateToView("notes", `/notes/${item.id}`);
       } else if (view === "papers") {
         setSelectedPaper(item as Paper);
-        navigateToView("papers", `/papers/${item.id}`);
+        navigateToView("papers", `/papers/${item.id}?fromTopic=${encodeURIComponent(topic.id)}`);
       } else if (view === "ideas") {
         setSelectedIdea(item as Idea);
         navigateToView("ideas", `/ideas/${item.id}`);
       }
     },
-    [setSelectedIdea, setSelectedNote, setSelectedPaper],
+    [setSelectedIdea, setSelectedNote, setSelectedPaper, topic.id],
   );
 
   const handleExport = (format: "markdown" | "csv" | "json") => {
