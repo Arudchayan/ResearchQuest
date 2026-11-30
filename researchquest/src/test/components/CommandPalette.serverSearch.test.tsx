@@ -221,4 +221,71 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
     expect(screen.queryByText("An experiment on longitudinal neuroplasticity")).not.toBeInTheDocument();
     expect(screen.getByText("Test Task")).toBeVisible();
   });
+
+  function deferNoteBodyMatch() {
+    let resolve!: (result: unknown) => void;
+    mocks.rpc.mockImplementationOnce(() => new Promise((done) => {
+      resolve = done;
+    }));
+    return async () => {
+      await waitFor(() => expect(mocks.rpc).toHaveBeenCalled());
+      resolve({
+        data: [{
+          entity_type: "note",
+          entity_id: "1",
+          title: "Test Note",
+          snippet: "Delayed neuroplasticity match",
+          rank: 0.9,
+          updated_at: "2026-11-30T00:00:00Z",
+        }],
+        error: null,
+      });
+      return screen.findByRole("option", { name: /Test Note/ });
+    };
+  }
+
+  it("opens a late-arriving existing result by default instead of creating a note", async () => {
+    const arrive = deferNoteBodyMatch();
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("neuroplasticity");
+    const input = screen.getByRole("combobox");
+    const create = screen.getByRole("option", { name: /Create note/ });
+    await waitFor(() => expect(create).toHaveAttribute("aria-selected", "true"));
+
+    const match = await arrive();
+    await waitFor(() => expect(match).toHaveAttribute("aria-selected", "true"));
+    expect(create).toHaveAttribute("aria-selected", "false");
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(useAppStore.getState().setSelectedNote).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "1" }),
+    );
+    expect(mocks.createNote).not.toHaveBeenCalled();
+  });
+
+  it("preserves a deliberate keyboard choice when a server match arrives", async () => {
+    const arrive = deferNoteBodyMatch();
+    mockTasks = [{ id: "task-1", title: "neuroplasticity task" }];
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("neuroplasticity");
+    const input = screen.getByRole("combobox");
+    const task = screen.getByRole("option", { name: /neuroplasticity task/ });
+    const create = screen.getByRole("option", { name: /Create note/ });
+    await waitFor(() => expect(task).toHaveAttribute("aria-selected", "true"));
+
+    fireEvent.keyDown(input, { key: "End" });
+    await waitFor(() => expect(create).toHaveAttribute("aria-selected", "true"));
+    const match = await arrive();
+    expect(match).toHaveAttribute("aria-selected", "false");
+    expect(create).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(mocks.createNote).toHaveBeenCalledExactlyOnceWith({
+      title: "neuroplasticity",
+      markdown_body: "neuroplasticity",
+    }));
+  });
+
 });

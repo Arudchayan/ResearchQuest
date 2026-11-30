@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 import { Command } from "cmdk";
 import {
   FileText,
@@ -63,6 +69,82 @@ function rankLabel(label: string, query: string): number {
   if (haystack.startsWith(needle)) return 75;
   const index = haystack.indexOf(needle);
   return index >= 0 ? 50 - Math.min(index, 40) : -1;
+}
+
+function searchEntryValue({ type, item }: SearchEntry): string {
+  return `entity:${type}:${item.id}`;
+}
+
+function isSelectionKey(event: KeyboardEvent): boolean {
+  if (event.nativeEvent.isComposing) return false;
+  return ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) ||
+    (event.ctrlKey && ["n", "j", "p", "k"].includes(event.key));
+}
+
+function usePaletteSelection(entries: SearchEntry[], hasQuery: boolean) {
+  const [selectedValue, setSelectedValue] = useState("");
+  const [selectionMoved, setSelectionMoved] = useState(false);
+  const selectedHitMissing = selectedValue.startsWith("entity:") &&
+    !entries.some((entry) => searchEntryValue(entry) === selectedValue);
+  // Keep deliberate choices unless an updated result set removed the selected hit.
+  const preferred = hasQuery && (!selectionMoved || selectedHitMissing)
+    ? entries[0]
+    : undefined;
+  const value = preferred ? searchEntryValue(preferred) : selectedValue;
+
+  return {
+    value,
+    onValueChange: setSelectedValue,
+    reset: () => setSelectionMoved(false),
+    onKeyDownCapture: (event: KeyboardEvent) => {
+      if (!hasQuery || !isSelectionKey(event)) return;
+      // Keep the current item if cmdk cannot move farther in this direction.
+      setSelectedValue(value);
+      setSelectionMoved(true);
+    },
+    onPointerMoveCapture: (event: PointerEvent) => {
+      if (!hasQuery || !(event.target instanceof Element)) return;
+      const option = event.target.closest('[cmdk-item]:not([aria-disabled="true"])');
+      const pointedValue = option?.getAttribute("data-value");
+      if (pointedValue) {
+        setSelectedValue(pointedValue);
+        setSelectionMoved(true);
+      }
+    },
+  };
+}
+
+function SearchResultsGroup({ entries, onSelect }: {
+  entries: SearchEntry[];
+  onSelect: (entry: SearchEntry) => void;
+}) {
+  if (!entries.length) return null;
+  return (
+    <Command.Group heading="Search Results" forceMount>
+      {entries.map((entry) => {
+        const { icon: Icon, className } = searchIcons[entry.type];
+        return (
+          <Command.Item
+            key={`${entry.type}-${entry.item.id}`}
+            onSelect={() => onSelect(entry)}
+            value={searchEntryValue(entry)}
+            className="command-palette-result"
+          >
+            <Icon className={className} />
+            <div className="flex min-w-0 flex-col">
+              <span>{entry.label}</span>
+              {entry.snippet && (
+                <span className="command-palette-snippet">{entry.snippet}</span>
+              )}
+              <span className="text-xs text-text-tertiary capitalize">
+                {entry.type}
+              </span>
+            </div>
+          </Command.Item>
+        );
+      })}
+    </Command.Group>
+  );
 }
 
 /** Store-backed search index — mounted only while the palette is open. */
@@ -268,7 +350,10 @@ export function CommandPaletteIndex({
   };
 
   const updateQuery = (next: string) => {
-    if (next.trim() !== trimmedQuery) setRemote(null);
+    if (next.trim() !== trimmedQuery) {
+      setRemote(null);
+      selection.reset();
+    }
     setQuery(next);
   };
 
@@ -336,11 +421,20 @@ export function CommandPaletteIndex({
     return [...serverEntries, ...extras].slice(0, SEARCH_PAGE_SIZE);
   }, [index, serverRows, trimmedQuery]);
 
+  const selection = usePaletteSelection(searchEntries, Boolean(trimmedQuery));
+  const resultGroup = (
+    <SearchResultsGroup entries={searchEntries} onSelect={selectEntry} />
+  );
+
   return (
       <Command.Dialog
         className="w-[calc(100vw-2rem)] max-w-xl"
         open
         onOpenChange={onOpenChange}
+        value={selection.value}
+        onValueChange={selection.onValueChange}
+        onKeyDownCapture={selection.onKeyDownCapture}
+        onPointerMoveCapture={selection.onPointerMoveCapture}
         label="Command Menu"
       >
         <div
@@ -357,6 +451,7 @@ export function CommandPaletteIndex({
         </div>
 
         <Command.List>
+          {trimmedQuery ? resultGroup : null}
           {searchEntries.length === 0 && (
             <Command.Empty role="status" aria-live="polite">
               No results found.
@@ -441,33 +536,7 @@ export function CommandPaletteIndex({
             </Command.Item>
           </Command.Group>
 
-          {/* These hits are already ranked. cmdk only filters the commands above. */}
-          {searchEntries.length > 0 && (
-            <Command.Group heading="Search Results" forceMount>
-              {searchEntries.map((entry) => {
-                const { icon: Icon, className } = searchIcons[entry.type];
-                return (
-                  <Command.Item
-                    key={`${entry.type}-${entry.item.id}`}
-                    onSelect={() => selectEntry(entry)}
-                    value={`${entry.type} ${entry.item.id} ${entry.label}`}
-                    className="command-palette-result"
-                  >
-                    <Icon className={className} />
-                    <div className="flex min-w-0 flex-col">
-                      <span>{entry.label}</span>
-                      {entry.snippet && (
-                        <span className="command-palette-snippet">{entry.snippet}</span>
-                      )}
-                      <span className="text-xs text-text-tertiary capitalize">
-                        {entry.type}
-                      </span>
-                    </div>
-                  </Command.Item>
-                );
-              })}
-            </Command.Group>
-          )}
+          {!trimmedQuery && resultGroup}
         </Command.List>
       </Command.Dialog>
   );

@@ -29,7 +29,6 @@ test("finds a note by a phrase inside its body and opens it from search", async 
   if (isMobile) {
     await result.tap();
   } else {
-    await input.press("End");
     await expect(result).toHaveAttribute("aria-selected", "true");
     await input.press("Enter");
   }
