@@ -62,7 +62,7 @@ jobs:
         run: node researchquest/scripts/check-migration-versions.mjs
 
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: [env-guard, migration-versions]
     defaults:
@@ -147,7 +147,7 @@ jobs:
 
   # PR9 item 9: serve the production bundle and prove it boots.
   preview-smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: [build]
     defaults:
