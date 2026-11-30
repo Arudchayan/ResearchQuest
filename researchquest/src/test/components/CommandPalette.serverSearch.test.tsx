@@ -288,4 +288,33 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
     }));
   });
 
+
+  it("keeps Enter usable when the selected local note disappears from the server results", async () => {
+    let resolve!: (result: unknown) => void;
+    mocks.rpc.mockImplementationOnce(() => new Promise((done) => {
+      resolve = done;
+    }));
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("Test Note");
+    const input = screen.getByRole("combobox");
+    const note = screen.getByRole("option", { name: /^Test Note\s*note$/i });
+    await waitFor(() => expect(note).toHaveAttribute("aria-selected", "true"));
+    // Explicitly choose the note with the keyboard before the server replies.
+    fireEvent.keyDown(input, { key: "End" });
+    fireEvent.keyDown(input, { key: "Home" });
+    expect(note).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalled());
+
+    resolve({ data: [], error: null });
+    await waitFor(() => expect(note).not.toBeInTheDocument());
+    const create = screen.getByRole("option", { name: /Create note/ });
+    expect(create).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(mocks.createNote).toHaveBeenCalledExactlyOnceWith({
+      title: "Test Note",
+      markdown_body: "Test Note",
+    }));
+  });
+
 });

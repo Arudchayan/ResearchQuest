@@ -81,29 +81,36 @@ function isSelectionKey(event: KeyboardEvent): boolean {
     (event.ctrlKey && ["n", "j", "p", "k"].includes(event.key));
 }
 
-function usePaletteSelection(entries: SearchEntry[], hasQuery: boolean) {
+function createNoteOptionValue(query: string) {
+  return `Create note "${query}"`;
+}
+
+function usePaletteSelection(entries: SearchEntry[], query: string) {
   const [selectedValue, setSelectedValue] = useState("");
   const [selectionMoved, setSelectionMoved] = useState(false);
   const selectedHitMissing = selectedValue.startsWith("entity:") &&
     !entries.some((entry) => searchEntryValue(entry) === selectedValue);
   // Keep deliberate choices unless an updated result set removed the selected hit.
-  const preferred = hasQuery && (!selectionMoved || selectedHitMissing)
+  const preferred = query && (!selectionMoved || selectedHitMissing)
     ? entries[0]
     : undefined;
-  const value = preferred ? searchEntryValue(preferred) : selectedValue;
+  const fallback = query && selectedHitMissing
+    ? createNoteOptionValue(query)
+    : selectedValue;
+  const value = preferred ? searchEntryValue(preferred) : fallback;
 
   return {
     value,
     onValueChange: setSelectedValue,
     reset: () => setSelectionMoved(false),
     onKeyDownCapture: (event: KeyboardEvent) => {
-      if (!hasQuery || !isSelectionKey(event)) return;
+      if (!query || !isSelectionKey(event)) return;
       // Keep the current item if cmdk cannot move farther in this direction.
       setSelectedValue(value);
       setSelectionMoved(true);
     },
     onPointerMoveCapture: (event: PointerEvent) => {
-      if (!hasQuery || !(event.target instanceof Element)) return;
+      if (!query || !(event.target instanceof Element)) return;
       const option = event.target.closest('[cmdk-item]:not([aria-disabled="true"])');
       const pointedValue = option?.getAttribute("data-value");
       if (pointedValue) {
@@ -421,7 +428,7 @@ export function CommandPaletteIndex({
     return [...serverEntries, ...extras].slice(0, SEARCH_PAGE_SIZE);
   }, [index, serverRows, trimmedQuery]);
 
-  const selection = usePaletteSelection(searchEntries, Boolean(trimmedQuery));
+  const selection = usePaletteSelection(searchEntries, trimmedQuery);
   const resultGroup = (
     <SearchResultsGroup entries={searchEntries} onSelect={selectEntry} />
   );
@@ -495,7 +502,7 @@ export function CommandPaletteIndex({
 
             {trimmedQuery && (
               <Command.Item
-                value={`Create note "${trimmedQuery}"`}
+                value={createNoteOptionValue(trimmedQuery)}
                 onSelect={() => void handleCreateNote(trimmedQuery)}
               >
                 <Plus />
