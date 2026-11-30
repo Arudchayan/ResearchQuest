@@ -80,7 +80,7 @@ describe("usePapers Hook", () => {
 
       // Render the sync hook which populates the store
       const { result: syncResult } = renderHook(() =>
-        useDataSync("test-user-id", "dashboard"),
+        useDataSync("test-user-id"),
       );
       const { result } = renderHook(() => usePapers("test-user-id"));
 
@@ -320,7 +320,7 @@ describe("usePapers Hook", () => {
         }),
       );
 
-      renderHook(() => useDataSync("test-user-id", "dashboard"));
+      renderHook(() => useDataSync("test-user-id"));
 
       await waitFor(() => {
         expect(mockSupabaseClient.channel).toHaveBeenCalledWith(

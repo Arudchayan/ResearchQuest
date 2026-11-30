@@ -145,7 +145,7 @@ export interface EntityCrudConfig<
   /** Re-sync the selected entity when a failed delete is reverted. */
   resyncSelectedOnDeleteRevert?: boolean;
   /** Refetch when an update targets an id not present in the store. */
-  onSnapshotMissing?: () => void;
+  onSnapshotMissing?: (setError: (message: string | null) => void) => void;
 
   /** Per-op error feedback; defaults to `Failed to {verb} {label}: {message}` (restore is toast-only). */
   onError?: (
@@ -423,7 +423,7 @@ export function useEntityCrud<
           );
           syncSelected(current);
         } else {
-          cfg.onSnapshotMissing?.();
+          cfg.onSnapshotMissing?.(setError);
         }
         return false;
       }

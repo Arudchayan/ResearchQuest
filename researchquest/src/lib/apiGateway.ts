@@ -51,6 +51,17 @@ export const GATEWAY_LIST_RESOURCES = [
 
 export type GatewayListResource = (typeof GATEWAY_LIST_RESOURCES)[number];
 
+export function selectLibraryRows(
+  table: Exclude<GatewayListResource, "tasks">,
+  userId: string,
+) {
+  return supabase
+    .from(table)
+    .select("*")
+    .eq("user_id", userId)
+    .order("updated_at", { ascending: false });
+}
+
 export class GatewayError extends Error {
   readonly status: number;
   readonly code: string;

@@ -49,6 +49,8 @@ test.describe("realtime live updates", () => {
     await page.getByLabel("Note title").fill(title);
 
     await expect(page.getByText("Saved")).toBeVisible({ timeout: 15_000 });
+    const backToList = page.getByRole("button", { name: "Back to notes list" });
+    if (await backToList.isVisible()) await backToList.click();
     await expect(
       page.locator("[data-note-card]", { hasText: title }),
     ).toBeVisible({ timeout: 15_000 });

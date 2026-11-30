@@ -1,5 +1,4 @@
-import { useCallback, useRef } from "react";
-import { supabase } from "../lib/supabase";
+import { selectLibraryRows } from "../lib/apiGateway";
 import { cacheKeyForList, writeListCache } from "../lib/idbCache";
 import { XP_REWARDS } from "../utils/gamification";
 import { preferNewerByUpdatedAt } from "../utils/collections";
@@ -20,8 +19,6 @@ const selectSelectedNote = (state: AppStoreState) => state.selectedNote;
 const selectSetSelectedNote = (state: AppStoreState) => state.setSelectedNote;
 
 export function useNotes(userId: string | undefined) {
-  const fetchNotesRef = useRef<() => Promise<void>>(async () => {});
-
   const crud = useEntityCrud<Note, Partial<Note>>({
     userId,
     items: selectNotes,
@@ -33,8 +30,15 @@ export function useNotes(userId: string | undefined) {
     entityPlural: "notes",
     createVerb: "create",
     tableName: "notes",
-    onSnapshotMissing: () => {
-      void fetchNotesRef.current();
+    onSnapshotMissing: async (setError) => {
+      if (!userId) return;
+      const { data, error } = await selectLibraryRows("notes", userId);
+      if (error) {
+        setError(error.message);
+      } else {
+        const state = useAppStore.getState();
+        state.setNotes(preferNewerByUpdatedAt(data ?? [], state.notes));
+      }
     },
     prepareCreate: (noteData, uid, fail) => {
       if (noteData.markdown_body === undefined) {
@@ -104,37 +108,13 @@ export function useNotes(userId: string | undefined) {
     },
   });
 
-  const { error, setError, setItems } = crud;
-
-  // This function is now mainly for refreshing manually if needed,
-  // but useDataSync handles the initial fetch and subscriptions.
-  const fetchNotes = useCallback(async () => {
-    if (!userId) return;
-
-    const { data, error: fetchError } = await supabase
-      .from("notes")
-      .select("*")
-      .eq("user_id", userId)
-      .order("updated_at", { ascending: false });
-
-    if (fetchError) {
-      setError(fetchError.message);
-    } else {
-      // Data is already sorted by updated_at desc from the DB query above
-      setItems(preferNewerByUpdatedAt(data || [], useAppStore.getState().notes));
-    }
-  }, [userId, setError, setItems]);
-
-  fetchNotesRef.current = fetchNotes;
-
   return {
     notes: crud.items,
     loading: crud.loading,
-    error,
+    error: crud.error,
     createNote: crud.create,
     updateNote: crud.update,
     deleteNote: crud.delete,
     restoreNote: crud.restore,
-    refreshNotes: fetchNotes,
   };
 }
