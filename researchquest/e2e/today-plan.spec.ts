@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { buildDemoTables } from "../src/lib/demoData";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test.describe("Today plan smoke", () => {
@@ -106,16 +107,17 @@ test.describe("Today plan smoke", () => {
       const tables = JSON.parse(localStorage.getItem("rq_demo_tables_v1") ?? "{}");
       return (tables.focus_sessions ?? []).length;
     });
-    const before = await sessionCount();
+    // Seed rows live in memory until the first demo write flushes them.
+    const expectedCount = (buildDemoTables()["focus_sessions"]?.length ?? 0) + 1;
     await tasks.click();
     await page.clock.fastForward(25 * 60 * 1000);
-    await expect.poll(sessionCount).toBe(before + 1);
+    await expect.poll(sessionCount).toBe(expectedCount);
     await focus.click();
     const complete = page.getByText("Session complete", { exact: true });
     await expect(complete).toBeVisible();
 
     await page.reload();
     await expect(complete).toBeVisible();
-    expect(await sessionCount()).toBe(before + 1);
+    expect(await sessionCount()).toBe(expectedCount);
   });
 });
