@@ -1,5 +1,5 @@
-import { useCallback, useRef } from "react";
 import { supabase } from "../lib/supabase";
+import { selectLibraryRows } from "../lib/apiGateway";
 import { toast } from "sonner";
 import {
   XP_REWARDS,
@@ -23,9 +23,6 @@ const selectSelectedIdea = (state: AppStoreState) => state.selectedIdea;
 const selectSetSelectedIdea = (state: AppStoreState) => state.setSelectedIdea;
 
 export function useIdeas(userId: string | undefined) {
-  const fetchIdeasRef = useRef<() => Promise<void>>(async () => {});
-  const setSelectedIdea = useAppStore(selectSetSelectedIdea);
-
   const crud = useEntityCrud<Idea, Partial<Idea>, IdeaStage | undefined>({
     userId,
     items: selectIdeas,
@@ -160,10 +157,20 @@ export function useIdeas(userId: string | undefined) {
       };
       return merged;
     },
-    onCreateNullData: (setError) => {
+    onCreateNullData: async (setError) => {
       setError("Idea could not be created. Please try again.");
       toast.error("Idea could not be created. Please try again.");
-      void fetchIdeasRef.current();
+      if (!userId) return;
+      const { data, error } = await selectLibraryRows("ideas", userId);
+      if (error) {
+        setError(error.message);
+      } else {
+        const rows: Idea[] = data ?? [];
+        const state = useAppStore.getState();
+        state.setIdeas(rows);
+        const fresh = rows.find((idea) => idea.id === state.selectedIdea?.id);
+        if (fresh) state.setSelectedIdea(fresh);
+      }
     },
     afterUpdateSuccess: (uid, payload, _snapshot, oldStage) => {
       const stage = payload.stage;
@@ -193,53 +200,14 @@ export function useIdeas(userId: string | undefined) {
     xpCreate: { reward: XP_REWARDS.CREATE_IDEA, action: "create_idea" },
   });
 
-  const { error, setError, setItems, update: updateEntity } = crud;
-
-  const fetchIdeas = useCallback(async () => {
-    if (!userId) return;
-
-    // setLoading(true) // Handled by global sync
-    const { data, error: fetchError } = await supabase
-      .from("ideas")
-      .select("*")
-      .eq("user_id", userId)
-      .order("updated_at", { ascending: false });
-
-    if (fetchError) {
-      setError(fetchError.message);
-    } else {
-      const rows = data || [];
-      setItems(rows);
-      const selected = useAppStore.getState().selectedIdea;
-      if (selected) {
-        const fresh = rows.find((idea) => idea.id === selected.id);
-        if (fresh) {
-          setSelectedIdea(fresh);
-        }
-      }
-    }
-  }, [userId, setError, setItems, setSelectedIdea]);
-
-  fetchIdeasRef.current = fetchIdeas;
-
-  const updateIdea = useCallback(
-    (
-      ideaId: string,
-      updates: Partial<Idea>,
-      oldStage?: IdeaStage,
-    ): Promise<boolean> => updateEntity(ideaId, updates, oldStage),
-    [updateEntity],
-  );
-
   return {
     ideas: crud.items,
     loading: crud.loading,
-    error,
+    error: crud.error,
     createIdea: crud.create,
-    updateIdea,
+    updateIdea: crud.update,
     deleteIdea: crud.delete,
     restoreIdea: crud.restore,
-    refreshIdeas: fetchIdeas,
   };
 }
 

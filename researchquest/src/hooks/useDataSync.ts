@@ -1,15 +1,3 @@
-/**
- * OWNERSHIP: notes, papers, ideas, focus_sessions, daily_logs
- *
- * This hook is the sole realtime owner for the notes, papers, ideas,
- * focus_sessions, and daily_logs tables. It loads the initial data,
- * subscribes to Postgres changes, and pushes updates into the Zustand
- * store (useAppStore).
- *
- * Do NOT add tasks here — useTasks is the sole task owner.
- * daily_logs is consolidated here to eliminate duplicate subscriptions
- * from RightSidebar and useSidebarData.
- */
 import { useEffect } from "react";
 import { supabase } from "../lib/supabase";
 import {
@@ -19,53 +7,40 @@ import {
   readListCache,
   writeListCache,
 } from "../lib/idbCache";
-import {
-  listWithGatewayFallback,
-  type GatewayListResource,
-} from "../lib/apiGateway";
-import { useAppStore, type DataSyncResource } from "../store/appStore";
-import { useShallow } from "zustand/react/shallow";
+import { listWithGatewayFallback, selectLibraryRows } from "../lib/apiGateway";
+import { useLibraryStore } from "../store/libraryStore";
+import { useShellStore } from "../store/shellStore";
 import { sortByUpdatedAt } from "../utils/sort";
 import { dedupeById, preferNewerByUpdatedAt } from "../utils/collections";
 import { todayKey } from "../utils/time";
 import { extractFunctionErrorMessage } from "../utils/errors";
 import type { Note, Paper, Idea } from "../types/database";
 
+const LIBRARY_RESOURCES = ["notes", "papers", "ideas"] as const;
+type LibraryResource = (typeof LIBRARY_RESOURCES)[number];
+
+/** Owns the library lists, their realtime subscriptions, and today's aggregates. */
 export function useDataSync(userId: string | undefined) {
-
-  const {
-    setNotes,
-    setPapers,
-    setIdeas,
-    setNotesLoading,
-    setPapersLoading,
-    setIdeasLoading,
-    setDataSyncError,
-    clearDataSyncError,
-    clearDataSyncErrors,
-    setSelectedPaper,
-    setSelectedIdea,
-    setFocusSessionSecondsToday,
-    setXpToday,
-  } = useAppStore(
-    useShallow((state) => ({
-      setNotes: state.setNotes,
-      setPapers: state.setPapers,
-      setIdeas: state.setIdeas,
-      setNotesLoading: state.setNotesLoading,
-      setPapersLoading: state.setPapersLoading,
-      setIdeasLoading: state.setIdeasLoading,
-      setDataSyncError: state.setDataSyncError,
-      clearDataSyncError: state.clearDataSyncError,
-      clearDataSyncErrors: state.clearDataSyncErrors,
-      setSelectedPaper: state.setSelectedPaper,
-      setSelectedIdea: state.setSelectedIdea,
-      setFocusSessionSecondsToday: state.setFocusSessionSecondsToday,
-      setXpToday: state.setXpToday,
-    })),
-  );
-
   useEffect(() => {
+    const {
+      setNotes,
+      setPapers,
+      setIdeas,
+      setNotesLoading,
+      setPapersLoading,
+      setIdeasLoading,
+      setSelectedPaper,
+      setSelectedIdea,
+    } = useLibraryStore.getState();
+    const {
+      setDataSyncError,
+      clearDataSyncError,
+      clearDataSyncErrors,
+      setFocusSessionSecondsToday,
+      setXpToday,
+    } = useShellStore.getState();
+    let closed = false;
+
     if (!userId) {
       setNotes([]);
       setPapers([]);
@@ -78,12 +53,9 @@ export function useDataSync(userId: string | undefined) {
       return;
     }
 
-    // Generic fetch for the per-view tables (notes/papers/ideas): same
-    // select-all-where-user_id query, loading flag, and error handling.
-    const fetchTable = async <T extends { id: string }>(
-      table: DataSyncResource,
+    const startList = <T extends { id: string }>(
+      table: LibraryResource,
       opts: {
-        fallbackError: string;
         setItems: (items: T[]) => void;
         setLoading: (loading: boolean) => void;
         transform?: (items: T[]) => T[];
@@ -93,121 +65,91 @@ export function useDataSync(userId: string | undefined) {
         };
       },
     ) => {
-      opts.setLoading(true);
-      try {
-        const cacheKey = cacheKeyForList(table, userId);
+      const cacheKey = cacheKeyForList(table, userId);
+      const transform = opts.transform ?? ((items: T[]) => items);
+      let version = 0;
 
-        // Read-through cache: render the cached snapshot immediately while
-        // the gateway/direct read below revalidates. Stale entries flag the
-        // banner until fresh rows land.
+      return async (restoreCache = false) => {
+        const request = ++version;
+        const isCurrent = () => !closed && request === version;
+        opts.setLoading(true);
         try {
-          const cached = await readListCache<T>(cacheKey);
-          if (cached) {
-            const cachedItems = opts.transform
-              ? opts.transform(cached.data)
-              : cached.data;
-            opts.setItems(cachedItems);
-            if (cached.stale) {
-              markStaleKeys(cacheKey);
-            } else {
-              clearStaleKeys(cacheKey);
-            }
-          }
-        } catch {
-          // Cache must never break list reads.
-        }
-
-        const direct = async (): Promise<T[]> => {
-          const { data, error } = await supabase
-            .from(table)
-            .select("*")
-            .eq("user_id", userId)
-            .order("updated_at", { ascending: false });
-          if (error) throw error;
-          return (data ?? []) as T[];
-        };
-
-        let rows: T[];
-        try {
-          const result = await listWithGatewayFallback<T>(
-            table as GatewayListResource,
-            { limit: 100 },
-            direct,
-          );
-          rows = result.data;
-        } catch (error) {
-          setDataSyncError(
-            table,
-            extractFunctionErrorMessage(error, opts.fallbackError),
-          );
-          return;
-        }
-
-        clearDataSyncError(table);
-        const items = opts.transform ? opts.transform(rows) : rows;
-        opts.setItems(items);
-        try {
-          await writeListCache(cacheKey, rows);
-        } catch {
-          // Best-effort.
-        }
-        clearStaleKeys(cacheKey);
-
-        {
-          // Sync selected entity if it still exists in the fresh data
-          if (opts.syncSelected) {
-            const current = opts.syncSelected.getSelected();
-            if (current) {
-              const fresh = items.find((item) => item.id === current.id);
-              if (fresh) {
-                opts.syncSelected.setSelected(fresh);
+          // Retry keeps the current list, which can have newer realtime changes.
+          if (restoreCache) {
+            try {
+              const cached = await readListCache<T>(cacheKey);
+              if (!isCurrent()) return;
+              if (cached) {
+                opts.setItems(transform(cached.data));
+                if (cached.stale) markStaleKeys(cacheKey);
+                else clearStaleKeys(cacheKey);
               }
+            } catch {
+              // A bad cached snapshot must not prevent a fresh read.
             }
           }
+
+          const { data: rows } = await listWithGatewayFallback<T>(
+            table,
+            { limit: 100 },
+            async () => {
+              const { data, error } = await selectLibraryRows(table, userId);
+              if (error) throw error;
+              return (data ?? []) as T[];
+            },
+          );
+          if (!isCurrent()) return;
+
+          const items = transform(rows);
+          opts.setItems(items);
+          const current = opts.syncSelected?.getSelected();
+          if (current) {
+            const fresh = items.find((item) => item.id === current.id);
+            if (fresh) opts.syncSelected?.setSelected(fresh);
+          }
+          clearDataSyncError(table);
+          clearStaleKeys(cacheKey);
+          void writeListCache(cacheKey, rows);
+        } catch (error) {
+          if (isCurrent()) {
+            setDataSyncError(
+              table,
+              extractFunctionErrorMessage(error, `Failed to load ${table}.`),
+            );
+          }
+        } finally {
+          if (isCurrent()) opts.setLoading(false);
         }
-      } catch (error) {
-        setDataSyncError(
-          table,
-          extractFunctionErrorMessage(error, opts.fallbackError),
-        );
-      } finally {
-        opts.setLoading(false);
-      }
+      };
     };
 
-    const fetchNotes = () =>
-      fetchTable<Note>("notes", {
-        fallbackError: "Failed to load notes.",
+    const paperSelection = {
+      getSelected: () => useLibraryStore.getState().selectedPaper,
+      setSelected: setSelectedPaper,
+    };
+    const ideaSelection = {
+      getSelected: () => useLibraryStore.getState().selectedIdea,
+      setSelected: setSelectedIdea,
+    };
+    const fetchLists = {
+      notes: startList<Note>("notes", {
         setItems: setNotes,
         setLoading: setNotesLoading,
         transform: (rows) =>
-          sortByUpdatedAt(
-            preferNewerByUpdatedAt(rows, useAppStore.getState().notes),
-          ),
-      });
-
-    const fetchPapers = () =>
-      fetchTable<Paper>("papers", {
-        fallbackError: "Failed to load papers.",
+          sortByUpdatedAt(preferNewerByUpdatedAt(rows, useLibraryStore.getState().notes)),
+      }),
+      papers: startList<Paper>("papers", {
         setItems: setPapers,
         setLoading: setPapersLoading,
         transform: sortByUpdatedAt,
-        syncSelected: {
-          getSelected: () => useAppStore.getState().selectedPaper,
-          setSelected: setSelectedPaper,
-        },
-      });
-
-    const fetchIdeas = () =>
-      fetchTable<Idea>("ideas", {
-        fallbackError: "Failed to load ideas.",
+        syncSelected: paperSelection,
+      }),
+      ideas: startList<Idea>("ideas", {
         setItems: setIdeas,
         setLoading: setIdeasLoading,
-        syncSelected: {
-          getSelected: () => useAppStore.getState().selectedIdea,
-          setSelected: setSelectedIdea,
-        },
-      });
+        syncSelected: ideaSelection,
+      }),
+    };
 
     const fetchFocusSessionsToday = async () => {
       const startOfDay = new Date();
@@ -218,9 +160,7 @@ export function useDataSync(userId: string | undefined) {
         .eq("user_id", userId)
         .gte("completed_at", startOfDay.toISOString());
 
-      if (error) {
-        return;
-      }
+      if (closed || error) return;
 
       const total = (data ?? []).reduce(
         (sum, row) => sum + (Number(row.duration_seconds) || 0),
@@ -230,18 +170,14 @@ export function useDataSync(userId: string | undefined) {
     };
 
     const fetchTodayXP = async () => {
-      // Always fetch — no shouldFetch guard since the sidebar always needs it.
-      // "Today" is the shared date authority (todayKey: local calendar day,
-      // matching the daily_logs.date DATE semantics) — not the UTC day.
-      const today = todayKey();
       const { data, error } = await supabase
         .from("daily_logs")
         .select("xp_earned")
         .eq("user_id", userId)
-        .eq("date", today)
+        .eq("date", todayKey())
         .maybeSingle();
 
-      if (!error) {
+      if (!closed && !error) {
         setXpToday(data?.xp_earned ?? 0);
       }
     };
@@ -250,9 +186,10 @@ export function useDataSync(userId: string | undefined) {
     // INSERT/* events collapse into one fetch per 500ms window.
     // Pending timers are tracked so unmount clears them.
     const pendingDebounceTimers = new Set<ReturnType<typeof setTimeout>>();
-    const debounceRealtimeRefetch = (fn: () => void) => {
+    const debounceRealtimeRefetch = (fetch: () => Promise<void>) => {
       let timer: ReturnType<typeof setTimeout> | null = null;
       return () => {
+        if (closed) return;
         if (timer !== null) {
           clearTimeout(timer);
           pendingDebounceTimers.delete(timer);
@@ -260,160 +197,67 @@ export function useDataSync(userId: string | undefined) {
         timer = setTimeout(() => {
           if (timer !== null) pendingDebounceTimers.delete(timer);
           timer = null;
-          fn();
+          void fetch();
         }, 500);
         pendingDebounceTimers.add(timer);
       };
     };
-    const debouncedFetchFocusToday = debounceRealtimeRefetch(() => {
-      void fetchFocusSessionsToday();
-    });
-    const debouncedFetchTodayXP = debounceRealtimeRefetch(() => {
-      void fetchTodayXP();
-    });
-
-    // Initial fetch (only what is needed for current view)
-    void fetchNotes();
-    void fetchPapers();
-    void fetchIdeas();
+    for (const resource of LIBRARY_RESOURCES) {
+      void fetchLists[resource](true);
+    }
     void fetchFocusSessionsToday();
     void fetchTodayXP();
 
-    // --- SUBSCRIPTIONS ---
-    const channels: ReturnType<typeof supabase.channel>[] = [];
-
-    // Generic realtime subscription for the per-view tables (notes/papers/ideas):
-    // same postgres_changes listener; per-table merge logic via callbacks.
-    const makeSubscription = <T extends { id: string }>(opts: {
-      table: string;
-      channelName: string;
-      onInsert: (newItem: T) => void;
-      onUpdate: (updated: T) => void;
-      onDelete: (oldId: string) => void;
-    }) =>
+    const subscribeList = <T extends { id: string; updated_at: string }>(
+      table: LibraryResource,
+      getItems: () => T[],
+      setItems: (items: T[]) => void,
+      selection?: { getSelected: () => T | null; setSelected: (item: T | null) => void },
+    ) =>
       supabase
-        .channel(opts.channelName)
+        .channel(`${table}_realtime_sync_${userId}`)
         .on(
           "postgres_changes",
           {
             event: "*",
             schema: "public",
-            table: opts.table,
+            table,
             filter: `user_id=eq.${userId}`,
           },
           (payload) => {
+            if (closed) return;
+            const items = getItems();
+            if (payload.eventType === "DELETE") {
+              const id = payload.old["id"];
+              if (typeof id !== "string") return;
+              setItems(items.filter((item) => item.id !== id));
+              if (selection?.getSelected()?.id === id) selection.setSelected(null);
+              return;
+            }
+            const row = payload.new as T;
             if (payload.eventType === "INSERT") {
-              opts.onInsert(payload.new as T);
-            } else if (payload.eventType === "UPDATE") {
-              opts.onUpdate(payload.new as T);
-            } else if (payload.eventType === "DELETE") {
-              const oldId = payload.old["id"];
-              if (typeof oldId === "string") {
-                opts.onDelete(oldId);
-              }
+              if (table === "ideas" && items.some((item) => item.id === row.id)) return;
+              const next = dedupeById([row, ...items]);
+              setItems(table === "papers" ? sortByUpdatedAt(next) : next);
+            } else {
+              const next = table === "ideas"
+                ? items.map((item) => item.id === row.id ? row : item)
+                : sortByUpdatedAt([row, ...items.filter((item) => item.id !== row.id)]);
+              setItems(next);
+            }
+            if (selection?.getSelected()?.id === row.id) {
+              selection.setSelected(row);
             }
           },
         )
         .subscribe();
 
-    // Notes Subscription
-    const notesSub = makeSubscription<Note>({
-      table: "notes",
-      channelName: `notes_realtime_sync_${userId}`,
-      onInsert: (newNote) =>
-        setNotes(dedupeById([newNote, ...useAppStore.getState().notes])),
-      onUpdate: (updated) => {
-        const remaining = useAppStore
-          .getState()
-          .notes.filter((n) => n.id !== updated.id);
-        setNotes(sortByUpdatedAt([updated, ...remaining]));
-        // Selected-sync policy (deliberate asymmetry — documenting only, no
-        // behavior change): notes NEVER auto-sync selectedNote here (fetch,
-        // realtime update, or delete) because the note editor holds unsaved
-        // local state that a remote/echoed update would clobber mid-edit.
-        // Papers/ideas DO sync their selection because their detail views
-        // are read-mostly. Keep this asymmetry unless the editor gains a
-        // dirty-guard that can safely merge remote updates.
-      },
-      onDelete: (oldId) =>
-        setNotes(useAppStore.getState().notes.filter((n) => n.id !== oldId)),
-    });
-    channels.push(notesSub);
-
-    // Papers Subscription
-    const syncSelectedPaper = (paper: Paper) => {
-      const current = useAppStore.getState().selectedPaper;
-      if (current?.id === paper.id) {
-        setSelectedPaper(paper);
-      }
-    };
-
-    const papersSub = makeSubscription<Paper>({
-      table: "papers",
-      channelName: `papers_realtime_sync_${userId}`,
-      onInsert: (newPaper) => {
-        setPapers(
-          sortByUpdatedAt(
-            dedupeById([newPaper, ...useAppStore.getState().papers]),
-          ),
-        );
-        syncSelectedPaper(newPaper);
-      },
-      onUpdate: (updated) => {
-        const remaining = useAppStore
-          .getState()
-          .papers.filter((p) => p.id !== updated.id);
-        setPapers(sortByUpdatedAt([updated, ...remaining]));
-        syncSelectedPaper(updated);
-      },
-      onDelete: (oldId) => {
-        setPapers(useAppStore.getState().papers.filter((p) => p.id !== oldId));
-
-        const current = useAppStore.getState().selectedPaper;
-        if (current?.id === oldId) {
-          setSelectedPaper(null);
-        }
-      },
-    });
-    channels.push(papersSub);
-
-    // Ideas Subscription
-    const syncSelectedIdea = (idea: Idea) => {
-      const current = useAppStore.getState().selectedIdea;
-      if (current?.id === idea.id) {
-        setSelectedIdea(idea);
-      }
-    };
-
-    const ideasSub = makeSubscription<Idea>({
-      table: "ideas",
-      channelName: `ideas_realtime_sync_${userId}`,
-      onInsert: (newIdea) => {
-        const currentIdeas = useAppStore.getState().ideas;
-        // Check if exists
-        if (!currentIdeas.some((i) => i.id === newIdea.id)) {
-          setIdeas([newIdea, ...currentIdeas]);
-          syncSelectedIdea(newIdea);
-        }
-      },
-      onUpdate: (updated) => {
-        setIdeas(
-          useAppStore
-            .getState()
-            .ideas.map((i) => (i.id === updated.id ? updated : i)),
-        );
-        syncSelectedIdea(updated);
-      },
-      onDelete: (oldId) => {
-        setIdeas(useAppStore.getState().ideas.filter((i) => i.id !== oldId));
-
-        const current = useAppStore.getState().selectedIdea;
-        if (current?.id === oldId) {
-          setSelectedIdea(null);
-        }
-      },
-    });
-    channels.push(ideasSub);
+    const channels = [
+      // Keep the selected note as-is: its editor can have an unsaved draft.
+      subscribeList("notes", () => useLibraryStore.getState().notes, setNotes),
+      subscribeList("papers", () => useLibraryStore.getState().papers, setPapers, paperSelection),
+      subscribeList("ideas", () => useLibraryStore.getState().ideas, setIdeas, ideaSelection),
+    ];
 
     const focusSessionsSub = supabase
       .channel(`focus_sessions_sync_${userId}`)
@@ -425,14 +269,11 @@ export function useDataSync(userId: string | undefined) {
           table: "focus_sessions",
           filter: `user_id=eq.${userId}`,
         },
-        () => {
-          debouncedFetchFocusToday();
-        },
+        debounceRealtimeRefetch(fetchFocusSessionsToday),
       )
       .subscribe();
     channels.push(focusSessionsSub);
 
-    // daily_logs Subscription (consolidated — replaces RightSidebar + useSidebarData copies)
     const dailyLogsSub = supabase
       .channel(`daily_logs_sync_${userId}`)
       .on(
@@ -443,57 +284,25 @@ export function useDataSync(userId: string | undefined) {
           table: "daily_logs",
           filter: `user_id=eq.${userId}`,
         },
-        () => {
-          debouncedFetchTodayXP();
-        },
+        debounceRealtimeRefetch(fetchTodayXP),
       )
       .subscribe();
     channels.push(dailyLogsSub);
 
-    // Retry signal: when retryDataSync bumps a per-resource counter, refetch
-    // so the Dashboard retry buttons actually re-run the failed query.
-    const retryUnsub = useAppStore.subscribe((state, prevState) => {
-      if (!userId) return;
-      if (
-        state.dataSyncRetryCounters.notes !==
-        prevState.dataSyncRetryCounters.notes
-      ) {
-        void fetchNotes();
-      }
-      if (
-        state.dataSyncRetryCounters.papers !==
-        prevState.dataSyncRetryCounters.papers
-      ) {
-        void fetchPapers();
-      }
-      if (
-        state.dataSyncRetryCounters.ideas !==
-        prevState.dataSyncRetryCounters.ideas
-      ) {
-        void fetchIdeas();
+    const retryUnsub = useShellStore.subscribe((state, prevState) => {
+      for (const resource of LIBRARY_RESOURCES) {
+        if (state.dataSyncRetryCounters[resource] !== prevState.dataSyncRetryCounters[resource]) {
+          void fetchLists[resource]();
+        }
       }
     });
 
     return () => {
+      closed = true;
       retryUnsub();
       pendingDebounceTimers.forEach((timer) => clearTimeout(timer));
       pendingDebounceTimers.clear();
       channels.forEach((sub) => sub.unsubscribe());
     };
-  }, [
-    userId,
-    setNotes,
-    setPapers,
-    setIdeas,
-    setNotesLoading,
-    setPapersLoading,
-    setIdeasLoading,
-    setDataSyncError,
-    clearDataSyncError,
-    clearDataSyncErrors,
-    setSelectedPaper,
-    setSelectedIdea,
-    setFocusSessionSecondsToday,
-    setXpToday,
-  ]);
+  }, [userId]);
 }
