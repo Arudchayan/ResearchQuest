@@ -46,6 +46,33 @@ function validateImportPayload(parsed: unknown):
   return { ok: true, data: parsed as ExportData };
 }
 
+async function prepareImportedTasks(data: ExportData, userId: string) {
+  const includedIdeas = new Set(data.ideas.map((idea) => idea.id));
+  const sources = [...new Set(data.tasks.flatMap((task) => {
+    const id = task.source_idea_id;
+    return id && includedIdeas.has(id) ? [id] : [];
+  }))];
+  const claimed = new Map<string, string>();
+  for (let offset = 0; offset < sources.length; offset += 100) {
+    const { data: rows, error } = await supabase.from("tasks")
+      .select("id, source_idea_id")
+      .eq("user_id", userId)
+      .in("source_idea_id", sources.slice(offset, offset + 100));
+    if (error) throw error;
+    for (const row of rows ?? []) claimed.set(row.source_idea_id, row.id);
+  }
+
+  return data.tasks.map(({ source_idea_id: source, ...task }) => {
+    if (!source) return { ...task, user_id: userId };
+    const owner = claimed.get(source);
+    // Restore the task even if the user left out its idea or another task owns
+    // that promotion. Do not overwrite the existing promotion relationship.
+    const keepSource = includedIdeas.has(source) && (!owner || owner === task.id);
+    if (keepSource) claimed.set(source, task.id);
+    return { ...task, user_id: userId, source_idea_id: keepSource ? source : null };
+  });
+}
+
 export async function importData(
   file: File,
   userId: string,
@@ -153,7 +180,7 @@ export async function importData(
     }
 
     if (data.tasks.length > 0) {
-      const tasks = data.tasks.map((t) => ({ ...t, user_id: userId }));
+      const tasks = await prepareImportedTasks(data, userId);
       await upsertOnId("tasks", tasks);
     }
 

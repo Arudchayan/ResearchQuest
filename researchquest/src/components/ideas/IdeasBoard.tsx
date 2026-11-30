@@ -20,6 +20,7 @@ import { useShallow } from "zustand/react/shallow";
 import { highlightMatch } from "../../utils/highlight";
 import { useIdeas } from "../../hooks/useIdeas";
 import { useTasks } from "../../hooks/useTasks";
+import { useIdeaTaskPromotion } from "../../hooks/useIdeaTaskPromotion";
 import { IdeaDetailView } from "../entities/IdeaDetailView";
 import type { IdeaStage, Idea } from "../../types/database";
 import { cn } from "../../lib/utils";
@@ -84,10 +85,10 @@ export function IdeasBoard() {
   );
   const { createIdea, updateIdea, deleteIdea, restoreIdea } = useIdeas(userId);
   const { createTask } = useTasks(userId, { owner: false });
+  const promotion = useIdeaTaskPromotion(createTask, updateIdea);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [updatingIdeaId, setUpdatingIdeaId] = useState<string | null>(null);
-  const [promotingIdeaId, setPromotingIdeaId] = useState<string | null>(null);
   const [newIdeaTitle, setNewIdeaTitle] = useState("");
   const [newIdeaDesc, setNewIdeaDesc] = useState("");
   const [ideaToDelete, setIdeaToDelete] = useState<Idea | null>(null);
@@ -262,39 +263,6 @@ export function IdeasBoard() {
     const currentIndex = IDEA_STAGES.findIndex(({ id }) => id === idea.stage);
     const nextStage = IDEA_STAGES[currentIndex + 1]?.id;
     if (nextStage) await updateIdeaStage(idea, nextStage);
-  };
-
-  const handlePromoteToTask = async (event: React.MouseEvent, idea: Idea) => {
-    event.stopPropagation();
-    if (promotingIdeaId) return;
-
-    setPromotingIdeaId(idea.id);
-    try {
-      const task = await createTask({
-        title: idea.title,
-        ...(idea.description ? { description: idea.description.slice(0, 1000) } : {}),
-        priority: "medium",
-        category: "Research",
-        completed: false,
-      });
-
-      if (!task) {
-        toast.error("Failed to create task");
-        return;
-      }
-
-      if (idea.stage !== "Mature") {
-        const currentIndex = IDEA_STAGES.findIndex(
-          ({ id }) => id === idea.stage,
-        );
-        const nextStage = IDEA_STAGES[currentIndex + 1]?.id;
-        if (nextStage) {
-          await updateIdea(idea.id, { stage: nextStage }, idea.stage);
-        }
-      }
-    } finally {
-      setPromotingIdeaId(null);
-    }
   };
 
   const confirmDelete = async () => {
@@ -579,12 +547,15 @@ export function IdeasBoard() {
                                   type="button"
                                   variant="outline"
                                   size="sm"
-                                  onClick={(event) => void handlePromoteToTask(event, idea)}
-                                  disabled={promotingIdeaId === idea.id}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void promotion.promote(idea);
+                                  }}
+                                  disabled={promotion.pendingIdeaId !== null}
                                   className="shrink-0"
                                 >
                                   <ListTodo aria-hidden="true" className="h-3 w-3" />
-                                  Promote to task
+                                  {promotion.byIdea.has(idea.id) ? "Open task" : "Promote to task"}
                                 </Button>
                               </div>
                             </Card>
