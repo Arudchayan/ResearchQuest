@@ -18,6 +18,7 @@ type CardActions = Pick<
   | "handlePromoteToTask"
   | "updatingIdeaId"
   | "promotingIdeaId"
+  | "promotedTasksByIdea"
 >;
 
 interface CardProps {
@@ -121,6 +122,7 @@ function IdeaBoardCard({
     handlePromoteToTask,
     updatingIdeaId,
     promotingIdeaId,
+    promotedTasksByIdea,
   } = actions;
 
   return (
@@ -202,11 +204,11 @@ function IdeaBoardCard({
           variant="outline"
           size="sm"
           onClick={(event) => void handlePromoteToTask(event, idea)}
-          disabled={promotingIdeaId === idea.id}
+          disabled={promotingIdeaId !== null}
           className="shrink-0"
         >
           <ListTodo aria-hidden="true" className="h-3 w-3" />
-          Promote to task
+          {promotedTasksByIdea.has(idea.id) ? "Open task" : "Promote to task"}
         </Button>
       </div>
     </Card>

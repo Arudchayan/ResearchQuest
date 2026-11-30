@@ -90,7 +90,7 @@ const ENTITY_CONFIGS: Record<EntityResource, EntityConfig> = {
     table: "tasks",
     scopeResource: "tasks",
     select:
-      "id, user_id, title, description, completed, priority, category, project_id, due_date, created_at, updated_at",
+      "id, user_id, title, description, completed, priority, category, project_id, source_idea_id, due_date, created_at, updated_at",
     orderColumn: "due_date",
   },
   goals: {

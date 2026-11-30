@@ -76,6 +76,49 @@ describe("importData", () => {
     expect(toast.success).toHaveBeenCalled();
   });
 
+  it("preserves only available, unclaimed idea provenance when restoring tasks", async () => {
+    const upsert = vi.fn().mockResolvedValue({ error: null });
+    const builder = {
+      select: vi.fn(),
+      in: vi.fn(),
+      upsert,
+      then: (resolve: (value: unknown) => unknown) =>
+        Promise.resolve({ error: null, count: 0 }).then(resolve),
+    };
+    builder.select.mockImplementation((columns) => {
+      if (columns === "id, source_idea_id") {
+        return {
+          eq: () => ({
+            in: () => Promise.resolve({
+              data: [{ id: "newer", source_idea_id: "claimed" }],
+              error: null,
+            }),
+          }),
+        };
+      }
+      return builder;
+    });
+    builder.in.mockReturnValue(builder);
+    mockSupabaseClient.from.mockReturnValue(builder);
+    const file = createMockFile({
+      ...validData,
+      notes: [], papers: [], topics: [],
+      ideas: [{ id: "i1" }, { id: "claimed" }],
+      tasks: [
+        { id: "preserved", source_idea_id: "i1" },
+        { id: "partial", source_idea_id: "missing" },
+        { id: "conflict", source_idea_id: "claimed" },
+      ],
+    });
+
+    expect(await importData(file, userId)).toMatchObject({ success: true });
+    expect(upsert).toHaveBeenLastCalledWith([
+      { id: "preserved", user_id: userId, source_idea_id: "i1" },
+      { id: "partial", user_id: userId, source_idea_id: null },
+      { id: "conflict", user_id: userId, source_idea_id: null },
+    ], { onConflict: "id", ignoreDuplicates: true });
+  });
+
   it("should handle invalid JSON", async () => {
     const invalidFile = new File(["invalid json"], "bad.json", {
       type: "application/json",
