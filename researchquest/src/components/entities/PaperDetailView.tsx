@@ -54,7 +54,7 @@ export function PaperDetailView({
   const [deleting, setDeleting] = useState(false);
   const isMounted = useRef(true);
 
-  const handleCreateNote = usePaperLinkedNote(paper);
+  const { createPaperLinkedNote, isCreatingLinkedNote } = usePaperLinkedNote(paper);
 
   useEffect(() => {
     return () => {
@@ -319,8 +319,9 @@ export function PaperDetailView({
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <button
-                          onClick={handleCreateNote}
-                          className="p-2 bg-bg-elevated text-text-secondary rounded-md hover:bg-bg-base transition-colors"
+                          onClick={createPaperLinkedNote}
+                          disabled={isCreatingLinkedNote}
+                          className="p-2 bg-bg-elevated text-text-secondary rounded-md hover:bg-bg-base transition-colors disabled:opacity-50"
                           aria-label="Create linked note"
                         >
                           <FileText className="w-5 h-5" aria-hidden="true" />

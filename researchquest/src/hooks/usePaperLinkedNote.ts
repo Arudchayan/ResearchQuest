@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { getPaperTopicOrigin } from "../lib/paperTopicOrigin";
 import { navigateToView } from "../lib/softNavigation";
@@ -14,31 +15,45 @@ export function usePaperLinkedNote(paper: Paper) {
     owner: false,
   });
 
-  return async () => {
-    const originTopicId = getPaperTopicOrigin(paper.id);
-    const newNote = await createNote({
-      title: `Notes on: ${paper.title}`,
-      markdown_body: `# ${paper.title}\n\n[Paper Source](${paper.source_url || (paper.doi ? `https://doi.org/${paper.doi}` : "#")})\n\n## Summary\n${paper.abstract || ""}\n\n## Notes\n`,
-      linked_entity_ids: [paper.id],
-    });
+  const inFlight = useRef(false);
+  const [isCreatingLinkedNote, setIsCreatingLinkedNote] = useState(false);
 
-    if (!newNote) return;
+  const createPaperLinkedNote = async () => {
+    // Lock synchronously, before a rerender can disable the button.
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setIsCreatingLinkedNote(true);
+    try {
+      const originTopicId = getPaperTopicOrigin(paper.id);
+      const newNote = await createNote({
+        title: `Notes on: ${paper.title}`,
+        markdown_body: `# ${paper.title}\n\n[Paper Source](${paper.source_url || (paper.doi ? `https://doi.org/${paper.doi}` : "#")})\n\n## Summary\n${paper.abstract || ""}\n\n## Notes\n`,
+        linked_entity_ids: [paper.id],
+      });
 
-    if (originTopicId) {
-      try {
-        // The URL records intent; only inherit a topic still linked to this paper.
-        const topicIds = await getTopicIdsForEntity(paper.id, "paper");
-        if (topicIds.includes(originTopicId)) {
-          await attachTopicToEntity(originTopicId, newNote.id, "note");
+      if (!newNote) return;
+
+      if (originTopicId) {
+        try {
+          // The URL records intent; only inherit a topic still linked to this paper.
+          const topicIds = await getTopicIdsForEntity(paper.id, "paper");
+          if (topicIds.includes(originTopicId)) {
+            await attachTopicToEntity(originTopicId, newNote.id, "note");
+          }
+        } catch (error) {
+          logger.error("Failed to carry the paper's topic to the note", error);
+          toast.error("Note created, but its topic could not be linked.");
         }
-      } catch (error) {
-        logger.error("Failed to carry the paper's topic to the note", error);
-        toast.error("Note created, but its topic could not be linked.");
       }
-    }
 
-    useAppStore.getState().setSelectedNote(newNote);
-    useAppStore.getState().setSelectedPaper(null);
-    navigateToView("notes", `/notes/${newNote.id}`);
+      useAppStore.getState().setSelectedNote(newNote);
+      useAppStore.getState().setSelectedPaper(null);
+      navigateToView("notes", `/notes/${newNote.id}`);
+    } finally {
+      inFlight.current = false;
+      setIsCreatingLinkedNote(false);
+    }
   };
+
+  return { createPaperLinkedNote, isCreatingLinkedNote };
 }

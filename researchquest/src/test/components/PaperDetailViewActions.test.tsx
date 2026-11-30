@@ -159,6 +159,51 @@ describe("PaperDetailView Actions", () => {
     );
   });
 
+  it("does not create a second note while the origin topic lookup is pending", async () => {
+    window.history.replaceState(null, "", "/papers/paper1?fromTopic=origin");
+    mockCreateNote.mockResolvedValue({ id: "note1" });
+    let finishLookup!: (ids: string[]) => void;
+    mockGetTopicIds.mockReturnValue(new Promise<string[]>((resolve) => {
+      finishLookup = resolve;
+    }));
+    render(
+      <TooltipProvider delayDuration={0}>
+        <PaperDetailView paper={mockPaper} onUpdate={mockOnUpdate} />
+      </TooltipProvider>,
+    );
+
+    const createButton = screen.getByRole("button", { name: "Create linked note" });
+    fireEvent.click(createButton);
+    await waitFor(() => expect(mockGetTopicIds).toHaveBeenCalledOnce());
+    fireEvent.click(createButton);
+    expect(mockCreateNote).toHaveBeenCalledOnce();
+    expect(createButton).toBeDisabled();
+
+    finishLookup(["origin"]);
+    await waitFor(() => expect(window.location.pathname).toBe("/notes/note1"));
+    expect(mockAttachTopic).toHaveBeenCalledExactlyOnceWith(
+      "origin",
+      "note1",
+      "note",
+    );
+  });
+
+  it("allows retry when the note was not created", async () => {
+    mockCreateNote.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "note1" });
+    render(
+      <TooltipProvider delayDuration={0}>
+        <PaperDetailView paper={mockPaper} onUpdate={mockOnUpdate} />
+      </TooltipProvider>,
+    );
+
+    const createButton = screen.getByRole("button", { name: "Create linked note" });
+    fireEvent.click(createButton);
+    await waitFor(() => expect(createButton).toBeEnabled());
+    fireEvent.click(createButton);
+    await waitFor(() => expect(window.location.pathname).toBe("/notes/note1"));
+    expect(mockCreateNote).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     ["/papers/paper1?fromTopic=unrelated", true],
     ["/papers/different?fromTopic=origin", false],
