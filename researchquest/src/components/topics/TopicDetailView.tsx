@@ -10,6 +10,7 @@ import {
 import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { navigateToView } from "../../lib/softNavigation";
+import { paperPathFromTopic } from "../../lib/paperTopicOrigin";
 import { useTopics } from "../../hooks/useTopics";
 import type {
   TopicWithCounts,
@@ -251,13 +252,13 @@ export function TopicDetailView({
         navigateToView("notes", `/notes/${item.id}`);
       } else if (view === "papers") {
         setSelectedPaper(item as Paper);
-        navigateToView("papers", `/papers/${item.id}`);
+        navigateToView("papers", paperPathFromTopic(item.id, topic.id));
       } else if (view === "ideas") {
         setSelectedIdea(item as Idea);
         navigateToView("ideas", `/ideas/${item.id}`);
       }
     },
-    [setSelectedIdea, setSelectedNote, setSelectedPaper],
+    [setSelectedIdea, setSelectedNote, setSelectedPaper, topic.id],
   );
 
   const handleExport = (format: "markdown" | "csv" | "json") => {

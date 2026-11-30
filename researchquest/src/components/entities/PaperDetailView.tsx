@@ -23,9 +23,7 @@ import { TopicSelector } from "../topics/TopicSelector";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { CitationDialog } from "../papers/CitationDialog";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../ui/tooltip";
-import { useNotes } from "../../hooks/useNotes";
-import { useAppStore } from "../../store/appStore";
-import { navigateToView } from "../../lib/softNavigation";
+import { usePaperLinkedNote } from "../../hooks/usePaperLinkedNote";
 import {
   convertPapersToMarkdown,
   convertPapersToCSV,
@@ -56,7 +54,7 @@ export function PaperDetailView({
   const [deleting, setDeleting] = useState(false);
   const isMounted = useRef(true);
 
-  const { createNote } = useNotes(useAppStore.getState().user?.id);
+  const handleCreateNote = usePaperLinkedNote(paper);
 
   useEffect(() => {
     return () => {
@@ -119,20 +117,6 @@ export function PaperDetailView({
     if (isMounted.current) {
       setDeleting(false);
       setShowDeleteConfirm(false);
-    }
-  };
-
-  const handleCreateNote = async () => {
-    const newNote = await createNote({
-      title: `Notes on: ${paper.title}`,
-      markdown_body: `# ${paper.title}\n\n[Paper Source](${paper.source_url || (paper.doi ? `https://doi.org/${paper.doi}` : "#")})\n\n## Summary\n${paper.abstract || ""}\n\n## Notes\n`,
-      linked_entity_ids: [paper.id],
-    });
-
-    if (newNote) {
-      useAppStore.getState().setSelectedNote(newNote);
-      useAppStore.getState().setSelectedPaper(null);
-      navigateToView("notes", `/notes/${newNote.id}`);
     }
   };
 
