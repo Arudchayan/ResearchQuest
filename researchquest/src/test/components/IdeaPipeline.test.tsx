@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { IdeasBoard } from "../../components/ideas/IdeasBoard";
 import { IdeaDetailView } from "../../components/entities/IdeaDetailView";
 import { TooltipProvider } from "../../components/ui/tooltip";
-import type { Idea } from "../../types/database";
+import type { Idea, Task } from "../../types/database";
 
 const {
   useIdeasMock,
@@ -16,6 +16,8 @@ const {
   toastSuccessMock,
   toastErrorMock,
   setSelectedNoteMock,
+  setSelectedTaskMock,
+  findPromotedTaskMock,
   setSelectedIdeaMock,
   setCurrentViewMock,
 } = vi.hoisted(() => ({
@@ -29,6 +31,8 @@ const {
   toastSuccessMock: vi.fn(),
   toastErrorMock: vi.fn(),
   setSelectedNoteMock: vi.fn(),
+  setSelectedTaskMock: vi.fn(),
+  findPromotedTaskMock: vi.fn(),
   setSelectedIdeaMock: vi.fn(),
   setCurrentViewMock: vi.fn(),
 }));
@@ -43,6 +47,18 @@ vi.mock("../../hooks/useIdeas", () => ({
 
 vi.mock("../../hooks/useTasks", () => ({
   useTasks: useTasksMock,
+}));
+
+vi.mock("../../lib/supabase", () => ({
+  supabase: {
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({ maybeSingle: findPromotedTaskMock }),
+        }),
+      }),
+    }),
+  },
 }));
 
 vi.mock("../../hooks/useNotes", () => ({
@@ -145,9 +161,10 @@ const defaultStore = {
     papers: null,
     ideas: null,
   },
-  tasks: [],
+  tasks: [] as Task[],
   notes: [],
   setSelectedNote: setSelectedNoteMock,
+  setSelectedTask: setSelectedTaskMock,
   setCurrentView: setCurrentViewMock,
 };
 
@@ -168,12 +185,15 @@ const promotePayload = {
   priority: "medium",
   category: "Research",
   completed: false,
+  source_idea_id: seedIdea.id,
 };
 
 describe("Idea pipeline: promote to task (idea cards)", () => {
   beforeEach(() => {
     updateIdeaMock.mockReset().mockResolvedValue(true);
     createTaskMock.mockReset().mockResolvedValue(mockTask);
+    findPromotedTaskMock.mockReset().mockResolvedValue({ data: null });
+    setSelectedTaskMock.mockReset();
     createNoteMock.mockReset().mockResolvedValue(mockNote);
     toastSuccessMock.mockReset();
     toastErrorMock.mockReset();
@@ -233,8 +253,31 @@ describe("Idea pipeline: promote to task (idea cards)", () => {
         priority: "medium",
         category: "Research",
         completed: false,
+        source_idea_id: longIdea.id,
       });
     });
+  });
+
+  it("opens the currently linked task after reload without creating another", () => {
+    const linkedTask = { ...mockTask, title: "Renamed task", source_idea_id: seedIdea.id };
+    setStore({ ...defaultStore, tasks: [linkedTask] });
+    render(<IdeasBoard />);
+    fireEvent.click(screen.getByRole("button", { name: "Open task" }));
+    expect(setSelectedTaskMock).toHaveBeenCalledWith(linkedTask);
+    expect(window.location.pathname).toBe("/tasks/task-1");
+    expect(createTaskMock).not.toHaveBeenCalled();
+    expect(updateIdeaMock).not.toHaveBeenCalled();
+  });
+
+  it("opens the existing task when another browser wins the insert race", async () => {
+    const linkedTask = { ...mockTask, source_idea_id: seedIdea.id };
+    createTaskMock.mockResolvedValueOnce(null);
+    findPromotedTaskMock.mockResolvedValueOnce({ data: linkedTask });
+    render(<IdeasBoard />);
+    fireEvent.click(screen.getByRole("button", { name: "Promote to task" }));
+    await waitFor(() => expect(setSelectedTaskMock).toHaveBeenCalledWith(linkedTask));
+    expect(updateIdeaMock).not.toHaveBeenCalled();
+    expect(toastErrorMock).not.toHaveBeenCalled();
   });
 
   it("does not advance the stage when task creation fails", async () => {
@@ -279,6 +322,8 @@ describe("Idea pipeline: IdeaDetailView actions", () => {
   beforeEach(() => {
     updateIdeaMock.mockReset().mockResolvedValue(true);
     createTaskMock.mockReset().mockResolvedValue(mockTask);
+    findPromotedTaskMock.mockReset().mockResolvedValue({ data: null });
+    setSelectedTaskMock.mockReset();
     createNoteMock.mockReset().mockResolvedValue(mockNote);
     toastSuccessMock.mockReset();
     toastErrorMock.mockReset();

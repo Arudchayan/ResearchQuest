@@ -412,6 +412,7 @@ class DemoQuery {
   private insertRows: Row[] = [];
   private updatePatch: Row = {};
   private onConflict: string | null = null;
+  private ignoreDuplicates = false;
   private returnSelected = false;
 
   constructor(tableName: TableName) {
@@ -537,10 +538,11 @@ class DemoQuery {
     return this;
   }
 
-  upsert(rows: Row | Row[], options?: { onConflict?: string }): this {
+  upsert(rows: Row | Row[], options?: { onConflict?: string; ignoreDuplicates?: boolean }): this {
     this.operation = "upsert";
     this.insertRows = Array.isArray(rows) ? rows : [rows];
     this.onConflict = options?.onConflict ?? "id";
+    this.ignoreDuplicates = options?.ignoreDuplicates ?? false;
     return this;
   }
 
@@ -634,6 +636,8 @@ class DemoQuery {
                 ),
               )
             : undefined;
+
+        if (existing && this.ignoreDuplicates) continue;
 
         const now = new Date().toISOString();
         const row: Row = {
