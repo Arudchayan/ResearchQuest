@@ -1,4 +1,4 @@
-import { Suspense, useLayoutEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { DataManagementDialog } from "../settings/DataManagementDialog";
 
@@ -12,7 +12,42 @@ export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [showDataDialog, setShowDataDialog] = useState(false);
 
+  const focusOrigin = useRef<HTMLElement | null>(null);
+  const shouldRestoreFocus = useRef(false);
+
+  const closeForAction = useCallback(() => {
+    shouldRestoreFocus.current = false;
+    focusOrigin.current = null;
+    setOpen(false);
+  }, []);
+
+  const dismiss = useCallback(() => {
+    shouldRestoreFocus.current = true;
+    setOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (open || !shouldRestoreFocus.current) return;
+    shouldRestoreFocus.current = false;
+    const origin = focusOrigin.current;
+    focusOrigin.current = null;
+    // Wait for the dialog's focus trap to finish unmounting.
+    const timer = window.setTimeout(() => {
+      if (origin?.isConnected && origin !== document.body) {
+        origin.focus({ preventScroll: true });
+        if (document.activeElement === origin) return;
+      }
+      document.getElementById("main-content")?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
   useLayoutEffect(() => {
+    const openFrom = (origin: Element | null) => {
+      if (open) return;
+      focusOrigin.current = origin instanceof HTMLElement ? origin : null;
+      setOpen(true);
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target;
       const isEditable = target instanceof HTMLElement &&
@@ -20,17 +55,23 @@ export function CommandPalette() {
       const shortcut = event.key === "k" && (event.metaKey || event.ctrlKey);
       if (shortcut || (event.key === "/" && !isEditable)) {
         event.preventDefault();
-        setOpen((current) => !current);
+        if (open) dismiss();
+        else openFrom(document.activeElement);
       }
     };
-    const onOpen = () => setOpen(true);
+    const onOpen = (event: Event) => {
+      const trigger = event instanceof CustomEvent && event.detail instanceof HTMLElement
+        ? event.detail
+        : document.activeElement;
+      openFrom(trigger);
+    };
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("open-command-palette", onOpen);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("open-command-palette", onOpen);
     };
-  }, []);
+  }, [dismiss, open]);
 
   if (!open && !showDataDialog) return null;
   return (
@@ -47,10 +88,11 @@ export function CommandPalette() {
           }
         >
           <CommandPaletteIndex
-            onOpenChange={setOpen}
+            onOpenChange={(nextOpen) => { if (!nextOpen) dismiss(); }}
+            onActionClose={closeForAction}
             onOpenDataManagement={() => {
               setShowDataDialog(true);
-              setOpen(false);
+              closeForAction();
             }}
           />
         </Suspense>
