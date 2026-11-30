@@ -4,6 +4,19 @@ import { TopicsView } from "../../../components/topics/TopicsView";
 import { useAppStore } from "../../../store/appStore";
 import { useTopics } from "../../../hooks/useTopics";
 
+const demo = vi.hoisted(() => ({ enabled: false, exit: vi.fn() }));
+
+vi.mock("../../../lib/supabase", async () => {
+  const { mockSupabaseClient } = await import("../../mocks/supabase");
+  return {
+    supabase: mockSupabaseClient,
+    get isDemoMode() {
+      return demo.enabled;
+    },
+    disableDemoModeAndReload: demo.exit,
+  };
+});
+
 // Mock the hooks
 vi.mock("../../../hooks/useTopics");
 vi.mock("../../../components/ui/ConfirmDialog", () => ({
@@ -69,6 +82,8 @@ const mockTopics = [
 describe("TopicsView", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    demo.enabled = false;
+    window.history.replaceState(null, "", "/topics");
     useAppStore.setState({
       user: { id: "test-user-id" } as any,
       selectedTopic: null,
@@ -97,6 +112,23 @@ describe("TopicsView", () => {
     expect(screen.getByText("Machine Learning")).toBeInTheDocument();
     expect(screen.getByText("Data Science")).toBeInTheDocument();
     expect(screen.getByText("Select a topic")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Demo workspace" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Exit demo" })).not.toBeInTheDocument();
+  });
+
+  it("offers one demo exit with or without a topic selected", () => {
+    demo.enabled = true;
+    render(<TopicsView />);
+
+    expect(screen.getByRole("region", { name: "Demo workspace" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Exit demo" })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Select Data Science" }));
+    expect(screen.getByText("Detail Data Science")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Exit demo" })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Exit demo" }));
+    expect(demo.exit).toHaveBeenCalledWith("/");
   });
 
   it("opens the topics index even when a first-run topic is still selected", async () => {

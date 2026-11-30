@@ -13,6 +13,7 @@ import { Button } from "../ui/button";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { PageHeader } from "../ui/PageHeader";
 import { parseRoute } from "../../lib/router";
+import { disableDemoModeAndReload, isDemoMode } from "../../lib/supabase";
 import { navigateToView } from "../../lib/softNavigation";
 import {
   TOPIC_KIND_LABELS,
@@ -31,6 +32,28 @@ type SortOption =
   | "updated_desc"
   | "updated_asc"
   | "count_desc";
+
+function TopicsDemoBanner() {
+  return (
+    <section
+      aria-label="Demo workspace"
+      className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border-subtle bg-bg-surface px-4 py-2"
+    >
+      <p className="text-caption font-semibold uppercase tracking-wide text-primary-500">
+        Demo workspace
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="min-h-11 shrink-0"
+        onClick={() => disableDemoModeAndReload("/")}
+      >
+        Exit demo
+      </Button>
+    </section>
+  );
+}
 
 export function TopicsView() {
   const { user, selectedTopic, setSelectedTopic, topicsSyncError } = useAppStore(
@@ -293,8 +316,8 @@ export function TopicsView() {
     navigateToView("topics", "/topics");
   }, [setSelectedTopic]);
 
-  return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg-base md:flex-row">
+  const topicPanes = (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:flex-row">
       <div
         className={`flex min-h-0 w-full flex-1 flex-shrink-0 flex-col border-b border-border-subtle bg-bg-elevated/60 transition-colors duration-theme md:h-full md:w-80 md:flex-none md:border-b-0 md:border-r ${
           selectedTopic ? "hidden md:flex" : "flex"
@@ -519,6 +542,13 @@ export function TopicsView() {
           </div>
         )}
       </div>
+    </div>
+  );
+
+  return (
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg-base">
+      {isDemoMode && <TopicsDemoBanner />}
+      {topicPanes}
     </div>
   );
 }

@@ -11,6 +11,7 @@ const ARTIFACTS_DIR =
   process.env.RQ_FIRST_RUN_ARTIFACTS_DIR ??
   (process.env.CI ? "e2e/artifacts/first-run" : "/opt/cursor/artifacts");
 const TOPIC_PATH = "/topics/topic-ai-agents";
+const MEMORY_TOPIC_PATH = "/topics/topic-memory";
 
 async function expectSeededFirstRunDoor(page: Page) {
   await expect(seededTopicDetailHeading(page)).toBeVisible({
@@ -157,5 +158,63 @@ test.describe("first-run demo click", () => {
       path: path.join(ARTIFACTS_DIR, "after_reload_stays_on_today.png"),
       fullPage: true,
     });
+  });
+});
+
+test.describe("demo exit navigation", () => {
+  for (const exitFrom of ["list", "sample"] as const) {
+    test(`narrow demo can exit from the Topics ${exitFrom}`, async ({ page }) => {
+      await page.setViewportSize({ width: 448, height: 900 });
+      await page.goto("/");
+      const entry = page.locator("[data-rq-demo-entry]").first();
+      await entry.click();
+      await expect(page).toHaveURL((url) => url.pathname === TOPIC_PATH);
+
+      const banner = page.getByRole("region", {
+        name: "Demo workspace",
+        exact: true,
+      });
+      const exit = banner.getByRole("button", { name: "Exit demo", exact: true });
+      await expect(banner).toBeVisible();
+      await expect(exit).toBeVisible();
+
+      await page.getByRole("button", { name: "Back to topics" }).click();
+      await expect(page).toHaveURL(/\/topics$/);
+      await expect(banner).toBeVisible();
+      await expect(exit).toBeVisible();
+
+      if (exitFrom === "sample") {
+        await page
+          .getByRole("button", { name: "Open topic: Memory & Attention" })
+          .click();
+        await expect(page).toHaveURL((url) => url.pathname === MEMORY_TOPIC_PATH);
+        await expect(banner).toBeVisible();
+        await expect(exit).toBeVisible();
+      }
+
+      await exit.click();
+      await expect(page).toHaveURL((url) => url.pathname === "/");
+      await expect(entry).toBeVisible();
+      await expect(banner).toHaveCount(0);
+    });
+  }
+
+  test("desktop demo keeps one exit when switching samples", async ({ page, context }) => {
+    await enableDemoMode(context);
+    await gotoDemoView(page, TOPIC_PATH);
+    const banner = page.getByRole("region", {
+      name: "Demo workspace",
+      exact: true,
+    });
+    const exit = page.getByRole("button", { name: "Exit demo", exact: true });
+    await expect(banner).toBeVisible();
+    await expect(exit).toHaveCount(1);
+    await page
+      .getByRole("button", { name: "Open topic: Memory & Attention" })
+      .click();
+    await expect(page).toHaveURL((url) => url.pathname === MEMORY_TOPIC_PATH);
+    await expect(banner).toBeVisible();
+    await expect(exit).toHaveCount(1);
+    await expect(exit).toBeVisible();
   });
 });
