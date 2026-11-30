@@ -74,7 +74,8 @@ async function openPalette() {
 describe("CommandPalette", () => {
   const originalScrollIntoView = window.HTMLElement.prototype.scrollIntoView;
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    await import("../../components/layout/CommandPaletteIndex");
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
   });
 

@@ -49,7 +49,8 @@ vi.mock("sonner", () => ({
 describe("CommandPalette Data & API Settings", () => {
   const originalScrollIntoView = window.HTMLElement.prototype.scrollIntoView;
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    await import("../../components/layout/CommandPaletteIndex");
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
   });
 
