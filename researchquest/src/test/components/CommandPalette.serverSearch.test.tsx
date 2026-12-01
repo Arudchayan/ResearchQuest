@@ -14,7 +14,7 @@ import { useAppStore } from "../../store/appStore";
 // Server search-parity coverage: global_search now returns task/topic rows,
 // and the client union fallback for tasks/topics stays intact.
 let mockNotes = [{ id: "1", title: "Test Note", markdown_body: "" }];
-let mockPapers = [{ id: "1", title: "Test Paper", authors: [] }];
+let mockPapers: { id: string; title: string; doi?: string }[] = [{ id: "1", title: "Test Paper" }];
 let mockIdeas = [{ id: "1", title: "Test Idea" }];
 let mockTasks = [{ id: "task-1", title: "Test Task" }];
 
@@ -23,6 +23,9 @@ const mocks = vi.hoisted(() => ({
   createIdea: vi.fn(),
   createTask: vi.fn(),
   rpc: vi.fn(),
+  from: vi.fn(),
+  eq: vi.fn(),
+  maybeSingle: vi.fn(),
   exportData: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
@@ -50,7 +53,7 @@ vi.mock("../../hooks/useTasks", () => ({
 }));
 
 vi.mock("../../lib/supabase", () => ({
-  supabase: { rpc: mocks.rpc },
+  supabase: { rpc: mocks.rpc, from: mocks.from },
   isDemoMode: true,
 }));
 
@@ -93,9 +96,18 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockNotes = [{ id: "1", title: "Test Note", markdown_body: "" }];
-    mockPapers = [{ id: "1", title: "Test Paper", authors: [] }];
+    mockPapers = [{ id: "1", title: "Test Paper" }];
     mockIdeas = [{ id: "1", title: "Test Idea" }];
     mockTasks = [{ id: "task-1", title: "Test Task" }];
+    const paperQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: mocks.eq.mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      maybeSingle: mocks.maybeSingle,
+    };
+    mocks.from.mockReturnValue(paperQuery);
+    mocks.maybeSingle.mockResolvedValue({ data: null, error: null });
     mocks.exportData.mockResolvedValue(undefined);
     mocks.createNote.mockResolvedValue({ id: "note-new", title: "Untitled Note" });
     mocks.createIdea.mockResolvedValue({ id: "idea-new", title: "Untitled Idea" });
@@ -111,6 +123,55 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
       tasks: [{ id: "task-1", title: "Test Task" } as any],
       topics: {},
     });
+  });
+
+  it("retains an exact DOI match when the server returns other hits, but does not retain title-only paper hits", async () => {
+    mockPapers = [
+      { id: "doi-paper", title: "DOI paper", doi: "10.1087/20150211" },
+      { id: "title-paper", title: "Title only 10.1087/20150211" },
+      { id: "similar-doi", title: "Similar DOI", doi: "10.1087/201502110" },
+    ];
+    mocks.rpc.mockResolvedValue({
+      data: [{
+        entity_type: "note",
+        entity_id: "1",
+        title: "Test Note",
+        snippet: "remote DOI search response",
+        rank: 1,
+        updated_at: new Date().toISOString(),
+      }],
+      error: null,
+    });
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("10.1087/20150211");
+
+    expect(await screen.findByText("remote DOI search response")).toBeVisible();
+    expect(screen.getByRole("option", { name: /^DOI paper\s*Paper$/i })).toBeVisible();
+    expect(screen.queryByText("Title only 10.1087/20150211")).not.toBeInTheDocument();
+    expect(screen.queryByText("Similar DOI")).not.toBeInTheDocument();
+
+    searchFor("https://doi.org/10.1087/99999999");
+    expect(screen.queryByText("DOI paper")).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Create note/ })).toBeVisible();
+  });
+
+  it("opens a saved DOI hit outside the loaded library window", async () => {
+    const paper = { id: "external-window", title: "Older saved paper", doi: "10.1087/20150211" };
+    mocks.rpc.mockResolvedValue({ data: [], error: null });
+    mocks.maybeSingle.mockResolvedValue({ data: paper, error: null });
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("HTTPS://DOI.ORG/10.1087/20150211");
+
+    const hit = await screen.findByRole("option", { name: /Older saved paper\s*Paper/i });
+    expect(mocks.from).toHaveBeenCalledWith("papers");
+    expect(mocks.eq.mock.calls).toEqual([
+      ["user_id", "test-user"],
+      ["doi", "10.1087/20150211"],
+    ]);
+    fireEvent.click(hit);
+    expect(useAppStore.getState().setSelectedPaper).toHaveBeenCalledWith(paper);
   });
 
   it("renders server task and topic rows with snippets (no longer dropped)", async () => {
