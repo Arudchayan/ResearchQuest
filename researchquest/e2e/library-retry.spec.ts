@@ -15,14 +15,24 @@ test("Papers stays usable during a failed refresh and retries in place", async (
           const query = originalFrom(table);
           if (table === "papers") {
             const order = query.order.bind(query);
+            const run = query.then.bind(query);
+            let ordered = false;
             query.order = (...args) => {
-              window.paperListReads = (window.paperListReads ?? 0) + 1;
-              if (sessionStorage.getItem("failPapersRead")) {
-                query.then = (resolve, reject) => Promise.resolve({
-                  data: null, error: { message: "Paper refresh unavailable" },
-                }).then(resolve, reject);
-              }
+              ordered = true;
               return order(...args);
+            };
+            // A single read can order by several columns. Count executions,
+            // not calls that configure the query builder.
+            query.then = (resolve, reject) => {
+              if (ordered) {
+                window.paperListReads = (window.paperListReads ?? 0) + 1;
+                if (sessionStorage.getItem("failPapersRead")) {
+                  return Promise.resolve({
+                    data: null, error: { message: "Paper refresh unavailable" },
+                  }).then(resolve, reject);
+                }
+              }
+              return run(resolve, reject);
             };
           }
           return query;
