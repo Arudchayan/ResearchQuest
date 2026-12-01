@@ -662,6 +662,7 @@ export function TaskManager() {
           }
         }}
         title={editingTask ? "Edit Task" : "New Task"}
+        fitVisibleViewport={!editingTask}
         icon={
           <CheckCircle2
             className="h-6 w-6 text-primary-500"
@@ -704,7 +705,7 @@ export function TaskManager() {
               onChange={(e) => setFormTitle(e.target.value)}
               className="bg-bg-base text-small"
               placeholder="What needs to be done?"
-              autoFocus
+              autoFocus={editingTask !== null}
             />
           </div>
 

@@ -17,6 +17,7 @@ export interface FormDialogProps {
   cancelText?: string;
   isLoading?: boolean;
   isSubmitDisabled?: boolean;
+  fitVisibleViewport?: boolean;
 }
 
 export function FormDialog({
@@ -31,6 +32,7 @@ export function FormDialog({
   cancelText = "Cancel",
   isLoading = false,
   isSubmitDisabled = false,
+  fitVisibleViewport = false,
 }: FormDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
@@ -40,6 +42,30 @@ export function FormDialog({
       previouslyFocusedRef.current = document.activeElement as HTMLElement;
     }
   }, [isOpen]);
+
+  // Mobile keyboards can shrink the visual viewport without changing dvh.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!isOpen || !fitVisibleViewport || !viewport) return;
+
+    function syncViewport() {
+      if (!viewport) return;
+      const style = dialogRef.current?.style;
+      style?.setProperty(
+        "--form-viewport-center",
+        `${viewport.offsetTop + viewport.height / 2}px`,
+      );
+      style?.setProperty("--form-viewport-height", `${viewport.height}px`);
+    }
+
+    syncViewport();
+    viewport.addEventListener("resize", syncViewport);
+    viewport.addEventListener("scroll", syncViewport);
+    return () => {
+      viewport.removeEventListener("resize", syncViewport);
+      viewport.removeEventListener("scroll", syncViewport);
+    };
+  }, [isOpen, fitVisibleViewport]);
 
   return (
     <Dialog.Root
@@ -55,6 +81,11 @@ export function FormDialog({
           aria-modal="true"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
+            if (fitVisibleViewport && window.matchMedia("(pointer: coarse)").matches) {
+              // Keep the whole dialog visible until the user chooses a field.
+              dialogRef.current?.focus({ preventScroll: true });
+              return;
+            }
             dialogRef.current
               ?.querySelector<HTMLElement>(
                 'input:not([disabled]), select:not([disabled]), textarea:not([disabled])',
@@ -65,7 +96,11 @@ export function FormDialog({
             event.preventDefault();
             previouslyFocusedRef.current?.focus();
           }}
-          className="fixed left-1/2 top-1/2 z-modal-stacked w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-surface bg-bg-surface shadow-lg border border-border-moderate animate-in zoom-in-95 duration-fast"
+          className={`fixed left-1/2 z-modal-stacked max-w-md -translate-x-1/2 -translate-y-1/2 rounded-surface bg-bg-surface shadow-lg border border-border-moderate animate-in zoom-in-95 duration-fast ${
+            fitVisibleViewport
+              ? "top-[var(--form-viewport-center,50%)] max-h-[calc(var(--form-viewport-height,100dvh)-1rem)] w-[calc(100%-1rem)] overflow-y-auto overscroll-contain"
+              : "top-1/2 w-full"
+          }`}
         >
           <form onSubmit={onSubmit}>
             {/* Header */}
