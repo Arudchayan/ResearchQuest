@@ -53,6 +53,30 @@ const expectedDueLabel = () =>
   });
 
 describe("parseDateInput date-only local calendar", () => {
+  it.each([
+    "2027-02-30", "2027-02-29", "1900-02-29", "2027-04-31",
+    "2027-00-01", "2027-13-01", "2027-01-00", "2027-01-32",
+    "0000-01-01", "2027-2-03", "2027-02-3", " 2027-02-03 ",
+  ])("rejects invalid calendar input %j", (input) => {
+    expect(parseDateInput(input)).toBeNull();
+  });
+
+  it.each(["2028-02-29", "2000-02-29", "0001-01-01", "0004-02-29", "0099-12-31"])(
+    "preserves the local fields of %s",
+    (input) => {
+      const parsed = parseDateInput(input)!;
+      expect([parsed.getFullYear(), parsed.getMonth() + 1, parsed.getDate()])
+        .toEqual(input.split("-").map(Number));
+      expect([parsed.getHours(), parsed.getMinutes(), parsed.getSeconds(), parsed.getMilliseconds()])
+        .toEqual([0, 0, 0, 0]);
+    },
+  );
+
+  it("honors an explicit timestamp offset", () => {
+    expect(parseDateInput("2028-02-29T23:30:00-08:00")?.toISOString())
+      .toBe("2028-03-01T07:30:00.000Z");
+  });
+
   it("parses YYYY-MM-DD as local midnight, not UTC", () => {
     const parsed = parseDateInput(DATE_ONLY_TODAY);
     expect(parsed).not.toBeNull();
