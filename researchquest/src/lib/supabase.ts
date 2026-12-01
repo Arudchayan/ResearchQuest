@@ -69,11 +69,11 @@ export function enableDemoModeAndReload(
 }
 
 /** Exit demo and land on the live workspace (no dead-end loop). */
-export function disableDemoModeAndReload(nextPath = "/"): void {
+export async function disableDemoModeAndReload(nextPath = "/"): Promise<void> {
   try {
     localStorage.removeItem(DEMO_MODE_STORAGE_KEY);
     sessionStorage.removeItem(DEMO_WORKSPACE_ENTERED_KEY);
-    clearPersistedDemoTables();
+    await clearPersistedDemoTables();
   } catch {
     // Ignore private-mode errors; navigation still leaves demo when the
     // build-time flag is off.

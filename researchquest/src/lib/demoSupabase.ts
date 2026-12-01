@@ -15,6 +15,7 @@ import {
   DEMO_USERNAME,
   type Row as DemoRow,
 } from "./demoData";
+import { toast } from "sonner";
 import { doisMatch, normalizeDoi } from "../utils/paperUtils";
 import { lookupDoiFromCrossref } from "../utils/doiLookup";
 
@@ -58,69 +59,151 @@ type QueryResult = {
   count: number | null;
 };
 
-export const DEMO_TABLES_STORAGE_KEY = "rq_demo_tables_v1";
+const LEGACY_DEMO_STORAGE_KEY = "rq_demo_tables_v1";
+export const DEMO_TABLES_STORAGE_KEY = "rq_demo_tables_v2";
+type Tables = Record<TableName, Row[]>;
+type Snapshot = { key: string; raw: string | null };
 
-const tables: Record<TableName, Row[]> = {};
+const tables: Tables = {};
 
-function assignTables(next: Record<TableName, Row[]>): void {
-  for (const key of Object.keys(tables)) {
-    delete tables[key];
-  }
+function assignTables(next: Tables): void {
+  for (const key of Object.keys(tables)) delete tables[key];
   Object.assign(tables, next);
 }
 
-function readPersistedTables(): Record<TableName, Row[]> | null {
+function readDemoSnapshot(): Snapshot | undefined {
   try {
-    if (typeof localStorage === "undefined") return null;
-    const raw = localStorage.getItem(DEMO_TABLES_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return null;
-    }
-    const notes = (parsed as Record<string, unknown>).notes;
-    if (!Array.isArray(notes)) return null;
-    return parsed as Record<TableName, Row[]>;
+    if (typeof localStorage === "undefined") return undefined;
+    const current = localStorage.getItem(DEMO_TABLES_STORAGE_KEY);
+    if (current !== null) return { key: DEMO_TABLES_STORAGE_KEY, raw: current };
+    return { key: LEGACY_DEMO_STORAGE_KEY, raw: localStorage.getItem(LEGACY_DEMO_STORAGE_KEY) };
+  } catch {
+    return undefined;
+  }
+}
+
+function hydrateSnapshot(snapshot: Snapshot | undefined): Tables | null {
+  if (!snapshot?.raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(snapshot.raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const value = parsed as Tables;
+    return Array.isArray(value.notes) ? value : null;
   } catch {
     return null;
   }
 }
 
-export function persistDemoTables(): void {
+let loadedSnapshot = readDemoSnapshot();
+Object.assign(tables, hydrateSnapshot(loadedSnapshot) ?? buildDemoTables());
+// Reads of another table must not turn a stale editor into a fresh one.
+let observedTables: Tables = structuredClone(tables);
+
+function refreshDemoTables(next = readDemoSnapshot()): void {
+  if (!next || (loadedSnapshot?.key === next.key && loadedSnapshot.raw === next.raw)) return;
+  assignTables(hydrateSnapshot(next) ?? buildDemoTables());
+  loadedSnapshot = next;
+}
+
+function persistDemoTables(): void {
   try {
     if (typeof localStorage === "undefined") return;
-    localStorage.setItem(DEMO_TABLES_STORAGE_KEY, JSON.stringify(tables));
+    const raw = JSON.stringify(tables);
+    localStorage.setItem(DEMO_TABLES_STORAGE_KEY, raw);
+    loadedSnapshot = { key: DEMO_TABLES_STORAGE_KEY, raw };
   } catch {
-    // Quota / private-mode: demo stays in-memory for this document only.
+    // Quota/private mode: preserve the in-memory tables in this document.
   }
 }
 
-export function clearPersistedDemoTables(): void {
-  try {
-    if (typeof localStorage === "undefined") return;
-    localStorage.removeItem(DEMO_TABLES_STORAGE_KEY);
-  } catch {
-    // Ignore private-mode errors.
-  }
+function demoLocks(): LockManager | undefined {
+  return typeof navigator === "undefined" ? undefined : navigator.locks;
+}
+
+const staleDemoError = {
+  code: "DEMO_STALE_WRITE",
+  message: "This demo record changed in another tab. Refresh before saving again.",
+};
+const unsupportedDemoError = {
+  code: "DEMO_WRITE_LOCK_UNAVAILABLE",
+  message: "This browser cannot safely coordinate demo saves. Open the demo in a browser with Web Locks support.",
+};
+
+function writeDemoTables<T extends { error: unknown }>(
+  mutate: (before: Tables) => T,
+  failure: (error: { code: string; message: string }) => T,
+): Promise<T> {
+  const refuse = (error: { code: string; message: string }) => {
+    toast.error(error.message, { id: error.code });
+    return failure(error);
+  };
+  const write = () => {
+    const next = readDemoSnapshot();
+    // Another tab explicitly exited/reset the shared demo.
+    if (next?.raw === "null" && loadedSnapshot?.raw && loadedSnapshot.raw !== next.raw) {
+      return refuse(staleDemoError);
+    }
+    const before = { ...tables };
+    const previousSnapshot = loadedSnapshot;
+    refreshDemoTables(next);
+    const result = mutate(observedTables);
+    if (result.error) {
+      assignTables(before);
+      loadedSnapshot = previousSnapshot;
+      if (result.error === staleDemoError) toast.error(staleDemoError.message, { id: staleDemoError.code });
+    } else {
+      persistDemoTables();
+    }
+    return result;
+  };
+  const locks = demoLocks();
+  if (locks) return locks.request(DEMO_TABLES_STORAGE_KEY, write).catch((error: unknown) => {
+    if (error instanceof DOMException && (error.name === "SecurityError" || error.name === "NotAllowedError")) {
+      return refuse(unsupportedDemoError);
+    }
+    throw error;
+  });
+  // Without a shared lock, writing localStorage would reintroduce the race.
+  if (readDemoSnapshot()) return Promise.resolve(refuse(unsupportedDemoError));
+  return Promise.resolve().then(write);
+}
+
+function sameDemoRows(a: Row | undefined, b: Row | undefined): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+export async function clearPersistedDemoTables(): Promise<void> {
+  const clear = () => {
+    try {
+      if (typeof localStorage === "undefined") return;
+      localStorage.removeItem(LEGACY_DEMO_STORAGE_KEY);
+      // Keep a v2 tombstone so an old tab cannot resurrect a cleared v1 demo.
+      localStorage.setItem(DEMO_TABLES_STORAGE_KEY, "null");
+      resetDemoTablesToSeed();
+    } catch {
+      // Ignore private-mode errors.
+    }
+  };
+  const locks = demoLocks();
+  if (locks) await locks.request(DEMO_TABLES_STORAGE_KEY, clear);
+  else clear();
 }
 
 /** Replace in-memory tables with the first-run seed without touching storage. */
 export function resetDemoTablesToSeed(): void {
+  loadedSnapshot = readDemoSnapshot();
   assignTables(buildDemoTables());
+  observedTables = structuredClone(tables);
 }
 
 /** Simulate a document reload: hydrate in-memory tables from localStorage. */
 export function reloadDemoTablesFromStorage(): boolean {
-  const persisted = readPersistedTables();
-  if (!persisted) {
-    assignTables(buildDemoTables());
-    return false;
-  }
-  assignTables(persisted);
-  return true;
+  loadedSnapshot = readDemoSnapshot();
+  const persisted = hydrateSnapshot(loadedSnapshot);
+  assignTables(persisted ?? buildDemoTables());
+  observedTables = structuredClone(tables);
+  return Boolean(persisted);
 }
-
-Object.assign(tables, readPersistedTables() ?? buildDemoTables());
 
 function makeSession(email: string): Session {
   return {
@@ -147,6 +230,21 @@ function emitAuth(event: string, session: Session | null) {
 }
 
 function emitTable(table: TableName, payload: Parameters<ChannelSubscription["callback"]>[0]) {
+  // Remember only the rows this document actually changed. Saving another
+  // record must not implicitly refresh a stale editor in the same table.
+  const row = payload.new ?? payload.old;
+  if (row?.id != null) {
+    const seen = observedTables[table] ?? [];
+    const index = seen.findIndex((item) => item.id === row.id);
+    if (payload.eventType === "DELETE") {
+      if (index >= 0) seen.splice(index, 1);
+    } else if (index >= 0) {
+      seen[index] = structuredClone(row);
+    } else {
+      seen.push(structuredClone(row));
+    }
+    observedTables[table] = seen;
+  }
   channelSubscriptions.forEach((subscription) => {
     if (subscription.table !== table) return;
     const filter = subscription.filter ?? "";
@@ -557,17 +655,15 @@ class DemoQuery {
     return this;
   }
 
-  private filteredRows(): Row[] {
-    return (tables[this.tableName] ?? []).filter((row) => {
-      if (!this.filters.every((filter) => matchesFilter(row, filter))) {
-        return false;
-      }
-      return this.orClauses.every((clause) =>
-        clause.some((group) =>
-          group.every((filter) => matchesFilter(row, filter)),
-        ),
+  private matchesRow(row: Row): boolean {
+    return this.filters.every((filter) => matchesFilter(row, filter)) &&
+      this.orClauses.every((clause) =>
+        clause.some((group) => group.every((filter) => matchesFilter(row, filter))),
       );
-    });
+  }
+
+  private filteredRows(): Row[] {
+    return (tables[this.tableName] ?? []).filter((row) => this.matchesRow(row));
   }
 
   private sortedRows(rows: Row[]): Row[] {
@@ -710,19 +806,45 @@ class DemoQuery {
     return { data: null, error: null, count: matching.length };
   }
 
+  private conflictsWith(before: Row[]): boolean {
+    const current = tables[this.tableName] ?? [];
+    if (before === current) return false;
+    if (this.operation === "update" || this.operation === "delete") {
+      // Include formerly matching rows so delete/changes in a filter cannot turn
+      // a stale edit into a false success.
+      const oldMatches = new Map(before.filter((row) => this.matchesRow(row)).map((row) => [row.id, row]));
+      const newMatches = this.filteredRows();
+      return newMatches.length !== oldMatches.size ||
+        newMatches.some((row) => !sameDemoRows(row, oldMatches.get(row.id)));
+    }
+    if (this.operation === "upsert" && !this.ignoreDuplicates) {
+      const columns = (this.onConflict ?? "id").split(",").map((column) => column.trim());
+      return this.insertRows.some((input) => {
+        const matches = (row: Row) => columns.every((column) =>
+          column in row && column in input && row[column] === input[column]);
+        return !sameDemoRows(before.find(matches), current.find(matches));
+      });
+    }
+    return false;
+  }
+
   then<TResult1 = QueryResult, TResult2 = never>(
     onFulfilled?: ((value: QueryResult) => TResult1 | PromiseLike<TResult1>) | null,
     onRejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
   ): Promise<TResult1 | TResult2> {
-    return new Promise((resolve, reject) => {
-      try {
-        const result = this.execute();
-        if (this.operation !== "read") persistDemoTables();
-        resolve(result as QueryResult);
-      } catch (error) {
-        reject(error);
-      }
-    }).then(onFulfilled as ((value: unknown) => TResult1 | PromiseLike<TResult1>) | null | undefined, onRejected);
+    const failure = (error: { message: string; code?: string }): QueryResult =>
+      ({ data: null, error, count: null });
+    const result = this.operation === "read"
+      ? Promise.resolve().then(() => {
+          refreshDemoTables();
+          observedTables[this.tableName] = structuredClone(tables[this.tableName] ?? []);
+          return this.execute();
+        })
+      : writeDemoTables((before) => {
+          if (this.conflictsWith(before[this.tableName] ?? [])) return failure(staleDemoError);
+          return this.execute();
+        }, failure);
+    return result.then(onFulfilled, onRejected);
   }
 
   catch<TResult = never>(
@@ -946,6 +1068,7 @@ export const demoSupabase = {
       error: { message: "permission denied", code: "42501" },
     };
     if (functionName === "global_search") {
+      refreshDemoTables();
       // Demo equivalent of the hardened global_search RPC: search_user_id
       // must equal the demo caller (auth.uid() in live).
       const userId = String(args.search_user_id ?? "");
@@ -1069,42 +1192,43 @@ export const demoSupabase = {
       if (String(args.p_user_id ?? "") !== DEMO_USER_ID) {
         return Promise.resolve(permissionDenied);
       }
-      const ideas = (tables.ideas ??= []);
-      const now = new Date().toISOString();
-      if (args.p_idea_id) {
-        const existing = ideas.find((idea) => idea.id === args.p_idea_id);
-        if (existing) {
-          if (String(existing.user_id) !== DEMO_USER_ID) {
-            return Promise.resolve(permissionDenied);
+      return writeDemoTables((before) => {
+        const ideas = (tables.ideas ??= []);
+        const now = new Date().toISOString();
+        if (args.p_idea_id) {
+          const existing = ideas.find((idea) => idea.id === args.p_idea_id);
+          const original = before.ideas?.find((idea) => idea.id === args.p_idea_id);
+          if (!sameDemoRows(existing, original)) return { data: null, error: staleDemoError };
+          if (existing) {
+            if (String(existing.user_id) !== DEMO_USER_ID) return permissionDenied;
+            const previous = { ...existing };
+            Object.assign(existing, {
+              title: args.p_title,
+              description: args.p_description ?? null,
+              stage: args.p_stage,
+              linked_note_ids: args.p_linked_note_ids ?? [],
+              linked_paper_ids: args.p_linked_paper_ids ?? [],
+              updated_at: now,
+            });
+            emitTable("ideas", { eventType: "UPDATE", new: existing, old: previous });
+            return { data: existing, error: null };
           }
-          Object.assign(existing, {
-            title: args.p_title,
-            description: args.p_description ?? null,
-            stage: args.p_stage,
-            linked_note_ids: args.p_linked_note_ids ?? [],
-            linked_paper_ids: args.p_linked_paper_ids ?? [],
-            updated_at: now,
-          });
-          emitTable("ideas", { eventType: "UPDATE", new: existing, old: { ...existing } });
-          persistDemoTables();
-          return Promise.resolve({ data: existing, error: null });
         }
-      }
-      const created: Row = {
-        id: generateId("idea"),
-        user_id: DEMO_USER_ID,
-        title: args.p_title,
-        description: args.p_description ?? null,
-        stage: args.p_stage ?? "Seed",
-        linked_note_ids: args.p_linked_note_ids ?? [],
-        linked_paper_ids: args.p_linked_paper_ids ?? [],
-        created_at: now,
-        updated_at: now,
-      };
-      ideas.push(created);
-      emitTable("ideas", { eventType: "INSERT", new: created });
-      persistDemoTables();
-      return Promise.resolve({ data: created, error: null });
+        const created: Row = {
+          id: generateId("idea"),
+          user_id: DEMO_USER_ID,
+          title: args.p_title,
+          description: args.p_description ?? null,
+          stage: args.p_stage ?? "Seed",
+          linked_note_ids: args.p_linked_note_ids ?? [],
+          linked_paper_ids: args.p_linked_paper_ids ?? [],
+          created_at: now,
+          updated_at: now,
+        };
+        ideas.push(created);
+        emitTable("ideas", { eventType: "INSERT", new: created });
+        return { data: created, error: null };
+      }, (error) => ({ data: null, error }));
     }
     return Promise.resolve({ data: null, error: null });
   },
