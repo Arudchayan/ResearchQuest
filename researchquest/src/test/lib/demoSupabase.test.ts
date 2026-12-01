@@ -173,6 +173,29 @@ describe("demoSupabase", () => {
     expect(data).toMatchObject({ title: "Upsert second", completed: true });
   });
 
+  it("preserves a conflicting row and returns only inserted rows when ignoring duplicates", async () => {
+    const existing = { id: "keep-backup-task", user_id: DEMO_USER_ID, title: "Original title" };
+    const newTask = { ...existing, id: "add-backup-task", title: "New title" };
+    await demoSupabase.from("tasks").insert(existing);
+
+    const { data: inserted, error } = await demoSupabase
+      .from("tasks")
+      .upsert([{ ...existing, title: "Replacement title" }, newTask], {
+        onConflict: "id",
+        ignoreDuplicates: true,
+      })
+      .select("id, title");
+
+    expect(error).toBeNull();
+    expect(inserted).toEqual([{ id: newTask.id, title: newTask.title }]);
+    const { data: kept } = await demoSupabase
+      .from("tasks")
+      .select("title")
+      .eq("id", existing.id)
+      .single();
+    expect(kept?.title).toBe(existing.title);
+  });
+
   it("runs the idea transaction RPC", async () => {
     const { data } = await demoSupabase.rpc("save_idea_with_links", {
       p_user_id: DEMO_USER_ID,

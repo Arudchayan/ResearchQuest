@@ -14,9 +14,14 @@ vi.mock("../../utils/export", () => ({
 
 // Mock Supabase
 const mockUpsert = vi.fn().mockResolvedValue({ error: null });
+const mockCount = vi.fn<(table: string, ids: string[]) => Promise<{
+  count: number | null;
+  error: Error | null;
+}>>();
 vi.mock("../../lib/supabase", () => ({
   supabase: {
-    from: () => ({
+    from: (table: string) => ({
+      select: () => ({ in: (_column: string, ids: string[]) => mockCount(table, ids) }),
       upsert: mockUpsert,
     }),
   },
@@ -37,8 +42,15 @@ describe("DataManagementDialog", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCount.mockReset().mockImplementation(async (_table, ids) => ({
+      count: ids.filter((id) => id.startsWith("existing-")).length,
+      error: null,
+    }));
     useAppStore.setState({
-      user: { id: "test-user" } as any,
+      user: {
+        id: "test-user", total_xp: 0, current_level: 1, current_streak: 0, longest_streak: 0,
+        streak_freeze_tokens: 0, rest_days: 0, theme_preference: "auto", created_at: "", updated_at: "",
+      },
       notes: [{ id: "n1" }],
       papers: [],
       ideas: [],
@@ -82,6 +94,61 @@ describe("DataManagementDialog", () => {
     await waitFor(() => {
       expect(screen.getByText("Upload Backup File")).toBeInTheDocument();
     });
+  });
+
+  async function uploadBackup(fields: Record<string, unknown>) {
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+    await user.click(screen.getByRole("tab", { name: "Import Data" }));
+    const backup = { metadata: { appName: "ResearchQuest" }, notes: [], papers: [], ideas: [], tasks: [], topics: [], ...fields };
+    const json = JSON.stringify(backup);
+    const file = new File([json], "backup.json", { type: "application/json" });
+    Object.defineProperty(file, "text", { value: async () => json });
+    await user.upload(screen.getByLabelText("Select a ResearchQuest JSON backup"), file);
+    return user;
+  }
+
+  it("offers only cancellation when every selected record already exists", async () => {
+    const user = await uploadBackup({ notes: [{ id: "existing-note" }], papers: [{ id: "existing-paper" }] });
+    expect(await screen.findByText("Nothing new to import.")).toBeInTheDocument();
+    expect(screen.getByText(/2 matching-ID records will be skipped/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /Notes/ }));
+    expect(screen.getByText(/1 matching-ID record will be skipped/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel without importing" }));
+    expect(screen.getByText("Upload Backup File")).toBeInTheDocument();
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
+  it("uses the new-record count and recalculates it when the selection changes", async () => {
+    const user = await uploadBackup({ notes: [{ id: "existing-note" }, { id: "new-note" }], papers: [{ id: "new-paper" }] });
+    expect(await screen.findByRole("button", { name: "Import 2 new records" })).toBeEnabled();
+    await user.click(screen.getByRole("checkbox", { name: /Papers/ }));
+    expect(screen.getByRole("button", { name: "Import 1 new record" })).toBeEnabled();
+    await user.click(screen.getByRole("checkbox", { name: /Notes/ }));
+    expect(screen.getByText("Select at least one record type to import.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument();
+  });
+
+  it("allows a new topic connection when the selected topic already exists", async () => {
+    const user = await uploadBackup({
+      topics: [{ id: "existing-topic" }],
+      topicNotes: [{ id: "existing-link" }, { id: "new-link" }],
+    });
+    expect(await screen.findByRole("button", { name: "Import 1 new topic connection" })).toBeEnabled();
+    expect(screen.getByText(/1 matching topic connection will also be skipped/)).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /Topics/ }));
+    expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument();
+  });
+
+  it("does not offer import before the conflict check completes", async () => {
+    let finishCheck!: (result: { count: number; error: null }) => void;
+    mockCount.mockReturnValueOnce(new Promise((resolve) => { finishCheck = resolve; }));
+    await uploadBackup({ notes: [{ id: "existing-note" }] });
+    expect(await screen.findByRole("status")).toHaveTextContent("Checking the backup");
+    expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument();
+    finishCheck({ count: 1, error: null });
+    expect(await screen.findByText("Nothing new to import.")).toBeInTheDocument();
   });
 
   it("requires an explicit confirmation before clearing research data", async () => {

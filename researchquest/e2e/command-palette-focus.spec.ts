@@ -42,7 +42,6 @@ for (const source of ["/tasks", "/notes"] as const) {
     await input.fill("jointly");
     const result = page.getByRole("option", { name: /RAG design notes.*jointly/i });
     await expect(result).toBeVisible();
-    await input.press("End");
     await expect(result).toHaveAttribute("aria-selected", "true");
     await input.press("Enter");
 

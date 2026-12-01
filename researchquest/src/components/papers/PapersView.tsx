@@ -39,6 +39,7 @@ import {
   downloadFile,
 } from "../../utils/export";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
+import { clearPaperTopicOrigin } from "../../lib/paperTopicOrigin";
 
 type SortOption =
   | "updated_desc"
@@ -127,10 +128,16 @@ export function PapersView() {
 
   const handleSelectPaper = useCallback(
     (paper: Paper) => {
+      clearPaperTopicOrigin();
       setSelectedPaper(paper);
     },
     [setSelectedPaper],
   );
+
+  const closePaperDetails = () => {
+    clearPaperTopicOrigin();
+    setSelectedPaper(null);
+  };
 
   const filteredPapers = useFilteredList(
     papers,
@@ -482,13 +489,13 @@ export function PapersView() {
         open={!!selectedPaper}
         modal={false}
         onOpenChange={(open) => {
-          if (!open) setSelectedPaper(null);
+          if (!open) closePaperDetails();
         }}
       >
         {selectedPaper && (
           <Dialog.Content
             aria-describedby={undefined}
-            onEscapeKeyDown={() => setSelectedPaper(null)}
+            onEscapeKeyDown={closePaperDetails}
             onInteractOutside={(event) => {
               if (
                 typeof window !== "undefined" &&
@@ -497,7 +504,7 @@ export function PapersView() {
                 event.preventDefault();
                 return;
               }
-              setSelectedPaper(null);
+              closePaperDetails();
             }}
             className="absolute inset-0 z-20 flex h-full min-h-0 w-full flex-col border-l-0 bg-bg-surface shadow-lg lg:relative lg:inset-auto lg:w-[500px] lg:border-l lg:border-border-subtle"
           >
@@ -507,7 +514,7 @@ export function PapersView() {
                   type="button"
                   variant="ghost"
                   size="icon"
-                  onClick={() => setSelectedPaper(null)}
+                  onClick={closePaperDetails}
                   className="-ml-2 rounded-full lg:hidden"
                   aria-label="Back to papers"
                 >

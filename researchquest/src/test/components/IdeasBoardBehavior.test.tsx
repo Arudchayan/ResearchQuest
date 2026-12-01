@@ -1,0 +1,317 @@
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  buildSearchIndex,
+  filterAndSortIdeas,
+  groupIdeasByStage,
+  type IdeaSortOption,
+} from "../../components/ideas/ideaBoardData";
+import { IdeasBoard } from "../../components/ideas/IdeasBoard";
+import type { Idea } from "../../types/database";
+
+const mocks = vi.hoisted(() => ({
+  useAppStore: vi.fn(),
+  createIdea: vi.fn(),
+  updateIdea: vi.fn(),
+  deleteIdea: vi.fn(),
+  restoreIdea: vi.fn(),
+  createTask: vi.fn(),
+  downloadFile: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+  toastDismiss: vi.fn(),
+}));
+
+vi.mock("../../store/appStore", () => ({ useAppStore: mocks.useAppStore }));
+vi.mock("../../hooks/useIdeas", () => ({
+  useIdeas: () => ({
+    createIdea: mocks.createIdea,
+    updateIdea: mocks.updateIdea,
+    deleteIdea: mocks.deleteIdea,
+    restoreIdea: mocks.restoreIdea,
+  }),
+}));
+vi.mock("../../hooks/useTasks", () => ({
+  useTasks: () => ({ createTask: mocks.createTask }),
+}));
+vi.mock("../../components/entities/IdeaDetailView", () => ({
+  IdeaDetailView: () => <div>Idea detail body</div>,
+}));
+vi.mock("../../utils/export", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../utils/export")>()),
+  downloadFile: mocks.downloadFile,
+}));
+vi.mock("sonner", () => ({
+  toast: {
+    success: mocks.toastSuccess,
+    error: mocks.toastError,
+    dismiss: mocks.toastDismiss,
+  },
+}));
+
+const newestCreation: Idea = {
+  id: "zeta",
+  user_id: "user",
+  title: "Zeta observation",
+  description: "Study one",
+  stage: "Developing",
+  created_at: "2026-03-01",
+  updated_at: "2026-03-01",
+};
+const newestUpdate: Idea = {
+  id: "alpha",
+  user_id: "user",
+  title: "Alpha Study",
+  stage: "Seed",
+  created_at: "2026-02-01",
+  updated_at: "2026-04-01",
+};
+const unmatched: Idea = {
+  id: "unmatched",
+  user_id: "user",
+  title: "Other project",
+  stage: "Seed",
+  created_at: "2026-01-01",
+  updated_at: "2026-01-01",
+};
+const ideas = [newestCreation, unmatched, newestUpdate];
+
+type TestStore = {
+  ideas: Idea[];
+  selectedIdea: Idea | null;
+  setSelectedIdea: (idea: Idea | null) => void;
+  user: { id: string };
+  ideasLoading: boolean;
+};
+let store: TestStore;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  store = {
+    ideas,
+    selectedIdea: null,
+    setSelectedIdea: vi.fn((idea: Idea | null) => {
+      store.selectedIdea = idea;
+    }),
+    user: { id: "user" },
+    ideasLoading: false,
+  };
+  mocks.useAppStore.mockImplementation(
+    (selector: (state: TestStore) => unknown) => selector(store),
+  );
+  mocks.createIdea.mockResolvedValue(newestUpdate);
+  mocks.deleteIdea.mockResolvedValue(true);
+  mocks.restoreIdea.mockResolvedValue(true);
+  mocks.createTask.mockResolvedValue({ id: "task" });
+  mocks.toastSuccess.mockReturnValue("idea-toast");
+});
+
+describe("IdeasBoard data", () => {
+  it("retains the store order and identity for the unfiltered default", () => {
+    expect(
+      filterAndSortIdeas(ideas, buildSearchIndex(ideas), "", "updated_desc"),
+    ).toBe(ideas);
+  });
+
+  it.each<[IdeaSortOption, string[]]>([
+    ["updated_desc", ["alpha", "zeta"]],
+    ["updated_asc", ["zeta", "alpha"]],
+    ["created_desc", ["zeta", "alpha"]],
+    ["created_asc", ["alpha", "zeta"]],
+    ["title_asc", ["alpha", "zeta"]],
+    ["title_desc", ["zeta", "alpha"]],
+  ])("sorts matching titles or descriptions in %s order", (sort, expected) => {
+    expect(
+      filterAndSortIdeas(ideas, buildSearchIndex(ideas), "sTuDy", sort).map(
+        ({ id }) => id,
+      ),
+    ).toEqual(expected);
+    expect(ideas.map(({ id }) => id)).toEqual(["zeta", "unmatched", "alpha"]);
+  });
+
+  it("keeps ties stable, sorts blank titles first, and retains order within each stage", () => {
+    const tied = { ...newestUpdate, id: "tie" };
+    const untitled = { ...unmatched, title: "" };
+    const input = [tied, newestCreation, newestUpdate, untitled];
+    const sorted = filterAndSortIdeas(
+      input,
+      buildSearchIndex(input),
+      "",
+      "title_asc",
+    );
+
+    expect(sorted.map(({ id }) => id)).toEqual([
+      "unmatched",
+      "tie",
+      "alpha",
+      "zeta",
+    ]);
+    expect(groupIdeasByStage(sorted)).toEqual({
+      Seed: [untitled, tied, newestUpdate],
+      Developing: [newestCreation],
+      Supported: [],
+      Mature: [],
+    });
+  });
+});
+
+describe("IdeasBoard interactions", () => {
+  it.each([
+    ["Markdown (.md)", "md", "text/markdown"],
+    ["CSV (.csv)", "csv", "text/csv"],
+    ["JSON (.json)", "json", "application/json"],
+  ])(
+    "exports only the matching ideas in selected order as %s",
+    async (item, extension, mimeType) => {
+      const user = userEvent.setup();
+      render(<IdeasBoard />);
+      fireEvent.change(screen.getByRole("textbox", { name: "Search ideas" }), {
+        target: { value: "study" },
+      });
+      await user.selectOptions(
+        screen.getByRole("combobox", { name: "Sort ideas" }),
+        "title_desc",
+      );
+
+      screen.getByRole("button", { name: "Export" }).focus();
+      await user.keyboard("{Enter}");
+      await user.click(await screen.findByRole("menuitem", { name: item }));
+
+      expect(mocks.downloadFile).toHaveBeenCalledTimes(1);
+      expect(mocks.downloadFile).toHaveBeenCalledWith(
+        expect.stringMatching(/Zeta observation[\s\S]*Alpha Study/),
+        expect.stringMatching(
+          new RegExp(`^research-ideas-\\d{4}-\\d{2}-\\d{2}\\.${extension}$`),
+        ),
+        mimeType,
+      );
+      expect(mocks.downloadFile.mock.calls[0]?.[0]).not.toContain(
+        unmatched.title,
+      );
+    },
+  );
+
+  it("does not download an empty result and restores search focus when clearing", async () => {
+    const user = userEvent.setup();
+    render(<IdeasBoard />);
+    const search = screen.getByRole("textbox", { name: "Search ideas" });
+    fireEvent.change(search, { target: { value: "no matches" } });
+
+    screen.getByRole("button", { name: "Export" }).focus();
+    await user.keyboard("{Enter}");
+    await user.click(
+      await screen.findByRole("menuitem", { name: "JSON (.json)" }),
+    );
+    expect(mocks.downloadFile).not.toHaveBeenCalled();
+    expect(mocks.toastError).toHaveBeenCalledWith("No ideas to export");
+
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue("");
+  });
+
+  it("preserves the unsaved draft on cancel, then clears it after successful creation", async () => {
+    const user = userEvent.setup();
+    render(<IdeasBoard />);
+    const open = screen.getByRole("button", { name: "Create a new idea" });
+    await user.click(open);
+    await user.type(
+      screen.getByRole("textbox", { name: "Title" }),
+      "New hypothesis",
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: "Description" }),
+      "Draft description",
+    );
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(open);
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue(
+      "New hypothesis",
+    );
+    await user.click(screen.getByRole("button", { name: "Create Idea" }));
+    expect(mocks.createIdea).toHaveBeenCalledWith({
+      title: "New hypothesis",
+      description: "Draft description",
+      stage: "Seed",
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    await user.click(open);
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("");
+  });
+
+  it("updates the previous stage, promotes an idea, and restores it from the Undo toast", async () => {
+    const user = userEvent.setup();
+    render(<IdeasBoard />);
+    const stage = screen.getByRole("combobox", {
+      name: "Change stage for Zeta observation",
+    });
+    await user.selectOptions(stage, "Mature");
+    expect(mocks.updateIdea).toHaveBeenCalledWith(
+      "zeta",
+      { stage: "Mature" },
+      "Developing",
+    );
+
+    const footer = screen.getByRole("combobox", {
+      name: "Change stage for Alpha Study",
+    }).parentElement!;
+    await user.click(
+      within(footer).getByRole("button", { name: "Promote to task" }),
+    );
+    expect(mocks.createTask).toHaveBeenCalledWith({
+      title: newestUpdate.title,
+      priority: "medium",
+      category: "Research",
+      completed: false,
+    });
+    expect(mocks.updateIdea).toHaveBeenCalledWith(
+      "alpha",
+      { stage: "Developing" },
+      "Seed",
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Delete Zeta observation" }),
+    );
+    const dialog = screen.getByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(mocks.deleteIdea).toHaveBeenCalledWith("zeta");
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      "Idea deleted",
+      expect.objectContaining({ duration: 6000 }),
+    );
+    const toastOptions = mocks.toastSuccess.mock.calls[0]?.[1];
+    await toastOptions.action.onClick();
+    expect(mocks.restoreIdea).toHaveBeenCalledWith(newestCreation);
+    expect(mocks.toastDismiss).toHaveBeenCalledWith("idea-toast");
+  });
+
+  it("returns focus to the idea opener when details close", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<IdeasBoard />);
+    const opener = screen.getByRole("button", {
+      name: "Open idea: Zeta observation",
+    });
+    await user.click(opener);
+    rerender(<IdeasBoard />);
+    expect(
+      screen.getByRole("dialog", { name: "Idea Details" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    rerender(<IdeasBoard />);
+    expect(store.setSelectedIdea).toHaveBeenLastCalledWith(null);
+    expect(
+      screen.queryByRole("dialog", { name: "Idea Details" }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+});
