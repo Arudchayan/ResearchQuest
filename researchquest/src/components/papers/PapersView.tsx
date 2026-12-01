@@ -1,3 +1,5 @@
+import { compareNewestLibraryRows } from "../../lib/libraryContinuation";
+import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
 import { logger } from "../../utils/logger";
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useFilteredList } from "../../hooks/useFilteredList";
@@ -151,7 +153,7 @@ export function PapersView() {
     useCallback((a: Paper, b: Paper) => {
       switch (sortOption) {
         case "updated_desc":
-          return b.updated_at > a.updated_at ? 1 : -1;
+          return compareNewestLibraryRows(a, b);
         case "updated_asc":
           return a.updated_at > b.updated_at ? 1 : -1;
         case "created_desc":
@@ -433,6 +435,7 @@ export function PapersView() {
             </div>
           )}
         </div>
+        <LibraryLoadOlder table="papers" />
       </div>
 
       {/* Detail Drawer (Sheet) — Radix Dialog in non-modal mode: provides

@@ -4,6 +4,7 @@ import { useDataSync } from "../../hooks/useDataSync";
 import { useAppStore } from "../../store/appStore";
 import { mockPaper, mockSupabaseClient } from "../mocks/supabase";
 import { cacheKeyForList, clearListCache, writeListCache } from "../../lib/idbCache";
+import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import type { Note } from "../../types/database";
 
 function queryResult<T>(result: { data: T[] | null; error: { message: string } | null }) {
@@ -11,6 +12,8 @@ function queryResult<T>(result: { data: T[] | null; error: { message: string } |
   builder.select = vi.fn().mockReturnValue(builder);
   builder.eq = vi.fn().mockReturnValue(builder);
   builder.gte = vi.fn().mockReturnValue(builder);
+  builder.range = vi.fn().mockReturnValue(builder);
+  builder.or = vi.fn().mockReturnValue(builder);
   builder.order = vi.fn().mockReturnValue(builder);
   builder.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
   builder.then = (onFulfilled?: (value: typeof result) => unknown) =>
@@ -225,4 +228,84 @@ describe("useDataSync sync errors", () => {
     notify("papers", { eventType: "DELETE", old: { id: mockPaper.id } });
     expect(useAppStore.getState().selectedPaper).toBeNull();
   });
+});
+
+const firstPage = Array.from({ length: 100 }, (_, i) => ({
+  ...cachedNote, id: `page-${String(i + 1).padStart(3, "0")}`,
+}));
+const older = { ...cachedNote, id: "page-101" };
+const linked = { ...cachedNote, id: "page-102" };
+const control = () => useLibraryPagingStore.getState().pages.notes;
+
+test("retries an older page, then follows a moved first-page boundary without losing a draft", async () => {
+  const results = [
+    { data: firstPage, error: null },
+    { data: null, error: { message: "Older page unavailable" } },
+    { data: [older, linked], error: null },
+    { data: [{ ...cachedNote, id: "page-000" }, ...firstPage.slice(0, 99)], error: null },
+    { data: [firstPage[99], older, linked], error: null },
+  ];
+  const queries = results.map(result => queryResult<Note>(result));
+  let calls = 0;
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "notes" ? queries[calls++] : queryResult({ data: [], error: null }));
+  renderHook(() => useDataSync("user-1"));
+  await waitFor(() => expect(control()).toBeDefined());
+  expect(calls).toBe(1);
+  expect(queries[0].range).toHaveBeenCalledWith(0, 99);
+  const draft = { ...linked, markdown_body: "Unsaved draft" };
+  act(() => {
+    useAppStore.getState().setNotes([...firstPage, linked]);
+    useAppStore.getState().setSelectedNote(draft);
+  });
+  await act(() => control()!.loadOlder());
+  expect(control()?.error).toBe("Older page unavailable");
+  await act(() => control()!.loadOlder());
+  expect(control()?.done).toBe(true);
+  expect(useAppStore.getState().notes).toEqual([...firstPage, older, linked]);
+  for (const query of queries.slice(1, 3)) {
+    expect(query.or).toHaveBeenCalledWith(expect.stringContaining('id.gt."page-100"'));
+  }
+  act(() => useAppStore.getState().retryDataSync("notes"));
+  await waitFor(() => expect(control()?.done).toBe(false));
+  expect(calls).toBe(4);
+  expect(useAppStore.getState().notes).toHaveLength(103);
+  await act(() => control()!.loadOlder());
+  expect(queries[4].or).toHaveBeenCalledWith(expect.stringContaining('id.gt."page-099"'));
+  expect(useAppStore.getState().notes.map(row => row.id)).toEqual(["page-000", ...firstPage.map(row => row.id), older.id, linked.id]);
+  expect(useAppStore.getState().selectedNote).toBe(draft);
+  expect(calls).toBe(5);
+});
+
+test.each(["delete", "local delete", "account change"])("discards stale older rows after a %s", async reason => {
+  vi.clearAllMocks();
+  let release!: (value: { data: Note[]; error: null }) => void;
+  const pending = new Promise<{ data: Note[]; error: null }>(resolve => { release = resolve; });
+  const pendingQuery = queryResult<Note>({ data: [], error: null });
+  pendingQuery.then = pending.then.bind(pending);
+  const foreign = { ...cachedNote, user_id: "user-2", id: "new-owner-note" };
+  const notes = vi.fn()
+    .mockReturnValueOnce(queryResult({ data: firstPage, error: null }))
+    .mockReturnValueOnce(pendingQuery)
+    .mockReturnValueOnce(queryResult({ data: [foreign], error: null }));
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "notes" ? notes() : queryResult({ data: [], error: null }));
+  const { rerender } = renderHook(({ id }) => useDataSync(id), { initialProps: { id: "user-1" } });
+  await waitFor(() => expect(control()).toBeDefined());
+  act(() => useAppStore.getState().setNotes([...firstPage, older]));
+  let reading!: Promise<void>;
+  act(() => { reading = control()!.loadOlder(); });
+  if (reason === "account change") {
+    rerender({ id: "user-2" });
+  } else if (reason === "local delete") {
+    act(() => useAppStore.getState().setNotes(firstPage));
+  } else {
+    const channel = mockSupabaseClient.channel.mock.calls.findIndex(([name]) => name === "notes_realtime_sync_user-1");
+    const notify = mockSupabaseClient.channel.mock.results[channel].value.on.mock.calls[0][2];
+    act(() => notify({ eventType: "DELETE", old: { id: older.id } }));
+  }
+  await waitFor(() => expect(useAppStore.getState().notesLoading).toBe(false));
+  await act(async () => { release({ data: [older, linked], error: null }); await reading; });
+  expect(useAppStore.getState().notes).toEqual(reason === "account change" ? [foreign] : [...firstPage, linked]);
+  expect(notes).toHaveBeenCalledTimes(reason === "account change" ? 3 : 2);
 });
