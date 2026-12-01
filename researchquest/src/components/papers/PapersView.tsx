@@ -8,12 +8,8 @@ import {
   X,
   ArrowUpDown,
   ArrowLeft,
-  Download,
-  FileText,
-  FileJson,
-  Table,
 } from "lucide-react";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { CollectionExportMenu } from "../ui/CollectionExportMenu";
 import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { usePapers } from "../../hooks/usePapers";
@@ -276,50 +272,10 @@ export function PapersView() {
           description="Manage and organize your research papers"
           actions={
             <>
-              <DropdownMenu.Root>
-                <DropdownMenu.Trigger asChild>
-                  <Button type="button" variant="outline">
-                    <Download aria-hidden="true" />
-                    Export
-                  </Button>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content
-                    className="z-dropdown min-w-[220px] rounded-surface border border-border-subtle bg-bg-surface p-1 shadow-md animate-in fade-in-0 zoom-in-95"
-                    align="end"
-                    sideOffset={5}
-                  >
-                    <DropdownMenu.Item
-                      onSelect={() => handleExport("markdown")}
-                      className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus"
-                    >
-                      <FileText className="w-4 h-4" />
-                      Markdown (.md) — {searchQuery.trim() ? "filtered" : "all"} papers
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      onSelect={() => handleExport("bibtex")}
-                      className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus"
-                    >
-                      <FileText className="w-4 h-4" />
-                      BibTeX (.bib) — {searchQuery.trim() ? "filtered" : "all"} papers
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      onSelect={() => handleExport("csv")}
-                      className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus"
-                    >
-                      <Table className="w-4 h-4" />
-                      CSV (.csv) — {searchQuery.trim() ? "filtered" : "all"} papers
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      onSelect={() => handleExport("json")}
-                      className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus"
-                    >
-                      <FileJson className="w-4 h-4" />
-                      JSON (.json) — {searchQuery.trim() ? "filtered" : "all"} papers
-                    </DropdownMenu.Item>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
+              <CollectionExportMenu
+                paperScope={searchQuery.trim() ? "filtered" : "all"}
+                onExport={handleExport}
+              />
 
               <Button
                 type="button"
