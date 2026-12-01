@@ -87,6 +87,48 @@ describe("OnboardingGuide accessibility", () => {
   });
 });
 
+describe("welcome guide storage", () => {
+  it.each(["getter", "getItem", "setItem"] as const)(
+    "remembers dismissal across remount when %s throws",
+    (failure) => {
+      const key = `welcome-guide-${failure}`;
+      const descriptor = Object.getOwnPropertyDescriptor(window, "localStorage")!;
+      const storage = window.localStorage;
+      function deny(): never {
+        throw new DOMException("Storage denied", "SecurityError");
+      }
+      Object.defineProperty(window, "localStorage", {
+        configurable: true,
+        get: failure === "getter" ? deny : () => ({
+          getItem: failure === "getItem" ? deny : storage.getItem.bind(storage),
+          setItem: failure === "setItem" ? deny : storage.setItem.bind(storage),
+        }),
+      });
+      try {
+        const guide = render(<OnboardingGuide storageKey={key} />);
+        fireEvent.click(screen.getByRole("button", { name: "Dismiss onboarding guide" }));
+        expect(screen.queryByRole("region")).not.toBeInTheDocument();
+        guide.unmount();
+        render(<OnboardingGuide storageKey={key} />);
+        expect(screen.queryByRole("region")).not.toBeInTheDocument();
+      } finally {
+        Object.defineProperty(window, "localStorage", descriptor);
+        storage.removeItem(key);
+      }
+    },
+  );
+
+  it("reopens after a persisted dismissal is removed", () => {
+    window.localStorage.removeItem(STORAGE_KEY);
+    const guide = renderGuide();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss onboarding guide" }));
+    guide.unmount();
+    window.localStorage.removeItem(STORAGE_KEY);
+    renderGuide();
+    expect(screen.getByRole("region", { name: "Onboarding guide" })).toBeInTheDocument();
+  });
+});
+
 describe("OnboardingGuide contextual tips", () => {
   beforeEach(() => {
     window.localStorage.removeItem("researchquest-onboarding-tips");
