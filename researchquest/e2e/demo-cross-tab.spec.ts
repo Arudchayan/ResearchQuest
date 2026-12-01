@@ -132,11 +132,13 @@ test("a topic saved in a stale tab preserves progress and Refresh sees the persi
   await expect(first.getByText("3 of 3 items", {exact: true})).toBeVisible();
 });
 
-test("reading another note does not make a stale note edit safe", async ({ context, page: first }) => {
-  await enableDemoMode(context);
-  await gotoDemoView(first, "/tasks");
+test("reading another note or only an ID does not make a stale note edit safe", async ({ context, page: first }) => {
+  // Exercise the adapter without the app's startup library reads.
+  await context.route("**/demo-cross-tab-fixture", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Demo adapter</title>" }));
+  await first.goto("/demo-cross-tab-fixture");
   const second = await context.newPage();
-  await gotoDemoView(second, "/tasks");
+  await second.goto("/demo-cross-tab-fixture");
   const getNote = (page: Page, id: string) => page.evaluate(async ({ modulePath, id }) => {
     const { demoSupabase } = await import(modulePath);
     return demoSupabase.from("notes").select("title").eq("id", id).single();
@@ -149,6 +151,11 @@ test("reading another note does not make a stale note edit safe", async ({ conte
   expect((await getNote(second, "note-0001")).data.title).not.toBe("A's saved edit");
   expect((await edit(first, "A's saved edit")).error).toBeNull();
   expect((await getNote(second, "note-0002")).error).toBeNull();
+  const lookup = await second.evaluate(async (modulePath) => {
+    const { demoSupabase } = await import(modulePath);
+    return demoSupabase.from("notes").select("id").eq("id", "note-0001").single();
+  }, modulePath);
+  expect(lookup.data).toEqual({ id: "note-0001" });
   expect((await edit(second, "B's stale edit")).error?.code).toBe("DEMO_STALE_WRITE");
   expect((await getNote(second, "note-0001")).data.title).toBe("A's saved edit");
   expect((await edit(second, "B's refreshed edit")).error).toBeNull();
@@ -181,4 +188,41 @@ test("a full storage quota leaves legacy data intact and reports the save failur
   await page.reload();
   expect(await readNames()).toContain("Original quota control");
   expect(await readNames()).not.toContain("Quota rejected save");
+});
+
+test("a mounted demo editor does not overwrite a newer title after a full background read", async ({ context, page: first }) => {
+  await enableDemoMode(context);
+  const path = "/notes/note-0001";
+  await gotoDemoView(first, path);
+  const second = await context.newPage();
+  await gotoDemoView(second, path);
+  const title = second.getByRole("textbox", { name: "Note title" });
+  await expect(title).toHaveValue("RAG design notes");
+  const save = await first.evaluate(async (modulePath) => {
+    const { demoSupabase } = await import(modulePath);
+    return demoSupabase.from("notes").update({ title: "Other tab's newer title" })
+      .eq("id", "note-0001").select().single();
+  }, modulePath);
+  expect(save.error).toBeNull();
+  await second.evaluate(async (modulePath) => {
+    const { demoSupabase } = await import(modulePath);
+    return demoSupabase.from("notes").select("*").eq("id", "note-0001").single();
+  }, modulePath);
+  await title.fill("This tab's older draft");
+  await expect(second.getByText(/changed in another tab/i).first()).toBeVisible();
+  await expect(title).toHaveValue("This tab's older draft");
+  await first.reload();
+  const freshTitle = first.getByRole("textbox", { name: "Note title" });
+  await expect(freshTitle).toHaveValue("Other tab's newer title");
+
+  // A freshly loaded editor can save again without reopening between its own saves.
+  const persistedTitle = () => first.evaluate(async (modulePath) => {
+    const { demoSupabase } = await import(modulePath);
+    const { data } = await demoSupabase.from("notes").select("title").eq("id", "note-0001").single();
+    return data.title;
+  }, modulePath);
+  for (const text of ["First save after reload", "Second save without reload"]) {
+    await freshTitle.fill(text);
+    await expect.poll(persistedTitle).toBe(text);
+  }
 });

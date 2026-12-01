@@ -273,16 +273,18 @@ function emitAuth(event: string, session: Session | null) {
   authListeners.forEach((listener) => listener(event, session));
 }
 
-function rememberDemoRow(table: TableName, row: Row, deleted = false): void {
+function rememberDemoRow(table: TableName, row: Row, deleted = false, fields?: string[]): void {
   if (row.id == null) return;
   const seen = observedTables[table] ??= [];
   const index = seen.findIndex((item) => item.id === row.id);
   if (deleted) {
     if (index >= 0) seen.splice(index, 1);
-  } else if (index >= 0) {
-    seen[index] = structuredClone(row);
   } else {
-    seen.push(structuredClone(row));
+    const observation = fields
+      ? { ...seen[index], id: row.id, ...Object.fromEntries(fields.map((key) => [key, row[key]])) }
+      : row;
+    if (index >= 0) seen[index] = structuredClone(observation);
+    else seen.push(structuredClone(observation));
   }
 }
 
@@ -560,6 +562,7 @@ class DemoQuery {
   private wantMaybeSingle = false;
   private insertRows: Row[] = [];
   private updatePatch: Row = {};
+  private loadedEditFields: Row | undefined;
   private onConflict: string | null = null;
   private ignoreDuplicates = false;
   private returnSelected = false;
@@ -706,6 +709,12 @@ class DemoQuery {
     return this;
   }
 
+  /** Compare the editor's loaded fields under the same lock as the write. */
+  expectLoadedEdit(fields: Row): this {
+    this.loadedEditFields = fields;
+    return this;
+  }
+
   delete(): this {
     this.operation = "delete";
     return this;
@@ -754,8 +763,13 @@ class DemoQuery {
       const allRows = this.filteredRows();
       const ordered = this.sortedRows(allRows);
       const sliced = this.slicedRows(ordered);
-      // Only rows returned to this document update its comparison baseline.
-      if (!this.headOnly) sliced.forEach((row) => rememberDemoRow(this.tableName, row));
+      // Only returned fields update the observation: a projected lookup is
+      // not equivalent to reloading the contents of an editor.
+      if (!this.headOnly) {
+        const projection = parseSelect(this.selectColumns);
+        const fields = projection.all ? undefined : projection.scalarColumns;
+        sliced.forEach((row) => rememberDemoRow(this.tableName, row, false, fields));
+      }
       const count = this.countRequested ? allRows.length : null;
       const data = this.headOnly
         ? []
@@ -869,12 +883,24 @@ class DemoQuery {
     const current = tables[this.tableName] ?? [];
     if (before === current) return false;
     if (this.operation === "update" || this.operation === "delete") {
-      // Include formerly matching rows so delete/changes in a filter cannot turn
-      // a stale edit into a false success.
-      const oldMatches = new Map(before.filter((row) => this.matchesRow(row)).map((row) => [row.id, row]));
       const newMatches = this.filteredRows();
-      return newMatches.length !== oldMatches.size ||
-        newMatches.some((row) => !sameDemoRows(row, oldMatches.get(row.id)));
+      const expected = this.loadedEditFields;
+      if (expected) {
+        return newMatches.length !== 1 || Object.entries(expected).some(([key, value]) =>
+          newMatches[0]?.[key] !== value);
+      }
+      // A deleted record or changed filter must not turn a stale write into
+      // a false success. Updates only conflict on fields they would replace.
+      const oldMatches = new Map(before.filter((row) => this.matchesRow(row)).map((row) => [row.id, row]));
+      if (newMatches.length !== oldMatches.size) return true;
+      const fields = Object.keys(this.updatePatch).filter((key) => this.updatePatch[key] !== undefined);
+      return newMatches.some((row) => {
+        const old = oldMatches.get(row.id);
+        if (!old) return true;
+        return this.operation === "delete"
+          ? !sameDemoRows(row, old)
+          : fields.some((key) => JSON.stringify(row[key]) !== JSON.stringify(old[key]));
+      });
     }
     if (this.operation === "upsert" && !this.ignoreDuplicates) {
       const columns = (this.onConflict ?? "id").split(",").map((column) => column.trim());
