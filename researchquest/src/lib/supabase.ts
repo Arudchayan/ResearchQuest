@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { DEMO_FIRST_RUN_PATH, DEMO_WORKSPACE_ENTERED_KEY } from "./demoData";
-import { clearPersistedDemoTables, demoSupabase } from "./demoSupabase";
+import { clearPersistedDemoTables, demoSupabase, watchLegacyDemoWrites } from "./demoSupabase";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -23,6 +23,8 @@ export const isDemoMode =
   import.meta.env.VITE_DEMO_MODE === "1" ||
   import.meta.env.VITE_USE_DEMO === "1" ||
   hasRuntimeDemoFlag();
+
+if (isDemoMode) watchLegacyDemoWrites();
 
 /** Enter demo and land on the seeded first-run topic — never the dashboard.
  *

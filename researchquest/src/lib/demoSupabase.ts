@@ -105,14 +105,14 @@ function refreshDemoTables(next = readDemoSnapshot()): void {
   loadedSnapshot = next;
 }
 
-function persistDemoTables(): void {
+function persistDemoTables(): boolean {
   try {
-    if (typeof localStorage === "undefined") return;
     const raw = JSON.stringify(tables);
     localStorage.setItem(DEMO_TABLES_STORAGE_KEY, raw);
     loadedSnapshot = { key: DEMO_TABLES_STORAGE_KEY, raw };
+    return true;
   } catch {
-    // Quota/private mode: preserve the in-memory tables in this document.
+    return false;
   }
 }
 
@@ -129,6 +129,28 @@ const unsupportedDemoError = {
   message: "This browser cannot safely coordinate demo saves. Open the demo in a browser with Web Locks support.",
 };
 
+const demoPersistError = {
+  code: "DEMO_PERSIST_FAILED",
+  message: "Could not save the demo change to browser storage. Free up space or export your existing data before retrying.",
+};
+
+function warnLegacyTabs() {
+  toast.warning("Reload other open demo tabs before editing. Tabs running the old version cannot save to this workspace.", {
+    id: "demo-legacy-tab",
+  });
+}
+
+export function watchLegacyDemoWrites(): void {
+  if (typeof window === "undefined") return;
+  window.addEventListener("storage", (event) => {
+    if (event.key === LEGACY_DEMO_STORAGE_KEY && event.newValue !== null &&
+        readDemoSnapshot()?.key === DEMO_TABLES_STORAGE_KEY) warnLegacyTabs();
+  });
+}
+
+type TableChange = Parameters<ChannelSubscription["callback"]>[0];
+let queuedTableChanges: [TableName, TableChange][] | undefined;
+
 function writeDemoTables<T extends { error: unknown }>(
   mutate: (before: Tables) => T,
   failure: (error: { code: string; message: string }) => T,
@@ -143,17 +165,39 @@ function writeDemoTables<T extends { error: unknown }>(
     if (next?.raw === "null" && loadedSnapshot?.raw && loadedSnapshot.raw !== next.raw) {
       return refuse(staleDemoError);
     }
-    const before = { ...tables };
     const previousSnapshot = loadedSnapshot;
+    const unrefreshed = { ...tables };
     refreshDemoTables(next);
-    const result = mutate(observedTables);
-    if (result.error) {
+    const before = structuredClone(tables);
+    const changes: [TableName, TableChange][] = [];
+    queuedTableChanges = changes;
+    let result: T;
+    try {
+      result = mutate(observedTables);
+    } catch (error) {
       assignTables(before);
-      loadedSnapshot = previousSnapshot;
-      if (result.error === staleDemoError) toast.error(staleDemoError.message, { id: staleDemoError.code });
-    } else {
-      persistDemoTables();
+      throw error;
+    } finally {
+      queuedTableChanges = undefined;
     }
+    if (result.error) {
+      assignTables(unrefreshed);
+      loadedSnapshot = previousSnapshot;
+      if (result.error === staleDemoError) return refuse(staleDemoError);
+      return result;
+    }
+    if (next || loadedSnapshot?.raw) {
+      if (!persistDemoTables()) {
+        assignTables(before);
+        return refuse(demoPersistError);
+      }
+      if (next?.key === LEGACY_DEMO_STORAGE_KEY && next.raw) warnLegacyTabs();
+    } else if (typeof window !== "undefined") {
+      toast.warning("Browser storage is unavailable. Demo changes last only until this tab reloads.", {
+        id: "demo-temporary-storage",
+      });
+    }
+    for (const [table, change] of changes) emitTable(table, change);
     return result;
   };
   const locks = demoLocks();
@@ -229,22 +273,26 @@ function emitAuth(event: string, session: Session | null) {
   authListeners.forEach((listener) => listener(event, session));
 }
 
-function emitTable(table: TableName, payload: Parameters<ChannelSubscription["callback"]>[0]) {
-  // Remember only the rows this document actually changed. Saving another
-  // record must not implicitly refresh a stale editor in the same table.
-  const row = payload.new ?? payload.old;
-  if (row?.id != null) {
-    const seen = observedTables[table] ?? [];
-    const index = seen.findIndex((item) => item.id === row.id);
-    if (payload.eventType === "DELETE") {
-      if (index >= 0) seen.splice(index, 1);
-    } else if (index >= 0) {
-      seen[index] = structuredClone(row);
-    } else {
-      seen.push(structuredClone(row));
-    }
-    observedTables[table] = seen;
+function rememberDemoRow(table: TableName, row: Row, deleted = false): void {
+  if (row.id == null) return;
+  const seen = observedTables[table] ??= [];
+  const index = seen.findIndex((item) => item.id === row.id);
+  if (deleted) {
+    if (index >= 0) seen.splice(index, 1);
+  } else if (index >= 0) {
+    seen[index] = structuredClone(row);
+  } else {
+    seen.push(structuredClone(row));
   }
+}
+
+function emitTable(table: TableName, payload: TableChange) {
+  if (queuedTableChanges) {
+    queuedTableChanges.push([table, structuredClone(payload)]);
+    return;
+  }
+  const row = payload.new ?? payload.old;
+  if (row) rememberDemoRow(table, row, payload.eventType === "DELETE");
   channelSubscriptions.forEach((subscription) => {
     if (subscription.table !== table) return;
     const filter = subscription.filter ?? "";
@@ -698,6 +746,8 @@ class DemoQuery {
       const allRows = this.filteredRows();
       const ordered = this.sortedRows(allRows);
       const sliced = this.slicedRows(ordered);
+      // Only rows returned to this document update its comparison baseline.
+      if (!this.headOnly) sliced.forEach((row) => rememberDemoRow(this.tableName, row));
       const count = this.countRequested ? allRows.length : null;
       const data = this.headOnly
         ? []
@@ -837,7 +887,6 @@ class DemoQuery {
     const result = this.operation === "read"
       ? Promise.resolve().then(() => {
           refreshDemoTables();
-          observedTables[this.tableName] = structuredClone(tables[this.tableName] ?? []);
           return this.execute();
         })
       : writeDemoTables((before) => {

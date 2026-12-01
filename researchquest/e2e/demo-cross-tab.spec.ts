@@ -77,6 +77,7 @@ test("keeps a legacy save on upgrade and isolates a later pre-update tab", async
   }, "/src/lib/demoData.ts");
   await page.reload();
   expect((await saveTopic(page, "Saved after upgrade")).error).toBeNull();
+  await expect(page.getByText(/Reload other open demo tabs/i)).toBeVisible();
 
   // Emulate an old bundle still persisting its stale v1 snapshot.
   await page.evaluate(() => {
@@ -129,4 +130,55 @@ test("a topic saved in a stale tab preserves progress and Refresh sees the persi
   await expect(second.getByText("3 of 3 items", {exact: true})).toBeVisible();
   await first.getByRole("button", { name: "Refresh topic quests" }).click();
   await expect(first.getByText("3 of 3 items", {exact: true})).toBeVisible();
+});
+
+test("reading another note does not make a stale note edit safe", async ({ context, page: first }) => {
+  await enableDemoMode(context);
+  await gotoDemoView(first, "/tasks");
+  const second = await context.newPage();
+  await gotoDemoView(second, "/tasks");
+  const getNote = (page: Page, id: string) => page.evaluate(async ({ modulePath, id }) => {
+    const { demoSupabase } = await import(modulePath);
+    return demoSupabase.from("notes").select("title").eq("id", id).single();
+  }, { modulePath, id });
+  const edit = (page: Page, title: string) => page.evaluate(async ({ modulePath, title }) => {
+    const { demoSupabase } = await import(modulePath);
+    return demoSupabase.from("notes").update({ title }).eq("id", "note-0001")
+      .select("title").single();
+  }, { modulePath, title });
+  expect((await getNote(second, "note-0001")).data.title).not.toBe("A's saved edit");
+  expect((await edit(first, "A's saved edit")).error).toBeNull();
+  expect((await getNote(second, "note-0002")).error).toBeNull();
+  expect((await edit(second, "B's stale edit")).error?.code).toBe("DEMO_STALE_WRITE");
+  expect((await getNote(second, "note-0001")).data.title).toBe("A's saved edit");
+  expect((await edit(second, "B's refreshed edit")).error).toBeNull();
+});
+
+test("a full storage quota leaves legacy data intact and reports the save failure", async ({ page, context }) => {
+  await enableDemoMode(context);
+  await gotoDemoView(page, "/tasks");
+  await page.evaluate(async (modulePath) => {
+    const { buildDemoTables } = await import(modulePath);
+    const seed = buildDemoTables();
+    seed.topics.push({ id: "quota-control", user_id: "demo-user-0001", name: "Original quota control" });
+    localStorage.setItem("rq_demo_tables_v1", JSON.stringify(seed));
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "rq_demo_tables_v2") throw new DOMException("Storage full", "QuotaExceededError");
+      return write.call(this, key, value);
+    };
+  }, "/src/lib/demoData.ts");
+
+  expect((await saveTopic(page, "Quota rejected save")).error?.code).toBe("DEMO_PERSIST_FAILED");
+  await expect(page.getByText(/could not save.*storage/i)).toBeVisible();
+  const readNames = () => page.evaluate(async (modulePath) => {
+    const { demoSupabase } = await import(modulePath);
+    const { data } = await demoSupabase.from("topics").select("name");
+    return data.map(({name}: {name: string}) => name);
+  }, modulePath);
+  expect(await readNames()).toContain("Original quota control");
+  expect(await readNames()).not.toContain("Quota rejected save");
+  await page.reload();
+  expect(await readNames()).toContain("Original quota control");
+  expect(await readNames()).not.toContain("Quota rejected save");
 });
