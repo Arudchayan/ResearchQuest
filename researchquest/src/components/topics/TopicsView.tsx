@@ -2,8 +2,8 @@ import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { TopicList } from "./TopicList";
 import { TopicDetailView } from "./TopicDetailView";
-import { ArrowLeft, ArrowUpDown, Download, FileJson, FileText, Hash, Plus, Search, Table, X } from "lucide-react";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { ArrowLeft, ArrowUpDown, Hash, Plus, Search, X } from "lucide-react";
+import { CollectionExportMenu } from "../ui/CollectionExportMenu";
 import { useState, useMemo, useRef, useCallback, useEffect } from "react";
 import { useTopics } from "../../hooks/useTopics";
 import { toast } from "sonner";
@@ -332,48 +332,7 @@ export function TopicsView() {
           }
           actions={
             <>
-              <DropdownMenu.Root>
-                <DropdownMenu.Trigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    title="Export topics"
-                    aria-label="Export topics"
-                  >
-                    <Download className="w-5 h-5" aria-hidden="true" />
-                  </Button>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content
-                    className="z-dropdown min-w-44 rounded-surface border border-border-subtle bg-bg-surface p-1 shadow-md animate-in fade-in-0 zoom-in-95"
-                    align="start"
-                    sideOffset={5}
-                  >
-                    <DropdownMenu.Item
-                      onSelect={() => handleExport("markdown")}
-                      className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-secondary outline-none transition-colors hover:bg-bg-elevated hover:text-text-primary focus-visible:bg-bg-elevated"
-                    >
-                      <FileText className="w-4 h-4" />
-                      Markdown (.md)
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      onSelect={() => handleExport("csv")}
-                      className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-secondary outline-none transition-colors hover:bg-bg-elevated hover:text-text-primary focus-visible:bg-bg-elevated"
-                    >
-                      <Table className="w-4 h-4" />
-                      CSV (.csv)
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      onSelect={() => handleExport("json")}
-                      className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-secondary outline-none transition-colors hover:bg-bg-elevated hover:text-text-primary focus-visible:bg-bg-elevated"
-                    >
-                      <FileJson className="w-4 h-4" />
-                      JSON (.json)
-                    </DropdownMenu.Item>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
+              <CollectionExportMenu iconLabel="Export topics" onExport={handleExport} />
 
               <Button
                 type="button"
