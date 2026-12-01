@@ -6,6 +6,8 @@
  */
 
 export const DEMO_USER_ID = "demo-user-0001";
+export const LEGACY_DEMO_STORAGE_KEY = "rq_demo_tables_v1";
+export const DEMO_TABLES_STORAGE_KEY = "rq_demo_tables_v2";
 export const DEMO_USER_EMAIL = "demo@researchquest.app";
 export const DEMO_USER_PASSWORD = "ResearchQuest!2026";
 export const DEMO_USERNAME = "Ada Scholar";

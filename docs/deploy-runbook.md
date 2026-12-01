@@ -74,3 +74,6 @@ Canonical public demo: `https://research-quest-wine.vercel.app`.
 (`research-quest`). Do not delete the historical Vercel twin without checking
 aliases and DNS. `ALLOWED_ORIGINS` must include both hosts.
 
+For a build that has enabled demo v2 storage, follow the
+[forward-fix-only release plan](operations/demo-v2-release.md). A legacy
+artifact cannot preserve browser-local demo edits or resets.

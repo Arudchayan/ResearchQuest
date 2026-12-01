@@ -12,6 +12,8 @@ import {
   generateId,
   DEMO_USER_EMAIL,
   DEMO_USER_ID,
+  DEMO_TABLES_STORAGE_KEY,
+  LEGACY_DEMO_STORAGE_KEY,
   DEMO_USERNAME,
   type Row as DemoRow,
 } from "./demoData";
@@ -59,8 +61,7 @@ type QueryResult = {
   count: number | null;
 };
 
-const LEGACY_DEMO_STORAGE_KEY = "rq_demo_tables_v1";
-export const DEMO_TABLES_STORAGE_KEY = "rq_demo_tables_v2";
+export { DEMO_TABLES_STORAGE_KEY } from "./demoData";
 type Tables = Record<TableName, Row[]>;
 type Snapshot = { key: string; raw: string | null };
 
