@@ -79,6 +79,7 @@ export function FormDialog({
         <Dialog.Content
           ref={dialogRef}
           aria-modal="true"
+          {...(!description ? { "aria-describedby": undefined } : {})}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             if (fitVisibleViewport && window.matchMedia("(pointer: coarse)").matches) {
@@ -113,14 +114,12 @@ export function FormDialog({
 
               <div className="flex-1 min-w-0 mt-1">
                 <Dialog.Title
-                  id="form-dialog-title"
                   className="text-lg font-serif font-semibold text-text-primary mb-1"
                 >
                   {title}
                 </Dialog.Title>
                 {description && (
                   <Dialog.Description
-                    id="form-dialog-description"
                     className="text-body text-text-secondary"
                   >
                     {description}

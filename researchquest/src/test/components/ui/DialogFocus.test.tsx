@@ -7,7 +7,10 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { FormDialog } from "@/components/ui/FormDialog";
 import { Input } from "@/components/ui/input";
 
-function FormDialogHarness({ isLoading = false }: { readonly isLoading?: boolean }) {
+function FormDialogHarness({ isLoading = false, description }: {
+  readonly isLoading?: boolean;
+  readonly description?: string;
+}) {
   const [isOpen, setIsOpen] = useState(false);
 
   return (
@@ -20,6 +23,7 @@ function FormDialogHarness({ isLoading = false }: { readonly isLoading?: boolean
         onClose={() => setIsOpen(false)}
         onSubmit={(event) => event.preventDefault()}
         title="Create paper"
+        description={description}
         isLoading={isLoading}
       >
         <Input aria-label="Paper title" />
@@ -64,6 +68,20 @@ describe("dialog focus management", () => {
       expect(trigger).toHaveFocus();
     });
   });
+
+  it.each([undefined, "Add a title to save the paper."])(
+    "names FormDialog and associates an optional description (%s)",
+    async (description) => {
+      const user = userEvent.setup();
+      render(<FormDialogHarness description={description} />);
+
+      await user.click(screen.getByRole("button", { name: "Open form dialog" }));
+
+      const dialog = screen.getByRole("dialog", { name: "Create paper" });
+      expect(dialog).toHaveAccessibleDescription(description ?? "");
+      expect(Boolean(dialog.getAttribute("aria-describedby"))).toBe(Boolean(description));
+    },
+  );
 
   it("keeps a loading FormDialog open when its backdrop is clicked", async () => {
     const user = userEvent.setup();
