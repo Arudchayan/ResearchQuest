@@ -451,7 +451,16 @@ export function CommandPaletteIndex({
         (entry.type === "task" || entry.type === "topic" || isExactDoi(entry)) &&
         !seen.has(`${entry.type}:${entry.item.id}`),
     );
-    return [...serverEntries, ...extras].slice(0, SEARCH_PAGE_SIZE);
+    const merged = [...serverEntries, ...extras];
+    if (doiQuery) {
+      // An exact identifier outranks generic text hits, even when they arrive later.
+      const paperIds = new Set(clientEntries.filter(isExactDoi).map(({ item }) => item.id));
+      const isDoiPaper = (entry: SearchEntry) =>
+        entry.type === "paper" && paperIds.has(entry.item.id);
+      return [...merged.filter(isDoiPaper), ...merged.filter((entry) => !isDoiPaper(entry))]
+        .slice(0, SEARCH_PAGE_SIZE);
+    }
+    return merged.slice(0, SEARCH_PAGE_SIZE);
   }, [index, serverRows, trimmedQuery, doiQuery]);
 
   const selection = usePaletteSelection(searchEntries, trimmedQuery);
