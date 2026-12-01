@@ -345,3 +345,74 @@ test("admits an unseen Idea promoted above the raw page boundary", async () => {
   expect(page()?.done).toBe(true);
   expect(ideas).toHaveBeenCalledTimes(2);
 });
+
+async function finishStaleIdeaRetry(outcome: "finish" | "switch account") {
+  vi.clearAllMocks();
+  const rows = Array.from({ length: 102 }, (_, i) => ({
+    ...mockIdea, user_id: "user-1", id: `idea-${String(i + 1).padStart(3, "0")}`,
+  }));
+  const promoted = { ...rows[101], updated_at: "2026-01-01T00:00:00Z" };
+  const selected = { ...rows[0], title: "Newest revision" };
+  const deleted = rows[10];
+  // This event crosses the original boundary but falls below the retry's raw boundary.
+  const below = { ...rows[100], updated_at: "2024-01-02T00:00:00Z" };
+  const snapshot = rows.slice(0, 100).map(row => ({ ...row, updated_at: "2024-01-03T00:00:00Z" }));
+  const other = { ...rows[0], user_id: "user-2", title: "Other account" };
+  let release!: (result: { data: typeof snapshot; error: null }) => void;
+  const pending = new Promise<{ data: typeof snapshot; error: null }>(resolve => { release = resolve; });
+  const retry = queryResult({ data: snapshot, error: null });
+  retry.then = pending.then.bind(pending);
+  const history = queryResult({ data: [below], error: null });
+  const reads = vi.fn()
+    .mockReturnValueOnce(queryResult({ data: rows.slice(0, 100), error: null }))
+    .mockReturnValueOnce(retry)
+    .mockReturnValueOnce(outcome === "finish" ? history : queryResult({ data: [other], error: null }));
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "ideas" ? reads() : queryResult({ data: [], error: null }));
+  const { rerender } = renderHook(({ id }) => useDataSync(id), { initialProps: { id: "user-1" } });
+  const page = () => useLibraryPagingStore.getState().pages.ideas;
+  const state = useAppStore.getState;
+  await waitFor(() => expect(page()).toBeDefined());
+  act(() => {
+    state().setSelectedIdea(state().ideas[0]);
+    state().retryDataSync("ideas");
+  });
+  await waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
+  const index = mockSupabaseClient.channel.mock.calls.findIndex(([name]) => name === "ideas_realtime_sync_user-1");
+  const notify = mockSupabaseClient.channel.mock.results[index].value.on.mock.calls[0][2];
+  act(() => {
+    for (const row of [promoted, below, { ...selected, title: "Earlier event" }, selected, deleted]) {
+      notify({ eventType: "UPDATE", new: row });
+    }
+    notify({ eventType: "DELETE", old: { id: deleted.id } });
+  });
+  expect(state().ideas).toContainEqual(promoted);
+  expect(state().ideas).toContainEqual(below);
+  if (outcome === "switch account") rerender({ id: "user-2" });
+  await act(async () => { release({ data: snapshot, error: null }); await pending; });
+  await waitFor(() => expect(state().ideasLoading).toBe(false));
+  return { state, reads, other, promoted, below, deleted, selected, page, history };
+}
+
+test("an account switch discards the stale Ideas retry and its realtime events", async () => {
+  const { state, reads, other } = await finishStaleIdeaRetry("switch account");
+  expect(state().ideas).toEqual([other]);
+  expect(state().selectedIdea).toBeNull();
+  expect(reads).toHaveBeenCalledTimes(3);
+});
+
+test("reconciles Ideas events during a stale first-page retry", async () => {
+  const { state, reads, promoted, below, deleted, selected, page, history } = await finishStaleIdeaRetry("finish");
+  expect(state().ideas).toContainEqual(promoted);
+  expect(state().ideas).not.toContainEqual(below);
+  expect(state().ideas.some(row => row.id === deleted.id)).toBe(false);
+  expect(state().selectedIdea).toEqual(selected);
+  expect(reads).toHaveBeenCalledTimes(2);
+  await act(() => page()!.loadOlder());
+  expect(history.or).toHaveBeenCalledWith(expect.stringContaining('and(updated_at.eq."2024-01-03T00:00:00Z",id.gt."idea-100")'));
+  expect(state().ideas).toHaveLength(101);
+  expect(state().ideas).toContainEqual(below);
+  expect(state().ideas[0]).toEqual(promoted);
+  expect(page()?.done).toBe(true);
+  expect(reads).toHaveBeenCalledTimes(3);
+});

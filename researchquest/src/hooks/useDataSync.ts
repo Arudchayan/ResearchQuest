@@ -68,9 +68,11 @@ export function useDataSync(userId: string | undefined) {
 
     const ownerId = userId;
     const cursors: Partial<Record<LibraryResource, LibraryContinuation | null>> = {};
+    const ideaEvents: { current?: Map<string, Idea> } = {};
     const startList = <T extends LibraryContinuation & { user_id: string }>(
       table: LibraryResource,
       opts: {
+        firstPageEvents?: { current?: Map<string, T> };
         getItems: () => T[];
         getSelectedId: () => string | undefined;
         setItems: (items: T[]) => void;
@@ -130,6 +132,9 @@ export function useDataSync(userId: string | undefined) {
         const isCurrent = () => !closed && request === version;
         const deletes = new Set<string>();
         inFlightDeletes[table] = deletes;
+        const events = opts.firstPageEvents ? new Map<string, T>() : undefined;
+        if (opts.firstPageEvents) opts.firstPageEvents.current = events;
+        const previouslyLoaded = events && olderPagesLoaded ? new Set(opts.getItems().map(row => row.id)) : undefined;
         setPage(table);
         opts.setLoading(true);
         try {
@@ -157,12 +162,17 @@ export function useDataSync(userId: string | undefined) {
 
           const next = continuationAfterPage(rows, pageSize);
           cursors[table] = next;
-          const available = rows.filter(row => !deletes.has(row.id));
+          const snapshot = rows.filter(row => !deletes.has(row.id));
           const firstIds = new Set(rows.map(row => row.id));
+          // Refresh snapshot members and admit unseen rows against the raw response cursor.
+          const live = events && Array.from(events.values()).filter(row => !deletes.has(row.id) &&
+            (firstIds.has(row.id) || !next || compareNewestLibraryRows(row, next) <= 0));
+          const available = live?.length ? mergeLibraryPage(live, snapshot) : snapshot;
           const chosenId = opts.getSelectedId();
           const retained = opts.getItems().filter(row => row.user_id === ownerId &&
             !deletes.has(row.id) && !firstIds.has(row.id) && (row.id === chosenId ||
-              (olderPagesLoaded && next && compareNewestLibraryRows(row, next) > 0)));
+              (olderPagesLoaded && next && compareNewestLibraryRows(row, next) > 0 &&
+                (!events?.has(row.id) || previouslyLoaded?.has(row.id)))));
           const items = mergeLibraryPage(transform(available), retained);
           opts.setItems(items);
           const current = opts.syncSelected?.getSelected();
@@ -172,7 +182,7 @@ export function useDataSync(userId: string | undefined) {
           }
           clearDataSyncError(table);
           clearStaleKeys(cacheKey);
-          void writeListCache(cacheKey, available);
+          void writeListCache(cacheKey, available.slice(0, pageSize));
         } catch (error) {
           if (isCurrent()) {
             setDataSyncError(
@@ -182,6 +192,7 @@ export function useDataSync(userId: string | undefined) {
           }
         } finally {
           if (isCurrent()) {
+            if (opts.firstPageEvents) delete opts.firstPageEvents.current;
             delete inFlightDeletes[table];
             publishOlder();
             opts.setLoading(false);
@@ -216,6 +227,7 @@ export function useDataSync(userId: string | undefined) {
         syncSelected: paperSelection,
       }),
       ideas: startList<Idea>("ideas", {
+        firstPageEvents: ideaEvents,
         getItems: () => useLibraryStore.getState().ideas,
         getSelectedId: () => useLibraryStore.getState().selectedIdea?.id,
         setItems: setIdeas,
@@ -286,6 +298,7 @@ export function useDataSync(userId: string | undefined) {
       getItems: () => T[],
       setItems: (items: T[]) => void,
       selection?: { getSelected: () => T | null; setSelected: (item: T | null) => void },
+      recordEvent?: (row: T) => void,
     ) =>
       supabase
         .channel(`${table}_realtime_sync_${userId}`)
@@ -310,6 +323,7 @@ export function useDataSync(userId: string | undefined) {
             }
             const row = payload.new as T;
             if (table === "ideas" && row.user_id !== ownerId) return;
+            recordEvent?.(row);
             if (payload.eventType === "INSERT") {
               inFlightDeletes[table]?.delete(row.id);
               if (table === "ideas" && items.some((item) => item.id === row.id)) return;
@@ -337,7 +351,8 @@ export function useDataSync(userId: string | undefined) {
       // Keep the selected note as-is: its editor can have an unsaved draft.
       subscribeList("notes", () => useLibraryStore.getState().notes, setNotes),
       subscribeList("papers", () => useLibraryStore.getState().papers, setPapers, paperSelection),
-      subscribeList("ideas", () => useLibraryStore.getState().ideas, setIdeas, ideaSelection),
+      subscribeList("ideas", () => useLibraryStore.getState().ideas, setIdeas, ideaSelection,
+        row => ideaEvents.current?.set(row.id, row)),
     ];
 
     const focusSessionsSub = supabase
