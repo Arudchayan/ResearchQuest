@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   from: vi.fn(),
   eq: vi.fn(),
+  regexIMatch: vi.fn(),
   maybeSingle: vi.fn(),
   exportData: vi.fn(),
   toastSuccess: vi.fn(),
@@ -102,6 +103,7 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
     const paperQuery = {
       select: vi.fn().mockReturnThis(),
       eq: mocks.eq.mockReturnThis(),
+      regexIMatch: mocks.regexIMatch.mockReturnThis(),
       order: vi.fn().mockReturnThis(),
       limit: vi.fn().mockReturnThis(),
       maybeSingle: mocks.maybeSingle,
@@ -157,18 +159,18 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
   });
 
   it("opens a saved DOI hit outside the loaded library window", async () => {
-    const paper = { id: "external-window", title: "Older saved paper", doi: "10.1087/20150211" };
+    const paper = { id: "external-window", title: "Older saved paper", doi: "10.48550/arXiv.1706.03762" };
     mocks.rpc.mockResolvedValue({ data: [], error: null });
     mocks.maybeSingle.mockResolvedValue({ data: paper, error: null });
     render(<CommandPalette />);
     await openPalette();
-    searchFor("HTTPS://DOI.ORG/10.1087/20150211");
+    searchFor("HTTPS://DOI.ORG/10.48550/arXiv.1706.03762");
 
     const hit = await screen.findByRole("option", { name: /Older saved paper\s*Paper/i });
     expect(mocks.from).toHaveBeenCalledWith("papers");
-    expect(mocks.eq.mock.calls).toEqual([
-      ["user_id", "test-user"],
-      ["doi", "10.1087/20150211"],
+    expect(mocks.eq.mock.calls).toEqual([["user_id", "test-user"]]);
+    expect(mocks.regexIMatch.mock.calls).toEqual([
+      ["doi", String.raw`^10\.48550/arxiv\.1706\.03762$`],
     ]);
     fireEvent.click(hit);
     expect(useAppStore.getState().setSelectedPaper).toHaveBeenCalledWith(paper);

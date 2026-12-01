@@ -256,11 +256,13 @@ export async function findSavedPaperByDoi(
   doi: string,
 ): Promise<Paper | null> {
   try {
+    // Escape DOI punctuation before anchoring; this is exact, not a wildcard search.
+    const literal = doi.replace(/[.*+?^{}()|[\]\\$]/g, "\\$&");
     const { data, error } = await supabase
       .from("papers")
       .select("*")
       .eq("user_id", userId)
-      .eq("doi", doi)
+      .regexIMatch("doi", "^" + literal + "$")
       .order("updated_at", { ascending: false })
       .limit(1)
       .maybeSingle();

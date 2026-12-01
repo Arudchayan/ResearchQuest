@@ -33,7 +33,10 @@ for (const [label, query] of [
   });
 }
 
-test("opens a DOI result outside the currently loaded paper list", async ({ page, context, isMobile }) => {
+for (const target of [
+  paper,
+  { id: "paper-0006", title: "The CRediT Taxonomy: Credit Where Credit Is Due", doi: "10.1087/20150211" },
+]) test(`opens an out-of-window DOI match for ${target.id}`, async ({ page, context, isMobile }) => {
   await enableDemoMode(context);
   await gotoDemoView(page, "/tasks");
   const search = page.getByRole("button", {
@@ -43,26 +46,26 @@ test("opens a DOI result outside the currently loaded paper list", async ({ page
   await expect(search).toBeVisible();
 
   // Mimic a truncated gateway list without changing a saved demo record.
-  await page.evaluate(async (modulePath) => {
+  await page.evaluate(async ({ modulePath, id }) => {
     const { useLibraryStore } = await import(modulePath);
     await new Promise<void>((resolve) => {
       const removeWhenReady = () => {
         const { papers } = useLibraryStore.getState();
-        if (!papers.some((item: { id: string }) => item.id === "paper-0006")) return;
+        if (!papers.some((item: { id: string }) => item.id === id)) return;
         stop();
         useLibraryStore.setState({
-          papers: papers.filter((item: { id: string }) => item.id !== "paper-0006"),
+          papers: papers.filter((item: { id: string }) => item.id !== id),
         });
         resolve();
       };
       const stop = useLibraryStore.subscribe(removeWhenReady);
       removeWhenReady();
     });
-  }, "/src/store/libraryStore.ts");
+  }, { modulePath: "/src/store/libraryStore.ts", id: target.id });
 
   await search.click();
-  await page.getByRole("combobox", { name: "Command Menu" }).fill("10.1087/20150211");
-  await page.getByRole("option", { name: /The CRediT Taxonomy.*Paper/i }).click();
-  await expect(page).toHaveURL(/\/papers\/paper-0006$/);
-  await expect(page.getByRole("heading", { name: "The CRediT Taxonomy: Credit Where Credit Is Due", level: 1 })).toBeVisible();
+  await page.getByRole("combobox", { name: "Command Menu" }).fill(`https://doi.org/${target.doi.toLowerCase()}`);
+  await page.getByRole("option", { name: new RegExp(`${target.title}.*Paper`, "i") }).click();
+  await expect(page).toHaveURL(new RegExp(`/papers/${target.id}$`));
+  await expect(page.getByRole("heading", { name: target.title, level: 1 })).toBeVisible();
 });
