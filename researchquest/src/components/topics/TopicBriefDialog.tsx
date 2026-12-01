@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { Button } from "../ui/button";
 import type { Note, Paper, TopicWithCounts } from "../../types/database";
 import { downloadFile } from "../../utils/export";
@@ -17,6 +17,7 @@ interface Props {
 }
 
 export function TopicBriefDialog({ topic, notes, papers, loading, hasError, open, onClose, returnFocus }: Props) {
+  const heading = useRef<HTMLHeadingElement>(null);
   const [noteIds, setNoteIds] = useState<ReadonlySet<string>>(() => new Set());
   const [paperIds, setPaperIds] = useState<ReadonlySet<string>>(() => new Set());
   const [includeNoteBodies, setIncludeNoteBodies] = useState(false);
@@ -47,6 +48,11 @@ export function TopicBriefDialog({ topic, notes, papers, loading, hasError, open
         <Dialog.Overlay className="fixed inset-0 z-modal-stacked bg-overlay" />
         <Dialog.Content
           className="fixed left-1/2 top-1/2 z-modal-stacked flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col rounded-surface border border-border-moderate bg-bg-surface shadow-lg"
+          onOpenAutoFocus={(event) => {
+            if (!heading.current) return;
+            event.preventDefault();
+            heading.current.focus();
+          }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             returnFocus.current?.focus();
@@ -54,7 +60,9 @@ export function TopicBriefDialog({ topic, notes, papers, loading, hasError, open
         >
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-6">
             <div>
-              <Dialog.Title className="text-lg font-semibold text-text-primary">Export topic brief</Dialog.Title>
+              <Dialog.Title ref={heading} tabIndex={-1} className="text-lg font-semibold text-text-primary">
+                Export topic brief
+              </Dialog.Title>
               <Dialog.Description className="text-small text-text-secondary">
                 Choose what to include in a local Markdown download for {topic.name}.
               </Dialog.Description>
