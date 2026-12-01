@@ -337,6 +337,12 @@ export function useDataSync(userId: string | undefined) {
             }
             const row = payload.new as T;
             if (table === "ideas" && row.user_id !== ownerId) return;
+            if (table === "ideas" && payload.eventType === "UPDATE") {
+              const displayed = items.find(item => item.id === row.id);
+              const selected = selection?.getSelected();
+              if (displayed && compareNewestLibraryRows(row, displayed) > 0) return;
+              if (selected?.id === row.id && compareNewestLibraryRows(row, selected) > 0) return;
+            }
             recordEvent?.(row);
             if (payload.eventType === "INSERT") {
               inFlightDeletes[table]?.delete(row.id);
