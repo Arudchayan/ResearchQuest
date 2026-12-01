@@ -127,7 +127,7 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
     });
   });
 
-  it("retains an exact DOI match when the server returns other hits, but does not retain title-only paper hits", async () => {
+  it("keeps an exact DOI match ahead of other server hits without retaining title-only paper hits", async () => {
     mockPapers = [
       { id: "doi-paper", title: "DOI paper", doi: "10.1087/20150211" },
       { id: "title-paper", title: "Title only 10.1087/20150211" },
@@ -149,7 +149,10 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
     searchFor("10.1087/20150211");
 
     expect(await screen.findByText("remote DOI search response")).toBeVisible();
-    expect(screen.getByRole("option", { name: /^DOI paper\s*Paper$/i })).toBeVisible();
+    const paper = screen.getByRole("option", { name: /^DOI paper\s*Paper$/i });
+    const note = screen.getByRole("option", { name: /Test Note.*remote DOI search response/i });
+    expect(paper).toBeVisible();
+    expect(paper.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText("Title only 10.1087/20150211")).not.toBeInTheDocument();
     expect(screen.queryByText("Similar DOI")).not.toBeInTheDocument();
 
