@@ -1,6 +1,6 @@
 import { ConfirmDialog, useConfirmDialog } from "../ui/ConfirmDialog";
 import { logger } from "../../utils/logger";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { isDemoMode, supabase } from "../../lib/supabase";
 import { useAppStore } from "../../store/appStore";
@@ -40,6 +40,7 @@ import {
 } from "../../utils/export";
 import { InlineError } from "../ui/ErrorFallback";
 import { Skeleton } from "../ui/Skeleton";
+import { TopicBriefDialog } from "./TopicBriefDialog";
 import { OnboardingGuide } from "../layout/OnboardingGuide";
 import {
   DEMO_FIRST_RUN_TOPIC_ID,
@@ -54,6 +55,23 @@ const EMPTY_ASSOCIATION_ERRORS: AssociationLoadErrors = {
   notes: null,
   papers: null,
   ideas: null,
+};
+
+interface AssociationSnapshot {
+  scope: string;
+  loading: boolean;
+  notes: Note[];
+  papers: Paper[];
+  ideas: Idea[];
+  errors: AssociationLoadErrors;
+}
+
+const EMPTY_ASSOCIATIONS: Omit<AssociationSnapshot, "scope"> = {
+  loading: false,
+  notes: [],
+  papers: [],
+  ideas: [],
+  errors: EMPTY_ASSOCIATION_ERRORS,
 };
 
 interface AssociationLoadResult<T> {
@@ -88,13 +106,16 @@ export function TopicDetailView({
   const [description, setDescription] = useState(topic.description || "");
   const [isEditing, setIsEditing] = useState(false);
   const { confirm: confirmDialog, isOpen, config } = useConfirmDialog();
-  const [loadingAssociations, setLoadingAssociations] = useState(false);
-  const [notes, setNotes] = useState<Note[]>([]);
-  const [papers, setPapers] = useState<Paper[]>([]);
-  const [ideas, setIdeas] = useState<Idea[]>([]);
-  const [associationErrors, setAssociationErrors] =
-    useState<AssociationLoadErrors>(EMPTY_ASSOCIATION_ERRORS);
   const [userId, setUserId] = useState<string | null>(null);
+  const [snapshot, setSnapshot] = useState<AssociationSnapshot | null>(null);
+  const [briefScope, setBriefScope] = useState<string | null>(null);
+  const exportTrigger = useRef<HTMLButtonElement>(null);
+  const associationRequest = useRef(0);
+  const scope = JSON.stringify([userId, topic.id]);
+  const current = snapshot?.scope === scope ? snapshot : null;
+  const { notes, papers, ideas, errors: associationErrors } = current ?? EMPTY_ASSOCIATIONS;
+  const loadingAssociations = Boolean(userId && (!current || current.loading));
+  const briefOpen = briefScope === scope;
 
   const { quests, questsLoading, refreshQuests, advanceQuest } = useTopics(
     userId ?? undefined,
@@ -125,95 +146,94 @@ export function TopicDetailView({
   }, [topic.id, topic.name, topic.description]);
 
   const loadAssociations = useCallback(async () => {
-    if (!userId) {
-      setNotes([]);
-      setPapers([]);
-      setIdeas([]);
-      setAssociationErrors(EMPTY_ASSOCIATION_ERRORS);
-      setLoadingAssociations(false);
-      return;
-    }
-
-    setLoadingAssociations(true);
+    const request = ++associationRequest.current;
+    if (!userId) return;
+    setSnapshot({ ...EMPTY_ASSOCIATIONS, scope, loading: true });
     try {
+      const fetchIds = async (
+        table: string,
+        column: string,
+      ): Promise<{ readonly ids: string[]; readonly error: string | null }> => {
+        const { data, error } = await supabase
+          .from(table)
+          .select(column)
+          .eq("topic_id", topic.id);
 
-    const fetchIds = async (
-      table: string,
-      column: string,
-    ): Promise<{ readonly ids: string[]; readonly error: string | null }> => {
-      const { data, error } = await supabase
-        .from(table)
-        .select(column)
-        .eq("topic_id", topic.id);
+        if (error) {
+          logger.error(`Failed to load ${table}`, error);
+          return { ids: [], error: error.message };
+        }
 
-      if (error) {
-        logger.error(`Failed to load ${table}`, error);
-        return { ids: [], error: error.message };
-      }
-
-      return {
-        ids: (data || []).flatMap((row) => {
-          const value = row[column as keyof typeof row];
-          return typeof value === "string" ? [value] : [];
-        }),
-        error: null,
+        return {
+          ids: (data || []).flatMap((row) => {
+            const value = row[column as keyof typeof row];
+            return typeof value === "string" ? [value] : [];
+          }),
+          error: null,
+        };
       };
-    };
 
-    // ⚡ OPTIMIZATION: Combine ID fetching and row querying into independent, chained promises.
-    // This removes the sequential bottleneck of waiting for all IDs across all entity types
-    // to load before fetching *any* of the associated row data.
-    const fetchAssociatedRows = async <T,>(
-      idTable: string,
-      idColumn: string,
-      rowTable: string,
-    ): Promise<AssociationLoadResult<T>> => {
-      const idResult = await fetchIds(idTable, idColumn);
-      if (idResult.error) return { items: [], error: idResult.error };
-      if (!idResult.ids.length) return { items: [], error: null };
+      // ⚡ OPTIMIZATION: Combine ID fetching and row querying into independent, chained promises.
+      // This removes the sequential bottleneck of waiting for all IDs across all entity types
+      // to load before fetching *any* of the associated row data.
+      const fetchAssociatedRows = async <T,>(
+        idTable: string,
+        idColumn: string,
+        rowTable: string,
+      ): Promise<AssociationLoadResult<T>> => {
+        const idResult = await fetchIds(idTable, idColumn);
+        if (idResult.error) return { items: [], error: idResult.error };
+        if (!idResult.ids.length) return { items: [], error: null };
 
-      const { data, error } = await supabase
-        .from(rowTable)
-        .select("*")
-        .in("id", idResult.ids);
+        const { data, error } = await supabase
+          .from(rowTable)
+          .select("*")
+          .in("id", idResult.ids);
 
-      if (error) {
-        logger.error(`Failed to load ${rowTable}`, error);
-        return { items: [], error: error.message };
-      }
+        if (error) {
+          logger.error(`Failed to load ${rowTable}`, error);
+          return { items: [], error: error.message };
+        }
 
-      return { items: (data || []) as T[], error: null };
-    };
+        return { items: (data || []) as T[], error: null };
+      };
 
-    const [notesData, papersData, ideasData] = await Promise.all([
-      fetchAssociatedRows<Note>("topic_notes", "note_id", "notes"),
-      fetchAssociatedRows<Paper>("topic_papers", "paper_id", "papers"),
-      fetchAssociatedRows<Idea>("topic_ideas", "idea_id", "ideas"),
-    ]);
+      const [notesData, papersData, ideasData] = await Promise.all([
+        fetchAssociatedRows<Note>("topic_notes", "note_id", "notes"),
+        fetchAssociatedRows<Paper>("topic_papers", "paper_id", "papers"),
+        fetchAssociatedRows<Idea>("topic_ideas", "idea_id", "ideas"),
+      ]);
 
-    setNotes(notesData.items);
-    setPapers(papersData.items);
-    setIdeas(ideasData.items);
-    setAssociationErrors({
-      notes: notesData.error,
-      papers: papersData.error,
-      ideas: ideasData.error,
-    });
+      if (request !== associationRequest.current) return;
+      setSnapshot({
+        scope,
+        loading: false,
+        notes: notesData.items,
+        papers: papersData.items,
+        ideas: ideasData.items,
+        errors: { notes: notesData.error, papers: papersData.error, ideas: ideasData.error },
+      });
     } catch (error) {
+      if (request !== associationRequest.current) return;
       const message =
         error instanceof Error
           ? error.message
           : "Unable to load linked work. Please try again.";
       logger.error("Failed to load topic associations", error);
-      setAssociationErrors({ notes: message, papers: message, ideas: message });
-    } finally {
-      setLoadingAssociations(false);
+      setSnapshot({
+        ...EMPTY_ASSOCIATIONS,
+        scope,
+        errors: { notes: message, papers: message, ideas: message },
+      });
     }
-  }, [topic.id, userId]);
+  }, [scope, topic.id, userId]);
 
   useEffect(() => {
     void loadAssociations();
+    return () => { associationRequest.current += 1; };
   }, [loadAssociations, topic.idea_count, topic.note_count, topic.paper_count]);
+
+  useEffect(() => { setBriefScope(null); }, [scope]);
 
   /** Keep the first-run guidance with the starter sample. */
   const isFirstRunTopic =
@@ -345,6 +365,17 @@ export function TopicDetailView({
         onConfirm={config.onConfirm ?? (() => {})}
         onClose={config.onClose ?? (() => {})}
       />
+      <TopicBriefDialog
+        key={scope}
+        open={briefOpen}
+        onClose={() => setBriefScope(null)}
+        returnFocus={exportTrigger}
+        topic={topic}
+        notes={notes.filter((note) => note.user_id === userId)}
+        papers={papers.filter((paper) => paper.user_id === userId)}
+        loading={!userId || loadingAssociations}
+        hasError={Boolean(associationErrors.notes || associationErrors.papers)}
+      />
       <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-6">
       {isFirstRunTopic && (
         <section
@@ -435,6 +466,7 @@ export function TopicDetailView({
                   <DropdownMenu.Trigger asChild>
                     <button
                       className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                      ref={exportTrigger}
                       title="Export topic"
                       aria-label="Export topic"
                     >
@@ -446,6 +478,7 @@ export function TopicDetailView({
                     <DropdownMenu.Content
                       className="z-dropdown min-w-40 rounded-control border border-border-subtle bg-bg-surface p-1 shadow-md animate-in fade-in zoom-in-95"
                       align="end"
+                      onCloseAutoFocus={(event) => { if (briefOpen) event.preventDefault(); }}
                     >
                       <DropdownMenu.Item
                         className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-none hover:bg-bg-elevated focus-visible:bg-bg-elevated"
@@ -467,6 +500,13 @@ export function TopicDetailView({
                       >
                         <FileJson className="w-4 h-4 text-text-secondary" />
                         JSON
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
+                      <DropdownMenu.Item
+                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-none hover:bg-bg-elevated focus-visible:bg-bg-elevated"
+                        onSelect={() => setBriefScope(scope)}
+                      >
+                        Export topic brief
                       </DropdownMenu.Item>
                     </DropdownMenu.Content>
                   </DropdownMenu.Portal>
