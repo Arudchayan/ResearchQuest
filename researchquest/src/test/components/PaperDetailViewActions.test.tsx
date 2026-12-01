@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { PaperDetailView } from "../../components/entities/PaperDetailView";
 import type { Paper } from "../../types/database";
 import { TooltipProvider } from "../../components/ui/tooltip";
@@ -23,11 +23,15 @@ const {
   mockSetSelectedPaper,
   mockSetCurrentView,
   mockCreateNote,
+  mockGetTopicIds,
+  mockAttachTopic,
 } = vi.hoisted(() => ({
   mockSetSelectedNote: vi.fn(),
   mockSetSelectedPaper: vi.fn(),
   mockSetCurrentView: vi.fn(),
   mockCreateNote: vi.fn(),
+  mockGetTopicIds: vi.fn(),
+  mockAttachTopic: vi.fn(),
 }));
 
 vi.mock("../../store/appStore", () => ({
@@ -44,6 +48,13 @@ vi.mock("../../store/appStore", () => ({
 vi.mock("../../hooks/useNotes", () => ({
   useNotes: () => ({
     createNote: mockCreateNote,
+  }),
+}));
+
+vi.mock("../../hooks/useTopics", () => ({
+  useTopics: () => ({
+    getTopicIdsForEntity: mockGetTopicIds,
+    attachTopicToEntity: mockAttachTopic,
   }),
 }));
 
@@ -67,7 +78,10 @@ describe("PaperDetailView Actions", () => {
   const mockOnDelete = vi.fn();
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    window.history.replaceState(null, "", "/papers/paper1");
+    mockGetTopicIds.mockResolvedValue(["origin", "other"]);
+    mockAttachTopic.mockResolvedValue(true);
   });
 
   it("should render the Create Linked Note button", () => {
@@ -78,11 +92,13 @@ describe("PaperDetailView Actions", () => {
           onUpdate={mockOnUpdate}
           onDelete={mockOnDelete}
         />
-      </TooltipProvider>
+      </TooltipProvider>,
     );
 
     // Look for the button by aria-label since we replaced title
-    const createButton = screen.getByRole("button", { name: "Create linked note" });
+    const createButton = screen.getByRole("button", {
+      name: "Create linked note",
+    });
     expect(createButton).toBeInTheDocument();
   });
 
@@ -97,10 +113,12 @@ describe("PaperDetailView Actions", () => {
           onUpdate={mockOnUpdate}
           onDelete={mockOnDelete}
         />
-      </TooltipProvider>
+      </TooltipProvider>,
     );
 
-    const createButton = screen.getByRole("button", { name: "Create linked note" });
+    const createButton = screen.getByRole("button", {
+      name: "Create linked note",
+    });
     fireEvent.click(createButton);
 
     expect(mockCreateNote).toHaveBeenCalledWith({
@@ -115,5 +133,115 @@ describe("PaperDetailView Actions", () => {
     expect(mockSetSelectedNote).toHaveBeenCalledWith(newNote);
     expect(mockSetSelectedPaper).toHaveBeenCalledWith(null);
     expect(window.location.pathname).toBe("/notes/note1");
+    expect(mockGetTopicIds).not.toHaveBeenCalled();
+    expect(mockAttachTopic).not.toHaveBeenCalled();
+  });
+
+  it("attaches only the topic the displayed paper was opened from", async () => {
+    window.history.replaceState(null, "", "/papers/paper1?fromTopic=origin");
+    mockCreateNote.mockResolvedValue({
+      id: "note1",
+      title: "Notes on: Test Paper",
+    });
+    render(
+      <TooltipProvider delayDuration={0}>
+        <PaperDetailView paper={mockPaper} onUpdate={mockOnUpdate} />
+      </TooltipProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Create linked note" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/notes/note1"));
+    expect(mockGetTopicIds).toHaveBeenCalledWith("paper1", "paper");
+    expect(mockAttachTopic).toHaveBeenCalledExactlyOnceWith(
+      "origin",
+      "note1",
+      "note",
+    );
+  });
+
+  it("does not create a second note while the origin topic lookup is pending", async () => {
+    window.history.replaceState(null, "", "/papers/paper1?fromTopic=origin");
+    mockCreateNote.mockResolvedValue({ id: "note1" });
+    let finishLookup!: (ids: string[]) => void;
+    mockGetTopicIds.mockReturnValue(new Promise<string[]>((resolve) => {
+      finishLookup = resolve;
+    }));
+    render(
+      <TooltipProvider delayDuration={0}>
+        <PaperDetailView paper={mockPaper} onUpdate={mockOnUpdate} />
+      </TooltipProvider>,
+    );
+
+    const createButton = screen.getByRole("button", { name: "Create linked note" });
+    fireEvent.click(createButton);
+    await waitFor(() => expect(mockGetTopicIds).toHaveBeenCalledOnce());
+    fireEvent.click(createButton);
+    expect(mockCreateNote).toHaveBeenCalledOnce();
+    expect(createButton).toBeDisabled();
+
+    finishLookup(["origin"]);
+    await waitFor(() => expect(window.location.pathname).toBe("/notes/note1"));
+    expect(mockAttachTopic).toHaveBeenCalledExactlyOnceWith(
+      "origin",
+      "note1",
+      "note",
+    );
+  });
+
+  it("allows retry when the note was not created", async () => {
+    mockCreateNote.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "note1" });
+    render(
+      <TooltipProvider delayDuration={0}>
+        <PaperDetailView paper={mockPaper} onUpdate={mockOnUpdate} />
+      </TooltipProvider>,
+    );
+
+    const createButton = screen.getByRole("button", { name: "Create linked note" });
+    fireEvent.click(createButton);
+    await waitFor(() => expect(createButton).toBeEnabled());
+    fireEvent.click(createButton);
+    await waitFor(() => expect(window.location.pathname).toBe("/notes/note1"));
+    expect(mockCreateNote).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["/papers/paper1?fromTopic=unrelated", true],
+    ["/papers/different?fromTopic=origin", false],
+  ])(
+    "does not inherit unrelated or stale context: %s",
+    async (url, checksLink) => {
+      window.history.replaceState(null, "", url);
+      mockCreateNote.mockResolvedValue({ id: "note1" });
+      render(
+        <TooltipProvider delayDuration={0}>
+          <PaperDetailView paper={mockPaper} onUpdate={mockOnUpdate} />
+        </TooltipProvider>,
+      );
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Create linked note" }),
+      );
+      await waitFor(() =>
+        expect(window.location.pathname).toBe("/notes/note1"),
+      );
+      expect(mockGetTopicIds).toHaveBeenCalledTimes(checksLink ? 1 : 0);
+      expect(mockAttachTopic).not.toHaveBeenCalled();
+    },
+  );
+
+  it("still opens the saved note if linking the topic fails", async () => {
+    window.history.replaceState(null, "", "/papers/paper1?fromTopic=origin");
+    const note = { id: "note1" };
+    mockCreateNote.mockResolvedValue(note);
+    mockAttachTopic.mockResolvedValue(false);
+    render(
+      <TooltipProvider delayDuration={0}>
+        <PaperDetailView paper={mockPaper} onUpdate={mockOnUpdate} />
+      </TooltipProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Create linked note" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/notes/note1"));
+    expect(mockSetSelectedNote).toHaveBeenCalledWith(note);
   });
 });
