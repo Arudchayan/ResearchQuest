@@ -392,7 +392,7 @@ async function finishStaleIdeaRetry(outcome: "finish" | "switch account", newerS
   if (outcome === "switch account") rerender({ id: "user-2" });
   await act(async () => { release({ data: snapshot, error: null }); await pending; });
   await waitFor(() => expect(state().ideasLoading).toBe(false));
-  return { state, reads, other, promoted, below, deleted, selected, page, history, snapshot };
+  return { state, reads, other, promoted, below, deleted, selected, page, history, snapshot, notify };
 }
 
 test("an account switch discards the stale Ideas retry and its realtime events", async () => {
@@ -423,5 +423,29 @@ test("keeps a newer snapshot revision in both the Ideas list and selection", asy
   const { state, reads, snapshot } = await finishStaleIdeaRetry("finish", true);
   expect(state().ideas.find(row => row.id === "idea-001")).toEqual(snapshot[0]);
   expect(state().selectedIdea).toEqual(snapshot[0]);
+  expect(reads).toHaveBeenCalledTimes(2);
+});
+
+test("ignores stale Ideas updates after the retry settles and accepts a newer update", async () => {
+  const { state, reads, snapshot, selected: january, notify } = await finishStaleIdeaRetry("finish", true);
+  const february = snapshot[0];
+  const currentRow = () => state().ideas.find(row => row.id === february.id);
+  const update = (row: typeof february) => act(() => notify({ eventType: "UPDATE", new: row }));
+
+  update(january);
+  expect(currentRow()).toEqual(february);
+  expect(state().selectedIdea).toEqual(february);
+
+  // A detail read can be ahead of its list row.
+  const detail = { ...february, updated_at: "2025-02-20T00:00:00Z" };
+  act(() => state().setSelectedIdea(detail));
+  update({ ...february, updated_at: "2025-02-10T00:00:00Z" });
+  expect(currentRow()).toEqual(february);
+  expect(state().selectedIdea).toEqual(detail);
+
+  const march = { ...february, updated_at: "2025-03-01T00:00:00Z", title: "March revision" };
+  update(march);
+  expect(currentRow()).toEqual(march);
+  expect(state().selectedIdea).toEqual(march);
   expect(reads).toHaveBeenCalledTimes(2);
 });
