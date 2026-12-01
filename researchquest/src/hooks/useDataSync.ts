@@ -67,6 +67,7 @@ export function useDataSync(userId: string | undefined) {
     }
 
     const ownerId = userId;
+    const cursors: Partial<Record<LibraryResource, LibraryContinuation | null>> = {};
     const startList = <T extends LibraryContinuation & { user_id: string }>(
       table: LibraryResource,
       opts: {
@@ -85,7 +86,6 @@ export function useDataSync(userId: string | undefined) {
       const transform = opts.transform ?? ((items: T[]) => items);
       const pageSize = GATEWAY_DEFAULT_LIMIT;
       let version = 0;
-      let next: LibraryContinuation | null = null;
       let olderPagesLoaded = false;
 
       async function directPage(after?: LibraryContinuation): Promise<T[]> {
@@ -95,10 +95,12 @@ export function useDataSync(userId: string | undefined) {
       }
 
       function publishOlder(loading = false, error: string | null = null) {
+        const next = cursors[table];
         setPage(table, next || olderPagesLoaded ? { loadOlder, loading, error, done: !next } : undefined);
       }
 
       async function loadOlder() {
+        const next = cursors[table];
         if (closed || !next || inFlightDeletes[table]) return;
         const request = version;
         const deletes = new Set<string>();
@@ -108,7 +110,7 @@ export function useDataSync(userId: string | undefined) {
         try {
           const rows = await directPage(next);
           if (closed || request !== version) return;
-          next = continuationAfterPage(rows, pageSize);
+          cursors[table] = continuationAfterPage(rows, pageSize);
           olderPagesLoaded = true;
           const current = opts.getItems();
           // A local delete can reach the store before its realtime notification.
@@ -153,7 +155,8 @@ export function useDataSync(userId: string | undefined) {
           );
           if (!isCurrent()) return;
 
-          next = continuationAfterPage(rows, pageSize);
+          const next = continuationAfterPage(rows, pageSize);
+          cursors[table] = next;
           const available = rows.filter(row => !deletes.has(row.id));
           const firstIds = new Set(rows.map(row => row.id));
           const chosenId = opts.getSelectedId();
@@ -278,7 +281,7 @@ export function useDataSync(userId: string | undefined) {
     void fetchFocusSessionsToday();
     void fetchTodayXP();
 
-    const subscribeList = <T extends { id: string; updated_at: string }>(
+    const subscribeList = <T extends { id: string; updated_at: string; user_id: string }>(
       table: LibraryResource,
       getItems: () => T[],
       setItems: (items: T[]) => void,
@@ -306,16 +309,22 @@ export function useDataSync(userId: string | undefined) {
               return;
             }
             const row = payload.new as T;
+            if (table === "ideas" && row.user_id !== ownerId) return;
             if (payload.eventType === "INSERT") {
               inFlightDeletes[table]?.delete(row.id);
               if (table === "ideas" && items.some((item) => item.id === row.id)) return;
               const next = dedupeById([row, ...items]);
               setItems(table === "papers" ? sortByUpdatedAt(next) : next);
+            } else if (table === "ideas") {
+              const boundary = cursors.ideas;
+              // Undefined precedes the first successful read. Null means all rows were fetched.
+              const insideWindow = boundary === null ||
+                (boundary !== undefined && compareNewestLibraryRows(row, boundary) <= 0);
+              if (insideWindow || items.some(item => item.id === row.id)) {
+                setItems(mergeLibraryPage([row], items));
+              }
             } else {
-              const next = table === "ideas"
-                ? items.map((item) => item.id === row.id ? row : item)
-                : sortByUpdatedAt([row, ...items.filter((item) => item.id !== row.id)]);
-              setItems(next);
+              setItems(sortByUpdatedAt([row, ...items.filter(item => item.id !== row.id)]));
             }
             if (selection?.getSelected()?.id === row.id) {
               selection.setSelected(row);

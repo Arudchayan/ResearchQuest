@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { useDataSync } from "../../hooks/useDataSync";
 import { useAppStore } from "../../store/appStore";
-import { mockPaper, mockSupabaseClient } from "../mocks/supabase";
+import { mockIdea, mockPaper, mockSupabaseClient } from "../mocks/supabase";
 import { cacheKeyForList, clearListCache, writeListCache } from "../../lib/idbCache";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import type { Note } from "../../types/database";
@@ -308,4 +308,40 @@ test.each(["delete", "local delete", "account change"])("discards stale older ro
   await act(async () => { release({ data: [older, linked], error: null }); await reading; });
   expect(useAppStore.getState().notes).toEqual(reason === "account change" ? [foreign] : [...firstPage, linked]);
   expect(notes).toHaveBeenCalledTimes(reason === "account change" ? 3 : 2);
+});
+
+test("admits an unseen Idea promoted above the raw page boundary", async () => {
+  vi.clearAllMocks();
+  const rows = Array.from({ length: 102 }, (_, i) => ({
+    ...mockIdea, user_id: "user-1", id: `idea-${String(i + 1).padStart(3, "0")}`,
+  }));
+  const below = { ...rows[100], title: "Still older" };
+  const promoted = { ...rows[101], updated_at: "2026-01-01T00:00:00Z" };
+  const olderQuery = queryResult({ data: [below], error: null });
+  const ideas = vi.fn()
+    .mockReturnValueOnce(queryResult({ data: rows.slice(0, 100), error: null }))
+    .mockReturnValueOnce(olderQuery);
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "ideas" ? ideas() : queryResult({ data: [], error: null }));
+  renderHook(() => useDataSync("user-1"));
+  const page = () => useLibraryPagingStore.getState().pages.ideas;
+  await waitFor(() => expect(page()).toBeDefined());
+  const state = useAppStore.getState;
+  const selected = state().ideas[0];
+  act(() => state().setSelectedIdea(selected));
+  const channel = mockSupabaseClient.channel.mock.calls.findIndex(([name]) => name === "ideas_realtime_sync_user-1");
+  const notify = mockSupabaseClient.channel.mock.results[channel].value.on.mock.calls[0][2];
+  act(() => {
+    notify({ eventType: "UPDATE", new: below });
+    notify({ eventType: "UPDATE", new: { ...promoted, id: "foreign", user_id: "user-2" } });
+    notify({ eventType: "UPDATE", new: promoted });
+  });
+  expect(state().ideas).toEqual([promoted, ...rows.slice(0, 100)]);
+  expect(ideas).toHaveBeenCalledTimes(1);
+  await act(() => page()!.loadOlder());
+  expect(olderQuery.or).toHaveBeenCalledWith(expect.stringContaining('id.gt."idea-100"'));
+  expect(state().ideas).toEqual([promoted, ...rows.slice(0, 100), below]);
+  expect(state().selectedIdea).toBe(selected);
+  expect(page()?.done).toBe(true);
+  expect(ideas).toHaveBeenCalledTimes(2);
 });
