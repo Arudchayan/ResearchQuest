@@ -17,6 +17,10 @@ describe("todayKey", () => {
     expect(todayKey(now)).toBe("2026-05-09");
   });
 
+  it("pads a single-digit local year to four digits", () => {
+    expect(todayKey(new Date("0004-02-29T12:00:00"))).toBe("0004-02-29");
+  });
+
   it("matches the local day for an arbitrary instant", () => {
     const instant = new Date(2024, 0, 2, 3, 4, 5);
     expect(todayKey(instant)).toBe(expectedKey(instant));
@@ -115,6 +119,10 @@ describe("formatDueDate / formatDueCaption", () => {
 });
 
 describe("isOverdue local-date semantics", () => {
+  it("compares early due years chronologically against later years", () => {
+    expect(isOverdue("0004-02-29", new Date(2027, 0, 1))).toBe(true);
+  });
+
   it("does not mark a date-only due of today as overdue at 12:02 local", () => {
     const now = localTodayNoon();
     expect(isOverdue(DATE_ONLY_TODAY, now)).toBe(false);

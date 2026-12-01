@@ -57,6 +57,15 @@ describe("useTasks performance", () => {
     });
   });
 
+  it("preserves a four-digit due year in the Task create payload", async () => {
+    const { result } = renderHook(() => useTasks("test-user-id"));
+    await act(async () => {
+      await result.current.createTask({ title: "Leap day", due_date: "0004-02-29" });
+    });
+    expect(mockSupabaseClient.from.mock.results[0]?.value.insert)
+      .toHaveBeenCalledWith(expect.objectContaining({ due_date: "0004-02-29" }));
+  });
+
   it("does not refetch the full task list after a successful create", async () => {
     const { result } = renderHook(() => useTasks("test-user-id"));
 

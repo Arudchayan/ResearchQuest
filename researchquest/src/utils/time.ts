@@ -23,7 +23,7 @@ const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
  * server default to UTC-day streaks while the UI shows local days.
  */
 export function todayKey(now: Date = new Date()): string {
-  const year = now.getFullYear();
+  const year = String(now.getFullYear()).padStart(4, "0");
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
