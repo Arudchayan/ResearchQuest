@@ -1197,85 +1197,57 @@ async function handleTopicAttachDetach(
     return errorResponse("VALIDATION_ERROR", parsed.error, 400, corsHeaders);
   }
 
-  const topic = await selectOwnedRow(ctx, "topics", route.id);
-  if (topic.error) {
-    console.error("topic link topic lookup", topic.error);
-    return errorResponse(
-      "INTERNAL_ERROR",
-      "Failed to lookup topic",
-      500,
-      corsHeaders,
-    );
-  }
-  if (!topic.data) {
-    return errorResponse("NOT_FOUND", "Topic not found", 404, corsHeaders);
-  }
-
   const link = TOPIC_LINKS[parsed.entityType];
-  const entity = await selectOwnedRow(ctx, link.entityTable, parsed.entityId);
-  if (entity.error) {
-    console.error("topic link entity lookup", entity.error);
-    return errorResponse(
-      "INTERNAL_ERROR",
-      "Failed to lookup entity",
-      500,
-      corsHeaders,
-    );
-  }
-  if (!entity.data) {
-    return errorResponse("NOT_FOUND", "Entity not found", 404, corsHeaders);
-  }
-
-  if (route.action === "attach") {
-    const payload = {
-      user_id: ctx.userId,
-      topic_id: route.id,
-      [link.column]: parsed.entityId,
-    };
-    const { data, error } = await ctx.supabaseAdmin
-      .from(link.table)
-      .upsert(payload, { onConflict: `topic_id,${link.column}` })
-      .select("*")
-      .single();
-
-    if (error || !data) {
-      console.error("topic attach", error);
+  for (const target of [
+    { table: "topics", id: route.id, label: "Topic" },
+    { table: link.entityTable, id: parsed.entityId, label: "Entity" },
+  ]) {
+    const { data, error } = await selectOwnedRow(ctx, target.table, target.id);
+    const label = target.label.toLowerCase();
+    if (error) {
+      console.error(`topic link ${label} lookup`, error);
       return errorResponse(
         "INTERNAL_ERROR",
-        "Failed to attach topic",
+        `Failed to lookup ${label}`,
         500,
         corsHeaders,
       );
     }
-
-    await writeAudit(
-      ctx,
-      "topics.attach",
-      `${link.table}/${route.id}/${parsed.entityId}`,
-      200,
-      req,
-      {
-        entity_type: parsed.entityType,
-        entity_id: parsed.entityId,
-      },
-    );
-    return jsonResponse({ data }, 200, corsHeaders);
+    if (!data) {
+      return errorResponse(
+        "NOT_FOUND",
+        `${target.label} not found`,
+        404,
+        corsHeaders,
+      );
+    }
   }
 
-  const { data, error } = await ctx.supabaseAdmin
-    .from(link.table)
-    .delete()
-    .eq("topic_id", route.id)
-    .eq(link.column, parsed.entityId)
-    .eq("user_id", ctx.userId)
-    .select("id")
-    .maybeSingle();
+  const action = route.action === "attach" ? "attach" : "detach";
+  const { data, error } = action === "attach"
+    ? await ctx.supabaseAdmin
+      .from(link.table)
+      .upsert({
+        user_id: ctx.userId,
+        topic_id: route.id,
+        [link.column]: parsed.entityId,
+      }, { onConflict: `topic_id,${link.column}` })
+      .select("*")
+      .single()
+    : await ctx.supabaseAdmin
+      .from(link.table)
+      .delete()
+      .eq("topic_id", route.id)
+      .eq(link.column, parsed.entityId)
+      .eq("user_id", ctx.userId)
+      .select("id")
+      .maybeSingle();
 
-  if (error) {
-    console.error("topic detach", error);
+  if (error || (action === "attach" && !data)) {
+    console.error(`topic ${action}`, error);
     return errorResponse(
       "INTERNAL_ERROR",
-      "Failed to detach topic",
+      `Failed to ${action} topic`,
       500,
       corsHeaders,
     );
@@ -1286,7 +1258,7 @@ async function handleTopicAttachDetach(
 
   await writeAudit(
     ctx,
-    "topics.detach",
+    `topics.${action}`,
     `${link.table}/${route.id}/${parsed.entityId}`,
     200,
     req,
@@ -1295,7 +1267,7 @@ async function handleTopicAttachDetach(
       entity_id: parsed.entityId,
     },
   );
-  return jsonResponse({ data: { detached: true } }, 200, corsHeaders);
+  return jsonResponse({ data: action === "attach" ? data : { detached: true } }, 200, corsHeaders);
 }
 
 export async function handleEntityRoute(
