@@ -56,15 +56,10 @@ import {
   extractNotePreview,
   extractPaperPreview,
   extractTaskPreview,
-  loadStoredFocusSession,
-  legacyImportForStore,
-  saveFocusSession,
-  clearStoredFocusSession,
   resolveFocusTitle,
   isFocusDocumentReload,
   FOCUS_DOCUMENT_RELOAD_START_QUIET_MS,
 } from "./focusUtils";
-import { publishLiveFocusSnapshot } from "./focusSessionGuard";
 import {
   remainingSecondsForRun,
   initialFocusTimerData,
@@ -100,7 +95,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const storeDeadlineMs = useFocusTimerStore((state) => state.deadlineMs);
   const storeRemainingSec = useFocusTimerStore((state) => state.remainingSec);
   const storeRunId = useFocusTimerStore((state) => state.runId);
-  const storeStartedAtMs = useFocusTimerStore((state) => state.startedAtMs);
   const storeSessionCount = useFocusTimerStore((state) => state.sessionCount);
   const selectedTarget = useFocusTimerStore((state) => state.selectedTarget);
   const sessionLength = useFocusTimerStore((state) => state.sessionLength);
@@ -347,66 +341,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     ) {
       useFocusTimerStore.setState({ ...initialFocusTimerData });
     }
-  }, []);
-
-  // One-way migration of a legacy rq_focus_session snapshot (pre-fix
-  // leftovers or a crash mirror) into the live store. Skipped whenever the
-  // store already holds a run — a restore must never clobber live state.
-  useEffect(() => {
-    const timerState = useFocusTimerStore.getState();
-    if (timerState.status !== "idle" || timerState.runId !== null) return;
-    const mapped = legacyImportForStore(loadStoredFocusSession());
-    if (!mapped) return;
-    timerState.importSession(mapped);
-  }, []);
-
-  // Compat mirror: keep rq_focus_session fresh (with the live deadline) for
-  // crash recovery and the page-lifecycle guard. Idle clears it. Ticks never
-  // touch the store, so this writes on transitions only — no churn.
-  useEffect(() => {
-    const timerState = useFocusTimerStore.getState();
-    if (timerState.status === "idle" || !timerState.selectedTarget) {
-      clearStoredFocusSession();
-      return;
-    }
-    saveFocusSession({
-      version: 1,
-      selectedTarget: timerState.selectedTarget,
-      sessionLength: timerState.sessionLength,
-      isRunning: timerState.status === "running",
-      startedAt:
-        timerState.status === "running" ? timerState.startedAtMs : null,
-      deadline:
-        timerState.status === "running" ? timerState.deadlineMs : null,
-      timeLeft: remainingSecondsForRun(timerState),
-      hasCompletedSession: timerState.status === "complete",
-      sessionCount: timerState.sessionCount,
-    });
-  }, [
-    timerStatus,
-    storeRunId,
-    storeRemainingSec,
-    storeSessionCount,
-    selectedTarget,
-    sessionLength,
-  ]);
-
-  publishLiveFocusSnapshot({
-    selectedTarget,
-    sessionLength,
-    timeLeft: effectiveTimeLeft,
-    hasCompletedSession,
-    sessionCount: storeSessionCount,
-    isLive: isRunning,
-    resumeHold: timerStatus === "paused",
-    deadlineMs: storeDeadlineMs,
-    startedAtMs: storeStartedAtMs,
-  });
-
-  useLayoutEffect(() => {
-    return () => {
-      publishLiveFocusSnapshot(null);
-    };
   }, []);
 
   const quickTargets = useMemo(() => {
