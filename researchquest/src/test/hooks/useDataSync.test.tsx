@@ -346,17 +346,18 @@ test("admits an unseen Idea promoted above the raw page boundary", async () => {
   expect(ideas).toHaveBeenCalledTimes(2);
 });
 
-async function finishStaleIdeaRetry(outcome: "finish" | "switch account") {
+async function finishStaleIdeaRetry(outcome: "finish" | "switch account", newerSnapshot = false) {
   vi.clearAllMocks();
   const rows = Array.from({ length: 102 }, (_, i) => ({
     ...mockIdea, user_id: "user-1", id: `idea-${String(i + 1).padStart(3, "0")}`,
   }));
   const promoted = { ...rows[101], updated_at: "2026-01-01T00:00:00Z" };
-  const selected = { ...rows[0], title: "Newest revision" };
+  const selected = { ...rows[0], updated_at: "2025-01-01T00:00:00Z", title: "Earlier realtime revision" };
   const deleted = rows[10];
   // This event crosses the original boundary but falls below the retry's raw boundary.
   const below = { ...rows[100], updated_at: "2024-01-02T00:00:00Z" };
   const snapshot = rows.slice(0, 100).map(row => ({ ...row, updated_at: "2024-01-03T00:00:00Z" }));
+  if (newerSnapshot) snapshot[0] = { ...rows[0], updated_at: "2025-02-01T00:00:00Z", title: "Later database revision" };
   const other = { ...rows[0], user_id: "user-2", title: "Other account" };
   let release!: (result: { data: typeof snapshot; error: null }) => void;
   const pending = new Promise<{ data: typeof snapshot; error: null }>(resolve => { release = resolve; });
@@ -381,7 +382,7 @@ async function finishStaleIdeaRetry(outcome: "finish" | "switch account") {
   const index = mockSupabaseClient.channel.mock.calls.findIndex(([name]) => name === "ideas_realtime_sync_user-1");
   const notify = mockSupabaseClient.channel.mock.results[index].value.on.mock.calls[0][2];
   act(() => {
-    for (const row of [promoted, below, { ...selected, title: "Earlier event" }, selected, deleted]) {
+    for (const row of [promoted, below, selected, { ...selected, updated_at: "2024-12-31T00:00:00Z", title: "Delayed event" }, deleted]) {
       notify({ eventType: "UPDATE", new: row });
     }
     notify({ eventType: "DELETE", old: { id: deleted.id } });
@@ -391,7 +392,7 @@ async function finishStaleIdeaRetry(outcome: "finish" | "switch account") {
   if (outcome === "switch account") rerender({ id: "user-2" });
   await act(async () => { release({ data: snapshot, error: null }); await pending; });
   await waitFor(() => expect(state().ideasLoading).toBe(false));
-  return { state, reads, other, promoted, below, deleted, selected, page, history };
+  return { state, reads, other, promoted, below, deleted, selected, page, history, snapshot };
 }
 
 test("an account switch discards the stale Ideas retry and its realtime events", async () => {
@@ -415,4 +416,12 @@ test("reconciles Ideas events during a stale first-page retry", async () => {
   expect(state().ideas[0]).toEqual(promoted);
   expect(page()?.done).toBe(true);
   expect(reads).toHaveBeenCalledTimes(3);
+});
+
+
+test("keeps a newer snapshot revision in both the Ideas list and selection", async () => {
+  const { state, reads, snapshot } = await finishStaleIdeaRetry("finish", true);
+  expect(state().ideas.find(row => row.id === "idea-001")).toEqual(snapshot[0]);
+  expect(state().selectedIdea).toEqual(snapshot[0]);
+  expect(reads).toHaveBeenCalledTimes(2);
 });

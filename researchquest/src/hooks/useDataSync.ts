@@ -163,14 +163,17 @@ export function useDataSync(userId: string | undefined) {
           const next = continuationAfterPage(rows, pageSize);
           cursors[table] = next;
           const snapshot = rows.filter(row => !deletes.has(row.id));
-          const firstIds = new Set(rows.map(row => row.id));
+          const firstById = new Map(rows.map(row => [row.id, row]));
           // Refresh snapshot members and admit unseen rows against the raw response cursor.
-          const live = events && Array.from(events.values()).filter(row => !deletes.has(row.id) &&
-            (firstIds.has(row.id) || !next || compareNewestLibraryRows(row, next) <= 0));
+          const live = events && Array.from(events.values()).filter(row => {
+            if (deletes.has(row.id)) return false;
+            const boundary = firstById.get(row.id) ?? next;
+            return !boundary || compareNewestLibraryRows(row, boundary) <= 0;
+          });
           const available = live?.length ? mergeLibraryPage(live, snapshot) : snapshot;
           const chosenId = opts.getSelectedId();
           const retained = opts.getItems().filter(row => row.user_id === ownerId &&
-            !deletes.has(row.id) && !firstIds.has(row.id) && (row.id === chosenId ||
+            !deletes.has(row.id) && !firstById.has(row.id) && (row.id === chosenId ||
               (olderPagesLoaded && next && compareNewestLibraryRows(row, next) > 0 &&
                 (!events?.has(row.id) || previouslyLoaded?.has(row.id)))));
           const items = mergeLibraryPage(transform(available), retained);
@@ -317,6 +320,7 @@ export function useDataSync(userId: string | undefined) {
               const id = payload.old["id"];
               if (typeof id !== "string") return;
               inFlightDeletes[table]?.add(id);
+              if (table === "ideas") ideaEvents.current?.delete(id);
               setItems(items.filter((item) => item.id !== id));
               if (selection?.getSelected()?.id === id) selection.setSelected(null);
               return;
@@ -352,7 +356,12 @@ export function useDataSync(userId: string | undefined) {
       subscribeList("notes", () => useLibraryStore.getState().notes, setNotes),
       subscribeList("papers", () => useLibraryStore.getState().papers, setPapers, paperSelection),
       subscribeList("ideas", () => useLibraryStore.getState().ideas, setIdeas, ideaSelection,
-        row => ideaEvents.current?.set(row.id, row)),
+        row => {
+          const events = ideaEvents.current;
+          if (!events) return;
+          const previous = events.get(row.id);
+          if (!previous || compareNewestLibraryRows(row, previous) <= 0) events.set(row.id, row);
+        }),
     ];
 
     const focusSessionsSub = supabase
