@@ -123,6 +123,9 @@ function App() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [userId, setUserId] = useState<string | undefined>(undefined);
   const [pendingPath, setPendingPath] = useState<string | null>(null);
+  const [routePathname, setRoutePathname] = useState(() =>
+    typeof window === "undefined" ? "/" : window.location.pathname,
+  );
   // Shell-only subscription: entity arrays live in AppDataOwners so list
   // mutations do not re-render AppShell + the lazy view tree.
   const { setUser: setUserProfile, currentView, setCurrentView, effectiveTheme } = useAppStore(
@@ -258,9 +261,9 @@ function App() {
       if (enforceDemoHome) {
         redirectDemoHomeIfNeeded();
       }
-      const route = parseRoute(
-        enforceDemoHome ? window.location.pathname : pathname,
-      );
+      const activePathname = enforceDemoHome ? window.location.pathname : pathname;
+      setRoutePathname(activePathname);
+      const route = parseRoute(activePathname);
 
       if (route.isValid && route.view) {
         setCurrentView(route.view);
@@ -420,7 +423,7 @@ function App() {
           />
         </Suspense>
 
-        <AppDataOwners userId={userId} currentView={currentView} />
+        <AppDataOwners userId={userId} currentView={currentView} pathname={routePathname} />
         <AppShell>
           <StaleBanner />
           <KeepAlivePanes
@@ -441,9 +444,11 @@ function App() {
 function AppDataOwners({
   userId,
   currentView,
+  pathname,
 }: {
   userId: string | undefined;
   currentView: string;
+  pathname: string;
 }) {
   useDataSync(userId);
   useTopics(userId, { owner: true });
@@ -462,7 +467,6 @@ function AppDataOwners({
   } | null>(null);
 
   useEffect(() => {
-    const pathname = window.location.pathname;
     const key = JSON.stringify([userId, pathname]);
     if (coldLinkRead.current?.key !== key) coldLinkRead.current = null;
     if (!userId) return;
@@ -557,6 +561,7 @@ function AppDataOwners({
     );
   }, [
     currentView,
+    pathname,
     ideasLoading,
     notesLoading,
     papersLoading,

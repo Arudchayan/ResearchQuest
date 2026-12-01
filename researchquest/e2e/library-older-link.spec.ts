@@ -123,3 +123,29 @@ test("ignores an older lookup that resolves after leaving the route", async ({ c
   });
   expect(selected).not.toBe("note-0001");
 });
+
+test("opens another older note within Notes and follows browser Back", async ({ context, page }) => {
+  await enableDemoMode(context);
+  await limitLibraryList(context);
+  await page.goto("/notes/note-0001");
+  const title = page.getByRole("textbox", { name: "Note title" });
+  await expect(title).toHaveValue("RAG design notes");
+  // Use a normal in-app anchor so this exercises the installed soft-nav
+  // interceptor instead of remounting App via a full document navigation.
+  await page.evaluate(() => {
+    const link = document.createElement("a");
+    link.href = "/notes/note-0002";
+    link.textContent = "Open older Note B";
+    link.style.cssText = "position:fixed;top:0;left:0;z-index:10000";
+    document.body.append(link);
+  });
+  await page.getByRole("link", { name: "Open older Note B" }).click();
+  await expect(page).toHaveURL(/\/notes\/note-0002$/);
+  await expect(title).toHaveValue("Interview prep: research narratives");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/notes\/note-0001$/);
+  await expect(title).toHaveValue("RAG design notes");
+  await expect.poll(() => page.evaluate(() =>
+    Reflect.get(window, "__olderLibraryReads").map(({ id }: { id: string }) => id),
+  )).toEqual(["note-0001", "note-0002"]);
+});
