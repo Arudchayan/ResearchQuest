@@ -102,3 +102,19 @@ function defineStorage(name: "localStorage" | "sessionStorage", mock: unknown) {
 
 defineStorage("localStorage", localStorageMock);
 defineStorage("sessionStorage", sessionStorageMock);
+
+// A single test document has no native Web Locks. Use a FIFO stand-in for
+// adapter tests; browser tests exercise real locks across two documents.
+if (!navigator.locks) {
+  const lockTails = new Map<string, Promise<unknown>>();
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: {
+      request(name: string, callback: () => unknown) {
+        const next = (lockTails.get(name) ?? Promise.resolve()).then(callback);
+        lockTails.set(name, next.catch(() => undefined));
+        return next;
+      },
+    },
+  });
+}
