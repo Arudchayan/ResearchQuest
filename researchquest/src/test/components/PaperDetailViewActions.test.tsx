@@ -92,7 +92,8 @@ describe("PaperDetailView Actions", () => {
       </TooltipProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
-    if (action === "clear") {
+    const isClear = action === "clear";
+    if (isClear) {
       fireEvent.change(screen.getByPlaceholderText("Enter or paste the paper's abstract..."), {
         target: { value: "" },
       });
@@ -105,12 +106,9 @@ describe("PaperDetailView Actions", () => {
     await waitFor(() => expect(mockOnUpdate).toHaveBeenCalledTimes(1));
     const [id, patch] = mockOnUpdate.mock.calls[0];
     expect(id).toBe(mockPaper.id);
-    if (action === "clear") {
-      expect(patch).toHaveProperty("abstract", null);
-    } else {
-      expect(patch.title).toBe("Renamed");
-      expect(patch).not.toHaveProperty("abstract");
-    }
+    expect(Object.hasOwn(patch, "abstract")).toBe(isClear);
+    expect(patch.abstract).toBe(isClear ? null : undefined);
+    expect(patch.title).toBe(isClear ? mockPaper.title : "Renamed");
   });
 
   it("should render the Create Linked Note button", () => {
