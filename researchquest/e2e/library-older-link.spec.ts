@@ -17,6 +17,7 @@ async function limitLibraryList(
         import { demoSupabase } from "/src/lib/demoSupabase.ts";
         const from = demoSupabase.from.bind(demoSupabase);
         window.__olderLibraryReads = [];
+        window.__libraryPageReads = [];
         const hold = ${options.deferLookup === true}
           ? new Promise((resolve) => { window.__releaseOlderLibraryRead = resolve; })
           : Promise.resolve();
@@ -29,6 +30,11 @@ async function limitLibraryList(
             filters[key] = value;
             return eq(key, value);
           };
+          const or = query.or.bind(query);
+          query.or = (filter) => {
+            window.__libraryPageReads.push({ table, ...filters, filter });
+            return or(filter);
+          };
           const maybeSingle = query.maybeSingle.bind(query);
           query.maybeSingle = async () => {
             const result = await maybeSingle();
@@ -37,7 +43,7 @@ async function limitLibraryList(
             window.__olderLibraryReadFinished = true;
             return result;
           };
-          return query.range(0, 99);
+          return query;
         };
         const keep = "library-cold-link-fixture";
         if (!sessionStorage.getItem(keep)) {
@@ -149,3 +155,32 @@ test("opens another older note within Notes and follows browser Back", async ({ 
     Reflect.get(window, "__olderLibraryReads").map(({ id }: { id: string }) => id),
   )).toEqual(["note-0001", "note-0002"]);
 });
+
+for (const [table, id] of [["notes", "note-0001"], ["papers", "paper-0004"], ["ideas", "idea-0001"]]) {
+  test(`loads older ${table} on demand while preserving the open route`, async ({ context, page }) => {
+    await enableDemoMode(context);
+    await limitLibraryList(context);
+    await page.goto(`/${table}/${id}`);
+    const load = page.getByRole("button", { name: "Load older", exact: true });
+    await expect(load).toBeVisible();
+    const reads = () => page.evaluate(() => Reflect.get(window, "__libraryPageReads"));
+    expect(await reads()).toEqual([]);
+    const title = page.getByRole("textbox", { name: "Note title" });
+    const interview = page.getByRole("button", { name: /Open note: Interview prep/ });
+    if (table === "notes") {
+      await expect(title).toHaveValue("RAG design notes");
+      await page.getByRole("searchbox", { name: "Search notes" }).fill("Interview prep");
+      await expect(interview).toHaveCount(0);
+    }
+    await load.press("Enter");
+    const finished = page.getByRole("button", { name: "All older items loaded" });
+    await expect(finished).toHaveAttribute("aria-disabled", "true");
+    await expect(finished).toBeFocused();
+    if (table === "notes") {
+      await expect(interview).toBeVisible();
+      await expect(title).toHaveValue("RAG design notes");
+    }
+    await expect(page).toHaveURL(new RegExp(`/${table}/${id}$`));
+    expect(await reads()).toEqual([{ table, user_id: "demo-user-0001", filter: expect.any(String) }]);
+  });
+}

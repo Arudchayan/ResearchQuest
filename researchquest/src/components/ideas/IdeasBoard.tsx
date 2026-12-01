@@ -1,3 +1,4 @@
+import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
 import { useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useAppStore } from "../../store/appStore";
@@ -100,6 +101,7 @@ export function IdeasBoard() {
             ))}
           </div>
         </div>
+        <LibraryLoadOlder table="ideas" />
       </div>
       <IdeaBoardDetails
         selectedIdea={selectedIdea}

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { supabase } from "../lib/supabase";
 import {
   cacheKeyForList,
@@ -7,7 +7,9 @@ import {
   readListCache,
   writeListCache,
 } from "../lib/idbCache";
-import { listWithGatewayFallback, selectLibraryRows } from "../lib/apiGateway";
+import { compareNewestLibraryRows, continuationAfterPage, mergeLibraryPage, type LibraryContinuation } from "../lib/libraryContinuation";
+import { useLibraryPagingStore } from "../store/libraryPagingStore";
+import { GATEWAY_DEFAULT_LIMIT, listWithGatewayFallback, selectLibraryRows } from "../lib/apiGateway";
 import { useLibraryStore } from "../store/libraryStore";
 import { useShellStore } from "../store/shellStore";
 import { sortByUpdatedAt } from "../utils/sort";
@@ -21,6 +23,7 @@ type LibraryResource = (typeof LIBRARY_RESOURCES)[number];
 
 /** Owns the library lists, their realtime subscriptions, and today's aggregates. */
 export function useDataSync(userId: string | undefined) {
+  const previousOwner = useRef<string | undefined>(undefined);
   useEffect(() => {
     const {
       setNotes,
@@ -41,21 +44,34 @@ export function useDataSync(userId: string | undefined) {
     } = useShellStore.getState();
     let closed = false;
 
-    if (!userId) {
+    const { setPage, resetPages } = useLibraryPagingStore.getState();
+    const inFlightDeletes: Partial<Record<LibraryResource, Set<string>>> = {};
+    resetPages();
+    const changedOwner = previousOwner.current !== undefined && previousOwner.current !== userId;
+    previousOwner.current = userId;
+    if (!userId || changedOwner) {
       setNotes([]);
       setPapers([]);
       setIdeas([]);
+      useLibraryStore.getState().setSelectedNote(null);
+      setSelectedPaper(null);
+      setSelectedIdea(null);
+      clearDataSyncErrors();
+    }
+    if (!userId) {
       setNotesLoading(false);
       setPapersLoading(false);
       setIdeasLoading(false);
       setFocusSessionSecondsToday(0);
-      clearDataSyncErrors();
       return;
     }
 
-    const startList = <T extends { id: string }>(
+    const ownerId = userId;
+    const startList = <T extends LibraryContinuation & { user_id: string }>(
       table: LibraryResource,
       opts: {
+        getItems: () => T[];
+        getSelectedId: () => string | undefined;
         setItems: (items: T[]) => void;
         setLoading: (loading: boolean) => void;
         transform?: (items: T[]) => T[];
@@ -67,11 +83,52 @@ export function useDataSync(userId: string | undefined) {
     ) => {
       const cacheKey = cacheKeyForList(table, userId);
       const transform = opts.transform ?? ((items: T[]) => items);
+      const pageSize = GATEWAY_DEFAULT_LIMIT;
       let version = 0;
+      let next: LibraryContinuation | null = null;
+      let olderPagesLoaded = false;
+
+      async function directPage(after?: LibraryContinuation): Promise<T[]> {
+        const { data, error } = await selectLibraryRows(table, ownerId, { limit: pageSize, after });
+        if (error) throw error;
+        return (data ?? []) as T[];
+      }
+
+      function publishOlder(loading = false, error: string | null = null) {
+        setPage(table, next || olderPagesLoaded ? { loadOlder, loading, error, done: !next } : undefined);
+      }
+
+      async function loadOlder() {
+        if (closed || !next || inFlightDeletes[table]) return;
+        const request = version;
+        const deletes = new Set<string>();
+        inFlightDeletes[table] = deletes;
+        const displayedAtStart = new Set(opts.getItems().map(row => row.id));
+        publishOlder(true);
+        try {
+          const rows = await directPage(next);
+          if (closed || request !== version) return;
+          next = continuationAfterPage(rows, pageSize);
+          olderPagesLoaded = true;
+          const current = opts.getItems();
+          // A local delete can reach the store before its realtime notification.
+          for (const row of current) displayedAtStart.delete(row.id);
+          const available = rows.filter(row => !deletes.has(row.id) && !displayedAtStart.has(row.id));
+          opts.setItems(mergeLibraryPage(current, available));
+          publishOlder();
+        } catch (error) {
+          if (!closed && request === version) publishOlder(false, extractFunctionErrorMessage(error, `Failed to load older ${table}.`));
+        } finally {
+          if (inFlightDeletes[table] === deletes) delete inFlightDeletes[table];
+        }
+      }
 
       return async (restoreCache = false) => {
         const request = ++version;
         const isCurrent = () => !closed && request === version;
+        const deletes = new Set<string>();
+        inFlightDeletes[table] = deletes;
+        setPage(table);
         opts.setLoading(true);
         try {
           // Retry keeps the current list, which can have newer realtime changes.
@@ -80,7 +137,7 @@ export function useDataSync(userId: string | undefined) {
               const cached = await readListCache<T>(cacheKey);
               if (!isCurrent()) return;
               if (cached) {
-                opts.setItems(transform(cached.data));
+                opts.setItems(transform(cached.data.filter(row => !deletes.has(row.id))));
                 if (cached.stale) markStaleKeys(cacheKey);
                 else clearStaleKeys(cacheKey);
               }
@@ -91,16 +148,19 @@ export function useDataSync(userId: string | undefined) {
 
           const { data: rows } = await listWithGatewayFallback<T>(
             table,
-            { limit: 100 },
-            async () => {
-              const { data, error } = await selectLibraryRows(table, userId);
-              if (error) throw error;
-              return (data ?? []) as T[];
-            },
+            { limit: pageSize },
+            directPage,
           );
           if (!isCurrent()) return;
 
-          const items = transform(rows);
+          next = continuationAfterPage(rows, pageSize);
+          const available = rows.filter(row => !deletes.has(row.id));
+          const firstIds = new Set(rows.map(row => row.id));
+          const chosenId = opts.getSelectedId();
+          const retained = opts.getItems().filter(row => row.user_id === ownerId &&
+            !deletes.has(row.id) && !firstIds.has(row.id) && (row.id === chosenId ||
+              (olderPagesLoaded && next && compareNewestLibraryRows(row, next) > 0)));
+          const items = mergeLibraryPage(transform(available), retained);
           opts.setItems(items);
           const current = opts.syncSelected?.getSelected();
           if (current) {
@@ -109,7 +169,7 @@ export function useDataSync(userId: string | undefined) {
           }
           clearDataSyncError(table);
           clearStaleKeys(cacheKey);
-          void writeListCache(cacheKey, rows);
+          void writeListCache(cacheKey, available);
         } catch (error) {
           if (isCurrent()) {
             setDataSyncError(
@@ -118,7 +178,11 @@ export function useDataSync(userId: string | undefined) {
             );
           }
         } finally {
-          if (isCurrent()) opts.setLoading(false);
+          if (isCurrent()) {
+            delete inFlightDeletes[table];
+            publishOlder();
+            opts.setLoading(false);
+          }
         }
       };
     };
@@ -133,18 +197,24 @@ export function useDataSync(userId: string | undefined) {
     };
     const fetchLists = {
       notes: startList<Note>("notes", {
+        getItems: () => useLibraryStore.getState().notes,
+        getSelectedId: () => useLibraryStore.getState().selectedNote?.id,
         setItems: setNotes,
         setLoading: setNotesLoading,
         transform: (rows) =>
           sortByUpdatedAt(preferNewerByUpdatedAt(rows, useLibraryStore.getState().notes)),
       }),
       papers: startList<Paper>("papers", {
+        getItems: () => useLibraryStore.getState().papers,
+        getSelectedId: () => useLibraryStore.getState().selectedPaper?.id,
         setItems: setPapers,
         setLoading: setPapersLoading,
         transform: sortByUpdatedAt,
         syncSelected: paperSelection,
       }),
       ideas: startList<Idea>("ideas", {
+        getItems: () => useLibraryStore.getState().ideas,
+        getSelectedId: () => useLibraryStore.getState().selectedIdea?.id,
         setItems: setIdeas,
         setLoading: setIdeasLoading,
         syncSelected: ideaSelection,
@@ -230,12 +300,14 @@ export function useDataSync(userId: string | undefined) {
             if (payload.eventType === "DELETE") {
               const id = payload.old["id"];
               if (typeof id !== "string") return;
+              inFlightDeletes[table]?.add(id);
               setItems(items.filter((item) => item.id !== id));
               if (selection?.getSelected()?.id === id) selection.setSelected(null);
               return;
             }
             const row = payload.new as T;
             if (payload.eventType === "INSERT") {
+              inFlightDeletes[table]?.delete(row.id);
               if (table === "ideas" && items.some((item) => item.id === row.id)) return;
               const next = dedupeById([row, ...items]);
               setItems(table === "papers" ? sortByUpdatedAt(next) : next);
@@ -299,6 +371,7 @@ export function useDataSync(userId: string | undefined) {
 
     return () => {
       closed = true;
+      resetPages();
       retryUnsub();
       pendingDebounceTimers.forEach((timer) => clearTimeout(timer));
       pendingDebounceTimers.clear();
