@@ -146,7 +146,7 @@ describe("TopicDetailView first-run (unified shell)", () => {
     mockAssociationQueries();
   });
 
-  it("renders full shell chrome with demo banner, exit CTAs, and onboarding coachmark", async () => {
+  it("renders starter guidance and the full workspace CTA", async () => {
     render(
       <TopicDetailView
         topic={mockTopic}
@@ -156,7 +156,7 @@ describe("TopicDetailView first-run (unified shell)", () => {
     );
 
     expect(
-      screen.getByRole("region", { name: /Demo workspace/i }),
+      screen.getByRole("region", { name: /Getting started with the demo/i }),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -167,8 +167,8 @@ describe("TopicDetailView first-run (unified shell)", () => {
       screen.getByRole("button", { name: /Go to full workspace/i }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Exit demo/i }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: /Exit demo/i }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByText(/Welcome to ResearchQuest/i),
     ).toBeInTheDocument();
@@ -193,20 +193,6 @@ describe("TopicDetailView first-run (unified shell)", () => {
       expect(screen.getByText(/Attention Is All You Need/i)).toBeInTheDocument();
       expect(screen.getByText(/ReAct:/i)).toBeInTheDocument();
     });
-  });
-
-  it("Exit demo leaves demo mode for the full workspace", async () => {
-    const { disableDemoModeAndReload } = await import("../../../lib/supabase");
-    render(
-      <TopicDetailView
-        topic={mockTopic}
-        onUpdate={vi.fn().mockResolvedValue(true)}
-        onDelete={vi.fn().mockResolvedValue(true)}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: /Exit demo/i }));
-    expect(disableDemoModeAndReload).toHaveBeenCalledWith("/");
   });
 
   it("Go to full workspace stays in demo and opens Today", async () => {

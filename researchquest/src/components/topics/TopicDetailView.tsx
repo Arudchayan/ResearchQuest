@@ -2,11 +2,7 @@ import { ConfirmDialog, useConfirmDialog } from "../ui/ConfirmDialog";
 import { logger } from "../../utils/logger";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import {
-  disableDemoModeAndReload,
-  isDemoMode,
-  supabase,
-} from "../../lib/supabase";
+import { isDemoMode, supabase } from "../../lib/supabase";
 import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { navigateToView } from "../../lib/softNavigation";
@@ -218,7 +214,7 @@ export function TopicDetailView({
     void loadAssociations();
   }, [loadAssociations, topic.idea_count, topic.note_count, topic.paper_count]);
 
-  /** Demo first-run coachmark + exit — the topic renders the full workspace shell. */
+  /** Keep the first-run guidance with the starter sample. */
   const isFirstRunTopic =
     isDemoMode && topic.id === DEMO_FIRST_RUN_TOPIC_ID;
 
@@ -351,12 +347,9 @@ export function TopicDetailView({
       <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-6">
       {isFirstRunTopic && (
         <section
-          aria-label="Demo workspace"
+          aria-label="Getting started with the demo"
           className="rounded-xl border border-border-subtle bg-bg-surface p-4 shadow-sm sm:p-6"
         >
-          <p className="text-caption font-semibold uppercase tracking-wide text-primary-500">
-            Demo workspace
-          </p>
           <p className="mt-1 text-body text-text-secondary">
             Four sample topics — you’re on AI Agents (three papers + a note).
             Focus Studio starts empty. Explore freely — nothing here affects
@@ -372,13 +365,6 @@ export function TopicDetailView({
               className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-3 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             >
               Go to full workspace
-            </button>
-            <button
-              type="button"
-              onClick={() => disableDemoModeAndReload("/")}
-              className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-            >
-              Exit demo
             </button>
           </div>
           <div className="mt-4">
