@@ -29,7 +29,7 @@ test("a narrow topic brief downloads exactly the opt-in preview and restores key
   await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
   await gotoDemoView(page, "/topics/topic-repro");
   const { dialog, trigger } = await openBrief(page, true);
-  await expect.poll(() => dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+  await expect(dialog.getByRole("heading", { name: "Export topic brief" })).toBeFocused();
   const preview = dialog.getByRole("region", { name: "Markdown preview" }).locator("pre");
   const note = dialog.getByRole("checkbox", { name: "Preregistration checklist" });
   const body = dialog.getByRole("checkbox", { name: "Include bodies of selected notes" });

@@ -110,6 +110,7 @@ export function TopicDetailView({
   const [snapshot, setSnapshot] = useState<AssociationSnapshot | null>(null);
   const [briefScope, setBriefScope] = useState<string | null>(null);
   const exportTrigger = useRef<HTMLButtonElement>(null);
+  const briefAfterMenu = useRef<string | null>(null);
   const associationRequest = useRef(0);
   const scope = JSON.stringify([userId, topic.id]);
   const current = snapshot?.scope === scope ? snapshot : null;
@@ -478,7 +479,14 @@ export function TopicDetailView({
                     <DropdownMenu.Content
                       className="z-dropdown min-w-40 rounded-control border border-border-subtle bg-bg-surface p-1 shadow-md animate-in fade-in zoom-in-95"
                       align="end"
-                      onCloseAutoFocus={(event) => { if (briefOpen) event.preventDefault(); }}
+                      onCloseAutoFocus={(event) => {
+                        const requestedScope = briefAfterMenu.current;
+                        briefAfterMenu.current = null;
+                        if (requestedScope !== scope) return;
+                        // Do not mount a second focus scope while the menu is still closing.
+                        event.preventDefault();
+                        setBriefScope(requestedScope);
+                      }}
                     >
                       <DropdownMenu.Item
                         className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-none hover:bg-bg-elevated focus-visible:bg-bg-elevated"
@@ -504,7 +512,7 @@ export function TopicDetailView({
                       <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
                       <DropdownMenu.Item
                         className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-none hover:bg-bg-elevated focus-visible:bg-bg-elevated"
-                        onSelect={() => setBriefScope(scope)}
+                        onSelect={() => { briefAfterMenu.current = scope; }}
                       >
                         Export topic brief
                       </DropdownMenu.Item>
