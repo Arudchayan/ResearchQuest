@@ -27,7 +27,7 @@ interface NoteCardProps {
   note: Note;
   isSelected: boolean;
   highlightQuery?: string;
-  onSelect: (note: Note) => void;
+  onSelect: (note: Note, keyboardActivation: boolean) => void;
   onDelete: (noteId: string) => void;
 }
 
@@ -65,7 +65,7 @@ export const NoteCard = React.memo(function NoteCard({
           data-note-card={note.id}
           aria-label={`Open note: ${title}`}
           aria-current={isSelected ? "true" : undefined}
-          onClick={() => onSelect(note)}
+          onClick={(event) => onSelect(note, event.detail === 0)}
           className="min-w-0 flex-1 cursor-pointer rounded-sm text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-[-2px]"
         >
           <h3
