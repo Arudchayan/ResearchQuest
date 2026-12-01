@@ -1,3 +1,5 @@
+import { demoSupabase } from "../lib/demoSupabase";
+import { supabase } from "../lib/supabase";
 import { selectLibraryRows } from "../lib/apiGateway";
 import { cacheKeyForList, writeListCache } from "../lib/idbCache";
 import { XP_REWARDS } from "../utils/gamification";
@@ -8,6 +10,7 @@ import type { Note } from "../types/database";
 
 export const NOTE_TITLE_MAX_LENGTH = 255;
 export const NOTE_BODY_MAX_LENGTH = 100000;
+export type NoteEditSnapshot = Pick<Note, "title" | "markdown_body">;
 
 type NoteInsertPayload = Pick<Note, "user_id" | "markdown_body" | "tags"> &
   Partial<Pick<Note, "title" | "linked_entity_ids">>;
@@ -19,7 +22,7 @@ const selectSelectedNote = (state: AppStoreState) => state.selectedNote;
 const selectSetSelectedNote = (state: AppStoreState) => state.setSelectedNote;
 
 export function useNotes(userId: string | undefined) {
-  const crud = useEntityCrud<Note, Partial<Note>>({
+  const crud = useEntityCrud<Note, Partial<Note>, NoteEditSnapshot>({
     userId,
     items: selectNotes,
     setItems: selectSetNotes,
@@ -30,6 +33,15 @@ export function useNotes(userId: string | undefined) {
     entityPlural: "notes",
     createVerb: "create",
     tableName: "notes",
+    update: (supabase as unknown) === demoSupabase ? async (id, payload, loadedEdit) => {
+      const query = demoSupabase.from("notes")
+        .update(payload)
+        .eq("id", id)
+        .eq("user_id", userId);
+      if (loadedEdit) query.expectLoadedEdit(loadedEdit);
+      const { error } = await query;
+      return { data: null, error };
+    } : undefined,
     onSnapshotMissing: async (setError) => {
       if (!userId) return;
       const { data, error } = await selectLibraryRows("notes", userId);
