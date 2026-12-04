@@ -115,6 +115,7 @@
     "overrides": {
       "glob": ">=10.5.0",
       "minimatch": ">=9.0.7",
+      "@typescript-eslint/typescript-estree@8.72.0>minimatch": "10.2.6",
       "rollup": ">=4.59.0",
       "flatted": ">=3.4.2",
       "picomatch": ">=4.0.4",
