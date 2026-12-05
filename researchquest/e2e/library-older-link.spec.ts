@@ -1,0 +1,151 @@
+import { expect, test, type BrowserContext } from "@playwright/test";
+import { enableDemoMode } from "./a11y";
+
+async function limitLibraryList(
+  context: BrowserContext,
+  options: { deferLookup?: boolean } = {},
+) {
+  // Force the current signed-in list window in a disposable, signed-out demo.
+  // ID reads still work because the fake server's range follows its filters.
+  await context.route(/\/(notes|papers|ideas)\/[a-z0-9-]+$/, async (route) => {
+    if (route.request().resourceType() !== "document") return route.continue();
+    const original = await route.fetch();
+    const html = await original.text();
+    if (!html.includes('src="/src/main.tsx"')) throw new Error("Expected Vite application HTML");
+    const script = `
+      <script type="module">
+        import { demoSupabase } from "/src/lib/demoSupabase.ts";
+        const from = demoSupabase.from.bind(demoSupabase);
+        window.__olderLibraryReads = [];
+        const hold = ${options.deferLookup === true}
+          ? new Promise((resolve) => { window.__releaseOlderLibraryRead = resolve; })
+          : Promise.resolve();
+        demoSupabase.from = (table) => {
+          const query = from(table);
+          if (!["notes", "papers", "ideas"].includes(table)) return query;
+          const filters = {};
+          const eq = query.eq.bind(query);
+          query.eq = (key, value) => {
+            filters[key] = value;
+            return eq(key, value);
+          };
+          const maybeSingle = query.maybeSingle.bind(query);
+          query.maybeSingle = async () => {
+            const result = await maybeSingle();
+            window.__olderLibraryReads.push({ table, ...filters });
+            await hold;
+            window.__olderLibraryReadFinished = true;
+            return result;
+          };
+          return query.range(0, 99);
+        };
+        const keep = "library-cold-link-fixture";
+        if (!sessionStorage.getItem(keep)) {
+          sessionStorage.setItem(keep, "1");
+          for (const table of ["notes", "papers", "ideas"]) {
+            const { data } = await from(table).select("*").limit(1);
+            await from(table).insert(Array.from({ length: 101 }, (_, i) => ({
+              ...data[0],
+              id: \`newer-\${table}-\${i}\`,
+              title: \`Newer item \${i}\`,
+              linked_note_ids: [],
+              linked_paper_ids: [],
+              topic_ids: [],
+            })));
+          }
+          const { data } = await from("notes").select("*").eq("id", "note-0001").single();
+          await from("notes").insert({ ...data, id: "foreign-note", user_id: "another-owner", title: "Other owner private note" });
+        }
+        await import("/src/main.tsx");
+      </script>
+    `;
+    await route.fulfill({
+      response: original,
+      body: html.replace(/<script type="module" src="\/src\/main\.tsx"><\/script>/, script),
+    });
+  });
+}
+
+test("opens an older saved note outside the default window from a cold link and after reload", async ({ context, page }) => {
+  await enableDemoMode(context);
+  await limitLibraryList(context);
+  await page.goto("/notes/note-0001");
+  const title = page.getByRole("textbox", { name: "Note title" });
+  await expect(title).toHaveValue("RAG design notes");
+  await page.reload();
+  await expect(title).toHaveValue("RAG design notes");
+});
+
+test("opens an older saved paper outside the default window from a cold link", async ({ context, page }) => {
+  await enableDemoMode(context);
+  await limitLibraryList(context);
+  await page.goto("/papers/paper-0004");
+  await expect(page.getByRole("heading", { name: "Attention Is All You Need", level: 1 })).toBeVisible();
+});
+
+test("opens an older saved idea outside the default window from a cold link", async ({ context, page }) => {
+  await enableDemoMode(context);
+  await limitLibraryList(context);
+  await page.goto("/ideas/idea-0001");
+  await expect(page.getByRole("heading", { name: "A topic-aware research companion", exact: true })).toBeVisible();
+});
+
+test("does not open a record owned by another account", async ({ context, page }) => {
+  await enableDemoMode(context);
+  await limitLibraryList(context);
+  await page.goto("/notes/foreign-note");
+  await expect.poll(() => page.evaluate(() =>
+    Reflect.get(window, "__olderLibraryReads"),
+  )).toEqual([{
+    table: "notes",
+    id: "foreign-note",
+    user_id: expect.any(String),
+  }]);
+  await expect(page.getByRole("textbox", { name: "Note title" })).toHaveCount(0);
+  await expect(page.getByText("Other owner private note")).toHaveCount(0);
+});
+
+test("ignores an older lookup that resolves after leaving the route", async ({ context, page }) => {
+  await enableDemoMode(context);
+  await limitLibraryList(context, { deferLookup: true });
+  await page.goto("/notes/note-0001");
+  await expect.poll(() => page.evaluate(() =>
+    Reflect.get(window, "__olderLibraryReads"),
+  )).toEqual([{ table: "notes", id: "note-0001", user_id: expect.any(String) }]);
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Tasks" }).click();
+  await expect(page).toHaveURL(/\/tasks$/);
+  await page.evaluate(() => Reflect.get(window, "__releaseOlderLibraryRead")());
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, "__olderLibraryReadFinished"))).toBe(true);
+  const selected = await page.evaluate(async () => {
+    const modulePath = "/src/store/libraryStore.ts";
+    const { useLibraryStore } = await import(/* @vite-ignore */ modulePath);
+    return useLibraryStore.getState().selectedNote?.id ?? null;
+  });
+  expect(selected).not.toBe("note-0001");
+});
+
+test("opens another older note within Notes and follows browser Back", async ({ context, page }) => {
+  await enableDemoMode(context);
+  await limitLibraryList(context);
+  await page.goto("/notes/note-0001");
+  const title = page.getByRole("textbox", { name: "Note title" });
+  await expect(title).toHaveValue("RAG design notes");
+  // Use a normal in-app anchor so this exercises the installed soft-nav
+  // interceptor instead of remounting App via a full document navigation.
+  await page.evaluate(() => {
+    const link = document.createElement("a");
+    link.href = "/notes/note-0002";
+    link.textContent = "Open older Note B";
+    link.style.cssText = "position:fixed;top:0;left:0;z-index:10000";
+    document.body.append(link);
+  });
+  await page.getByRole("link", { name: "Open older Note B" }).click();
+  await expect(page).toHaveURL(/\/notes\/note-0002$/);
+  await expect(title).toHaveValue("Interview prep: research narratives");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/notes\/note-0001$/);
+  await expect(title).toHaveValue("RAG design notes");
+  await expect.poll(() => page.evaluate(() =>
+    Reflect.get(window, "__olderLibraryReads").map(({ id }: { id: string }) => id),
+  )).toEqual(["note-0001", "note-0002"]);
+});
