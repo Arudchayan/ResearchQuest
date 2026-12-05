@@ -611,12 +611,15 @@ async function handleList(
     ? Math.max(Math.trunc(requestedOffset), 0)
     : 0;
 
-  const { data, error } = await ctx.supabaseAdmin
+  const query = ctx.supabaseAdmin
     .from(config.table)
     .select(config.select)
     .eq("user_id", ctx.userId)
-    .order(config.orderColumn, { ascending: false, nullsFirst: false })
-    .range(offset, offset + limit - 1);
+    .order(config.orderColumn, { ascending: false, nullsFirst: false });
+  if (route.resource === "notes" || route.resource === "papers" || route.resource === "ideas") {
+    query.order("id", { ascending: true });
+  }
+  const { data, error } = await query.range(offset, offset + limit - 1);
 
   if (error) {
     console.error(`list ${config.table}`, error);
