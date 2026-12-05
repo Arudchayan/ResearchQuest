@@ -40,6 +40,11 @@ import { ATLAS_ORIGIN } from "./savedLessonLink";
 import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { useTodayPlanStore } from "../../store/todayPlanStore";
 
+function taskFilterFromUrl(url: URL): TaskFilter {
+  const value = url.searchParams.get("filter");
+  return value === "pending" || value === "completed" || value === "overdue" ? value : "all";
+}
+
 export function TaskManager() {
   const [userId, setUserId] = useState<string | undefined>(undefined);
   const {
@@ -58,7 +63,9 @@ export function TaskManager() {
     (state) => state.selectedTask?.id ?? null,
   );
 
-  const [filter, setFilter] = useState<TaskFilter>("all");
+  const [filter, setFilter] = useState<TaskFilter>(() =>
+    taskFilterFromUrl(new URL(window.location.href)),
+  );
   const [categoryFilter, setCategoryFilter] = useState<"all" | TaskCategory>(
     "all",
   );
@@ -92,8 +99,9 @@ export function TaskManager() {
   const [formProjectId, setFormProjectId] = useState("");
 
   useEffect(() => {
-    const applyHandoff = () => {
+    const applyRoute = () => {
       const url = new URL(window.location.href);
+      setFilter(taskFilterFromUrl(url));
       const draft = readLearningTaskHandoff(url);
       if (!draft) return;
       setEditingTask(null);
@@ -110,12 +118,12 @@ export function TaskManager() {
       window.history.replaceState(window.history.state, "", clearLearningTaskHandoff(url));
     };
 
-    applyHandoff();
-    const unsubscribe = subscribeSoftNavigation(applyHandoff);
-    window.addEventListener("popstate", applyHandoff);
+    applyRoute();
+    const unsubscribe = subscribeSoftNavigation(applyRoute);
+    window.addEventListener("popstate", applyRoute);
     return () => {
       unsubscribe();
-      window.removeEventListener("popstate", applyHandoff);
+      window.removeEventListener("popstate", applyRoute);
     };
   }, []);
 
@@ -124,6 +132,14 @@ export function TaskManager() {
       setUserId(user?.id);
     });
   }, []);
+
+  function selectFilter(next: TaskFilter) {
+    const url = new URL(window.location.href);
+    if (next === "all") url.searchParams.delete("filter");
+    else url.searchParams.set("filter", next);
+    window.history.replaceState(window.history.state, "", url);
+    setFilter(next);
+  }
 
   const projectIdsInUse = useMemo(() => {
     const ids = new Set<string>();
@@ -469,7 +485,7 @@ export function TaskManager() {
                   type="button"
                   size="sm"
                   variant={filter === f ? "default" : "secondary"}
-                  onClick={() => setFilter(f)}
+                  onClick={() => selectFilter(f)}
                   aria-pressed={filter === f}
                   className="min-w-11 text-small capitalize md:min-h-10"
                 >
