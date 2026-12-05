@@ -18,6 +18,20 @@ test("backup restore adds only new records and preserves existing ones", async (
 
   await dialog.getByRole("tab", { name: "Import Data" }).click();
   const fileInput = dialog.getByLabel("Select a ResearchQuest JSON backup");
+  const alert = dialog.getByRole("alert");
+  await expect(alert).toBeEmpty();
+  const initialAlert = await alert.evaluateHandle((element) => element);
+  for (const [contents, message] of [
+    ['{"metadata":', "This file is not valid JSON."],
+    ['{"kind":"ordinary-non-backup"}', "This is not a valid ResearchQuest backup."],
+  ]) {
+    await fileInput.setInputFiles({
+      name: "invalid.json", mimeType: "application/json", buffer: Buffer.from(contents),
+    });
+    await expect(alert).toHaveText(message);
+    expect(await alert.evaluate((element, initial) => element === initial, initialAlert)).toBe(true);
+    await expect(dialog.getByRole("button", { name: "Select backup file", exact: true })).toBeEnabled();
+  }
   await fileInput.setInputFiles({ name: "demo-backup.json", mimeType: "application/json", buffer: original });
 
   await expect(dialog.getByText("Nothing new to import.")).toBeVisible();
