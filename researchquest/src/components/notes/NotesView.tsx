@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useNotes } from "../../hooks/useNotes";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
@@ -25,6 +25,8 @@ export function NotesView() {
   const [isCreating, setIsCreating] = useState(false);
   const [isMobileEditorOpen, setIsMobileEditorOpen] = useState(false);
   const notesListRef = useRef<HTMLElement | null>(null);
+  const editorRef = useRef<HTMLElement>(null);
+  const focusEditorOnOpen = useRef(false);
   const { confirm, isOpen, config } = useConfirmDialog();
   const { handleDeleteWithUndo } = useUndoDelete(
     (note: Note) => deleteNote(note.id),
@@ -115,11 +117,19 @@ export function NotesView() {
     await handleDeleteWithUndo(note);
   }, [confirm, handleDeleteWithUndo, navigateToNote, setSelectedNote]);
 
-  const handleSelectNote = useCallback((note: Note) => {
+  const handleSelectNote = useCallback((note: Note, keyboardActivation: boolean) => {
+    // Only the single-pane layout hides the editor before a list selection.
+    focusEditorOnOpen.current = keyboardActivation && editorRef.current?.getClientRects().length === 0;
     setSelectedNote(note);
     setIsMobileEditorOpen(true);
     navigateToNote(note.id);
   }, [navigateToNote, setSelectedNote]);
+
+  useLayoutEffect(() => {
+    if (!isMobileEditorOpen || !focusEditorOnOpen.current) return;
+    focusEditorOnOpen.current = false;
+    editorRef.current?.focus();
+  }, [isMobileEditorOpen, selectedNote?.id]);
 
   const handleBackToList = useCallback(() => {
     setIsMobileEditorOpen(false);
@@ -157,7 +167,7 @@ export function NotesView() {
         onDeleteNote={handleDeleteNote}
       />
 
-      <section className={`min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-bg-base lg:flex ${isMobileEditorOpen ? "flex" : "hidden"}`} aria-label="Note editor">
+      <section ref={editorRef} tabIndex={-1} className={`min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-bg-base lg:flex ${isMobileEditorOpen ? "flex" : "hidden"}`} aria-label="Note editor">
         {!selectedNote && <SyncErrorNotice error={notesSyncError} className="m-4 shrink-0 lg:hidden" />}
         {selectedNote ? (
           <MarkdownEditor key={selectedNote.id} onBackToList={handleBackToList} />

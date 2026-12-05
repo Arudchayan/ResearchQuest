@@ -60,8 +60,10 @@ test.describe("tasks CRUD", () => {
     // dedupe), so row assertions below use .first() and deletion removes
     // every copy.
     await page.getByRole("button", { name: "New Task" }).first().click();
-    await page.locator("#task-title").fill(title);
-    await page.getByRole("button", { name: "Create" }).click();
+    const createDialog = page.getByRole("dialog", { name: "New Task", exact: true });
+    await expect(createDialog).toBeVisible();
+    await createDialog.locator("#task-title").fill(title);
+    await createDialog.getByRole("button", { name: "Create" }).click();
     await expect(page.getByText(title).first()).toBeVisible({
       timeout: 15_000,
     });
@@ -71,11 +73,10 @@ test.describe("tasks CRUD", () => {
 
     // Edit.
     await page.getByRole("button", { name: "Edit" }).first().click();
-    await expect(
-      page.getByRole("heading", { name: "Edit Task" }),
-    ).toBeVisible();
-    await page.locator("#task-title").fill(edited);
-    await page.getByRole("button", { name: "Update" }).click();
+    const editDialog = page.getByRole("dialog", { name: "Edit Task", exact: true });
+    await expect(editDialog).toBeVisible();
+    await editDialog.locator("#task-title").fill(edited);
+    await editDialog.getByRole("button", { name: "Update" }).click();
     await expect(page.getByText(edited).first()).toBeVisible({
       timeout: 15_000,
     });
