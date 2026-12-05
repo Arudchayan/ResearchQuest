@@ -161,10 +161,12 @@ function emitTable(table: TableName, payload: Parameters<ChannelSubscription["ca
   });
 }
 
-function compareValues(a: unknown, b: unknown): number {
+function compareValues(a: unknown, b: unknown, column: string, table: TableName): number {
   if (a == null && b == null) return 0;
   if (a == null) return -1;
   if (b == null) return 1;
+  // Date.parse treats demo library IDs such as note-0050 as dates.
+  if (column === "id" && ["notes", "papers", "ideas"].includes(table)) return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
   const aDate = typeof a === "string" ? Date.parse(a) : NaN;
   const bDate = typeof b === "string" ? Date.parse(b) : NaN;
   if (!Number.isNaN(aDate) && !Number.isNaN(bDate)) {
@@ -175,6 +177,7 @@ function compareValues(a: unknown, b: unknown): number {
 }
 
 function matchesFilter(
+  table: TableName,
   row: Row,
   filter: { column: string; operator: string; value: unknown; negatedValue?: unknown },
 ): boolean {
@@ -185,13 +188,13 @@ function matchesFilter(
     case "neq":
       return actual !== filter.value;
     case "gt":
-      return compareValues(actual, filter.value) > 0;
+      return compareValues(actual, filter.value, filter.column, table) > 0;
     case "gte":
-      return compareValues(actual, filter.value) >= 0;
+      return compareValues(actual, filter.value, filter.column, table) >= 0;
     case "lt":
-      return compareValues(actual, filter.value) < 0;
+      return compareValues(actual, filter.value, filter.column, table) < 0;
     case "lte":
-      return compareValues(actual, filter.value) <= 0;
+      return compareValues(actual, filter.value, filter.column, table) <= 0;
     case "is":
       return filter.value == null ? actual == null : actual === filter.value;
     case "in": {
@@ -207,7 +210,7 @@ function matchesFilter(
     case "is-not-null":
       return actual != null;
     case "not":
-      return !matchesFilter(row, {
+      return !matchesFilter(table, row, {
         column: filter.column,
         operator: String(filter.value),
         value: filter.negatedValue,
@@ -559,12 +562,12 @@ class DemoQuery {
 
   private filteredRows(): Row[] {
     return (tables[this.tableName] ?? []).filter((row) => {
-      if (!this.filters.every((filter) => matchesFilter(row, filter))) {
+      if (!this.filters.every((filter) => matchesFilter(this.tableName, row, filter))) {
         return false;
       }
       return this.orClauses.every((clause) =>
         clause.some((group) =>
-          group.every((filter) => matchesFilter(row, filter)),
+          group.every((filter) => matchesFilter(this.tableName, row, filter)),
         ),
       );
     });
@@ -579,7 +582,7 @@ class DemoQuery {
         if (aValue == null && bValue == null) return 0;
         if (aValue == null) return sort.nullsFirst ? -1 : 1;
         if (bValue == null) return sort.nullsFirst ? 1 : -1;
-        const compared = compareValues(aValue, bValue);
+        const compared = compareValues(aValue, bValue, sort.column, this.tableName);
         return sort.ascending ? compared : -compared;
       });
     }
