@@ -138,7 +138,7 @@ describe("demo first-run seed and entry", () => {
       },
     });
 
-    supabase.disableDemoModeAndReload("/");
+    await supabase.disableDemoModeAndReload("/");
 
     expect(localStorage.getItem(supabase.DEMO_MODE_STORAGE_KEY)).toBeNull();
     expect(assign).toHaveBeenCalledWith("/");
