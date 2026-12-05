@@ -170,14 +170,14 @@ export function AppShell({ children }: AppShellProps) {
             "fixed inset-y-0 left-0 z-50 flex w-64 max-w-[calc(100vw-1rem)] flex-col border-r border-border-subtle bg-bg-surface text-text-primary shadow-lg lg:hidden",
           )}
         >
-          <Sidebar />
           <button
             onClick={() => setIsMobileSidebarOpen(false)}
-            className="absolute right-4 top-4 inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm bg-bg-surface text-text-tertiary hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            className="mr-4 mt-1 inline-flex shrink-0 self-end min-h-11 min-w-11 items-center justify-center rounded-sm bg-bg-surface text-text-tertiary hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             aria-label="Close sidebar"
           >
             <Cross1Icon className="w-4 h-4" aria-hidden="true" />
           </button>
+          <Sidebar mobile />
         </div>
       )}
 
