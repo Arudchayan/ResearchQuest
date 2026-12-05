@@ -29,7 +29,7 @@ const navGroups = [
   { label: "Library", items: libraryItems },
 ];
 
-export function Sidebar() {
+export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const {
     currentView,
     user,
@@ -88,7 +88,13 @@ export function Sidebar() {
   const xpInLevel = user ? user.total_xp % 500 : 0;
 
   return (
-    <aside aria-label="Sidebar" className="w-64 bg-bg-surface border-r border-border-subtle flex flex-col h-full transition-colors duration-300 relative z-10">
+    <aside
+      aria-label="Sidebar"
+      className={cn(
+        "w-64 bg-bg-surface border-r border-border-subtle flex flex-col transition-colors duration-300 relative z-10",
+        mobile ? "min-h-0 flex-1 overflow-y-auto overscroll-contain" : "h-full lg:overflow-y-auto",
+      )}
+    >
       <div className="p-6 pb-4">
         <div className="flex items-center gap-3 text-text-primary mb-6">
           <div className="w-8 h-8 bg-text-primary rounded-sm flex items-center justify-center text-bg-base font-serif font-bold text-lg">
@@ -119,7 +125,13 @@ export function Sidebar() {
         </button>
       </div>
 
-      <nav aria-label="Primary" className="sidebar-scroll min-h-0 flex-1 space-y-6 overflow-y-auto px-4">
+      <nav
+        aria-label="Primary"
+        className={cn(
+          "space-y-6 px-4",
+          mobile ? "flex-none py-1" : "sidebar-scroll min-h-0 flex-1 overflow-y-auto lg:min-h-16",
+        )}
+      >
         {navGroups.map((group) => (
           <div key={group.label}>
             <h2 className="mb-1 px-3 font-mono text-caption uppercase tracking-wider text-text-tertiary">
@@ -157,7 +169,7 @@ export function Sidebar() {
       </nav>
 
       {user && (
-        <div className="px-4 py-4 space-y-4">
+        <div className="px-4 py-4 space-y-4 lg:shrink-0">
           {/* XP Card */}
           <div className="p-3 bg-bg-base rounded-sm border border-border-subtle shadow-sm">
             <div className="flex items-center justify-between mb-2">
@@ -193,7 +205,7 @@ export function Sidebar() {
         </div>
       )}
 
-      <div className="p-4 border-t border-border-subtle space-y-1">
+      <div className="p-4 border-t border-border-subtle space-y-1 lg:shrink-0">
         <div className="flex items-center justify-between px-3 py-2">
           <button
             onClick={() => setShowProfile(true)}

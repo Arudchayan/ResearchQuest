@@ -106,16 +106,17 @@ export function TopicsView() {
     }));
   }, [topics]);
 
+  const trimmedQuery = searchQuery.trim();
   const filteredTopics = useMemo(() => {
     // Optimization: Skip filtering if query is empty, no hidden topics, and sort order matches default
-    if (!searchQuery && hiddenTopicIds.size === 0 && sortOption === "updated_desc") {
+    if (!trimmedQuery && hiddenTopicIds.size === 0 && sortOption === "updated_desc") {
       return topics || [];
     }
 
     let resultTopics = topics || [];
 
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
+    if (trimmedQuery) {
+      const query = trimmedQuery.toLowerCase();
 
       resultTopics = searchableTopics
         .filter((st) => st.searchText.includes(query))
@@ -152,7 +153,7 @@ export function TopicsView() {
         }
       }
     });
-  }, [topics, searchQuery, sortOption, hiddenTopicIds, searchableTopics]);
+  }, [topics, trimmedQuery, sortOption, hiddenTopicIds, searchableTopics]);
 
   const handleCreateTopic = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -486,7 +487,7 @@ export function TopicsView() {
             <TopicList
               topics={filteredTopics}
               loading={loading && topics.length === 0}
-              highlightQuery={searchQuery}
+              highlightQuery={trimmedQuery}
               onSelectTopic={handleSelectTopic}
               onDeleteTopic={handleDeleteWithUndo}
             />

@@ -96,6 +96,35 @@ describe("DataManagementDialog", () => {
     });
   });
 
+  it("announces invalid files and accepts a replacement without restoring", async () => {
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+    await user.click(screen.getByRole("tab", { name: "Import Data" }));
+
+    async function choose(contents: string) {
+      const file = new File([contents], "backup.json", { type: "application/json" });
+      Object.defineProperty(file, "text", { value: async () => contents });
+      await user.upload(screen.getByLabelText("Select a ResearchQuest JSON backup"), file);
+    }
+
+    for (const [contents, message] of [
+      ['{"metadata":', "This file is not valid JSON."],
+      ['{"kind":"ordinary-non-backup"}', "This is not a valid ResearchQuest backup."],
+    ]) {
+      await choose(contents);
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+      expect(screen.getByRole("button", { name: "Select backup file" })).toBeEnabled();
+      expect(mockCount).not.toHaveBeenCalled();
+      expect(mockUpsert).not.toHaveBeenCalled();
+    }
+    await choose(JSON.stringify({
+      metadata: { appName: "ResearchQuest" }, notes: [], papers: [], ideas: [], tasks: [], topics: [],
+    }));
+    expect(await screen.findByText("Import preview")).toBeVisible();
+    expect(screen.queryByText("This is not a valid ResearchQuest backup.")).toBeNull();
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
   async function uploadBackup(fields: Record<string, unknown>) {
     const user = userEvent.setup();
     render(<DataManagementDialog open onClose={onClose} />);
