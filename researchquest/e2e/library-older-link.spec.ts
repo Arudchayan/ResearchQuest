@@ -1,6 +1,13 @@
 import { expect, test, type BrowserContext } from "@playwright/test";
 import { enableDemoMode } from "./a11y";
 
+// Demo fixtures use local calendar times. Seeded Note A is at 08:10;
+// filler rows get the insertion time. Keep their order independent of CI time.
+test.use({ timezoneId: "UTC" });
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-05T12:00:00Z"));
+});
+
 async function limitLibraryList(
   context: BrowserContext,
   options: { deferLookup?: boolean } = {},
@@ -72,6 +79,9 @@ test("opens an older saved note outside the default window from a cold link and 
   await page.goto("/notes/note-0001");
   const title = page.getByRole("textbox", { name: "Note title" });
   await expect(title).toHaveValue("RAG design notes");
+  await expect.poll(() => page.evaluate(() =>
+    Reflect.get(window, "__olderLibraryReads"),
+  )).toEqual([{ table: "notes", id: "note-0001", user_id: expect.any(String) }]);
   await page.reload();
   await expect(title).toHaveValue("RAG design notes");
 });
