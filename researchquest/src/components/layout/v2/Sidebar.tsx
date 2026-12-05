@@ -1,3 +1,4 @@
+import { roundLevelProgress } from "../../../utils/levelProgress";
 import { useState, useEffect } from "react";
 import {
   MagnifyingGlassIcon,
@@ -178,7 +179,7 @@ export function Sidebar() {
               aria-label={`Level ${currentLevel} progress`}
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={Math.round(xpProgress)}
+              aria-valuenow={roundLevelProgress(xpProgress)}
             >
               <div
                 className="h-full bg-primary-500 transition-all duration-1000 ease-out"
