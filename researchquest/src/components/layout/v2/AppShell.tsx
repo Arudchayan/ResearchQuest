@@ -122,11 +122,12 @@ export function AppShell({ children }: AppShellProps) {
 
   const showChrome = !isDemoFirstRunSurface && !isZenMode;
 
+  // Bound desktop chrome to the viewport; long pages scroll inside main.
   return (
     <div
       data-testid="app-shell"
       {...(isDemoFirstRunSurface ? { "data-first-run": "true" } : {})}
-      className={`relative flex min-h-[100dvh] w-full min-w-0 overflow-x-hidden bg-bg-base font-sans text-text-primary selection:bg-primary-500 selection:text-bg-base ${effectiveTheme}`}
+      className={`relative flex min-h-[100dvh] w-full min-w-0 overflow-x-hidden bg-bg-base font-sans text-text-primary selection:bg-primary-500 selection:text-bg-base ${effectiveTheme} ${showChrome ? "lg:h-dvh lg:overflow-hidden" : ""}`}
     >
       {/* Skip to content link for accessibility */}
       {showChrome ? (
@@ -142,7 +143,7 @@ export function AppShell({ children }: AppShellProps) {
       {/* Desktop Sidebar */}
       {showChrome && (
         <div
-          className="hidden min-h-[100dvh] shrink-0 bg-bg-surface text-text-primary lg:block"
+          className="hidden h-full min-h-0 shrink-0 bg-bg-surface text-text-primary lg:block"
           {...(isMobileSidebarOpen ? { inert: true } : {})}
         >
           <Sidebar />
@@ -213,7 +214,7 @@ export function AppShell({ children }: AppShellProps) {
         {/* Content Area */}
           <main
             id="main-content"
-            className="min-w-0 flex-1 overflow-auto pb-20 lg:pb-0"
+            className="min-w-0 flex-1 overflow-auto pb-20 lg:min-h-0 lg:pb-0"
             tabIndex={-1}
           >
           {children}
@@ -236,7 +237,7 @@ export function AppShell({ children }: AppShellProps) {
         <aside
           data-testid="right-panel"
           aria-label="Context panel"
-          className="hidden min-h-[100dvh] w-80 shrink-0 border-l border-border-subtle bg-bg-surface xl:flex"
+          className="hidden h-full min-h-0 w-80 shrink-0 border-l border-border-subtle bg-bg-surface xl:flex"
           {...(isMobileSidebarOpen ? { inert: true } : {})}
         >
           <div className="h-full w-full min-w-0">

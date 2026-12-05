@@ -80,7 +80,7 @@ describe("NoteCard Accessibility", () => {
 
     // Buttons activate with Enter/Space natively, which resolves to a click event
     fireEvent.click(card);
-    expect(onSelect).toHaveBeenCalledWith(mockNote);
+    expect(onSelect).toHaveBeenCalledWith(mockNote, true);
   });
 
   it("does not trigger selection when key event bubbles from children", () => {
