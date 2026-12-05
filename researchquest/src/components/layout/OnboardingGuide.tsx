@@ -19,6 +19,9 @@ interface OnboardingGuideProps {
 
 const DEFAULT_STORAGE_KEY = "rq_onboarding_complete";
 
+// A failed write must survive a remount even when reads still return null.
+const welcomeDismissals = new Map<string, "session" | "persisted">();
+
 const STEPS = [
   {
     title: "Capture quickly",
@@ -74,7 +77,13 @@ function WelcomeGuide({ storageKey }: { storageKey: string }) {
     if (typeof window === "undefined") {
       return false;
     }
-    return window.localStorage.getItem(storageKey) === "true";
+    const dismissal = welcomeDismissals.get(storageKey);
+    if (dismissal === "session") return true;
+    try {
+      return window.localStorage.getItem(storageKey) === "true";
+    } catch {
+      return dismissal === "persisted";
+    }
   });
 
   const currentStep = STEPS[stepIndex];
@@ -82,7 +91,12 @@ function WelcomeGuide({ storageKey }: { storageKey: string }) {
   const handleDismiss = useCallback(() => {
     setDismissed(true);
     if (typeof window !== "undefined") {
-      window.localStorage.setItem(storageKey, "true");
+      try {
+        window.localStorage.setItem(storageKey, "true");
+        welcomeDismissals.set(storageKey, "persisted");
+      } catch {
+        welcomeDismissals.set(storageKey, "session");
+      }
     }
   }, [storageKey]);
 
