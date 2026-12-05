@@ -468,6 +468,9 @@ function AppDataOwners({
       {
         papers: state.papers,
         papersLoading: state.papersLoading,
+        selectedPaper: state.selectedPaper?.user_id === userId
+          ? state.selectedPaper
+          : null,
         ideas: state.ideas,
         ideasLoading: state.ideasLoading,
         notes: state.notes,

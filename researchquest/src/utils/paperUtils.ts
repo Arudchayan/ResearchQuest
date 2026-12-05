@@ -2,6 +2,9 @@ import type { CrossrefPaper, Paper, PaperDraft } from "../types/database";
 import { isValidUrl } from "../utils/security";
 import type { BibTeXEntry } from "../utils/bibtexParser";
 
+/** Shared DOI shape: `10.<registrant>/<suffix>`, tested after normalization. */
+export const DOI_PATTERN = /^10\.\d{4,}\/\S+$/;
+
 /** Lowercase, strip resolver prefixes and a leading `doi:` so spelling variants match. */
 export function normalizeDoi(doi: string): string {
   let value = doi.trim().toLowerCase();
