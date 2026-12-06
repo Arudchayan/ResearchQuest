@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, type MouseEvent } from "react";
 import {
   MagnifyingGlassIcon,
   ExitIcon,
@@ -75,8 +75,8 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
     setTheme(newTheme);
   };
 
-  const handleOpenSearch = () => {
-    document.dispatchEvent(new CustomEvent("open-command-palette"));
+  const handleOpenSearch = (event: MouseEvent<HTMLButtonElement>) => {
+    document.dispatchEvent(new CustomEvent("open-command-palette", { detail: event.currentTarget }));
   };
 
   const handleOpenShortcuts = () => {
