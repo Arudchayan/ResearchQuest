@@ -108,7 +108,48 @@ describe("PaperDetailView Actions", () => {
     expect(id).toBe(mockPaper.id);
     expect(Object.hasOwn(patch, "abstract")).toBe(isClear);
     expect(patch.abstract).toBe(isClear ? null : undefined);
-    expect(patch.title).toBe(isClear ? mockPaper.title : "Renamed");
+    expect(patch).toEqual(isClear ? { abstract: null } : { title: "Renamed" });
+  });
+
+
+  it("preserves an unsaved abstract over a realtime status update and saves only the abstract", async () => {
+    mockOnUpdate.mockResolvedValue(true);
+    const tree = (paper: Paper) => (
+      <TooltipProvider><PaperDetailView paper={paper} onUpdate={mockOnUpdate} /></TooltipProvider>
+    );
+    const view = render(tree(mockPaper));
+    fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
+    fireEvent.change(screen.getByPlaceholderText("Enter or paste the paper's abstract..."), {
+      target: { value: "My draft" },
+    });
+    view.rerender(tree({ ...mockPaper, authors: [...mockPaper.authors], status: "Reading" }));
+    expect(screen.getByPlaceholderText("Enter or paste the paper's abstract...")).toHaveValue("My draft");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mockOnUpdate).toHaveBeenCalledExactlyOnceWith(mockPaper.id, { abstract: "My draft" }));
+  });
+
+  it("requires explicit consent to replace a newer same-field value and keeps a failed draft", async () => {
+    mockOnUpdate.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const tree = (paper: Paper) => (
+      <TooltipProvider><PaperDetailView paper={paper} onUpdate={mockOnUpdate} /></TooltipProvider>
+    );
+    const view = render(tree(mockPaper));
+    fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
+    const input = screen.getByRole("textbox", { name: "Paper title" });
+    fireEvent.change(input, { target: { value: "My title" } });
+    view.rerender(tree({ ...mockPaper, title: "Newer title" }));
+    expect(input).toHaveValue("My title");
+    const save = screen.getByRole("button", { name: "Save changes" });
+    expect(save).toBeDisabled();
+    expect(mockOnUpdate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Keep my edits" }));
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your edits are still here.");
+    expect(input).toHaveValue("My title");
+    fireEvent.click(save);
+    await waitFor(() => expect(mockOnUpdate).toHaveBeenCalledTimes(2));
+    expect(mockOnUpdate).toHaveBeenLastCalledWith(mockPaper.id, { title: "My title" });
   });
 
   it("should render the Create Linked Note button", () => {

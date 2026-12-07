@@ -32,6 +32,10 @@ import {
   downloadFile,
 } from "../../utils/export";
 import { logger } from "../../utils/logger";
+import {
+  collectPaperUpdates, conflictingPaperFields, editPaperField, keepPaperChanges, paperEditorValues,
+  type PaperEditorDraft, type PaperEditorField,
+} from "../../utils/paperEditorDraft";
 
 interface PaperDetailViewProps {
   paper: Paper;
@@ -44,11 +48,19 @@ export function PaperDetailView({
   onUpdate,
   onDelete,
 }: PaperDetailViewProps) {
-  const [isEditing, setIsEditing] = useState(false);
-  const [editedTitle, setEditedTitle] = useState(paper.title);
-  const [editedAuthors, setEditedAuthors] = useState(paper.authors.join(", "));
-  const [editedAbstract, setEditedAbstract] = useState(paper.abstract || "");
-  const [editedStatus, setEditedStatus] = useState(paper.status);
+  const [draft, setDraft] = useState<PaperEditorDraft | null>(null);
+  const [saving, setSaving] = useState<PaperEditorDraft | null>(null);
+  const [saveError, setSaveError] = useState<PaperEditorDraft | null>(null);
+  const inFlight = useRef<PaperEditorDraft | null>(null);
+  const activeDraft = draft?.paperId === paper.id ? draft : null;
+  const isEditing = activeDraft !== null;
+  const saved = paperEditorValues(paper);
+  const editedTitle = activeDraft?.changes.title?.value ?? saved.title;
+  const editedAuthors = activeDraft?.changes.authors?.value ?? saved.authors;
+  const editedAbstract = activeDraft?.changes.abstract?.value ?? saved.abstract;
+  const editedStatus = (activeDraft?.changes.status?.value ?? saved.status) as ReadingStatus;
+  const conflicts = activeDraft ? conflictingPaperFields(activeDraft, saved) : [];
+  const isSaving = activeDraft !== null && saving === activeDraft;
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showCitation, setShowCitation] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -57,45 +69,45 @@ export function PaperDetailView({
   const { createPaperLinkedNote, isCreatingLinkedNote } = usePaperLinkedNote(paper);
 
   useEffect(() => {
+    isMounted.current = true;
     return () => {
       isMounted.current = false;
     };
   }, []);
 
-  useEffect(() => {
-    setEditedTitle(paper.title);
-    setEditedAuthors(paper.authors.join(", "));
-    setEditedAbstract(paper.abstract || "");
-    setEditedStatus(paper.status);
-    setIsEditing(false);
-  }, [paper.id, paper.title, paper.authors, paper.abstract, paper.status]);
+  const changeField = (field: PaperEditorField, value: string) => {
+    setDraft((current) => current?.paperId === paper.id ? editPaperField(current, saved, field, value) : current);
+  };
 
   const handleSave = async () => {
-    const updates: Partial<Paper> = {
-      title: editedTitle,
-      authors: editedAuthors
-        .split(",")
-        .map((a) => a.trim())
-        .filter(Boolean),
-      ...(editedAbstract !== (paper.abstract ?? "")
-        ? { abstract: editedAbstract || null }
-        : {}),
-      status: editedStatus,
-    };
-
-    const success = await onUpdate(paper.id, updates);
-    if (success) {
-      setIsEditing(false);
-      toast.success("Paper updated successfully");
+    if (!activeDraft || conflicts.length || inFlight.current) return;
+    const candidate = activeDraft;
+    const updates = collectPaperUpdates(candidate, saved);
+    if (!Object.keys(updates).length) {
+      setDraft((current) => current === candidate ? null : current);
+      return;
+    }
+    inFlight.current = candidate;
+    setSaving(candidate);
+    setSaveError(null);
+    try {
+      if (await onUpdate(candidate.paperId, updates)) {
+        if (isMounted.current) {
+          setDraft((current) => current === candidate ? null : current);
+          toast.success("Paper updated successfully");
+        }
+      } else if (isMounted.current) setSaveError(candidate);
+    } catch (error) {
+      logger.error("Paper update failed", error);
+      if (isMounted.current) setSaveError(candidate);
+    } finally {
+      inFlight.current = null;
+      if (isMounted.current) setSaving(null);
     }
   };
 
   const handleCancel = () => {
-    setEditedTitle(paper.title);
-    setEditedAuthors(paper.authors.join(", "));
-    setEditedAbstract(paper.abstract || "");
-    setEditedStatus(paper.status);
-    setIsEditing(false);
+    if (!isSaving) setDraft(null);
   };
 
   const handleStatusChange = async (status: ReadingStatus) => {
@@ -201,6 +213,17 @@ export function PaperDetailView({
   return (
     <>
       <div className="p-6 max-w-4xl mx-auto">
+        {activeDraft && conflicts.length > 0 && (
+          <div role="alert" className="mb-3 rounded-control border border-warning bg-warning-bg p-3 text-small">
+            The saved {conflicts.join(", ")} changed while you were editing.
+            <button type="button" className="ml-2 font-semibold underline" onClick={() => setDraft(keepPaperChanges(activeDraft, saved))}>
+              Keep my edits
+            </button>
+          </div>
+        )}
+        {activeDraft && saveError === activeDraft && (
+          <p role="alert" className="mb-3 text-small text-destructive">Could not save the paper. Your edits are still here.</p>
+        )}
         <div className="bg-bg-surface rounded-lg border border-border-subtle shadow-sm">
           {/* Header */}
           <div className="p-6 border-b border-border-subtle">
@@ -213,7 +236,8 @@ export function PaperDetailView({
                   <input
                     type="text"
                     value={editedTitle}
-                    onChange={(e) => setEditedTitle(e.target.value)}
+                    disabled={isSaving}
+                    onChange={(e) => changeField("title", e.target.value)}
                     maxLength={255}
                     className="flex-1 text-2xl font-bold text-text-primary bg-bg-base border border-border-subtle rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary-500"
                     placeholder="Paper title..."
@@ -233,6 +257,7 @@ export function PaperDetailView({
                       <TooltipTrigger asChild>
                         <button
                           onClick={handleSave}
+                          disabled={isSaving || conflicts.length > 0}
                           className="rounded-control bg-primary-500 p-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                           aria-label="Save changes"
                         >
@@ -245,6 +270,7 @@ export function PaperDetailView({
                       <TooltipTrigger asChild>
                         <button
                           onClick={handleCancel}
+                          disabled={isSaving}
                           className="p-2 bg-bg-elevated text-text-secondary rounded-md hover:bg-bg-base transition-colors"
                           aria-label="Cancel"
                         >
@@ -309,7 +335,7 @@ export function PaperDetailView({
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <button
-                          onClick={() => setIsEditing(true)}
+                          onClick={() => setDraft({ paperId: paper.id, changes: {} })}
                           className="p-2 bg-bg-elevated text-text-secondary rounded-md hover:bg-bg-base transition-colors"
                           aria-label="Edit paper"
                         >
@@ -371,7 +397,8 @@ export function PaperDetailView({
                 <input
                   type="text"
                   value={editedAuthors}
-                  onChange={(e) => setEditedAuthors(e.target.value)}
+                    disabled={isSaving}
+                  onChange={(e) => changeField("authors", e.target.value)}
                   maxLength={1000}
                   className="w-full px-4 py-2 bg-bg-base border border-border-subtle rounded-md text-body text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
                   placeholder="Author 1, Author 2, et al."
@@ -392,8 +419,9 @@ export function PaperDetailView({
               {isEditing ? (
                 <select
                   value={editedStatus}
+                    disabled={isSaving}
                   onChange={(e) =>
-                    setEditedStatus(e.target.value as ReadingStatus)
+                    changeField("status", e.target.value)
                   }
                   className={`px-4 py-2 rounded-md border text-sm font-medium ${getStatusColor(editedStatus)} focus:outline-none focus:ring-2 focus:ring-primary-500`}
                 >
@@ -451,7 +479,8 @@ export function PaperDetailView({
               {isEditing ? (
                 <textarea
                   value={editedAbstract}
-                  onChange={(e) => setEditedAbstract(e.target.value)}
+                    disabled={isSaving}
+                  onChange={(e) => changeField("abstract", e.target.value)}
                   rows={8}
                   maxLength={10000}
                   className="w-full px-4 py-3 bg-bg-base border border-border-subtle rounded-md text-body text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500 resize-none"
