@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, useCallback } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -8,6 +9,7 @@ import { cn } from "@/lib/utils";
 interface ConfirmDialogProps {
   isOpen: boolean;
   onClose: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
   onConfirm: () => void;
   title: string;
   message: string;
@@ -15,6 +17,8 @@ interface ConfirmDialogProps {
   cancelText?: string;
   variant?: "danger" | "warning" | "info";
   isLoading?: boolean;
+  supplementalAction?: ReactNode;
+  disableConfirm?: boolean;
 }
 
 const VARIANT_STYLES = {
@@ -38,6 +42,7 @@ const VARIANT_STYLES = {
 export function ConfirmDialog({
   isOpen,
   onClose,
+  onCloseAutoFocus,
   onConfirm,
   title,
   message,
@@ -45,6 +50,8 @@ export function ConfirmDialog({
   cancelText = "Cancel",
   variant = "danger",
   isLoading = false,
+  supplementalAction,
+  disableConfirm = false,
 }: ConfirmDialogProps) {
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
@@ -60,7 +67,7 @@ export function ConfirmDialog({
   }, [isOpen]);
 
   const handleConfirm = () => {
-    if (!isLoading) {
+    if (!isLoading && !disableConfirm) {
       onConfirm();
     }
   };
@@ -87,10 +94,10 @@ export function ConfirmDialog({
                 : confirmButtonRef.current;
             target?.focus();
           }}
-          onCloseAutoFocus={(event) => {
+          onCloseAutoFocus={onCloseAutoFocus ?? ((event) => {
             event.preventDefault();
             previouslyFocusedRef.current?.focus();
-          }}
+          })}
           className="fixed left-1/2 top-1/2 z-modal-stacked w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-surface bg-bg-surface shadow-lg border border-border-moderate animate-in zoom-in-95 duration-fast"
         >
           {/* Header */}
@@ -129,6 +136,8 @@ export function ConfirmDialog({
             </Button>
           </div>
 
+          {supplementalAction && <div className="px-6 pb-4">{supplementalAction}</div>}
+
           {/* Actions */}
           <div className="flex gap-3 px-6 py-4 bg-bg-elevated border-t border-border-subtle">
             <Button
@@ -146,7 +155,7 @@ export function ConfirmDialog({
               ref={confirmButtonRef}
               type="button"
               onClick={handleConfirm}
-              disabled={isLoading}
+              disabled={isLoading || disableConfirm}
               aria-live="polite"
               aria-atomic="true"
               variant={variant === "danger" ? "destructive" : "default"}
