@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useDialogFocusReturn } from "../../../hooks/useDialogFocusReturn";
+import { Fragment, useEffect, useState } from "react";
 import type { MouseEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { BookOpen, Check, FileText, Lightbulb, Plus, SquareCheck, X } from "lucide-react";
@@ -31,7 +32,7 @@ export function MobileTabBar() {
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [creating, setCreating] = useState<CreateView | null>(null);
   const [createFailed, setCreateFailed] = useState(false);
-  const returnFocusRef = useRef<HTMLButtonElement | null>(null);
+  const sheetFocus = useDialogFocusReturn();
   const { currentView, isMobileSidebarOpen, setIsMobileSidebarOpen, userId } =
     useAppStore(useShallow((state) => ({
       currentView: state.currentView,
@@ -54,7 +55,7 @@ export function MobileTabBar() {
   }, [sheet]);
 
   const openSheet = (nextSheet: Sheet, event: MouseEvent<HTMLButtonElement>) => {
-    returnFocusRef.current = event.currentTarget;
+    sheetFocus.remember(event.currentTarget);
     setCreateFailed(false);
     setSheet(nextSheet);
   };
@@ -161,10 +162,7 @@ export function MobileTabBar() {
           <Dialog.Content
             aria-modal="true"
             aria-describedby={undefined}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              returnFocusRef.current?.focus({ preventScroll: true });
-            }}
+            onCloseAutoFocus={sheetFocus.restore}
             className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[calc(100dvh-1rem)] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-xl border-x border-t border-border-subtle bg-bg-elevated p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-lg lg:hidden"
           >
             <Dialog.Title className="pr-12 font-serif text-lg font-bold text-text-primary">{title}</Dialog.Title>

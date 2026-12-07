@@ -1,3 +1,4 @@
+import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X, Keyboard } from "lucide-react";
 import { useState, useEffect } from "react";
@@ -82,6 +83,7 @@ const SHORTCUTS: ShortcutSection[] = [
 ];
 
 export function ShortcutsDialog() {
+  const { remember, restore } = useDialogFocusReturn();
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -142,11 +144,14 @@ export function ShortcutsDialog() {
 
       if (e.key === "?" && e.shiftKey) {
         e.preventDefault();
-        setOpen((prev) => !prev);
+        if (!open) remember();
+        setOpen(!open);
       }
     };
 
-    const handleCustomEvent = () => {
+    const handleCustomEvent = (event: Event) => {
+      if (open) return;
+      remember(event instanceof CustomEvent && event.detail instanceof HTMLElement ? event.detail : document.activeElement);
       setOpen(true);
     };
 
@@ -157,7 +162,7 @@ export function ShortcutsDialog() {
       document.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("open-shortcuts-help", handleCustomEvent);
     };
-  }, []);
+  }, [open, remember]);
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -166,6 +171,7 @@ export function ShortcutsDialog() {
         <Dialog.Content
           className="fixed left-[50%] top-[50%] z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-xl translate-x-[-50%] translate-y-[-50%] flex-col overflow-hidden rounded-surface border border-border-subtle bg-bg-surface p-0 shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus animate-slide-in"
           aria-describedby={undefined}
+          onCloseAutoFocus={restore}
         >
           <div className="flex items-center justify-between p-4 border-b border-border-subtle bg-bg-elevated/50">
             <div className="flex items-center gap-2">
