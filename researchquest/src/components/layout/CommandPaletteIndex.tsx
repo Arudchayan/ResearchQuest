@@ -157,9 +157,11 @@ function SearchResultsGroup({ entries, onSelect }: {
 /** Store-backed search index — mounted only while the palette is open. */
 export function CommandPaletteIndex({
   onOpenChange,
+  onActionClose,
   onOpenDataManagement,
 }: {
   onOpenChange: (open: boolean) => void;
+  onActionClose: () => void;
   onOpenDataManagement: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -226,37 +228,37 @@ export function CommandPaletteIndex({
   // Navigation handlers using App's custom routing
   const handleNavigate = (view: AppView) => {
     navigateToView(view);
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleSelectNote = (note: any) => {
     setSelectedNote(note);
     navigateToView("notes", `/notes/${note.id}`);
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleSelectPaper = (paper: any) => {
     setSelectedPaper(paper);
     navigateToView("papers", `/papers/${paper.id}`);
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleSelectIdea = (idea: any) => {
     setSelectedIdea(idea);
     navigateToView("ideas", `/ideas/${idea.id}`);
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleSelectTask = (task: any) => {
     setSelectedTask(task);
     navigateToView("tasks", `/tasks/${task.id}`);
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleSelectTopic = (topic: any) => {
     setSelectedTopic(topic);
     navigateToView("topics", `/topics/${topic.id}`);
-    onOpenChange(false);
+    onActionClose();
   };
 
   // Honest "New X" actions: create the entity for real, then deep-link to it.
@@ -271,7 +273,7 @@ export function CommandPaletteIndex({
       setSelectedNote(created);
       navigateToView("notes", `/notes/${created.id}`);
     }
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleCreateIdea = async (title?: string) => {
@@ -282,7 +284,7 @@ export function CommandPaletteIndex({
       setSelectedIdea(created);
       navigateToView("ideas", `/ideas/${created.id}`);
     }
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleCreateTask = async (title?: string) => {
@@ -293,7 +295,7 @@ export function CommandPaletteIndex({
       setSelectedTask(created);
       navigateToView("tasks", `/tasks/${created.id}`);
     }
-    onOpenChange(false);
+    onActionClose();
   };
 
   const selectEntry = (entry: SearchEntry) => {
@@ -311,12 +313,12 @@ export function CommandPaletteIndex({
     setTimeout(() => {
       document.body.classList.remove("theme-transitioning");
     }, 300);
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleToggleZenMode = () => {
     useAppStore.getState().toggleZenMode();
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleExport = async () => {
@@ -324,7 +326,7 @@ export function CommandPaletteIndex({
       useAppStore.getState();
     if (!user?.id) {
       toast.error("Sign in to export your data.");
-      onOpenChange(false);
+      onActionClose();
       return;
     }
 
@@ -353,7 +355,7 @@ export function CommandPaletteIndex({
         error instanceof Error ? error.message : "Backup export failed",
       );
     }
-    onOpenChange(false);
+    onActionClose();
   };
 
   const updateQuery = (next: string) => {
@@ -535,7 +537,7 @@ export function CommandPaletteIndex({
                 document.dispatchEvent(
                   new CustomEvent("open-shortcuts-help"),
                 );
-                onOpenChange(false);
+                onActionClose();
               }}
             >
               <Keyboard />
