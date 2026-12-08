@@ -1,3 +1,4 @@
+import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
 import { DataManagementDialog } from "../settings/DataManagementDialog";
@@ -10,6 +11,7 @@ const CommandPaletteIndex = lazyWithReload(() =>
 
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
+  const dataFocus = useDialogFocusReturn();
   const [showDataDialog, setShowDataDialog] = useState(false);
 
   const focusOrigin = useRef<HTMLElement | null>(null);
@@ -90,14 +92,19 @@ export function CommandPalette() {
           <CommandPaletteIndex
             onOpenChange={(nextOpen) => { if (!nextOpen) dismiss(); }}
             onActionClose={closeForAction}
+            onOpenShortcuts={() => {
+              document.dispatchEvent(new CustomEvent("open-shortcuts-help", { detail: focusOrigin.current }));
+              closeForAction();
+            }}
             onOpenDataManagement={() => {
+              dataFocus.remember(focusOrigin.current);
               setShowDataDialog(true);
               closeForAction();
             }}
           />
         </Suspense>
       )}
-      <DataManagementDialog open={showDataDialog} onClose={() => setShowDataDialog(false)} />
+      <DataManagementDialog open={showDataDialog} onClose={() => setShowDataDialog(false)} onCloseAutoFocus={dataFocus.restore} />
     </>
   );
 }

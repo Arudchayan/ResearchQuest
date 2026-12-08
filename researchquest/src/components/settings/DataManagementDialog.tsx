@@ -99,12 +99,13 @@ function ImportPreviewActions({ newRecords, newTopicLinks, selectedRecords, isIm
   );
 }
 
-interface DataManagementDialogProps { open: boolean; onClose: () => void; }
+interface DataManagementDialogProps { open: boolean; onClose: () => void; onCloseAutoFocus?: (event: Event) => void; }
 
-export function DataManagementDialog({ open, onClose }: DataManagementDialogProps) {
+export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataManagementDialogProps) {
   const { user, notes, papers, ideas, topics, tasks } = useAppStore(useShallow((state) => ({
     user: state.user, notes: state.notes, papers: state.papers, ideas: state.ideas, topics: state.topics, tasks: state.tasks || [],
   })));
+  const dialogContentRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [activeTab, setActiveTab] = useState("export");
   const [exportSelection, setExportSelection] = useState({ user: true, ...Object.fromEntries(ENTITY_KEYS.map((key) => [key, true])) } as Selection & { user: boolean });
@@ -229,7 +230,7 @@ export function DataManagementDialog({ open, onClose }: DataManagementDialogProp
 
   return <><Dialog.Root open={open} modal={!showClearConfirm} onOpenChange={(isOpen) => !isOpen && onClose()}><Dialog.Portal>
     <Dialog.Overlay className="fixed inset-0 z-[60] bg-overlay backdrop-blur-sm animate-in fade-in duration-fast" />
-    <Dialog.Content className="fixed left-1/2 top-1/2 z-[60] flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-surface border border-border-subtle bg-bg-surface shadow-lg outline-none animate-in zoom-in-95 duration-fast">
+    <Dialog.Content ref={dialogContentRef} onCloseAutoFocus={(event) => { if (!dialogContentRef.current) onCloseAutoFocus?.(event); }} className="fixed left-1/2 top-1/2 z-[60] flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-surface border border-border-subtle bg-bg-surface shadow-lg outline-none animate-in zoom-in-95 duration-fast">
       <header className="flex items-start justify-between gap-4 border-b border-border-subtle bg-bg-elevated px-4 py-4 sm:px-6"><div className="flex min-w-0 items-center gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-info-bg text-info"><Database className="h-5 w-5" aria-hidden="true" /></div><div><Dialog.Title className="font-serif text-subtitle text-text-primary">Data Management</Dialog.Title><Dialog.Description className="text-small text-text-secondary">Create a complete backup, preview a restore, or clear this account’s research data.</Dialog.Description></div></div><Dialog.Close asChild><button className="rounded-control p-2 text-text-secondary transition-colors hover:bg-bg-base hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" aria-label="Close data management"><X className="h-5 w-5" aria-hidden="true" /></button></Dialog.Close></header>
       <Tabs.Root value={activeTab} onValueChange={setActiveTab} className="flex min-h-0 flex-1 flex-col"><Tabs.List aria-label="Data management actions" className="flex shrink-0 gap-4 overflow-x-auto border-b border-border-subtle px-4 pt-3 sm:px-6">{([["export", "Export Data"], ["import", "Import Data"], ["clear", "Clear data"]] as const).map(([value, label]) => <Tabs.Trigger key={value} value={value} className="border-b-2 border-transparent px-1 pb-3 text-small font-medium text-text-secondary outline-none transition-colors data-[state=active]:border-primary-500 data-[state=active]:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">{label}</Tabs.Trigger>)}</Tabs.List>
         <div className="min-h-0 overflow-y-auto p-4 sm:p-6">{panelError || <>

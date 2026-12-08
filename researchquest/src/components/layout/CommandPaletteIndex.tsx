@@ -159,9 +159,11 @@ export function CommandPaletteIndex({
   onOpenChange,
   onActionClose,
   onOpenDataManagement,
+  onOpenShortcuts,
 }: {
   onOpenChange: (open: boolean) => void;
   onActionClose: () => void;
+  onOpenShortcuts?: () => void;
   onOpenDataManagement: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -534,10 +536,11 @@ export function CommandPaletteIndex({
 
             <Command.Item
               onSelect={() => {
-                document.dispatchEvent(
-                  new CustomEvent("open-shortcuts-help"),
-                );
-                onActionClose();
+                if (onOpenShortcuts) onOpenShortcuts();
+                else {
+                  document.dispatchEvent(new CustomEvent("open-shortcuts-help"));
+                  onActionClose();
+                }
               }}
             >
               <Keyboard />

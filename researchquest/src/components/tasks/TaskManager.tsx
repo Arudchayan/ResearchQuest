@@ -1,3 +1,4 @@
+import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useFilteredList } from "../../hooks/useFilteredList";
 import {
@@ -63,6 +64,7 @@ export function TaskManager() {
     "all",
   );
   const [projectFilter, setProjectFilter] = useState<string>("all");
+  const taskFocus = useDialogFocusReturn();
   const [showAddModal, setShowAddModal] = useState(false);
   const [isLearningHandoff, setIsLearningHandoff] = useState(false);
   const [learningReturnUrl, setLearningReturnUrl] = useState(`${ATLAS_ORIGIN}/`);
@@ -81,7 +83,7 @@ export function TaskManager() {
     if (el) {
       el.scrollIntoView({ block: "nearest" });
     }
-  }, []);
+  }, [taskFocus.remember]);
 
   // Form state
   const [formTitle, setFormTitle] = useState("");
@@ -106,6 +108,7 @@ export function TaskManager() {
       setIsLearningHandoff(true);
       setLearningReturnUrl(draft.lessonUrl || `${ATLAS_ORIGIN}/`);
       setTaskSaveError(null);
+      taskFocus.remember(null);
       setShowAddModal(true);
       window.history.replaceState(window.history.state, "", clearLearningTaskHandoff(url));
     };
@@ -117,13 +120,13 @@ export function TaskManager() {
       unsubscribe();
       window.removeEventListener("popstate", applyHandoff);
     };
-  }, []);
+  }, [taskFocus.remember]);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => {
       setUserId(user?.id);
     });
-  }, []);
+  }, [taskFocus.remember]);
 
   const projectIdsInUse = useMemo(() => {
     const ids = new Set<string>();
@@ -294,7 +297,8 @@ export function TaskManager() {
     setFormProjectId("");
   };
 
-  const handleEditClick = (task: Task) => {
+  const handleEditClick = (task: Task, opener?: HTMLElement) => {
+    taskFocus.remember(opener);
     setEditingTask(task);
     setFormTitle(task.title);
     setFormDescription(task.description || "");
@@ -423,7 +427,7 @@ export function TaskManager() {
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
-            <Button type="button" onClick={() => setShowAddModal(true)}>
+            <Button type="button" onClick={(event) => { taskFocus.remember(event.currentTarget); setShowAddModal(true); }}>
               <Plus aria-hidden="true" />
               New Task
             </Button>
@@ -606,7 +610,7 @@ export function TaskManager() {
                 : "Create a new task or adjust filters to see more items."
             }
             action={
-              <Button type="button" onClick={() => setShowAddModal(true)}>
+              <Button type="button" onClick={(event) => { taskFocus.remember(event.currentTarget); setShowAddModal(true); }}>
                 <Plus aria-hidden="true" />
                 New Task
               </Button>
@@ -646,6 +650,7 @@ export function TaskManager() {
       {/* Add/Edit Modal */}
       <FormDialog
         isOpen={showAddModal || editingTask !== null}
+        onCloseAutoFocus={taskFocus.restore}
         onClose={() => {
           setShowAddModal(false);
           setTaskSaveError(null);

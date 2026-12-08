@@ -17,6 +17,7 @@ interface CitationDialogProps {
   paper: Paper;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
 type CitationFormat = "bibtex" | "apa" | "mla" | "chicago" | "harvard";
@@ -25,6 +26,7 @@ export function CitationDialog({
   paper,
   isOpen,
   onOpenChange,
+  onCloseAutoFocus,
 }: CitationDialogProps) {
   const [format, setFormat] = useState<CitationFormat>("bibtex");
   const [citation, setCitation] = useState("");
@@ -85,6 +87,7 @@ export function CitationDialog({
         <Dialog.Content
           className="fixed left-[50%] top-[50%] max-h-[85vh] w-[90vw] max-w-[600px] translate-x-[-50%] translate-y-[-50%] rounded-xl bg-bg-surface shadow-lift focus:outline-none z-50 animate-slide-in border border-border-moderate flex flex-col overflow-hidden"
           aria-describedby={undefined}
+          onCloseAutoFocus={onCloseAutoFocus}
         >
           <div className="flex items-center justify-between p-6 pb-2">
             <div className="flex items-center gap-3">
