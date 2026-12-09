@@ -78,3 +78,43 @@ test("backup restore adds only new records and preserves existing ones", async (
     title: newNote.title, markdown_body: newNote.markdown_body,
   })]);
 });
+
+test("Data & Backup explains when the selected export exceeds the restore limit", async ({ page, context }) => {
+  await enableDemoMode(context);
+  await gotoDemoView(page, "/");
+  await page.getByRole("button", { name: "Go to full workspace" }).click();
+  await page.getByRole("button", { name: "Data & Backup" }).click();
+  const dialog = page.getByRole("dialog", { name: "Data Management" });
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: /Download Backup/ }).click();
+  const original = JSON.parse((await readFile(await (await download).path())).toString());
+  const fixture = {
+    metadata: original.metadata,
+    papers: [], tasks: [], ideas: [], topics: [], topicNotes: [], topicPapers: [], topicIdeas: [], user: null,
+    notes: Array.from({ length: 220 }, (_, index) => ({
+      ...original.notes[0],
+      id: `55555555-5555-4555-8555-${String(index).padStart(12, "0")}`,
+      markdown_body: "",
+    })),
+  };
+  const limit = 5 * 1024 * 1024;
+  const room = limit - Buffer.byteLength(JSON.stringify(fixture));
+  const body = "🌱".repeat(Math.floor(room / (4 * fixture.notes.length)));
+  for (const note of fixture.notes) note.markdown_body = body;
+  fixture.notes[0].markdown_body += "a".repeat(limit - Buffer.byteLength(JSON.stringify(fixture)));
+  await dialog.getByRole("tab", { name: "Import Data" }).click();
+  await dialog.getByLabel("Select a ResearchQuest JSON backup").setInputFiles({
+    name: "notes.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(fixture)),
+  });
+  await dialog.getByRole("button", { name: "Import 220 new records" }).click();
+  await expect(dialog.getByText("Import complete")).toBeVisible();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "Data & Backup" }).click();
+  await dialog.getByRole("tab", { name: "Export Data" }).click();
+  const downloads: string[] = [];
+  page.on("download", file => downloads.push(file.suggestedFilename()));
+  await dialog.getByRole("button", { name: /Download Backup/ }).click();
+  await expect(dialog.getByRole("alert")).toContainText("5 MiB restore limit");
+  expect(downloads).toEqual([]);
+});
