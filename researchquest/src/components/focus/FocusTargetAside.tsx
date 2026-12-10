@@ -243,7 +243,7 @@ export function FocusTargetAside({
                     }}
                     className="h-auto min-h-11 px-0 py-0 text-small"
                     title={`Open all ${group.title.toLowerCase()}`}
-                    aria-label={`Open the full ${group.title.toLowerCase()} view`}
+                    aria-label={`View all ${group.title.toLowerCase()}`}
                   >
                     View all
                   </Button>

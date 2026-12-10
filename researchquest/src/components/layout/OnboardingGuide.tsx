@@ -171,7 +171,7 @@ function WelcomeGuide({ storageKey }: { storageKey: string }) {
                 size="sm"
                 onClick={previousStep}
                 disabled={stepIndex === 0}
-                aria-label="Previous onboarding tip"
+                aria-label="Back to the previous onboarding tip"
               >
                 Back
               </Button>
@@ -180,7 +180,7 @@ function WelcomeGuide({ storageKey }: { storageKey: string }) {
                 size="sm"
                 onClick={isLastStep ? handleDismiss : nextStep}
                 aria-label={
-                  isLastStep ? "Complete onboarding" : "Next onboarding tip"
+                  isLastStep ? "Done with onboarding" : "Next tip (onboarding)"
                 }
               >
                 {isLastStep ? "Done" : "Next tip"}
