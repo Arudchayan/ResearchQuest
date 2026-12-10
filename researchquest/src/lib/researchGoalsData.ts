@@ -86,7 +86,17 @@ export async function removeResearchGoal(userId: string, id: string): Promise<Re
 export async function restoreResearchGoal(userId: string, goal: ResearchGoal): Promise<ResearchGoal> {
   requireOwner(userId);
   if (goal.user_id !== userId) throw new Error("This goal belongs to another account.");
-  const { data, error } = await supabase.from(GOALS_TABLE).insert(goal).select("*").single();
-  if (error || !data) throw new Error("Could not restore the research goal.");
-  return data as ResearchGoal;
+  const inserted = await supabase
+    .from(GOALS_TABLE)
+    .upsert(goal, { onConflict: "id", ignoreDuplicates: true })
+    .select("*")
+    .maybeSingle();
+  if (inserted.error) throw new Error("Could not restore the research goal.");
+  if (inserted.data) return inserted.data as ResearchGoal;
+
+  // A retried Undo may find the goal already restored. Do not overwrite later edits.
+  const existing = await supabase.from(GOALS_TABLE).select("*")
+    .eq("id", goal.id).eq("user_id", userId).maybeSingle();
+  if (existing.error || !existing.data) throw new Error("Could not restore the research goal.");
+  return existing.data as ResearchGoal;
 }

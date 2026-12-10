@@ -49,6 +49,18 @@ describe("Research Goals data in the demo adapter", () => {
     expect(await readResearchGoals(owner)).toEqual([goal]);
   });
 
+  it("restores once even on concurrent retries and never overwrites a newer edit", async () => {
+    const original = (await readResearchGoals(owner))[0];
+    const snapshot = await removeResearchGoal(owner, original.id);
+    await Promise.all([restoreResearchGoal(owner, snapshot), restoreResearchGoal(owner, snapshot)]);
+    expect((await readResearchGoals(owner)).filter((goal) => goal.id === original.id)).toHaveLength(1);
+    await saveResearchGoal(owner, { ...draft, title: "Newer title", progress: 9 }, original.id);
+    expect(await restoreResearchGoal(owner, snapshot)).toMatchObject({ title: "Newer title", progress: 9 });
+    const matches = (await readResearchGoals(owner)).filter((goal) => goal.id === original.id);
+    expect(matches).toHaveLength(1);
+    expect(matches[0]).toMatchObject({ title: "Newer title", progress: 9 });
+  });
+
   it("loads beyond the first 500 rows", async () => {
     await demoSupabase.from("research_goals").insert(
       Array.from({ length: 501 }, (_, i) => ({
