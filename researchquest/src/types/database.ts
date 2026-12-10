@@ -57,7 +57,7 @@ export interface Paper {
   source_url?: string | null;
   status: ReadingStatus;
   topic_ids?: string[];
-  abstract?: string;
+  abstract?: string | null;
   publication_date?: string;
   created_at: string;
   updated_at: string;
