@@ -184,6 +184,9 @@ function matchesFilter(
       return actual === filter.value;
     case "neq":
       return actual !== filter.value;
+    case "imatch":
+      return typeof actual === "string" && filter.value instanceof RegExp &&
+        filter.value.test(actual);
     case "gt":
       return compareValues(actual, filter.value) > 0;
     case "gte":
@@ -429,6 +432,11 @@ class DemoQuery {
 
   eq(column: string, value: unknown): this {
     this.filters.push({ column, operator: "eq", value });
+    return this;
+  }
+
+  regexIMatch(column: string, pattern: string): this {
+    this.filters.push({ column, operator: "imatch", value: new RegExp(pattern, "i") });
     return this;
   }
 
