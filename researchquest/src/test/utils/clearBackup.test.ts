@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { downloadClearBackup } from "../../utils/clearBackup";
 import { importData } from "../../utils/import";
 
-const { download, from } = vi.hoisted(() => ({ download: vi.fn(), from: vi.fn() }));
-vi.mock("../../lib/supabase", () => ({ supabase: { from } }));
+const { download, from, rpc } = vi.hoisted(() => ({ download: vi.fn(), from: vi.fn(), rpc: vi.fn() }));
+vi.mock("../../lib/supabase", () => ({ supabase: { from, rpc } }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn() } }));
 vi.mock("../../utils/export", () => ({ downloadBackup: download }));
 
@@ -14,26 +14,22 @@ const rows: Record<string, { id: string; user_id: string }[]> = {
   notes: [{ id: "note-a", user_id: "owner" }, { id: "note-b", user_id: "owner" }],
   topic_quests: [quest],
 };
-const ownerQuery = vi.fn();
-let breakNotes = false;
+const fingerprint = "a".repeat(64);
+const snapshot = {
+  fingerprint,
+  rows: { notes: rows.notes, papers: [], ideas: [], tasks: [], topics: rows.topics,
+    topicNotes: [], topicPapers: [], topicIdeas: [], topicQuests: rows.topic_quests },
+};
 let destination: Map<string, Map<string, unknown>>;
 const writes: string[] = [];
 
 beforeEach(() => {
   vi.clearAllMocks();
-  breakNotes = false;
+  rpc.mockReset().mockResolvedValue({ data: snapshot, error: null });
   destination = new Map();
   writes.length = 0;
   from.mockImplementation((table: string) => ({
     select: () => ({
-      eq: (...args: unknown[]) => {
-        ownerQuery(table, ...args);
-        return { order: () => ({ range: async (fromIndex: number) => {
-          const tableRows = rows[table] ?? [];
-          if (table === "notes" && fromIndex === 1 && breakNotes) return { data: null, count: null, error: new Error("fixture") };
-          return { data: tableRows.slice(fromIndex, fromIndex + 1), count: tableRows.length, error: null };
-        } }) };
-      },
       in: (_column: string, ids: string[]) => ({ count: ids.filter(id => destination.get(table)?.has(id)).length, error: null }),
     }),
     upsert: (records: { id: string }[], options: { ignoreDuplicates: boolean }) => {
@@ -55,10 +51,10 @@ function jsonFile(payload: unknown) {
 }
 
 describe("backup before clear", () => {
-  it("reads every owner-scoped page, restores the quest after its topic and preserves it on repeat", async () => {
-    await downloadClearBackup("owner");
-    expect(ownerQuery).toHaveBeenCalledTimes(10);
-    expect(ownerQuery.mock.calls.every(args => args.slice(1).join(":") === "user_id:owner")).toBe(true);
+  it("downloads a coherent snapshot, restores the quest after its topic and preserves it on repeat", async () => {
+    const receipt = await downloadClearBackup("owner");
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("research_clear_snapshot");
+    expect(receipt).toMatchObject({ ownerId: "owner", fingerprint });
     const [backup, options] = download.mock.calls[0];
     expect(options).toEqual({ requireRestorable: true });
     expect(backup.notes).toHaveLength(2);
@@ -70,12 +66,13 @@ describe("backup before clear", () => {
     expect(await importData(file, "destination")).toEqual({ success: true, imported: 0, skipped: 4 });
     expect(destination.get("topic_quests")?.size).toBe(1);
   });
-  it("does not download on a later-page error and retries a complete backup", async () => {
-    breakNotes = true;
-    await expect(downloadClearBackup("owner")).rejects.toThrow(/complete backup of notes/);
+  it("does not download an incomplete or failed snapshot and retries normally", async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: new Error("fixture") });
+    await expect(downloadClearBackup("owner")).rejects.toThrow(/complete backup/);
+    rpc.mockResolvedValueOnce({ data: { ...snapshot, rows: { ...snapshot.rows, notes: undefined } }, error: null });
+    await expect(downloadClearBackup("owner")).rejects.toThrow(/incomplete/);
     expect(download).not.toHaveBeenCalled();
     expect(writes).toEqual([]);
-    breakNotes = false;
     await downloadClearBackup("owner");
     expect(download).toHaveBeenCalledTimes(1);
   });
