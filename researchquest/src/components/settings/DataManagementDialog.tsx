@@ -270,7 +270,27 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
       <Tabs.Root value={activeTab} onValueChange={setActiveTab} className="flex min-h-0 flex-1 flex-col"><Tabs.List aria-label="Data management actions" className="flex shrink-0 gap-4 overflow-x-auto border-b border-border-subtle px-4 pt-3 sm:px-6">{([["export", "Export Data"], ["import", "Import Data"], ["clear", "Clear data"]] as const).map(([value, label]) => <Tabs.Trigger key={value} value={value} className="border-b-2 border-transparent px-1 pb-3 text-small font-medium text-text-secondary outline-none transition-colors data-[state=active]:border-primary-500 data-[state=active]:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">{label}</Tabs.Trigger>)}</Tabs.List>
         <div className={activeTab === "export" && !panelError ? "flex min-h-0 flex-1 flex-col" : "min-h-0 overflow-y-auto p-4 sm:p-6"}>{panelError || <>
           <Tabs.Content value="export" className="min-h-0 flex-1 outline-none data-[state=active]:flex data-[state=active]:flex-col">
-            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-6"><section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><p className="text-small font-medium text-text-primary">Backup contents</p><p className="mt-1 text-small text-text-secondary">Your download contains the selected records below{exportSelection.user ? ", your profile and progress" : ""}, plus all topic connections stored for this account.</p><p className="mt-3 font-mono text-small tabular-nums text-text-primary">{selectedCount(exportCounts, exportSelection)} selected research records</p></section>{checkboxes(exportCounts, exportSelection, (key, checked) => setExportSelection((current) => ({ ...current, [key]: checked })), "included")}<label className="flex min-h-12 items-center gap-3 rounded-control border border-border-subtle bg-bg-base p-3 text-small has-[:checked]:border-border-strong has-[:checked]:bg-bg-elevated"><input type="checkbox" checked={exportSelection.user} onChange={(event) => setExportSelection((current) => ({ ...current, user: event.target.checked }))} className="h-4 w-4 accent-primary-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" /><span className="text-text-primary">Profile and progress <span className="ml-2 text-caption text-text-tertiary">included</span></span></label></div>
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
+              <section className="rounded-surface border border-border-subtle bg-bg-elevated p-4">
+                <p className="text-small font-medium text-text-primary">Backup contents</p>
+                <p className="mt-1 text-small text-text-secondary">
+                  Your download contains the selected records below{exportSelection.user ? ", your profile and progress" : ""}, plus all topic connections stored for this account.
+                </p>
+                <p className="mt-3 font-mono text-small tabular-nums text-text-primary">
+                  {selectedCount(exportCounts, exportSelection)} selected research records
+                </p>
+              </section>
+              {checkboxes(exportCounts, exportSelection, (key, checked) => setExportSelection((current) => ({ ...current, [key]: checked })), "included")}
+              <label className="flex min-h-12 items-center gap-3 rounded-control border border-border-subtle bg-bg-base p-3 text-small has-[:checked]:border-border-strong has-[:checked]:bg-bg-elevated">
+                <input
+                  type="checkbox"
+                  checked={exportSelection.user}
+                  onChange={(event) => setExportSelection((current) => ({ ...current, user: event.target.checked }))}
+                  className="h-4 w-4 accent-primary-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+                />
+                <span className="text-text-primary">Profile and progress <span className="ml-2 text-caption text-text-tertiary">included</span></span>
+              </label>
+            </div>
             <div className="flex shrink-0 flex-col items-end justify-end gap-3 border-t border-border-subtle px-4 py-3 sm:flex-row sm:items-center sm:px-6">
               <p role="alert" className="w-full text-small text-destructive empty:sr-only sm:flex-1">{exportMessage}</p>
               <button type="button" onClick={handleExport} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface transition-colors hover:bg-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"><Download className="h-4 w-4" aria-hidden="true" />Download Backup <span className="font-mono tabular-nums">({selectedCount(exportCounts, exportSelection)} records)</span></button>
