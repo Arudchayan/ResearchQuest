@@ -45,7 +45,8 @@ for (const [label, title, close] of [
 ] as const) {
   for (const dismiss of ["Escape", "button"] as const) {
     test(`${label} returns focus and next Tab after ${dismiss}`, async ({ page }) => {
-      const opener = page.getByRole("button", { name: label, exact: true }).first();
+      const name = label === "User profile" ? /user profile$/i : label;
+      const opener = page.getByRole("button", { name, exact: true }).first();
       await rememberNextTab(page, opener);
       await page.keyboard.press("Enter");
       const dialog = page.getByRole("dialog", { name: title });
