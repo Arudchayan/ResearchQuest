@@ -157,7 +157,7 @@ export function TopicSelector({ entityId, entityType }: TopicSelectorProps) {
           <div className="flex gap-2">
             <select
               aria-label="Add an existing topic"
-              className="flex-1 rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus"
+              className="flex-1 rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
               onChange={(event) => {
                 const topic = topicsMap.get(event.target.value);
                 if (topic) {
@@ -188,12 +188,12 @@ export function TopicSelector({ entityId, entityType }: TopicSelectorProps) {
             onChange={(event) => setNewTopicName(event.target.value)}
             placeholder="e.g. Literature Review"
             maxLength={50}
-            className="flex-1 rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-focus"
+            className="flex-1 rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-focus"
           />
           <button
             onClick={() => void handleCreate()}
             disabled={creating || !newTopicName.trim()}
-            className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-3 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-3 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {creating ? (
               <Loader2 className="w-4 h-4 animate-spin" />
