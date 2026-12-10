@@ -2,8 +2,9 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { useDataSync } from "../../hooks/useDataSync";
 import { useAppStore } from "../../store/appStore";
-import { mockPaper, mockSupabaseClient } from "../mocks/supabase";
+import { mockIdea, mockPaper, mockSupabaseClient } from "../mocks/supabase";
 import { cacheKeyForList, clearListCache, writeListCache } from "../../lib/idbCache";
+import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import type { Note } from "../../types/database";
 
 function queryResult<T>(result: { data: T[] | null; error: { message: string } | null }) {
@@ -11,6 +12,8 @@ function queryResult<T>(result: { data: T[] | null; error: { message: string } |
   builder.select = vi.fn().mockReturnValue(builder);
   builder.eq = vi.fn().mockReturnValue(builder);
   builder.gte = vi.fn().mockReturnValue(builder);
+  builder.range = vi.fn().mockReturnValue(builder);
+  builder.or = vi.fn().mockReturnValue(builder);
   builder.order = vi.fn().mockReturnValue(builder);
   builder.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
   builder.then = (onFulfilled?: (value: typeof result) => unknown) =>
@@ -225,4 +228,224 @@ describe("useDataSync sync errors", () => {
     notify("papers", { eventType: "DELETE", old: { id: mockPaper.id } });
     expect(useAppStore.getState().selectedPaper).toBeNull();
   });
+});
+
+const firstPage = Array.from({ length: 100 }, (_, i) => ({
+  ...cachedNote, id: `page-${String(i + 1).padStart(3, "0")}`,
+}));
+const older = { ...cachedNote, id: "page-101" };
+const linked = { ...cachedNote, id: "page-102" };
+const control = () => useLibraryPagingStore.getState().pages.notes;
+
+test("retries an older page, then follows a moved first-page boundary without losing a draft", async () => {
+  const results = [
+    { data: firstPage, error: null },
+    { data: null, error: { message: "Older page unavailable" } },
+    { data: [older, linked], error: null },
+    { data: [{ ...cachedNote, id: "page-000" }, ...firstPage.slice(0, 99)], error: null },
+    { data: [firstPage[99], older, linked], error: null },
+  ];
+  const queries = results.map(result => queryResult<Note>(result));
+  let calls = 0;
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "notes" ? queries[calls++] : queryResult({ data: [], error: null }));
+  renderHook(() => useDataSync("user-1"));
+  await waitFor(() => expect(control()).toBeDefined());
+  expect(calls).toBe(1);
+  expect(queries[0].range).toHaveBeenCalledWith(0, 99);
+  const draft = { ...linked, markdown_body: "Unsaved draft" };
+  act(() => {
+    useAppStore.getState().setNotes([...firstPage, linked]);
+    useAppStore.getState().setSelectedNote(draft);
+  });
+  await act(() => control()!.loadOlder());
+  expect(control()?.error).toBe("Older page unavailable");
+  await act(() => control()!.loadOlder());
+  expect(control()?.done).toBe(true);
+  expect(useAppStore.getState().notes).toEqual([...firstPage, older, linked]);
+  for (const query of queries.slice(1, 3)) {
+    expect(query.or).toHaveBeenCalledWith(expect.stringContaining('id.gt."page-100"'));
+  }
+  act(() => useAppStore.getState().retryDataSync("notes"));
+  await waitFor(() => expect(control()?.done).toBe(false));
+  expect(calls).toBe(4);
+  expect(useAppStore.getState().notes).toHaveLength(103);
+  await act(() => control()!.loadOlder());
+  expect(queries[4].or).toHaveBeenCalledWith(expect.stringContaining('id.gt."page-099"'));
+  expect(useAppStore.getState().notes.map(row => row.id)).toEqual(["page-000", ...firstPage.map(row => row.id), older.id, linked.id]);
+  expect(useAppStore.getState().selectedNote).toBe(draft);
+  expect(calls).toBe(5);
+});
+
+test.each(["delete", "local delete", "account change"])("discards stale older rows after a %s", async reason => {
+  vi.clearAllMocks();
+  let release!: (value: { data: Note[]; error: null }) => void;
+  const pending = new Promise<{ data: Note[]; error: null }>(resolve => { release = resolve; });
+  const pendingQuery = queryResult<Note>({ data: [], error: null });
+  pendingQuery.then = pending.then.bind(pending);
+  const foreign = { ...cachedNote, user_id: "user-2", id: "new-owner-note" };
+  const notes = vi.fn()
+    .mockReturnValueOnce(queryResult({ data: firstPage, error: null }))
+    .mockReturnValueOnce(pendingQuery)
+    .mockReturnValueOnce(queryResult({ data: [foreign], error: null }));
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "notes" ? notes() : queryResult({ data: [], error: null }));
+  const { rerender } = renderHook(({ id }) => useDataSync(id), { initialProps: { id: "user-1" } });
+  await waitFor(() => expect(control()).toBeDefined());
+  act(() => useAppStore.getState().setNotes([...firstPage, older]));
+  let reading!: Promise<void>;
+  act(() => { reading = control()!.loadOlder(); });
+  if (reason === "account change") {
+    rerender({ id: "user-2" });
+  } else if (reason === "local delete") {
+    act(() => useAppStore.getState().setNotes(firstPage));
+  } else {
+    const channel = mockSupabaseClient.channel.mock.calls.findIndex(([name]) => name === "notes_realtime_sync_user-1");
+    const notify = mockSupabaseClient.channel.mock.results[channel].value.on.mock.calls[0][2];
+    act(() => notify({ eventType: "DELETE", old: { id: older.id } }));
+  }
+  await waitFor(() => expect(useAppStore.getState().notesLoading).toBe(false));
+  await act(async () => { release({ data: [older, linked], error: null }); await reading; });
+  expect(useAppStore.getState().notes).toEqual(reason === "account change" ? [foreign] : [...firstPage, linked]);
+  expect(notes).toHaveBeenCalledTimes(reason === "account change" ? 3 : 2);
+});
+
+test("admits an unseen Idea promoted above the raw page boundary", async () => {
+  vi.clearAllMocks();
+  const rows = Array.from({ length: 102 }, (_, i) => ({
+    ...mockIdea, user_id: "user-1", id: `idea-${String(i + 1).padStart(3, "0")}`,
+  }));
+  const below = { ...rows[100], title: "Still older" };
+  const promoted = { ...rows[101], updated_at: "2026-01-01T00:00:00Z" };
+  const olderQuery = queryResult({ data: [below], error: null });
+  const ideas = vi.fn()
+    .mockReturnValueOnce(queryResult({ data: rows.slice(0, 100), error: null }))
+    .mockReturnValueOnce(olderQuery);
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "ideas" ? ideas() : queryResult({ data: [], error: null }));
+  renderHook(() => useDataSync("user-1"));
+  const page = () => useLibraryPagingStore.getState().pages.ideas;
+  await waitFor(() => expect(page()).toBeDefined());
+  const state = useAppStore.getState;
+  const selected = state().ideas[0];
+  act(() => state().setSelectedIdea(selected));
+  const channel = mockSupabaseClient.channel.mock.calls.findIndex(([name]) => name === "ideas_realtime_sync_user-1");
+  const notify = mockSupabaseClient.channel.mock.results[channel].value.on.mock.calls[0][2];
+  act(() => {
+    notify({ eventType: "UPDATE", new: below });
+    notify({ eventType: "UPDATE", new: { ...promoted, id: "foreign", user_id: "user-2" } });
+    notify({ eventType: "UPDATE", new: promoted });
+  });
+  expect(state().ideas).toEqual([promoted, ...rows.slice(0, 100)]);
+  expect(ideas).toHaveBeenCalledTimes(1);
+  await act(() => page()!.loadOlder());
+  expect(olderQuery.or).toHaveBeenCalledWith(expect.stringContaining('id.gt."idea-100"'));
+  expect(state().ideas).toEqual([promoted, ...rows.slice(0, 100), below]);
+  expect(state().selectedIdea).toBe(selected);
+  expect(page()?.done).toBe(true);
+  expect(ideas).toHaveBeenCalledTimes(2);
+});
+
+async function finishStaleIdeaRetry(outcome: "finish" | "switch account", newerSnapshot = false) {
+  vi.clearAllMocks();
+  const rows = Array.from({ length: 102 }, (_, i) => ({
+    ...mockIdea, user_id: "user-1", id: `idea-${String(i + 1).padStart(3, "0")}`,
+  }));
+  const promoted = { ...rows[101], updated_at: "2026-01-01T00:00:00Z" };
+  const selected = { ...rows[0], updated_at: "2025-01-01T00:00:00Z", title: "Earlier realtime revision" };
+  const deleted = rows[10];
+  // This event crosses the original boundary but falls below the retry's raw boundary.
+  const below = { ...rows[100], updated_at: "2024-01-02T00:00:00Z" };
+  const snapshot = rows.slice(0, 100).map(row => ({ ...row, updated_at: "2024-01-03T00:00:00Z" }));
+  if (newerSnapshot) snapshot[0] = { ...rows[0], updated_at: "2025-02-01T00:00:00Z", title: "Later database revision" };
+  const other = { ...rows[0], user_id: "user-2", title: "Other account" };
+  let release!: (result: { data: typeof snapshot; error: null }) => void;
+  const pending = new Promise<{ data: typeof snapshot; error: null }>(resolve => { release = resolve; });
+  const retry = queryResult({ data: snapshot, error: null });
+  retry.then = pending.then.bind(pending);
+  const history = queryResult({ data: [below], error: null });
+  const reads = vi.fn()
+    .mockReturnValueOnce(queryResult({ data: rows.slice(0, 100), error: null }))
+    .mockReturnValueOnce(retry)
+    .mockReturnValueOnce(outcome === "finish" ? history : queryResult({ data: [other], error: null }));
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "ideas" ? reads() : queryResult({ data: [], error: null }));
+  const { rerender } = renderHook(({ id }) => useDataSync(id), { initialProps: { id: "user-1" } });
+  const page = () => useLibraryPagingStore.getState().pages.ideas;
+  const state = useAppStore.getState;
+  await waitFor(() => expect(page()).toBeDefined());
+  act(() => {
+    state().setSelectedIdea(state().ideas[0]);
+    state().retryDataSync("ideas");
+  });
+  await waitFor(() => expect(reads).toHaveBeenCalledTimes(2));
+  const index = mockSupabaseClient.channel.mock.calls.findIndex(([name]) => name === "ideas_realtime_sync_user-1");
+  const notify = mockSupabaseClient.channel.mock.results[index].value.on.mock.calls[0][2];
+  act(() => {
+    for (const row of [promoted, below, selected, { ...selected, updated_at: "2024-12-31T00:00:00Z", title: "Delayed event" }, deleted]) {
+      notify({ eventType: "UPDATE", new: row });
+    }
+    notify({ eventType: "DELETE", old: { id: deleted.id } });
+  });
+  expect(state().ideas).toContainEqual(promoted);
+  expect(state().ideas).toContainEqual(below);
+  if (outcome === "switch account") rerender({ id: "user-2" });
+  await act(async () => { release({ data: snapshot, error: null }); await pending; });
+  await waitFor(() => expect(state().ideasLoading).toBe(false));
+  return { state, reads, other, promoted, below, deleted, selected, page, history, snapshot, notify };
+}
+
+test("an account switch discards the stale Ideas retry and its realtime events", async () => {
+  const { state, reads, other } = await finishStaleIdeaRetry("switch account");
+  expect(state().ideas).toEqual([other]);
+  expect(state().selectedIdea).toBeNull();
+  expect(reads).toHaveBeenCalledTimes(3);
+});
+
+test("reconciles Ideas events during a stale first-page retry", async () => {
+  const { state, reads, promoted, below, deleted, selected, page, history } = await finishStaleIdeaRetry("finish");
+  expect(state().ideas).toContainEqual(promoted);
+  expect(state().ideas).not.toContainEqual(below);
+  expect(state().ideas.some(row => row.id === deleted.id)).toBe(false);
+  expect(state().selectedIdea).toEqual(selected);
+  expect(reads).toHaveBeenCalledTimes(2);
+  await act(() => page()!.loadOlder());
+  expect(history.or).toHaveBeenCalledWith(expect.stringContaining('and(updated_at.eq."2024-01-03T00:00:00Z",id.gt."idea-100")'));
+  expect(state().ideas).toHaveLength(101);
+  expect(state().ideas).toContainEqual(below);
+  expect(state().ideas[0]).toEqual(promoted);
+  expect(page()?.done).toBe(true);
+  expect(reads).toHaveBeenCalledTimes(3);
+});
+
+
+test("keeps a newer snapshot revision in both the Ideas list and selection", async () => {
+  const { state, reads, snapshot } = await finishStaleIdeaRetry("finish", true);
+  expect(state().ideas.find(row => row.id === "idea-001")).toEqual(snapshot[0]);
+  expect(state().selectedIdea).toEqual(snapshot[0]);
+  expect(reads).toHaveBeenCalledTimes(2);
+});
+
+test("ignores stale Ideas updates after the retry settles and accepts a newer update", async () => {
+  const { state, reads, snapshot, selected: january, notify } = await finishStaleIdeaRetry("finish", true);
+  const february = snapshot[0];
+  const currentRow = () => state().ideas.find(row => row.id === february.id);
+  const update = (row: typeof february) => act(() => notify({ eventType: "UPDATE", new: row }));
+
+  update(january);
+  expect(currentRow()).toEqual(february);
+  expect(state().selectedIdea).toEqual(february);
+
+  // A detail read can be ahead of its list row.
+  const detail = { ...february, updated_at: "2025-02-20T00:00:00Z" };
+  act(() => state().setSelectedIdea(detail));
+  update({ ...february, updated_at: "2025-02-10T00:00:00Z" });
+  expect(currentRow()).toEqual(february);
+  expect(state().selectedIdea).toEqual(detail);
+
+  const march = { ...february, updated_at: "2025-03-01T00:00:00Z", title: "March revision" };
+  update(march);
+  expect(currentRow()).toEqual(march);
+  expect(state().selectedIdea).toEqual(march);
+  expect(reads).toHaveBeenCalledTimes(2);
 });

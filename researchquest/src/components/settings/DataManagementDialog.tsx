@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
 import { AlertTriangle, Check, Database, Download, FileJson, Loader2, Trash2, Upload, X } from "lucide-react";
@@ -6,16 +6,22 @@ import { useShallow } from "zustand/react/shallow";
 import { toast } from "sonner";
 import { supabase } from "../../lib/supabase";
 import { useAppStore } from "../../store/appStore";
+import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { resetTopicsCache } from "../../hooks/useTopics";
 import { downloadClearBackup } from "../../utils/clearBackup";
 import { isBackupQuest } from "../../utils/backupQuest";
+import { readOwnedRows } from "../../utils/backupRows";
 import { exportData } from "../../utils/export";
 import { importData } from "../../utils/import";
 import { validateFileSize } from "../../utils/security";
+import type { Idea, Note, Paper } from "../../types/database";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ErrorFallback } from "../ui/ErrorFallback";
 
 const ENTITY_KEYS = ["notes", "papers", "ideas", "tasks", "topics"] as const;
+/** Library tables the app loads a page at a time (older rows on demand). */
+const PAGED_KEYS = ["notes", "papers", "ideas"] as const;
+type PagedKey = (typeof PAGED_KEYS)[number];
 type EntityKey = (typeof ENTITY_KEYS)[number];
 type Selection = Record<EntityKey, boolean>;
 type Counts = Record<EntityKey, number>;
@@ -114,6 +120,24 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const { user, notes, papers, ideas, topics, tasks } = useAppStore(useShallow((state) => ({
     user: state.user, notes: state.notes, papers: state.papers, ideas: state.ideas, topics: state.topics, tasks: state.tasks || [],
   })));
+  // Tables with older rows not yet loaded: the store holds only a page, so
+  // counts and exports must come from the server, not the store.
+  const partialTables = useLibraryPagingStore(useShallow((state) =>
+    PAGED_KEYS.filter((key) => state.pages[key] && !state.pages[key]!.done)));
+  const [serverCounts, setServerCounts] = useState<Partial<Record<PagedKey, number>>>({});
+  const partialKey = partialTables.join(",");
+  useEffect(() => {
+    if (!open || !user?.id || !partialKey) { setServerCounts({}); return; }
+    let cancelled = false;
+    void Promise.all(partialKey.split(",").map(async (key) => {
+      const { count, error } = await supabase.from(key).select("id", { count: "exact", head: true }).eq("user_id", user.id);
+      return [key, error ? null : count] as const;
+    })).then((entries) => {
+      if (cancelled) return;
+      setServerCounts(Object.fromEntries(entries.filter(([, count]) => typeof count === "number")));
+    });
+    return () => { cancelled = true; };
+  }, [open, user?.id, partialKey]);
   const dialogContentRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [activeTab, setActiveTab] = useState("export");
@@ -138,7 +162,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const [validationMessage, setValidationMessage] = useState("");
   const [error, setError] = useState<Error | null>(null);
 
-  const exportCounts: Counts = { notes: notes.length, papers: papers.length, ideas: ideas.length, tasks: tasks.length, topics: Object.keys(topics).length };
+  const exportCounts: Counts = { notes: serverCounts.notes ?? notes.length, papers: serverCounts.papers ?? papers.length, ideas: serverCounts.ideas ?? ideas.length, tasks: tasks.length, topics: Object.keys(topics).length };
   const importCounts: Counts = backup ? Object.fromEntries(ENTITY_KEYS.map((key) => [key, backup[key].length])) as Counts : EMPTY_COUNTS;
   const selectedRecords = selectedCount(importCounts, importSelection);
   const skippedRecords = selectedCount(conflicts, importSelection);
@@ -155,7 +179,13 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
     setExportMessage("");
     if (!user?.id) { setError(new Error("Unauthorized export attempt")); return; }
     try {
-      await exportData({ userId: user.id, user: exportSelection.user ? user : null, notes: exportSelection.notes ? notes : [], papers: exportSelection.papers ? papers : [], ideas: exportSelection.ideas ? ideas : [], tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
+      // A partly loaded library would silently drop its older rows from the backup.
+      const complete = async <T extends { id: string; user_id: string }>(key: PagedKey, loaded: T[]) =>
+        !exportSelection[key] ? [] : partialTables.includes(key) ? readOwnedRows<T>(key, user.id) : loaded;
+      const [fullNotes, fullPapers, fullIdeas] = await Promise.all([
+        complete<Note>("notes", notes), complete<Paper>("papers", papers), complete<Idea>("ideas", ideas),
+      ]);
+      await exportData({ userId: user.id, user: exportSelection.user ? user : null, notes: fullNotes, papers: fullPapers, ideas: fullIdeas, tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
       toast.success("Backup download started");
     } catch (caught) { setExportMessage(caught instanceof Error ? caught.message : "Backup export failed"); }
   };
@@ -304,7 +334,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
             </div></div></section>
             <ImportPreviewActions newRecords={newRecords} newTopicLinks={newTopicLinks} newQuests={newQuests} selectedRecords={selectedRecords} isImporting={isImporting} onCancel={resetImport} onImport={handleImport} />
             </>}</div>}</Tabs.Content>
-          <Tabs.Content value="clear" className="space-y-5 outline-hidden"><section className="rounded-surface border border-destructive bg-destructive-bg p-4"><div className="flex gap-3"><Trash2 className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" /><div><h3 className="text-small font-medium text-destructive">Permanently clear research data</h3><p className="mt-1 text-small text-text-secondary">This deletes {notes.length} notes, {papers.length} papers, {ideas.length} ideas, {tasks.length} tasks, {Object.keys(topics).length} topics, and all topic connections and review quests from this account. This cannot be undone.</p></div></div></section><div className="flex justify-end"><button ref={clearButtonRef} onClick={() => { setClearBackupStatus("idle"); setClearBackupError(""); setShowClearConfirm(true); }} disabled={!user?.id} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-destructive px-4 py-2 text-small font-medium text-destructive-foreground hover:bg-destructive-hover focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"><Trash2 className="h-4 w-4" aria-hidden="true" />Clear all data</button></div></Tabs.Content>
+          <Tabs.Content value="clear" className="space-y-5 outline-hidden"><section className="rounded-surface border border-destructive bg-destructive-bg p-4"><div className="flex gap-3"><Trash2 className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" /><div><h3 className="text-small font-medium text-destructive">Permanently clear research data</h3><p className="mt-1 text-small text-text-secondary">This deletes {exportCounts.notes} notes, {exportCounts.papers} papers, {exportCounts.ideas} ideas, {tasks.length} tasks, {Object.keys(topics).length} topics, and all topic connections and review quests from this account. This cannot be undone.</p></div></div></section><div className="flex justify-end"><button ref={clearButtonRef} onClick={() => { setClearBackupStatus("idle"); setClearBackupError(""); setShowClearConfirm(true); }} disabled={!user?.id} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-destructive px-4 py-2 text-small font-medium text-destructive-foreground hover:bg-destructive-hover focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"><Trash2 className="h-4 w-4" aria-hidden="true" />Clear all data</button></div></Tabs.Content>
         </>}</div></Tabs.Root>
     </Dialog.Content></Dialog.Portal></Dialog.Root>
     <ConfirmDialog isOpen={showClearConfirm} onClose={() => { if (!clearBackupInFlight.current) setShowClearConfirm(false); }} onCloseAutoFocus={(event) => { event.preventDefault(); clearButtonRef.current?.focus({ preventScroll: true }); }} onConfirm={clearAllData} title="Clear all research data" message="This will permanently delete all your notes, papers, ideas, tasks, topics, and their connections, plus all review quests. This cannot be undone." confirmText="Delete everything" cancelText="Keep my data" variant="danger" isLoading={isClearing} disableConfirm={clearBackupStatus === "running" || clearBackupStatus === "failed"}
