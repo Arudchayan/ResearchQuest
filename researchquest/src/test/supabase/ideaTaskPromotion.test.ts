@@ -6,7 +6,7 @@ import { PG17_AVAILABLE, startReplica, USER_A, USER_B } from "./pg17ReplicaHarne
 
 const migration = readFileSync(resolve(
   dirname(fileURLToPath(import.meta.url)),
-  "../../../../supabase/migrations/1765900000_track_idea_task_promotions.sql",
+  "../../../../supabase/migrations/1766000000_track_idea_task_promotions.sql",
 ), "utf8");
 const idea = "33333333-3333-4333-8333-333333333333";
 
