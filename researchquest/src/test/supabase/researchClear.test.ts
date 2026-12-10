@@ -1,8 +1,11 @@
 import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PG17_AVAILABLE, USER_A, USER_B, startReplica, type Replica } from "./pg17ReplicaHarness";
 
-const fromRoot = (relative: string) => new URL(`../../../../${relative}`, import.meta.url);
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+const fromRoot = (relative: string) => path.join(repoRoot, relative);
 const SQL = "supabase/migrations/1796901720_atomic_research_backup_clear.sql";
 const ATTEMPT = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const NOTE_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
