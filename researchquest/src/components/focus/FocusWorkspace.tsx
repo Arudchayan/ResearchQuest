@@ -257,11 +257,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
             logger.error("[RQ] focus_sessions insert failed", error);
             return;
           }
-          const { focusSessionSecondsToday, setFocusSessionSecondsToday } =
-            useAppStore.getState();
-          setFocusSessionSecondsToday(
-            focusSessionSecondsToday + completedLength,
-          );
+          document.dispatchEvent(new CustomEvent("focus-session-recorded", { detail: userId }));
         });
     }
   }, [

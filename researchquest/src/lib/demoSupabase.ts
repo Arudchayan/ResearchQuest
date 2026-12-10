@@ -643,6 +643,7 @@ class DemoQuery {
         const row: Row = {
           ...input,
           id: input.id ?? generateId(this.tableName),
+          ...(this.tableName === "focus_sessions" ? { completed_at: input.completed_at ?? now } : {}),
           created_at: input.created_at ?? now,
           updated_at: now,
         };
