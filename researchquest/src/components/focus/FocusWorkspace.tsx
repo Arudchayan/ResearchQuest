@@ -694,7 +694,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     <p className="text-small font-semibold text-text-secondary">
                       Current session
                     </p>
-                    <p className="break-words text-body-lg font-semibold leading-snug text-text-primary">
+                    <p className="wrap-break-word text-body-lg font-semibold leading-snug text-text-primary">
                       {selectedTarget ? (
                         <>
                           {selectedTarget.type === "note" && "Note review · "}
@@ -945,7 +945,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                   <p className="text-small font-semibold text-text-secondary">
                     Focus target
                   </p>
-                  <h2 className="mt-2 break-words font-serif text-subtitle font-semibold leading-tight text-text-primary">
+                  <h2 className="mt-2 wrap-break-word font-serif text-subtitle font-semibold leading-tight text-text-primary">
                     {resolveFocusTitle(
                       selectedTarget,
                       selectedItem as Note | Paper | Task | null,
@@ -966,7 +966,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
             <CardContent className="space-y-4 px-4 pb-4 pt-0 sm:px-6 sm:pb-6">
               {selectedItem || selectedTarget?.type === "freeform" ? (
                 <>
-                  <div className="max-h-56 overflow-y-auto break-words whitespace-pre-line rounded-control border border-border-moderate bg-bg-elevated p-4 text-body text-text-secondary">
+                  <div className="max-h-56 overflow-y-auto wrap-break-word whitespace-pre-line rounded-control border border-border-moderate bg-bg-elevated p-4 text-body text-text-secondary">
                     {selectedTarget?.type === "note" &&
                       extractNotePreview(selectedItem as Note)}
                     {selectedTarget?.type === "paper" &&

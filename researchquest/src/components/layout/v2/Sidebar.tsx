@@ -117,7 +117,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
 
         <button
           onClick={handleOpenSearch}
-          className="flex min-h-11 w-full items-center justify-between rounded-sm border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+          className="flex min-h-11 w-full items-center justify-between rounded-sm border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
           aria-label="Search or type a command"
         >
           <div className="flex items-center gap-2">
@@ -157,7 +157,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
               navigateToView(item.id, pathForView(item.id));
             }}
             className={cn(
-              "flex min-h-11 w-full items-center gap-3 rounded-sm px-3 py-2.5 text-small font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2",
+              "flex min-h-11 w-full items-center gap-3 rounded-sm px-3 py-2.5 text-small font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2",
               currentView === item.id
                 ? "bg-primary-50 text-text-primary font-semibold"
                 : "text-text-secondary hover:bg-bg-elevated hover:text-text-primary",
@@ -183,7 +183,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
               </span>
               <button
                 onClick={(event) => { modalFocus.remember(event.currentTarget); setShowXpGuide(true); }}
-                className="text-text-tertiary hover:text-primary-500 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                className="text-text-tertiary hover:text-primary-500 rounded-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 aria-label="Learn about XP and Levels"
               >
                 <ActivityLogIcon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -214,7 +214,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         <div className="flex items-center justify-between px-3 py-2">
           <button
             onClick={(event) => { modalFocus.remember(event.currentTarget); setShowProfile(true); }}
-            className="flex items-center gap-2 hover:bg-bg-elevated rounded-sm p-1 -ml-1 transition-colors text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            className="flex items-center gap-2 hover:bg-bg-elevated rounded-sm p-1 -ml-1 transition-colors text-left focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             aria-label="User profile"
           >
             <div className="w-8 h-8 rounded-full bg-bg-base border border-border-moderate text-text-primary flex items-center justify-center font-serif font-bold">
@@ -235,7 +235,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
               <TooltipTrigger asChild>
                 <button
                   onClick={handleOpenShortcuts}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center p-1.5 text-text-secondary hover:bg-bg-elevated hover:text-text-primary rounded-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center p-1.5 text-text-secondary hover:bg-bg-elevated hover:text-text-primary rounded-sm transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                   aria-label="Keyboard Shortcuts"
                 >
                   <Keyboard className="w-4 h-4" aria-hidden="true" />
@@ -250,7 +250,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
               <TooltipTrigger asChild>
                 <button
                   onClick={() => setIsRightSidebarOpen(!isRightSidebarOpen)}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center p-1.5 text-text-secondary hover:bg-bg-elevated hover:text-text-primary rounded-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center p-1.5 text-text-secondary hover:bg-bg-elevated hover:text-text-primary rounded-sm transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                   aria-label={
                     isRightSidebarOpen
                       ? "Close context panel"
@@ -269,7 +269,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
               <TooltipTrigger asChild>
                 <button
                   onClick={() => setZenMode(true)}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center p-1.5 text-text-secondary hover:bg-bg-elevated hover:text-text-primary rounded-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center p-1.5 text-text-secondary hover:bg-bg-elevated hover:text-text-primary rounded-sm transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                   aria-label="Enter Zen Mode"
                 >
                   <Maximize2 className="w-4 h-4" aria-hidden="true" />
@@ -282,7 +282,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
 
             <button
               onClick={toggleTheme}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center p-1.5 text-text-secondary hover:bg-bg-elevated hover:text-text-primary rounded-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center p-1.5 text-text-secondary hover:bg-bg-elevated hover:text-text-primary rounded-sm transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
               aria-label={
                 effectiveTheme === "light"
                   ? "Switch to dark mode"
@@ -300,7 +300,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
 
         <button
           onClick={(event) => { modalFocus.remember(event.currentTarget); setShowDataDialog(true); }}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-small font-medium text-text-secondary hover:bg-bg-elevated hover:text-text-primary transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-small font-medium text-text-secondary hover:bg-bg-elevated hover:text-text-primary transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
         >
           <Database className="w-4 h-4" aria-hidden="true" />
           Data & Backup
@@ -308,7 +308,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
 
         <button
           onClick={handleLogout}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-small font-medium text-warning hover:bg-warning-bg hover:text-warning transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-small font-medium text-warning hover:bg-warning-bg hover:text-warning transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
         >
           <ExitIcon className="w-4 h-4" aria-hidden="true" />
           Sign Out
