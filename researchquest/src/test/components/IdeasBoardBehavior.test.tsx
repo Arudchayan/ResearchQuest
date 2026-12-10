@@ -106,6 +106,8 @@ beforeEach(() => {
   mocks.useAppStore.mockImplementation(
     (selector: (state: TestStore) => unknown) => selector(store),
   );
+  // Idea promotion re-reads the signed-in user after its awaits.
+  Object.assign(mocks.useAppStore, { getState: () => store });
   mocks.createIdea.mockResolvedValue(newestUpdate);
   mocks.deleteIdea.mockResolvedValue(true);
   mocks.restoreIdea.mockResolvedValue(true);
@@ -272,6 +274,7 @@ describe("IdeasBoard interactions", () => {
       priority: "medium",
       category: "Research",
       completed: false,
+      source_idea_id: "alpha",
     });
     expect(mocks.updateIdea).toHaveBeenCalledWith(
       "alpha",
