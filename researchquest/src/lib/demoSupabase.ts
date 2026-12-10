@@ -161,6 +161,20 @@ function emitTable(table: TableName, payload: Parameters<ChannelSubscription["ca
   });
 }
 
+const clearBackupTables = {
+  notes: "notes", papers: "papers", ideas: "ideas", tasks: "tasks", topics: "topics",
+  topicNotes: "topic_notes", topicPapers: "topic_papers", topicIdeas: "topic_ideas", topicQuests: "topic_quests",
+} as const;
+let latestClearBackup: { fingerprint: string; serialized: string } | null = null;
+const demoClearReceipts = new Map<string, string>();
+
+function demoClearSnapshotRows() {
+  return Object.fromEntries(Object.entries(clearBackupTables).map(([key, table]) => [
+    key, (tables[table] ?? []).filter(row => row.user_id === DEMO_USER_ID)
+      .sort((a, b) => String(a.id).localeCompare(String(b.id))),
+  ]));
+}
+
 function compareValues(a: unknown, b: unknown): number {
   if (a == null && b == null) return 0;
   if (a == null) return -1;
@@ -940,11 +954,41 @@ export const demoSupabase = {
   from(tableName: TableName) {
     return new DemoQuery(tableName);
   },
-  rpc(functionName: string, args: Record<string, unknown>) {
+  rpc(functionName: string, args: Record<string, unknown> = {}) {
     const permissionDenied = {
       data: null,
       error: { message: "permission denied", code: "42501" },
     };
+    if (functionName === "research_clear_snapshot" || functionName === "research_clear_if_current") {
+      if (currentSession?.user.id !== DEMO_USER_ID) return Promise.resolve(permissionDenied);
+      if (functionName === "research_clear_snapshot") {
+        const rows = demoClearSnapshotRows();
+        const fingerprint = crypto.randomUUID().replaceAll("-", "").repeat(2);
+        const serialized = JSON.stringify(rows);
+        latestClearBackup = { fingerprint, serialized };
+        return Promise.resolve({ data: { rows: JSON.parse(serialized), fingerprint }, error: null });
+      }
+      const attempt = String(args.p_attempt_id ?? "");
+      const fingerprint = String(args.p_fingerprint ?? "");
+      if (!attempt || !/^[0-9a-f]{64}$/.test(fingerprint)) return Promise.resolve(permissionDenied);
+      const earlier = demoClearReceipts.get(attempt);
+      if (earlier) return Promise.resolve({ data: earlier === fingerprint ? "replayed" : "stale", error: null });
+      if (latestClearBackup?.fingerprint !== fingerprint
+        || latestClearBackup.serialized !== JSON.stringify(demoClearSnapshotRows())) {
+        return Promise.resolve({ data: "stale", error: null });
+      }
+      const changes = Object.values(clearBackupTables).flatMap(table => {
+        const rows = tables[table] ?? [];
+        tables[table] = rows.filter(row => row.user_id !== DEMO_USER_ID);
+        return rows.filter(row => row.user_id === DEMO_USER_ID).map(row => ({ table, row }));
+      });
+      demoClearReceipts.set(attempt, fingerprint);
+      persistDemoTables();
+      for (const { table, row } of changes) {
+        emitTable(table, { eventType: "DELETE", old: row, new: {} });
+      }
+      return Promise.resolve({ data: "cleared", error: null });
+    }
     if (functionName === "global_search") {
       // Demo equivalent of the hardened global_search RPC: search_user_id
       // must equal the demo caller (auth.uid() in live).
