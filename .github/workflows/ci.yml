@@ -219,3 +219,46 @@ jobs:
 
       - name: OpenAPI drift check (fixture vs generator)
         run: deno run --no-lock --allow-read supabase/functions/api/check_openapi_drift.ts
+
+  pinned-demo-artifact:
+    if: github.event_name == 'pull_request' && github.head_ref == 'madara/904-pinned-demo-artifact'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: researchquest
+    steps:
+      - name: Checkout the independently reviewable merge
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 2842e33260eeabfbce4181bb0393f00e3e5075c5
+          persist-credentials: false
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 10.12.1
+          package_json_file: researchquest/package.json
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+      - name: Build offline demo and record its source
+        env:
+          VITE_DEMO_MODE: "1"
+          VITE_SUPABASE_URL: ""
+          VITE_SUPABASE_ANON_KEY: ""
+        run: |
+          test "$(git rev-parse HEAD)" = "2842e33260eeabfbce4181bb0393f00e3e5075c5"
+          pnpm install --frozen-lockfile
+          pnpm run build:prod
+          git rev-parse HEAD > dist/QA_SOURCE.txt
+          (cd dist && find . -type f ! -name QA_SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > QA_SHA256SUMS)
+      - name: Upload only the offline build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: researchquest-904-demo-2842e33
+          path: researchquest/dist
+          retention-days: 1
+          if-no-files-found: error
