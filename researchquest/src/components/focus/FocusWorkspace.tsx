@@ -56,15 +56,10 @@ import {
   extractNotePreview,
   extractPaperPreview,
   extractTaskPreview,
-  loadStoredFocusSession,
-  legacyImportForStore,
-  saveFocusSession,
-  clearStoredFocusSession,
   resolveFocusTitle,
   isFocusDocumentReload,
   FOCUS_DOCUMENT_RELOAD_START_QUIET_MS,
 } from "./focusUtils";
-import { publishLiveFocusSnapshot } from "./focusSessionGuard";
 import {
   remainingSecondsForRun,
   initialFocusTimerData,
@@ -100,7 +95,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const storeDeadlineMs = useFocusTimerStore((state) => state.deadlineMs);
   const storeRemainingSec = useFocusTimerStore((state) => state.remainingSec);
   const storeRunId = useFocusTimerStore((state) => state.runId);
-  const storeStartedAtMs = useFocusTimerStore((state) => state.startedAtMs);
   const storeSessionCount = useFocusTimerStore((state) => state.sessionCount);
   const selectedTarget = useFocusTimerStore((state) => state.selectedTarget);
   const sessionLength = useFocusTimerStore((state) => state.sessionLength);
@@ -352,66 +346,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     ) {
       useFocusTimerStore.setState({ ...initialFocusTimerData });
     }
-  }, []);
-
-  // One-way migration of a legacy rq_focus_session snapshot (pre-fix
-  // leftovers or a crash mirror) into the live store. Skipped whenever the
-  // store already holds a run — a restore must never clobber live state.
-  useEffect(() => {
-    const timerState = useFocusTimerStore.getState();
-    if (timerState.status !== "idle" || timerState.runId !== null) return;
-    const mapped = legacyImportForStore(loadStoredFocusSession());
-    if (!mapped) return;
-    timerState.importSession(mapped);
-  }, []);
-
-  // Compat mirror: keep rq_focus_session fresh (with the live deadline) for
-  // crash recovery and the page-lifecycle guard. Idle clears it. Ticks never
-  // touch the store, so this writes on transitions only — no churn.
-  useEffect(() => {
-    const timerState = useFocusTimerStore.getState();
-    if (timerState.status === "idle" || !timerState.selectedTarget) {
-      clearStoredFocusSession();
-      return;
-    }
-    saveFocusSession({
-      version: 1,
-      selectedTarget: timerState.selectedTarget,
-      sessionLength: timerState.sessionLength,
-      isRunning: timerState.status === "running",
-      startedAt:
-        timerState.status === "running" ? timerState.startedAtMs : null,
-      deadline:
-        timerState.status === "running" ? timerState.deadlineMs : null,
-      timeLeft: remainingSecondsForRun(timerState),
-      hasCompletedSession: timerState.status === "complete",
-      sessionCount: timerState.sessionCount,
-    });
-  }, [
-    timerStatus,
-    storeRunId,
-    storeRemainingSec,
-    storeSessionCount,
-    selectedTarget,
-    sessionLength,
-  ]);
-
-  publishLiveFocusSnapshot({
-    selectedTarget,
-    sessionLength,
-    timeLeft: effectiveTimeLeft,
-    hasCompletedSession,
-    sessionCount: storeSessionCount,
-    isLive: isRunning,
-    resumeHold: timerStatus === "paused",
-    deadlineMs: storeDeadlineMs,
-    startedAtMs: storeStartedAtMs,
-  });
-
-  useLayoutEffect(() => {
-    return () => {
-      publishLiveFocusSnapshot(null);
-    };
   }, []);
 
   const quickTargets = useMemo(() => {
@@ -694,7 +628,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     <p className="text-small font-semibold text-text-secondary">
                       Current session
                     </p>
-                    <p className="break-words text-body-lg font-semibold leading-snug text-text-primary">
+                    <p className="wrap-break-word text-body-lg font-semibold leading-snug text-text-primary">
                       {selectedTarget ? (
                         <>
                           {selectedTarget.type === "note" && "Note review · "}
@@ -945,7 +879,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                   <p className="text-small font-semibold text-text-secondary">
                     Focus target
                   </p>
-                  <h2 className="mt-2 break-words font-serif text-subtitle font-semibold leading-tight text-text-primary">
+                  <h2 className="mt-2 wrap-break-word font-serif text-subtitle font-semibold leading-tight text-text-primary">
                     {resolveFocusTitle(
                       selectedTarget,
                       selectedItem as Note | Paper | Task | null,
@@ -966,7 +900,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
             <CardContent className="space-y-4 px-4 pb-4 pt-0 sm:px-6 sm:pb-6">
               {selectedItem || selectedTarget?.type === "freeform" ? (
                 <>
-                  <div className="max-h-56 overflow-y-auto break-words whitespace-pre-line rounded-control border border-border-moderate bg-bg-elevated p-4 text-body text-text-secondary">
+                  <div className="max-h-56 overflow-y-auto wrap-break-word whitespace-pre-line rounded-control border border-border-moderate bg-bg-elevated p-4 text-body text-text-secondary">
                     {selectedTarget?.type === "note" &&
                       extractNotePreview(selectedItem as Note)}
                     {selectedTarget?.type === "paper" &&

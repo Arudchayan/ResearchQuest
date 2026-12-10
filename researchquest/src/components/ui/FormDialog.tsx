@@ -101,7 +101,7 @@ export function FormDialog({
           })}
           className={`fixed left-1/2 z-modal-stacked max-w-md -translate-x-1/2 -translate-y-1/2 rounded-surface bg-bg-surface shadow-lg border border-border-moderate animate-in zoom-in-95 duration-fast ${
             fitVisibleViewport
-              ? "top-[var(--form-viewport-center,50%)] max-h-[calc(var(--form-viewport-height,100dvh)-1rem)] w-[calc(100%-1rem)] overflow-y-auto overscroll-contain"
+              ? "top-(--form-viewport-center,50%) max-h-[calc(var(--form-viewport-height,100dvh)-1rem)] w-[calc(100%-1rem)] overflow-y-auto overscroll-contain"
               : "top-1/2 w-full"
           }`}
         >
@@ -109,7 +109,7 @@ export function FormDialog({
             {/* Header */}
             <div className="flex items-start gap-4 p-6 pb-4">
               {icon && (
-                <div className="w-12 h-12 rounded-control bg-info-bg flex items-center justify-center flex-shrink-0">
+                <div className="w-12 h-12 rounded-control bg-info-bg flex items-center justify-center shrink-0">
                   {icon}
                 </div>
               )}

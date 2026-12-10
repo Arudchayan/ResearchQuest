@@ -92,7 +92,7 @@ describe("NotesView responsive layout", () => {
     expect(listPane).toHaveClass("lg:w-80");
     expect(listPane).toHaveClass("lg:h-full");
     expect(listPane).toHaveClass("lg:max-h-none");
-    expect(listPane).toHaveClass("flex-shrink-0");
+    expect(listPane).toHaveClass("shrink-0");
     expect(listPane).toHaveClass("hidden");
 
     expect(editorPane).toHaveClass("w-full");

@@ -99,7 +99,7 @@ export function ConfirmDialog({
           {/* Header */}
           <div className="flex items-start gap-4 p-6 pb-4">
             <div
-              className={`w-12 h-12 rounded-control ${styles.iconBg} flex items-center justify-center flex-shrink-0`}
+              className={`w-12 h-12 rounded-control ${styles.iconBg} flex items-center justify-center shrink-0`}
             >
               <AlertTriangle className={`w-6 h-6 ${styles.icon}`} aria-hidden="true" />
             </div>

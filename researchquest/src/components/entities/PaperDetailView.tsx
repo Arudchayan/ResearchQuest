@@ -217,7 +217,7 @@ export function PaperDetailView({
                     value={editedTitle}
                     onChange={(e) => setEditedTitle(e.target.value)}
                     maxLength={255}
-                    className="flex-1 text-2xl font-bold text-text-primary bg-bg-base border border-border-subtle rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    className="flex-1 text-2xl font-bold text-text-primary bg-bg-base border border-border-subtle rounded-md px-4 py-2 focus:outline-hidden focus:ring-2 focus:ring-primary-500"
                     placeholder="Paper title..."
                     aria-label="Paper title"
                   />
@@ -235,7 +235,7 @@ export function PaperDetailView({
                       <TooltipTrigger asChild>
                         <button
                           onClick={handleSave}
-                          className="rounded-control bg-primary-500 p-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                          className="rounded-control bg-primary-500 p-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                           aria-label="Save changes"
                         >
                           <Save className="w-5 h-5" aria-hidden="true" />
@@ -278,28 +278,28 @@ export function PaperDetailView({
                           align="end"
                         >
                           <DropdownMenu.Item
-                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-none"
+                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-hidden"
                             onSelect={() => handleExport("markdown")}
                           >
                             <FileText className="w-4 h-4 text-text-secondary" />
                             Markdown
                           </DropdownMenu.Item>
                           <DropdownMenu.Item
-                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-none"
+                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-hidden"
                             onSelect={() => handleExport("bibtex")}
                           >
                             <Quote className="w-4 h-4 text-text-secondary" />
                             BibTeX
                           </DropdownMenu.Item>
                           <DropdownMenu.Item
-                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-none"
+                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-hidden"
                             onSelect={() => handleExport("csv")}
                           >
                             <Table className="w-4 h-4 text-text-secondary" />
                             CSV
                           </DropdownMenu.Item>
                           <DropdownMenu.Item
-                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-none"
+                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-hidden"
                             onSelect={() => handleExport("json")}
                           >
                             <FileJson className="w-4 h-4 text-text-secondary" />
@@ -350,7 +350,7 @@ export function PaperDetailView({
                         <TooltipTrigger asChild>
                           <button
                             onClick={handleDeleteClick}
-                            className="rounded-control bg-bg-elevated p-2 text-destructive transition-colors hover:bg-destructive-bg focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                            className="rounded-control bg-bg-elevated p-2 text-destructive transition-colors hover:bg-destructive-bg focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                             aria-label="Delete paper"
                           >
                             <Trash className="w-5 h-5" aria-hidden="true" />
@@ -375,7 +375,7 @@ export function PaperDetailView({
                   value={editedAuthors}
                   onChange={(e) => setEditedAuthors(e.target.value)}
                   maxLength={1000}
-                  className="w-full px-4 py-2 bg-bg-base border border-border-subtle rounded-md text-body text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  className="w-full px-4 py-2 bg-bg-base border border-border-subtle rounded-md text-body text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary-500"
                   placeholder="Author 1, Author 2, et al."
                   aria-label="Authors"
                 />
@@ -397,7 +397,7 @@ export function PaperDetailView({
                   onChange={(e) =>
                     setEditedStatus(e.target.value as ReadingStatus)
                   }
-                  className={`px-4 py-2 rounded-md border text-sm font-medium ${getStatusColor(editedStatus)} focus:outline-none focus:ring-2 focus:ring-primary-500`}
+                  className={`px-4 py-2 rounded-md border text-sm font-medium ${getStatusColor(editedStatus)} focus:outline-hidden focus:ring-2 focus:ring-primary-500`}
                 >
                   <option value="To Read">To Read</option>
                   <option value="Reading">Reading</option>
@@ -407,7 +407,7 @@ export function PaperDetailView({
                 <div className="flex items-center gap-2 flex-wrap">
                   <select
                     aria-label="Change reading status"
-                    className={`rounded-control border px-4 py-2 text-small font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-focus ${getStatusColor(paper.status)}`}
+                    className={`rounded-control border px-4 py-2 text-small font-medium transition-colors focus:outline-hidden focus:ring-2 focus:ring-focus ${getStatusColor(paper.status)}`}
                     onChange={(event) => void handleStatusChange(event.target.value as ReadingStatus)}
                     value={paper.status}
                   >
@@ -456,7 +456,7 @@ export function PaperDetailView({
                   onChange={(e) => setEditedAbstract(e.target.value)}
                   rows={8}
                   maxLength={10000}
-                  className="w-full px-4 py-3 bg-bg-base border border-border-subtle rounded-md text-body text-text-primary focus:outline-none focus:ring-2 focus:ring-primary-500 resize-none"
+                  className="w-full px-4 py-3 bg-bg-base border border-border-subtle rounded-md text-body text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary-500 resize-none"
                   placeholder="Enter or paste the paper's abstract..."
                 />
               ) : (
@@ -509,7 +509,7 @@ export function PaperDetailView({
                     href={`https://doi.org/${paper.doi}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-4 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                    className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-4 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                   >
                     <LinkIcon className="w-4 h-4" />
                     View DOI
@@ -520,7 +520,7 @@ export function PaperDetailView({
                     href={paper.source_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 rounded-control border border-border-subtle bg-bg-elevated px-4 py-2 text-text-primary transition-colors hover:bg-bg-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                    className="inline-flex items-center gap-2 rounded-control border border-border-subtle bg-bg-elevated px-4 py-2 text-text-primary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                   >
                     <ExternalLink className="w-4 h-4" />
                     View Source
@@ -528,7 +528,7 @@ export function PaperDetailView({
                 )}
                 <button
                   onClick={(event) => { citationFocus.remember(event.currentTarget); setShowCitation(true); }}
-                  className="inline-flex items-center gap-2 rounded-control border border-border-subtle bg-bg-elevated px-4 py-2 text-text-primary transition-colors hover:bg-bg-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                  className="inline-flex items-center gap-2 rounded-control border border-border-subtle bg-bg-elevated px-4 py-2 text-text-primary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 >
                   <Quote className="w-4 h-4" aria-hidden="true" />
                   Cite paper
