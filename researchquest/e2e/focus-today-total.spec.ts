@@ -89,7 +89,7 @@ for (const order of ["save first", "realtime read first", "stale read last"] as 
     await page.reload();
     await expect(total).toHaveText("25 min");
     expect(await page.evaluate(() => {
-      const persisted = JSON.parse(localStorage.getItem("rq_demo_tables_v1") ?? "{}");
+      const persisted = JSON.parse(localStorage.getItem("rq_demo_tables_v2") ?? "{}");
       return persisted.focus_sessions.length;
     })).toBe(1);
   });
