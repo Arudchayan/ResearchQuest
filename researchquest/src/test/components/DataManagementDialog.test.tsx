@@ -12,6 +12,10 @@ vi.mock("../../utils/export", () => ({
   }),
 }));
 
+const mockClearBackup = vi.fn();
+vi.mock("../../utils/clearBackup", () => ({ downloadClearBackup: (id: string) => mockClearBackup(id) }));
+const mockDelete = vi.fn();
+
 // Mock Supabase
 const mockUpsert = vi.fn().mockResolvedValue({ error: null });
 const mockCount = vi.fn<(table: string, ids: string[]) => Promise<{
@@ -23,6 +27,7 @@ vi.mock("../../lib/supabase", () => ({
     from: (table: string) => ({
       select: () => ({ in: (_column: string, ids: string[]) => mockCount(table, ids) }),
       upsert: mockUpsert,
+      delete: mockDelete,
     }),
   },
 }));
@@ -194,4 +199,23 @@ describe("DataManagementDialog", () => {
       screen.getByText(/notes, papers, ideas, tasks, topics, and their connections/i),
     ).toBeInTheDocument();
   });
+  it("leaves the same delete confirmation open after a failed backup and successful retry", async () => {
+    const user = userEvent.setup();
+    mockClearBackup.mockRejectedValueOnce(new Error("Quest read failed")).mockResolvedValueOnce(undefined);
+    render(<DataManagementDialog open onClose={onClose} />);
+    await user.click(screen.getByRole("tab", { name: "Clear data" }));
+    await user.click(screen.getByRole("button", { name: "Clear all data" }));
+    const confirmation = screen.getByRole("alertdialog");
+    await user.click(screen.getByRole("button", { name: "Download a backup first" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Quest read failed No data was deleted.");
+    expect(screen.getByRole("button", { name: "Delete everything" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Retry backup" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Backup download started");
+    expect(screen.getByRole("alertdialog")).toBe(confirmation);
+    expect(screen.getByRole("button", { name: "Delete everything" })).toBeEnabled();
+    expect(mockClearBackup).toHaveBeenCalledTimes(2);
+    expect(mockClearBackup).toHaveBeenCalledWith("test-user");
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
 });

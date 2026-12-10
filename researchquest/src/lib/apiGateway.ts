@@ -20,6 +20,7 @@
  */
 
 import { supabase } from "./supabase";
+import type { Paper } from "../types/database";
 import * as supabaseModule from "./supabase";
 import { logger } from "../utils/logger";
 
@@ -257,6 +258,28 @@ export async function listWithGatewayFallback<T>(
       error,
     );
     return { data: await direct(), source: "direct" };
+  }
+}
+
+/** Look beyond the loaded library window for an exact, normalized saved DOI. */
+export async function findSavedPaperByDoi(
+  userId: string,
+  doi: string,
+): Promise<Paper | null> {
+  try {
+    // Escape DOI punctuation before anchoring; this is exact, not a wildcard search.
+    const literal = doi.replace(/[.*+?^{}()|[\]\\$]/g, "\\$&");
+    const { data, error } = await supabase
+      .from("papers")
+      .select("*")
+      .eq("user_id", userId)
+      .regexIMatch("doi", "^" + literal + "$")
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return error ? null : data;
+  } catch {
+    return null;
   }
 }
 

@@ -359,9 +359,18 @@ export function Dashboard() {
         description={<span className="font-serif italic">Ready to make some progress today?</span>}
         actions={
           <>
-            <Button type="button" variant="outline" onClick={handleTasksNavigation}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={tasksLoading || pendingTaskCount === 0}
+              onClick={() => navigateTo("tasks", "/tasks?filter=pending")}
+            >
               <CheckSquare aria-hidden="true" />
-              Review {pendingTaskCount} {pendingTaskCount === 1 ? "task" : "tasks"}
+              {tasksLoading
+                ? "Loading tasks…"
+                : pendingTaskCount === 0
+                  ? "No pending tasks"
+                  : `Review ${pendingTaskCount} ${pendingTaskCount === 1 ? "task" : "tasks"}`}
             </Button>
             <Button type="button" onClick={handleFocusNavigation}>
               <TargetIcon aria-hidden="true" />
