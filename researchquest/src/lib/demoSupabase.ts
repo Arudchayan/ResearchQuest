@@ -963,7 +963,7 @@ export const demoSupabase = {
       if (currentSession?.user.id !== DEMO_USER_ID) return Promise.resolve(permissionDenied);
       if (functionName === "research_clear_snapshot") {
         const rows = demoClearSnapshotRows();
-        const fingerprint = crypto.randomUUID().replaceAll("-", "").repeat(2);
+        const fingerprint = crypto.randomUUID().replace(/-/g, "").repeat(2);
         const serialized = JSON.stringify(rows);
         latestClearBackup = { fingerprint, serialized };
         return Promise.resolve({ data: { rows: JSON.parse(serialized), fingerprint }, error: null });
