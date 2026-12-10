@@ -185,6 +185,8 @@ describe("usePapers Security", () => {
 
       await act(async () => {
         await result.current.updatePaper("paper-1", {
+          // A real edit, so the update is sent (#1518) and must not carry the URL.
+          title: "Renamed paper",
           source_url: "javascript:alert(1)", // 🚨 Malicious Update
         });
       });

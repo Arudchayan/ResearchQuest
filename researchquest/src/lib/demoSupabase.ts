@@ -1101,6 +1101,12 @@ export const demoSupabase = {
           persistDemoTables();
           return Promise.resolve({ data: existing, error: null });
         }
+        // Match the live RPC: saving an idea deleted elsewhere is an error,
+        // never a silently created replacement (#1515).
+        return Promise.resolve({
+          data: null,
+          error: { code: "P0001", message: `Idea ${String(args.p_idea_id)} not found for user ${DEMO_USER_ID}` },
+        });
       }
       const created: Row = {
         id: generateId("idea"),
