@@ -23,7 +23,7 @@ const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
  * server default to UTC-day streaks while the UI shows local days.
  */
 export function todayKey(now: Date = new Date()): string {
-  const year = now.getFullYear();
+  const year = String(now.getFullYear()).padStart(4, "0");
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
@@ -38,12 +38,23 @@ export const parseDateInput = (
 
   if (DATE_ONLY_REGEX.test(dateString)) {
     const [year, month, day] = dateString.split("-").map(Number);
-    if (!year || !month || !day) {
+    if (year === 0) {
       return null;
     }
-    // Construct the date in the user's local timezone to avoid UTC offset issues
-    return new Date(year, month - 1, day);
+    // An ISO timestamp without an offset uses local time and keeps years 0001–0099 literal.
+    const local = new Date(`${dateString}T00:00:00`);
+    if (
+      local.getFullYear() !== year ||
+      local.getMonth() !== month - 1 ||
+      local.getDate() !== day
+    ) {
+      return null;
+    }
+    return local;
   }
+
+  // Native parsing also accepts loose calendar dates such as "2027-2-3".
+  if (/^\s*\d+-\d+-\d+\s*$/.test(dateString)) return null;
 
   const parsed = new Date(dateString);
   return Number.isNaN(parsed.getTime()) ? null : parsed;

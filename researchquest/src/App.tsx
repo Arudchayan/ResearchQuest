@@ -27,6 +27,7 @@ import { useTasks } from "./hooks/useTasks";
 import { useDataSync } from "./hooks/useDataSync";
 import { selectLibraryItem, type LibraryResource } from "./lib/apiGateway";
 import { sortByUpdatedAt } from "./utils/sort";
+import { useDocumentTitle } from "./lib/documentTitle";
 import { AuthScreen } from "./components/auth/AuthScreen";
 import { SupabaseConfigErrorScreen } from "./components/auth/SupabaseConfigErrorScreen";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -330,6 +331,10 @@ function App() {
     document.getElementById("main-content")?.focus({ preventScroll: true });
   }, [currentView]);
 
+  // Name the current destination in the tab and history menu (#1534). The
+  // sign-in screen keeps the static index.html title.
+  useDocumentTitle(currentView, routeError, isDemoMode || Boolean(user));
+
   if (!hasSupabaseConfig) {
     return <SupabaseConfigErrorScreen />;
   }
@@ -542,6 +547,9 @@ function AppDataOwners({
       {
         papers: state.papers,
         papersLoading: state.papersLoading,
+        selectedPaper: state.selectedPaper?.user_id === userId
+          ? state.selectedPaper
+          : null,
         ideas: state.ideas,
         ideasLoading: state.ideasLoading,
         notes: state.notes,

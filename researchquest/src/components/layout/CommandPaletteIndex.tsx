@@ -28,7 +28,9 @@ import { useNotes } from "../../hooks/useNotes";
 import { usePapers } from "../../hooks/usePapers";
 import { useIdeas } from "../../hooks/useIdeas";
 import { useTasks } from "../../hooks/useTasks";
-import { serverSearch, type GlobalSearchRow } from "../../lib/apiGateway";
+import { findSavedPaperByDoi, serverSearch, type GlobalSearchRow } from "../../lib/apiGateway";
+import type { Paper } from "../../types/database";
+import { DOI_PATTERN, normalizeDoi } from "../../utils/paperUtils";
 import { exportData } from "../../utils/export";
 import { navigateToView } from "../../lib/softNavigation";
 import type { AppView } from "../../lib/router";
@@ -42,6 +44,16 @@ interface SearchEntry {
   item: { id: string };
   label: string;
   snippet?: string | null;
+  doi?: string | null;
+}
+
+function paperEntry(paper: Paper): SearchEntry {
+  return {
+    type: "paper",
+    item: paper,
+    label: paper.title || "Untitled Paper",
+    doi: paper.doi,
+  };
 }
 
 /** Client-side page size: ranking runs over the full collection BEFORE capping. */
@@ -157,9 +169,13 @@ function SearchResultsGroup({ entries, onSelect }: {
 /** Store-backed search index — mounted only while the palette is open. */
 export function CommandPaletteIndex({
   onOpenChange,
+  onActionClose,
   onOpenDataManagement,
+  onOpenShortcuts,
 }: {
   onOpenChange: (open: boolean) => void;
+  onActionClose: () => void;
+  onOpenShortcuts?: () => void;
   onOpenDataManagement: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -167,6 +183,7 @@ export function CommandPaletteIndex({
     userId: string;
     query: string;
     rows: GlobalSearchRow[] | null;
+    paper: Paper | null;
   } | null>(null);
 
   // ⚡ PERFORMANCE OPTIMIZATION:
@@ -206,57 +223,64 @@ export function CommandPaletteIndex({
 
   const trimmedQuery = query.trim();
   const userId = user?.id;
-  const serverRows = remote?.query === trimmedQuery && remote.userId === userId
-    ? remote.rows
+  const normalizedDoi = normalizeDoi(trimmedQuery);
+  const doiQuery = DOI_PATTERN.test(normalizedDoi) ? normalizedDoi : null;
+  const currentRemote = remote?.query === trimmedQuery && remote.userId === userId
+    ? remote
     : null;
+  const serverRows = currentRemote?.rows ?? null;
+  const remotePaper = currentRemote?.paper ?? null;
 
   useEffect(() => {
     if (!trimmedQuery || !userId) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
-      const rows = await serverSearch(userId, trimmedQuery);
-      if (!cancelled) setRemote({ userId, query: trimmedQuery, rows });
+      const [rows, paper] = await Promise.all([
+        serverSearch(userId, trimmedQuery),
+        doiQuery ? findSavedPaperByDoi(userId, doiQuery) : null,
+      ]);
+      if (!cancelled) setRemote({ userId, query: trimmedQuery, rows, paper });
     }, GLOBAL_SEARCH_DEBOUNCE_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [trimmedQuery, userId]);
+  }, [trimmedQuery, userId, doiQuery]);
 
   // Navigation handlers using App's custom routing
   const handleNavigate = (view: AppView) => {
     navigateToView(view);
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleSelectNote = (note: any) => {
     setSelectedNote(note);
     navigateToView("notes", `/notes/${note.id}`);
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleSelectPaper = (paper: any) => {
     setSelectedPaper(paper);
     navigateToView("papers", `/papers/${paper.id}`);
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleSelectIdea = (idea: any) => {
     setSelectedIdea(idea);
     navigateToView("ideas", `/ideas/${idea.id}`);
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleSelectTask = (task: any) => {
     setSelectedTask(task);
     navigateToView("tasks", `/tasks/${task.id}`);
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleSelectTopic = (topic: any) => {
     setSelectedTopic(topic);
     navigateToView("topics", `/topics/${topic.id}`);
-    onOpenChange(false);
+    onActionClose();
   };
 
   // Honest "New X" actions: create the entity for real, then deep-link to it.
@@ -271,7 +295,7 @@ export function CommandPaletteIndex({
       setSelectedNote(created);
       navigateToView("notes", `/notes/${created.id}`);
     }
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleCreateIdea = async (title?: string) => {
@@ -282,7 +306,7 @@ export function CommandPaletteIndex({
       setSelectedIdea(created);
       navigateToView("ideas", `/ideas/${created.id}`);
     }
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleCreateTask = async (title?: string) => {
@@ -293,7 +317,7 @@ export function CommandPaletteIndex({
       setSelectedTask(created);
       navigateToView("tasks", `/tasks/${created.id}`);
     }
-    onOpenChange(false);
+    onActionClose();
   };
 
   const selectEntry = (entry: SearchEntry) => {
@@ -311,12 +335,12 @@ export function CommandPaletteIndex({
     setTimeout(() => {
       document.body.classList.remove("theme-transitioning");
     }, 300);
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleToggleZenMode = () => {
     useAppStore.getState().toggleZenMode();
-    onOpenChange(false);
+    onActionClose();
   };
 
   const handleExport = async () => {
@@ -324,7 +348,7 @@ export function CommandPaletteIndex({
       useAppStore.getState();
     if (!user?.id) {
       toast.error("Sign in to export your data.");
-      onOpenChange(false);
+      onActionClose();
       return;
     }
 
@@ -353,7 +377,7 @@ export function CommandPaletteIndex({
         error instanceof Error ? error.message : "Backup export failed",
       );
     }
-    onOpenChange(false);
+    onActionClose();
   };
 
   const updateQuery = (next: string) => {
@@ -372,11 +396,8 @@ export function CommandPaletteIndex({
       item: note,
       label: note.title || "Untitled Note",
     })),
-    ...papers.map((paper) => ({
-      type: "paper" as const,
-      item: paper,
-      label: paper.title || "Untitled Paper",
-    })),
+    ...papers.filter((paper) => paper.id !== remotePaper?.id).map(paperEntry),
+    ...(remotePaper ? [paperEntry(remotePaper)] : []),
     ...ideas.map((idea) => ({
       type: "idea" as const,
       item: idea,
@@ -392,12 +413,17 @@ export function CommandPaletteIndex({
       item: topic,
       label: topic.name || "Untitled Topic",
     })),
-  ], [notes, papers, ideas, tasks, topicsArray]);
+  ], [notes, papers, ideas, tasks, topicsArray, remotePaper]);
 
   const searchEntries = useMemo(() => {
     if (!trimmedQuery) return index.slice(0, SEARCH_PAGE_SIZE);
+    const isExactDoi = (entry: SearchEntry) =>
+      !!(doiQuery && entry.doi && normalizeDoi(entry.doi) === doiQuery);
     const clientEntries = index
-      .map((entry) => ({ entry, score: rankLabel(entry.label, trimmedQuery) }))
+      .map((entry) => ({
+        entry,
+        score: isExactDoi(entry) ? 101 : rankLabel(entry.label, trimmedQuery),
+      }))
       .filter(({ score }) => score >= 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, SEARCH_PAGE_SIZE)
@@ -416,17 +442,26 @@ export function CommandPaletteIndex({
         snippet: row.snippet,
       };
     });
-    // Keep local task and topic matches which haven't appeared in the RPC yet.
+    // Text-search RPC rows do not cover exact DOI, and task/topic rows can lag.
     const seen = new Set(
       serverEntries.map((entry) => `${entry.type}:${entry.item.id}`),
     );
     const extras = clientEntries.filter(
       (entry) =>
-        (entry.type === "task" || entry.type === "topic") &&
+        (entry.type === "task" || entry.type === "topic" || isExactDoi(entry)) &&
         !seen.has(`${entry.type}:${entry.item.id}`),
     );
-    return [...serverEntries, ...extras].slice(0, SEARCH_PAGE_SIZE);
-  }, [index, serverRows, trimmedQuery]);
+    const merged = [...serverEntries, ...extras];
+    if (doiQuery) {
+      // An exact identifier outranks generic text hits, even when they arrive later.
+      const paperIds = new Set(clientEntries.filter(isExactDoi).map(({ item }) => item.id));
+      const isDoiPaper = (entry: SearchEntry) =>
+        entry.type === "paper" && paperIds.has(entry.item.id);
+      return [...merged.filter(isDoiPaper), ...merged.filter((entry) => !isDoiPaper(entry))]
+        .slice(0, SEARCH_PAGE_SIZE);
+    }
+    return merged.slice(0, SEARCH_PAGE_SIZE);
+  }, [index, serverRows, trimmedQuery, doiQuery]);
 
   const selection = usePaletteSelection(searchEntries, trimmedQuery);
   const resultGroup = (
@@ -532,10 +567,11 @@ export function CommandPaletteIndex({
 
             <Command.Item
               onSelect={() => {
-                document.dispatchEvent(
-                  new CustomEvent("open-shortcuts-help"),
-                );
-                onOpenChange(false);
+                if (onOpenShortcuts) onOpenShortcuts();
+                else {
+                  document.dispatchEvent(new CustomEvent("open-shortcuts-help"));
+                  onActionClose();
+                }
               }}
             >
               <Keyboard />

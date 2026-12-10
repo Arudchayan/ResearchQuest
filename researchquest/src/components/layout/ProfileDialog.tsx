@@ -14,9 +14,10 @@ import { Skeleton } from "../../components/ui/Skeleton";
 interface ProfileDialogProps {
   open: boolean;
   onClose: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
-export function ProfileDialog({ open, onClose }: ProfileDialogProps) {
+export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialogProps) {
   // ⚡ PERFORMANCE OPTIMIZATION:
   // Using a direct selector for a single property instead of subscribing to the entire store.
   // This prevents ProfileDialog from unnecessarily re-rendering on other state changes.
@@ -102,7 +103,7 @@ export function ProfileDialog({ open, onClose }: ProfileDialogProps) {
     <Dialog.Root open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[60] bg-overlay backdrop-blur-sm animate-in fade-in duration-fast" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[60] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-surface border border-border-subtle bg-bg-surface shadow-lg outline-none animate-in zoom-in-95 duration-fast">
+        <Dialog.Content onCloseAutoFocus={onCloseAutoFocus} className="fixed left-1/2 top-1/2 z-[60] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-surface border border-border-subtle bg-bg-surface shadow-lg outline-none animate-in zoom-in-95 duration-fast">
           {/* Header */}
           <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-border-subtle bg-bg-elevated px-4 py-4 sm:px-6">
             <div className="flex items-center gap-3">

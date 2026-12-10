@@ -1,3 +1,4 @@
+import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
 import { useState, useEffect, useRef } from "react";
 import {
   BookOpen,
@@ -50,6 +51,7 @@ export function PaperDetailView({
   const [editedAbstract, setEditedAbstract] = useState(paper.abstract || "");
   const [editedStatus, setEditedStatus] = useState(paper.status);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const citationFocus = useDialogFocusReturn();
   const [showCitation, setShowCitation] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const isMounted = useRef(true);
@@ -77,7 +79,9 @@ export function PaperDetailView({
         .split(",")
         .map((a) => a.trim())
         .filter(Boolean),
-      ...(editedAbstract ? { abstract: editedAbstract } : {}),
+      ...(editedAbstract !== (paper.abstract ?? "")
+        ? { abstract: editedAbstract || null }
+        : {}),
       status: editedStatus,
     };
 
@@ -332,7 +336,7 @@ export function PaperDetailView({
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <button
-                          onClick={() => setShowCitation(true)}
+                          onClick={(event) => { citationFocus.remember(event.currentTarget); setShowCitation(true); }}
                           className="p-2 bg-bg-elevated text-text-secondary rounded-md hover:bg-bg-base transition-colors"
                           aria-label="Cite paper"
                         >
@@ -523,7 +527,7 @@ export function PaperDetailView({
                   </a>
                 )}
                 <button
-                  onClick={() => setShowCitation(true)}
+                  onClick={(event) => { citationFocus.remember(event.currentTarget); setShowCitation(true); }}
                   className="inline-flex items-center gap-2 rounded-control border border-border-subtle bg-bg-elevated px-4 py-2 text-text-primary transition-colors hover:bg-bg-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 >
                   <Quote className="w-4 h-4" aria-hidden="true" />
@@ -561,6 +565,7 @@ export function PaperDetailView({
         paper={paper}
         isOpen={showCitation}
         onOpenChange={setShowCitation}
+        onCloseAutoFocus={citationFocus.restore}
       />
     </>
   );

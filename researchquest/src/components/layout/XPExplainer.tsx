@@ -10,6 +10,7 @@ import {
 interface XPExplainerProps {
   open: boolean;
   onClose: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
   currentLevel: number;
   totalXP: number;
 }
@@ -25,6 +26,7 @@ function formatRewardLabel(key: string) {
 export function XPExplainer({
   open,
   onClose,
+  onCloseAutoFocus,
   currentLevel,
   totalXP,
 }: XPExplainerProps) {
@@ -53,7 +55,7 @@ export function XPExplainer({
     <Dialog.Root open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-sm animate-in fade-in duration-200" />
-        <Dialog.Content className="fixed left-[50%] top-[50%] z-[60] w-full max-w-3xl translate-x-[-50%] translate-y-[-50%] rounded-xl bg-bg-surface shadow-lg border border-border-subtle overflow-hidden outline-none animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
+        <Dialog.Content onCloseAutoFocus={onCloseAutoFocus} className="fixed left-[50%] top-[50%] z-[60] w-full max-w-3xl translate-x-[-50%] translate-y-[-50%] rounded-xl bg-bg-surface shadow-lg border border-border-subtle overflow-hidden outline-none animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
           <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-border-subtle bg-bg-elevated sticky top-0 z-10">
             <div className="flex items-start gap-3">
               <span className="icon-tile bg-gold-soft text-gold-strong">
