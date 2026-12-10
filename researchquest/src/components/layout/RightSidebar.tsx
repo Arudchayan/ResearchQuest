@@ -292,7 +292,7 @@ export function RightSidebar() {
                         <button
                           onClick={() => handleNavigateToItem(item.id, item.type)}
                           aria-label={`Navigate to ${item.type} ${item.title}`}
-                          className="w-full text-left p-2 rounded-md bg-bg-base hover:bg-primary-500/10 border border-border-subtle hover:border-primary-400 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500"
+                          className="w-full text-left p-2 rounded-md bg-bg-base hover:bg-primary-500/10 border border-border-subtle hover:border-primary-400 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
                         >
                           <div className="flex items-start gap-2">
                             <div className="text-text-tertiary mt-0.5">
@@ -350,7 +350,7 @@ export function RightSidebar() {
                         <button
                           onClick={() => handleNavigateToItem(item.id, item.type)}
                           aria-label={`Navigate to ${item.type} ${item.title}`}
-                          className="w-full text-left p-2 rounded-md bg-bg-base hover:bg-primary-500/10 border border-border-subtle hover:border-primary-400 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500"
+                          className="w-full text-left p-2 rounded-md bg-bg-base hover:bg-primary-500/10 border border-border-subtle hover:border-primary-400 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
                         >
                           <div className="flex items-start gap-2">
                             <div className="text-text-tertiary mt-0.5">

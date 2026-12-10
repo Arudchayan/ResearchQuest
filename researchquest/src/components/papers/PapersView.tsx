@@ -1,3 +1,5 @@
+import { compareNewestLibraryRows } from "../../lib/libraryContinuation";
+import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
 import { logger } from "../../utils/logger";
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useFilteredList } from "../../hooks/useFilteredList";
@@ -151,7 +153,7 @@ export function PapersView() {
     useCallback((a: Paper, b: Paper) => {
       switch (sortOption) {
         case "updated_desc":
-          return b.updated_at > a.updated_at ? 1 : -1;
+          return compareNewestLibraryRows(a, b);
         case "updated_asc":
           return a.updated_at > b.updated_at ? 1 : -1;
         case "created_desc":
@@ -325,7 +327,7 @@ export function PapersView() {
             <select
               value={sortOption}
               onChange={(e) => setSortOption(e.target.value as SortOption)}
-              className="min-h-11 min-w-[180px] cursor-pointer rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus md:min-h-0"
+              className="min-h-11 min-w-[180px] cursor-pointer rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
               aria-label="Sort papers"
             >
               <option value="updated_desc">Last Updated (Newest)</option>
@@ -433,6 +435,7 @@ export function PapersView() {
             </div>
           )}
         </div>
+        <LibraryLoadOlder table="papers" />
       </div>
 
       {/* Detail Drawer (Sheet) — Radix Dialog in non-modal mode: provides
@@ -506,10 +509,10 @@ export function PapersView() {
       {/* Add Paper Dialog */}
       <Dialog.Root open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-overlay backdrop-blur-sm animate-fade-in" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-overlay backdrop-blur-xs animate-fade-in" />
           <Dialog.Content
             aria-describedby={undefined}
-            className="fixed left-[50%] top-[50%] z-50 max-h-[85vh] w-[90vw] max-w-[1000px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-surface border border-border-subtle bg-bg-surface p-0 shadow-lg focus:outline-none animate-slide-in"
+            className="fixed left-[50%] top-[50%] z-50 max-h-[85vh] w-[90vw] max-w-[1000px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-surface border border-border-subtle bg-bg-surface p-0 shadow-lg focus:outline-hidden animate-slide-in"
           >
             <div className="flex items-center justify-between border-b border-border-subtle p-4">
               <Dialog.Title className="px-2 text-body-lg font-semibold text-text-primary">
