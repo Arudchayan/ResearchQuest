@@ -13,7 +13,12 @@ vi.mock("../../utils/export", () => ({
 }));
 
 const mockClearBackup = vi.fn();
-vi.mock("../../utils/clearBackup", () => ({ downloadClearBackup: (id: string) => mockClearBackup(id) }));
+const mockClearRpc = vi.fn();
+const receipt = { ownerId: "test-user", attemptId: "attempt", fingerprint: "a".repeat(64) };
+vi.mock("../../utils/clearBackup", () => ({
+  downloadClearBackup: (id: string) => mockClearBackup(id),
+  clearBackedUpResearchData: (value: unknown) => mockClearRpc(value),
+}));
 const mockDelete = vi.fn();
 
 // Mock Supabase
@@ -47,6 +52,8 @@ describe("DataManagementDialog", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockClearBackup.mockReset();
+    mockClearRpc.mockReset();
     mockCount.mockReset().mockImplementation(async (_table, ids) => ({
       count: ids.filter((id) => id.startsWith("existing-")).length,
       error: null,
@@ -196,12 +203,13 @@ describe("DataManagementDialog", () => {
       screen.getByRole("alertdialog", { name: "Clear all research data" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/notes, papers, ideas, tasks, topics, and their connections/i),
+      screen.getByText(/notes, papers, ideas, tasks, topics, connections/i),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete everything" })).toBeDisabled();
   });
   it("leaves the same delete confirmation open after a failed backup and successful retry", async () => {
     const user = userEvent.setup();
-    mockClearBackup.mockRejectedValueOnce(new Error("Quest read failed")).mockResolvedValueOnce(undefined);
+    mockClearBackup.mockRejectedValueOnce(new Error("Quest read failed")).mockResolvedValueOnce(receipt);
     render(<DataManagementDialog open onClose={onClose} />);
     await user.click(screen.getByRole("tab", { name: "Clear data" }));
     await user.click(screen.getByRole("button", { name: "Clear all data" }));
@@ -218,4 +226,35 @@ describe("DataManagementDialog", () => {
     expect(mockDelete).not.toHaveBeenCalled();
   });
 
+
+  it("requires a new backup if the database changed and does not clear the view", async () => {
+    const user = userEvent.setup();
+    mockClearBackup.mockResolvedValue(receipt);
+    mockClearRpc.mockResolvedValue("stale");
+    render(<DataManagementDialog open onClose={onClose} />);
+    await user.click(screen.getByRole("tab", { name: "Clear data" }));
+    await user.click(screen.getByRole("button", { name: "Clear all data" }));
+    await user.click(screen.getByRole("button", { name: "Download a backup first" }));
+    await user.click(await screen.findByRole("button", { name: "Delete everything" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Download a fresh backup. No data was deleted.");
+    expect(screen.getByRole("button", { name: "Delete everything" })).toBeDisabled();
+    expect(mockClearRpc).toHaveBeenCalledExactlyOnceWith(receipt);
+    expect(useAppStore.getState().notes.map((note) => note.id)).toEqual(["n1"]);
+  });
+
+  it("retries an unknown result with the same receipt without wiping surviving records", async () => {
+    const user = userEvent.setup();
+    mockClearBackup.mockResolvedValue(receipt);
+    mockClearRpc.mockRejectedValueOnce(new Error("Response lost")).mockResolvedValueOnce("replayed");
+    render(<DataManagementDialog open onClose={onClose} />);
+    await user.click(screen.getByRole("tab", { name: "Clear data" }));
+    await user.click(screen.getByRole("button", { name: "Clear all data" }));
+    await user.click(screen.getByRole("button", { name: "Download a backup first" }));
+    await user.click(await screen.findByRole("button", { name: "Delete everything" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Response lost");
+    await user.click(screen.getByRole("button", { name: "Delete everything" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(mockClearRpc.mock.calls).toEqual([[receipt], [receipt]]);
+    expect(useAppStore.getState().notes.map((note) => note.id)).toEqual(["n1"]);
+  });
 });
