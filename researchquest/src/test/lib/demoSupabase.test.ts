@@ -241,7 +241,7 @@ describe("demoSupabase", () => {
   });
 
   it("keeps edited idea title and linked ids across a demo table rehydrate", async () => {
-    clearPersistedDemoTables();
+    await clearPersistedDemoTables();
     resetDemoTablesToSeed();
 
     const { data: created } = await demoSupabase.rpc("save_idea_with_links", {
@@ -285,7 +285,7 @@ describe("demoSupabase", () => {
     expect(restored?.linked_paper_ids).toEqual(linkedPaperIds);
 
     resetDemoTablesToSeed();
-    clearPersistedDemoTables();
+    await clearPersistedDemoTables();
   });
 
   it("invokes the deep research function", async () => {
@@ -436,7 +436,7 @@ describe("demoSupabase", () => {
     expect(String(restored.data?.markdown_body)).toContain("Demo research synthesis");
 
     resetDemoTablesToSeed();
-    clearPersistedDemoTables();
+    await clearPersistedDemoTables();
   });
 
   it("supports PostgREST or() filters used by Load older and older-than", async () => {
@@ -505,6 +505,6 @@ describe("demoSupabase", () => {
     void nullPublished.data;
 
     resetDemoTablesToSeed();
-    clearPersistedDemoTables();
+    await clearPersistedDemoTables();
   });
 });

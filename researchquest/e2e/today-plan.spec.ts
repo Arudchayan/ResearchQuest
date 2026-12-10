@@ -104,7 +104,7 @@ test.describe("Today plan smoke", () => {
     await expect(pause).toBeVisible();
 
     const sessionCount = () => page.evaluate(() => {
-      const tables = JSON.parse(localStorage.getItem("rq_demo_tables_v1") ?? "{}");
+      const tables = JSON.parse(localStorage.getItem("rq_demo_tables_v2") ?? "{}");
       return (tables.focus_sessions ?? []).length;
     });
     // Seed rows live in memory until the first demo write flushes them.

@@ -2,7 +2,9 @@ import { useCallback, useRef } from "react";
 import type { RefObject } from "react";
 import { toast } from "sonner";
 import DOMPurify from "dompurify";
-import { NOTE_BODY_MAX_LENGTH } from "../../../hooks/useNotes";
+import { demoSupabase } from "../../../lib/demoSupabase";
+import { supabase } from "../../../lib/supabase";
+import { NOTE_BODY_MAX_LENGTH, type NoteEditSnapshot } from "../../../hooks/useNotes";
 import { useAppStore } from "../../../store/appStore";
 import { downloadFile } from "../../../utils/export";
 import { persistedNoteTitle } from "../../../utils/text";
@@ -15,12 +17,19 @@ interface EditorActionOptions {
   readonly previewRef: RefObject<HTMLDivElement | null>;
   readonly selectedNote: Note | null;
   readonly userId: string | undefined;
-  readonly updateNote: (noteId: string, updates: Partial<Note>) => Promise<boolean>;
+  readonly updateNote: (noteId: string, updates: Partial<Note>, loadedEdit?: NoteEditSnapshot) => Promise<boolean>;
   readonly setSaveState: (saveState: SaveState) => void;
 }
 
 export function useEditorActions({ content, title, previewRef, selectedNote, userId, updateNote, setSaveState }: EditorActionOptions) {
   const selectedNoteId = selectedNote?.id;
+  const loadedEditRef = useRef<{ id: string; fields: NoteEditSnapshot } | null>(null);
+  if (selectedNote && loadedEditRef.current?.id !== selectedNote.id) {
+    loadedEditRef.current = {
+      id: selectedNote.id,
+      fields: { title: selectedNote.title, markdown_body: selectedNote.markdown_body },
+    };
+  }
   const draftRef = useRef({ content, title });
   draftRef.current = { content, title };
   const handleCopyMarkdown = useCallback(() => {
@@ -135,13 +144,19 @@ export function useEditorActions({ content, title, previewRef, selectedNote, use
         ? [...new Set(tagMatches.map((tag) => tag.slice(1)))]
         : [];
 
-      const updates: Partial<Note> = {
+      const updates = {
         markdown_body: draftContent,
         tags,
         title: persistedNoteTitle(draftTitle, draftContent),
       };
 
-      const didSave = await updateNote(noteId, updates);
+      const snapshot = loadedEditRef.current;
+      const didSave = (supabase as unknown) === demoSupabase && snapshot?.id === noteId
+        ? await updateNote(noteId, updates, snapshot.fields)
+        : await updateNote(noteId, updates);
+      if (didSave && loadedEditRef.current === snapshot && snapshot?.id === noteId) {
+        snapshot.fields = { title: updates.title, markdown_body: updates.markdown_body };
+      }
       if (useAppStore.getState().selectedNote?.id === noteId) {
         setSaveState(didSave ? "saved" : "error");
       }

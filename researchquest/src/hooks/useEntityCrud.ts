@@ -169,7 +169,7 @@ export interface EntityCrudConfig<
   /** Insert/update/delete/restore primitives. Defaults use `tableName` against supabase. */
   tableName: string;
   insert?: (payload: Record<string, unknown>) => Promise<CrudResult<T>>;
-  update?: (id: string, payload: Partial<T>) => Promise<CrudResult<T>>;
+  update?: (id: string, payload: Partial<T>, extra?: Extra) => Promise<CrudResult<T>>;
   delete?: (id: string) => Promise<{ error: CrudError | null }>;
   restore?: (payload: Record<string, unknown>) => Promise<CrudResult<T>>;
 
@@ -471,7 +471,9 @@ export function useEntityCrud<
 
       if (!cfg.userId) return false;
 
-      const result = await (cfg.update ?? updatePrimitive)(id, payload);
+      const result = cfg.update
+        ? await cfg.update(id, payload, extra)
+        : await updatePrimitive(id, payload);
       if (result.error) {
         handleError("update", result.error);
         if (current) {

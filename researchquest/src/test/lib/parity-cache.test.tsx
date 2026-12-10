@@ -21,6 +21,7 @@ import {
   readListCache,
   writeListCache,
 } from "../../lib/idbCache";
+import { DEMO_USER_ID, DEMO_TABLES_STORAGE_KEY, LEGACY_DEMO_STORAGE_KEY } from "../../lib/demoData";
 import { StaleBanner } from "../../components/layout/StaleBanner";
 
 const KEY = cacheKeyForList("notes", "user-1");
@@ -28,6 +29,8 @@ const KEY = cacheKeyForList("notes", "user-1");
 afterEach(async () => {
   await clearListCache();
   clearAllStaleKeys();
+  localStorage.removeItem(LEGACY_DEMO_STORAGE_KEY);
+  localStorage.removeItem(DEMO_TABLES_STORAGE_KEY);
   vi.restoreAllMocks();
 });
 
@@ -60,6 +63,32 @@ describe("idbCache list cache (item 48)", () => {
     await writeListCache(KEY, [{ id: "n1" }]);
     await clearListCache();
     await expect(readListCache(KEY)).resolves.toBeNull();
+  });
+
+  it("does not import list data from a legacy demo cache", async () => {
+    const oldKey = `list:notes:${DEMO_USER_ID}`;
+    const currentKey = cacheKeyForList("notes", DEMO_USER_ID);
+    await writeListCache(oldKey, [{ id: "old-demo-edit" }]);
+    expect(currentKey).not.toBe(oldKey);
+    await expect(readListCache(currentKey)).resolves.toBeNull();
+  });
+
+  it("leaves edited and reset demo data out of the secondary cache without touching signed-in caches", async () => {
+    const demoKey = cacheKeyForList("notes", DEMO_USER_ID);
+    const feedKey = cacheKeyForList("feed_items", `${DEMO_USER_ID}:all:new`);
+    await writeListCache(demoKey, [{ id: "sample-demo-note" }]);
+    expect((await readListCache(demoKey))?.data).toEqual([{ id: "sample-demo-note" }]);
+    await writeListCache(KEY, [{ id: "signed-in-note" }]);
+
+    localStorage.setItem(LEGACY_DEMO_STORAGE_KEY, '{"notes":[]}');
+    await expect(readListCache(demoKey)).resolves.toBeNull();
+    await writeListCache(feedKey, [{ id: "user-edited-lead" }]);
+    localStorage.removeItem(LEGACY_DEMO_STORAGE_KEY);
+    await expect(readListCache(feedKey)).resolves.toBeNull();
+
+    localStorage.setItem(DEMO_TABLES_STORAGE_KEY, "null");
+    await expect(readListCache(demoKey)).resolves.toBeNull();
+    expect((await readListCache(KEY))?.data).toEqual([{ id: "signed-in-note" }]);
   });
 
   it("tracks stale keys for the banner signal", () => {

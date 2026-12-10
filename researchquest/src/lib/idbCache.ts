@@ -14,11 +14,28 @@
  *   a resolved null/no-op — a broken cache must not break list reads.
  */
 
+import { DEMO_USER_ID, DEMO_TABLES_STORAGE_KEY, LEGACY_DEMO_STORAGE_KEY } from "./demoData";
+
+const demoListPrefix = "list:demo-v2:";
+
 export const LIST_CACHE_VERSION = "rq-list-cache/v1";
 export const LIST_CACHE_TTL_MS = 5 * 60 * 1000;
 
 export function cacheKeyForList(resource: string, userId: string): string {
-  return `list:${resource}:${userId}`;
+  const demo = userId === DEMO_USER_ID || userId.startsWith(`${DEMO_USER_ID}:`);
+  return `${demo ? demoListPrefix : "list:"}${resource}:${userId}`;
+}
+
+function canUseListCache(key: string): boolean {
+  if (!key.startsWith(demoListPrefix)) return true;
+  // A saved demo or a v2 Exit marker is authoritative. Never rehydrate an
+  // edited demo from the secondary cache or copy user edits into it.
+  try {
+    return localStorage.getItem(LEGACY_DEMO_STORAGE_KEY) === null &&
+      localStorage.getItem(DEMO_TABLES_STORAGE_KEY) === null;
+  } catch {
+    return false;
+  }
 }
 
 interface CacheEnvelope {
@@ -150,13 +167,14 @@ export async function readListCache<T>(
   key: string,
   ttlMs: number = LIST_CACHE_TTL_MS,
 ): Promise<CachedList<T> | null> {
+  if (!canUseListCache(key)) return null;
   let envelope: CacheEnvelope | null = null;
   try {
     envelope = await backendGet(key);
   } catch {
     return null;
   }
-  if (!envelope || envelope.version !== LIST_CACHE_VERSION) return null;
+  if (!canUseListCache(key) || !envelope || envelope.version !== LIST_CACHE_VERSION) return null;
   if (!Array.isArray(envelope.data)) return null;
   const age = Date.now() - envelope.fetchedAt;
   return { data: envelope.data as T[], stale: age > ttlMs };
@@ -166,6 +184,7 @@ export async function writeListCache<T>(
   key: string,
   data: T[],
 ): Promise<void> {
+  if (!canUseListCache(key)) return;
   try {
     await backendSet(key, {
       version: LIST_CACHE_VERSION,
