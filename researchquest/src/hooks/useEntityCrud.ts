@@ -15,6 +15,7 @@ import { sortByUpdatedAt } from "../utils/sort";
 import { dedupeById } from "../utils/collections";
 import { logger } from "../utils/logger";
 import { useAppStore } from "../store/appStore";
+import { recordBackupChange } from "../store/backupStore";
 import { completeOnboardingCreate } from "../store/onboardingTipsStore";
 
 export type AppStoreState = ReturnType<typeof useAppStore.getState>;
@@ -391,6 +392,7 @@ export function useEntityCrud<
       // Realtime may have inserted this row before the create response resolves.
       setItemsStore(applySort(dedupeById([result.data, ...currentItems()])));
 
+      recordBackupChange(cfg.userId);
       cfg.afterCreate?.(cfg.userId, result.data);
       completeOnboardingCreate(cfg.tableName);
       if (cfg.xpCreate) {
@@ -513,6 +515,7 @@ export function useEntityCrud<
         syncSelected(confirmed);
       }
 
+      recordBackupChange(cfg.userId);
       cfg.afterUpdateSuccess?.(cfg.userId, payload, current, extra);
       // Pending prepare warning fires after the success path, on success only.
       if (pendingWarning) toast.warning(pendingWarning);
@@ -567,6 +570,7 @@ export function useEntityCrud<
         }
         return false;
       }
+      if (deleted) recordBackupChange(cfg.userId);
       return true;
     },
     [
@@ -608,6 +612,7 @@ export function useEntityCrud<
           ...fresh.filter((item) => item.id !== restored.id),
         ]),
       );
+      recordBackupChange(cfg.userId);
       toast.success(`${cfg.entityLabel} restored`);
       return restored;
     },
