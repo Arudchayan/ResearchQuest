@@ -1,6 +1,6 @@
 # Test quality and runtime audit (2026-12)
 
-Measured on `master` @ `06d6880` (2026-12-10), after more than 20 PRs merged that day. The machine had 4 vCPU and 15 GB RAM, with Node 22.23 and pnpm 10.12.1. All commands ran from `researchquest/`.
+Measured on `master` @ `06d6880` (2026-12-10), after more than 20 PRs merged that day, and re-verified on `89da1fe` (see below). Timing figures come from the `06d6880` runs. The machine had 4 vCPU and 15 GB RAM, with Node 22.23 and pnpm 10.12.1. All commands ran from `researchquest/`.
 
 ## Baseline: full verification on master
 
@@ -19,16 +19,23 @@ Measured on `master` @ `06d6880` (2026-12-10), after more than 20 PRs merged tha
 | Preview smoke | `vite preview` and `pnpm run preview-smoke` | pass: 2/2 | 3 s, plus a 12 s build |
 | Edge API (Deno) | `deno test supabase/functions/api/tests/` | not run: the sandbox blocks deno.land and esm.sh | n/a |
 
+**Re-verified on `master` @ `89da1fe`.** This head adds #1610 (Tailwind v4), #1612, #1614, #1617 and Dependabot #1604–#1609.
+- Install, lint (0 errors, 389 warnings), `tsc -b`, `test:build`, `build:prod` and the CI gates all pass. The bundle is 730.8 of 752 KB gz, up 29 KB.
+- Unit tests: 168 files passed (1 skipped); 1232 tests passed, 140 skipped.
+- E2E: 158 passed, 2 skipped, 1 failed. The failure is a second, older flake, `backup-chooser-focus.spec.ts`; see #1. With #1618 applied, a full e2e run gives 159 passed, 2 skipped, 0 failed.
+
 The unit run spent 87 s in total, but only 42 s of that was tests. Environment setup took 68.7 s, setup files 17.2 s and module import 17.6 s; these phases are summed across workers, so they add up to more than the wall time. **Most unit-test time is harness overhead, not tests.** Coverage itself costs almost nothing: 88 s with it, 90 s without.
 
 ## Top 10 prioritized actions
 
 Effort: XS < 1 h, S ≈ half a day, M ≈ 1–2 days.
 
-### 1. Stop axe scanning dialogs mid-animation. Impact: high (flaky red build). Effort: XS. Fixed in #1618.
-- **Finding:** `axe-interactions.spec.ts › dark · desktop › new-idea dialog…` failed in the full run with a color-contrast violation of 4.43 against 4.5 on `.animate-in`. Run on its own, it passed 20/20. Under load, axe sampled the Radix fade-in while the text was still part-transparent. The scan was added to all four theme and layout combinations by #1597.
-- **Action:** `expectNoAxeViolations` now waits for every finite animation (`document.getAnimations()`) to finish before calling `analyze()`. A stress run of the axe specs with `--repeat-each=3 --workers=4` gave 141/141.
-- **Files:** `researchquest/e2e/a11y.ts`
+### 1. Fix the two e2e flakes. Impact: high (flaky red build). Effort: XS. Both fixed in #1618.
+- **Axe mid-animation:** `axe-interactions.spec.ts › dark · desktop › new-idea dialog…` failed in the full run with a color-contrast violation of 4.43 against 4.5 on `.animate-in`. Run on its own, it passed 20/20. Under load, axe sampled the Radix fade-in while the text was still part-transparent. The scan was added to all four theme and layout combinations by #1597.
+  - **Action:** `expectNoAxeViolations` now waits for every finite animation (`document.getAnimations()`) to finish before calling `analyze()`. A stress run of the axe specs with `--repeat-each=3 --workers=4` gave 141/141.
+- **Backup chooser retry:** `backup-chooser-focus.spec.ts`, added in 0acfbab, fails **20–30% of runs even in isolation**. Playwright switches file-chooser interception on and off, without awaiting it, as `filechooser` listeners are added and removed. Between the test's two `waitForEvent` calls, the keyboard retry can open a native dialog that Playwright doesn't intercept. Adding a pause makes it worse (9 of 20 failed).
+  - **Action:** keep a persistent `page.on("filechooser", () => {})` listener for the whole test. Result: 30/30. Any future spec that awaits more than one file chooser should use the same pattern.
+- **Files:** `researchquest/e2e/a11y.ts`, `researchquest/e2e/backup-chooser-focus.spec.ts`
 
 ### 2. Make the Playwright browser path configurable. Impact: high (environment). Effort: XS.
 - **Finding:** `@playwright/test` is pinned at 1.62.1, which expects browser build `chromium_headless_shell-1234`. Any machine with a different preinstalled build fails **158/158 tests in about 1 ms** with "Executable doesn't exist". That includes agent and cloud sessions, which are now the main way `master` gets verified. CI avoids it only because it runs `playwright install` each time, which costs time and network.
