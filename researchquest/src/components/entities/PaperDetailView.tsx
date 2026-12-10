@@ -79,7 +79,9 @@ export function PaperDetailView({
         .split(",")
         .map((a) => a.trim())
         .filter(Boolean),
-      ...(editedAbstract ? { abstract: editedAbstract } : {}),
+      ...(editedAbstract !== (paper.abstract ?? "")
+        ? { abstract: editedAbstract || null }
+        : {}),
       status: editedStatus,
     };
 
