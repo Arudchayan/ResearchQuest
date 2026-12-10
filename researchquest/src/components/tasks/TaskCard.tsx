@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { MouseEvent } from "react";
 import {
   CheckCircle2,
@@ -52,12 +52,17 @@ export function TaskCard({
 }: TaskCardProps) {
   const [isCompleting, setIsCompleting] = useState(false);
 
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false);
+  const descriptionId = useId();
+
   const overdue = !task.completed && isOverdue(task.due_date);
   const dueDate = task.due_date ? parseDateInput(task.due_date) : null;
   const lessonUrl = savedAtlasLessonUrl(task.description);
   const description = lessonUrl
     ? task.description?.split(/\r?\n/).filter((line) => !line.startsWith("Open lesson: ")).join("\n")
     : task.description;
+
+  const hasLongDescription = (description?.length ?? 0) > 120;
 
   const handleToggle = async (e: MouseEvent) => {
     e.stopPropagation();
@@ -83,14 +88,14 @@ export function TaskCard({
             : "hover:border-border-strong hover:shadow-sm"
       } ${compact ? "p-3" : "p-4"} ${isCompleting ? "scale-95" : ""}`}
     >
-      <div className={`flex items-start ${compact ? "gap-2" : "gap-3"}`}>
+      <div className={`grid grid-cols-[auto_minmax(0,1fr)] items-start sm:flex ${compact ? "gap-2" : "gap-3"}`}>
         {/* Checkbox */}
         <Button
           type="button"
           variant="ghost"
           size="icon"
           onClick={handleToggle}
-          className={`mt-0.5 shrink-0 rounded-control transition-transform duration-fast ${
+          className={`col-start-1 row-start-2 mt-0.5 shrink-0 rounded-control transition-transform duration-fast ${
             isCompleting ? "scale-125" : ""
           }`}
           aria-label={
@@ -111,12 +116,12 @@ export function TaskCard({
         </Button>
 
         {/* Content */}
-        <div className="min-w-0 flex-1">
+        <div className="contents sm:block sm:min-w-0 sm:flex-1">
           <div
-            className={`flex flex-wrap items-start justify-between gap-2 ${compact ? "mb-1" : "mb-2"}`}
+            className={`contents sm:flex sm:flex-wrap sm:items-start sm:justify-between sm:gap-2 ${compact ? "mb-1" : "mb-2"}`}
           >
             <h2
-              className={`min-w-0 flex-1 break-words text-small font-semibold ${
+              className={`col-span-full row-start-1 min-w-0 break-words sm:flex-1 text-small font-semibold ${
                 task.completed
                   ? "text-text-secondary line-through"
                   : "text-text-primary"
@@ -125,7 +130,7 @@ export function TaskCard({
               {highlightMatch(task.title, highlightQuery)}
             </h2>
 
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="col-start-2 row-start-2 flex flex-wrap items-center gap-1 sm:shrink-0 sm:flex-nowrap">
               {onFocus && !task.completed && (
                 <Button
                   type="button"
@@ -166,9 +171,22 @@ export function TaskCard({
             </div>
           </div>
 
+          {hasLongDescription && (
+            <button
+              type="button"
+              aria-expanded={descriptionExpanded}
+              aria-controls={descriptionId}
+              onClick={() => setDescriptionExpanded((expanded) => !expanded)}
+              className="col-span-full min-h-11 justify-self-start text-small font-medium text-primary-500 underline underline-offset-2 sm:hidden"
+            >
+              {descriptionExpanded ? "Hide description" : "Show description"}
+            </button>
+          )}
+
           {description && (
             <p
-              className={`${compact ? "mb-2 text-caption" : "mb-3 text-small"} break-words ${task.completed ? "text-text-tertiary" : "text-text-secondary"}`}
+              id={descriptionId}
+              className={`col-span-full ${hasLongDescription && !descriptionExpanded ? "hidden sm:block" : ""} ${compact ? "mb-2 text-caption" : "mb-3 text-small"} break-words ${task.completed ? "text-text-tertiary" : "text-text-secondary"}`}
             >
               {highlightMatch(description, highlightQuery)}
             </p>
@@ -179,14 +197,14 @@ export function TaskCard({
               href={lessonUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="mb-3 inline-flex min-h-11 items-center text-small font-medium text-primary-500 underline underline-offset-2"
+              className="col-span-full mb-3 inline-flex min-h-11 items-center text-small font-medium text-primary-500 underline underline-offset-2"
             >
               Return to lesson
             </a>
           )}
 
           {/* Metadata */}
-          <div className="flex flex-wrap items-center gap-2 pt-2">
+          <div className="col-span-full row-start-3 flex flex-wrap items-center gap-2 sm:pt-2">
             {/* Priority Badge */}
             <Badge variant={getPriorityColor(task.priority)} className="capitalize text-small">
               {task.priority}
