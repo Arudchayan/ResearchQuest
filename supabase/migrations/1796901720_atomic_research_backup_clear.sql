@@ -39,7 +39,7 @@ BEGIN
   ) INTO backup_rows;
   RETURN jsonb_build_object(
     'rows', backup_rows,
-    'fingerprint', encode(sha256(convert_to(backup_rows::text, 'UTF8')), 'hex')
+    'fingerprint', encode(sha256(convert_to(owner_id::text || ':' || backup_rows::text, 'UTF8')), 'hex')
   );
 END;
 $$;
