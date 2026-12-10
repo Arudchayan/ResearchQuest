@@ -1,3 +1,5 @@
+import { compareNewestLibraryRows } from "../../lib/libraryContinuation";
+import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Ref } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -56,7 +58,7 @@ function compareNotes(sortOption: SortOption, a: Note, b: Note): number {
   const secondTitle = b.title || "";
 
   switch (sortOption) {
-    case "updated_desc": return b.updated_at.localeCompare(a.updated_at);
+    case "updated_desc": return compareNewestLibraryRows(a, b);
     case "updated_asc": return a.updated_at.localeCompare(b.updated_at);
     case "created_desc": return b.created_at.localeCompare(a.created_at);
     case "created_asc": return a.created_at.localeCompare(b.created_at);
@@ -189,6 +191,7 @@ export function NotesSidebar({
           </div>
         )}
       </div>
+      <LibraryLoadOlder table="notes" />
     </aside>
   );
 }
