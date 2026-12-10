@@ -656,15 +656,29 @@ function mountInbox(scope: FeedScope, publish: (inbox: FeedInbox) => void) {
   };
 }
 
-async function linkExistingPaper(current: FeedItem, userId: string): Promise<PromoteResponse | null> {
+type ExistingPaper = {
+  id: string;
+  doi?: string | null;
+  source_url?: string | null;
+  title: string;
+  authors: string[];
+};
+
+async function findExistingPaper(current: FeedItem, userId: string): Promise<ExistingPaper | null> {
   const { data, error } = await supabase.from("papers")
     .select("id, doi, source_url, title, authors")
     .eq("user_id", userId);
-  const existing = !error && data?.find((paper: { id: string; doi?: string | null; source_url?: string | null }) =>
+  if (error) throw error;
+  return data?.find((paper: ExistingPaper) =>
     paperMatchesFeedItem(paper, current),
-  );
-  if (!existing) return null;
+  ) ?? null;
+}
 
+async function linkExistingPaper(
+  current: FeedItem,
+  userId: string,
+  existing: ExistingPaper,
+): Promise<PromoteResponse> {
   const payload = {
     ...current.payload,
     promotion: { target: "paper", entity_id: existing.id, promoted_at: new Date().toISOString() },
@@ -806,10 +820,14 @@ export function useFeedItems(
         toast.error("Archived items can't be promoted. Mark it new first.");
         return null;
       }
-      if (!window.confirm(`Promote "${current.title}" to ${target}? This creates a new ${target}.`)) return null;
-
       try {
-        const linked = target === "paper" ? await linkExistingPaper(current, userId) : null;
+        const existingPaper = target === "paper" ? await findExistingPaper(current, userId) : null;
+        const confirmation = existingPaper
+          ? `Link "${current.title}" to the existing paper "${existingPaper.title}"?`
+          : `Promote "${current.title}" to ${target}? This creates a new ${target}.`;
+        if (!window.confirm(confirmation)) return null;
+
+        const linked = existingPaper ? await linkExistingPaper(current, userId, existingPaper) : null;
         let promoted = linked;
         if (!promoted) {
           const { data: { session } } = await supabase.auth.getSession();

@@ -748,6 +748,9 @@ describe("useFeedItems paged inbox", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(confirmSpy).toHaveBeenCalledWith(
+      'Promote "Attention Is All You Need" to paper? This creates a new paper.',
+    );
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toMatchObject({
       target: "paper",
@@ -1016,6 +1019,9 @@ describe("useFeedItems paged inbox", () => {
     });
 
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(confirmSpy).toHaveBeenCalledWith(
+      'Link "Seed item" to the existing paper "Attention Is All You Need"?',
+    );
     expect(promoted).toMatchObject({
       target: "paper",
       entity: expect.objectContaining({ id: "paper-existing" }),
