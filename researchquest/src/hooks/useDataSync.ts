@@ -40,6 +40,7 @@ export function useDataSync(userId: string | undefined) {
       setXpToday,
     } = useShellStore.getState();
     let closed = false;
+    setFocusSessionSecondsToday(0);
 
     if (!userId) {
       setNotes([]);
@@ -48,7 +49,6 @@ export function useDataSync(userId: string | undefined) {
       setNotesLoading(false);
       setPapersLoading(false);
       setIdeasLoading(false);
-      setFocusSessionSecondsToday(0);
       clearDataSyncErrors();
       return;
     }
@@ -151,8 +151,11 @@ export function useDataSync(userId: string | undefined) {
       }),
     };
 
+    let focusReadVersion = 0;
     const fetchFocusSessionsToday = async () => {
+      const version = ++focusReadVersion;
       const startOfDay = new Date();
+      const day = todayKey(startOfDay);
       startOfDay.setHours(0, 0, 0, 0);
       const { data, error } = await supabase
         .from("focus_sessions")
@@ -160,7 +163,7 @@ export function useDataSync(userId: string | undefined) {
         .eq("user_id", userId)
         .gte("completed_at", startOfDay.toISOString());
 
-      if (closed || error) return;
+      if (closed || error || version !== focusReadVersion || day !== todayKey()) return;
 
       const total = (data ?? []).reduce(
         (sum, row) => sum + (Number(row.duration_seconds) || 0),
@@ -168,6 +171,13 @@ export function useDataSync(userId: string | undefined) {
       );
       setFocusSessionSecondsToday(total);
     };
+
+    const refreshRecordedFocusSession = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail === userId) {
+        void fetchFocusSessionsToday();
+      }
+    };
+    document.addEventListener("focus-session-recorded", refreshRecordedFocusSession);
 
     const fetchTodayXP = async () => {
       const { data, error } = await supabase
@@ -299,6 +309,7 @@ export function useDataSync(userId: string | undefined) {
 
     return () => {
       closed = true;
+      document.removeEventListener("focus-session-recorded", refreshRecordedFocusSession);
       retryUnsub();
       pendingDebounceTimers.forEach((timer) => clearTimeout(timer));
       pendingDebounceTimers.clear();
