@@ -53,4 +53,12 @@ describe("buildTopicBrief", () => {
     expect(markdown).toContain("&lt;em&gt;No safe link&lt;/em&gt;");
     expect(markdown).not.toMatch(/javascript:|Unselected paper/);
   });
+
+  it("keeps apostrophes as a valid entity after Markdown escaping", () => {
+    const markdown = buildTopicBrief({ name: "Alzheimer's #1", description: "" }, [], [], {
+      noteIds: new Set(), paperIds: new Set(), includeNoteBodies: false,
+    });
+    expect(markdown).toContain("# Alzheimer&#39;s \\#1");
+    expect(markdown).not.toContain("&\\#39;");
+  });
 });

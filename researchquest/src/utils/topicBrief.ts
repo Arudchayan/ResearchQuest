@@ -12,9 +12,10 @@ const htmlEscapes: Record<string, string> = {
 };
 
 function markdownText(value: string): string {
+  // Escape Markdown first: escaping afterwards would break the "#" in "&#39;".
   return value.replace(/\s+/g, " ").trim()
-    .replace(/[&<>"']/g, (char) => htmlEscapes[char] ?? char)
-    .replace(/[\\`*_{}[\]()#+!|~]/g, "\\$&");
+    .replace(/[\\`*_{}[\]()#+!|~]/g, "\\$&")
+    .replace(/[&<>"']/g, (char) => htmlEscapes[char] ?? char);
 }
 
 function sourceLink(paper: Paper): string | null {
