@@ -21,25 +21,28 @@ type Snapshot = { rows: Record<string, { id: string; user_id: string; progress_c
 
 describe.skipIf(!PG17_AVAILABLE)("atomic clear (disposable PostgreSQL 17)", () => {
   let db: Replica;
-  const snapshot = (uid = USER_A) =>
-    db.jsonAs<{ snapshot: Snapshot }>(uid, "SELECT public.research_clear_snapshot() AS snapshot").snapshot;
-  const clear = (fingerprint: string, uid = USER_A) =>
-    db.jsonAs<{ status: string }>(uid, `SELECT public.research_clear_if_current('${ATTEMPT}', '${fingerprint}') AS status`).status;
+  const snapshot = (uid = USER_A, replica = db) =>
+    replica.jsonAs<{ snapshot: Snapshot }>(uid, "SELECT public.research_clear_snapshot() AS snapshot").snapshot;
+  const clear = (fingerprint: string, uid = USER_A, replica = db) =>
+    replica.jsonAs<{ status: string }>(uid, `SELECT public.research_clear_if_current('${ATTEMPT}', '${fingerprint}') AS status`).status;
 
-  beforeAll(async () => {
-    db = startReplica();
+  async function installCandidate(replica: Replica) {
     // The XP replica has the five parents and quest table. Add the real
     // junction definitions and the quest field needed by the snapshot test.
     for (const table of LINKS) {
-      db.exec(await readFile(fromRoot(`supabase/tables/${table}.sql`), "utf8"));
-      db.exec(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;`);
+      replica.exec(await readFile(fromRoot(`supabase/tables/${table}.sql`), "utf8"));
+      replica.exec(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;`);
     }
     for (const table of TABLES) {
-      db.exec(`CREATE POLICY clear_fixture_owner_read ON public.${table}
+      replica.exec(`CREATE POLICY clear_fixture_owner_read ON public.${table}
         FOR SELECT TO authenticated USING (auth.uid() = user_id);`);
     }
-    db.exec("ALTER TABLE public.topic_quests ADD COLUMN progress_count integer NOT NULL DEFAULT 0;");
-    db.exec(await readFile(fromRoot(SQL), "utf8"));
+    replica.exec("ALTER TABLE public.topic_quests ADD COLUMN progress_count integer NOT NULL DEFAULT 0;");
+    replica.exec(await readFile(fromRoot(SQL), "utf8"));
+  }
+  beforeAll(async () => {
+    db = startReplica();
+    await installCandidate(db);
   }, 30_000);
   afterAll(() => db?.stop());
 
@@ -91,11 +94,42 @@ describe.skipIf(!PG17_AVAILABLE)("atomic clear (disposable PostgreSQL 17)", () =
     expect(snapshot(USER_B).rows.notes).toMatchObject([{ id: NOTE_B }]);
   });
 
-  it("preserves a legacy foreign-owner child that would otherwise cascade", () => {
-    db.exec(`INSERT INTO public.topic_quests (user_id, topic_id) VALUES ('${USER_B}', '${TOPIC_A}')`);
-    const both = [snapshot(), snapshot(USER_B)];
-    expect(clear(both[0].fingerprint)).toBe("ownership_conflict");
-    expect([snapshot(), snapshot(USER_B)]).toEqual(both);
+  it("preserves a legacy foreign-owner child under the current ownership trigger", async () => {
+    const legacy = startReplica({
+      seedBeforeMigrations(exec) {
+        exec(`
+          INSERT INTO auth.users (id) VALUES ('${USER_A}'), ('${USER_B}');
+          INSERT INTO public.topics (id, user_id, name) VALUES ('${TOPIC_A}', '${USER_A}', 'Legacy topic');
+          INSERT INTO public.topic_quests (user_id, topic_id) VALUES ('${USER_B}', '${TOPIC_A}');
+        `);
+      },
+    });
+    try {
+      await installCandidate(legacy);
+      // Existing old rows are intentionally not repaired by the ownership
+      // migration. New violations must still be rejected during the test.
+      expect(() => legacy.exec(`INSERT INTO public.topic_quests (user_id, topic_id)
+        VALUES ('${USER_B}', '${TOPIC_A}')`)).toThrow(/ownership violation/);
+      const both = [snapshot(USER_A, legacy), snapshot(USER_B, legacy)];
+      expect(both[1].rows.topicQuests).toHaveLength(1);
+      expect(clear(both[0].fingerprint, USER_A, legacy)).toBe("ownership_conflict");
+      expect([snapshot(USER_A, legacy), snapshot(USER_B, legacy)]).toEqual(both);
+    } finally {
+      legacy.stop();
+    }
+  }, 30_000);
+
+  it("rejects a same-count row replacement without deleting the replacement", () => {
+    const backup = snapshot();
+    db.exec(`
+      DELETE FROM public.tasks WHERE user_id = '${USER_A}';
+      INSERT INTO public.tasks (user_id, title) VALUES ('${USER_A}', 'Replacement');
+    `);
+    const current = snapshot();
+    expect(current.rows.tasks).toHaveLength(backup.rows.tasks.length);
+    expect(current.rows.tasks[0].id).not.toBe(backup.rows.tasks[0].id);
+    expect(clear(backup.fingerprint)).toBe("stale");
+    expect(snapshot()).toEqual(current);
   });
 
   it("rolls back earlier deletions if another table rejects the clear", () => {
