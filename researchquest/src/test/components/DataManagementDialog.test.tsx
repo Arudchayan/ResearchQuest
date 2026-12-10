@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { DataManagementDialog } from "../../components/settings/DataManagementDialog";
@@ -12,6 +12,15 @@ vi.mock("../../utils/export", () => ({
   }),
 }));
 
+const mockDeleteOwnAccount = vi.fn();
+const mockResetDemoWorkspace = vi.fn();
+const modes = vi.hoisted(() => ({ demo: false, deletionEnabled: false }));
+vi.mock("../../lib/accountDeletion", () => ({
+  get accountDeletionEnabled() { return modes.deletionEnabled; },
+  deleteOwnAccount: (...args: unknown[]) => mockDeleteOwnAccount(...args),
+  resetDemoWorkspace: () => mockResetDemoWorkspace(),
+}));
+
 // Mock Supabase
 const mockUpsert = vi.fn().mockResolvedValue({ error: null });
 const mockCount = vi.fn<(table: string, ids: string[]) => Promise<{
@@ -19,6 +28,7 @@ const mockCount = vi.fn<(table: string, ids: string[]) => Promise<{
   error: Error | null;
 }>>();
 vi.mock("../../lib/supabase", () => ({
+  get isDemoMode() { return modes.demo; },
   supabase: {
     from: (table: string) => ({
       select: () => ({ in: (_column: string, ids: string[]) => mockCount(table, ids) }),
@@ -42,6 +52,8 @@ describe("DataManagementDialog", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    modes.demo = false;
+    modes.deletionEnabled = false;
     mockCount.mockReset().mockImplementation(async (_table, ids) => ({
       count: ids.filter((id) => id.startsWith("existing-")).length,
       error: null,
@@ -82,6 +94,48 @@ describe("DataManagementDialog", () => {
     expect(payload.userId).toBe("test-user");
     expect(payload.notes).toHaveLength(1);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("offers backup before deletion and requires the labelled password and confirmation", async () => {
+    modes.deletionEnabled = true;
+    mockDeleteOwnAccount.mockRejectedValueOnce(new Error("Could not verify your current password."));
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+
+    await user.click(screen.getByRole("tab", { name: "Clear data" }));
+    await user.click(screen.getByRole("button", { name: "Download a backup first" }));
+    expect(screen.getByRole("button", { name: /Download Backup/ })).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Clear data" }));
+    await user.click(screen.getByRole("button", { name: "Delete my account" }));
+
+    expect(screen.getByRole("alertdialog", { name: "Permanently delete your account?" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
+    const submit = screen.getByRole("button", { name: "Permanently delete account" });
+    expect(submit).toBeDisabled();
+    await user.type(screen.getByLabelText("Type DELETE to confirm"), "DELETE");
+    expect(submit).toBeDisabled();
+    await user.type(screen.getByLabelText("Current password"), "synthetic-password");
+    await user.click(submit);
+    expect(mockDeleteOwnAccount).toHaveBeenCalledExactlyOnceWith(
+      "test-user", "DELETE", "synthetic-password",
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify");
+    expect(screen.getByLabelText("Current password")).toHaveValue("");
+    expect(submit).toBeDisabled();
+  });
+
+  it("uses local demo reset rather than making an account deletion request", async () => {
+    modes.demo = true;
+    modes.deletionEnabled = true;
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+    await user.click(screen.getByRole("tab", { name: "Clear data" }));
+    expect(screen.queryByRole("button", { name: "Delete my account" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reset demo" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Reset demo workspace" });
+    await user.click(within(dialog).getByRole("button", { name: "Reset demo" }));
+    expect(mockResetDemoWorkspace).toHaveBeenCalledTimes(1);
+    expect(mockDeleteOwnAccount).not.toHaveBeenCalled();
   });
 
   it("switches to Import tab", async () => {

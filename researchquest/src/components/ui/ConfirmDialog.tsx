@@ -15,6 +15,8 @@ interface ConfirmDialogProps {
   cancelText?: string;
   variant?: "danger" | "warning" | "info";
   isLoading?: boolean;
+  confirmDisabled?: boolean;
+  children?: React.ReactNode;
 }
 
 const VARIANT_STYLES = {
@@ -45,6 +47,8 @@ export function ConfirmDialog({
   cancelText = "Cancel",
   variant = "danger",
   isLoading = false,
+  confirmDisabled = false,
+  children,
 }: ConfirmDialogProps) {
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
@@ -60,7 +64,7 @@ export function ConfirmDialog({
   }, [isOpen]);
 
   const handleConfirm = () => {
-    if (!isLoading) {
+    if (!isLoading && !confirmDisabled) {
       onConfirm();
     }
   };
@@ -129,6 +133,8 @@ export function ConfirmDialog({
             </Button>
           </div>
 
+          {children && <div className="space-y-3 px-6 pb-4">{children}</div>}
+
           {/* Actions */}
           <div className="flex gap-3 px-6 py-4 bg-bg-elevated border-t border-border-subtle">
             <Button
@@ -146,7 +152,7 @@ export function ConfirmDialog({
               ref={confirmButtonRef}
               type="button"
               onClick={handleConfirm}
-              disabled={isLoading}
+              disabled={isLoading || confirmDisabled}
               aria-live="polite"
               aria-atomic="true"
               variant={variant === "danger" ? "destructive" : "default"}

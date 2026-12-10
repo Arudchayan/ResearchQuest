@@ -39,6 +39,11 @@ export interface CachedList<T> {
 // ---------------------------------------------------------------------------
 
 const memoryStore = new Map<string, CacheEnvelope>();
+const deletedAccounts = new Set<string>();
+
+function belongsToDeletedAccount(key: string): boolean {
+  return deletedAccounts.has(key.slice(key.lastIndexOf(":") + 1));
+}
 
 function idbAvailable(): boolean {
   try {
@@ -111,6 +116,7 @@ function idbRequest<T>(make: (store: IDBObjectStore) => IDBRequest<T>): Promise<
 }
 
 async function backendGet(key: string): Promise<CacheEnvelope | null> {
+  if (belongsToDeletedAccount(key)) return null;
   if (!idbAvailable()) return memoryStore.get(key) ?? null;
   try {
     const value = await idbRequest<CacheEnvelope | undefined>((store) =>
@@ -123,10 +129,14 @@ async function backendGet(key: string): Promise<CacheEnvelope | null> {
 }
 
 async function backendSet(key: string, envelope: CacheEnvelope): Promise<void> {
+  if (belongsToDeletedAccount(key)) return;
   memoryStore.set(key, envelope);
   if (!idbAvailable()) return;
   try {
-    await idbRequest((store) => store.put(envelope, key));
+    await idbRequest((store) => {
+      if (belongsToDeletedAccount(key)) throw new Error("Account deleted");
+      return store.put(envelope, key);
+    });
   } catch {
     // Memory copy above is the fallback; never throw for cache writes.
   }
@@ -156,7 +166,7 @@ export async function readListCache<T>(
   } catch {
     return null;
   }
-  if (!envelope || envelope.version !== LIST_CACHE_VERSION) return null;
+  if (belongsToDeletedAccount(key) || !envelope || envelope.version !== LIST_CACHE_VERSION) return null;
   if (!Array.isArray(envelope.data)) return null;
   const age = Date.now() - envelope.fetchedAt;
   return { data: envelope.data as T[], stale: age > ttlMs };
@@ -184,6 +194,37 @@ export async function clearListCache(): Promise<void> {
     // Best-effort.
   }
   clearAllStaleKeys();
+}
+
+/**
+ * Forget one deleted account. Resolve only after IndexedDB commits the purge.
+ * The in-memory marker also rejects late writes from in-flight list requests.
+ */
+export async function forgetDeletedAccountCache(userId: string): Promise<void> {
+  deletedAccounts.add(userId);
+  const matches = (key: IDBValidKey) =>
+    typeof key === "string" && key.startsWith("list:") && key.endsWith(`:${userId}`);
+  for (const key of memoryStore.keys()) {
+    if (matches(key)) memoryStore.delete(key);
+  }
+  if (!idbAvailable()) return;
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error("Account cache purge aborted"));
+      const request = tx.objectStore(STORE_NAME).openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        if (matches(cursor.primaryKey)) cursor.delete();
+        cursor.continue();
+      };
+    });
+  } finally {
+    db.close();
+  }
 }
 
 // ---------------------------------------------------------------------------
