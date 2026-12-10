@@ -398,4 +398,3 @@ function escapeCSV(str?: string | null): string {
   }
   return result;
 }
-
