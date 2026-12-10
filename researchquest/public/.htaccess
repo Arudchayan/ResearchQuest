@@ -1,3 +1,17 @@
+# Keep response headers in sync with vercel.json (see vercelHeaders.test.ts).
+<IfModule mod_headers.c>
+  Header always set Cache-Control "public, max-age=0, must-revalidate"
+  Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "DENY"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+  Header always set Cross-Origin-Opener-Policy "same-origin"
+  # Apply CORP to HTML and SPA routes, not externally embedded assets or icons.
+  Header always set Cross-Origin-Resource-Policy "same-origin" "expr=%{REQUEST_URI} =~ m#^/((?!assets(?:/|$)|.*\.(?!html$)[^/]+$).*)$#"
+  Header always set Cache-Control "public, max-age=31536000, immutable" "expr=%{REQUEST_URI} =~ m#^/assets/(.*)$#"
+</IfModule>
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /
