@@ -108,12 +108,13 @@ function ImportPreviewActions({ newRecords, newTopicLinks, newQuests, selectedRe
   );
 }
 
-interface DataManagementDialogProps { open: boolean; onClose: () => void; }
+interface DataManagementDialogProps { open: boolean; onClose: () => void; onCloseAutoFocus?: (event: Event) => void; }
 
-export function DataManagementDialog({ open, onClose }: DataManagementDialogProps) {
+export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataManagementDialogProps) {
   const { user, notes, papers, ideas, topics, tasks } = useAppStore(useShallow((state) => ({
     user: state.user, notes: state.notes, papers: state.papers, ideas: state.ideas, topics: state.topics, tasks: state.tasks || [],
   })));
+  const dialogContentRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [activeTab, setActiveTab] = useState("export");
   const [exportSelection, setExportSelection] = useState({ user: true, ...Object.fromEntries(ENTITY_KEYS.map((key) => [key, true])) } as Selection & { user: boolean });
@@ -150,12 +151,14 @@ export function DataManagementDialog({ open, onClose }: DataManagementDialogProp
   const hasNewData = newRecords + newTopicLinks + newQuests > 0;
   const resetImport = () => { setBackup(null); setImportFile(null); setConflicts(EMPTY_COUNTS); setTopicLinks({ total: 0, conflicts: 0 }); setImportResult(null); if (fileInputRef.current) fileInputRef.current.value = ""; };
 
+  const [exportMessage, setExportMessage] = useState("");
   const handleExport = async () => {
+    setExportMessage("");
     if (!user?.id) { setError(new Error("Unauthorized export attempt")); return; }
     try {
       await exportData({ userId: user.id, user: exportSelection.user ? user : null, notes: exportSelection.notes ? notes : [], papers: exportSelection.papers ? papers : [], ideas: exportSelection.ideas ? ideas : [], tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
       toast.success("Backup download started");
-    } catch (caught) { setError(caught instanceof Error ? caught : new Error("Backup export failed")); }
+    } catch (caught) { setExportMessage(caught instanceof Error ? caught.message : "Backup export failed"); }
   };
 
   const countConflicts = async (table: string, rows: unknown[]) => {
@@ -294,10 +297,13 @@ export function DataManagementDialog({ open, onClose }: DataManagementDialogProp
 
   return <><Dialog.Root open={open} modal={!showClearConfirm} onOpenChange={(isOpen) => { if (!isOpen && !showClearConfirm) onClose(); }}><Dialog.Portal>
     <Dialog.Overlay className="fixed inset-0 z-[60] bg-overlay backdrop-blur-sm animate-in fade-in duration-fast" />
-    <Dialog.Content onInteractOutside={(event) => { if (showClearConfirm) event.preventDefault(); }} className="fixed left-1/2 top-1/2 z-[60] flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-surface border border-border-subtle bg-bg-surface shadow-lg outline-none animate-in zoom-in-95 duration-fast">
+    <Dialog.Content onInteractOutside={(event) => { if (showClearConfirm) event.preventDefault(); }} ref={dialogContentRef} onCloseAutoFocus={(event) => { if (!dialogContentRef.current) onCloseAutoFocus?.(event); }} className="fixed left-1/2 top-1/2 z-[60] flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-surface border border-border-subtle bg-bg-surface shadow-lg outline-none animate-in zoom-in-95 duration-fast">
       <header className="flex items-start justify-between gap-4 border-b border-border-subtle bg-bg-elevated px-4 py-4 sm:px-6"><div className="flex min-w-0 items-center gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-info-bg text-info"><Database className="h-5 w-5" aria-hidden="true" /></div><div><Dialog.Title className="font-serif text-subtitle text-text-primary">Data Management</Dialog.Title><Dialog.Description className="text-small text-text-secondary">Create a complete backup, preview a restore, or clear this account’s research data.</Dialog.Description></div></div><Dialog.Close asChild><button className="rounded-control p-2 text-text-secondary transition-colors hover:bg-bg-base hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" aria-label="Close data management"><X className="h-5 w-5" aria-hidden="true" /></button></Dialog.Close></header>
       <Tabs.Root value={activeTab} onValueChange={setActiveTab} className="flex min-h-0 flex-1 flex-col"><Tabs.List aria-label="Data management actions" className="flex shrink-0 gap-4 overflow-x-auto border-b border-border-subtle px-4 pt-3 sm:px-6">{([["export", "Export Data"], ["import", "Import Data"], ["clear", "Clear data"]] as const).map(([value, label]) => <Tabs.Trigger key={value} value={value} className="border-b-2 border-transparent px-1 pb-3 text-small font-medium text-text-secondary outline-none transition-colors data-[state=active]:border-primary-500 data-[state=active]:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">{label}</Tabs.Trigger>)}</Tabs.List>
         <div className="min-h-0 overflow-y-auto p-4 sm:p-6">{panelError || <>
+          {activeTab === "export" && (
+            <p role="alert" className="mb-3 text-small text-destructive empty:sr-only">{exportMessage}</p>
+          )}
           <Tabs.Content value="export" className="space-y-5 outline-none"><section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><p className="text-small font-medium text-text-primary">Backup contents</p><p className="mt-1 text-small text-text-secondary">Your download contains the selected records below{exportSelection.user ? ", your profile and progress" : ""}, plus all topic connections stored for this account.</p><p className="mt-3 font-mono text-small tabular-nums text-text-primary">{selectedCount(exportCounts, exportSelection)} selected research records</p></section>{checkboxes(exportCounts, exportSelection, (key, checked) => setExportSelection((current) => ({ ...current, [key]: checked })), "included")}<label className="flex min-h-12 items-center gap-3 rounded-control border border-border-subtle bg-bg-base p-3 text-small has-[:checked]:border-border-strong has-[:checked]:bg-bg-elevated"><input type="checkbox" checked={exportSelection.user} onChange={(event) => setExportSelection((current) => ({ ...current, user: event.target.checked }))} className="h-4 w-4 accent-primary-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" /><span className="text-text-primary">Profile and progress <span className="ml-2 text-caption text-text-tertiary">included</span></span></label><div className="flex justify-end"><button onClick={handleExport} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface transition-colors hover:bg-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"><Download className="h-4 w-4" aria-hidden="true" />Download Backup <span className="font-mono tabular-nums">({selectedCount(exportCounts, exportSelection)} records)</span></button></div></Tabs.Content>
           <Tabs.Content value="import" className="space-y-5 outline-none">
             <p role="alert" className="empty:sr-only text-small text-destructive">{validationMessage}</p>
@@ -320,3 +326,4 @@ export function DataManagementDialog({ open, onClose }: DataManagementDialogProp
       </section>} />
   </>;
 }
+

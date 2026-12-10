@@ -4,7 +4,7 @@ import { generateBibTeX } from "./citation";
 import { supabase } from "../lib/supabase";
 import { logger } from "./logger";
 import { deriveTitleFromMarkdown } from "./text";
-import { validateFileSize } from "./security";
+import { MAX_FILE_SIZE_BYTES, validateFileSize } from "./security";
 import { formatDueDate } from "./time";
 
 /** Rows from `topic_notes` (export/import backup). */
@@ -59,11 +59,11 @@ export interface ExportData {
  * Helper to download a file
  */
 export function downloadFile(
-  content: string,
+  content: string | Blob,
   filename: string,
   contentType: string,
 ) {
-  const blob = new Blob([content], { type: contentType });
+  const blob = typeof content === "string" ? new Blob([content], { type: contentType }) : content;
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -130,7 +130,11 @@ export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRest
   const dateStr = new Date().toISOString().split("T")[0];
   const filename = `researchquest_backup_${dateStr}.json`;
 
-  downloadFile(jsonString, filename, "application/json");
+  const blob = new Blob([jsonString], { type: "application/json" });
+  if (blob.size > MAX_FILE_SIZE_BYTES) {
+    throw new Error(`This backup exceeds the ${MAX_FILE_SIZE_BYTES / (1024 * 1024)} MiB restore limit. Keep your original workspace for full recovery. Choosing fewer record types creates a partial backup and may omit linked records.`);
+  }
+  downloadFile(blob, filename, "application/json");
 }
 
 export function convertPapersToMarkdown(papers: Paper[]): string {
@@ -394,3 +398,4 @@ function escapeCSV(str?: string | null): string {
   }
   return result;
 }
+

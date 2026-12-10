@@ -34,7 +34,7 @@ export { isOverdue };
 export interface TaskCardProps {
   task: Task;
   onToggleComplete: (task: Task) => Promise<void>;
-  onEdit: (task: Task) => void;
+  onEdit: (task: Task, opener?: HTMLElement) => void;
   onDelete: (id: string) => void;
   onFocus?: (task: Task) => void;
   compact?: boolean;
@@ -147,7 +147,7 @@ export function TaskCard({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => onEdit(task)}
+                onClick={(event) => onEdit(task, event.currentTarget)}
                 className="text-small"
               >
                 Edit

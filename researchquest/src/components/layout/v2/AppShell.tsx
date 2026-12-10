@@ -202,7 +202,7 @@ export function AppShell({ children }: AppShellProps) {
               <span className="ml-3 font-serif font-bold text-lg">ResearchQuest</span>
             </div>
               <button
-                onClick={() => document.dispatchEvent(new CustomEvent('open-command-palette'))}
+                onClick={(event) => document.dispatchEvent(new CustomEvent("open-command-palette", { detail: event.currentTarget }))}
                 className="-mr-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm text-text-secondary hover:bg-bg-elevated hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 aria-label="Open search"
             >

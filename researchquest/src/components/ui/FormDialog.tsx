@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 export interface FormDialogProps {
   isOpen: boolean;
   onClose: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
   onSubmit: (e: FormEvent) => void;
   title: string;
   description?: string;
@@ -23,6 +24,7 @@ export interface FormDialogProps {
 export function FormDialog({
   isOpen,
   onClose,
+  onCloseAutoFocus,
   onSubmit,
   title,
   description,
@@ -93,10 +95,10 @@ export function FormDialog({
               )
               ?.focus();
           }}
-          onCloseAutoFocus={(event) => {
+          onCloseAutoFocus={onCloseAutoFocus ?? ((event) => {
             event.preventDefault();
-            previouslyFocusedRef.current?.focus();
-          }}
+            previouslyFocusedRef.current?.focus({ preventScroll: true });
+          })}
           className={`fixed left-1/2 z-modal-stacked max-w-md -translate-x-1/2 -translate-y-1/2 rounded-surface bg-bg-surface shadow-lg border border-border-moderate animate-in zoom-in-95 duration-fast ${
             fitVisibleViewport
               ? "top-[var(--form-viewport-center,50%)] max-h-[calc(var(--form-viewport-height,100dvh)-1rem)] w-[calc(100%-1rem)] overflow-y-auto overscroll-contain"
