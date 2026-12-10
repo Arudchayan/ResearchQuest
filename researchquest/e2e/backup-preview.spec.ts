@@ -112,9 +112,31 @@ test("Data & Backup explains when the selected export exceeds the restore limit"
   await page.reload();
   await page.getByRole("button", { name: "Data & Backup" }).click();
   await dialog.getByRole("tab", { name: "Export Data" }).click();
+  await page.setViewportSize({ width: 1280, height: 540 });
   const downloads: string[] = [];
   page.on("download", file => downloads.push(file.suggestedFilename()));
-  await dialog.getByRole("button", { name: /Download Backup/ }).click();
-  await expect(dialog.getByRole("alert")).toContainText("5 MiB restore limit");
+  const action = dialog.getByRole("button", { name: /Download Backup/ });
+  const profile = dialog.getByRole("checkbox", { name: /Profile and progress/ });
+  await profile.focus();
+  await page.keyboard.press("Tab");
+  await expect(action).toBeFocused();
+  await page.keyboard.press("Enter");
+  const warning = dialog.getByRole("alert");
+  await expect(warning).toContainText("5 MiB restore limit");
+  await expect(warning).toBeInViewport({ ratio: 1 });
+  await expect(action).toBeInViewport({ ratio: 1 });
+  await expect(action).toBeFocused();
   expect(downloads).toEqual([]);
+
+  await page.setViewportSize({ width: 390, height: 540 });
+  await expect(warning).toBeInViewport({ ratio: 1 });
+  await expect(action).toBeInViewport({ ratio: 1 });
+  await expect(action).toBeFocused();
+
+  await dialog.getByRole("checkbox", { name: /^Notes/ }).uncheck();
+  const retry = page.waitForEvent("download");
+  await action.click();
+  const partial = JSON.parse(await readFile(await (await retry).path(), "utf8"));
+  expect(partial.notes).toEqual([]);
+  await expect(warning).toBeEmpty();
 });

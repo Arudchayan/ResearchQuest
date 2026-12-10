@@ -1298,6 +1298,12 @@ export const demoSupabase = {
             emitTable("ideas", { eventType: "UPDATE", new: existing, old: previous });
             return { data: existing, error: null };
           }
+          // Match the live RPC: saving an idea deleted elsewhere is an error,
+          // never a silently created replacement (#1515).
+          return {
+            data: null,
+            error: { code: "P0001", message: `Idea ${String(args.p_idea_id)} not found for user ${DEMO_USER_ID}` },
+          };
         }
         const created: Row = {
           id: generateId("idea"),
