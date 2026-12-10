@@ -124,6 +124,15 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     if (!Array.isArray(tasks)) return;
     const task = tasks.find((t) => t.id === pendingId);
     if (!task) return;
+
+    const { selectedTarget: current, status } = useFocusTimerStore.getState();
+    if (
+      current?.type === "task" &&
+      current.id === pendingId &&
+      (status === "running" || status === "paused")
+    ) {
+      return;
+    }
     applyTargetSelection({ type: "task", id: pendingId });
   }, [pendingFocusTaskId, applyTargetSelection]);
 
