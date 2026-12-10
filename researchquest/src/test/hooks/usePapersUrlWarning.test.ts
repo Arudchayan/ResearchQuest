@@ -200,6 +200,7 @@ describe("usePapers source_url preserve+warn", () => {
     let ok = false;
     await act(async () => {
       ok = await result.current.updatePaper("paper-1", {
+        title: "Renamed paper",
         source_url: "javascript:alert(1)",
       } as any);
     });
@@ -209,6 +210,28 @@ describe("usePapers source_url preserve+warn", () => {
     expect(
       (capturedUpdates[0] as Record<string, unknown>).source_url,
     ).toBeUndefined();
+    expect(toast.warning).toHaveBeenCalledWith(
+      PAPER_SOURCE_URL_WARNING_EDIT,
+    );
+  });
+
+  it("an invalid URL alone sends no update but still warns (#1518)", async () => {
+    const initial = { ...mockPaper, id: "paper-1" } as Paper;
+    useAppStore.setState({ papers: [initial] });
+    const { capturedUpdates } = buildPapersMock({
+      singleResult: { data: initial, error: null },
+    });
+
+    const { result } = renderHook(() => usePapers("test-user-id"));
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.updatePaper("paper-1", {
+        source_url: "javascript:alert(1)",
+      } as any);
+    });
+
+    expect(ok).toBe(true);
+    expect(capturedUpdates).toHaveLength(0);
     expect(toast.warning).toHaveBeenCalledWith(
       PAPER_SOURCE_URL_WARNING_EDIT,
     );
