@@ -12,6 +12,12 @@ Its event log records only a fixed outcome, not passwords, tokens, email, or IDs
 The rate limit is per account and per Edge isolate; Supabase Auth also applies its
 own sign-in limits. Keep the platform JWT check enabled.
 
+The IndexedDB purge and a marker for the deleted account commit in one
+transaction. The marker stores only a SHA-256 digest of the account ID so a
+late write from another tab cannot restore its cached research. It survives
+ordinary cache clearing and is removed if the browser clears site data. The
+optional cross-tab notification also discards matching in-memory cache entries.
+
 Supabase Auth deletion cascades through the account-owned database tables. The
 app currently has no attachment storage feature. Before adding an attachment
 bucket (or using this against a project with stored objects), add an owner-scoped

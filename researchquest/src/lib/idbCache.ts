@@ -40,9 +40,49 @@ export interface CachedList<T> {
 
 const memoryStore = new Map<string, CacheEnvelope>();
 const deletedAccounts = new Set<string>();
+const DELETION_MARKER_PREFIX = "deleted-account:";
+const accountDigests = new Map<string, Promise<string>>();
+let deletionChannel: BroadcastChannel | undefined;
+
+function ownerForCacheKey(key: string): string | null {
+  return key.startsWith("list:") ? key.slice(key.lastIndexOf(":") + 1) : null;
+}
 
 function belongsToDeletedAccount(key: string): boolean {
-  return deletedAccounts.has(key.slice(key.lastIndexOf(":") + 1));
+  const userId = ownerForCacheKey(key);
+  return userId !== null && deletedAccounts.has(userId);
+}
+
+function rememberDeletedAccount(userId: string): void {
+  deletedAccounts.add(userId);
+  for (const key of memoryStore.keys()) {
+    if (ownerForCacheKey(key) === userId) memoryStore.delete(key);
+  }
+}
+
+function getDeletionChannel(): BroadcastChannel | undefined {
+  if (!deletionChannel && typeof window !== "undefined" && typeof window.BroadcastChannel === "function") {
+    try {
+      deletionChannel = new window.BroadcastChannel("rq-list-cache-account-deletion");
+      deletionChannel.onmessage = ({ data }: MessageEvent<unknown>) => {
+        if (typeof data === "string") rememberDeletedAccount(data);
+      };
+    } catch {
+      // The persistent marker still covers tabs sharing IndexedDB.
+    }
+  }
+  return deletionChannel;
+}
+
+function deletionMarker(userId: string): Promise<string> {
+  const existing = accountDigests.get(userId);
+  if (existing) return existing;
+  // Keep only a digest, not the account ID or research data, in the durable marker.
+  const digest = crypto.subtle.digest("SHA-256", new TextEncoder().encode(userId))
+    .then((value) => DELETION_MARKER_PREFIX +
+      Array.from(new Uint8Array(value), (byte) => byte.toString(16).padStart(2, "0")).join(""));
+  accountDigests.set(userId, digest);
+  return digest;
 }
 
 function idbAvailable(): boolean {
@@ -70,10 +110,13 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-function idbRequest<T>(make: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+function idbRequest<T>(
+  make: (store: IDBObjectStore) => IDBRequest<T>,
+  owner?: { userId: string; marker: string },
+): Promise<T | undefined> {
   return openDb().then(
     (db) =>
-      new Promise<T>((resolve, reject) => {
+      new Promise<T | undefined>((resolve, reject) => {
         let settled = false;
         const tx = db.transaction(STORE_NAME, "readwrite");
         tx.oncomplete = () => db.close();
@@ -91,54 +134,99 @@ function idbRequest<T>(make: (store: IDBObjectStore) => IDBRequest<T>): Promise<
             reject(tx.error ?? new Error("IndexedDB transaction failed"));
           }
         };
-        let request: IDBRequest<T>;
-        try {
-          request = make(tx.objectStore(STORE_NAME));
-        } catch (error) {
+        const run = (store: IDBObjectStore) => {
+          let request: IDBRequest<T>;
           try {
+            request = make(store);
+          } catch (error) {
             db.close();
-          } catch {
-            // ignore close errors
+            reject(error);
+            return;
           }
-          reject(error);
-          return;
+          request.onsuccess = () => {
+            settled = true;
+            resolve(request.result);
+          };
+          request.onerror = () => {
+            settled = true;
+            reject(request.error ?? new Error("IndexedDB request failed"));
+          };
+        };
+        const store = tx.objectStore(STORE_NAME);
+        if (!owner) {
+          run(store);
+        } else {
+          const marker = store.get(owner.marker);
+          marker.onsuccess = () => {
+            if (marker.result || deletedAccounts.has(owner.userId)) {
+              rememberDeletedAccount(owner.userId);
+              settled = true;
+              resolve(undefined);
+            } else {
+              run(store);
+            }
+          };
         }
-        request.onsuccess = () => {
-          settled = true;
-          resolve(request.result);
-        };
-        request.onerror = () => {
-          settled = true;
-          reject(request.error ?? new Error("IndexedDB request failed"));
-        };
       }),
   );
 }
 
+async function markerForKey(key: string) {
+  const userId = ownerForCacheKey(key);
+  return userId === null ? undefined : { userId, marker: await deletionMarker(userId) };
+}
+
 async function backendGet(key: string): Promise<CacheEnvelope | null> {
+  getDeletionChannel();
   if (belongsToDeletedAccount(key)) return null;
   if (!idbAvailable()) return memoryStore.get(key) ?? null;
   try {
-    const value = await idbRequest<CacheEnvelope | undefined>((store) =>
-      store.get(key),
+    const value = await idbRequest<CacheEnvelope | undefined>(
+      (store) => store.get(key), await markerForKey(key),
     );
     return value ?? null;
   } catch {
-    return memoryStore.get(key) ?? null;
+    return belongsToDeletedAccount(key) ? null : memoryStore.get(key) ?? null;
   }
 }
 
 async function backendSet(key: string, envelope: CacheEnvelope): Promise<void> {
+  getDeletionChannel();
   if (belongsToDeletedAccount(key)) return;
-  memoryStore.set(key, envelope);
-  if (!idbAvailable()) return;
+  if (!idbAvailable()) {
+    memoryStore.set(key, envelope);
+    return;
+  }
   try {
-    await idbRequest((store) => {
-      if (belongsToDeletedAccount(key)) throw new Error("Account deleted");
-      return store.put(envelope, key);
-    });
+    const result = await idbRequest((store) => store.put(envelope, key), await markerForKey(key));
+    if (result !== undefined && !belongsToDeletedAccount(key)) memoryStore.set(key, envelope);
   } catch {
-    // Memory copy above is the fallback; never throw for cache writes.
+    if (!belongsToDeletedAccount(key)) memoryStore.set(key, envelope);
+  }
+}
+
+async function deleteMatchingEntries(
+  matches: (key: IDBValidKey) => boolean,
+  marker?: string,
+): Promise<void> {
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error("Account cache purge aborted"));
+      const store = tx.objectStore(STORE_NAME);
+      if (marker) store.put(true, marker);
+      const request = store.openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        if (matches(cursor.primaryKey)) cursor.delete();
+        cursor.continue();
+      };
+    });
+  } finally {
+    db.close();
   }
 }
 
@@ -146,7 +234,7 @@ async function backendClear(): Promise<void> {
   memoryStore.clear();
   if (!idbAvailable()) return;
   try {
-    await idbRequest((store) => store.clear());
+    await deleteMatchingEntries((key) => typeof key !== "string" || !key.startsWith(DELETION_MARKER_PREFIX));
   } catch {
     // Already cleared in memory; ignore.
   }
@@ -201,30 +289,14 @@ export async function clearListCache(): Promise<void> {
  * The in-memory marker also rejects late writes from in-flight list requests.
  */
 export async function forgetDeletedAccountCache(userId: string): Promise<void> {
-  deletedAccounts.add(userId);
-  const matches = (key: IDBValidKey) =>
-    typeof key === "string" && key.startsWith("list:") && key.endsWith(`:${userId}`);
-  for (const key of memoryStore.keys()) {
-    if (matches(key)) memoryStore.delete(key);
-  }
+  rememberDeletedAccount(userId);
+  getDeletionChannel()?.postMessage(userId);
   if (!idbAvailable()) return;
-  const db = await openDb();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error ?? new Error("Account cache purge aborted"));
-      const request = tx.objectStore(STORE_NAME).openCursor();
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        if (matches(cursor.primaryKey)) cursor.delete();
-        cursor.continue();
-      };
-    });
-  } finally {
-    db.close();
-  }
+  // The marker and removal are atomic with respect to all tabs' cache writes.
+  await deleteMatchingEntries(
+    (key) => typeof key === "string" && ownerForCacheKey(key) === userId,
+    await deletionMarker(userId),
+  );
 }
 
 // ---------------------------------------------------------------------------
