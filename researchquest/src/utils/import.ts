@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabase";
+import { isBackupQuest } from "./backupQuest";
 import type { ExportData } from "./export";
 import { toast } from "sonner";
 import { logger } from "./logger";
@@ -43,6 +44,10 @@ function validateImportPayload(parsed: unknown):
     }
   }
 
+  const quests = record["topicQuests"];
+  if (quests !== undefined && (!Array.isArray(quests) || !quests.every(isBackupQuest) || new Set(quests.map(({ id }) => id)).size !== quests.length)) {
+    return { ok: false, error: "Invalid or duplicate review quest records in backup" };
+  }
   return { ok: true, data: parsed as ExportData };
 }
 
@@ -155,6 +160,13 @@ export async function importData(
     if (data.tasks.length > 0) {
       const tasks = data.tasks.map((t) => ({ ...t, user_id: userId }));
       await upsertOnId("tasks", tasks);
+    }
+
+    if (data.topicQuests?.length) {
+      const rows = data.topicQuests.map(({ id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at }) => ({
+        id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at, user_id: userId,
+      }));
+      await upsertOnId("topic_quests", rows);
     }
 
     const topicNotes = Array.isArray(data.topicNotes) ? data.topicNotes : [];

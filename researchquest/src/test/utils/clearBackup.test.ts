@@ -1,0 +1,88 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { downloadClearBackup } from "../../utils/clearBackup";
+import { importData } from "../../utils/import";
+
+const { download, from } = vi.hoisted(() => ({ download: vi.fn(), from: vi.fn() }));
+vi.mock("../../lib/supabase", () => ({ supabase: { from } }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn() } }));
+vi.mock("../../utils/export", () => ({ downloadBackup: download }));
+
+const quest = { id: "quest", user_id: "owner", topic_id: "topic", objective: "Review", target_count: 3,
+  progress_count: 2, due_date: "2027-01-05", status: "active", created_at: "2026-12-07", updated_at: "2026-12-08" };
+const rows: Record<string, { id: string; user_id: string }[]> = {
+  topics: [{ id: "topic", user_id: "owner" }],
+  notes: [{ id: "note-a", user_id: "owner" }, { id: "note-b", user_id: "owner" }],
+  topic_quests: [quest],
+};
+const ownerQuery = vi.fn();
+let breakNotes = false;
+let destination: Map<string, Map<string, unknown>>;
+const writes: string[] = [];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  breakNotes = false;
+  destination = new Map();
+  writes.length = 0;
+  from.mockImplementation((table: string) => ({
+    select: () => ({
+      eq: (...args: unknown[]) => {
+        ownerQuery(table, ...args);
+        return { order: () => ({ range: async (fromIndex: number) => {
+          const tableRows = rows[table] ?? [];
+          if (table === "notes" && fromIndex === 1 && breakNotes) return { data: null, count: null, error: new Error("fixture") };
+          return { data: tableRows.slice(fromIndex, fromIndex + 1), count: tableRows.length, error: null };
+        } }) };
+      },
+      in: (_column: string, ids: string[]) => ({ count: ids.filter(id => destination.get(table)?.has(id)).length, error: null }),
+    }),
+    upsert: (records: { id: string }[], options: { ignoreDuplicates: boolean }) => {
+      writes.push(table);
+      const target = destination.get(table) ?? new Map();
+      if (table === "topic_quests" && !destination.get("topics")?.has("topic")) throw new Error("missing parent");
+      for (const record of records) if (!options.ignoreDuplicates || !target.has(record.id)) target.set(record.id, record);
+      destination.set(table, target);
+      return { error: null };
+    },
+  }));
+});
+
+function jsonFile(payload: unknown) {
+  const json = JSON.stringify(payload);
+  const file = new File([json], "backup.json");
+  Object.defineProperty(file, "text", { value: async () => json });
+  return file;
+}
+
+describe("backup before clear", () => {
+  it("reads every owner-scoped page, restores the quest after its topic and preserves it on repeat", async () => {
+    await downloadClearBackup("owner");
+    expect(ownerQuery).toHaveBeenCalledTimes(10);
+    expect(ownerQuery.mock.calls.every(args => args.slice(1).join(":") === "user_id:owner")).toBe(true);
+    const [backup, options] = download.mock.calls[0];
+    expect(options).toEqual({ requireRestorable: true });
+    expect(backup.notes).toHaveLength(2);
+    expect(backup.topicQuests).toEqual([quest]);
+    const file = jsonFile({ ...backup, metadata: { version: "1.0", appName: "ResearchQuest" } });
+    expect(await importData(file, "destination")).toEqual({ success: true, imported: 4, skipped: 0 });
+    expect(writes).toEqual(["topics", "notes", "topic_quests"]);
+    expect(destination.get("topic_quests")?.get("quest")).toEqual({ ...quest, user_id: "destination" });
+    expect(await importData(file, "destination")).toEqual({ success: true, imported: 0, skipped: 4 });
+    expect(destination.get("topic_quests")?.size).toBe(1);
+  });
+  it("does not download on a later-page error and retries a complete backup", async () => {
+    breakNotes = true;
+    await expect(downloadClearBackup("owner")).rejects.toThrow(/complete backup of notes/);
+    expect(download).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+    breakNotes = false;
+    await downloadClearBackup("owner");
+    expect(download).toHaveBeenCalledTimes(1);
+  });
+  it("accepts legacy version 1.0 without quests and rejects duplicate quest rows before writing", async () => {
+    const backup = { metadata: { version: "1.0", appName: "ResearchQuest" }, notes: [], papers: [], ideas: [], tasks: [], topics: [] };
+    expect(await importData(jsonFile(backup), "destination")).toEqual({ success: true, imported: 0, skipped: 0 });
+    expect((await importData(jsonFile({ ...backup, topicQuests: [quest, quest] }), "destination")).success).toBe(false);
+    expect(writes).toEqual([]);
+  });
+});
