@@ -664,14 +664,31 @@ type ExistingPaper = {
   authors: string[];
 };
 
+const EXISTING_PAPER_PAGE = 500;
+
+/**
+ * Search every one of the user's papers, not just the first page the API
+ * returns (it caps a single read), so a match past that cap is still linked
+ * instead of offered as a new paper. Pages by id so concurrent inserts or
+ * deletes cannot skip or repeat rows, and stops at the first match.
+ */
 async function findExistingPaper(current: FeedItem, userId: string): Promise<ExistingPaper | null> {
-  const { data, error } = await supabase.from("papers")
-    .select("id, doi, source_url, title, authors")
-    .eq("user_id", userId);
-  if (error) throw error;
-  return data?.find((paper: ExistingPaper) =>
-    paperMatchesFeedItem(paper, current),
-  ) ?? null;
+  let afterId: string | null = null;
+  for (;;) {
+    let query = supabase.from("papers")
+      .select("id, doi, source_url, title, authors")
+      .eq("user_id", userId);
+    if (afterId !== null) query = query.gt("id", afterId);
+    const { data, error } = await query
+      .order("id", { ascending: true })
+      .limit(EXISTING_PAPER_PAGE);
+    if (error) throw error;
+    const page = (data ?? []) as ExistingPaper[];
+    const match = page.find((paper) => paperMatchesFeedItem(paper, current));
+    if (match) return match;
+    if (page.length === 0) return null;
+    afterId = page[page.length - 1].id;
+  }
 }
 
 async function linkExistingPaper(
