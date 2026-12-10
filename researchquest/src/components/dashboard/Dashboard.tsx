@@ -1,3 +1,4 @@
+import { roundLevelProgress } from "../../utils/levelProgress";
 import { useCallback, useMemo, type ReactElement, type ReactNode } from "react";
 import { getTopN } from "../../utils/collections";
 import {
@@ -582,11 +583,11 @@ export function Dashboard() {
                 <p className="mb-3 font-mono text-code text-text-secondary">{stats.xp.toLocaleString()} XP total{isDemoMode ? " (demo only)" : ""}</p>
                 <div
                   className="h-1.5 w-full overflow-hidden rounded-full bg-bg-elevated"
-                  aria-label={`${stats.progress}% of this level complete`}
+                  aria-label={`Level ${stats.level} progress`}
                   role="progressbar"
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-valuenow={stats.progress}
+                  aria-valuenow={roundLevelProgress(stats.progress)}
                 >
                   <div className="h-full bg-primary-500" style={{ width: `${stats.progress}%` }} />
                 </div>
