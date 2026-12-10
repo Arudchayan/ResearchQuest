@@ -48,6 +48,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * extracts `{ payload, warning }` wrappers produced by prepare factories.
  * Other entities' factories keep returning plain payloads untouched.
  */
+/** Error for an update that reached no stored row (deleted elsewhere or not owned). */
+export function missingRowError(entityLabel: string): CrudError {
+  return {
+    code: "PGRST116",
+    message: `This ${entityLabel.toLowerCase()} no longer exists. It may have been deleted in another tab or device.`,
+  };
+}
+
 export function unwrapPrepared<P>(
   value: P | PreparedWithWarning<P> | null,
 ): { payload: P; warning?: string } | null {
@@ -279,8 +287,14 @@ export function useEntityCrud<
         .eq("id", id)
         .eq("user_id", cfg.userId);
       if (!cfg.updateReturnsData) {
-        const res = await chain;
-        return { data: null, error: res.error };
+        // Ask for the affected ids: an update that matched no row (deleted
+        // elsewhere, or not this user's) must not report success (#1515).
+        const res = await chain.select("id");
+        if (res.error) return { data: null, error: res.error };
+        if (!Array.isArray(res.data) || res.data.length === 0) {
+          return { data: null, error: missingRowError(cfg.entityLabel) };
+        }
+        return { data: null, error: null };
       }
       const res = await chain.select().single();
       return { data: res.data ?? null, error: res.error };
@@ -416,6 +430,22 @@ export function useEntityCrud<
       const result = await (cfg.update ?? updatePrimitive)(id, payload);
       if (result.error) {
         handleError("update", result.error);
+        if (current) {
+          const fresh = currentItems();
+          setItemsStore(
+            applySort(fresh.map((item) => (item.id === id ? current : item))),
+          );
+          syncSelected(current);
+        } else {
+          cfg.onSnapshotMissing?.(setError);
+        }
+        return false;
+      }
+
+      if (cfg.updateReturnsData && !result.data) {
+        // A returning update (default or custom) that came back without a row
+        // did not save anything; treat it as the failure it is (#1515).
+        handleError("update", missingRowError(cfg.entityLabel));
         if (current) {
           const fresh = currentItems();
           setItemsStore(
