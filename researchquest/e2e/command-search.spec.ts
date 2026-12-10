@@ -12,7 +12,7 @@ test("finds a note by a phrase inside its body and opens it from search", async 
   await gotoDemoView(page, "/tasks");
   await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
   const search = page.getByRole("button", {
-    name: isMobile ? "Open search" : "Search or type a command",
+    name: isMobile ? "Open search" : /^Search .*type a command$/i,
     exact: true,
   });
   try {

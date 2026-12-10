@@ -54,6 +54,9 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
     })),
   );
   const modalFocus = useDialogFocusReturn();
+  const searchModifier = typeof navigator !== "undefined" && navigator.platform.includes("Mac") ? "⌘" : "Ctrl+";
+  const profileInitial = user?.username?.charAt(0).toUpperCase() || "U";
+  const streak = user?.current_streak || 0;
   const [showXpGuide, setShowXpGuide] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [showDataDialog, setShowDataDialog] = useState(false);
@@ -119,14 +122,15 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         <button
           onClick={handleOpenSearch}
           className="flex min-h-11 w-full items-center justify-between rounded-sm border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-          aria-label="Search or type a command"
+          aria-label={`Search ${searchModifier}K or type a command`}
+          aria-keyshortcuts="Control+K Meta+K"
         >
           <div className="flex items-center gap-2">
             <MagnifyingGlassIcon className="w-4 h-4" />
             <span>Search...</span>
           </div>
           <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-caption font-medium text-text-tertiary bg-bg-elevated rounded-sm border border-border-subtle">
-            <span className="mr-0.5">{typeof navigator !== "undefined" && navigator.platform.includes("Mac") ? "⌘" : "Ctrl+"}</span>K
+            <span className="mr-0.5">{searchModifier}</span>K
           </kbd>
         </button>
       </div>
@@ -216,18 +220,18 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           <button
             onClick={(event) => { modalFocus.remember(event.currentTarget); setShowProfile(true); }}
             className="flex items-center gap-2 hover:bg-bg-elevated rounded-sm p-1 -ml-1 transition-colors text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-            aria-label="User profile"
+            aria-label={`${profileInitial} User ${streak} day streak, user profile`}
           >
             <div className="w-8 h-8 rounded-full bg-bg-base border border-border-moderate text-text-primary flex items-center justify-center font-serif font-bold">
-              {user?.username?.charAt(0).toUpperCase() || "U"}
-            </div>
+              {profileInitial}
+            </div>{" "}
             <div className="text-caption">
               <span className="block font-medium text-text-primary truncate max-w-[80px]">
                 User
-              </span>
+              </span>{" "}
               <span className="flex items-center gap-1 text-text-secondary">
                 <Flame className="w-3 h-3 text-warning" aria-hidden="true" />{" "}
-                {user?.current_streak || 0}
+                {streak}
               </span>
             </div>
           </button>

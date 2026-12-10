@@ -21,7 +21,7 @@ for (const [label, query] of [
     await enableDemoMode(context);
     await gotoDemoView(page, "/tasks");
     await page.getByRole("button", {
-      name: isMobile ? "Open search" : "Search or type a command",
+      name: isMobile ? "Open search" : /^Search .*type a command$/i,
       exact: true,
     }).click();
     await page.getByRole("combobox", { name: "Command Menu" }).fill(query);
@@ -40,7 +40,7 @@ for (const target of [
   await enableDemoMode(context);
   await gotoDemoView(page, "/tasks");
   const search = page.getByRole("button", {
-    name: isMobile ? "Open search" : "Search or type a command",
+    name: isMobile ? "Open search" : /^Search .*type a command$/i,
     exact: true,
   });
   await expect(search).toBeVisible();

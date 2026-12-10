@@ -36,7 +36,7 @@ test.describe("responsive reflow", () => {
       await expect(page.getByRole("heading", { name: "Research Library" })).toBeVisible();
 
       const sidebar = page.getByRole("complementary", { name: "Sidebar", exact: true });
-      const profile = sidebar.getByRole("button", { name: "User profile", exact: true });
+      const profile = sidebar.getByRole("button", { name: /user profile$/i });
       const data = sidebar.getByRole("button", { name: "Data & Backup", exact: true });
       const signOut = sidebar.getByRole("button", { name: "Sign Out", exact: true });
       for (const control of [profile, data, signOut]) {

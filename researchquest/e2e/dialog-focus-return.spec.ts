@@ -60,7 +60,7 @@ for (const [label, title, close] of [
 
 for (const command of ["Data Management", "Keyboard Shortcuts"]) {
   test(`closing ${command} opened from Search returns to the original Search button`, async ({ page }) => {
-    const opener = page.getByRole("button", { name: "Search or type a command" });
+    const opener = page.getByRole("button", { name: /^Search .*type a command$/i });
     await rememberNextTab(page, opener);
     await page.keyboard.press("Enter");
     const input = page.getByRole("combobox", { name: "Command Menu" });
@@ -119,7 +119,7 @@ for (const index of [0, 1]) {
 }
 
 test("Escape dismisses Keyboard Shortcuts before the underlying profile", async ({ page }) => {
-  const opener = page.getByRole("button", { name: "User profile", exact: true }).first();
+  const opener = page.getByRole("button", { name: /user profile$/i }).first();
   await opener.press("Enter");
   const profile = page.getByRole("dialog", { name: /profile/i });
   await expect(profile).toBeVisible();
