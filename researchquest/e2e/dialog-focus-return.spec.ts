@@ -117,3 +117,26 @@ for (const index of [0, 1]) {
     await expectReturn(page, dialog, opener);
   });
 }
+
+test("Escape dismisses Keyboard Shortcuts before the underlying profile", async ({ page }) => {
+  const opener = page.getByRole("button", { name: "User profile", exact: true }).first();
+  await opener.press("Enter");
+  const profile = page.getByRole("dialog", { name: /profile/i });
+  await expect(profile).toBeVisible();
+  await waitForDialogFocus(profile);
+
+  const profileClose = profile.getByRole("button", { name: "Close profile" });
+  await profileClose.focus();
+  await page.keyboard.press("Shift+?");
+  const shortcuts = page.getByRole("dialog", { name: "Keyboard Shortcuts" });
+  await expect(shortcuts).toBeVisible();
+  await waitForDialogFocus(shortcuts);
+
+  await page.keyboard.press("Escape");
+  await expect(shortcuts).toBeHidden();
+  await expect(profile).toBeVisible();
+  await expect(profileClose).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(profile).toBeHidden();
+  await expect(opener).toBeFocused();
+});
