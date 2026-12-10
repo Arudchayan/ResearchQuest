@@ -13,7 +13,7 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 import { XP_REWARDS } from "../utils/gamification";
 import { toast } from "sonner";
-import { parseDateInput } from "../utils/time";
+import { parseDateInput, todayKey } from "../utils/time";
 import { logger } from "../utils/logger";
 import {
   cacheKeyForList,
@@ -159,9 +159,7 @@ function releaseTasksRealtimeSubscription() {
 
 function normalizeDate(value: string): string {
   const normalized = parseDateInput(value);
-  return normalized
-    ? `${normalized.getFullYear()}-${String(normalized.getMonth() + 1).padStart(2, "0")}-${String(normalized.getDate()).padStart(2, "0")}`
-    : value;
+  return normalized ? todayKey(normalized) : value;
 }
 
 const TASK_ERROR_MESSAGE: Record<string, string> = {

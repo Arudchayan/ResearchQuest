@@ -1,3 +1,4 @@
+import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useFilteredList } from "../../hooks/useFilteredList";
 import {
@@ -40,6 +41,11 @@ import { ATLAS_ORIGIN } from "./savedLessonLink";
 import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { useTodayPlanStore } from "../../store/todayPlanStore";
 
+function taskFilterFromUrl(url: URL): TaskFilter {
+  const value = url.searchParams.get("filter");
+  return value === "pending" || value === "completed" || value === "overdue" ? value : "all";
+}
+
 export function TaskManager() {
   const [userId, setUserId] = useState<string | undefined>(undefined);
   const {
@@ -58,11 +64,14 @@ export function TaskManager() {
     (state) => state.selectedTask?.id ?? null,
   );
 
-  const [filter, setFilter] = useState<TaskFilter>("all");
+  const [filter, setFilter] = useState<TaskFilter>(() =>
+    taskFilterFromUrl(new URL(window.location.href)),
+  );
   const [categoryFilter, setCategoryFilter] = useState<"all" | TaskCategory>(
     "all",
   );
   const [projectFilter, setProjectFilter] = useState<string>("all");
+  const taskFocus = useDialogFocusReturn();
   const [showAddModal, setShowAddModal] = useState(false);
   const [isLearningHandoff, setIsLearningHandoff] = useState(false);
   const [learningReturnUrl, setLearningReturnUrl] = useState(`${ATLAS_ORIGIN}/`);
@@ -81,7 +90,7 @@ export function TaskManager() {
     if (el) {
       el.scrollIntoView({ block: "nearest" });
     }
-  }, []);
+  }, [taskFocus.remember]);
 
   // Form state
   const [formTitle, setFormTitle] = useState("");
@@ -92,8 +101,9 @@ export function TaskManager() {
   const [formProjectId, setFormProjectId] = useState("");
 
   useEffect(() => {
-    const applyHandoff = () => {
+    const applyRoute = () => {
       const url = new URL(window.location.href);
+      setFilter(taskFilterFromUrl(url));
       const draft = readLearningTaskHandoff(url);
       if (!draft) return;
       setEditingTask(null);
@@ -106,24 +116,33 @@ export function TaskManager() {
       setIsLearningHandoff(true);
       setLearningReturnUrl(draft.lessonUrl || `${ATLAS_ORIGIN}/`);
       setTaskSaveError(null);
+      taskFocus.remember(null);
       setShowAddModal(true);
       window.history.replaceState(window.history.state, "", clearLearningTaskHandoff(url));
     };
 
-    applyHandoff();
-    const unsubscribe = subscribeSoftNavigation(applyHandoff);
-    window.addEventListener("popstate", applyHandoff);
+    applyRoute();
+    const unsubscribe = subscribeSoftNavigation(applyRoute);
+    window.addEventListener("popstate", applyRoute);
     return () => {
       unsubscribe();
-      window.removeEventListener("popstate", applyHandoff);
+      window.removeEventListener("popstate", applyRoute);
     };
-  }, []);
+  }, [taskFocus.remember]);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => {
       setUserId(user?.id);
     });
-  }, []);
+  }, [taskFocus.remember]);
+
+  function selectFilter(next: TaskFilter) {
+    const url = new URL(window.location.href);
+    if (next === "all") url.searchParams.delete("filter");
+    else url.searchParams.set("filter", next);
+    window.history.replaceState(window.history.state, "", url);
+    setFilter(next);
+  }
 
   const projectIdsInUse = useMemo(() => {
     const ids = new Set<string>();
@@ -294,7 +313,8 @@ export function TaskManager() {
     setFormProjectId("");
   };
 
-  const handleEditClick = (task: Task) => {
+  const handleEditClick = (task: Task, opener?: HTMLElement) => {
+    taskFocus.remember(opener);
     setEditingTask(task);
     setFormTitle(task.title);
     setFormDescription(task.description || "");
@@ -423,7 +443,7 @@ export function TaskManager() {
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
-            <Button type="button" onClick={() => setShowAddModal(true)}>
+            <Button type="button" onClick={(event) => { taskFocus.remember(event.currentTarget); setShowAddModal(true); }}>
               <Plus aria-hidden="true" />
               New Task
             </Button>
@@ -469,7 +489,7 @@ export function TaskManager() {
                   type="button"
                   size="sm"
                   variant={filter === f ? "default" : "secondary"}
-                  onClick={() => setFilter(f)}
+                  onClick={() => selectFilter(f)}
                   aria-pressed={filter === f}
                   className="min-w-11 text-small capitalize md:min-h-10"
                 >
@@ -606,7 +626,7 @@ export function TaskManager() {
                 : "Create a new task or adjust filters to see more items."
             }
             action={
-              <Button type="button" onClick={() => setShowAddModal(true)}>
+              <Button type="button" onClick={(event) => { taskFocus.remember(event.currentTarget); setShowAddModal(true); }}>
                 <Plus aria-hidden="true" />
                 New Task
               </Button>
@@ -646,6 +666,7 @@ export function TaskManager() {
       {/* Add/Edit Modal */}
       <FormDialog
         isOpen={showAddModal || editingTask !== null}
+        onCloseAutoFocus={taskFocus.restore}
         onClose={() => {
           setShowAddModal(false);
           setTaskSaveError(null);
@@ -662,6 +683,7 @@ export function TaskManager() {
           }
         }}
         title={editingTask ? "Edit Task" : "New Task"}
+        fitVisibleViewport={!editingTask}
         icon={
           <CheckCircle2
             className="h-6 w-6 text-primary-500"
@@ -704,7 +726,7 @@ export function TaskManager() {
               onChange={(e) => setFormTitle(e.target.value)}
               className="bg-bg-base text-small"
               placeholder="What needs to be done?"
-              autoFocus
+              autoFocus={editingTask !== null}
             />
           </div>
 

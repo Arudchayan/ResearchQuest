@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useDialogFocusReturn } from "../../../hooks/useDialogFocusReturn";
+import { useState, useEffect, type MouseEvent } from "react";
 import {
   MagnifyingGlassIcon,
   ExitIcon,
@@ -29,7 +30,7 @@ const navGroups = [
   { label: "Library", items: libraryItems },
 ];
 
-export function Sidebar() {
+export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const {
     currentView,
     user,
@@ -51,19 +52,23 @@ export function Sidebar() {
       setIsMobileSidebarOpen: state.setIsMobileSidebarOpen,
     })),
   );
+  const modalFocus = useDialogFocusReturn();
   const [showXpGuide, setShowXpGuide] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [showDataDialog, setShowDataDialog] = useState(false);
 
   useEffect(() => {
-    const handleOpenDataManagement = () => setShowDataDialog(true);
+    const handleOpenDataManagement = (event: Event) => {
+      modalFocus.remember(event instanceof CustomEvent && event.detail instanceof HTMLElement ? event.detail : document.activeElement);
+      setShowDataDialog(true);
+    };
     document.addEventListener("open-data-management", handleOpenDataManagement);
     return () =>
       document.removeEventListener(
         "open-data-management",
         handleOpenDataManagement,
       );
-  }, []);
+  }, [modalFocus.remember]);
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
@@ -75,12 +80,12 @@ export function Sidebar() {
     setTheme(newTheme);
   };
 
-  const handleOpenSearch = () => {
-    document.dispatchEvent(new CustomEvent("open-command-palette"));
+  const handleOpenSearch = (event: MouseEvent<HTMLButtonElement>) => {
+    document.dispatchEvent(new CustomEvent("open-command-palette", { detail: event.currentTarget }));
   };
 
-  const handleOpenShortcuts = () => {
-    document.dispatchEvent(new CustomEvent("open-shortcuts-help"));
+  const handleOpenShortcuts = (event: MouseEvent<HTMLButtonElement>) => {
+    document.dispatchEvent(new CustomEvent("open-shortcuts-help", { detail: event.currentTarget }));
   };
 
   const xpProgress = user ? ((user.total_xp % 500) / 500) * 100 : 0;
@@ -88,7 +93,13 @@ export function Sidebar() {
   const xpInLevel = user ? user.total_xp % 500 : 0;
 
   return (
-    <aside aria-label="Sidebar" className="w-64 bg-bg-surface border-r border-border-subtle flex flex-col h-full transition-colors duration-300 relative z-10">
+    <aside
+      aria-label="Sidebar"
+      className={cn(
+        "w-64 bg-bg-surface border-r border-border-subtle flex flex-col transition-colors duration-300 relative z-10",
+        mobile ? "min-h-0 flex-1 overflow-y-auto overscroll-contain" : "h-full lg:overflow-y-auto",
+      )}
+    >
       <div className="p-6 pb-4">
         <div className="flex items-center gap-3 text-text-primary mb-6">
           <div className="w-8 h-8 bg-text-primary rounded-sm flex items-center justify-center text-bg-base font-serif font-bold text-lg">
@@ -119,7 +130,13 @@ export function Sidebar() {
         </button>
       </div>
 
-      <nav aria-label="Primary" className="sidebar-scroll min-h-0 flex-1 space-y-6 overflow-y-auto px-4">
+      <nav
+        aria-label="Primary"
+        className={cn(
+          "space-y-6 px-4",
+          mobile ? "flex-none py-1" : "sidebar-scroll min-h-0 flex-1 overflow-y-auto lg:min-h-16",
+        )}
+      >
         {navGroups.map((group) => (
           <div key={group.label}>
             <h2 className="mb-1 px-3 font-mono text-caption uppercase tracking-wider text-text-tertiary">
@@ -157,7 +174,7 @@ export function Sidebar() {
       </nav>
 
       {user && (
-        <div className="px-4 py-4 space-y-4">
+        <div className="px-4 py-4 space-y-4 lg:shrink-0">
           {/* XP Card */}
           <div className="p-3 bg-bg-base rounded-sm border border-border-subtle shadow-sm">
             <div className="flex items-center justify-between mb-2">
@@ -165,7 +182,7 @@ export function Sidebar() {
                 Level {currentLevel}
               </span>
               <button
-                onClick={() => setShowXpGuide(true)}
+                onClick={(event) => { modalFocus.remember(event.currentTarget); setShowXpGuide(true); }}
                 className="text-text-tertiary hover:text-primary-500 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 aria-label="Learn about XP and Levels"
               >
@@ -193,10 +210,10 @@ export function Sidebar() {
         </div>
       )}
 
-      <div className="p-4 border-t border-border-subtle space-y-1">
+      <div className="p-4 border-t border-border-subtle space-y-1 lg:shrink-0">
         <div className="flex items-center justify-between px-3 py-2">
           <button
-            onClick={() => setShowProfile(true)}
+            onClick={(event) => { modalFocus.remember(event.currentTarget); setShowProfile(true); }}
             className="flex items-center gap-2 hover:bg-bg-elevated rounded-sm p-1 -ml-1 transition-colors text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             aria-label="User profile"
           >
@@ -282,7 +299,7 @@ export function Sidebar() {
         </div>
 
         <button
-          onClick={() => setShowDataDialog(true)}
+          onClick={(event) => { modalFocus.remember(event.currentTarget); setShowDataDialog(true); }}
           className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-small font-medium text-text-secondary hover:bg-bg-elevated hover:text-text-primary transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
         >
           <Database className="w-4 h-4" aria-hidden="true" />
@@ -301,15 +318,17 @@ export function Sidebar() {
       <XPExplainer
         open={showXpGuide}
         onClose={() => setShowXpGuide(false)}
+        onCloseAutoFocus={modalFocus.restore}
         currentLevel={currentLevel}
         totalXP={user?.total_xp || 0}
       />
 
-      <ProfileDialog open={showProfile} onClose={() => setShowProfile(false)} />
+      <ProfileDialog open={showProfile} onClose={() => setShowProfile(false)} onCloseAutoFocus={modalFocus.restore} />
 
       <DataManagementDialog
         open={showDataDialog}
         onClose={() => setShowDataDialog(false)}
+        onCloseAutoFocus={modalFocus.restore}
       />
     </aside>
   );

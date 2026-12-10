@@ -74,7 +74,8 @@ describe("usePapers Hook", () => {
 
       mockSupabaseClient.from.mockImplementation(() =>
         createMockBuilder({
-          order: vi.fn().mockResolvedValue({ data: mockPapers, error: null }),
+          then: (onFulfilled: (value: { data: Paper[]; error: null }) => unknown) =>
+            Promise.resolve({ data: mockPapers, error: null }).then(onFulfilled),
         }),
       );
 

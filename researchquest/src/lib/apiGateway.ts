@@ -20,6 +20,7 @@
  */
 
 import { supabase } from "./supabase";
+import type { Paper } from "../types/database";
 import * as supabaseModule from "./supabase";
 import { logger } from "../utils/logger";
 
@@ -51,15 +52,26 @@ export const GATEWAY_LIST_RESOURCES = [
 
 export type GatewayListResource = (typeof GATEWAY_LIST_RESOURCES)[number];
 
+export type LibraryResource = Exclude<GatewayListResource, "tasks">;
+
 export function selectLibraryRows(
-  table: Exclude<GatewayListResource, "tasks">,
+  table: LibraryResource,
   userId: string,
+  page?: Pick<GatewayListOptions, "limit" | "offset">,
 ) {
-  return supabase
+  const query = supabase
     .from(table)
     .select("*")
     .eq("user_id", userId)
-    .order("updated_at", { ascending: false });
+    .order("updated_at", { ascending: false, nullsFirst: false })
+    .order("id", { ascending: true });
+  if (!page) return query;
+  const start = clampGatewayOffset(page.offset);
+  return query.range(start, start + clampGatewayLimit(page.limit) - 1);
+}
+
+export function selectLibraryItem<T>(table: LibraryResource, userId: string, id: string) {
+  return supabase.from(table).select("*").eq("user_id", userId).eq("id", id).maybeSingle<T>();
 }
 
 export class GatewayError extends Error {
@@ -246,6 +258,28 @@ export async function listWithGatewayFallback<T>(
       error,
     );
     return { data: await direct(), source: "direct" };
+  }
+}
+
+/** Look beyond the loaded library window for an exact, normalized saved DOI. */
+export async function findSavedPaperByDoi(
+  userId: string,
+  doi: string,
+): Promise<Paper | null> {
+  try {
+    // Escape DOI punctuation before anchoring; this is exact, not a wildcard search.
+    const literal = doi.replace(/[.*+?^{}()|[\]\\$]/g, "\\$&");
+    const { data, error } = await supabase
+      .from("papers")
+      .select("*")
+      .eq("user_id", userId)
+      .regexIMatch("doi", "^" + literal + "$")
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return error ? null : data;
+  } catch {
+    return null;
   }
 }
 

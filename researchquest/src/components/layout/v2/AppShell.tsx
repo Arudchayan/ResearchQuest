@@ -122,11 +122,12 @@ export function AppShell({ children }: AppShellProps) {
 
   const showChrome = !isDemoFirstRunSurface && !isZenMode;
 
+  // Bound desktop chrome to the viewport; long pages scroll inside main.
   return (
     <div
       data-testid="app-shell"
       {...(isDemoFirstRunSurface ? { "data-first-run": "true" } : {})}
-      className={`relative flex min-h-[100dvh] w-full min-w-0 overflow-x-hidden bg-bg-base font-sans text-text-primary selection:bg-primary-500 selection:text-bg-base ${effectiveTheme}`}
+      className={`relative flex min-h-[100dvh] w-full min-w-0 overflow-x-hidden bg-bg-base font-sans text-text-primary selection:bg-primary-500 selection:text-bg-base ${effectiveTheme} ${showChrome ? "lg:h-dvh lg:overflow-hidden" : ""}`}
     >
       {/* Skip to content link for accessibility */}
       {showChrome ? (
@@ -142,7 +143,7 @@ export function AppShell({ children }: AppShellProps) {
       {/* Desktop Sidebar */}
       {showChrome && (
         <div
-          className="hidden min-h-[100dvh] shrink-0 bg-bg-surface text-text-primary lg:block"
+          className="hidden h-full min-h-0 shrink-0 bg-bg-surface text-text-primary lg:block"
           {...(isMobileSidebarOpen ? { inert: true } : {})}
         >
           <Sidebar />
@@ -169,14 +170,14 @@ export function AppShell({ children }: AppShellProps) {
             "fixed inset-y-0 left-0 z-50 flex w-64 max-w-[calc(100vw-1rem)] flex-col border-r border-border-subtle bg-bg-surface text-text-primary shadow-lg lg:hidden",
           )}
         >
-          <Sidebar />
           <button
             onClick={() => setIsMobileSidebarOpen(false)}
-            className="absolute right-4 top-4 inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm bg-bg-surface text-text-tertiary hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            className="mr-4 mt-1 inline-flex shrink-0 self-end min-h-11 min-w-11 items-center justify-center rounded-sm bg-bg-surface text-text-tertiary hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             aria-label="Close sidebar"
           >
             <Cross1Icon className="w-4 h-4" aria-hidden="true" />
           </button>
+          <Sidebar mobile />
         </div>
       )}
 
@@ -201,7 +202,7 @@ export function AppShell({ children }: AppShellProps) {
               <span className="ml-3 font-serif font-bold text-lg">ResearchQuest</span>
             </div>
               <button
-                onClick={() => document.dispatchEvent(new CustomEvent('open-command-palette'))}
+                onClick={(event) => document.dispatchEvent(new CustomEvent("open-command-palette", { detail: event.currentTarget }))}
                 className="-mr-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm text-text-secondary hover:bg-bg-elevated hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 aria-label="Open search"
             >
@@ -213,7 +214,7 @@ export function AppShell({ children }: AppShellProps) {
         {/* Content Area */}
           <main
             id="main-content"
-            className="min-w-0 flex-1 overflow-auto pb-20 lg:pb-0"
+            className="min-w-0 flex-1 overflow-auto pb-20 lg:min-h-0 lg:pb-0"
             tabIndex={-1}
           >
           {children}
@@ -236,7 +237,7 @@ export function AppShell({ children }: AppShellProps) {
         <aside
           data-testid="right-panel"
           aria-label="Context panel"
-          className="hidden min-h-[100dvh] w-80 shrink-0 border-l border-border-subtle bg-bg-surface xl:flex"
+          className="hidden h-full min-h-0 w-80 shrink-0 border-l border-border-subtle bg-bg-surface xl:flex"
           {...(isMobileSidebarOpen ? { inert: true } : {})}
         >
           <div className="h-full w-full min-w-0">

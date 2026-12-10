@@ -27,10 +27,18 @@ export const mockSupabaseClient = {
         (_columns: string, _options?: { count?: string | null }) => builder,
       );
     builder.insert = vi.fn().mockReturnValue(builder);
-    builder.update = vi.fn().mockReturnValue(builder);
+    // An update reports the row it matched by id (an existing row), so the
+    // affected-row check in useEntityCrud sees a successful save by default.
+    builder.update = vi.fn().mockImplementation(() => {
+      builder.__updating = true;
+      return builder;
+    });
     builder.upsert = vi.fn().mockReturnValue(builder);
     builder.delete = vi.fn().mockReturnValue(builder);
-    builder.eq = vi.fn().mockReturnValue(builder);
+    builder.eq = vi.fn().mockImplementation((column: string, value: unknown) => {
+      if (column === "id") builder.__matchedId = value;
+      return builder;
+    });
     builder.gte = vi.fn().mockReturnValue(builder);
     builder.neq = vi.fn().mockReturnValue(builder);
     builder.in = vi.fn().mockReturnValue(builder);
@@ -45,7 +53,11 @@ export const mockSupabaseClient = {
       .fn()
       .mockResolvedValue({ data: null, error: null });
     builder.then = ((onFulfilled?: (value: any) => any) => {
-      const result = { data: null, error: null, count: builder.__count };
+      const data =
+        builder.__updating && builder.__matchedId !== undefined
+          ? [{ id: builder.__matchedId }]
+          : null;
+      const result = { data, error: null, count: builder.__count };
       return Promise.resolve(result).then(onFulfilled);
     }) as any;
     return builder;

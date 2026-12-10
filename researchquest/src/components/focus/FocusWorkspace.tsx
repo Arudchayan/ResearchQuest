@@ -124,6 +124,15 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     if (!Array.isArray(tasks)) return;
     const task = tasks.find((t) => t.id === pendingId);
     if (!task) return;
+
+    const { selectedTarget: current, status } = useFocusTimerStore.getState();
+    if (
+      current?.type === "task" &&
+      current.id === pendingId &&
+      (status === "running" || status === "paused")
+    ) {
+      return;
+    }
     applyTargetSelection({ type: "task", id: pendingId });
   }, [pendingFocusTaskId, applyTargetSelection]);
 
@@ -248,11 +257,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
             logger.error("[RQ] focus_sessions insert failed", error);
             return;
           }
-          const { focusSessionSecondsToday, setFocusSessionSecondsToday } =
-            useAppStore.getState();
-          setFocusSessionSecondsToday(
-            focusSessionSecondsToday + completedLength,
-          );
+          document.dispatchEvent(new CustomEvent("focus-session-recorded", { detail: userId }));
         });
     }
   }, [

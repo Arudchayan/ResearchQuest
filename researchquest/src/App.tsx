@@ -12,6 +12,7 @@ import {
 import { useShallow } from "zustand/react/shallow";
 import { useAppStore } from "./store/appStore";
 import { useLibraryStore } from "./store/libraryStore";
+import { useShellStore } from "./store/shellStore";
 import { useTopicsStore } from "./store/topicsStore";
 import { useTasksStore } from "./store/tasksStore";
 import { useGamificationStore } from "./store/gamificationStore";
@@ -24,6 +25,9 @@ import type { User } from "@supabase/supabase-js";
 import { useTopics } from "./hooks/useTopics";
 import { useTasks } from "./hooks/useTasks";
 import { useDataSync } from "./hooks/useDataSync";
+import { selectLibraryItem, type LibraryResource } from "./lib/apiGateway";
+import { sortByUpdatedAt } from "./utils/sort";
+import { useDocumentTitle } from "./lib/documentTitle";
 import { AuthScreen } from "./components/auth/AuthScreen";
 import { SupabaseConfigErrorScreen } from "./components/auth/SupabaseConfigErrorScreen";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -120,6 +124,9 @@ function App() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [userId, setUserId] = useState<string | undefined>(undefined);
   const [pendingPath, setPendingPath] = useState<string | null>(null);
+  const [routePathname, setRoutePathname] = useState(() =>
+    typeof window === "undefined" ? "/" : window.location.pathname,
+  );
   // Shell-only subscription: entity arrays live in AppDataOwners so list
   // mutations do not re-render AppShell + the lazy view tree.
   const { setUser: setUserProfile, currentView, setCurrentView, effectiveTheme } = useAppStore(
@@ -255,9 +262,9 @@ function App() {
       if (enforceDemoHome) {
         redirectDemoHomeIfNeeded();
       }
-      const route = parseRoute(
-        enforceDemoHome ? window.location.pathname : pathname,
-      );
+      const activePathname = enforceDemoHome ? window.location.pathname : pathname;
+      setRoutePathname(activePathname);
+      const route = parseRoute(activePathname);
 
       if (route.isValid && route.view) {
         setCurrentView(route.view);
@@ -323,6 +330,10 @@ function App() {
     if (!lastInputWasKeyboardRef.current) return;
     document.getElementById("main-content")?.focus({ preventScroll: true });
   }, [currentView]);
+
+  // Name the current destination in the tab and history menu (#1534). The
+  // sign-in screen keeps the static index.html title.
+  useDocumentTitle(currentView, routeError, isDemoMode || Boolean(user));
 
   if (!hasSupabaseConfig) {
     return <SupabaseConfigErrorScreen />;
@@ -417,7 +428,7 @@ function App() {
           />
         </Suspense>
 
-        <AppDataOwners userId={userId} currentView={currentView} />
+        <AppDataOwners userId={userId} currentView={currentView} pathname={routePathname} />
         <AppShell>
           <StaleBanner />
           <KeepAlivePanes
@@ -438,9 +449,11 @@ function App() {
 function AppDataOwners({
   userId,
   currentView,
+  pathname,
 }: {
   userId: string | undefined;
   currentView: string;
+  pathname: string;
 }) {
   useDataSync(userId);
   useTopics(userId, { owner: true });
@@ -452,22 +465,91 @@ function AppDataOwners({
   const topicsLoading = useTopicsStore((state) => state.topicsLoading);
   const tasksLoading = useTasksStore((state) => state.tasksLoading);
 
+  const coldLinkRead = useRef<{
+    key: string;
+    request: Promise<{ data: unknown; error: unknown }>;
+    applied: boolean;
+  } | null>(null);
+
   useEffect(() => {
+    const key = JSON.stringify([userId, pathname]);
+    if (coldLinkRead.current?.key !== key) coldLinkRead.current = null;
     if (!userId) return;
 
-        const route = parseRoute(window.location.pathname);
-        if (route.isValid && route.view === "topics" && !route.itemId) {
-          useAppStore.getState().setSelectedTopic(null);
-          return;
-        }
-        if (!route.isValid || !route.itemId) return;
+    const route = parseRoute(pathname);
+    if (route.isValid && route.view === "topics" && !route.itemId) {
+      useAppStore.getState().setSelectedTopic(null);
+      return;
+    }
+    if (!route.isValid || !route.itemId) return;
 
     const state = useAppStore.getState();
+    const id = route.itemId;
+    const ownerId = userId;
+    // A single owner-scoped read keeps copied links useful without making
+    // every workspace startup fetch older library pages.
+    let cancelled = false;
+    function resolveOlder<T extends { id: string; user_id: string; updated_at: string }>(
+      resource: LibraryResource,
+      loading: boolean,
+      getItems: () => T[],
+      getSelected: () => T | null,
+      setItems: (items: T[]) => void,
+      setSelected: (item: T | null) => void,
+    ): boolean {
+      if (loading || getItems().some((row) => row.id === id)) return false;
+      const selected = getSelected();
+      if (selected?.id === id && selected.user_id === ownerId) return true;
+      if (useShellStore.getState().dataSyncErrors[resource]) return false;
+      if (selected) setSelected(null);
+      // Other collections may finish loading while this read is in flight.
+      // Share this request across those effect passes, including a null result.
+      const lookup = coldLinkRead.current ?? {
+        key,
+        request: Promise.resolve(selectLibraryItem<T>(resource, ownerId, id)),
+        applied: false,
+      };
+      coldLinkRead.current = lookup;
+      if (lookup.applied) return true;
+      void lookup.request.then(({ data: row, error }) => {
+        const data = row as T | null; // The key includes the path's resource and row ID.
+        const selectedNow = getSelected();
+        if (error || !data || data.id !== id || data.user_id !== ownerId ||
+            cancelled || window.location.pathname !== pathname ||
+            useAppStore.getState().user?.id !== ownerId ||
+            (selectedNow && selectedNow.id !== id)) return;
+        lookup.applied = true;
+        const items = getItems();
+        const loaded = items.find((row) => row.id === id);
+        if (!loaded) setItems(sortByUpdatedAt([...items, data]));
+        setSelected(loaded ?? data);
+      }, () => {
+        // A missing or unavailable older row leaves the collection usable.
+      });
+      return true;
+    }
+
+    const libraryStore = useLibraryStore.getState;
+    const handled = route.view === "notes" ? resolveOlder(
+      "notes", state.notesLoading, () => libraryStore().notes,
+      () => libraryStore().selectedNote, state.setNotes, state.setSelectedNote,
+    ) : route.view === "papers" ? resolveOlder(
+      "papers", state.papersLoading, () => libraryStore().papers,
+      () => libraryStore().selectedPaper, state.setPapers, state.setSelectedPaper,
+    ) : route.view === "ideas" ? resolveOlder(
+      "ideas", state.ideasLoading, () => libraryStore().ideas,
+      () => libraryStore().selectedIdea, state.setIdeas, state.setSelectedIdea,
+    ) : false;
+    if (handled) return () => { cancelled = true; };
+
     selectEntityForRoute(
       route,
       {
         papers: state.papers,
         papersLoading: state.papersLoading,
+        selectedPaper: state.selectedPaper?.user_id === userId
+          ? state.selectedPaper
+          : null,
         ideas: state.ideas,
         ideasLoading: state.ideasLoading,
         notes: state.notes,
@@ -487,6 +569,7 @@ function AppDataOwners({
     );
   }, [
     currentView,
+    pathname,
     ideasLoading,
     notesLoading,
     papersLoading,

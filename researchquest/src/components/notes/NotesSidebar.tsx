@@ -47,7 +47,7 @@ interface NotesSidebarProps {
   readonly isMobileEditorOpen: boolean;
   readonly listRef: Ref<HTMLElement>;
   readonly onCreateNote: () => void;
-  readonly onSelectNote: (note: Note) => void;
+  readonly onSelectNote: (note: Note, keyboardActivation: boolean) => void;
   readonly onDeleteNote: (noteId: string) => void;
 }
 

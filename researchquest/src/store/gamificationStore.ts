@@ -70,14 +70,14 @@ export const useGamificationStore = create<GamificationState>((set, get) => {
       if (!countdown) {
         stopCountdown();
         set({ boostCountdown: null, activeBoost: null });
-        return;
+        return false;
       }
 
       set({ boostCountdown: countdown });
+      return true;
     };
 
-    update();
-    countdownHandle = setInterval(update, 1000);
+    if (update()) countdownHandle = setInterval(update, 1000);
   };
 
   return {

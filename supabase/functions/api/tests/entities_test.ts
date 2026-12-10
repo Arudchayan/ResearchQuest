@@ -125,6 +125,14 @@ Deno.test("entity payload validation rejects invalid values", () => {
   if (!task.ok) assert(task.error.includes("priority"));
 });
 
+Deno.test("paper patch preserves omission and explicit null for abstract", () => {
+  for (const patch of [{ title: "Renamed" }, { abstract: null }]) {
+    const result = validateEntityPayload("papers", patch, "update", USER_ID);
+    assert(result.ok);
+    assertEquals(result.payload, patch);
+  }
+});
+
 Deno.test("entity patch validation does not inject create defaults", () => {
   const taskPatch = validateEntityPayload(
     "tasks",

@@ -55,14 +55,14 @@ describe("AppShell responsive drawer accessibility", () => {
     renderShell();
 
     const drawer = await screen.findByRole("dialog", { name: "Main navigation" });
-    const firstFocusable = screen.getAllByRole("link", { name: "Notes" })[1];
+    const lastFocusable = screen.getAllByRole("link", { name: "Notes" })[1];
     const closeButton = screen.getByRole("button", { name: "Close sidebar" });
 
     closeButton.focus();
-    fireEvent.keyDown(drawer, { key: "Tab" });
-    expect(firstFocusable).toHaveFocus();
-
     fireEvent.keyDown(drawer, { key: "Tab", shiftKey: true });
+    expect(lastFocusable).toHaveFocus();
+
+    fireEvent.keyDown(drawer, { key: "Tab" });
     expect(closeButton).toHaveFocus();
   });
 

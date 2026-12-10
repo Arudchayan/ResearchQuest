@@ -184,6 +184,9 @@ function matchesFilter(
       return actual === filter.value;
     case "neq":
       return actual !== filter.value;
+    case "imatch":
+      return typeof actual === "string" && filter.value instanceof RegExp &&
+        filter.value.test(actual);
     case "gt":
       return compareValues(actual, filter.value) > 0;
     case "gte":
@@ -432,6 +435,11 @@ class DemoQuery {
     return this;
   }
 
+  regexIMatch(column: string, pattern: string): this {
+    this.filters.push({ column, operator: "imatch", value: new RegExp(pattern, "i") });
+    return this;
+  }
+
   neq(column: string, value: unknown): this {
     this.filters.push({ column, operator: "neq", value });
     return this;
@@ -643,6 +651,7 @@ class DemoQuery {
         const row: Row = {
           ...input,
           id: input.id ?? generateId(this.tableName),
+          ...(this.tableName === "focus_sessions" ? { completed_at: input.completed_at ?? now } : {}),
           created_at: input.created_at ?? now,
           updated_at: now,
         };
@@ -1089,6 +1098,12 @@ export const demoSupabase = {
           persistDemoTables();
           return Promise.resolve({ data: existing, error: null });
         }
+        // Match the live RPC: saving an idea deleted elsewhere is an error,
+        // never a silently created replacement (#1515).
+        return Promise.resolve({
+          data: null,
+          error: { code: "P0001", message: `Idea ${String(args.p_idea_id)} not found for user ${DEMO_USER_ID}` },
+        });
       }
       const created: Row = {
         id: generateId("idea"),

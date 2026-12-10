@@ -2,7 +2,7 @@ export const ATLAS_ORIGIN = "https://lp.arudchayan.com";
 const RETIRED_ATLAS_ORIGIN = "https://learning-platform-chi-ten.vercel.app";
 // Leave room for the origin marker and exact URL in a 1000-character task description.
 const MAX_TRUSTED_URL_LENGTH = 900;
-const SHARED_LESSON_PATH = /^\/learn\/(?:analysis-1-lab|bioinformatics-algorithms-lab|drug-discovery-lab|multimedia-retrieval-lab|random-processes-lab|scientific-computing-ch1)\/[a-z0-9]+(?:-[a-z0-9]+)*\/$/;
+const SHARED_LESSON_PATH = /^\/learn\/(?:algorithms-and-data-structures|analysis-1-lab|analysis-2|bioinformatics-algorithms-lab|drug-discovery-lab|multimedia-retrieval-lab|random-processes-lab|scientific-computing-ch1)\/[a-z0-9]+(?:-[a-z0-9]+)*\/$/;
 const APPROVED_LEGACY_PATHS = new Set([
   "/analysis-1-lab/",
   "/analysis-1-lab/index.html",

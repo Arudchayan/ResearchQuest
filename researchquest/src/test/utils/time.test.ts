@@ -17,6 +17,10 @@ describe("todayKey", () => {
     expect(todayKey(now)).toBe("2026-05-09");
   });
 
+  it("pads a single-digit local year to four digits", () => {
+    expect(todayKey(new Date("0004-02-29T12:00:00"))).toBe("0004-02-29");
+  });
+
   it("matches the local day for an arbitrary instant", () => {
     const instant = new Date(2024, 0, 2, 3, 4, 5);
     expect(todayKey(instant)).toBe(expectedKey(instant));
@@ -53,6 +57,30 @@ const expectedDueLabel = () =>
   });
 
 describe("parseDateInput date-only local calendar", () => {
+  it.each([
+    "2027-02-30", "2027-02-29", "1900-02-29", "2027-04-31",
+    "2027-00-01", "2027-13-01", "2027-01-00", "2027-01-32",
+    "0000-01-01", "2027-2-03", "2027-02-3", " 2027-02-03 ",
+  ])("rejects invalid calendar input %j", (input) => {
+    expect(parseDateInput(input)).toBeNull();
+  });
+
+  it.each(["2028-02-29", "2000-02-29", "0001-01-01", "0004-02-29", "0099-12-31"])(
+    "preserves the local fields of %s",
+    (input) => {
+      const parsed = parseDateInput(input)!;
+      expect([parsed.getFullYear(), parsed.getMonth() + 1, parsed.getDate()])
+        .toEqual(input.split("-").map(Number));
+      expect([parsed.getHours(), parsed.getMinutes(), parsed.getSeconds(), parsed.getMilliseconds()])
+        .toEqual([0, 0, 0, 0]);
+    },
+  );
+
+  it("honors an explicit timestamp offset", () => {
+    expect(parseDateInput("2028-02-29T23:30:00-08:00")?.toISOString())
+      .toBe("2028-03-01T07:30:00.000Z");
+  });
+
   it("parses YYYY-MM-DD as local midnight, not UTC", () => {
     const parsed = parseDateInput(DATE_ONLY_TODAY);
     expect(parsed).not.toBeNull();
@@ -91,6 +119,10 @@ describe("formatDueDate / formatDueCaption", () => {
 });
 
 describe("isOverdue local-date semantics", () => {
+  it("compares early due years chronologically against later years", () => {
+    expect(isOverdue("0004-02-29", new Date(2027, 0, 1))).toBe(true);
+  });
+
   it("does not mark a date-only due of today as overdue at 12:02 local", () => {
     const now = localTodayNoon();
     expect(isOverdue(DATE_ONLY_TODAY, now)).toBe(false);
