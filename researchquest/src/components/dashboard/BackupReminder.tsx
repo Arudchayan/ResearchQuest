@@ -40,12 +40,13 @@ function AccountReminder({ userId }: { userId: string }) {
   return (
     <section aria-label="Backup reminders" className="space-y-2 text-small">
       <p ref={statusAnchor} tabIndex={-1} className="text-text-secondary">
-        Last backup: {state.lastBackupAt ? (
+        Last full backup download started: {state.lastBackupAt ? (
           <time dateTime={state.lastBackupAt} title={new Date(state.lastBackupAt).toLocaleString()}>
             {daysAgo ? relativeDays.format(-daysAgo, "day") : "Today"}
           </time>
         ) : "Not recorded on this browser"}
       </p>
+      {state.lastBackupAt && <p className="text-text-secondary">Check that the file saved.</p>}
       {remind && (
         <div role="status" className="space-y-3 rounded-surface border border-border-subtle bg-bg-elevated p-4">
           <p>Back up your workspace to keep a copy of your recent changes.</p>

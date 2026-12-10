@@ -364,6 +364,7 @@ export function CommandPaletteIndex({
 
       await exportData({
         userId: user.id,
+        completeWorkspace: true,
         user,
         notes,
         papers,

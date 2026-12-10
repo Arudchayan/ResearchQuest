@@ -10,6 +10,9 @@ const firstSeenAt = "2026-12-10T12:00:00Z";
 
 test("a signed-in reminder survives cancel and clears after a real backup download", async ({ context, page }) => {
   const tables = buildDemoTables();
+  let failLaterPage = false;
+  let downloads = 0;
+  page.on("download", () => { downloads += 1; });
   const user = {
     id: userId, aud: "authenticated", role: "authenticated",
     app_metadata: { provider: "email" }, user_metadata: {},
@@ -36,12 +39,19 @@ test("a signed-in reminder survives cancel and clears after a real backup downlo
       ...row, ...(row.user_id === DEMO_USER_ID ? { user_id: userId } : {}),
       ...(name === "user_profiles" ? { id: userId } : {}),
     }));
+    const pagedNotes = name === "notes" && url.searchParams.get("order") === "id.asc"
+      && req.headers().prefer?.includes("count=exact");
+    const offset = pagedNotes ? Number(url.searchParams.get("offset") ?? 0) : 0;
+    if (pagedNotes && offset > 0 && failLaterPage) {
+      return route.fulfill({ status: 400, json: { message: "Synthetic subsequent-page failure" } });
+    }
+    const pageRows = pagedNotes ? rows.slice(offset, offset + 2) : rows;
     return route.fulfill({
       headers: {
         "access-control-expose-headers": "content-range",
-        "content-range": rows.length ? `0-${rows.length - 1}/${rows.length}` : "*/0",
+        "content-range": pageRows.length ? `${offset}-${offset + pageRows.length - 1}/${rows.length}` : `*/${rows.length}`,
       },
-      json: req.headers().accept?.includes("vnd.pgrst.object") ? (rows[0] ?? null) : rows,
+      json: req.headers().accept?.includes("vnd.pgrst.object") ? (pageRows[0] ?? null) : pageRows,
     });
   });
 
@@ -61,6 +71,13 @@ test("a signed-in reminder survives cancel and clears after a real backup downlo
   await expect.poll(() => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "{}").changesSinceBackup, key)).toBe(50);
 
   await downloadButton.press("Enter");
+  failLaterPage = true;
+  await dialog.getByRole("button", { name: /^Download Backup/ }).press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText("Could not read a complete backup of notes");
+  expect(downloads).toBe(0);
+  await expect.poll(() => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "{}").changesSinceBackup, key)).toBe(50);
+  failLaterPage = false;
+
   const pending = page.waitForEvent("download");
   await dialog.getByRole("button", { name: /^Download Backup/ }).press("Enter");
   const downloaded = await pending;
@@ -69,10 +86,11 @@ test("a signed-in reminder survives cancel and clears after a real backup downlo
   const data = JSON.parse(await readFile(path!, "utf8"));
   expect(data.metadata.appName).toBe("ResearchQuest");
   expect(data.user.id).toBe(userId);
+  expect(data.notes.length).toBe(tables.notes.length);
   await dialog.getByRole("button", { name: "Close data management" }).press("Enter");
   await expect(reminder.getByRole("status")).toHaveCount(0);
-  await expect(reminder.getByText(/Last backup: Today/)).toBeVisible();
-  await expect(reminder.getByText(/Last backup: Today/)).toBeFocused();
+  await expect(reminder.getByText(/Last full backup download started: Today/)).toBeVisible();
+  await expect(reminder.getByText(/Last full backup download started: Today/)).toBeFocused();
   await expect.poll(() => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "{}").changesSinceBackup, key)).toBe(0);
 });
 

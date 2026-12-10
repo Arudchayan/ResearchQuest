@@ -1,5 +1,6 @@
 import { beginBackup, recordBackupDownload } from "../store/backupStore";
-import { readOwnedRows } from "./backupRows";
+import { readCompleteBackupRows, readOwnedRows } from "./backupRows";
+import { DEMO_USER_ID } from "../lib/demoData";
 import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest } from "../types/database";
 import { generateBibTeX } from "./citation";
 import { supabase } from "../lib/supabase";
@@ -84,9 +85,15 @@ export type ExportDataInput = Omit<
 /**
  * Builds a full backup JSON and triggers download, including topic junction rows.
  */
-export async function exportData(input: ExportDataInput & { userId: string; partial?: boolean }) {
-  const { userId, partial, ...entityPayload } = input;
-  const started = partial ? null : beginBackup(userId);
+export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean }) {
+  const { userId, completeWorkspace, ...entityPayload } = input;
+  if (completeWorkspace && userId !== DEMO_USER_ID) {
+    const started = beginBackup(userId);
+    const rows = await readCompleteBackupRows(userId);
+    downloadBackup({ ...rows, user: input.user });
+    recordBackupDownload(userId, started);
+    return;
+  }
 
   const [topicNotesRes, topicPapersRes, topicIdeasRes, quests] = await Promise.all([
     supabase.from("topic_notes").select("*").eq("user_id", userId),
@@ -113,9 +120,6 @@ export async function exportData(input: ExportDataInput & { userId: string; part
     topicIdeas: (topicIdeasRes.data ?? []) as TopicIdeaLink[],
     ...(quests === null ? {} : { topicQuests: quests.filter(({ topic_id }) => topicIds.has(topic_id)) }),
   });
-  if (started && !topicNotesRes.error && !topicPapersRes.error && !topicIdeasRes.error) {
-    recordBackupDownload(userId, started);
-  }
 }
 
 export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false } = {}) {

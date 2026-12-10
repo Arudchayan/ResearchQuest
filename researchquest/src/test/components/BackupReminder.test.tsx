@@ -42,7 +42,7 @@ describe("Dashboard Backup reminder", () => {
     const { rerender } = render(<BackupReminder userId="a" demo={false} />);
     fireEvent.click(screen.getByRole("button", { name: "Remind me in 7 days" }));
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(screen.getByText("Last backup:", { exact: false })).toHaveFocus();
+    expect(screen.getByText("Last full backup download started:", { exact: false })).toHaveFocus();
     rerender(<BackupReminder userId="b" demo={false} />);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     seed("b", 50);

@@ -155,7 +155,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
     setExportMessage("");
     if (!user?.id) { setError(new Error("Unauthorized export attempt")); return; }
     try {
-      await exportData({ userId: user.id, ...(!Object.values(exportSelection).every(Boolean) ? { partial: true } : {}), user: exportSelection.user ? user : null, notes: exportSelection.notes ? notes : [], papers: exportSelection.papers ? papers : [], ideas: exportSelection.ideas ? ideas : [], tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
+      await exportData({ userId: user.id, completeWorkspace: Object.values(exportSelection).every(Boolean), user: exportSelection.user ? user : null, notes: exportSelection.notes ? notes : [], papers: exportSelection.papers ? papers : [], ideas: exportSelection.ideas ? ideas : [], tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
       toast.success("Backup download started");
     } catch (caught) { setExportMessage(caught instanceof Error ? caught.message : "Backup export failed"); }
   };
