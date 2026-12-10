@@ -1,5 +1,5 @@
 import { AlertTriangle, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 
 import { Button } from "@/components/ui/button";
@@ -49,8 +49,6 @@ export function ConfirmDialog({
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
-  const titleId = useId();
-  const descriptionId = useId();
   const styles = VARIANT_STYLES[variant];
 
   useEffect(() => {
@@ -77,8 +75,6 @@ export function ConfirmDialog({
         <Dialog.Content
           role="alertdialog"
           aria-modal="true"
-          aria-labelledby={titleId}
-          aria-describedby={descriptionId}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             const target =
@@ -103,15 +99,11 @@ export function ConfirmDialog({
 
             <div className="flex-1 min-w-0">
               <Dialog.Title
-                id={titleId}
                 className="text-lg font-serif font-semibold text-text-primary mb-2"
               >
                 {title}
               </Dialog.Title>
-              <Dialog.Description
-                id={descriptionId}
-                className="text-body text-text-secondary"
-              >
+              <Dialog.Description className="text-body text-text-secondary">
                 {message}
               </Dialog.Description>
             </div>
