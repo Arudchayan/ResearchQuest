@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { DataManagementDialog } from "../../components/settings/DataManagementDialog";
 import { useAppStore } from "../../store/appStore";
+import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 
 // Mock dependencies
 const mockExportData = vi.fn();
@@ -15,6 +16,11 @@ vi.mock("../../utils/export", () => ({
 const mockClearBackup = vi.fn();
 vi.mock("../../utils/clearBackup", () => ({ downloadClearBackup: (id: string) => mockClearBackup(id) }));
 const mockDelete = vi.fn();
+const mockReadOwnedRows = vi.fn();
+vi.mock("../../utils/backupRows", () => ({
+  readOwnedRows: (table: string, userId: string) => mockReadOwnedRows(table, userId),
+}));
+const mockHeadCount = vi.fn<(table: string) => Promise<{ count: number | null; error: Error | null }>>();
 
 // Mock Supabase
 const mockUpsert = vi.fn().mockResolvedValue({ error: null });
@@ -25,7 +31,10 @@ const mockCount = vi.fn<(table: string, ids: string[]) => Promise<{
 vi.mock("../../lib/supabase", () => ({
   supabase: {
     from: (table: string) => ({
-      select: () => ({ in: (_column: string, ids: string[]) => mockCount(table, ids) }),
+      select: () => ({
+        in: (_column: string, ids: string[]) => mockCount(table, ids),
+        eq: () => mockHeadCount(table),
+      }),
       upsert: mockUpsert,
       delete: mockDelete,
     }),
@@ -62,6 +71,8 @@ describe("DataManagementDialog", () => {
       topics: {},
       tasks: [],
     });
+    useLibraryPagingStore.getState().resetPages();
+    mockHeadCount.mockReset().mockResolvedValue({ count: null, error: null });
   });
 
   it("renders correctly when open", () => {
@@ -87,6 +98,36 @@ describe("DataManagementDialog", () => {
     expect(payload.userId).toBe("test-user");
     expect(payload.notes).toHaveLength(1);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("exports every row and counts from the server when only a page of notes is loaded", async () => {
+    const user = userEvent.setup();
+    const allNotes = [{ id: "n1", user_id: "test-user" }, { id: "n0", user_id: "test-user" }];
+    useLibraryPagingStore.getState().setPage("notes", {
+      loadOlder: vi.fn(), loading: false, done: false, error: null,
+    });
+    mockHeadCount.mockImplementation(async (table) => ({ count: table === "notes" ? 2 : null, error: null }));
+    mockReadOwnedRows.mockResolvedValue(allNotes);
+
+    render(<DataManagementDialog open={true} onClose={onClose} />);
+    const download = screen.getByRole("button", { name: /Download Backup/ });
+    await waitFor(() => expect(download).toHaveTextContent("(2 records)"));
+    await user.click(download);
+
+    await waitFor(() => expect(mockExportData).toHaveBeenCalled());
+    expect(mockReadOwnedRows).toHaveBeenCalledWith("notes", "test-user");
+    expect(mockReadOwnedRows).not.toHaveBeenCalledWith("papers", expect.anything());
+    expect(mockExportData.mock.calls[0][0]).toMatchObject({ notes: allNotes });
+  });
+
+  it("exports the loaded rows without a server read when the library is fully loaded", async () => {
+    const user = userEvent.setup();
+    render(<DataManagementDialog open={true} onClose={onClose} />);
+    await user.click(screen.getByRole("button", { name: /Download Backup/ }));
+    await waitFor(() => expect(mockExportData).toHaveBeenCalled());
+    expect(mockReadOwnedRows).not.toHaveBeenCalled();
+    expect(mockHeadCount).not.toHaveBeenCalled();
+    expect(mockExportData.mock.calls[0][0]).toMatchObject({ notes: [{ id: "n1" }] });
   });
 
   it("switches to Import tab", async () => {
