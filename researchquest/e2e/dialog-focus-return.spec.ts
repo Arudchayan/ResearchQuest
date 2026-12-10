@@ -87,8 +87,10 @@ test("question-mark shortcut returns to the actual focused link", async ({ page 
   await expectReturn(page, dialog, opener);
 });
 
+test.use({ trace: "retain-on-failure" });
+
 test.describe("nested Cite Paper Escape", () => {
-  test.use({ trace: "retain-on-failure", viewport: { width: 1363, height: 936 } });
+  test.use({ viewport: { width: 1363, height: 936 } });
 
   for (const index of [0, 1]) {
     test(`first Escape closes only Cite Paper and restores opener ${index + 1}`, async ({ page }) => {
