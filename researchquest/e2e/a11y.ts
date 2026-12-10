@@ -101,6 +101,26 @@ export function formatAxeViolations(violations: AxeViolation[]): string {
 }
 
 /**
+ * Wait for every finite CSS animation/transition to finish. Enter animations
+ * (e.g. Radix dialogs' `animate-in` fade) leave text part-transparent, so an
+ * axe scan taken mid-fade reports false color-contrast violations under load.
+ * Infinite animations (spinners) are skipped so this never hangs.
+ */
+async function settleFiniteAnimations(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((animation) => {
+          const end = animation.effect?.getComputedTiming().endTime;
+          return typeof end === "number" && Number.isFinite(end);
+        })
+        .map((animation) => animation.finished.catch(() => undefined)),
+    ),
+  );
+}
+
+/**
  * Full axe scan with the WCAG 2.1 AA tag set. Fails with a readable
  * violation list instead of a JSON blob.
  */
@@ -125,6 +145,7 @@ export async function expectNoAxeViolations(
       builder = builder.exclude(selector);
     }
   }
+  await settleFiniteAnimations(page);
   const results = await builder.analyze();
   if (results.violations.length > 0 && options.testInfo) {
     const path = options.testInfo.outputPath("axe-violations.json");
