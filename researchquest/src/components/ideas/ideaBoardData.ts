@@ -1,3 +1,4 @@
+import { compareNewestLibraryRows } from "../../lib/libraryContinuation";
 import { toast } from "sonner";
 import type { Idea, IdeaStage } from "../../types/database";
 import {
@@ -33,7 +34,7 @@ function compareText(a: string, b: string) {
 function compareIdeas(a: Idea, b: Idea, sort: IdeaSortOption) {
   switch (sort) {
     case "updated_desc":
-      return compareText(b.updated_at, a.updated_at);
+      return compareNewestLibraryRows(a, b);
     case "updated_asc":
       return compareText(a.updated_at, b.updated_at);
     case "created_desc":
