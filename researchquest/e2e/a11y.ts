@@ -1,5 +1,6 @@
+import { writeFile } from "node:fs/promises";
 import { expect } from "@playwright/test";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Page, TestInfo } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
 
 /**
@@ -10,6 +11,17 @@ import { AxeBuilder } from "@axe-core/playwright";
 
 /** localStorage flag read by `src/lib/supabase.ts` at module load. */
 export const DEMO_MODE_KEY = "rq_demo_mode";
+
+export const AXE_LAYOUTS = [
+  { name: "desktop", viewport: { width: 1280, height: 800 } },
+  { name: "mobile", viewport: { width: 390, height: 844 } },
+] as const;
+
+export const AXE_THEMES = ["light", "dark"] as const;
+
+export async function expectAxeTheme(page: Page, theme: typeof AXE_THEMES[number]) {
+  await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${theme}\\b`));
+}
 
 /** Main product views covered by the systematic axe sweep. */
 export const MAIN_VIEW_ROUTES = [
@@ -63,6 +75,7 @@ export interface AxeScanOptions {
   disableRules?: string[];
   /** selectors to exclude from the scan. */
   exclude?: string[];
+  testInfo?: TestInfo;
   /** Run only these rules (e.g. `["color-contrast"]` for a contrast sweep). */
   onlyRules?: string[];
 }
@@ -113,6 +126,14 @@ export async function expectNoAxeViolations(
     }
   }
   const results = await builder.analyze();
+  if (results.violations.length > 0 && options.testInfo) {
+    const path = options.testInfo.outputPath("axe-violations.json");
+    await writeFile(path, JSON.stringify(results.violations, null, 2));
+    await options.testInfo.attach("axe-violations", {
+      path,
+      contentType: "application/json",
+    });
+  }
   expect(
     results.violations,
     `axe violations:\n${formatAxeViolations(results.violations)}`,
