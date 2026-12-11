@@ -1,6 +1,6 @@
 import { useDialogFocusReturn } from "../../../hooks/useDialogFocusReturn";
 import { roundLevelProgress } from "../../../utils/levelProgress";
-import { Suspense, useId, useState, useEffect, type MouseEvent } from "react";
+import { Suspense, useId, useState, useEffect, useLayoutEffect, type MouseEvent } from "react";
 import {
   MagnifyingGlassIcon,
   ExitIcon,
@@ -30,6 +30,20 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "../../ui/tooltip";
 const ProfileDialog = lazyWithReload(() =>
   import("../ProfileDialog").then(({ ProfileDialog }) => ({ default: ProfileDialog })),
 );
+
+function OpeningProfile({ onCancel }: { onCancel: (event: KeyboardEvent) => void }) {
+  // Radix cannot handle Escape before its dialog code has loaded.
+  useLayoutEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.stopPropagation();
+      onCancel(event);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [onCancel]);
+  return <span role="status" className="sr-only">Opening profile…</span>;
+}
 
 const navGroups = [
   { label: "Plan", items: planItems },
@@ -335,7 +349,10 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
       />
 
       {showProfile !== null && (
-        <Suspense fallback={<span role="status" className="sr-only">Opening profile…</span>}>
+        <Suspense fallback={<OpeningProfile onCancel={(event) => {
+          setShowProfile(null);
+          modalFocus.restore(event);
+        }} />}>
           <ProfileDialog open={showProfile} onClose={() => setShowProfile(false)} onCloseAutoFocus={modalFocus.restore} />
         </Suspense>
       )}
