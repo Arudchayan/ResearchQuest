@@ -8,6 +8,7 @@ const APP_NAME = "ResearchQuest";
 /** Same labels as the workspace navigation, so the tab names the destination the user picked. */
 const VIEW_TITLES: Record<AppView, string> = {
   dashboard: "Today",
+  insights: "Insights",
   tasks: "Tasks",
   focus: "Focus Studio",
   notes: "Notes",

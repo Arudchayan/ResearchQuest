@@ -530,6 +530,8 @@ export function buildDemoTables(): TableMap {
     {
       id: "focus-0001",
       user_id: DEMO_USER_ID,
+      target_type: "paper",
+      target_id: "paper-0001",
       duration_seconds: 1500,
       completed_at: iso(0, 8, 0),
       created_at: iso(0, 8, 0),
@@ -538,6 +540,8 @@ export function buildDemoTables(): TableMap {
     {
       id: "focus-0002",
       user_id: DEMO_USER_ID,
+      target_type: "note",
+      target_id: "note-0004",
       duration_seconds: 2700,
       completed_at: iso(0, 11, 0),
       created_at: iso(0, 11, 0),
@@ -546,6 +550,8 @@ export function buildDemoTables(): TableMap {
     {
       id: "focus-0003",
       user_id: DEMO_USER_ID,
+      target_type: "paper",
+      target_id: "paper-0002",
       duration_seconds: 900,
       completed_at: iso(1, 9, 0),
       created_at: iso(1, 9, 0),
