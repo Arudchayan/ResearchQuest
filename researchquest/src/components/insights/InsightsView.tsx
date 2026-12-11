@@ -1,7 +1,6 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useLibraryStore } from "../../store/libraryStore";
-import { useShellStore } from "../../store/shellStore";
 import { useTasksStore } from "../../store/tasksStore";
 import { useTopicsStore } from "../../store/topicsStore";
 import {
@@ -74,8 +73,7 @@ function Chart({ title, summary, values, unit = "Count" }: {
   );
 }
 
-export default function InsightsView() {
-  const owner = useShellStore((state) => state.user?.id);
+export default function InsightsView({ owner }: { owner: string | undefined }) {
   const { notes, ideas, papers } = useLibraryStore(useShallow(({ notes, ideas, papers }) => ({ notes, ideas, papers })));
   const tasks = useTasksStore((state) => state.tasks);
   const topics = useTopicsStore((state) => state.topics);

@@ -4,15 +4,13 @@ import InsightsView from "../../components/insights/InsightsView";
 import { readFocusHistory } from "../../components/insights/focusHistory";
 import { buildDemoTables, DEMO_USER_ID } from "../../lib/demoData";
 import { useLibraryStore } from "../../store/libraryStore";
-import { useShellStore } from "../../store/shellStore";
-import type { Paper, UserProfile } from "../../types/database";
+import type { Paper } from "../../types/database";
 import type { FocusInsightRow } from "../../utils/insights";
 
 vi.mock("../../components/insights/focusHistory", () => ({ readFocusHistory: vi.fn() }));
 
 afterEach(() => {
   useLibraryStore.setState({ papers: [], ideas: [], notes: [] });
-  useShellStore.setState({ user: null });
   vi.resetAllMocks();
 });
 
@@ -25,9 +23,8 @@ function table(title: string) {
 it("shows hand-counted demo reading states and 125 focus minutes in the latest week", async () => {
   const demo = buildDemoTables();
   useLibraryStore.setState({ papers: demo.papers as unknown as Paper[] });
-  useShellStore.setState({ user: { id: DEMO_USER_ID } as UserProfile });
   vi.mocked(readFocusHistory).mockResolvedValue(demo.focus_sessions as unknown as FocusInsightRow[]);
-  render(<InsightsView />);
+  render(<InsightsView owner={DEMO_USER_ID} />);
   const papers = table("Paper reading status");
   expect(papers.getByRole("row", { name: /^Read 2$/ })).toBeVisible();
   await screen.findByRole("heading", { name: "Focus time" });
@@ -37,14 +34,13 @@ it("shows hand-counted demo reading states and 125 focus minutes in the latest w
 });
 
 it("drops late focus results from a different owner and distinguishes a failure from no activity", async () => {
-  useShellStore.setState({ user: { id: "old" } as UserProfile });
   let finish: (rows: FocusInsightRow[]) => void = () => {};
   vi.mocked(readFocusHistory)
     .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce([]);
-  render(<InsightsView />);
-  act(() => useShellStore.setState({ user: { id: "new" } as UserProfile }));
+  const { rerender } = render(<InsightsView owner="old" />);
+  rerender(<InsightsView owner="new" />);
   expect(await screen.findByText("Couldn’t load focus history.")).toBeVisible();
   await act(async () => finish([{ duration_seconds: 120, completed_at: new Date().toISOString(), target_id: null, target_type: null }]));
   expect(screen.queryByRole("heading", { name: "Focus time" })).not.toBeInTheDocument();

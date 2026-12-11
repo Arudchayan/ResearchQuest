@@ -1,6 +1,6 @@
 import { useDialogFocusReturn } from "../../../hooks/useDialogFocusReturn";
 import { roundLevelProgress } from "../../../utils/levelProgress";
-import { useId, useState, useEffect, type MouseEvent } from "react";
+import { Suspense, useId, useState, useEffect, type MouseEvent } from "react";
 import {
   MagnifyingGlassIcon,
   ExitIcon,
@@ -21,10 +21,15 @@ import { supabase, isDemoMode } from "../../../lib/supabase";
 import { navigateToView, pathForView } from "../../../lib/softNavigation";
 import { libraryItems, planItems } from "./navigation";
 import { XPExplainer } from "../XPExplainer";
-import { ProfileDialog } from "../ProfileDialog";
+import { lazyWithReload } from "../../../lib/lazyWithReload";
 import { DataManagementDialog } from "../../settings/DataManagementDialog";
 import { useShallow } from "zustand/react/shallow";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../../ui/tooltip";
+
+// Keep profile details out of the initial Today JS when the dialog is closed.
+const ProfileDialog = lazyWithReload(() =>
+  import("../ProfileDialog").then(({ ProfileDialog }) => ({ default: ProfileDialog })),
+);
 
 const navGroups = [
   { label: "Plan", items: planItems },
@@ -56,7 +61,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   );
   const modalFocus = useDialogFocusReturn();
   const [showXpGuide, setShowXpGuide] = useState(false);
-  const [showProfile, setShowProfile] = useState(false);
+  const [showProfile, setShowProfile] = useState<boolean | null>(null);
   const [showDataDialog, setShowDataDialog] = useState(false);
 
   useEffect(() => {
@@ -329,7 +334,11 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         totalXP={user?.total_xp || 0}
       />
 
-      <ProfileDialog open={showProfile} onClose={() => setShowProfile(false)} onCloseAutoFocus={modalFocus.restore} />
+      {showProfile !== null && (
+        <Suspense fallback={<span role="status" className="sr-only">Opening profile…</span>}>
+          <ProfileDialog open={showProfile} onClose={() => setShowProfile(false)} onCloseAutoFocus={modalFocus.restore} />
+        </Suspense>
+      )}
 
       <DataManagementDialog
         open={showDataDialog}

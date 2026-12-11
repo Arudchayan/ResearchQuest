@@ -395,7 +395,7 @@ function App() {
     currentView === "dashboard" ? (
       <DashboardLazy />
     ) : currentView === "insights" ? (
-      <InsightsView />
+      <InsightsView owner={userId} />
     ) : currentView === "notes" || currentView === "focus" ? null : currentView === "papers" ? (
       <PapersView />
     ) : currentView === "ideas" ? (
