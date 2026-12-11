@@ -101,7 +101,7 @@ jobs:
 
       - name: Test with coverage thresholds
         id: coverage
-        run: pnpm run test:coverage:threshold
+        run: pnpm run test:coverage:threshold --coverage.reportOnFailure
 
       - name: Write coverage summary
         if: always() && (steps.coverage.outcome == 'success' || steps.coverage.outcome == 'failure')
