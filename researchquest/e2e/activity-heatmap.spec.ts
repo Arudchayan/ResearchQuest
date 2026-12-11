@@ -69,6 +69,16 @@ for (const width of [360, 1280]) {
     const profileImage = testInfo.outputPath(`profile-${width}.png`);
     await profileGrid.screenshot({ path: profileImage });
     await testInfo.attach(`profile-${width}.png`, { path: profileImage, contentType: "image/png" });
+    await page.keyboard.press("Escape");
+    await expect(profile).toBeHidden();
+    if (width < 1024) {
+      await page.getByRole("button", { name: "Open sidebar" }).click();
+      await profileButton.click();
+    } else {
+      await expect(profileButton).toBeFocused();
+      await page.keyboard.press("Enter");
+    }
+    await expect(profile).toBeVisible();
   });
 }
 
