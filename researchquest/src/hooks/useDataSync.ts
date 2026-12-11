@@ -14,6 +14,8 @@ import { useLibraryStore } from "../store/libraryStore";
 import { useShellStore } from "../store/shellStore";
 import { sortByUpdatedAt } from "../utils/sort";
 import { dedupeById, preferNewerByUpdatedAt } from "../utils/collections";
+import { activityBounds } from "../utils/activity";
+import { useActivityStore } from "../store/activityStore";
 import { todayKey } from "../utils/time";
 import { extractFunctionErrorMessage } from "../utils/errors";
 import type { Note, Paper, Idea } from "../types/database";
@@ -59,6 +61,8 @@ export function useDataSync(userId: string | undefined) {
       setSelectedIdea(null);
       clearDataSyncErrors();
     }
+    useActivityStore.setState({ snapshot: null });
+    if (!userId || changedOwner) setXpToday(0);
     if (!userId) {
       setNotesLoading(false);
       setPapersLoading(false);
@@ -267,18 +271,47 @@ export function useDataSync(userId: string | undefined) {
     };
     document.addEventListener("focus-session-recorded", refreshRecordedFocusSession);
 
-    const fetchTodayXP = async () => {
-      const { data, error } = await supabase
-        .from("daily_logs")
-        .select("xp_earned")
-        .eq("user_id", userId)
-        .eq("date", todayKey())
-        .maybeSingle();
-
-      if (!closed && !error) {
-        setXpToday(data?.xp_earned ?? 0);
+    let activityVersion = 0;
+    let activityDay: string | undefined;
+    const fetchActivity = async () => {
+      const request = ++activityVersion;
+      const date = new Date();
+      const { first, last } = activityBounds(date);
+      if (activityDay !== last) {
+        activityDay = last;
+        setXpToday(0);
+        useActivityStore.setState({ snapshot: { owner: userId, status: "loading", date } });
+      }
+      const current = () => !closed && request === activityVersion && last === todayKey();
+      try {
+        const { data, error } = await supabase
+          .from("daily_logs")
+          .select("date,xp_earned")
+          .eq("user_id", userId)
+          .gte("date", first)
+          .lte("date", last);
+        if (!current()) return;
+        if (error) throw error;
+        const logs = data ?? [];
+        setXpToday(logs.find((row) => row.date === last)?.xp_earned ?? 0);
+        useActivityStore.setState({ snapshot: { owner: userId, status: "ready", date, logs } });
+      } catch {
+        if (current()) useActivityStore.setState({ snapshot: { owner: userId, status: "error", date } });
       }
     };
+
+    let midnightTimer: ReturnType<typeof setTimeout>;
+    const scheduleActivityDay = () => {
+      clearTimeout(midnightTimer);
+      const now = new Date();
+      const midnight = new Date(now);
+      midnight.setHours(24, 0, 0, 0);
+      midnightTimer = setTimeout(scheduleActivityDay, midnight.getTime() - now.getTime());
+      if (activityDay !== todayKey(now) || useActivityStore.getState().snapshot?.status === "error") {
+        void fetchActivity();
+      }
+    };
+    window.addEventListener("focus", scheduleActivityDay);
 
     // Trailing debounce for fire-and-forget realtime refetches: burst
     // INSERT/* events collapse into one fetch per 500ms window.
@@ -304,7 +337,7 @@ export function useDataSync(userId: string | undefined) {
       void fetchLists[resource](true);
     }
     void fetchFocusSessionsToday();
-    void fetchTodayXP();
+    scheduleActivityDay();
 
     const subscribeList = <T extends { id: string; updated_at: string; user_id: string }>(
       table: LibraryResource,
@@ -405,7 +438,7 @@ export function useDataSync(userId: string | undefined) {
           table: "daily_logs",
           filter: `user_id=eq.${userId}`,
         },
-        debounceRealtimeRefetch(fetchTodayXP),
+        debounceRealtimeRefetch(fetchActivity),
       )
       .subscribe();
     channels.push(dailyLogsSub);
@@ -420,6 +453,8 @@ export function useDataSync(userId: string | undefined) {
 
     return () => {
       closed = true;
+      clearTimeout(midnightTimer);
+      window.removeEventListener("focus", scheduleActivityDay);
       document.removeEventListener("focus-session-recorded", refreshRecordedFocusSession);
       resetPages();
       retryUnsub();

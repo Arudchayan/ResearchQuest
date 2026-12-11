@@ -9,6 +9,7 @@ import {
   getLevelTitle,
 } from "../../utils/gamification";
 import type { Achievement } from "../../types/database";
+import { ActivityHeatmap } from "../dashboard/ActivityHeatmap";
 import { Skeleton } from "../../components/ui/Skeleton";
 
 interface ProfileDialogProps {
@@ -214,6 +215,8 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
                 </div>
               </div>
             </section>
+
+            {user && <ActivityHeatmap owner={user.id} profile />}
 
             {/* Achievements Section */}
             <section>
