@@ -268,7 +268,7 @@ export function PapersView() {
       <div
         className={cn(
           "flex min-w-0 flex-1 flex-col",
-          selectedPaper && "max-lg:hidden",
+          selectedPaper && "max-lg:invisible",
         )}
       >
         <PageHeader

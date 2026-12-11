@@ -154,6 +154,12 @@ for (const dismiss of ["Escape", "Close details", "Back to papers"] as const) {
     await opener.press("Enter");
     await expect(dialog).toBeVisible();
     await waitForDialogFocus(dialog);
+    if (dismiss === "Back to papers") {
+      await expect(opener).toBeAttached();
+      await expect(opener).toBeHidden();
+      await opener.evaluate((button: HTMLButtonElement) => button.focus());
+      await expect(opener).not.toBeFocused();
+    }
     if (dismiss === "Escape") await page.keyboard.press("Escape");
     else await dialog.getByRole("button", { name: dismiss, exact: true }).press("Enter");
     await expectReturn(page, dialog, opener);
