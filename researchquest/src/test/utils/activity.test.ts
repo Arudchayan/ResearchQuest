@@ -10,7 +10,7 @@ describe("buildActivityGrid", () => {
     const result = buildActivityGrid(logs("2026-01-05", "2026-03-31"), today);
     expect(result.days).toHaveLength(84);
     expect(result.days[0].key).toBe("2026-01-06");
-    expect(result.days.at(-1)?.key).toBe("2026-03-30");
+    expect(result.days[83]?.key).toBe("2026-03-30");
     expect(result.days.every((day) => day.xp === 0 && day.level === 0)).toBe(true);
     expect(result).toMatchObject({ activeDays: 0, longest: 0, current: 0 });
   });

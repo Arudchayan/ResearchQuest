@@ -47,7 +47,7 @@ export function buildActivityGrid(logs: readonly ActivityLog[], today: Date, wee
 
   // An active streak can still be continued today if yesterday earned XP.
   let current = 0;
-  for (let i = days.length - (days.at(-1)?.xp ? 1 : 2); i >= 0 && days[i].xp > 0; i--) {
+  for (let i = days.length - (days[days.length - 1]?.xp ? 1 : 2); i >= 0 && days[i].xp > 0; i--) {
     current++;
   }
 
