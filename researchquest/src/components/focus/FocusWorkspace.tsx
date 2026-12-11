@@ -68,6 +68,18 @@ import {
 } from "../../store/focusTimerStore";
 import { FocusTargetAside } from "./FocusTargetAside";
 
+const recordingLabels = {
+  saving: "Saving session…",
+  recorded: "Session recorded",
+  unconfirmed: "Session save not confirmed",
+};
+
+interface FocusRecording {
+  runId: string | null;
+  userId: string;
+  status: keyof typeof recordingLabels;
+}
+
 interface FocusWorkspaceProps {
   userId: string | undefined;
 }
@@ -146,6 +158,11 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const [customMinutes, setCustomMinutes] = useState("");
   // Completion XP display (lands async after the colophon first renders).
   const [awardedXp, setAwardedXp] = useState<number | null>(null);
+  const [focusRecording, setFocusRecording] = useState<FocusRecording | null>(null);
+  const recordingLabel = hasCompletedSession &&
+    focusRecording?.runId === storeRunId && focusRecording.userId === userId
+    ? recordingLabels[focusRecording.status]
+    : "";
   const [showOnboarding, setShowOnboarding] = useState(() => {
     if (typeof window === "undefined") {
       return true;
@@ -238,21 +255,31 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
         });
       }
 
-      void supabase
-        .from("focus_sessions")
-        .insert({
-          user_id: userId,
-          duration_seconds: completedLength,
-          target_type: completedTarget?.type ?? null,
-          target_id: completedTarget?.id ?? null,
-        })
-        .then(({ error }) => {
-          if (error) {
-            logger.error("[RQ] focus_sessions insert failed", error);
-            return;
-          }
-          document.dispatchEvent(new CustomEvent("focus-session-recorded", { detail: userId }));
-        });
+      const pending: FocusRecording = { runId: completed.runId, userId, status: "saving" };
+      setFocusRecording(pending);
+      const finishRecording = (status: "recorded" | "unconfirmed") => {
+        setFocusRecording(current => current === pending ? { ...pending, status } : current);
+      };
+
+      void (async () => {
+        try {
+          const { error } = await supabase
+            .from("focus_sessions")
+            .insert({
+              user_id: userId,
+              duration_seconds: completedLength,
+              target_type: completedTarget?.type ?? null,
+              target_id: completedTarget?.id ?? null,
+            });
+          if (error) throw error;
+        } catch (error) {
+          logger.error("[RQ] focus_sessions insert failed", error);
+          finishRecording("unconfirmed");
+          return;
+        }
+        finishRecording("recorded");
+        document.dispatchEvent(new CustomEvent("focus-session-recorded", { detail: userId }));
+      })();
     }
   }, [
     userId,
@@ -848,6 +875,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                 </div>
               </div>
 
+              <p role="status" className="empty:sr-only text-small text-text-secondary">
+                {recordingLabel}
+              </p>
               {hasCompletedSession && (
                 <div className="flex w-full flex-wrap items-center justify-between gap-4 border-t-2 border-success pt-3">
                   <span className="text-caption font-semibold uppercase tracking-[0.14em] text-success">
