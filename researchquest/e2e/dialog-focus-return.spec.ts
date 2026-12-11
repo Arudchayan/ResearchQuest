@@ -140,3 +140,22 @@ test("Escape dismisses Keyboard Shortcuts before the underlying profile", async 
   await expect(profile).toBeHidden();
   await expect(opener).toBeFocused();
 });
+
+for (const dismiss of ["Escape", "Close details", "Back to papers"] as const) {
+  test(`Paper Details restores the card and next Tab after ${dismiss}`, async ({ page }) => {
+    await page.setViewportSize(dismiss === "Back to papers"
+      ? { width: 390, height: 844 }
+      : { width: 1363, height: 936 });
+    await gotoDemoView(page, "/papers");
+    const opener = page.getByRole("button", { name: /^Open paper: ReAct:/ });
+    const dialog = page.getByRole("dialog", { name: "Paper Details", exact: true });
+    await expect(opener).toBeVisible();
+    await rememberNextTab(page, opener);
+    await opener.press("Enter");
+    await expect(dialog).toBeVisible();
+    await waitForDialogFocus(dialog);
+    if (dismiss === "Escape") await page.keyboard.press("Escape");
+    else await dialog.getByRole("button", { name: dismiss, exact: true }).press("Enter");
+    await expectReturn(page, dialog, opener);
+  });
+}
