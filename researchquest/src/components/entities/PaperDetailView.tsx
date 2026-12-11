@@ -52,6 +52,7 @@ export function PaperDetailView({
   const [editedStatus, setEditedStatus] = useState(paper.status);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const citationFocus = useDialogFocusReturn();
+  const detailContainerRef = useRef<HTMLDivElement>(null);
   const [showCitation, setShowCitation] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const isMounted = useRef(true);
@@ -202,7 +203,7 @@ export function PaperDetailView({
 
   return (
     <>
-      <div className="p-6 max-w-4xl mx-auto">
+      <div ref={detailContainerRef} className="p-6 max-w-4xl mx-auto">
         <div className="bg-bg-surface rounded-lg border border-border-subtle shadow-sm">
           {/* Header */}
           <div className="p-6 border-b border-border-subtle">
@@ -565,7 +566,15 @@ export function PaperDetailView({
         paper={paper}
         isOpen={showCitation}
         onOpenChange={setShowCitation}
-        onCloseAutoFocus={citationFocus.restore}
+        onCloseAutoFocus={(event) => {
+          // A rapidly closed parent owns focus return. The nested dialog's
+          // delayed cleanup must not fall back to main when the opener is gone.
+          if (!detailContainerRef.current?.isConnected) {
+            event.preventDefault();
+            return;
+          }
+          citationFocus.restore(event);
+        }}
       />
     </>
   );
