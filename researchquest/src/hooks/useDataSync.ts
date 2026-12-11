@@ -296,7 +296,13 @@ export function useDataSync(userId: string | undefined) {
         setXpToday(logs.find((row) => row.date === last)?.xp_earned ?? 0);
         useActivityStore.setState({ snapshot: { owner: userId, status: "ready", date, logs } });
       } catch {
-        if (current()) useActivityStore.setState({ snapshot: { owner: userId, status: "error", date } });
+        if (!current()) return;
+        const { snapshot } = useActivityStore.getState();
+        if (snapshot?.status === "ready" && snapshot.owner === userId && todayKey(snapshot.date) === last) {
+          useActivityStore.setState({ snapshot: { ...snapshot, refreshFailed: true } });
+        } else {
+          useActivityStore.setState({ snapshot: { owner: userId, status: "error", date } });
+        }
       }
     };
 
@@ -307,7 +313,9 @@ export function useDataSync(userId: string | undefined) {
       const midnight = new Date(now);
       midnight.setHours(24, 0, 0, 0);
       midnightTimer = setTimeout(scheduleActivityDay, midnight.getTime() - now.getTime());
-      if (activityDay !== todayKey(now) || useActivityStore.getState().snapshot?.status === "error") {
+      const { snapshot } = useActivityStore.getState();
+      if (activityDay !== todayKey(now) || snapshot?.status === "error" ||
+        (snapshot?.status === "ready" && snapshot.refreshFailed)) {
         void fetchActivity();
       }
     };

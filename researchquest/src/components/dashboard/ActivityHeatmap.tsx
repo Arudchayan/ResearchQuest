@@ -50,24 +50,28 @@ function HeatmapGrid({ logs, date }: { logs: ActivityLog[]; date: Date }) {
       <p id={hint} className="sr-only">
         Use the arrow keys to explore each day. Activity levels range from zero to four.
       </p>
-      <div className="grid grid-flow-col grid-rows-7 gap-1">
-        {days.map(({ key, level }, index) => (
-          <button
-            key={key}
-            ref={(button) => { buttons.current[index] = button; }}
-            type="button"
-            tabIndex={index === cursor ? 0 : -1}
-            aria-label={labels[index]}
-            aria-describedby={hint}
-            title={labels[index]}
-            onKeyDown={(event) => move(event, index)}
-            onFocus={() => { setHover(null); setCursor(index); }}
-            onMouseEnter={() => setHover(index)}
-            onMouseLeave={() => setHover(null)}
-            onClick={() => setCursor(index)}
-            className={`h-4 min-w-0 rounded-sm border focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-1 ${LEVELS[level]}`}
-          />
-        ))}
+      <div data-activity-targets className="-mx-4 overflow-x-auto sm:mx-0">
+        <div className="grid min-w-[288px] max-w-96 grid-flow-col auto-cols-[minmax(24px,1fr)] grid-rows-7">
+          {days.map(({ key, level }, index) => (
+            <button
+              key={key}
+              ref={(button) => { buttons.current[index] = button; }}
+              type="button"
+              tabIndex={index === cursor ? 0 : -1}
+              aria-label={labels[index]}
+              aria-describedby={hint}
+              title={labels[index]}
+              onKeyDown={(event) => move(event, index)}
+              onFocus={() => { setHover(null); setCursor(index); }}
+              onMouseEnter={() => setHover(index)}
+              onMouseLeave={() => setHover(null)}
+              onClick={() => setCursor(index)}
+              className="grid h-[24px] min-w-[24px] place-items-center rounded-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2"
+            >
+              <span aria-hidden="true" className={`size-4 rounded-sm border ${LEVELS[level]}`} />
+            </button>
+          ))}
+        </div>
       </div>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 text-caption text-text-secondary">
         <p aria-hidden="true">{labels[hover ?? cursor]}</p>
@@ -90,7 +94,14 @@ export function ActivityHeatmap({ owner, profile = false }: { owner: string; pro
       </Heading>
       {isDemoMode && <p className="text-caption text-text-secondary">Demo workspace activity</p>}
       {snapshot?.status === "ready" ? (
-        <HeatmapGrid logs={snapshot.logs} date={snapshot.date} />
+        <>
+          <HeatmapGrid logs={snapshot.logs} date={snapshot.date} />
+          {snapshot.refreshFailed && (
+            <p role="status" className="text-small text-text-secondary">
+              Could not refresh. Showing the last loaded activity; switch back to this tab to retry.
+            </p>
+          )}
+        </>
       ) : (
         <p role="status" className="text-small text-text-secondary">
           {snapshot?.status === "error" ? "Activity history is temporarily unavailable." : "Loading activity history…"}
