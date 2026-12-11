@@ -8,7 +8,7 @@ import { highlightMatch } from "../../utils/highlight";
 interface PaperCardProps {
   paper: Paper;
   highlightQuery?: string;
-  onSelect: (paper: Paper) => void;
+  onSelect: (paper: Paper, opener: HTMLButtonElement) => void;
 }
 
 // Single source of truth for reading-status badge styling: each status maps
@@ -60,7 +60,7 @@ export const PaperCard = React.memo(function PaperCard({
       <button
         type="button"
         aria-label={`Open paper: ${displayTitle}`}
-        onClick={() => onSelect(paper)}
+        onClick={(event) => onSelect(paper, event.currentTarget)}
         className="mb-2 block min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
       >
         <h3 className="line-clamp-2 wrap-break-word text-body-lg font-semibold text-text-primary">
