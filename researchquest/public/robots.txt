@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /notes
+Disallow: /papers
+Disallow: /ideas
+Disallow: /tasks
+Disallow: /focus
+Disallow: /topics
+Disallow: /feeds
+
+Sitemap: https://research-quest-wine.vercel.app/sitemap.xml
