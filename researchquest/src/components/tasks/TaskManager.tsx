@@ -41,6 +41,11 @@ import { ATLAS_ORIGIN } from "./savedLessonLink";
 import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { useTodayPlanStore } from "../../store/todayPlanStore";
 
+function taskFilterFromUrl(url: URL): TaskFilter {
+  const value = url.searchParams.get("filter");
+  return value === "pending" || value === "completed" || value === "overdue" ? value : "all";
+}
+
 export function TaskManager() {
   const [userId, setUserId] = useState<string | undefined>(undefined);
   const {
@@ -59,7 +64,9 @@ export function TaskManager() {
     (state) => state.selectedTask?.id ?? null,
   );
 
-  const [filter, setFilter] = useState<TaskFilter>("all");
+  const [filter, setFilter] = useState<TaskFilter>(() =>
+    taskFilterFromUrl(new URL(window.location.href)),
+  );
   const [categoryFilter, setCategoryFilter] = useState<"all" | TaskCategory>(
     "all",
   );
@@ -94,8 +101,9 @@ export function TaskManager() {
   const [formProjectId, setFormProjectId] = useState("");
 
   useEffect(() => {
-    const applyHandoff = () => {
+    const applyRoute = () => {
       const url = new URL(window.location.href);
+      setFilter(taskFilterFromUrl(url));
       const draft = readLearningTaskHandoff(url);
       if (!draft) return;
       setEditingTask(null);
@@ -113,12 +121,12 @@ export function TaskManager() {
       window.history.replaceState(window.history.state, "", clearLearningTaskHandoff(url));
     };
 
-    applyHandoff();
-    const unsubscribe = subscribeSoftNavigation(applyHandoff);
-    window.addEventListener("popstate", applyHandoff);
+    applyRoute();
+    const unsubscribe = subscribeSoftNavigation(applyRoute);
+    window.addEventListener("popstate", applyRoute);
     return () => {
       unsubscribe();
-      window.removeEventListener("popstate", applyHandoff);
+      window.removeEventListener("popstate", applyRoute);
     };
   }, [taskFocus.remember]);
 
@@ -127,6 +135,14 @@ export function TaskManager() {
       setUserId(user?.id);
     });
   }, [taskFocus.remember]);
+
+  function selectFilter(next: TaskFilter) {
+    const url = new URL(window.location.href);
+    if (next === "all") url.searchParams.delete("filter");
+    else url.searchParams.set("filter", next);
+    window.history.replaceState(window.history.state, "", url);
+    setFilter(next);
+  }
 
   const projectIdsInUse = useMemo(() => {
     const ids = new Set<string>();
@@ -405,21 +421,21 @@ export function TaskManager() {
                 >
                   <DropdownMenu.Item
                     onSelect={() => handleExport("markdown")}
-                    className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated"
+                    className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated"
                   >
                     <FileText className="h-4 w-4" aria-hidden="true" />
                     Markdown (.md)
                   </DropdownMenu.Item>
                   <DropdownMenu.Item
                     onSelect={() => handleExport("csv")}
-                    className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated"
+                    className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated"
                   >
                     <Table className="h-4 w-4" aria-hidden="true" />
                     CSV (.csv)
                   </DropdownMenu.Item>
                   <DropdownMenu.Item
                     onSelect={() => handleExport("json")}
-                    className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated"
+                    className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated"
                   >
                     <FileJson className="h-4 w-4" aria-hidden="true" />
                     JSON (.json)
@@ -473,7 +489,7 @@ export function TaskManager() {
                   type="button"
                   size="sm"
                   variant={filter === f ? "default" : "secondary"}
-                  onClick={() => setFilter(f)}
+                  onClick={() => selectFilter(f)}
                   aria-pressed={filter === f}
                   className="min-w-11 text-small capitalize md:min-h-10"
                 >
@@ -494,7 +510,7 @@ export function TaskManager() {
                 onChange={(e) =>
                   setCategoryFilter(e.target.value as "all" | TaskCategory)
                 }
-                className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus md:min-h-0"
+                className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
               >
                 <option value="all">All categories</option>
                 {CATEGORIES.map((c) => (
@@ -514,7 +530,7 @@ export function TaskManager() {
                     id="task-filter-project"
                     value={projectFilter}
                     onChange={(e) => setProjectFilter(e.target.value)}
-                    className="min-h-11 max-w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus sm:max-w-56 md:min-h-0"
+                    className="min-h-11 max-w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus sm:max-w-56 md:min-h-0"
                   >
                     <option value="all">All projects</option>
                     {projectIdsInUse.map((id) => (
@@ -574,7 +590,7 @@ export function TaskManager() {
                   onChange={(event) =>
                     setSortOption(event.target.value as SortOption)
                   }
-                  className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus md:min-h-0"
+                  className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
                 >
                   <option value="due_date">Due date</option>
                   <option value="priority">Priority</option>
@@ -726,7 +742,7 @@ export function TaskManager() {
               id="task-description"
               value={formDescription}
               onChange={(e) => setFormDescription(e.target.value)}
-              className="min-h-20 w-full resize-y rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus"
+              className="min-h-20 w-full resize-y rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
               placeholder="Add more details..."
             />
           </div>
@@ -746,7 +762,7 @@ export function TaskManager() {
                 onChange={(e) =>
                   setFormPriority(e.target.value as TaskPriority)
                 }
-                className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus capitalize md:min-h-0"
+                className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus capitalize md:min-h-0"
               >
                 {PRIORITIES.map((p) => (
                   <option key={p} value={p} className="capitalize">
@@ -770,7 +786,7 @@ export function TaskManager() {
                 onChange={(e) =>
                   setFormCategory(e.target.value as TaskCategory)
                 }
-                className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus md:min-h-0"
+                className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
               >
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>

@@ -26,7 +26,9 @@ import { useTopics } from "./hooks/useTopics";
 import { useTasks } from "./hooks/useTasks";
 import { useDataSync } from "./hooks/useDataSync";
 import { selectLibraryItem, type LibraryResource } from "./lib/apiGateway";
+import { isDeletedAccount, isKnownDeletedAccount } from "./lib/idbCache";
 import { sortByUpdatedAt } from "./utils/sort";
+import { useDocumentTitle } from "./lib/documentTitle";
 import { AuthScreen } from "./components/auth/AuthScreen";
 import { SupabaseConfigErrorScreen } from "./components/auth/SupabaseConfigErrorScreen";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -330,6 +332,10 @@ function App() {
     document.getElementById("main-content")?.focus({ preventScroll: true });
   }, [currentView]);
 
+  // Name the current destination in the tab and history menu (#1534). The
+  // sign-in screen keeps the static index.html title.
+  useDocumentTitle(currentView, routeError, isDemoMode || Boolean(user));
+
   if (!hasSupabaseConfig) {
     return <SupabaseConfigErrorScreen />;
   }
@@ -367,7 +373,7 @@ function App() {
               navigateToView("dashboard");
               setRouteError(null);
             }}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-primary-500 text-bg-base rounded-md hover:bg-primary-600 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-primary-500 text-bg-base rounded-md hover:bg-primary-600 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
           >
             <Home className="w-4 h-4" aria-hidden="true" />
             Go Home
@@ -492,6 +498,7 @@ function AppDataOwners({
       setItems: (items: T[]) => void,
       setSelected: (item: T | null) => void,
     ): boolean {
+      if (isKnownDeletedAccount(ownerId)) return true;
       if (loading || getItems().some((row) => row.id === id)) return false;
       const selected = getSelected();
       if (selected?.id === id && selected.user_id === ownerId) return true;
@@ -506,11 +513,12 @@ function AppDataOwners({
       };
       coldLinkRead.current = lookup;
       if (lookup.applied) return true;
-      void lookup.request.then(({ data: row, error }) => {
+      void lookup.request.then(async ({ data: row, error }) => {
         const data = row as T | null; // The key includes the path's resource and row ID.
+        if (error || !data || data.id !== id || data.user_id !== ownerId || cancelled) return;
+        if (await isDeletedAccount(ownerId)) return;
         const selectedNow = getSelected();
-        if (error || !data || data.id !== id || data.user_id !== ownerId ||
-            cancelled || window.location.pathname !== pathname ||
+        if (cancelled || lookup.applied || window.location.pathname !== pathname ||
             useAppStore.getState().user?.id !== ownerId ||
             (selectedNow && selectedNow.id !== id)) return;
         lookup.applied = true;
@@ -542,6 +550,9 @@ function AppDataOwners({
       {
         papers: state.papers,
         papersLoading: state.papersLoading,
+        selectedPaper: state.selectedPaper?.user_id === userId
+          ? state.selectedPaper
+          : null,
         ideas: state.ideas,
         ideasLoading: state.ideasLoading,
         notes: state.notes,

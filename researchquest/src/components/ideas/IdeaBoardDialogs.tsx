@@ -137,9 +137,9 @@ export function IdeaBoardCreateDialog({
   return (
     <Dialog.Root open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-overlay bg-overlay backdrop-blur-sm animate-fade-in" />
+        <Dialog.Overlay className="fixed inset-0 z-overlay bg-overlay backdrop-blur-xs animate-fade-in" />
         <Dialog.Content
-          className="fixed left-1/2 top-1/2 z-modal max-h-[85vh] w-11/12 max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-surface border border-border-subtle bg-bg-surface p-6 shadow-lg focus:outline-none animate-slide-in"
+          className="fixed left-1/2 top-1/2 z-modal max-h-[85vh] w-11/12 max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-surface border border-border-subtle bg-bg-surface p-6 shadow-lg focus:outline-hidden animate-slide-in"
           aria-describedby={undefined}
         >
           <Dialog.Title className="mb-4 font-serif text-subtitle font-bold text-text-primary">
@@ -163,7 +163,7 @@ export function IdeaBoardCreateDialog({
               <input
                 id="create-idea-title"
                 autoFocus
-                className="w-full rounded-control border border-border-subtle bg-bg-base px-4 py-2 text-body text-text-primary placeholder:text-text-tertiary outline-none focus:ring-2 focus:ring-focus disabled:cursor-not-allowed disabled:opacity-60"
+                className="w-full rounded-control border border-border-subtle bg-bg-base px-4 py-2 text-body text-text-primary placeholder:text-text-tertiary outline-hidden focus:ring-2 focus:ring-focus disabled:cursor-not-allowed disabled:opacity-60"
                 placeholder="e.g. Quantum Entanglement in Biology"
                 value={newIdeaTitle}
                 onChange={(e) => setNewIdeaTitle(e.target.value)}
@@ -189,7 +189,7 @@ export function IdeaBoardCreateDialog({
               </label>
               <textarea
                 id="create-idea-description"
-                className="h-32 w-full resize-none rounded-control border border-border-subtle bg-bg-base px-4 py-2 text-body text-text-primary placeholder:text-text-tertiary outline-none focus:ring-2 focus:ring-focus disabled:cursor-not-allowed disabled:opacity-60"
+                className="h-32 w-full resize-none rounded-control border border-border-subtle bg-bg-base px-4 py-2 text-body text-text-primary placeholder:text-text-tertiary outline-hidden focus:ring-2 focus:ring-focus disabled:cursor-not-allowed disabled:opacity-60"
                 placeholder="Briefly describe your hypothesis..."
                 value={newIdeaDesc}
                 onChange={(e) => setNewIdeaDesc(e.target.value)}

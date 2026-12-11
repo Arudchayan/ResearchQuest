@@ -19,6 +19,9 @@ interface OnboardingGuideProps {
 
 const DEFAULT_STORAGE_KEY = "rq_onboarding_complete";
 
+// A failed write must survive a remount even when reads still return null.
+const welcomeDismissals = new Map<string, "session" | "persisted">();
+
 const STEPS = [
   {
     title: "Capture quickly",
@@ -74,7 +77,13 @@ function WelcomeGuide({ storageKey }: { storageKey: string }) {
     if (typeof window === "undefined") {
       return false;
     }
-    return window.localStorage.getItem(storageKey) === "true";
+    const dismissal = welcomeDismissals.get(storageKey);
+    if (dismissal === "session") return true;
+    try {
+      return window.localStorage.getItem(storageKey) === "true";
+    } catch {
+      return dismissal === "persisted";
+    }
   });
 
   const currentStep = STEPS[stepIndex];
@@ -82,7 +91,12 @@ function WelcomeGuide({ storageKey }: { storageKey: string }) {
   const handleDismiss = useCallback(() => {
     setDismissed(true);
     if (typeof window !== "undefined") {
-      window.localStorage.setItem(storageKey, "true");
+      try {
+        window.localStorage.setItem(storageKey, "true");
+        welcomeDismissals.set(storageKey, "persisted");
+      } catch {
+        welcomeDismissals.set(storageKey, "session");
+      }
     }
   }, [storageKey]);
 
@@ -109,7 +123,7 @@ function WelcomeGuide({ storageKey }: { storageKey: string }) {
       className="mb-4 rounded-surface border border-border-moderate bg-bg-surface shadow-sm"
     >
       <div className="flex items-start gap-3 p-3 sm:p-4">
-        <div className="flex-shrink-0 rounded-xl bg-primary-500/10 p-3 text-primary-600">
+        <div className="shrink-0 rounded-xl bg-primary-500/10 p-3 text-primary-600">
           <Icon className="w-6 h-6" aria-hidden="true" />
         </div>
         <div className="flex-1 space-y-2">
@@ -157,7 +171,7 @@ function WelcomeGuide({ storageKey }: { storageKey: string }) {
                 size="sm"
                 onClick={previousStep}
                 disabled={stepIndex === 0}
-                aria-label="Previous onboarding tip"
+                aria-label="Back to the previous onboarding tip"
               >
                 Back
               </Button>
@@ -166,7 +180,7 @@ function WelcomeGuide({ storageKey }: { storageKey: string }) {
                 size="sm"
                 onClick={isLastStep ? handleDismiss : nextStep}
                 aria-label={
-                  isLastStep ? "Complete onboarding" : "Next onboarding tip"
+                  isLastStep ? "Done with onboarding" : "Next tip (onboarding)"
                 }
               >
                 {isLastStep ? "Done" : "Next tip"}
@@ -209,7 +223,7 @@ function ContextualGuide({ view }: { view?: AppView }) {
       className="rounded-surface border border-border-moderate bg-bg-surface shadow-sm"
     >
       <div className="flex items-start gap-3 p-3 sm:p-4">
-        <div className="flex-shrink-0 rounded-xl bg-primary-500/10 p-3 text-primary-600">
+        <div className="shrink-0 rounded-xl bg-primary-500/10 p-3 text-primary-600">
           <Icon className="w-5 h-5" aria-hidden="true" />
         </div>
         <div className="min-w-0 flex-1 space-y-1">

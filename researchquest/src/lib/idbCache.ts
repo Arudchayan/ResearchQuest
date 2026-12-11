@@ -40,6 +40,7 @@ export interface CachedList<T> {
 
 const memoryStore = new Map<string, CacheEnvelope>();
 const deletedAccounts = new Set<string>();
+const deletionListeners = new Set<(userId: string) => void>();
 const DELETION_MARKER_PREFIX = "deleted-account:";
 const accountDigests = new Map<string, Promise<string>>();
 let deletionChannel: BroadcastChannel | undefined;
@@ -54,10 +55,12 @@ function belongsToDeletedAccount(key: string): boolean {
 }
 
 function rememberDeletedAccount(userId: string): void {
+  if (deletedAccounts.has(userId)) return;
   deletedAccounts.add(userId);
   for (const key of memoryStore.keys()) {
     if (ownerForCacheKey(key) === userId) memoryStore.delete(key);
   }
+  deletionListeners.forEach((listener) => listener(userId));
 }
 
 function getDeletionChannel(): BroadcastChannel | undefined {
@@ -113,12 +116,13 @@ function openDb(): Promise<IDBDatabase> {
 function idbRequest<T>(
   make: (store: IDBObjectStore) => IDBRequest<T>,
   owner?: { userId: string; marker: string },
+  mode: IDBTransactionMode = "readwrite",
 ): Promise<T | undefined> {
   return openDb().then(
     (db) =>
       new Promise<T | undefined>((resolve, reject) => {
         let settled = false;
-        const tx = db.transaction(STORE_NAME, "readwrite");
+        const tx = db.transaction(STORE_NAME, mode);
         tx.oncomplete = () => db.close();
         tx.onabort = () => {
           db.close();
@@ -169,6 +173,31 @@ function idbRequest<T>(
         }
       }),
   );
+}
+
+/** Notify an active reader when its account is forgotten in this or another tab. */
+export function subscribeDeletedAccounts(listener: (userId: string) => void): () => void {
+  getDeletionChannel();
+  deletionListeners.add(listener);
+  return () => { deletionListeners.delete(listener); };
+}
+
+export function isKnownDeletedAccount(userId: string): boolean {
+  return deletedAccounts.has(userId);
+}
+
+/** Check the shared marker before publishing a network result to the UI. */
+export async function isDeletedAccount(userId: string): Promise<boolean> {
+  if (!deletedAccounts.has(userId) && idbAvailable()) {
+    try {
+      const marker = await deletionMarker(userId);
+      const removed = await idbRequest((store) => store.get(marker), undefined, "readonly");
+      if (removed) rememberDeletedAccount(userId);
+    } catch {
+      // Without IndexedDB, the in-memory marker and broadcast are still available.
+    }
+  }
+  return deletedAccounts.has(userId);
 }
 
 async function markerForKey(key: string) {

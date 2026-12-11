@@ -16,7 +16,12 @@ The IndexedDB purge and a marker for the deleted account commit in one
 transaction. The marker stores only a SHA-256 digest of the account ID so a
 late write from another tab cannot restore its cached research. It survives
 ordinary cache clearing and is removed if the browser clears site data. The
-optional cross-tab notification also discards matching in-memory cache entries.
+optional cross-tab notification also discards matching in-memory cache entries
+and clears the active library lists, selections, and pagination. Before
+publishing a first or older library page from the network, the browser checks
+the same durable marker. This covers a pending library read in a tab that
+misses the notification when IndexedDB is available; it does not substitute
+for checking the authenticated session in a disposable preview.
 
 Supabase Auth deletion cascades through the account-owned database tables. The
 app currently has no attachment storage feature. Before adding an attachment

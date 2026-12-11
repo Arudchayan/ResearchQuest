@@ -69,8 +69,11 @@ function isFocusSessionSnapshot(value: unknown): value is FocusSessionSnapshot {
     return false;
   }
   const target = snapshot["selectedTarget"];
-  if (target === null) return true;
-  if (typeof target !== "object") return false;
+  return target === null || isSelectedFocusTarget(target);
+}
+
+function isSelectedFocusTarget(target: unknown): target is SelectedTarget {
+  if (typeof target !== "object" || target === null) return false;
   const selected = target as Record<string, unknown>;
   return (
     (selected["type"] === "note" ||
@@ -78,6 +81,7 @@ function isFocusSessionSnapshot(value: unknown): value is FocusSessionSnapshot {
       selected["type"] === "task" ||
       selected["type"] === "freeform") &&
     typeof selected["id"] === "string" &&
+    selected["id"].length > 0 &&
     (selected["title"] === undefined || typeof selected["title"] === "string")
   );
 }
@@ -137,14 +141,6 @@ export function restoredSessionNeedsContinue(
   );
 }
 
-export function saveFocusSession(snapshot: FocusSessionSnapshot): void {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(
-    FOCUS_SESSION_STORAGE_KEY,
-    JSON.stringify(snapshot),
-  );
-}
-
 function remainingSecondsFromPersistState(
   state: {
     status?: unknown;
@@ -165,63 +161,87 @@ function remainingSecondsFromPersistState(
   return 0;
 }
 
-/**
- * New-document boot rewrite of the zustand persist key. 9ae5ce7 made
- * `researchquest-focus-timer` the live authority; pausing only
- * `rq_focus_session` left a running deadline that auto-ticked after
- * Ctrl+Shift+R. Empty persist storage stays empty.
- */
-export function rewritePersistedFocusTimerPaused(
-  now = Date.now(),
-): void {
-  if (typeof window === "undefined") return;
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/** Read a usable timer without writing storage or loading the lazy store. */
+function readPersistedFocusTimer(): { state: Record<string, unknown>; version?: number } | null {
   try {
     const raw = window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY);
-    if (!raw) return;
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) return;
-    const wrapper = parsed as { state?: Record<string, unknown> };
-    const state = wrapper.state;
-    if (!state || state["status"] !== "running") return;
-    const remaining = remainingSecondsFromPersistState(state, now);
-    window.localStorage.setItem(
-      FOCUS_TIMER_STORAGE_KEY,
-      JSON.stringify({
-        ...wrapper,
-        state: {
-          ...state,
-          status: "paused",
-          remainingSec: remaining,
-          deadlineMs: null,
-          endsAt: null,
-        },
-      }),
-    );
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { state?: Record<string, unknown>; version?: number } | null;
+    const state = parsed?.state;
+    if (!state) return null;
+    const { status, sessionLength, remainingSec, selectedTarget, runId, deadlineMs } = state;
+    if (!isFiniteNumber(sessionLength) || sessionLength <= 0 ||
+        !isFiniteNumber(remainingSec) || remainingSec < 0) return null;
+
+    const hasTarget = isSelectedFocusTarget(selectedTarget);
+    const hasRunId = typeof runId === "string" && runId.length > 0;
+    // A valid reset wins over any older mirror. A partial record must not.
+    if (status === "idle") {
+      return (selectedTarget === null || hasTarget) && runId === null && deadlineMs === null
+        ? { ...parsed, state } : null;
+    }
+    if (!hasTarget) return null;
+    if (status === "running" && hasRunId && isFiniteNumber(deadlineMs) && deadlineMs > 0) {
+      return { ...parsed, state };
+    }
+    if (deadlineMs !== null) return null;
+    if ((status === "paused" && (hasRunId || runId === null)) ||
+        (status === "complete" && hasRunId && remainingSec === 0)) {
+      return { ...parsed, state };
+    }
+    return null;
   } catch {
-    return;
+    return null;
   }
 }
 
-/**
- * New-document hard refresh reads this before React paints. Disarm to an
- * explicit paused hold: clear `isRunning` AND the wall-clock anchors
- * (`startedAt`, `deadline`) so the restore freezes at the last painted
- * `timeLeft` instead of deriving from a stale anchor.
- * Empty storage stays empty (fresh Start-only). Also pauses the live
- * persist-store snapshot so a hard reload cannot resume from deadline.
- */
-export function rewriteStoredFocusSessionPaused(): FocusSessionSnapshot | null {
-  rewritePersistedFocusTimerPaused();
-  const snapshot = loadStoredFocusSession();
-  if (!snapshot) return null;
-  const paused: FocusSessionSnapshot = {
-    ...snapshot,
-    isRunning: false,
-    startedAt: null,
-    deadline: null,
-  };
-  saveFocusSession(paused);
-  return paused;
+export function hasInProgressFocusTimer(): boolean {
+  const status = readPersistedFocusTimer()?.state["status"];
+  return status === "running" || status === "paused";
+}
+
+/** Prepare storage before the lazy timer store hydrates in a new document. */
+export function prepareFocusTimerStorageForNewDocument(now = Date.now()): void {
+  if (typeof window === "undefined") return;
+  try {
+    const current = readPersistedFocusTimer();
+    if (current?.state["status"] === "running") {
+      window.localStorage.setItem(FOCUS_TIMER_STORAGE_KEY, JSON.stringify({
+        ...current,
+        state: {
+          ...current.state,
+          status: "paused",
+          remainingSec: remainingSecondsFromPersistState(current.state, now),
+          deadlineMs: null,
+          endsAt: null,
+        },
+      }));
+    } else if (!current) {
+      const legacy = loadStoredFocusSession();
+      if (!legacy || (!legacy.hasCompletedSession && !restoredSessionNeedsContinue(legacy))) return;
+
+      // The old boot path held legacy runs at their last saved time. The
+      // current format instead freezes a running run at its deadline remaining.
+      const imported = legacyImportForStore({
+        ...legacy, isRunning: false, startedAt: null, deadline: null,
+      }, now);
+      if (!imported) return;
+      window.localStorage.setItem(FOCUS_TIMER_STORAGE_KEY, JSON.stringify({
+        state: { ...imported, endsAt: imported.deadlineMs },
+        version: 0,
+      }));
+    }
+
+    // A write exception leaves the source recoverable. An existing current
+    // record, even idle, wins over an older mirror of the same run.
+    window.localStorage.removeItem(FOCUS_SESSION_STORAGE_KEY);
+  } catch {
+    // Storage might be unavailable or full. Never drop a legacy run on failure.
+  }
 }
 
 /** Wine Ctrl+Shift+R / hard document reload. Not Playwright live-heap reload. */
@@ -236,51 +256,6 @@ export function isFocusDocumentReload(): boolean {
   } catch {
     return false;
   }
-}
-
-export function clearStoredFocusSession(): void {
-  if (typeof window === "undefined") return;
-  window.localStorage.removeItem(FOCUS_SESSION_STORAGE_KEY);
-}
-
-/** Persist in-progress Focus state. A live `deadline` is written through so a
- * remount can resume the countdown instead of freezing at `timeLeft`. */
-export function persistPausedFocusSession(input: {
-  selectedTarget: SelectedTarget | null;
-  sessionLength: number;
-  liveIsRunning: boolean;
-  liveStartedAt: number | null;
-  deadline?: number | null;
-  timeLeft: number;
-  hasCompletedSession: boolean;
-  sessionCount: number;
-  keepAlive: boolean;
-}): number {
-  const remaining = input.timeLeft;
-  const hasActiveSession =
-    input.liveIsRunning ||
-    input.hasCompletedSession ||
-    input.keepAlive ||
-    (input.selectedTarget !== null && remaining < input.sessionLength);
-  if (!hasActiveSession) {
-    clearStoredFocusSession();
-    return remaining;
-  }
-  saveFocusSession({
-    version: 1,
-    selectedTarget: input.selectedTarget,
-    sessionLength: input.sessionLength,
-    isRunning: input.liveIsRunning,
-    startedAt: input.liveIsRunning ? input.liveStartedAt : null,
-    deadline:
-      input.liveIsRunning && typeof input.deadline === "number"
-        ? input.deadline
-        : null,
-    timeLeft: remaining,
-    hasCompletedSession: input.hasCompletedSession,
-    sessionCount: input.sessionCount,
-  });
-  return remaining;
 }
 
 /**

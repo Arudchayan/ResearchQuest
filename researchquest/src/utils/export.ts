@@ -1,9 +1,10 @@
-import type { UserProfile, Note, Paper, Idea, Topic, Task } from "../types/database";
+import { readOwnedRows } from "./backupRows";
+import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest } from "../types/database";
 import { generateBibTeX } from "./citation";
 import { supabase } from "../lib/supabase";
 import { logger } from "./logger";
 import { deriveTitleFromMarkdown } from "./text";
-import { MAX_FILE_SIZE_BYTES } from "./security";
+import { MAX_FILE_SIZE_BYTES, validateFileSize } from "./security";
 import { formatDueDate } from "./time";
 
 /** Rows from `topic_notes` (export/import backup). */
@@ -51,6 +52,7 @@ export interface ExportData {
   topicNotes: TopicNoteLink[];
   topicPapers: TopicPaperLink[];
   topicIdeas: TopicIdeaLink[];
+  topicQuests?: TopicQuest[];
 }
 
 /**
@@ -75,7 +77,7 @@ export function downloadFile(
 
 export type ExportDataInput = Omit<
   ExportData,
-  "metadata" | "topicNotes" | "topicPapers" | "topicIdeas"
+  "metadata" | "topicNotes" | "topicPapers" | "topicIdeas" | "topicQuests"
 >;
 
 /**
@@ -84,10 +86,11 @@ export type ExportDataInput = Omit<
 export async function exportData(input: ExportDataInput & { userId: string }) {
   const { userId, ...entityPayload } = input;
 
-  const [topicNotesRes, topicPapersRes, topicIdeasRes] = await Promise.all([
+  const [topicNotesRes, topicPapersRes, topicIdeasRes, quests] = await Promise.all([
     supabase.from("topic_notes").select("*").eq("user_id", userId),
     supabase.from("topic_papers").select("*").eq("user_id", userId),
     supabase.from("topic_ideas").select("*").eq("user_id", userId),
+    input.topics.length ? readOwnedRows<TopicQuest>("topic_quests", userId) : null,
   ]);
 
   if (topicNotesRes.error) {
@@ -100,19 +103,30 @@ export async function exportData(input: ExportDataInput & { userId: string }) {
     logger.error("[RQ] topic_ideas export fetch failed", topicIdeasRes.error);
   }
 
+  const topicIds = new Set(input.topics.map(({ id }) => id));
+  downloadBackup({
+    ...entityPayload,
+    topicNotes: (topicNotesRes.data ?? []) as TopicNoteLink[],
+    topicPapers: (topicPapersRes.data ?? []) as TopicPaperLink[],
+    topicIdeas: (topicIdeasRes.data ?? []) as TopicIdeaLink[],
+    ...(quests === null ? {} : { topicQuests: quests.filter(({ topic_id }) => topicIds.has(topic_id)) }),
+  });
+}
+
+export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false } = {}) {
   const exportPayload: ExportData = {
     metadata: {
       version: "1.0",
       timestamp: new Date().toISOString(),
       appName: "ResearchQuest",
     },
-    ...entityPayload,
-    topicNotes: (topicNotesRes.data ?? []) as TopicNoteLink[],
-    topicPapers: (topicPapersRes.data ?? []) as TopicPaperLink[],
-    topicIdeas: (topicIdeasRes.data ?? []) as TopicIdeaLink[],
+    ...data,
   };
 
-  const jsonString = JSON.stringify(exportPayload, null, 2);
+  const jsonString = requireRestorable ? JSON.stringify(exportPayload) : JSON.stringify(exportPayload, null, 2);
+  if (requireRestorable && !validateFileSize(new File([jsonString], "backup.json")).valid) {
+    throw new Error("This backup exceeds the import size limit. No backup was downloaded.");
+  }
   const dateStr = new Date().toISOString().split("T")[0];
   const filename = `researchquest_backup_${dateStr}.json`;
 

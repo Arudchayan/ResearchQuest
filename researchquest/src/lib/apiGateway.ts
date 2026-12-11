@@ -19,7 +19,9 @@
  * Zustand remains the single UI-state owner; this module only fetches rows.
  */
 
+import { libraryContinuationFilter, type LibraryContinuation } from "./libraryContinuation";
 import { supabase } from "./supabase";
+import type { Paper } from "../types/database";
 import * as supabaseModule from "./supabase";
 import { logger } from "../utils/logger";
 
@@ -56,7 +58,7 @@ export type LibraryResource = Exclude<GatewayListResource, "tasks">;
 export function selectLibraryRows(
   table: LibraryResource,
   userId: string,
-  page?: Pick<GatewayListOptions, "limit" | "offset">,
+  page?: Pick<GatewayListOptions, "limit" | "offset"> & { after?: LibraryContinuation },
 ) {
   const query = supabase
     .from(table)
@@ -65,6 +67,7 @@ export function selectLibraryRows(
     .order("updated_at", { ascending: false, nullsFirst: false })
     .order("id", { ascending: true });
   if (!page) return query;
+  if (page.after) return query.or(libraryContinuationFilter(page.after)).range(0, clampGatewayLimit(page.limit) - 1);
   const start = clampGatewayOffset(page.offset);
   return query.range(start, start + clampGatewayLimit(page.limit) - 1);
 }
@@ -257,6 +260,28 @@ export async function listWithGatewayFallback<T>(
       error,
     );
     return { data: await direct(), source: "direct" };
+  }
+}
+
+/** Look beyond the loaded library window for an exact, normalized saved DOI. */
+export async function findSavedPaperByDoi(
+  userId: string,
+  doi: string,
+): Promise<Paper | null> {
+  try {
+    // Escape DOI punctuation before anchoring; this is exact, not a wildcard search.
+    const literal = doi.replace(/[.*+?^{}()|[\]\\$]/g, "\\$&");
+    const { data, error } = await supabase
+      .from("papers")
+      .select("*")
+      .eq("user_id", userId)
+      .regexIMatch("doi", "^" + literal + "$")
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return error ? null : data;
+  } catch {
+    return null;
   }
 }
 

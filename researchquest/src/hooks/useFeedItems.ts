@@ -656,15 +656,46 @@ function mountInbox(scope: FeedScope, publish: (inbox: FeedInbox) => void) {
   };
 }
 
-async function linkExistingPaper(current: FeedItem, userId: string): Promise<PromoteResponse | null> {
-  const { data, error } = await supabase.from("papers")
-    .select("id, doi, source_url, title, authors")
-    .eq("user_id", userId);
-  const existing = !error && data?.find((paper: { id: string; doi?: string | null; source_url?: string | null }) =>
-    paperMatchesFeedItem(paper, current),
-  );
-  if (!existing) return null;
+type ExistingPaper = {
+  id: string;
+  doi?: string | null;
+  source_url?: string | null;
+  title: string;
+  authors: string[];
+};
 
+const EXISTING_PAPER_PAGE = 500;
+
+/**
+ * Search every one of the user's papers, not just the first page the API
+ * returns (it caps a single read), so a match past that cap is still linked
+ * instead of offered as a new paper. Pages by id so concurrent inserts or
+ * deletes cannot skip or repeat rows, and stops at the first match.
+ */
+async function findExistingPaper(current: FeedItem, userId: string): Promise<ExistingPaper | null> {
+  let afterId: string | null = null;
+  for (;;) {
+    let query = supabase.from("papers")
+      .select("id, doi, source_url, title, authors")
+      .eq("user_id", userId);
+    if (afterId !== null) query = query.gt("id", afterId);
+    const { data, error } = await query
+      .order("id", { ascending: true })
+      .limit(EXISTING_PAPER_PAGE);
+    if (error) throw error;
+    const page = (data ?? []) as ExistingPaper[];
+    const match = page.find((paper) => paperMatchesFeedItem(paper, current));
+    if (match) return match;
+    if (page.length === 0) return null;
+    afterId = page[page.length - 1].id;
+  }
+}
+
+async function linkExistingPaper(
+  current: FeedItem,
+  userId: string,
+  existing: ExistingPaper,
+): Promise<PromoteResponse> {
   const payload = {
     ...current.payload,
     promotion: { target: "paper", entity_id: existing.id, promoted_at: new Date().toISOString() },
@@ -806,10 +837,14 @@ export function useFeedItems(
         toast.error("Archived items can't be promoted. Mark it new first.");
         return null;
       }
-      if (!window.confirm(`Promote "${current.title}" to ${target}? This creates a new ${target}.`)) return null;
-
       try {
-        const linked = target === "paper" ? await linkExistingPaper(current, userId) : null;
+        const existingPaper = target === "paper" ? await findExistingPaper(current, userId) : null;
+        const confirmation = existingPaper
+          ? `Link "${current.title}" to the existing paper "${existingPaper.title}"?`
+          : `Promote "${current.title}" to ${target}? This creates a new ${target}.`;
+        if (!window.confirm(confirmation)) return null;
+
+        const linked = existingPaper ? await linkExistingPaper(current, userId, existingPaper) : null;
         let promoted = linked;
         if (!promoted) {
           const { data: { session } } = await supabase.auth.getSession();

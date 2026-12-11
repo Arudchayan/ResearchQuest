@@ -211,6 +211,35 @@ describe("demoSupabase", () => {
     expect(data?.title).toBe("RPC demo idea");
   });
 
+  it("rejects saving an idea that no longer exists instead of recreating it (#1515)", async () => {
+    resetDemoTablesToSeed();
+    const { data: before } = await demoSupabase.from("ideas").select("id");
+    const { data, error } = await demoSupabase.rpc("save_idea_with_links", {
+      p_user_id: DEMO_USER_ID,
+      p_idea_id: "idea-deleted-elsewhere",
+      p_title: "Edited after delete",
+      p_description: null,
+      p_stage: "Seed",
+      p_linked_note_ids: [],
+      p_linked_paper_ids: [],
+    });
+    expect(data).toBeNull();
+    expect(error?.message).toContain("not found");
+    const { data: after } = await demoSupabase.from("ideas").select("id");
+    expect(after).toHaveLength((before as unknown[]).length);
+  });
+
+  it("removing a demo row makes a later update affect nothing (#1515)", async () => {
+    resetDemoTablesToSeed();
+    const { data: created } = await demoSupabase.from("notes")
+      .insert({ user_id: DEMO_USER_ID, title: "Gone soon", markdown_body: "" }).select().single();
+    await demoSupabase.from("notes").delete().eq("id", created?.id).eq("user_id", DEMO_USER_ID);
+    const { data, error } = await demoSupabase.from("notes")
+      .update({ title: "Edited" }).eq("id", created?.id).eq("user_id", DEMO_USER_ID).select("id");
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
+  });
+
   it("keeps edited idea title and linked ids across a demo table rehydrate", async () => {
     clearPersistedDemoTables();
     resetDemoTablesToSeed();

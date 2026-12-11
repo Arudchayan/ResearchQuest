@@ -1,15 +1,11 @@
 import { useRef } from "react";
 import {
   ArrowUpDown,
-  Download,
-  FileJson,
-  FileText,
   Plus,
   Search,
-  Table,
   X,
 } from "lucide-react";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { CollectionExportMenu } from "../ui/CollectionExportMenu";
 import { Button } from "../ui/button";
 import type { IdeaExportFormat, IdeaSortOption } from "./ideaBoardData";
 
@@ -24,43 +20,7 @@ export function IdeaBoardHeaderActions({
 }: HeaderActionsProps) {
   return (
     <>
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger asChild>
-          <Button type="button" variant="outline">
-            <Download aria-hidden="true" />
-            Export
-          </Button>
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content
-            className="z-dropdown min-w-44 rounded-surface border border-border-subtle bg-bg-surface p-1 shadow-md animate-in fade-in-0 zoom-in-95"
-            align="end"
-            sideOffset={5}
-          >
-            <DropdownMenu.Item
-              onSelect={() => onExport("markdown")}
-              className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-secondary outline-none transition-colors hover:bg-bg-elevated hover:text-text-primary focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              <FileText aria-hidden="true" className="h-4 w-4" />
-              Markdown (.md)
-            </DropdownMenu.Item>
-            <DropdownMenu.Item
-              onSelect={() => onExport("csv")}
-              className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-secondary outline-none transition-colors hover:bg-bg-elevated hover:text-text-primary focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              <Table aria-hidden="true" className="h-4 w-4" />
-              CSV (.csv)
-            </DropdownMenu.Item>
-            <DropdownMenu.Item
-              onSelect={() => onExport("json")}
-              className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-secondary outline-none transition-colors hover:bg-bg-elevated hover:text-text-primary focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              <FileJson aria-hidden="true" className="h-4 w-4" />
-              JSON (.json)
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>
+      <CollectionExportMenu onExport={onExport} />
       <Button type="button" onClick={onCreate} aria-label="Create a new idea">
         <Plus aria-hidden="true" />
         New Idea
@@ -100,7 +60,7 @@ export function IdeaBoardFilters({
           placeholder="Search ideas..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full rounded-control border border-border-subtle bg-bg-base py-2 pl-10 pr-12 text-small text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-focus"
+          className="w-full rounded-control border border-border-subtle bg-bg-base py-2 pl-10 pr-12 text-small text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-focus"
           aria-label="Search ideas"
         />
         {searchQuery && (
@@ -122,13 +82,13 @@ export function IdeaBoardFilters({
 
       <div className="flex items-center gap-2">
         <ArrowUpDown
-          className="h-4 w-4 flex-shrink-0 text-text-tertiary"
+          className="h-4 w-4 shrink-0 text-text-tertiary"
           aria-hidden="true"
         />
         <select
           value={sortOption}
           onChange={(e) => setSortOption(e.target.value as IdeaSortOption)}
-          className="min-w-44 cursor-pointer rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus"
+          className="min-w-44 cursor-pointer rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
           aria-label="Sort ideas"
         >
           <option value="updated_desc">Last Updated (Newest)</option>

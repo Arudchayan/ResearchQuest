@@ -105,6 +105,7 @@ function createBuilder(result: {
     "neq",
     "or",
     "is",
+    "gt",
     "order",
     "limit",
     "in",
@@ -721,8 +722,10 @@ describe("useFeedItems paged inbox", () => {
     const item = createFeedItem({
       title: "Attention Is All You Need",
     });
-    mockSupabaseClient.from.mockImplementation(() =>
-      createBuilder({ data: [item], count: 1 }),
+    mockSupabaseClient.from.mockImplementation((table?: string) =>
+      table === "papers"
+        ? createBuilder({ data: [] })
+        : createBuilder({ data: [item], count: 1 }),
     );
     let resolvePromote: ((value: unknown) => void) | undefined;
     fetchMock.mockImplementation(
@@ -748,6 +751,9 @@ describe("useFeedItems paged inbox", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(confirmSpy).toHaveBeenCalledWith(
+      'Promote "Attention Is All You Need" to paper? This creates a new paper.',
+    );
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toMatchObject({
       target: "paper",
@@ -1016,10 +1022,108 @@ describe("useFeedItems paged inbox", () => {
     });
 
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(confirmSpy).toHaveBeenCalledWith(
+      'Link "Seed item" to the existing paper "Attention Is All You Need"?',
+    );
     expect(promoted).toMatchObject({
       target: "paper",
       entity: expect.objectContaining({ id: "paper-existing" }),
     });
+    confirmSpy.mockRestore();
+  });
+
+  it("links a DOI match found past the first page of papers instead of creating one", async () => {
+    const item = createFeedItem({
+      url: "https://example.org/article",
+      payload: { authors: ["A. Author"], doi: "10.1234/later.page" },
+      external_id: "doi:10.1234/later.page",
+    });
+    const firstPage = Array.from({ length: 500 }, (_, index) => ({
+      id: `paper-${String(index).padStart(3, "0")}`,
+      doi: `10.9999/other.${index}`,
+      source_url: null,
+      title: `Other ${index}`,
+      authors: [],
+    }));
+    const laterMatch = {
+      id: "paper-900",
+      doi: "https://doi.org/10.1234/LATER.PAGE",
+      source_url: null,
+      title: "Stored Later Paper",
+      authors: ["A. Author"],
+    };
+    const paperBuilders: ReturnType<typeof createBuilder>[] = [];
+    const promotedItem = {
+      ...item,
+      status: "promoted" as const,
+      payload: { ...item.payload, promotion: { target: "paper", entity_id: "paper-900" } },
+    };
+    let feedCalls = 0;
+    mockSupabaseClient.from.mockImplementation((table?: string) => {
+      if (table === "papers") {
+        const page = paperBuilders.length === 0 ? firstPage : [laterMatch];
+        const builder = createBuilder({ data: page });
+        paperBuilders.push(builder);
+        return builder;
+      }
+      feedCalls += 1;
+      if (feedCalls === 1) return createBuilder({ data: [item], count: 1 });
+      return createBuilder({ data: promotedItem });
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    const { result } = renderHook(() =>
+      useFeedItems("user-1", { type: "all", status: "new" }),
+    );
+    await waitFor(() => {
+      expect(result.current.items).toHaveLength(1);
+    });
+
+    let promoted: unknown = "unset";
+    await act(async () => {
+      promoted = await result.current.promoteFeedItem("item-1", "paper");
+    });
+
+    expect(paperBuilders).toHaveLength(2);
+    expect(paperBuilders[0].calls).not.toContainEqual(["gt", "id", expect.anything()]);
+    expect(paperBuilders[1].calls).toContainEqual(["gt", "id", "paper-499"]);
+    expect(paperBuilders[1].calls).toContainEqual(["eq", "user_id", "user-1"]);
+    expect(confirmSpy).toHaveBeenCalledWith(
+      'Link "Seed item" to the existing paper "Stored Later Paper"?',
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(promoted).toMatchObject({
+      target: "paper",
+      entity: expect.objectContaining({ id: "paper-900" }),
+    });
+    confirmSpy.mockRestore();
+  });
+
+  it("does not confirm or create a paper when the existing-paper lookup fails", async () => {
+    const item = createFeedItem();
+    mockSupabaseClient.from.mockImplementation((table?: string) =>
+      table === "papers"
+        ? createBuilder({ error: { message: "lookup failed" } })
+        : createBuilder({ data: [item], count: 1 }),
+    );
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    const { result } = renderHook(() =>
+      useFeedItems("user-1", { type: "all", status: "new" }),
+    );
+    await waitFor(() => {
+      expect(result.current.items).toHaveLength(1);
+    });
+
+    let promoted: unknown = "unset";
+    await act(async () => {
+      promoted = await result.current.promoteFeedItem("item-1", "paper");
+    });
+
+    expect(promoted).toBeNull();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalled();
     confirmSpy.mockRestore();
   });
 

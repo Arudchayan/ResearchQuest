@@ -8,7 +8,7 @@ export function EditorPlaceholder({ onBackToList }: { readonly onBackToList?: ()
           type="button"
           onClick={onBackToList}
           aria-label="Back to notes list"
-          className="absolute left-4 top-4 inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-text-secondary transition-colors hover:bg-bg-elevated hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 lg:hidden"
+          className="absolute left-4 top-4 inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-text-secondary transition-colors hover:bg-bg-elevated hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 lg:hidden"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         </button>

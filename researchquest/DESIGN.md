@@ -10,13 +10,13 @@ Navigation is grouped as **Plan** (Today, Tasks, Focus Studio) and **Library** (
 
 The visual contract covers the primary views: **Today/Dashboard, Notes, Papers, Ideas, Tasks, Topics, Focus Studio, and Feeds**. Preserve current routes, selection behavior, data loading, dialogs, editor flows, and shell/sidebar behavior unless an IA change is explicitly in scope.
 
-**Primary sources:** [`src/index.css`](src/index.css) theme blocks; [`tailwind.config.js`](tailwind.config.js) `theme.extend`; [`src/components/layout/v2/AppShell.tsx`](src/components/layout/v2/AppShell.tsx); [`src/components/layout/v2/Sidebar.tsx`](src/components/layout/v2/Sidebar.tsx).
+**Primary sources:** [`src/index.css`](src/index.css) theme blocks and Tailwind v4 `@theme` tokens; [`src/components/layout/v2/AppShell.tsx`](src/components/layout/v2/AppShell.tsx); [`src/components/layout/v2/Sidebar.tsx`](src/components/layout/v2/Sidebar.tsx).
 
 ## 2. Color & Semantic Aliases
 
 ### Palette
 
-All visual color values belong in the CSS variables below. View JSX must consume the Tailwind aliases, never add a view-level hex, RGB value, or new hue family. Light values are declared in `:root`; dark values are declared in `.dark`. Dark mode remains class-driven through `darkMode: ['class']`.
+All visual color values belong in the CSS variables below. View JSX must consume the Tailwind aliases, never add a view-level hex, RGB value, or new hue family. Light values are declared in `:root`; dark values are declared in `.dark`. Dark mode remains class-driven through `@custom-variant dark (&:is(.dark *))` in [`src/index.css`](src/index.css).
 
 | Role | CSS token / Tailwind mapping | Light | Dark | Rule |
 | --- | --- | --- | --- | --- |
@@ -50,7 +50,7 @@ All visual color values belong in the CSS variables below. View JSX must consume
 
 ### Required semantic aliases
 
-These aliases are deliberately mappings of the existing muted warning, primary, success, purple, and destructive palette. They are implemented in both theme blocks in [`src/index.css`](src/index.css) and exposed as nested Tailwind v3 colors in [`tailwind.config.js`](tailwind.config.js). The generated static class names are `bg-stage-seed`, `text-stage-seed`, `hover:bg-stage-seed-hover`, `text-stage-seed-foreground`, and the equivalent names for every alias.
+These aliases are deliberately mappings of the existing muted warning, primary, success, purple, and destructive palette. They are implemented in both theme blocks in [`src/index.css`](src/index.css) and exposed as Tailwind colors (`--color-*` aliases) in the `@theme inline` block of [`src/index.css`](src/index.css). The generated static class names are `bg-stage-seed`, `text-stage-seed`, `hover:bg-stage-seed-hover`, `text-stage-seed-foreground`, and the equivalent names for every alias.
 
 | Semantic alias | Palette source | Light default / wash / hover / foreground | Dark default / wash / hover / foreground |
 | --- | --- | --- | --- |
@@ -94,7 +94,7 @@ The app body uses Inter. Playfair Display is a deliberate display voice, not a d
 
 Keep normal body copy at or above 14px. Use `text-caption` only for short metadata, never for instructions or long prose. Headlines may use `clamp()` when a view title could wrap beyond three lines.
 
-**Source:** font imports and body rule in [`src/index.css`](src/index.css); family and type scale in [`tailwind.config.js`](tailwind.config.js).
+**Source:** font imports and body rule in [`src/index.css`](src/index.css); family and type scale in the `@theme` block of [`src/index.css`](src/index.css).
 
 ## 4. Spacing, Grid & Responsive Shell
 
@@ -131,7 +131,7 @@ Do not add arbitrary spacing. Every margin, padding, and gap must use this scale
 - Every view must survive 375px width without horizontal page scroll. Collection boards may use an intentional inner horizontal scroller only when the board grammar requires it, as in Ideas.
 - Interactive touch targets are at least 44×44px on mobile. Desktop compact icon buttons may use the existing 36px `Button` icon size only when the surrounding control still has a clear accessible label and the target is not touch-critical.
 
-**Sources:** `tailwind.config.js` container, screens, spacing, radius, and viewport extensions; `src/components/layout/v2/AppShell.tsx` shell composition; `src/App.tsx` route wrappers.
+**Sources:** `src/index.css` `@utility container` and `@theme` breakpoints, radius, and viewport tokens (spacing uses Tailwind v4's default 0.25rem step, which yields the scale above); `src/components/layout/v2/AppShell.tsx` shell composition; `src/App.tsx` route wrappers.
 
 ## 5. Eight-view Contracts
 
@@ -307,7 +307,7 @@ Use the existing mixed strategy: tonal paper hierarchy, hairline borders, and re
 - `shadow-sm` is the default card lift; `shadow-md` is for dropdowns and standard elevation; `shadow-lg` is for dialogs/drawers; `shadow-hover` is an intentional hover lift only.
 - No glassmorphism, purple-blue gradients, or diffuse shadows that erase the editorial hairline character.
 
-**Sources:** `src/index.css` shadow and motion rules; `tailwind.config.js` box shadows, animations, durations, easing, and viewport utilities.
+**Sources:** `src/index.css` shadow and motion rules; `src/index.css` `@theme` box shadows, animations, durations, easing, and viewport utilities.
 
 ## 8. Accessibility Constraints, Current Debt & Handoff
 
@@ -339,7 +339,7 @@ No new debt is accepted silently. If a later view agent needs a new semantic rol
 ### Source map
 
 - Global color, semantic aliases, shadows, theme transition, reduced motion, scrollbar, selection, and performance utilities: [`src/index.css`](src/index.css).
-- Tailwind colors, font stacks, type scale, spacing, container, breakpoints, radii, z-index, shadows, animation, transition, and viewport utility mappings: [`tailwind.config.js`](tailwind.config.js).
+- Tailwind colors, font stacks, type scale, spacing, container, breakpoints, radii, z-index, shadows, animation, transition, and viewport utility mappings: the `@theme` / `@theme inline` / `@utility container` blocks in [`src/index.css`](src/index.css) (Tailwind v4 CSS-first config; there is no `tailwind.config.js`).
 - Active primitives: [`button.tsx`](src/components/ui/button.tsx), [`card.tsx`](src/components/ui/card.tsx), [`input.tsx`](src/components/ui/input.tsx), [`Skeleton.tsx`](src/components/ui/Skeleton.tsx), [`ErrorFallback.tsx`](src/components/ui/ErrorFallback.tsx), [`tooltip.tsx`](src/components/ui/tooltip.tsx), [`ConfirmDialog.tsx`](src/components/ui/ConfirmDialog.tsx), [`FormDialog.tsx`](src/components/ui/FormDialog.tsx).
 - Active shell: [`AppShell.tsx`](src/components/layout/v2/AppShell.tsx) and [`Sidebar.tsx`](src/components/layout/v2/Sidebar.tsx).
 - Eight-view route composition: [`src/App.tsx`](src/App.tsx) and navigation definitions in [`Sidebar.tsx`](src/components/layout/v2/Sidebar.tsx).

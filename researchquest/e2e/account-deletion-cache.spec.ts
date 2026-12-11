@@ -42,6 +42,20 @@ test("deleted account cannot be recached by a late tab or a reopened tab", async
     await cache.forgetDeletedAccountCache(deleted);
   }, { modulePath, deleted });
 
+  // The UI must also be able to check the marker before publishing a response,
+  // even when this tab did not learn about the deletion via a broadcast.
+  const eligibility = await second.evaluate(async ({ modulePath, deleted, kept }) => {
+    const cache = await import(modulePath) as typeof import("../src/lib/idbCache");
+    const previouslyKnown = cache.isKnownDeletedAccount(deleted);
+    return {
+      previouslyKnown,
+      deleted: await cache.isDeletedAccount(deleted),
+      other: await cache.isDeletedAccount(kept),
+    };
+  }, { modulePath, deleted, kept });
+  expect(eligibility).toEqual({ previouslyKnown: false, deleted: true, other: false });
+
+  await second.reload();
   const late = await second.evaluate(async ({ modulePath, deleted, kept }) => {
     const cache = await import(modulePath) as typeof import("../src/lib/idbCache");
     const key = cache.cacheKeyForList("notes", deleted);
