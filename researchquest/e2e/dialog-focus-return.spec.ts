@@ -155,10 +155,12 @@ for (const dismiss of ["Escape", "Close details", "Back to papers"] as const) {
     await expect(dialog).toBeVisible();
     await waitForDialogFocus(dialog);
     if (dismiss === "Back to papers") {
-      await expect(opener).toBeAttached();
-      await expect(opener).toBeHidden();
-      await opener.evaluate((button: HTMLButtonElement) => button.focus());
-      await expect(opener).not.toBeFocused();
+      // A role locator normally excludes hidden content; inspect the mounted button directly.
+      const hiddenOpener = page.locator('button[aria-label^="Open paper: ReAct:"]');
+      await expect(hiddenOpener).toBeAttached();
+      await expect(hiddenOpener).toBeHidden();
+      await hiddenOpener.evaluate((button: HTMLButtonElement) => button.focus());
+      await expect(hiddenOpener).not.toBeFocused();
     }
     if (dismiss === "Escape") await page.keyboard.press("Escape");
     else await dialog.getByRole("button", { name: dismiss, exact: true }).press("Enter");
