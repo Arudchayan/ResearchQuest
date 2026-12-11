@@ -14,11 +14,15 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   workers: 1,
-  reporter: [["list"]],
+  outputDir: process.env.CI ? "test-results/first-run" : "test-results",
+  reporter: process.env.CI
+    ? [["list"], ["html", { open: "never", outputFolder: "playwright-report/first-run" }]]
+    : [["list"]],
   timeout: 90_000,
   use: {
     baseURL,
-    trace: "on-first-retry",
+    trace: process.env.CI ? "retain-on-failure" : "on-first-retry",
+    screenshot: process.env.CI ? "only-on-failure" : "off",
   },
   projects: [
     {
