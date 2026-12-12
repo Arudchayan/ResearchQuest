@@ -1162,9 +1162,10 @@ describe("useFeedItems paged inbox", () => {
         error: [],
       };
       expect(confirmSpy.mock.calls).toEqual(prompts[mode as keyof typeof prompts]);
-      expect(outcome).toEqual(mode === "link"
-        ? expect.objectContaining({ entity: expect.objectContaining({ id: saved.id }) })
-        : null);
+      const linkedOutcome = expect.objectContaining({
+        entity: expect.objectContaining({ id: saved.id }),
+      });
+      expect(outcome).toEqual(mode === "link" ? linkedOutcome : null);
       expect(linkWrite.update).toHaveBeenCalledTimes(mode === "link" ? 1 : 0);
       expect(toast.error).toHaveBeenCalledTimes(mode === "error" ? 1 : 0);
     } finally {
