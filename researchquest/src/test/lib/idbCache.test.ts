@@ -93,6 +93,72 @@ it("retains the memory copy after quota failure during an outage", async () => {
   expect(await readListCache(key)).toEqual({ data: ["fallback"], stale: false });
 });
 
+it.each([false, true])("uses a failed write's memory snapshot while IndexedDB is readable (prior row: %s)", async hasPriorRow => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  if (hasPriorRow) await writeListCache(key, ["older disk"]);
+  await writeListCache(otherKey, ["other owner"]);
+
+  clock.mockReturnValue(2_000);
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+    throw new DOMException("Fixture quota", "QuotaExceededError");
+  });
+  await writeListCache(key, ["new memory"]);
+
+  expect(await readListCache(key)).toEqual({ data: ["new memory"], stale: false });
+  expect(await readListCache(otherKey)).toEqual({ data: ["other owner"], stale: false });
+  clock.mockReturnValue(2_001 + LIST_CACHE_TTL_MS);
+  expect(await readListCache(key)).toEqual({ data: ["new memory"], stale: true });
+});
+
+it("does not hide a newer valid disk row behind memory", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(1_000);
+  await writeListCache(key, ["memory"]);
+  await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt: 1_001, data: ["newer disk"] });
+  expect(await readListCache(key)).toEqual({ data: ["newer disk"], stale: false });
+});
+
+it("prefers disk on a timestamp tie after a successful local write", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(1_000);
+  await writeListCache(key, ["saved locally"]);
+  await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt: 1_000, data: ["saved on disk"] });
+  expect(await readListCache(key)).toEqual({ data: ["saved on disk"], stale: false });
+});
+
+it("keeps the latest local snapshot on equal timestamps and ignores malformed disk rows", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(1_000);
+  await writeListCache(key, ["old"]);
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+    throw new DOMException("Fixture quota", "QuotaExceededError");
+  });
+  await writeListCache(key, ["new"]);
+  expect(await readListCache(key)).toEqual({ data: ["new"], stale: false });
+
+  await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt: 2_000, data: "invalid" });
+  expect(await readListCache(key)).toEqual({ data: ["new"], stale: false });
+  await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt: "2000", data: ["invalid"] });
+  expect(await readListCache(key)).toEqual({ data: ["new"], stale: false });
+});
+
+it("persists a successful retry and clears both stores afterward", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  await writeListCache(key, ["old"]);
+  clock.mockReturnValue(2_000);
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+    throw new DOMException("Fixture quota", "QuotaExceededError");
+  });
+  await writeListCache(key, ["retry"]);
+  expect(await readListCache(key)).toEqual({ data: ["retry"], stale: false });
+  await writeListCache(key, ["retry"]);
+  vi.resetModules();
+  const coldCache = await import("../../lib/idbCache");
+  expect(await coldCache.readListCache(key)).toEqual({ data: ["retry"], stale: false });
+
+  await clearListCache();
+  expect(await coldCache.readListCache(key)).toBeNull();
+  vi.stubGlobal("indexedDB", undefined);
+  expect(await readListCache(key)).toBeNull();
+});
+
 it("notifies only for changed stale keys and supports unsubscribe", () => {
   const listener = vi.fn();
   const unsubscribe = subscribeStaleKeys(listener);

@@ -39,6 +39,7 @@ export interface CachedList<T> {
 // ---------------------------------------------------------------------------
 
 const memoryStore = new Map<string, CacheEnvelope>();
+const memoryOnly = new WeakSet<CacheEnvelope>();
 
 function idbAvailable(): boolean {
   try {
@@ -110,24 +111,41 @@ function idbRequest<T>(make: (store: IDBObjectStore) => IDBRequest<T>): Promise<
   );
 }
 
+function isValidEnvelope(value: CacheEnvelope | null | undefined): value is CacheEnvelope {
+  return value != null
+    && value.version === LIST_CACHE_VERSION
+    && Number.isFinite(value.fetchedAt)
+    && Array.isArray(value.data);
+}
+
 async function backendGet(key: string): Promise<CacheEnvelope | null> {
-  if (!idbAvailable()) return memoryStore.get(key) ?? null;
-  try {
-    const value = await idbRequest<CacheEnvelope | undefined>((store) =>
-      store.get(key),
-    );
-    return value ?? null;
-  } catch {
-    return memoryStore.get(key) ?? null;
+  let disk: CacheEnvelope | undefined;
+  if (idbAvailable()) {
+    try {
+      disk = await idbRequest<CacheEnvelope | undefined>((store) => store.get(key));
+    } catch {
+      // Reads can still use the in-memory snapshot if IndexedDB fails.
+    }
   }
+  const local = memoryStore.get(key);
+  if (!isValidEnvelope(disk)) return isValidEnvelope(local) ? local : null;
+  if (!isValidEnvelope(local)) return disk;
+  // Keep the local fallback on a tie only when its write did not reach disk.
+  const preferLocal = local.fetchedAt > disk.fetchedAt
+    || (local.fetchedAt === disk.fetchedAt && memoryOnly.has(local));
+  return preferLocal ? local : disk;
 }
 
 async function backendSet(key: string, envelope: CacheEnvelope): Promise<void> {
   memoryStore.set(key, envelope);
-  if (!idbAvailable()) return;
+  if (!idbAvailable()) {
+    memoryOnly.add(envelope);
+    return;
+  }
   try {
     await idbRequest((store) => store.put(envelope, key));
   } catch {
+    memoryOnly.add(envelope);
     // Memory copy above is the fallback; never throw for cache writes.
   }
 }
@@ -156,8 +174,7 @@ export async function readListCache<T>(
   } catch {
     return null;
   }
-  if (!envelope || envelope.version !== LIST_CACHE_VERSION) return null;
-  if (!Array.isArray(envelope.data)) return null;
+  if (!envelope) return null;
   const age = Date.now() - envelope.fetchedAt;
   return { data: envelope.data as T[], stale: age > ttlMs };
 }
