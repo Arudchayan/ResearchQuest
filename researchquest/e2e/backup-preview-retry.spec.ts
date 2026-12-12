@@ -8,7 +8,7 @@ const backup = {
   ideas: [], tasks: [], topics: [],
 };
 
-for (const outcome of ["request error", "missing count", "numeric zero"] as const) {
+for (const outcome of ["request error", "missing count", "numeric zero", "focus moves"] as const) {
   test(`keeps import preview safe when the paper lookup returns ${outcome}`, async ({ page, context }) => {
     await enableDemoMode(context);
     // Use the normal signed-out UI and route its exact conflict HEADs through
@@ -32,6 +32,8 @@ for (const outcome of ["request error", "missing count", "numeric zero"] as cons
     const requests: string[] = [];
     const unexpected: string[] = [];
     let recovered = false;
+    let waitForRecovery: Promise<void> | undefined;
+    let releaseRecovery: (() => void) | undefined;
     await context.route("https://missing-supabase-config.invalid/**", async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -52,6 +54,7 @@ for (const outcome of ["request error", "missing count", "numeric zero"] as cons
         return;
       }
       requests.push(table);
+      if (table === "papers" && recovered) await waitForRecovery;
       if (table === "papers" && !recovered && outcome !== "numeric zero") {
         await route.fulfill({ status: outcome === "request error" ? 503 : 200, headers: { ...cors, "retry-after": "0" } });
         return;
@@ -91,18 +94,39 @@ for (const outcome of ["request error", "missing count", "numeric zero"] as cons
       await expect(importAction).toHaveCount(0);
       await notes.uncheck();
 
+      if (outcome === "missing count") {
+        await retry.focus();
+        await retry.press("Enter");
+        await expect(retry).toBeFocused();
+        await expect(retry).not.toHaveAttribute("aria-disabled", "true");
+      }
       recovered = true;
-      await retry.click();
+      if (outcome === "focus moves") {
+        waitForRecovery = new Promise(resolve => { releaseRecovery = resolve; });
+      }
+      await retry.focus();
+      await retry.press("Enter");
+      if (outcome === "focus moves") {
+        try {
+          await expect(dialog.getByText("Checking the backup for matching records…")).toBeVisible();
+          await expect(retry).toBeFocused();
+          await page.keyboard.press("Shift+Tab");
+          await expect(papers).toBeFocused();
+        } finally {
+          releaseRecovery?.();
+        }
+      }
       await expect(dialog.getByRole("heading", { name: "synthetic-backup.json" })).toBeVisible();
       await expect(notes).not.toBeChecked();
       await expect(papers).toBeChecked();
       await expect(dialog.getByText(/1 matching-ID record will be skipped/)).toBeVisible();
       await expect(importAction).toHaveText("Import 1 new record");
       await expect(importAction).toBeEnabled();
+      await expect(outcome === "focus moves" ? papers : importAction).toBeFocused();
     }
     expect(requests.filter(table => table === "notes")).toHaveLength(1);
     // The real client makes three automatic retries on a 503 before the UI can retry.
-    const expectedPaperRequests = { "request error": 5, "missing count": 2, "numeric zero": 1 };
+    const expectedPaperRequests = { "request error": 5, "missing count": 3, "numeric zero": 1, "focus moves": 2 };
     expect(requests.filter(table => table === "papers")).toHaveLength(expectedPaperRequests[outcome]);
     expect(unexpected).toEqual([]);
   });
