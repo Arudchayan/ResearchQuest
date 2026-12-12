@@ -1,53 +1,55 @@
-/**
- * Sentinel Logger
- *
- * A secure logging utility that wraps console methods to prevent information leakage
- * in production environments.
- *
- * - In development (import.meta.env.DEV), it logs everything for debugging.
- * - In production, it suppresses debug logs (info, warn) and sanitizes error logs
- *   to only show the error message, preventing leakage of sensitive data or stack traces.
- */
+const sensitiveKey = /token|secret|password|authorization|api[-_]?key/i;
 
+function redact(value: unknown, active = new WeakSet<object>(), depth = 0): unknown {
+  if (typeof value === "function") return "[Function]";
+  if (typeof value !== "object" || value === null) return value;
+  if (depth >= 8) return "[Truncated]";
+  if (active.has(value)) return "[Circular]";
+
+  active.add(value);
+  try {
+    const entries = Object.entries(Object.getOwnPropertyDescriptors(value))
+      .filter(([, descriptor]) => descriptor.enumerable)
+      .map(([key, descriptor]) => [
+        key,
+        sensitiveKey.test(key) ? "[Redacted]"
+          : "value" in descriptor ? redact(descriptor.value, active, depth + 1)
+            : "[Accessor]",
+      ] as const);
+    // Use a plain snapshot instead of passing live objects to console.
+    const snapshot = Object.fromEntries(entries);
+    if (!Array.isArray(value)) return snapshot;
+    return Object.defineProperties([], Object.getOwnPropertyDescriptors(snapshot));
+  } catch {
+    return "[Unavailable]";
+  } finally {
+    active.delete(value);
+  }
+}
+
+function errorDetail(error: unknown): string | undefined {
+  if (typeof error === "string") return error;
+  if (typeof error !== "object" || error === null) return undefined;
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(error, "message");
+    return typeof descriptor?.value === "string" ? descriptor.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Production errors report only the operation label. Use fixed labels, not user input. */
 export const logger = {
-  /**
-   * Log informational messages. No-op in production.
-   */
-  log: (...args: any[]) => {
-    if (import.meta.env.DEV) {
-      console.log(...args);
-    }
+  log: (...args: unknown[]) => {
+    if (import.meta.env.DEV) console.log(...args.map((arg) => redact(arg)));
   },
-
-  /**
-   * Log warning messages. No-op in production.
-   */
-  warn: (...args: any[]) => {
-    if (import.meta.env.DEV) {
-      console.warn(...args);
-    }
+  warn: (...args: unknown[]) => {
+    if (import.meta.env.DEV) console.warn(...args.map((arg) => redact(arg)));
   },
-
-  /**
-   * Log error messages.
-   * In production, it only logs the error message string to prevent leaking sensitive details.
-   * In development, it logs the full error object.
-   */
-  error: (message: string, error?: any) => {
-    // ALWAYS sanitize the error to prevent any leakage even in testing modes
-    const errorMessage =
-      error instanceof Error
-        ? error.message
-        : typeof error === "string"
-          ? error
-          : typeof error === "object" && error !== null && "message" in error
-            ? String(error.message)
-            : undefined;
-
-    if (errorMessage) {
-      console.error(`[RQ] ${message}: ${errorMessage}`);
-    } else {
-      console.error(`[RQ] ${message}`);
-    }
+  error: (message: string, error?: unknown) => {
+    // External error strings can contain personal data or secrets without any key.
+    const detail = import.meta.env.DEV ? errorDetail(error) : undefined;
+    if (detail) console.error(`[RQ] ${message}: ${detail}`);
+    else console.error(`[RQ] ${message}`);
   },
 };
