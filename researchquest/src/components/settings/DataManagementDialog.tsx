@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
 import { AlertTriangle, Check, Database, Download, FileJson, Loader2, Trash2, Upload, X } from "lucide-react";
@@ -113,11 +113,13 @@ interface ImportPreviewActionsProps {
   isImporting: boolean;
   isChecking: boolean;
   verified: boolean;
+  cancelRef: Ref<HTMLButtonElement>;
+  importRef: Ref<HTMLButtonElement>;
   onCancel: () => void;
   onImport: () => void;
 }
 
-function ImportPreviewActions({ newRecords, newTopicLinks, newQuests, selectedRecords, isImporting, isChecking, verified, onCancel, onImport }: ImportPreviewActionsProps) {
+function ImportPreviewActions({ newRecords, newTopicLinks, newQuests, selectedRecords, isImporting, isChecking, verified, cancelRef, importRef, onCancel, onImport }: ImportPreviewActionsProps) {
   const hasNewData = newRecords + newTopicLinks + newQuests > 0;
   const importLabel = newRecords > 0
     ? `Import ${countLabel(newRecords, "new record", "new records")}`
@@ -133,8 +135,8 @@ function ImportPreviewActions({ newRecords, newTopicLinks, newQuests, selectedRe
         {newQuests > 0 && <p>{countLabel(newQuests, "review quest", "review quests")} will be added with Topics.</p>}
       </div>}
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-        <button onClick={onCancel} disabled={isImporting || isChecking} className="min-h-10 rounded-control border border-border-moderate px-4 py-2 text-small font-medium text-text-primary hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50">Cancel without importing</button>
-        {verified && hasNewData && <button onClick={onImport} disabled={isImporting} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50">
+        <button ref={cancelRef} onClick={onCancel} disabled={isImporting || isChecking} className="min-h-10 rounded-control border border-border-moderate px-4 py-2 text-small font-medium text-text-primary hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50">Cancel without importing</button>
+        {verified && hasNewData && <button ref={importRef} onClick={onImport} disabled={isImporting} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50">
           {isImporting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}
           {isImporting ? "Importing" : importLabel}
         </button>}
@@ -177,6 +179,10 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const [conflictPreview, setConflictPreview] = useState<{ ownerId?: string; counts: ConflictCounts } | null>(null);
   const [isCheckingBackup, setIsCheckingBackup] = useState(false);
   const checkingBackup = useRef(false);
+  const [retryingCategory, setRetryingCategory] = useState<EntityKey | null>(null);
+  const retryToRestore = useRef<HTMLButtonElement | null>(null);
+  const cancelImportRef = useRef<HTMLButtonElement>(null);
+  const importActionRef = useRef<HTMLButtonElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
@@ -196,6 +202,19 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const selectedChecks = backup ? getConflictChecks(backup).filter(check => importSelection[check.category]) : [];
   const unavailable = selectedChecks.filter(({ table, rows }) => rows.length > 0 && counts[table] == null);
   const verified = !isCheckingBackup && unavailable.length === 0;
+  const retryCategories = ENTITY_KEYS.filter(key => key === retryingCategory || unavailable.some(check => check.category === key));
+  useLayoutEffect(() => {
+    if (isCheckingBackup) return;
+    const previous = retryToRestore.current;
+    retryToRestore.current = null;
+    // A failed retry keeps its button. Only move focus when that button was
+    // still focused as the response arrived and disappeared after the render.
+    if (!previous || previous.isConnected || !open || activeTab !== "import") return;
+    const active = document.activeElement;
+    if (active !== document.body && active !== dialogContentRef.current) return;
+    const nextRetry = dialogContentRef.current?.querySelector<HTMLButtonElement>("[data-conflict-retry]");
+    (importActionRef.current ?? nextRetry ?? cancelImportRef.current)?.focus();
+  }, [isCheckingBackup, open, activeTab]);
   const skippedRecords = ENTITY_KEYS.reduce((sum, key) => sum + (importSelection[key] ? counts[key] ?? 0 : 0), 0);
   const newRecords = selectedRecords - skippedRecords;
   const topicLinkCounts = TOPIC_LINK_TABLES.map(([key, table]) => ({
@@ -224,17 +243,20 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
     } catch (caught) { setExportMessage(caught instanceof Error ? caught.message : "Backup export failed"); }
   };
 
-  const retryConflictChecks = async (category: EntityKey) => {
+  const retryConflictChecks = async (category: EntityKey, trigger: HTMLButtonElement) => {
     if (checkingBackup.current) return;
     const checks = unavailable.filter(check => check.category === category);
     if (checks.length === 0) return;
     checkingBackup.current = true;
+    setRetryingCategory(category);
     setIsCheckingBackup(true);
     try {
       const result = await readConflictCounts(checks);
       setConflictPreview({ ownerId: user?.id, counts: { ...counts, ...result } });
     } finally {
+      retryToRestore.current = document.activeElement === trigger ? trigger : null;
       checkingBackup.current = false;
+      setRetryingCategory(null);
       setIsCheckingBackup(false);
     }
   };
@@ -362,13 +384,13 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
             {!backup ? <div role="button" tabIndex={0} aria-disabled={isCheckingBackup} onClick={(event) => { if (event.target === event.currentTarget) chooseBackupFile(); }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); chooseBackupFile(); } }} onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)} onDrop={(event) => { event.preventDefault(); setIsDragging(false); const [file] = event.dataTransfer.files; if (file) void processFile(file); }} aria-describedby="backup-upload-help" className={`flex min-h-72 flex-col items-center justify-center rounded-surface border-2 border-dashed p-6 text-center transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus ${isDragging ? "border-border-strong bg-bg-elevated" : "border-border-moderate bg-bg-base"}`}><Upload className="mb-4 h-8 w-8 text-text-secondary" aria-hidden="true" /><h3 className="font-serif text-subtitle text-text-primary">Upload Backup File</h3><p id="backup-upload-help" className="mt-2 max-w-md text-small text-text-secondary">Drag a ResearchQuest JSON backup here, or use the button below. Press Enter or Space when this area is focused to select a file.</p><button type="button" aria-disabled={isCheckingBackup} onClick={chooseBackupFile} className="mt-5 min-h-10 rounded-control border border-border-moderate bg-bg-surface px-4 py-2 text-small font-medium text-text-primary transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Select backup file</button><input ref={fileInputRef} type="file" accept="application/json,.json" onChange={(event) => { const [file] = Array.from(event.target.files ?? []); if (file) void processFile(file); }} className="sr-only" aria-label="Select a ResearchQuest JSON backup" /></div> : <div className="space-y-5"><section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><div className="flex items-start justify-between gap-3"><div className="flex gap-3"><FileJson className="mt-0.5 h-5 w-5 shrink-0 text-info" aria-hidden="true" /><div><h3 className="text-small font-medium text-text-primary">{importFile?.name}</h3><p className="mt-1 text-caption text-text-secondary">Backup from {backup.metadata.timestamp ? new Date(backup.metadata.timestamp).toLocaleDateString() : "an unknown date"}</p></div></div><button onClick={resetImport} disabled={isCheckingBackup} className="text-caption font-medium text-text-secondary underline hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Remove</button></div></section>{importResult ? <section className="rounded-surface border border-success bg-success-bg p-4"><p className="text-small font-medium text-success">Import complete</p><p className="mt-1 text-small text-text-secondary">Added {importResult.imported} records. Preserved {importResult.skipped} matching existing records.</p><div className="mt-4 flex justify-end"><button onClick={onClose} className="min-h-10 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Done</button></div></section> : <><section><h3 className="text-small font-medium text-text-primary">Import preview</h3><p className="mt-1 text-small text-text-secondary">Choose exactly what to add. {countLabel(selectedRecords, "record", "records")} selected.</p><div className="mt-3">{checkboxes(importCounts, importSelection, (key, checked) => setImportSelection((current) => ({ ...current, [key]: checked })), "found")}</div></section><section className="rounded-surface border border-warning bg-warning-bg p-4"><div className="flex gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" /><div><p className="text-small font-medium text-warning">Conflict policy: preserve existing on conflict</p><p className="mt-1 text-small text-text-secondary">{verified && `${countLabel(skippedRecords, "matching-ID record", "matching-ID records")} will be skipped. `}Existing data is never replaced.</p>
               {verified && skippedTopicLinks > 0 && <p className="mt-1 text-small text-text-secondary">{countLabel(skippedTopicLinks, "matching topic connection", "matching topic connections")} will also be skipped.</p>}
             </div></div></section>
-            {!isCheckingBackup && unavailable.length > 0 && (
+            {retryCategories.length > 0 && (
               <section className="space-y-2 text-small text-text-secondary">
-                <p role="alert">Matching record counts are unavailable for some selected categories. Retry the checks or deselect those categories to continue.</p>
+                {!isCheckingBackup && <p role="alert">Matching record counts are unavailable for some selected categories. Retry the checks or deselect those categories to continue.</p>}
                 <ul className="space-y-2">
-                  {ENTITY_KEYS.filter(key => unavailable.some(check => check.category === key)).map(key => (
+                  {retryCategories.map(key => (
                     <li key={key}>
-                      <button type="button" onClick={() => { void retryConflictChecks(key); }} className="min-h-10 rounded-control border border-border-moderate px-4 font-medium text-text-primary hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">
+                      <button type="button" data-conflict-retry="" aria-disabled={isCheckingBackup} onClick={(event) => { void retryConflictChecks(key, event.currentTarget); }} className="min-h-10 rounded-control border border-border-moderate px-4 font-medium text-text-primary hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">
                         Retry {labels[key]} check
                       </button>
                     </li>
@@ -376,7 +398,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
                 </ul>
               </section>
             )}
-            <ImportPreviewActions newRecords={newRecords} newTopicLinks={newTopicLinks} newQuests={newQuests} selectedRecords={selectedRecords} isImporting={isImporting} isChecking={isCheckingBackup} verified={verified} onCancel={resetImport} onImport={handleImport} />
+            <ImportPreviewActions newRecords={newRecords} newTopicLinks={newTopicLinks} newQuests={newQuests} selectedRecords={selectedRecords} isImporting={isImporting} isChecking={isCheckingBackup} verified={verified} cancelRef={cancelImportRef} importRef={importActionRef} onCancel={resetImport} onImport={handleImport} />
             </>}</div>}</Tabs.Content>
           <Tabs.Content value="clear" className="space-y-5 outline-hidden">{isDemoMode ? <><section className="rounded-surface border border-destructive bg-destructive-bg p-4"><div className="flex gap-3"><Trash2 className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" /><div><h3 className="text-small font-medium text-destructive">Permanently clear research data</h3><p className="mt-1 text-small text-text-secondary">This deletes {exportCounts.notes} notes, {exportCounts.papers} papers, {exportCounts.ideas} ideas, {tasks.length} tasks, {Object.keys(topics).length} topics, and all topic connections and review quests from this account. This cannot be undone.</p></div></div></section><div className="flex justify-end"><button ref={clearButtonRef} onClick={() => { if (!isDemoMode) return; setClearBackupStatus("idle"); setClearBackupError(""); setShowClearConfirm(true); }} disabled={!user?.id} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-destructive px-4 py-2 text-small font-medium text-destructive-foreground hover:bg-destructive-hover focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"><Trash2 className="h-4 w-4" aria-hidden="true" />Clear all data</button></div></> : <section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><h3 className="text-small font-medium text-text-primary">Clear all data is temporarily unavailable</h3><p className="mt-1 text-small text-text-secondary">Your data can still be downloaded. Open Export Data and choose Download Backup.</p></section>}</Tabs.Content>
         </>}</div></Tabs.Root>
