@@ -1,10 +1,14 @@
 import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PG17_AVAILABLE, startReplica, USER_A, USER_B, type Replica } from "./pg17ReplicaHarness";
 
 const LINKS = ["topic_notes", "topic_papers", "topic_ideas"];
 const OWNER_TABLES = ["notes", "papers", "ideas", "tasks", "topics", ...LINKS, "topic_quests"];
-const candidate = new URL("../../../../supabase/migrations/1797063400_research_backup_snapshot.sql", import.meta.url);
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+const fromRoot = (relative: string) => path.join(repoRoot, relative);
+const candidate = fromRoot("supabase/migrations/1797063400_research_backup_snapshot.sql");
 type Row = { id: string; user_id: string; note_id?: string; title?: string };
 type Backup = { ownerId: string; user: { id: string; username: string }; rows: Record<string, Row[]> };
 
@@ -16,7 +20,7 @@ describe.skipIf(!PG17_AVAILABLE)("read-only ordinary backup snapshot", () => {
   beforeAll(async () => {
     db = startReplica();
     for (const table of LINKS) {
-      db.exec(await readFile(new URL(`../../../../supabase/tables/${table}.sql`, import.meta.url), "utf8"));
+      db.exec(await readFile(fromRoot(`supabase/tables/${table}.sql`), "utf8"));
       db.exec(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;`);
     }
     for (const table of OWNER_TABLES) {
