@@ -86,6 +86,8 @@ export function PapersView() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const parentRef = useRef<HTMLDivElement>(null);
+  const detailsRef = useRef<HTMLDivElement>(null);
+  const detailsOpenerRef = useRef<{ paperId: string; button: HTMLButtonElement } | null>(null);
 
   const [columnCount, setColumnCount] = useState(1);
 
@@ -125,7 +127,8 @@ export function PapersView() {
   );
 
   const handleSelectPaper = useCallback(
-    (paper: Paper) => {
+    (paper: Paper, button: HTMLButtonElement) => {
+      detailsOpenerRef.current = { paperId: paper.id, button };
       clearPaperTopicOrigin();
       setSelectedPaper(paper);
     },
@@ -265,7 +268,7 @@ export function PapersView() {
       <div
         className={cn(
           "flex min-w-0 flex-1 flex-col",
-          selectedPaper && "max-lg:hidden",
+          selectedPaper && "max-lg:invisible",
         )}
       >
         <PageHeader
@@ -453,7 +456,22 @@ export function PapersView() {
       >
         {selectedPaper && (
           <Dialog.Content
+            ref={detailsRef}
             aria-describedby={undefined}
+            onCloseAutoFocus={(event) => {
+              const opener = detailsOpenerRef.current;
+              if (detailsRef.current || !opener || opener.paperId !== selectedPaper.id) return;
+              detailsOpenerRef.current = null;
+              event.preventDefault();
+              // Non-modal dismissal must not take focus from a control outside the drawer.
+              if (document.activeElement !== document.body) return;
+              if (opener.button.isConnected && !opener.button.closest("[inert]")) {
+                opener.button.focus({ preventScroll: true });
+              }
+              if (document.activeElement === document.body) {
+                searchInputRef.current?.focus({ preventScroll: true });
+              }
+            }}
             onEscapeKeyDown={closePaperDetails}
             onInteractOutside={(event) => {
               if (

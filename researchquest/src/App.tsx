@@ -59,6 +59,8 @@ const DashboardLazy = lazyWithReload(() =>
   })),
 );
 
+const InsightsView = lazyWithReload(() => import("./components/insights/InsightsView"));
+
 const NotesView = lazyWithReload(() =>
   import("./components/notes/NotesView").then((module) => ({
     default: module.NotesView,
@@ -393,6 +395,8 @@ function App() {
   const routeContent =
     currentView === "dashboard" ? (
       <DashboardLazy />
+    ) : currentView === "insights" ? (
+      <InsightsView owner={userId} />
     ) : currentView === "notes" || currentView === "focus" ? null : currentView === "papers" ? (
       <PapersView />
     ) : currentView === "ideas" ? (

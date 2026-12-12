@@ -5,6 +5,7 @@ import { useAppStore } from "../../store/appStore";
 import { mockIdea, mockPaper, mockSupabaseClient } from "../mocks/supabase";
 import { cacheKeyForList, clearListCache, forgetDeletedAccountCache, writeListCache } from "../../lib/idbCache";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
+import { useActivityStore } from "../../store/activityStore";
 import type { Note } from "../../types/database";
 
 function queryResult<T>(result: { data: T[] | null; error: { message: string } | null }) {
@@ -12,6 +13,7 @@ function queryResult<T>(result: { data: T[] | null; error: { message: string } |
   builder.select = vi.fn().mockReturnValue(builder);
   builder.eq = vi.fn().mockReturnValue(builder);
   builder.gte = vi.fn().mockReturnValue(builder);
+  builder.lte = vi.fn().mockReturnValue(builder);
   builder.range = vi.fn().mockReturnValue(builder);
   builder.or = vi.fn().mockReturnValue(builder);
   builder.order = vi.fn().mockReturnValue(builder);
@@ -521,4 +523,61 @@ test("ignores stale Ideas updates after the retry settles and accepts a newer up
   expect(currentRow()).toEqual(march);
   expect(state().selectedIdea).toEqual(march);
   expect(reads).toHaveBeenCalledTimes(2);
+});
+
+test("shares one indexed 84-day daily-log read and ignores a late previous owner", async () => {
+  const now = new Date();
+  const first = new Date(now);
+  first.setDate(first.getDate() - 83);
+  const key = (day: Date) =>
+    `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+  type DailyResult = { data: { date: string; xp_earned: number }[]; error: null };
+  let resolveOld!: (result: DailyResult) => void;
+  const old = queryResult({ data: [], error: null });
+  old.then = (fn: (result: DailyResult) => unknown) =>
+    new Promise<DailyResult>((resolve) => { resolveOld = resolve; }).then(fn);
+  const next = queryResult({ data: [{ date: key(now), xp_earned: 54 }], error: null });
+  const activityReads = vi.fn().mockReturnValueOnce(old).mockReturnValue(next);
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "daily_logs" ? activityReads() : queryResult({ data: [], error: null }),
+  );
+  const { rerender } = renderHook(({ id }) => useDataSync(id), { initialProps: { id: "one" } });
+  await waitFor(() => expect(resolveOld).toBeTypeOf("function"));
+  rerender({ id: "two" });
+  await waitFor(() => expect(useAppStore.getState().xpToday).toBe(54));
+  expect(activityReads).toHaveBeenCalledTimes(2);
+  expect(old.eq).toHaveBeenCalledWith("user_id", "one");
+  expect(next.eq).toHaveBeenCalledWith("user_id", "two");
+  expect(next.gte).toHaveBeenCalledWith("date", key(first));
+  expect(next.lte).toHaveBeenCalledWith("date", key(now));
+  expect(next.select).toHaveBeenCalledWith("date,xp_earned");
+  await act(async () => resolveOld({ data: [{ date: key(now), xp_earned: 99 }], error: null }));
+  expect(useAppStore.getState().xpToday).toBe(54);
+  expect(useActivityStore.getState().snapshot).toMatchObject({ owner: "two", status: "ready" });
+});
+
+test("deleting an owner clears activity and ignores a pending daily-log response", async () => {
+  const owner = "pending-activity-deleted-owner";
+  type Result = { data: { date: string; xp_earned: number }[]; error: null };
+  let resolveActivity!: (result: Result) => void;
+  const activity = queryResult({ data: [], error: null });
+  activity.then = (fn: (result: Result) => unknown) =>
+    new Promise<Result>((resolve) => { resolveActivity = resolve; }).then(fn);
+  const reads = vi.fn().mockReturnValue(activity);
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "daily_logs" ? reads() : queryResult({ data: [], error: null }),
+  );
+  renderHook(() => useDataSync(owner));
+
+  await waitFor(() => expect(resolveActivity).toBeTypeOf("function"));
+  const snapshot = useActivityStore.getState().snapshot;
+  expect(snapshot).toMatchObject({ owner, status: "loading" });
+  const date = snapshot!.date;
+  const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  await act(async () => { await forgetDeletedAccountCache(owner); });
+  await act(async () => resolveActivity({ data: [{ date: key, xp_earned: 99 }], error: null }));
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(reads).toHaveBeenCalledTimes(1);
+  expect(useAppStore.getState().xpToday).toBe(0);
+  expect(useActivityStore.getState().snapshot).toBeNull();
 });

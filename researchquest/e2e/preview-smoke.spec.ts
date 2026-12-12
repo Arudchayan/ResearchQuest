@@ -54,4 +54,44 @@ test.describe("preview smoke (production build boots)", () => {
       timeout: 30_000,
     });
   });
+
+  test("Escape cancels a pending first Profile load without taking focus", async ({ page, context }) => {
+    await enableDemoMode(context);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const profileChunk = /\/assets\/ProfileDialog-[^/]+\.js$/;
+    await page.route(profileChunk, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await gotoDemoView(page, "/tasks");
+    const opener = page.getByRole("button", { name: "User profile", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Researcher profile", exact: true });
+    const loading = page.getByRole("status").filter({ hasText: "Opening profile…" });
+    const loaded = page.waitForResponse(profileChunk);
+    try {
+      await opener.focus();
+      await page.keyboard.press("Enter");
+      await expect(loading).toBeAttached();
+      await page.keyboard.press("Escape");
+      await expect(loading).toHaveCount(0);
+      await expect(opener).toBeFocused();
+    } finally {
+      release();
+    }
+    // Unblocking the already-requested code must not re-open the dialog.
+    const response = await loaded;
+    await page.evaluate(async (url) => {
+      await import(url);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    }, response.url());
+    await expect(dialog).toHaveCount(0);
+    await expect(opener).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(opener).toBeFocused();
+  });
 });

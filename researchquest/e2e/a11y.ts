@@ -100,6 +100,75 @@ export function formatAxeViolations(violations: AxeViolation[]): string {
     .join("\n");
 }
 
+/** Upper bound on waiting for animations before an axe scan. */
+const ANIMATION_SETTLE_TIMEOUT_MS = 2_000;
+
+/**
+ * Wait for finite, progressing CSS animations/transitions to finish. Enter
+ * animations (e.g. Radix dialogs' `animate-in` fade) leave text
+ * part-transparent, so an axe scan taken mid-fade reports false
+ * color-contrast violations under load.
+ *
+ * Only animations that will finish on their own are awaited: infinite ones
+ * (spinners), paused ones and zero-rate ones are skipped. The wait is capped
+ * at ANIMATION_SETTLE_TIMEOUT_MS; if the cap is hit, the scan still runs and
+ * the animations still in flight are reported as a test annotation and a
+ * console warning, so a later contrast failure can be traced to them.
+ */
+async function settleFiniteAnimations(
+  page: Page,
+  testInfo?: TestInfo,
+): Promise<void> {
+  const unsettled = await page.evaluate(async (timeoutMs) => {
+    const progressing = document.getAnimations().filter((animation) => {
+      const end = animation.effect?.getComputedTiming().endTime;
+      return (
+        animation.playState === "running" &&
+        animation.playbackRate !== 0 &&
+        typeof end === "number" &&
+        Number.isFinite(end)
+      );
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = await Promise.race([
+      Promise.all(
+        progressing.map((animation) => animation.finished.catch(() => undefined)),
+      ).then(() => false),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(true), timeoutMs);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (!timedOut) return [];
+    return progressing
+      .filter((animation) => animation.playState === "running")
+      .map((animation) => {
+        const target = (animation.effect as KeyframeEffect | null)?.target;
+        const name =
+          animation instanceof CSSAnimation
+            ? animation.animationName
+            : animation instanceof CSSTransition
+              ? `transition:${animation.transitionProperty}`
+              : animation.id || "animation";
+        const where = target
+          ? `${target.tagName.toLowerCase()}${target.id ? `#${target.id}` : ""}${
+              typeof target.className === "string" && target.className
+                ? `.${target.className.trim().split(/\s+/).slice(0, 3).join(".")}`
+                : ""
+            }`
+          : "(no target)";
+        const timing = animation.effect?.getComputedTiming();
+        return `${name} on ${where} (progress ${timing?.progress ?? "?"}, rate ${animation.playbackRate})`;
+      });
+  }, ANIMATION_SETTLE_TIMEOUT_MS);
+
+  if (unsettled.length > 0) {
+    const description = `Animations still running after ${ANIMATION_SETTLE_TIMEOUT_MS} ms; axe scanned anyway: ${unsettled.join("; ")}`;
+    testInfo?.annotations.push({ type: "axe-unsettled-animations", description });
+    console.warn(description);
+  }
+}
+
 /**
  * Full axe scan with the WCAG 2.1 AA tag set. Fails with a readable
  * violation list instead of a JSON blob.
@@ -125,6 +194,7 @@ export async function expectNoAxeViolations(
       builder = builder.exclude(selector);
     }
   }
+  await settleFiniteAnimations(page, options.testInfo);
   const results = await builder.analyze();
   if (results.violations.length > 0 && options.testInfo) {
     const path = options.testInfo.outputPath("axe-violations.json");

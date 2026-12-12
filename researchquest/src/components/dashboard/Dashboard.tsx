@@ -33,6 +33,7 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
+import { ActivityHeatmap } from "./ActivityHeatmap";
 import { TodayPlan } from "./TodayPlan";
 import type { Idea, Note, Paper, Task, TopicWithCounts } from "../../types/database";
 import { navigateToView } from "../../lib/softNavigation";
@@ -562,6 +563,8 @@ export function Dashboard() {
           </DashboardSection>
         </div>
       </div>
+
+      {user && <ActivityHeatmap owner={user.id} />}
 
       {stats && (
         <section aria-labelledby="progress-heading">
