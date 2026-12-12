@@ -28,7 +28,14 @@ export async function readFocusHistory(
     rows.push(...page);
     cursor = last.id;
   }
-  if (signal.aborted) return [];
+  return signal.aborted ? [] : rows;
+}
+
+export async function readFocusTopicBreakdown(
+  owner: string,
+  rows: readonly FocusInsightRow[],
+  signal: AbortSignal,
+): Promise<FocusInsightRow[]> {
   const [notes, papers] = await Promise.all([
     readTargetTopics(owner, rows, "note", signal),
     readTargetTopics(owner, rows, "paper", signal),
