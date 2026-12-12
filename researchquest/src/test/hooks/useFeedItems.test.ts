@@ -503,6 +503,26 @@ describe("buildPromotePaperFields", () => {
     expect(fields.source_url).toBe("https://arxiv.org/abs/2305.14552");
   });
 
+  it.each(["vendor:2501.54321:entry", "2501.54321", "https://publisher.example/articles/2501.54321"])(
+    "does not synthesize a source URL from a generic ID: %s",
+    (id) => {
+      const fields = buildPromotePaperFields(createFeedItem({
+        url: null, external_id: id, payload: { id },
+      }));
+      expect(fields).not.toHaveProperty("source_url");
+    },
+  );
+
+  it.each(["2501.54321v3", "arXiv:2501.54321v3"])(
+    "synthesizes a versioned source from the dedicated arXiv field: %s",
+    (id) => {
+      const fields = buildPromotePaperFields(createFeedItem({
+        url: null, external_id: null, payload: { arxivId: id },
+      }));
+      expect(fields.source_url).toBe("https://arxiv.org/abs/2501.54321v3");
+    },
+  );
+
   it("sends an empty authors list when the arXiv item has none", () => {
     const fields = buildPromotePaperFields(
       createFeedItem({
@@ -523,6 +543,27 @@ describe("paperMatchesFeedItem", () => {
         item,
       ),
     ).toBe(true);
+  });
+
+  it.each([
+    "https://publisher.example/articles/2501.54321",
+    "https://arxiv.org.publisher.example/abs/2501.54321",
+    "https://arxiv.org/search?q=2501.54321",
+  ])("does not use unrecognized URLs as arXiv IDs: %s", (url) => {
+    const genuineUrl = "https://arxiv.org/abs/2501.54321";
+    const lead = createFeedItem({ url, payload: {}, external_id: null });
+    const arxivLead = createFeedItem({ url: genuineUrl, payload: {}, external_id: null });
+    expect(paperMatchesFeedItem({ source_url: genuineUrl }, lead)).toBe(false);
+    expect(paperMatchesFeedItem({ source_url: url }, arxivLead)).toBe(false);
+    expect(paperMatchesFeedItem({ source_url: url }, lead)).toBe(true);
+  });
+
+  it.each([
+    ["https://arxiv.org/abs/2501.54321v2", "https://arxiv.org/pdf/2501.54321v1.pdf"],
+    ["https://arxiv.org/abs/hep-th/9207001v2", "https://export.arxiv.org/pdf/hep-th/9207001.pdf"],
+  ])("matches genuine versioned arXiv abs/PDF URLs (%s)", (abs, pdf) => {
+    const lead = createFeedItem({ url: abs, payload: {}, external_id: null });
+    expect(paperMatchesFeedItem({ source_url: pdf }, lead)).toBe(true);
   });
 
   it("matches an existing library paper by DOI", () => {
@@ -1170,6 +1211,64 @@ describe("useFeedItems paged inbox", () => {
       expect(toast.error).toHaveBeenCalledTimes(mode === "error" ? 1 : 0);
     } finally {
       confirmSpy.mockRestore();
+    }
+  });
+
+  it("links the exact publisher record after an unrelated arXiv paper on an earlier page", async () => {
+    const url = "https://publisher.example/articles/2501.54321";
+    const lead = createFeedItem({ url, payload: {}, external_id: null });
+    const publisher = { id: "paper-2", title: "Publisher paper", source_url: url, authors: [] };
+    const picked = { ...lead, status: "promoted", payload: { promotion: { entity_id: publisher.id } } };
+    const link = createBuilder({ data: picked });
+    let paperReads = 0;
+    let feedReads = 0;
+    mockSupabaseClient.from.mockImplementation((table?: string) => {
+      if (table === "papers") {
+        return createBuilder({ data: ++paperReads === 1 ? [{
+          id: "paper-1", title: "Unrelated preprint", authors: [],
+          source_url: "https://arxiv.org/abs/2501.54321",
+        }] : [publisher] });
+      }
+      return feedReads++ === 0 ? createBuilder({ data: [lead], count: 1 }) : link;
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "new" }));
+      await waitFor(() => expect(result.current.items).toHaveLength(1));
+      await act(async () => { await result.current.promoteFeedItem(lead.id, "paper"); });
+      expect(confirm).toHaveBeenCalledWith('Link "Seed item" to the existing paper "Publisher paper"?');
+      expect(link.update).toHaveBeenCalledWith(expect.objectContaining({
+        payload: expect.objectContaining({ promotion: expect.objectContaining({ entity_id: publisher.id }) }),
+      }));
+      expect(paperReads).toBe(2);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it("creates a URL-less generic lead without inventing a source URL", async () => {
+    const externalId = "vendor:2501.54321:entry";
+    const item = createFeedItem({ url: null, external_id: externalId, payload: { id: externalId } });
+    mockSupabaseClient.from.mockImplementation((table?: string) =>
+      table === "papers" ? createBuilder({ data: [] }) : createBuilder({ data: [item], count: 1 }),
+    );
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ target: "paper", entity: { id: "created-paper" }, item: { ...item, status: "promoted" } }),
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "new" }));
+      await waitFor(() => expect(result.current.items).toHaveLength(1));
+      await act(async () => { await result.current.promoteFeedItem(item.id, "paper"); });
+      expect(confirm).toHaveBeenCalledWith('Promote "Seed item" to paper? This creates a new paper.');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body).toMatchObject({ target: "paper", title: "Seed item" });
+      expect(body).not.toHaveProperty("source_url");
+    } finally {
+      confirm.mockRestore();
     }
   });
 

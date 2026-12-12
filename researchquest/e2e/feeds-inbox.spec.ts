@@ -57,24 +57,31 @@ test("Feeds pages older leads, reconciles realtime counts, and undoes a promotio
   await expect(inbox.getByRole("button", { name: /load older/i })).toHaveCount(0);
 });
 
-test("Feeds links a later exact DOI instead of a shared URL and Undo keeps both papers", async ({ page, context }) => {
+for (const source of ["DOI", "publisher URL"] as const) {
+test(`Feeds links a later exact ${source} and Undo keeps both papers`, async ({ page, context }) => {
   await enableDemoMode(context);
   await gotoDemoView(page, "/tasks");
   await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
   const title = "Lead with a shared URL";
   const modulePath = "/src/lib/demoSupabase.ts";
-  await page.evaluate(async ({ modulePath, title }) => {
+  await page.evaluate(async ({ modulePath, title, source }) => {
     const { demoSupabase } = await import(modulePath);
     const owner = "demo-user-0001";
-    const url = "https://example.org/shared-landing";
-    // The matching DOI belongs beyond the lookup's 500-row page boundary.
+    const url = source === "DOI"
+      ? "https://example.org/shared-landing"
+      : "https://publisher.example/articles/2501.54321";
+    // The matching record belongs beyond the lookup's 500-row page boundary.
     const rows = Array.from({ length: 501 }, (_, index) => ({
       id: `doi-fixture-${String(index).padStart(3, "0")}`,
       user_id: owner,
       title: index === 0 ? "Wrong edition" : index === 500 ? "Exact edition" : `Other ${index}`,
       authors: [],
-      doi: index === 500 ? "https://doi.org/10.5555/EDITION-B" : `10.9999/edition-${index}`,
-      source_url: index === 0 || index === 500 ? url : null,
+      doi: source === "DOI"
+        ? index === 500 ? "https://doi.org/10.5555/EDITION-B" : `10.9999/edition-${index}`
+        : null,
+      source_url: index === 0 && source === "publisher URL"
+        ? "https://arxiv.org/abs/2501.54321"
+        : index === 0 || index === 500 ? url : null,
     }));
     const { error: papersError } = await demoSupabase.from("papers").insert(rows);
     if (papersError) throw new Error(papersError.message);
@@ -86,11 +93,11 @@ test("Feeds links a later exact DOI instead of a shared URL and Undo keeps both 
       type: "paper",
       title,
       url,
-      payload: { doi: "10.5555/edition-b" },
+      payload: source === "DOI" ? { doi: "10.5555/edition-b" } : {},
       published_at: "2025-01-01T00:00:00Z",
     });
     if (leadError) throw new Error(leadError.message);
-  }, { modulePath, title });
+  }, { modulePath, title, source });
   const library = page.getByRole("button", { name: "Library", exact: true });
   if (await library.isVisible()) await library.click();
   await page.getByRole("link", { name: "Feeds", exact: true }).click();
@@ -121,7 +128,8 @@ test("Feeds links a later exact DOI instead of a shared URL and Undo keeps both 
   expect(linked.papers).toEqual(before.papers);
   expect(linked.count).toBe(before.count);
 
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
   await expect(inbox.getByRole("heading", { name: title })).toBeVisible();
   expect(await readState()).toMatchObject({ status: "new", papers: linked.papers, count: linked.count });
 });
+}
