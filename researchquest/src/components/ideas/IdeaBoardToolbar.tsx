@@ -60,7 +60,7 @@ export function IdeaBoardFilters({
           placeholder="Search ideas..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full rounded-control border border-border-subtle bg-bg-base py-2 pl-10 pr-12 text-small text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-focus"
+          className="w-full rounded-control border border-border-subtle bg-bg-base py-2 pl-10 pr-12 text-small text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-focus"
           aria-label="Search ideas"
         />
         {searchQuery && (
@@ -82,13 +82,13 @@ export function IdeaBoardFilters({
 
       <div className="flex items-center gap-2">
         <ArrowUpDown
-          className="h-4 w-4 flex-shrink-0 text-text-tertiary"
+          className="h-4 w-4 shrink-0 text-text-tertiary"
           aria-hidden="true"
         />
         <select
           value={sortOption}
           onChange={(e) => setSortOption(e.target.value as IdeaSortOption)}
-          className="min-w-44 cursor-pointer rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus"
+          className="min-w-44 cursor-pointer rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
           aria-label="Sort ideas"
         >
           <option value="updated_desc">Last Updated (Newest)</option>

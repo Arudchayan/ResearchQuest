@@ -167,9 +167,9 @@ export function ShortcutsDialog() {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 animate-fade-in" />
+        <Dialog.Overlay className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 animate-fade-in" />
         <Dialog.Content
-          className="fixed left-[50%] top-[50%] z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-xl translate-x-[-50%] translate-y-[-50%] flex-col overflow-hidden rounded-surface border border-border-subtle bg-bg-surface p-0 shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus animate-slide-in"
+          className="fixed left-[50%] top-[50%] z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-xl translate-x-[-50%] translate-y-[-50%] flex-col overflow-hidden rounded-surface border border-border-subtle bg-bg-surface p-0 shadow-lg focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus animate-slide-in"
           aria-describedby={undefined}
           onCloseAutoFocus={restore}
         >
@@ -181,7 +181,7 @@ export function ShortcutsDialog() {
               </Dialog.Title>
             </div>
             <Dialog.Close
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full transition-colors hover:bg-bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
               aria-label="Close dialog"
             >
               <X className="w-5 h-5 text-text-tertiary" aria-hidden="true" />

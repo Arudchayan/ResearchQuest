@@ -23,7 +23,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
@@ -50,7 +50,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
@@ -80,7 +80,7 @@ jobs:
           package_json_file: researchquest/package.json
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - name: Install dependencies
@@ -99,8 +99,22 @@ jobs:
           sudo apt-get install -y postgresql-17
           /usr/lib/postgresql/17/bin/initdb --version
 
-      - name: Test (coverage thresholds 80/80/75/80)
-        run: pnpm run test:coverage:threshold
+      - name: Test with coverage thresholds
+        id: coverage
+        run: pnpm run test:coverage:threshold --coverage.reportOnFailure
+
+      - name: Write coverage summary
+        if: always() && (steps.coverage.outcome == 'success' || steps.coverage.outcome == 'failure')
+        run: node scripts/ci-coverage-summary.mjs
+
+      - name: Upload LCOV coverage
+        if: always() && (steps.coverage.outcome == 'success' || steps.coverage.outcome == 'failure')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vitest-coverage
+          path: researchquest/coverage/lcov.info
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Production build gate (vitest.build.config)
         run: pnpm run test:build
@@ -140,10 +154,50 @@ jobs:
         run: pnpm exec playwright install chromium --with-deps
 
       - name: E2E smoke (no Supabase)
+        id: e2e
         run: pnpm run test:e2e
 
+      - name: Upload e2e diagnostics
+        if: failure() && steps.e2e.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-diagnostics
+          path: |
+            researchquest/playwright-report/**/*.html
+            researchquest/playwright-report/trace/**
+            researchquest/playwright-report/**/*.zip
+            researchquest/playwright-report/**/*.png
+            researchquest/test-results/**/trace.zip
+            researchquest/test-results/**/*.png
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Upload disposable axe failure results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: axe-violations
+          path: researchquest/test-results/**/axe-violations.json
+          if-no-files-found: ignore
+
       - name: First-run click receipt (Use demo workspace)
+        id: first-run
         run: pnpm run test:first-run
+
+      - name: Upload first-run diagnostics
+        if: failure() && steps.first-run.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: first-run-diagnostics
+          path: |
+            researchquest/playwright-report/first-run/**/*.html
+            researchquest/playwright-report/first-run/trace/**
+            researchquest/playwright-report/first-run/**/*.zip
+            researchquest/playwright-report/first-run/**/*.png
+            researchquest/test-results/first-run/**/trace.zip
+            researchquest/test-results/first-run/**/*.png
+          retention-days: 7
+          if-no-files-found: ignore
 
   # PR9 item 9: serve the production bundle and prove it boots.
   preview-smoke:
@@ -165,7 +219,7 @@ jobs:
           package_json_file: researchquest/package.json
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - name: Install dependencies
@@ -181,6 +235,7 @@ jobs:
         run: pnpm run build
 
       - name: Preview smoke (vite preview + Playwright)
+        id: preview
         run: |
           pnpm exec vite preview --port 4174 --host 127.0.0.1 --strictPort > /tmp/preview.log 2>&1 &
           PREVIEW_PID=$!
@@ -190,6 +245,21 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:4174/ > /dev/null
           pnpm run preview-smoke
+
+      - name: Upload preview diagnostics
+        if: failure() && steps.preview.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-diagnostics
+          path: |
+            researchquest/playwright-report/preview/**/*.html
+            researchquest/playwright-report/preview/trace/**
+            researchquest/playwright-report/preview/**/*.zip
+            researchquest/playwright-report/preview/**/*.png
+            researchquest/test-results/preview/**/trace.zip
+            researchquest/test-results/preview/**/*.png
+          retention-days: 7
+          if-no-files-found: ignore
 
   edge-api:
     runs-on: ubuntu-latest

@@ -3,6 +3,12 @@ import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test("keeps the chooser focused during a rejected backup and permits a keyboard retry", async ({ page, context }) => {
   test.setTimeout(12000);
+  // Keep file-chooser interception on for the whole test. Playwright toggles
+  // interception (without awaiting it) as the first `filechooser` listener is
+  // added and the last removed, so between the two waitForEvent calls below it
+  // switches off and back on; a keyboard retry can win that race, open an
+  // unintercepted native dialog, and never emit `filechooser`.
+  page.on("filechooser", () => {});
   await enableDemoMode(context);
   await gotoDemoView(page, "/notes");
   await page.getByRole("button", { name: "Data & Backup" }).click();

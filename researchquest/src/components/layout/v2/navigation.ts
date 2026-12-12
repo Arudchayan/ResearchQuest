@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   BookOpen,
   CheckSquare,
   FileText,
@@ -21,4 +22,5 @@ export const libraryItems = [
   { id: "ideas", label: "Ideas", icon: Lightbulb },
   { id: "topics", label: "Topics", icon: Hash },
   { id: "feeds", label: "Feeds", icon: Inbox },
+  { id: "insights", label: "Insights", icon: BarChart3 },
 ] as const;

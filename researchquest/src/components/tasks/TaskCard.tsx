@@ -121,7 +121,7 @@ export function TaskCard({
             className={`contents sm:flex sm:flex-wrap sm:items-start sm:justify-between sm:gap-2 ${compact ? "mb-1" : "mb-2"}`}
           >
             <h2
-              className={`col-span-full row-start-1 min-w-0 break-words sm:flex-1 text-small font-semibold ${
+              className={`col-span-full row-start-1 min-w-0 wrap-break-word sm:flex-1 text-small font-semibold ${
                 task.completed
                   ? "text-text-secondary line-through"
                   : "text-text-primary"
@@ -186,7 +186,7 @@ export function TaskCard({
           {description && (
             <p
               id={descriptionId}
-              className={`col-span-full ${hasLongDescription && !descriptionExpanded ? "hidden sm:block" : ""} ${compact ? "mb-2 text-caption" : "mb-3 text-small"} break-words ${task.completed ? "text-text-tertiary" : "text-text-secondary"}`}
+              className={`col-span-full ${hasLongDescription && !descriptionExpanded ? "hidden sm:block" : ""} ${compact ? "mb-2 text-caption" : "mb-3 text-small"} wrap-break-word ${task.completed ? "text-text-tertiary" : "text-text-secondary"}`}
             >
               {highlightMatch(description, highlightQuery)}
             </p>
