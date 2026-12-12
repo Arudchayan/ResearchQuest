@@ -219,6 +219,27 @@ describe("DataManagementDialog", () => {
     expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument();
   });
 
+  it("blocks a selected topic group until its failed connection count is verified", async () => {
+    mockCount.mockImplementation(async (table) => ({
+      count: table === "topic_notes" ? null : 0, error: null,
+    }));
+    const user = await uploadBackup({
+      topics: [{ id: "topic" }],
+      topicNotes: [{ id: "note-link" }],
+      topicPapers: [{ id: "paper-link" }],
+    });
+    const retry = await screen.findByRole("button", { name: "Retry Topics check" });
+    expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument();
+    mockCount.mockClear().mockResolvedValue({ count: 0, error: null });
+
+    await user.click(retry);
+
+    expect(await screen.findByRole("button", { name: "Import 1 new record" })).toBeEnabled();
+    expect(screen.getByText("2 new topic connections will be added with Topics.")).toBeVisible();
+    expect(mockCount.mock.calls).toEqual([["topic_notes", ["note-link"]]]);
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
   it("does not offer import before the conflict check completes", async () => {
     let finishCheck!: (result: { count: number; error: null }) => void;
     mockCount.mockReturnValueOnce(new Promise((resolve) => { finishCheck = resolve; }));
