@@ -1156,20 +1156,17 @@ describe("useFeedItems paged inbox", () => {
       await act(async () => { outcome = await result.current.promoteFeedItem(item.id, "paper"); });
       expect(paperReads).toBe(reads);
       expect(fetchMock).not.toHaveBeenCalled();
-      if (mode === "link") {
-        expect(confirmSpy).toHaveBeenCalledWith('Link "Seed item" to the existing paper "Saved paper"?');
-        expect(outcome).toMatchObject({ entity: { id: saved.id } });
-        expect(linkWrite.update).toHaveBeenCalledTimes(1);
-      } else {
-        expect(outcome).toBeNull();
-        expect(linkWrite.update).not.toHaveBeenCalled();
-        if (mode === "create") {
-          expect(confirmSpy).toHaveBeenCalledWith('Promote "Seed item" to paper? This creates a new paper.');
-        } else {
-          expect(confirmSpy).not.toHaveBeenCalled();
-          expect(toast.error).toHaveBeenCalled();
-        }
-      }
+      const prompts = {
+        link: [['Link "Seed item" to the existing paper "Saved paper"?']],
+        create: [['Promote "Seed item" to paper? This creates a new paper.']],
+        error: [],
+      };
+      expect(confirmSpy.mock.calls).toEqual(prompts[mode as keyof typeof prompts]);
+      expect(outcome).toEqual(mode === "link"
+        ? expect.objectContaining({ entity: expect.objectContaining({ id: saved.id }) })
+        : null);
+      expect(linkWrite.update).toHaveBeenCalledTimes(mode === "link" ? 1 : 0);
+      expect(toast.error).toHaveBeenCalledTimes(mode === "error" ? 1 : 0);
     } finally {
       confirmSpy.mockRestore();
     }
