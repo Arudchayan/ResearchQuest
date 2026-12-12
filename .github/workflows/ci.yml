@@ -276,6 +276,11 @@ jobs:
       - name: API gateway unit tests
         run: deno test --allow-env supabase/functions/api/tests/
 
+      - name: Paper and research Edge handler tests (offline)
+        run: >-
+          deno test --cached-only --no-lock --deny-net --allow-env
+          supabase/functions/fetch-paper/ supabase/functions/deep-research/
+
       - name: OpenAPI fixture present
         run: test -f supabase/functions/api/openapi.fixture.yaml
 

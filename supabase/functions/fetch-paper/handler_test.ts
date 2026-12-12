@@ -1,0 +1,129 @@
+import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import {
+  assertError,
+  fixture,
+  testRequestBoundary,
+} from "../_shared/edge-paper-test-fixtures.ts";
+import { handleFetchPaper } from "./handler.ts";
+
+const paper = {
+  DOI: "10.1234/FIXTURE",
+  title: ["A synthetic paper"],
+  author: [{ given: "Ada", family: "Fixture" }],
+  published: { "date-parts": [[2024]] },
+  "container-title": ["Fixture journal"],
+};
+
+testRequestBoundary(
+  "fetch-paper",
+  handleFetchPaper,
+  30,
+  { query: "fixture" },
+  () => Response.json({ message: { items: [] } }),
+);
+
+Deno.test("fetch-paper: normalizes DOI and maps Crossref metadata", async () => {
+  let sawSignal = false;
+  const f = fixture(handleFetchPaper, (_url, init) => {
+    sawSignal = init?.signal instanceof AbortSignal;
+    return Response.json({ message: paper });
+  });
+  const result = await f.send({ doi: " HTTPS://doi.org/10.1234/FIXTURE " });
+  strictEqual(result.status, 200);
+  strictEqual(f.calls.length, 1);
+  strictEqual(f.calls[0].origin, "https://api.crossref.org");
+  strictEqual(
+    decodeURIComponent(f.calls[0].pathname),
+    "/works/10.1234/fixture",
+  );
+  ok(sawSignal);
+  const data = (await result.json()).data;
+  deepStrictEqual(data, {
+    doi: paper.DOI,
+    title: paper.title[0],
+    authors: ["Ada Fixture"],
+    abstract: "",
+    publicationDate: 2024,
+    sourceUrl: `https://doi.org/${paper.DOI}`,
+    containerTitle: "Fixture journal",
+    publisher: "",
+    type: "article",
+  });
+});
+
+Deno.test("fetch-paper: an empty normalized DOI and oversized query stop before transport", async () => {
+  const f = fixture(handleFetchPaper);
+  await assertError(await f.send({ doi: "doi: " }), 400, "INVALID_REQUEST");
+  await assertError(
+    await f.send({ query: "x".repeat(2001) }),
+    400,
+    "INVALID_REQUEST",
+  );
+  strictEqual(f.calls.length, 0);
+});
+
+Deno.test("fetch-paper: mismatched DOI is not returned as the requested paper", async () => {
+  const f = fixture(handleFetchPaper, () => Response.json({ message: paper }));
+  await assertError(await f.send({ doi: "10.1234/other" }), 404, "NOT_FOUND");
+});
+
+Deno.test("fetch-paper: lookup 404 and search 503 retain their documented error shapes", async () => {
+  const lookup = fixture(
+    handleFetchPaper,
+    () => new Response(null, { status: 404 }),
+  );
+  const search = fixture(
+    handleFetchPaper,
+    () => new Response(null, { status: 503 }),
+  );
+  await assertError(
+    await lookup.send({ doi: "10.1234/missing" }),
+    404,
+    "NOT_FOUND",
+  );
+  await assertError(
+    await search.send({ query: "fixture" }),
+    502,
+    "SEARCH_FAILED",
+  );
+});
+
+Deno.test("fetch-paper: clamps rows and retains supported sort and order", async () => {
+  const f = fixture(
+    handleFetchPaper,
+    () => Response.json({ message: { items: [paper] } }),
+  );
+  const result = await f.send({
+    query: "research & data",
+    rows: 500,
+    sort: "published",
+    order: "DESC",
+  });
+  strictEqual(result.status, 200);
+  deepStrictEqual(Object.fromEntries(f.calls[0].searchParams), {
+    query: "research & data",
+    rows: "100",
+    sort: "published",
+    order: "desc",
+  });
+  strictEqual((await result.json()).data[0].title, paper.title[0]);
+});
+
+Deno.test("fetch-paper: malformed provider JSON and simulated abort use the error envelope", async () => {
+  const invalid = fixture(handleFetchPaper, () => new Response("not JSON"));
+  const aborted = fixture(handleFetchPaper, () => {
+    throw new DOMException("Fixture transport aborted", "AbortError");
+  });
+  await assertError(
+    await invalid.send({ query: "fixture" }),
+    500,
+    "FUNCTION_ERROR",
+  );
+  await assertError(
+    await aborted.send({ query: "fixture" }),
+    500,
+    "FUNCTION_ERROR",
+  );
+  strictEqual(invalid.calls.length, 1);
+  strictEqual(aborted.calls.length, 1);
+});
