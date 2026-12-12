@@ -39,6 +39,7 @@ export interface CachedList<T> {
 // ---------------------------------------------------------------------------
 
 const memoryStore = new Map<string, CacheEnvelope>();
+const uncommitted = new WeakMap<CacheEnvelope, "pending" | "memory-only">();
 
 function idbAvailable(): boolean {
   try {
@@ -69,22 +70,15 @@ function idbRequest<T>(make: (store: IDBObjectStore) => IDBRequest<T>): Promise<
   return openDb().then(
     (db) =>
       new Promise<T>((resolve, reject) => {
-        let settled = false;
+        let result: T;
         const tx = db.transaction(STORE_NAME, "readwrite");
-        tx.oncomplete = () => db.close();
+        tx.oncomplete = () => {
+          db.close();
+          resolve(result);
+        };
         tx.onabort = () => {
           db.close();
-          if (!settled) {
-            settled = true;
-            reject(tx.error ?? new Error("IndexedDB transaction aborted"));
-          }
-        };
-        tx.onerror = () => {
-          db.close();
-          if (!settled) {
-            settled = true;
-            reject(tx.error ?? new Error("IndexedDB transaction failed"));
-          }
+          reject(tx.error ?? new Error("IndexedDB transaction aborted"));
         };
         let request: IDBRequest<T>;
         try {
@@ -99,35 +93,61 @@ function idbRequest<T>(make: (store: IDBObjectStore) => IDBRequest<T>): Promise<
           return;
         }
         request.onsuccess = () => {
-          settled = true;
-          resolve(request.result);
+          // A successful request can still be rolled back by the transaction.
+          result = request.result;
         };
         request.onerror = () => {
-          settled = true;
           reject(request.error ?? new Error("IndexedDB request failed"));
         };
       }),
   );
 }
 
+function isValidEnvelope(value: CacheEnvelope | null | undefined): value is CacheEnvelope {
+  return value != null
+    && value.version === LIST_CACHE_VERSION
+    && Number.isFinite(value.fetchedAt)
+    && Array.isArray(value.data);
+}
+
 async function backendGet(key: string): Promise<CacheEnvelope | null> {
   if (!idbAvailable()) return memoryStore.get(key) ?? null;
+  const atReadStart = memoryStore.get(key);
+  let disk: CacheEnvelope | undefined;
   try {
-    const value = await idbRequest<CacheEnvelope | undefined>((store) =>
-      store.get(key),
-    );
-    return value ?? null;
+    disk = await idbRequest<CacheEnvelope | undefined>((store) => store.get(key));
   } catch {
     return memoryStore.get(key) ?? null;
   }
+
+  const local = memoryStore.get(key);
+  const state = local && uncommitted.get(local);
+  // A read that started before a write cannot retire that write's snapshot.
+  const canUpdateMemory = local && local === atReadStart && state !== "pending";
+  if (!isValidEnvelope(disk)) {
+    // A successful read with no usable row is authoritative for committed entries.
+    if (isValidEnvelope(local) && state) return local;
+    if (canUpdateMemory) memoryStore.delete(key);
+    return null;
+  }
+  if (isValidEnvelope(local) && state && local.fetchedAt >= disk.fetchedAt) return local;
+  // A newer disk row supersedes an older, settled memory-only write.
+  if (canUpdateMemory) memoryStore.set(key, disk);
+  return disk;
 }
 
 async function backendSet(key: string, envelope: CacheEnvelope): Promise<void> {
   memoryStore.set(key, envelope);
-  if (!idbAvailable()) return;
+  uncommitted.set(envelope, "pending");
+  if (!idbAvailable()) {
+    uncommitted.set(envelope, "memory-only");
+    return;
+  }
   try {
     await idbRequest((store) => store.put(envelope, key));
+    uncommitted.delete(envelope);
   } catch {
+    uncommitted.set(envelope, "memory-only");
     // Memory copy above is the fallback; never throw for cache writes.
   }
 }
@@ -156,8 +176,7 @@ export async function readListCache<T>(
   } catch {
     return null;
   }
-  if (!envelope || envelope.version !== LIST_CACHE_VERSION) return null;
-  if (!Array.isArray(envelope.data)) return null;
+  if (!envelope) return null;
   const age = Date.now() - envelope.fetchedAt;
   return { data: envelope.data as T[], stale: age > ttlMs };
 }
