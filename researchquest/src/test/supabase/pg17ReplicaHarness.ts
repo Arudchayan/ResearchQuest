@@ -6,7 +6,8 @@
  * followed by 1765800000. Spawns an ephemeral initdb cluster. CI installs
  * PostgreSQL 17 so live cases run with 0 skipped.
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -47,6 +48,7 @@ export interface Replica {
   exec: (sql: string) => string;
   execAs: (uid: string | null, sql: string) => string;
   jsonAs: <T>(uid: string | null, sql: string) => T;
+  openSession: () => ReturnType<typeof spawn>;
   stop: () => void;
 }
 
@@ -275,7 +277,7 @@ CREATE TRIGGER update_user_profiles_updated_at
   FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
 `;
 
-export function startReplica(opts?: { through?: "1765700000" | "1765800000" }): Replica {
+export function startReplica(opts?: { through?: "1765700000" | "1765800000"; tcpPort?: number }): Replica {
   const bin = pg17BinDir();
   if (!bin) {
     throw new Error("PostgreSQL 17 binaries not found");
@@ -288,43 +290,60 @@ export function startReplica(opts?: { through?: "1765700000" | "1765800000" }): 
   const pgCtl = path.join(bin, "pg_ctl");
   const psql = path.join(bin, "psql");
 
-  execFileSync("mkdir", ["-p", sockDir]);
-  execFileSync(initdb, [
-    "-D",
-    dataDir,
-    "--auth-local=trust",
-    "--auth-host=trust",
-    "--no-sync",
-    "--locale=C",
-    "--encoding=UTF8",
-  ]);
+  const tcpPort = opts?.tcpPort;
+  if (tcpPort !== undefined && (!Number.isInteger(tcpPort) || tcpPort < 1024 || tcpPort > 65_535)) {
+    throw new Error("Replica TCP port must be an unprivileged port");
+  }
+  const tcp = tcpPort !== undefined;
+  const password = tcp ? randomBytes(24).toString("hex") : undefined;
+  const initPasswordFile = path.join(root, "admin-password");
+  if (password) writeFileSync(initPasswordFile, password, { mode: 0o600 });
+  const psqlEnv = { ...process.env, ...(password ? { PGPASSWORD: password } : {}) };
 
-  execFileSync(pgCtl, [
-    "-D",
-    dataDir,
-    "-l",
-    logFile,
-    "-o",
-    `-k ${sockDir} -c listen_addresses='' -c unix_socket_directories=${sockDir}`,
-    "start",
-    "-w",
-  ]);
+  const stop = () => {
+    try {
+      execFileSync(pgCtl, ["-D", dataDir, "stop", "-m", "fast", "-w"], { stdio: "ignore" });
+    } catch {
+      /* cluster already gone */
+    }
+    rmSync(root, { recursive: true, force: true });
+  };
 
   const psqlArgs = [
-    "-h",
-    sockDir,
-    "-d",
-    "postgres",
-    "-v",
-    "ON_ERROR_STOP=1",
+    "-h", tcp ? "127.0.0.1" : sockDir,
+    ...(tcp ? ["-p", String(tcpPort), "-U", "rq_fixture_admin"] : []),
+    "-d", "postgres",
+    "-v", "ON_ERROR_STOP=1",
     "--no-psqlrc",
     "-q",
   ];
+  try {
+    execFileSync("mkdir", ["-p", sockDir]);
+    execFileSync(initdb, [
+      "-D", dataDir,
+      ...(tcp
+        ? ["--auth=scram-sha-256", "--username=rq_fixture_admin", `--pwfile=${initPasswordFile}`]
+        : ["--auth-local=trust", "--auth-host=trust"]),
+      "--no-sync", "--locale=C", "--encoding=UTF8",
+    ]);
+    rmSync(initPasswordFile, { force: true });
+    execFileSync(pgCtl, [
+      "-D", dataDir, "-l", logFile,
+      "-o", tcp
+        ? `-h 127.0.0.1 -p ${tcpPort} -c unix_socket_directories=''`
+        : `-k ${sockDir} -c listen_addresses='' -c unix_socket_directories=${sockDir}`,
+      "start", "-w",
+    ]);
+  } catch (error) {
+    stop();
+    throw error;
+  }
 
   const exec = (sql: string): string => {
     try {
       return execFileSync(psql, [...psqlArgs, "-t", "-A", "-c", sql], {
         encoding: "utf8",
+        env: psqlEnv,
         maxBuffer: 10 * 1024 * 1024,
       });
     } catch (error) {
@@ -337,21 +356,27 @@ export function startReplica(opts?: { through?: "1765700000" | "1765800000" }): 
   const execFile = (file: string) => {
     execFileSync(psql, [...psqlArgs, "-f", file], {
       encoding: "utf8",
+      env: psqlEnv,
       maxBuffer: 10 * 1024 * 1024,
     });
   };
 
-  const bootstrapFile = path.join(root, "bootstrap.sql");
-  writeFileSync(bootstrapFile, BOOTSTRAP_SQL);
-  execFile(bootstrapFile);
-  execFile(path.join(repoRoot, "supabase/migrations/1765700000_reconcile_unapplied_master_delta.sql"));
-  if ((opts?.through ?? "1765800000") === "1765800000") {
-    execFile(path.join(repoRoot, "supabase/migrations/1765800000_xp_integrity_hardening.sql"));
+  try {
+    const bootstrapFile = path.join(root, "bootstrap.sql");
+    writeFileSync(bootstrapFile, BOOTSTRAP_SQL);
+    execFile(bootstrapFile);
+    execFile(path.join(repoRoot, "supabase/migrations/1765700000_reconcile_unapplied_master_delta.sql"));
+    if ((opts?.through ?? "1765800000") === "1765800000") {
+      execFile(path.join(repoRoot, "supabase/migrations/1765800000_xp_integrity_hardening.sql"));
+    }
+    exec(`
+      INSERT INTO auth.users (id) VALUES ('${USER_A}'), ('${USER_B}')
+      ON CONFLICT (id) DO NOTHING;
+    `);
+  } catch (error) {
+    stop();
+    throw error;
   }
-  exec(`
-    INSERT INTO auth.users (id) VALUES ('${USER_A}'), ('${USER_B}')
-    ON CONFLICT (id) DO NOTHING;
-  `);
 
   const execAs = (uid: string | null, sql: string): string => {
     const prelude =
@@ -371,16 +396,11 @@ export function startReplica(opts?: { through?: "1765700000" | "1765800000" }): 
     return JSON.parse(line) as T;
   };
 
-  const stop = () => {
-    try {
-      execFileSync(pgCtl, ["-D", dataDir, "stop", "-m", "fast", "-w"]);
-    } catch {
-      /* cluster already gone */
-    }
-    rmSync(root, { recursive: true, force: true });
-  };
-
-  return { exec, execAs, jsonAs, stop };
+  const openSession = () => spawn(psql, [...psqlArgs, "-t", "-A"], {
+    env: psqlEnv,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  return { exec, execAs, jsonAs, openSession, stop };
 }
 
 export type AwardRow = {
