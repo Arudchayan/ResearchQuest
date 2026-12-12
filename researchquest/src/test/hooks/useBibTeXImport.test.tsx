@@ -117,6 +117,26 @@ describe("useBibTeXImport retain-on-partial", () => {
     );
   });
 
+  it("logs only a fixed operation label when a single import fails in production", async () => {
+    const title = "Synthetic private bibliography title";
+    const onAdd = vi.fn().mockRejectedValue(new Error("Synthetic private provider detail"));
+    const output = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("DEV", false);
+    try {
+      const { result } = renderHook(() => useBibTeXImport(onAdd));
+      const file = makeFile("papers.bib", "", `@article{private, title = {${title}}}`);
+      await act(async () => { await result.current.handleFileChange(file); });
+      await act(async () => { expect(await result.current.handleImport()).toBe(0); });
+      expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ title }));
+      expect(output.mock.calls).toEqual([["[RQ] Failed to import paper"]]);
+      expect(result.current.importStats).toEqual({ success: 0, failed: 1 });
+      expect(result.current.selectedEntryIds.has("private")).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      output.mockRestore();
+    }
+  });
+
   it("clears list only when failedCount === 0", async () => {
     const onAdd = vi.fn().mockResolvedValue({ id: "p" });
     const { result } = renderHook(() => useBibTeXImport(onAdd));
