@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { useDataSync } from "../../hooks/useDataSync";
 import { useAppStore } from "../../store/appStore";
 import { mockIdea, mockPaper, mockSupabaseClient } from "../mocks/supabase";
-import { cacheKeyForList, clearListCache, writeListCache } from "../../lib/idbCache";
+import { cacheKeyForList, clearListCache, forgetDeletedAccountCache, writeListCache } from "../../lib/idbCache";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { useActivityStore } from "../../store/activityStore";
 import type { Note } from "../../types/database";
@@ -42,6 +42,9 @@ describe("useDataSync sync errors", () => {
       notes: [],
       papers: [],
       ideas: [],
+      selectedNote: null,
+      selectedPaper: null,
+      selectedIdea: null,
       notesLoading: false,
       papersLoading: false,
       ideasLoading: false,
@@ -181,6 +184,46 @@ describe("useDataSync sync errors", () => {
     expect(useAppStore.getState().notesLoading).toBe(false);
   });
 
+  test("forgetting an active account clears its library state and ignores a pending refresh", async () => {
+    const owner = "forgotten-library-owner";
+    const existing = { ...cachedNote, user_id: owner };
+    await writeListCache(cacheKeyForList("notes", owner), [existing]);
+
+    let finishRead!: (value: { data: Note[]; error: null }) => void;
+    const pendingRead = new Promise<{ data: Note[]; error: null }>((resolve) => {
+      finishRead = resolve;
+    });
+    const pendingQuery = queryResult<Note>({ data: null, error: null });
+    pendingQuery.then = pendingRead.then.bind(pendingRead);
+    mockSupabaseClient.from.mockImplementation((table: string) =>
+      table === "notes" ? pendingQuery : queryResult({ data: [], error: null }),
+    );
+
+    renderHook(() => useDataSync(owner));
+    await waitFor(() => expect(useAppStore.getState().notes).toEqual([existing]));
+    await waitFor(() => expect(mockSupabaseClient.from).toHaveBeenCalledWith("notes"));
+    act(() => useAppStore.getState().setSelectedNote(existing));
+
+    await act(async () => { await forgetDeletedAccountCache(owner); });
+    expect(useAppStore.getState().selectedNote).toBeNull();
+    expect(useAppStore.getState().notes).toEqual([]);
+
+    await act(async () => finishRead({ data: [existing], error: null }));
+    expect(useAppStore.getState().notes).toEqual([]);
+    expect(useAppStore.getState().notesLoading).toBe(false);
+  });
+
+  test("forgetting another account leaves the current library alone", async () => {
+    mockSupabaseClient.from.mockImplementation((table: string) =>
+      queryResult({ data: table === "notes" ? [cachedNote] : [], error: null }),
+    );
+    renderHook(() => useDataSync("user-1"));
+    await waitFor(() => expect(useAppStore.getState().notes).toEqual([cachedNote]));
+
+    await act(async () => { await forgetDeletedAccountCache("different-library-owner"); });
+    expect(useAppStore.getState().notes).toEqual([cachedNote]);
+  });
+
   test("retry does not restore a cached note that has since been removed", async () => {
     await writeListCache(cacheKeyForList("notes", "user-1"), [cachedNote]);
     mockSupabaseClient.from.mockImplementation((table: string) =>
@@ -310,6 +353,36 @@ test.each(["delete", "local delete", "account change"])("discards stale older ro
   await act(async () => { release({ data: [older, linked], error: null }); await reading; });
   expect(useAppStore.getState().notes).toEqual(reason === "account change" ? [foreign] : [...firstPage, linked]);
   expect(notes).toHaveBeenCalledTimes(reason === "account change" ? 3 : 2);
+});
+
+test("forgetting an account removes the Load Older control and discards its pending page", async () => {
+  vi.clearAllMocks();
+  const owner = "forgotten-paged-library-owner";
+  let release!: (value: { data: Note[]; error: null }) => void;
+  const pending = new Promise<{ data: Note[]; error: null }>(resolve => { release = resolve; });
+  const pendingQuery = queryResult<Note>({ data: [], error: null });
+  pendingQuery.then = pending.then.bind(pending);
+  const notes = vi.fn()
+    .mockReturnValueOnce(queryResult({
+      data: firstPage.map(row => ({ ...row, user_id: owner })), error: null,
+    }))
+    .mockReturnValueOnce(pendingQuery);
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "notes" ? notes() : queryResult({ data: [], error: null }));
+  renderHook(() => useDataSync(owner));
+  await waitFor(() => expect(control()).toBeDefined());
+  let reading!: Promise<void>;
+  act(() => { reading = control()!.loadOlder(); });
+  await waitFor(() => expect(notes).toHaveBeenCalledTimes(2));
+
+  await act(async () => { await forgetDeletedAccountCache(owner); });
+  expect(control()).toBeUndefined();
+  await act(async () => {
+    release({ data: [{ ...older, user_id: owner }], error: null });
+    await reading;
+  });
+  expect(useAppStore.getState().notes).toEqual([]);
+  expect(control()).toBeUndefined();
 });
 
 test("admits an unseen Idea promoted above the raw page boundary", async () => {
@@ -481,4 +554,30 @@ test("shares one indexed 84-day daily-log read and ignores a late previous owner
   await act(async () => resolveOld({ data: [{ date: key(now), xp_earned: 99 }], error: null }));
   expect(useAppStore.getState().xpToday).toBe(54);
   expect(useActivityStore.getState().snapshot).toMatchObject({ owner: "two", status: "ready" });
+});
+
+test("deleting an owner clears activity and ignores a pending daily-log response", async () => {
+  const owner = "pending-activity-deleted-owner";
+  type Result = { data: { date: string; xp_earned: number }[]; error: null };
+  let resolveActivity!: (result: Result) => void;
+  const activity = queryResult({ data: [], error: null });
+  activity.then = (fn: (result: Result) => unknown) =>
+    new Promise<Result>((resolve) => { resolveActivity = resolve; }).then(fn);
+  const reads = vi.fn().mockReturnValue(activity);
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "daily_logs" ? reads() : queryResult({ data: [], error: null }),
+  );
+  renderHook(() => useDataSync(owner));
+
+  await waitFor(() => expect(resolveActivity).toBeTypeOf("function"));
+  const snapshot = useActivityStore.getState().snapshot;
+  expect(snapshot).toMatchObject({ owner, status: "loading" });
+  const date = snapshot!.date;
+  const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  await act(async () => { await forgetDeletedAccountCache(owner); });
+  await act(async () => resolveActivity({ data: [{ date: key, xp_earned: 99 }], error: null }));
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(reads).toHaveBeenCalledTimes(1);
+  expect(useAppStore.getState().xpToday).toBe(0);
+  expect(useActivityStore.getState().snapshot).toBeNull();
 });

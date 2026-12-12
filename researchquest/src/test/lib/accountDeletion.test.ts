@@ -1,0 +1,62 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { deleteOwnAccount } from "../../lib/accountDeletion";
+import { cacheKeyForList, readListCache, writeListCache } from "../../lib/idbCache";
+
+const auth = vi.hoisted(() => ({
+  getSession: vi.fn(),
+  signOut: vi.fn(),
+  invoke: vi.fn(),
+}));
+
+vi.mock("../../lib/supabase", () => ({
+  supabase: { auth, functions: { invoke: auth.invoke } },
+}));
+
+function session(userId: string) {
+  return { data: { session: { user: { id: userId }, access_token: "test-token" } }, error: null };
+}
+
+describe("account deletion client", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it("removes the deleted owner's lists and persisted app state only after the server receipt", async () => {
+    const userId = "deletion-client-fixture";
+    const deletedKey = cacheKeyForList("notes", userId);
+    const otherKey = cacheKeyForList("notes", "other-fixture");
+    await writeListCache(deletedKey, ["deleted note"]);
+    await writeListCache(otherKey, ["other note"]);
+    localStorage.setItem("researchquest-focus-timer", "fixture");
+    localStorage.setItem("unrelated", "keep");
+    auth.getSession.mockResolvedValue(session(userId));
+    auth.signOut.mockResolvedValue({ error: null });
+    auth.invoke.mockResolvedValueOnce({ data: null, error: new Error("not confirmed") });
+    await expect(deleteOwnAccount(userId, "DELETE", "synthetic")).rejects.toThrow("could not be confirmed");
+    expect(auth.signOut).not.toHaveBeenCalled();
+    expect((await readListCache(deletedKey))?.data).toEqual(["deleted note"]);
+    expect(localStorage.getItem("researchquest-focus-timer")).toBe("fixture");
+
+    auth.invoke.mockResolvedValue({ data: { deleted: true }, error: null });
+    await expect(deleteOwnAccount(userId, "DELETE", "synthetic")).resolves.toEqual({ localCleanupFailed: false });
+    expect(auth.invoke).toHaveBeenLastCalledWith("delete-account", {
+      headers: { Authorization: "Bearer test-token" },
+      body: { confirmation: "DELETE", password: "synthetic" },
+    });
+    expect(auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: "local" });
+    await writeListCache(deletedKey, ["late response"]);
+    expect(await readListCache(deletedKey)).toBeNull();
+    expect((await readListCache(otherKey))?.data).toEqual(["other note"]);
+    expect(localStorage.getItem("researchquest-focus-timer")).toBeNull();
+    expect(localStorage.getItem("unrelated")).toBe("keep");
+  });
+
+  it("does not send a deletion request if a different user is now signed in", async () => {
+    auth.getSession.mockResolvedValue(session("different-user"));
+    await expect(deleteOwnAccount("old-user", "DELETE", "synthetic")).rejects.toThrow("session changed");
+    expect(auth.invoke).not.toHaveBeenCalled();
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+});

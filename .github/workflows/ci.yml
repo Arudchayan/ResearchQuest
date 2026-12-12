@@ -276,6 +276,9 @@ jobs:
       - name: API gateway unit tests
         run: deno test --allow-env supabase/functions/api/tests/
 
+      - name: Account deletion unit tests
+        run: deno test --allow-env supabase/functions/delete-account/
+
       - name: OpenAPI fixture present
         run: test -f supabase/functions/api/openapi.fixture.yaml
 

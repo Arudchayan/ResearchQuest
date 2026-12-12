@@ -31,3 +31,8 @@ verify_jwt = true
 enabled = true
 # Retired 410 stub. Platform JWT on so the old Admin API path cannot return.
 verify_jwt = true
+
+[functions.delete-account]
+enabled = true
+# Require platform JWT and verify the user's identity again in the handler.
+verify_jwt = true
