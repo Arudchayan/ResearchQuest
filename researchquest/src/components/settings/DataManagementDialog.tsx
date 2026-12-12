@@ -8,7 +8,7 @@ import { isDemoMode, supabase } from "../../lib/supabase";
 import { useAppStore } from "../../store/appStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { resetTopicsCache } from "../../hooks/useTopics";
-import { downloadClearBackup } from "../../utils/clearBackup";
+import { clearBackedUpResearchData, downloadClearBackup, type ClearBackupReceipt } from "../../utils/clearBackup";
 import { isBackupQuest } from "../../utils/backupQuest";
 import { readOwnedRows } from "../../utils/backupRows";
 import { exportData } from "../../utils/export";
@@ -157,6 +157,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const clearBackupInFlight = useRef(false);
   const [clearBackupStatus, setClearBackupStatus] = useState<"idle" | "running" | "downloaded" | "failed">("idle");
   const [clearBackupError, setClearBackupError] = useState("");
+  const clearReceipt = useRef<ClearBackupReceipt | null>(null);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [importResult, setImportResult] = useState<{ readonly imported: number; readonly skipped: number } | null>(null);
   const [validationMessage, setValidationMessage] = useState("");
@@ -265,10 +266,13 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const backupBeforeClear = async () => {
     if (!isDemoMode || !user?.id || clearBackupInFlight.current || isClearing) return;
     clearBackupInFlight.current = true;
+    clearReceipt.current = null;
     setClearBackupStatus("running");
     setClearBackupError("");
     try {
-      await downloadClearBackup(user.id);
+      const receipt = await downloadClearBackup(user.id);
+      if (useAppStore.getState().user?.id !== receipt.ownerId) throw new Error("Your account changed. Download a new backup.");
+      clearReceipt.current = receipt;
       setClearBackupStatus("downloaded");
     } catch (caught) {
       setClearBackupStatus("failed");
@@ -279,15 +283,43 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   };
 
   const clearAllData = async () => {
-    if (!isDemoMode || !user?.id || clearBackupInFlight.current || clearBackupStatus === "failed") return;
+    const receipt = clearReceipt.current;
+    if (!isDemoMode || !receipt || receipt.ownerId !== user?.id || clearBackupInFlight.current) return;
+    clearBackupInFlight.current = true;
     setIsClearing(true);
+    setClearBackupError("");
     try {
-      for (const table of ["topic_notes", "topic_papers", "topic_ideas", "topic_quests", "notes", "papers", "ideas", "tasks", "topics"]) {
-        const { error: deleteError } = await supabase.from(table).delete().eq("user_id", user.id);
-        if (deleteError) throw deleteError;
+      const result = await clearBackedUpResearchData(receipt);
+      if (useAppStore.getState().user?.id !== receipt.ownerId) return;
+      if (result === "stale" || result === "ownership_conflict") {
+        clearReceipt.current = null;
+        setClearBackupStatus("failed");
+        setClearBackupError(result === "stale"
+          ? "Your research data changed after the download. Download a fresh backup."
+          : "A related record could not be cleared safely. Contact support before trying again.");
+        return;
       }
-      useAppStore.setState({ notes: [], papers: [], ideas: [], tasks: [], topics: {} }); resetTopicsCache(); setShowClearConfirm(false); toast.success("Research data cleared");
-    } catch (caught) { setError(caught instanceof Error ? caught : new Error("Could not clear research data.")); } finally { setIsClearing(false); }
+      if (result === "busy") {
+        setClearBackupError("The workspace is busy. No data was deleted. Retry this confirmation.");
+        return;
+      }
+
+      // Reconcile from the server instead of blanking the store. A replay can
+      // arrive after another tab has already created new, unrelated records.
+      const { retryDataSync } = useAppStore.getState();
+      resetTopicsCache();
+      for (const resource of ["notes", "papers", "ideas", "tasks", "topics"] as const) {
+        retryDataSync(resource);
+      }
+      clearReceipt.current = null;
+      setShowClearConfirm(false);
+      toast.success(result === "replayed" ? "Your earlier clear completed" : "Research data cleared");
+    } catch (caught) {
+      setClearBackupError(caught instanceof Error ? caught.message : "Could not confirm the clear. Retry this confirmation.");
+    } finally {
+      clearBackupInFlight.current = false;
+      setIsClearing(false);
+    }
   };
 
   const panelError = error ? <ErrorFallback error={error} resetError={() => setError(null)} title="Data management needs attention" showHomeButton={false} /> : null;
@@ -334,16 +366,16 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
             </div></div></section>
             <ImportPreviewActions newRecords={newRecords} newTopicLinks={newTopicLinks} newQuests={newQuests} selectedRecords={selectedRecords} isImporting={isImporting} onCancel={resetImport} onImport={handleImport} />
             </>}</div>}</Tabs.Content>
-          <Tabs.Content value="clear" className="space-y-5 outline-hidden">{isDemoMode ? <><section className="rounded-surface border border-destructive bg-destructive-bg p-4"><div className="flex gap-3"><Trash2 className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" /><div><h3 className="text-small font-medium text-destructive">Permanently clear research data</h3><p className="mt-1 text-small text-text-secondary">This deletes {exportCounts.notes} notes, {exportCounts.papers} papers, {exportCounts.ideas} ideas, {tasks.length} tasks, {Object.keys(topics).length} topics, and all topic connections and review quests from this account. This cannot be undone.</p></div></div></section><div className="flex justify-end"><button ref={clearButtonRef} onClick={() => { if (!isDemoMode) return; setClearBackupStatus("idle"); setClearBackupError(""); setShowClearConfirm(true); }} disabled={!user?.id} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-destructive px-4 py-2 text-small font-medium text-destructive-foreground hover:bg-destructive-hover focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"><Trash2 className="h-4 w-4" aria-hidden="true" />Clear all data</button></div></> : <section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><h3 className="text-small font-medium text-text-primary">Clear all data is temporarily unavailable</h3><p className="mt-1 text-small text-text-secondary">Your data can still be downloaded. Open Export Data and choose Download Backup.</p></section>}</Tabs.Content>
+          <Tabs.Content value="clear" className="space-y-5 outline-hidden">{isDemoMode ? <><section className="rounded-surface border border-destructive bg-destructive-bg p-4"><div className="flex gap-3"><Trash2 className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" /><div><h3 className="text-small font-medium text-destructive">Permanently clear research data</h3><p className="mt-1 text-small text-text-secondary">This deletes {exportCounts.notes} notes, {exportCounts.papers} papers, {exportCounts.ideas} ideas, {tasks.length} tasks, {Object.keys(topics).length} topics, and all topic connections and review quests from this account. This cannot be undone.</p></div></div></section><div className="flex justify-end"><button ref={clearButtonRef} onClick={() => { if (!isDemoMode) return; clearReceipt.current = null; setClearBackupStatus("idle"); setClearBackupError(""); setShowClearConfirm(true); }} disabled={!user?.id} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-destructive px-4 py-2 text-small font-medium text-destructive-foreground hover:bg-destructive-hover focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"><Trash2 className="h-4 w-4" aria-hidden="true" />Clear all data</button></div></> : <section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><h3 className="text-small font-medium text-text-primary">Clear all data is temporarily unavailable</h3><p className="mt-1 text-small text-text-secondary">Your data can still be downloaded. Open Export Data and choose Download Backup.</p></section>}</Tabs.Content>
         </>}</div></Tabs.Root>
     </Dialog.Content></Dialog.Portal></Dialog.Root>
-    <ConfirmDialog isOpen={isDemoMode && showClearConfirm} onClose={() => { if (!clearBackupInFlight.current) setShowClearConfirm(false); }} onCloseAutoFocus={(event) => { event.preventDefault(); clearButtonRef.current?.focus({ preventScroll: true }); }} onConfirm={clearAllData} title="Clear all research data" message="This will permanently delete all your notes, papers, ideas, tasks, topics, and their connections, plus all review quests. This cannot be undone." confirmText="Delete everything" cancelText="Keep my data" variant="danger" isLoading={isClearing} disableConfirm={clearBackupStatus === "running" || clearBackupStatus === "failed"}
+    <ConfirmDialog isOpen={isDemoMode && showClearConfirm} onClose={() => { if (!clearBackupInFlight.current) setShowClearConfirm(false); }} onCloseAutoFocus={(event) => { event.preventDefault(); clearButtonRef.current?.focus({ preventScroll: true }); }} onConfirm={clearAllData} title="Clear all research data" message="Download and check your backup first. Confirming then permanently deletes the backed-up notes, papers, ideas, tasks, topics, connections, and review quests." confirmText="Delete everything" cancelText="Keep my data" variant="danger" isLoading={isClearing} disableConfirm={clearBackupStatus !== "downloaded" || clearReceipt.current?.ownerId !== user?.id}
       supplementalAction={<section aria-label="Back up before deleting" className="space-y-2">
         <button type="button" disabled={clearBackupStatus === "running" || isClearing} onClick={() => void backupBeforeClear()} className="rounded-control border border-border-moderate px-3 py-2 text-small font-medium disabled:opacity-50">
           {clearBackupStatus === "running" ? "Preparing backup…" : clearBackupStatus === "failed" ? "Retry backup" : "Download a backup first"}
         </button>
         {clearBackupStatus === "downloaded" && <p role="status">Backup download started. Check that the file saved before confirming deletion.</p>}
-        {clearBackupStatus === "failed" && <p role="alert">{clearBackupError} No data was deleted.</p>}
+        {clearBackupError && <p role="alert">{clearBackupError}{clearBackupStatus === "failed" ? " No data was deleted." : ""}</p>}
       </section>} />
   </>;
 }

@@ -1,17 +1,39 @@
-import { readOwnedRows } from "./backupRows";
+import { supabase } from "../lib/supabase";
 import { downloadBackup, type ExportData } from "./export";
 
 type BackupRows = Omit<ExportData, "metadata" | "user">;
-const tables = {
-  notes: "notes", papers: "papers", ideas: "ideas", tasks: "tasks", topics: "topics",
-  topicNotes: "topic_notes", topicPapers: "topic_papers", topicIdeas: "topic_ideas", topicQuests: "topic_quests",
-} as const satisfies Record<keyof BackupRows, string>;
+const collections = [
+  "notes", "papers", "ideas", "tasks", "topics",
+  "topicNotes", "topicPapers", "topicIdeas", "topicQuests",
+] as const satisfies ReadonlyArray<keyof BackupRows>;
 
-export async function downloadClearBackup(userId: string): Promise<void> {
-  const entries = await Promise.all(Object.entries(tables).map(async ([key, table]) =>
-    [key, await readOwnedRows(table, userId)] as const,
-  ));
-  const rows = Object.fromEntries(entries) as BackupRows;
+export interface ClearBackupReceipt {
+  ownerId: string;
+  fingerprint: string;
+  attemptId: string;
+}
+
+export async function downloadClearBackup(userId: string): Promise<ClearBackupReceipt> {
+  const { data, error } = await supabase.rpc("research_clear_snapshot");
+  if (error || !data) throw new Error("Could not read a complete backup. Try again.");
+  const snapshot = data as { fingerprint?: unknown; rows?: Record<string, unknown> };
+  if (typeof snapshot.fingerprint !== "string" || !/^[0-9a-f]{64}$/.test(snapshot.fingerprint)
+    || !snapshot.rows || typeof snapshot.rows !== "object") {
+    throw new Error("The backup response was incomplete. Try again.");
+  }
+  for (const name of collections) {
+    const collection = snapshot.rows[name];
+    const ids = new Set<string>();
+    if (!Array.isArray(collection) || collection.some((row: { id?: unknown; user_id?: unknown } | null) => {
+      if (!row || row.user_id !== userId || typeof row.id !== "string" || !row.id || ids.has(row.id)) return true;
+      ids.add(row.id);
+      return false;
+    })) {
+      throw new Error("The backup response was incomplete. Try again.");
+    }
+  }
+  const rows = Object.fromEntries(collections.map((name) => [name, snapshot.rows?.[name]])) as BackupRows;
+  const attemptId = crypto.randomUUID();
   const topicIds = new Set(rows.topics.map(({ id }) => id));
   const noteIds = new Set(rows.notes.map(({ id }) => id));
   const paperIds = new Set(rows.papers.map(({ id }) => id));
@@ -23,4 +45,18 @@ export async function downloadClearBackup(userId: string): Promise<void> {
     throw new Error("Some related records changed while the backup loaded. Try again.");
   }
   downloadBackup({ ...rows, user: null }, { requireRestorable: true });
+  return { ownerId: userId, fingerprint: snapshot.fingerprint, attemptId };
+}
+
+export type ClearResult = "cleared" | "replayed" | "stale" | "busy" | "ownership_conflict";
+
+export async function clearBackedUpResearchData(receipt: ClearBackupReceipt): Promise<ClearResult> {
+  const { data, error } = await supabase.rpc("research_clear_if_current", {
+    p_attempt_id: receipt.attemptId,
+    p_fingerprint: receipt.fingerprint,
+  });
+  if (error || !["cleared", "replayed", "stale", "busy", "ownership_conflict"].includes(data)) {
+    throw new Error("Could not confirm whether data was cleared. Retry this same confirmation.");
+  }
+  return data as ClearResult;
 }
