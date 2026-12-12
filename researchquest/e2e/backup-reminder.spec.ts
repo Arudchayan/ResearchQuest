@@ -10,7 +10,8 @@ const firstSeenAt = "2026-12-10T12:00:00Z";
 
 test("a signed-in reminder survives cancel and clears after a real backup download", async ({ context, page }) => {
   const tables = buildDemoTables();
-  let failLaterPage = false;
+  let failSnapshot = false;
+  let snapshotRequests = 0;
   let downloads = 0;
   page.on("download", () => { downloads += 1; });
   const user = {
@@ -33,19 +34,28 @@ test("a signed-in reminder survives cancel and clears after a real backup downlo
       return route.fulfill({ json: { access_token: token, refresh_token: "synthetic", token_type: "bearer", expires_in: 3600, user } });
     }
     if (url.pathname === "/auth/v1/user") return route.fulfill({ json: { user } });
-    if (!["GET", "HEAD"].includes(req.method())) return route.fulfill({ status: 500, json: { message: "Unexpected synthetic write" } });
-    const name = url.pathname.split("/").at(-1) ?? "";
-    const rows = (tables[name] ?? []).map((row) => ({
+    const ownerRows = (name: string) => (tables[name] ?? []).map((row) => ({
       ...row, ...(row.user_id === DEMO_USER_ID ? { user_id: userId } : {}),
       ...(name === "user_profiles" ? { id: userId } : {}),
     }));
-    const pagedNotes = name === "notes" && url.searchParams.get("order") === "id.asc"
-      && req.headers().prefer?.includes("count=exact");
-    const offset = pagedNotes ? Number(url.searchParams.get("offset") ?? 0) : 0;
-    if (pagedNotes && offset > 0 && failLaterPage) {
-      return route.fulfill({ status: 400, json: { message: "Synthetic subsequent-page failure" } });
+    if (url.pathname === "/rest/v1/rpc/research_backup_snapshot" && req.method() === "POST") {
+      snapshotRequests += 1;
+      if (failSnapshot) return route.fulfill({ status: 503, json: { message: "Synthetic snapshot failure" } });
+      const map = {
+        notes: "notes", papers: "papers", ideas: "ideas", tasks: "tasks", topics: "topics",
+        topicNotes: "topic_notes", topicPapers: "topic_papers", topicIdeas: "topic_ideas", topicQuests: "topic_quests",
+      };
+      return route.fulfill({ json: {
+        ownerId: userId,
+        user: ownerRows("user_profiles")[0],
+        rows: Object.fromEntries(Object.entries(map).map(([key, name]) => [key, ownerRows(name)])),
+      } });
     }
-    const pageRows = pagedNotes ? rows.slice(offset, offset + 2) : rows;
+    if (!["GET", "HEAD"].includes(req.method())) return route.fulfill({ status: 500, json: { message: "Unexpected synthetic write" } });
+    const name = url.pathname.split("/").at(-1) ?? "";
+    const rows = ownerRows(name);
+    const offset = 0;
+    const pageRows = rows;
     return route.fulfill({
       headers: {
         "access-control-expose-headers": "content-range",
@@ -71,12 +81,12 @@ test("a signed-in reminder survives cancel and clears after a real backup downlo
   await expect.poll(() => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "{}").changesSinceBackup, key)).toBe(50);
 
   await downloadButton.press("Enter");
-  failLaterPage = true;
+  failSnapshot = true;
   await dialog.getByRole("button", { name: /^Download Backup/ }).press("Enter");
-  await expect(dialog.getByRole("alert")).toContainText("Could not read a complete backup of notes");
+  await expect(dialog.getByRole("alert")).toContainText("Could not read a complete workspace backup");
   expect(downloads).toBe(0);
   await expect.poll(() => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "{}").changesSinceBackup, key)).toBe(50);
-  failLaterPage = false;
+  failSnapshot = false;
 
   const pending = page.waitForEvent("download");
   await dialog.getByRole("button", { name: /^Download Backup/ }).press("Enter");
@@ -87,6 +97,7 @@ test("a signed-in reminder survives cancel and clears after a real backup downlo
   expect(data.metadata.appName).toBe("ResearchQuest");
   expect(data.user.id).toBe(userId);
   expect(data.notes.length).toBe(tables.notes.length);
+  expect(snapshotRequests).toBe(2);
   await dialog.getByRole("button", { name: "Close data management" }).press("Enter");
   await expect(reminder.getByRole("status")).toHaveCount(0);
   await expect(reminder.getByText(/Last full backup download started: Today/)).toBeVisible();

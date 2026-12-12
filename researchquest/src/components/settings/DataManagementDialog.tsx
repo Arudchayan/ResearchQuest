@@ -181,7 +181,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
     if (!user?.id) { setError(new Error("Unauthorized export attempt")); return; }
     try {
       const completeWorkspace = user.id !== DEMO_USER_ID && Object.values(exportSelection).every(Boolean);
-      // Full signed-in export pages all tables in exportData; do not read the library twice.
+      // Full signed-in export reads one coherent server snapshot in exportData.
       // For a selected-only export, #1614 still loads the older rows of included tables.
       const selectedRows = async <T extends { id: string; user_id: string }>(key: PagedKey, loaded: T[]) => {
         if (!exportSelection[key]) return [];

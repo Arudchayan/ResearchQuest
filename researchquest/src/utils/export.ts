@@ -1,5 +1,5 @@
 import { beginBackup, recordBackupDownload } from "../store/backupStore";
-import { readCompleteBackupRows, readOwnedRows } from "./backupRows";
+import { readCompleteBackupSnapshot, readOwnedRows } from "./backupRows";
 import { DEMO_USER_ID } from "../lib/demoData";
 import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest } from "../types/database";
 import { generateBibTeX } from "./citation";
@@ -89,8 +89,8 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
   const { userId, completeWorkspace, ...entityPayload } = input;
   if (completeWorkspace && userId !== DEMO_USER_ID) {
     const started = beginBackup(userId);
-    const rows = await readCompleteBackupRows(userId);
-    downloadBackup({ ...rows, user: input.user });
+    const snapshot = await readCompleteBackupSnapshot(userId);
+    downloadBackup(snapshot);
     recordBackupDownload(userId, started);
     return;
   }

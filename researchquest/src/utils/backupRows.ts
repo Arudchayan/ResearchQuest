@@ -29,25 +29,39 @@ export async function readOwnedRows<T extends { id: string; user_id: string }>(t
 }
 
 type BackupRows = Omit<ExportData, "metadata" | "user">;
-const tables = {
-  notes: "notes", papers: "papers", ideas: "ideas", tasks: "tasks", topics: "topics",
-  topicNotes: "topic_notes", topicPapers: "topic_papers", topicIdeas: "topic_ideas", topicQuests: "topic_quests",
-} as const satisfies Record<keyof BackupRows, string>;
+const collections = [
+  "notes", "papers", "ideas", "tasks", "topics",
+  "topicNotes", "topicPapers", "topicIdeas", "topicQuests",
+] as const satisfies ReadonlyArray<keyof BackupRows>;
 
-export async function readCompleteBackupRows(userId: string): Promise<BackupRows> {
-  const entries = await Promise.all(Object.entries(tables).map(async ([key, table]) =>
-    [key, await readOwnedRows(table, userId)] as const,
-  ));
-  const rows = Object.fromEntries(entries) as BackupRows;
-  const topicIds = new Set(rows.topics.map(({ id }) => id));
-  const noteIds = new Set(rows.notes.map(({ id }) => id));
-  const paperIds = new Set(rows.papers.map(({ id }) => id));
-  const ideaIds = new Set(rows.ideas.map(({ id }) => id));
-  if (rows.topicQuests?.some(({ topic_id }) => !topicIds.has(topic_id))
-    || rows.topicNotes.some(({ topic_id, note_id }) => !topicIds.has(topic_id) || !noteIds.has(note_id))
-    || rows.topicPapers.some(({ topic_id, paper_id }) => !topicIds.has(topic_id) || !paperIds.has(paper_id))
-    || rows.topicIdeas.some(({ topic_id, idea_id }) => !topicIds.has(topic_id) || !ideaIds.has(idea_id))) {
-    throw new Error("Some related records changed while the backup loaded. Try again.");
+export async function readCompleteBackupSnapshot(userId: string): Promise<Omit<ExportData, "metadata">> {
+  const { data, error } = await supabase.rpc("research_backup_snapshot");
+  if (error || !data) throw new Error("Could not read a complete workspace backup. Try again.");
+
+  const snapshot = data as { ownerId?: unknown; user?: { id?: unknown }; rows?: Record<string, unknown> };
+  const rows = snapshot.rows;
+  const user = snapshot.user;
+  if (snapshot.ownerId !== userId || user?.id !== userId || !rows || typeof rows !== "object") {
+    throw new Error("The workspace backup response was incomplete. Try again.");
   }
-  return rows;
+  const ids = Object.fromEntries(collections.map((name) => {
+    const collection = rows[name];
+    const entityIds = new Set<string>();
+    if (!Array.isArray(collection) || collection.some((row: { id?: unknown; user_id?: unknown } | null) => {
+      if (!row || row.user_id !== userId || typeof row.id !== "string" || !row.id || entityIds.has(row.id)) return true;
+      entityIds.add(row.id);
+      return false;
+    })) {
+      throw new Error("The workspace backup response was incomplete. Try again.");
+    }
+    return [name, entityIds];
+  }));
+  const backupRows = Object.fromEntries(collections.map((name) => [name, rows[name]])) as BackupRows;
+  if (backupRows.topicQuests?.some(({ topic_id }) => !ids.topics.has(topic_id))
+    || backupRows.topicNotes.some(({ topic_id, note_id }) => !ids.topics.has(topic_id) || !ids.notes.has(note_id))
+    || backupRows.topicPapers.some(({ topic_id, paper_id }) => !ids.topics.has(topic_id) || !ids.papers.has(paper_id))
+    || backupRows.topicIdeas.some(({ topic_id, idea_id }) => !ids.topics.has(topic_id) || !ids.ideas.has(idea_id))) {
+    throw new Error("Some related records are missing from the workspace backup. Try again.");
+  }
+  return { ...backupRows, user: user as ExportData["user"] };
 }
