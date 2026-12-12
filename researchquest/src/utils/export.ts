@@ -1,4 +1,6 @@
-import { readOwnedRows } from "./backupRows";
+import { beginBackup, recordBackupDownload } from "../store/backupStore";
+import { readCompleteBackupSnapshot, readOwnedRows } from "./backupRows";
+import { DEMO_USER_ID } from "../lib/demoData";
 import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest } from "../types/database";
 import { generateBibTeX } from "./citation";
 import { supabase } from "../lib/supabase";
@@ -83,8 +85,15 @@ export type ExportDataInput = Omit<
 /**
  * Builds a full backup JSON and triggers download, including topic junction rows.
  */
-export async function exportData(input: ExportDataInput & { userId: string }) {
-  const { userId, ...entityPayload } = input;
+export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean }) {
+  const { userId, completeWorkspace, ...entityPayload } = input;
+  if (completeWorkspace && userId !== DEMO_USER_ID) {
+    const started = beginBackup(userId);
+    const snapshot = await readCompleteBackupSnapshot(userId);
+    downloadBackup(snapshot);
+    recordBackupDownload(userId, started);
+    return;
+  }
 
   const [topicNotesRes, topicPapersRes, topicIdeasRes, quests] = await Promise.all([
     supabase.from("topic_notes").select("*").eq("user_id", userId),

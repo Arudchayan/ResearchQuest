@@ -5,6 +5,7 @@ import { AlertTriangle, Check, Database, Download, FileJson, Loader2, Trash2, Up
 import { useShallow } from "zustand/react/shallow";
 import { toast } from "sonner";
 import { isDemoMode, supabase } from "../../lib/supabase";
+import { DEMO_USER_ID } from "../../lib/demoData";
 import { useAppStore } from "../../store/appStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { resetTopicsCache } from "../../hooks/useTopics";
@@ -179,13 +180,17 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
     setExportMessage("");
     if (!user?.id) { setError(new Error("Unauthorized export attempt")); return; }
     try {
-      // A partly loaded library would silently drop its older rows from the backup.
-      const complete = async <T extends { id: string; user_id: string }>(key: PagedKey, loaded: T[]) =>
-        !exportSelection[key] ? [] : partialTables.includes(key) ? readOwnedRows<T>(key, user.id) : loaded;
+      const completeWorkspace = user.id !== DEMO_USER_ID && Object.values(exportSelection).every(Boolean);
+      // Full signed-in export reads one coherent server snapshot in exportData.
+      // For a selected-only export, #1614 still loads the older rows of included tables.
+      const selectedRows = async <T extends { id: string; user_id: string }>(key: PagedKey, loaded: T[]) => {
+        if (!exportSelection[key]) return [];
+        return !completeWorkspace && partialTables.includes(key) ? readOwnedRows<T>(key, user.id) : loaded;
+      };
       const [fullNotes, fullPapers, fullIdeas] = await Promise.all([
-        complete<Note>("notes", notes), complete<Paper>("papers", papers), complete<Idea>("ideas", ideas),
+        selectedRows<Note>("notes", notes), selectedRows<Paper>("papers", papers), selectedRows<Idea>("ideas", ideas),
       ]);
-      await exportData({ userId: user.id, user: exportSelection.user ? user : null, notes: fullNotes, papers: fullPapers, ideas: fullIdeas, tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
+      await exportData({ userId: user.id, completeWorkspace, user: exportSelection.user ? user : null, notes: fullNotes, papers: fullPapers, ideas: fullIdeas, tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
       toast.success("Backup download started");
     } catch (caught) { setExportMessage(caught instanceof Error ? caught.message : "Backup export failed"); }
   };

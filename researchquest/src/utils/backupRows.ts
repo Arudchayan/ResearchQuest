@@ -1,4 +1,6 @@
 import { supabase } from "../lib/supabase";
+import { isBackupQuest } from "./backupQuest";
+import type { ExportData } from "./export";
 
 export async function readOwnedRows<T extends { id: string; user_id: string }>(table: string, userId: string): Promise<T[]> {
   const rows: T[] = [];
@@ -25,4 +27,58 @@ export async function readOwnedRows<T extends { id: string; user_id: string }>(t
     }
   }
   return rows;
+}
+
+type BackupRows = Omit<ExportData, "metadata" | "user">;
+const collections = [
+  "notes", "papers", "ideas", "tasks", "topics",
+  "topicNotes", "topicPapers", "topicIdeas", "topicQuests",
+] as const satisfies ReadonlyArray<keyof BackupRows>;
+
+// Validate core non-null data, not just IDs. Empty text is data, not a
+// missing field; don't reject legitimate blank notes or nullable metadata.
+function hasRequiredBackupData(collection: typeof collections[number], row: Record<string, unknown>): boolean {
+  switch (collection) {
+    case "notes": return typeof row.markdown_body === "string";
+    case "papers":
+    case "ideas": return typeof row.title === "string";
+    case "tasks": return typeof row.title === "string" && typeof row.completed === "boolean"
+      && typeof row.priority === "string";
+    case "topics": return typeof row.name === "string";
+    case "topicQuests": return isBackupQuest(row);
+    default: return true; // Link endpoints are checked against the included parents below.
+  }
+}
+
+export async function readCompleteBackupSnapshot(userId: string): Promise<Omit<ExportData, "metadata">> {
+  const { data, error } = await supabase.rpc("research_backup_snapshot");
+  if (error || !data) throw new Error("Could not read a complete workspace backup. Try again.");
+
+  const snapshot = data as { ownerId?: unknown; user?: { id?: unknown }; rows?: Record<string, unknown> };
+  const rows = snapshot.rows;
+  const user = snapshot.user;
+  if (snapshot.ownerId !== userId || user?.id !== userId || !rows || typeof rows !== "object") {
+    throw new Error("The workspace backup response was incomplete. Try again.");
+  }
+  const ids = Object.fromEntries(collections.map((name) => {
+    const collection = rows[name];
+    const entityIds = new Set<string>();
+    if (!Array.isArray(collection) || collection.some((row: Record<string, unknown> | null) => {
+      if (!row || row.user_id !== userId || typeof row.id !== "string" || !row.id || entityIds.has(row.id)
+        || !hasRequiredBackupData(name, row)) return true;
+      entityIds.add(row.id);
+      return false;
+    })) {
+      throw new Error("The workspace backup response was incomplete. Try again.");
+    }
+    return [name, entityIds];
+  }));
+  const backupRows = Object.fromEntries(collections.map((name) => [name, rows[name]])) as BackupRows;
+  if (backupRows.topicQuests?.some(({ topic_id }) => !ids.topics.has(topic_id))
+    || backupRows.topicNotes.some(({ topic_id, note_id }) => !ids.topics.has(topic_id) || !ids.notes.has(note_id))
+    || backupRows.topicPapers.some(({ topic_id, paper_id }) => !ids.topics.has(topic_id) || !ids.papers.has(paper_id))
+    || backupRows.topicIdeas.some(({ topic_id, idea_id }) => !ids.topics.has(topic_id) || !ids.ideas.has(idea_id))) {
+    throw new Error("Some related records are missing from the workspace backup. Try again.");
+  }
+  return { ...backupRows, user: user as ExportData["user"] };
 }

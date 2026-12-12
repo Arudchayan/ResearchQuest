@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useNotes } from "../../hooks/useNotes";
 import { isUnchangedUpdate } from "../../hooks/useEntityCrud";
 import { useAppStore } from "../../store/appStore";
+import { beginBackup } from "../../store/backupStore";
 import { mockSupabaseClient } from "../mocks/supabase";
 import type { Note } from "../../types/database";
 
@@ -52,24 +53,43 @@ describe("unchanged updates are a no-op", () => {
 
   it("does not write or reorder when the title is unchanged after trimming", async () => {
     const { result } = renderHook(() => useNotes("user-1"));
+    const priorChanges = beginBackup("user-1").changesSinceBackup;
     let ok = false;
     await act(async () => {
       ok = await result.current.updateNote("older", { title: "  Older  " });
     });
     expect(ok).toBe(true);
     expect(update).not.toHaveBeenCalled();
+    expect(beginBackup("user-1").changesSinceBackup).toBe(priorChanges);
     const notes = useAppStore.getState().notes;
     expect(notes.map((n) => n.id)).toEqual(["newer", "older"]);
     expect(notes[1]?.updated_at).toBe("2026-12-01T00:00:00Z");
   });
 
-  it("still writes and reorders a genuine edit", async () => {
+  it("writes, reorders and counts one genuine edit", async () => {
+    const priorChanges = beginBackup("user-1").changesSinceBackup;
     const { result } = renderHook(() => useNotes("user-1"));
     await act(async () => {
       await result.current.updateNote("older", { title: "Older, revised" });
     });
     expect(update).toHaveBeenCalledWith({ title: "Older, revised" });
     expect(useAppStore.getState().notes.map((n) => n.id)).toEqual(["older", "newer"]);
+    expect(beginBackup("user-1").changesSinceBackup).toBe(priorChanges + 1);
+  });
+
+  it("does not count a failed optimistic save", async () => {
+    const priorChanges = beginBackup("user-1").changesSinceBackup;
+    const chain = {
+      eq: () => chain,
+      select: async () => ({ data: null, error: { message: "Offline" } }),
+    };
+    update.mockReturnValueOnce(chain);
+    const { result } = renderHook(() => useNotes("user-1"));
+    await act(async () => {
+      expect(await result.current.updateNote("older", { title: "Not saved" })).toBe(false);
+    });
+    expect(beginBackup("user-1").changesSinceBackup).toBe(priorChanges);
+    expect(useAppStore.getState().notes.map((n) => n.title)).toEqual(["Newer", "Older"]);
   });
 });
 
