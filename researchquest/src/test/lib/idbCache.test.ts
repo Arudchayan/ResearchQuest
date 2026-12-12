@@ -204,6 +204,41 @@ it("does not report an aborted first write as committed after request success", 
   expect(await readListCache(key)).toBeNull();
 });
 
+it.each([false, true])("keeps an aborted write when a disk read was already in flight (prior row: %s)", async hasPriorRow => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  if (hasPriorRow) await writeListCache(key, ["old disk"]);
+
+  const originalPut = IDBObjectStore.prototype.put;
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(function (
+    this: IDBObjectStore, ...args: Parameters<IDBObjectStore["put"]>
+  ) {
+    const request = originalPut.apply(this, args);
+    request.addEventListener("success", () => this.transaction.abort());
+    return request;
+  });
+  const originalGet = IDBObjectStore.prototype.get;
+  let pendingWrite: Promise<void> | undefined;
+  vi.spyOn(IDBObjectStore.prototype, "get").mockImplementationOnce(function (
+    this: IDBObjectStore, ...args: Parameters<IDBObjectStore["get"]>
+  ) {
+    const request = originalGet.apply(this, args);
+    clock.mockReturnValue(2_000);
+    pendingWrite = writeListCache(key, ["new memory"]);
+    return request;
+  });
+
+  await readListCache(key);
+  expect(pendingWrite).toBeDefined();
+  await pendingWrite;
+  expect(await readListCache(key)).toEqual({ data: ["new memory"], stale: false });
+
+  vi.resetModules();
+  const otherTab = await import("../../lib/idbCache");
+  expect(await otherTab.readListCache(key)).toEqual(
+    hasPriorRow ? { data: ["old disk"], stale: false } : null,
+  );
+});
+
 it("notifies only for changed stale keys and supports unsubscribe", () => {
   const listener = vi.fn();
   const unsubscribe = subscribeStaleKeys(listener);

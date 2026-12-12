@@ -39,7 +39,7 @@ export interface CachedList<T> {
 // ---------------------------------------------------------------------------
 
 const memoryStore = new Map<string, CacheEnvelope>();
-const memoryOnly = new WeakSet<CacheEnvelope>();
+const uncommitted = new WeakMap<CacheEnvelope, "pending" | "memory-only">();
 
 function idbAvailable(): boolean {
   try {
@@ -112,6 +112,7 @@ function isValidEnvelope(value: CacheEnvelope | null | undefined): value is Cach
 
 async function backendGet(key: string): Promise<CacheEnvelope | null> {
   if (!idbAvailable()) return memoryStore.get(key) ?? null;
+  const atReadStart = memoryStore.get(key);
   let disk: CacheEnvelope | undefined;
   try {
     disk = await idbRequest<CacheEnvelope | undefined>((store) => store.get(key));
@@ -120,30 +121,33 @@ async function backendGet(key: string): Promise<CacheEnvelope | null> {
   }
 
   const local = memoryStore.get(key);
+  const state = local && uncommitted.get(local);
+  // A read that started before a write cannot retire that write's snapshot.
+  const canUpdateMemory = local && local === atReadStart && state !== "pending";
   if (!isValidEnvelope(disk)) {
     // A successful read with no usable row is authoritative for committed entries.
-    if (isValidEnvelope(local) && memoryOnly.has(local)) return local;
-    memoryStore.delete(key);
+    if (isValidEnvelope(local) && state) return local;
+    if (canUpdateMemory) memoryStore.delete(key);
     return null;
   }
-  if (isValidEnvelope(local) && memoryOnly.has(local) && local.fetchedAt >= disk.fetchedAt) {
-    return local;
-  }
-  // A newer disk row supersedes any older memory-only write.
-  if (local) memoryStore.set(key, disk);
+  if (isValidEnvelope(local) && state && local.fetchedAt >= disk.fetchedAt) return local;
+  // A newer disk row supersedes an older, settled memory-only write.
+  if (canUpdateMemory) memoryStore.set(key, disk);
   return disk;
 }
 
 async function backendSet(key: string, envelope: CacheEnvelope): Promise<void> {
   memoryStore.set(key, envelope);
+  uncommitted.set(envelope, "pending");
   if (!idbAvailable()) {
-    memoryOnly.add(envelope);
+    uncommitted.set(envelope, "memory-only");
     return;
   }
   try {
     await idbRequest((store) => store.put(envelope, key));
+    uncommitted.delete(envelope);
   } catch {
-    memoryOnly.add(envelope);
+    uncommitted.set(envelope, "memory-only");
     // Memory copy above is the fallback; never throw for cache writes.
   }
 }
