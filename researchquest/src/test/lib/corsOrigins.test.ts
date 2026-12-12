@@ -4,13 +4,13 @@ import { resolve } from "node:path";
 
 const files = [
   "supabase/functions/api/_shared/cors.ts",
-  "supabase/functions/fetch-paper/index.ts",
-  "supabase/functions/deep-research/index.ts",
+  "supabase/functions/fetch-paper/handler.ts",
+  "supabase/functions/deep-research/handler.ts",
   "supabase/functions/create-admin-user/index.ts",
 ];
 
 describe("production CORS fallback origins", () => {
-    it.each(files)("includes both live app origins in %s", (rel) => {
+  it.each(files)("includes both live app origins in %s", (rel) => {
     const text = readFileSync(resolve(__dirname, "../../../..", rel), "utf8");
     expect(text).toContain("https://research-quest-wine.vercel.app");
     expect(text).toContain("https://rq.arudchayan.com");
