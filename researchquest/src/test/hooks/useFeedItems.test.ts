@@ -105,6 +105,7 @@ function createBuilder(result: {
     "neq",
     "or",
     "is",
+    "gt",
     "order",
     "limit",
     "in",
@@ -502,6 +503,26 @@ describe("buildPromotePaperFields", () => {
     expect(fields.source_url).toBe("https://arxiv.org/abs/2305.14552");
   });
 
+  it.each(["vendor:2501.54321:entry", "2501.54321", "https://publisher.example/articles/2501.54321"])(
+    "does not synthesize a source URL from a generic ID: %s",
+    (id) => {
+      const fields = buildPromotePaperFields(createFeedItem({
+        url: null, external_id: id, payload: { id },
+      }));
+      expect(fields).not.toHaveProperty("source_url");
+    },
+  );
+
+  it.each(["2501.54321v3", "arXiv:2501.54321v3"])(
+    "synthesizes a versioned source from the dedicated arXiv field: %s",
+    (id) => {
+      const fields = buildPromotePaperFields(createFeedItem({
+        url: null, external_id: null, payload: { arxivId: id },
+      }));
+      expect(fields.source_url).toBe("https://arxiv.org/abs/2501.54321v3");
+    },
+  );
+
   it("sends an empty authors list when the arXiv item has none", () => {
     const fields = buildPromotePaperFields(
       createFeedItem({
@@ -522,6 +543,27 @@ describe("paperMatchesFeedItem", () => {
         item,
       ),
     ).toBe(true);
+  });
+
+  it.each([
+    "https://publisher.example/articles/2501.54321",
+    "https://arxiv.org.publisher.example/abs/2501.54321",
+    "https://arxiv.org/search?q=2501.54321",
+  ])("does not use unrecognized URLs as arXiv IDs: %s", (url) => {
+    const genuineUrl = "https://arxiv.org/abs/2501.54321";
+    const lead = createFeedItem({ url, payload: {}, external_id: null });
+    const arxivLead = createFeedItem({ url: genuineUrl, payload: {}, external_id: null });
+    expect(paperMatchesFeedItem({ source_url: genuineUrl }, lead)).toBe(false);
+    expect(paperMatchesFeedItem({ source_url: url }, arxivLead)).toBe(false);
+    expect(paperMatchesFeedItem({ source_url: url }, lead)).toBe(true);
+  });
+
+  it.each([
+    ["https://arxiv.org/abs/2501.54321v2", "https://arxiv.org/pdf/2501.54321v1.pdf"],
+    ["https://arxiv.org/abs/hep-th/9207001v2", "https://export.arxiv.org/pdf/hep-th/9207001.pdf"],
+  ])("matches genuine versioned arXiv abs/PDF URLs (%s)", (abs, pdf) => {
+    const lead = createFeedItem({ url: abs, payload: {}, external_id: null });
+    expect(paperMatchesFeedItem({ source_url: pdf }, lead)).toBe(true);
   });
 
   it("matches an existing library paper by DOI", () => {
@@ -721,8 +763,10 @@ describe("useFeedItems paged inbox", () => {
     const item = createFeedItem({
       title: "Attention Is All You Need",
     });
-    mockSupabaseClient.from.mockImplementation(() =>
-      createBuilder({ data: [item], count: 1 }),
+    mockSupabaseClient.from.mockImplementation((table?: string) =>
+      table === "papers"
+        ? createBuilder({ data: [] })
+        : createBuilder({ data: [item], count: 1 }),
     );
     let resolvePromote: ((value: unknown) => void) | undefined;
     fetchMock.mockImplementation(
@@ -748,6 +792,9 @@ describe("useFeedItems paged inbox", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(confirmSpy).toHaveBeenCalledWith(
+      'Promote "Attention Is All You Need" to paper? This creates a new paper.',
+    );
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(String(init.body))).toMatchObject({
       target: "paper",
@@ -1016,10 +1063,240 @@ describe("useFeedItems paged inbox", () => {
     });
 
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(confirmSpy).toHaveBeenCalledWith(
+      'Link "Seed item" to the existing paper "Attention Is All You Need"?',
+    );
     expect(promoted).toMatchObject({
       target: "paper",
       entity: expect.objectContaining({ id: "paper-existing" }),
     });
+    confirmSpy.mockRestore();
+  });
+
+  it.each([null, "10.9999/conflict"] as const)(
+    "links the later exact DOI instead of a first-page URL match with DOI %s",
+    async (firstDoi) => {
+      const item = createFeedItem({
+        url: "https://example.org/article",
+        payload: { authors: ["A. Author"], doi: "10.1234/later.page" },
+        external_id: "doi:10.1234/later.page",
+      });
+      const firstPage = Array.from({ length: 500 }, (_, index) => ({
+        id: `paper-${String(index).padStart(3, "0")}`,
+        doi: index === 0 ? firstDoi : `10.9999/other.${index}`,
+        source_url: index === 0 ? item.url : null,
+        title: `Other ${index}`,
+        authors: [],
+      }));
+      const laterMatch = {
+        id: "paper-900",
+        doi: "https://doi.org/10.1234/LATER.PAGE",
+        source_url: null,
+        title: "Stored Later Paper",
+        authors: ["A. Author"],
+      };
+      const paperBuilders: ReturnType<typeof createBuilder>[] = [];
+      const promotedItem = {
+        ...item,
+        status: "promoted" as const,
+        payload: { ...item.payload, promotion: { target: "paper", entity_id: "paper-900" } },
+      };
+      const linkWrite = createBuilder({ data: promotedItem });
+      const undoWrite = createBuilder({ data: item });
+      let feedCalls = 0;
+      mockSupabaseClient.from.mockImplementation((table?: string) => {
+        if (table === "papers") {
+          const page = paperBuilders.length === 0 ? firstPage : [laterMatch];
+          const builder = createBuilder({ data: page });
+          paperBuilders.push(builder);
+          return builder;
+        }
+        feedCalls += 1;
+        if (feedCalls === 1) return createBuilder({ data: [item], count: 1 });
+        if (feedCalls === 2) return linkWrite;
+        if (feedCalls === 3) return undoWrite;
+        return createBuilder({ data: [], count: 0 });
+      });
+      const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+      const { result } = renderHook(() =>
+        useFeedItems("user-1", { type: "all", status: "new" }),
+      );
+      await waitFor(() => {
+        expect(result.current.items).toHaveLength(1);
+      });
+
+      let promoted: unknown = "unset";
+      await act(async () => {
+        promoted = await result.current.promoteFeedItem("item-1", "paper");
+      });
+
+      expect(paperBuilders).toHaveLength(2);
+      expect(paperBuilders[0].calls).not.toContainEqual(["gt", "id", expect.anything()]);
+      expect(paperBuilders[1].calls).toContainEqual(["gt", "id", "paper-499"]);
+      expect(paperBuilders[1].calls).toContainEqual(["eq", "user_id", "user-1"]);
+      expect(confirmSpy).toHaveBeenCalledWith(
+        'Link "Seed item" to the existing paper "Stored Later Paper"?',
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(promoted).toMatchObject({
+        target: "paper",
+        entity: expect.objectContaining({ id: "paper-900" }),
+      });
+      expect(linkWrite.update).toHaveBeenCalledWith(expect.objectContaining({
+        status: "promoted",
+        payload: expect.objectContaining({
+          promotion: expect.objectContaining({ entity_id: "paper-900" }),
+        }),
+      }));
+      const undo = vi.mocked(toast.success).mock.calls[0]?.[1]?.action;
+      if (!undo || !("onClick" in undo)) throw new Error("Expected a promotion Undo action");
+      await act(async () => { undo.onClick({} as never); });
+      expect(undoWrite.update).toHaveBeenCalledWith({ status: "new" });
+      for (const paperRead of paperBuilders) {
+        expect(paperRead.update).not.toHaveBeenCalled();
+        expect(paperRead.calls.map(([method]) => method).sort()).toEqual(
+          expect.arrayContaining(["select", "eq", "order", "limit"]),
+        );
+      }
+      confirmSpy.mockRestore();
+    },
+  );
+
+  it.each([
+    { name: "conflicting DOI", leadDoi: "10.1234/match", savedDoi: "10.9999/other", failed: false, reads: 2, mode: "create" },
+    { name: "missing saved DOI", leadDoi: "10.1234/match", savedDoi: null, failed: false, reads: 2, mode: "link" },
+    { name: "missing lead DOI", leadDoi: null, savedDoi: "10.1234/match", failed: false, reads: 1, mode: "link" },
+    { name: "failed later read", leadDoi: "10.1234/match", savedDoi: null, failed: true, reads: 2, mode: "error" },
+  ])("handles the URL fallback with $name", async ({ leadDoi, savedDoi, failed, reads, mode }) => {
+    const item = createFeedItem({
+      url: "https://example.org/article",
+      external_id: "feed-id",
+      payload: { doi: leadDoi },
+    });
+    const saved = { id: "paper-1", title: "Saved paper", doi: savedDoi, source_url: item.url, authors: [] };
+    const promoted = { ...item, status: "promoted", payload: {
+      ...item.payload, promotion: { target: "paper", entity_id: saved.id },
+    } };
+    const linkWrite = createBuilder({ data: promoted });
+    let paperReads = 0;
+    let feedReads = 0;
+    mockSupabaseClient.from.mockImplementation((table?: string) => {
+      if (table === "papers") {
+        paperReads++;
+        if (paperReads === 1) return createBuilder({ data: [saved] });
+        return createBuilder(failed ? { error: { message: "page unavailable" } } : { data: [] });
+      }
+      return feedReads++ === 0 ? createBuilder({ data: [item], count: 1 }) : linkWrite;
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(mode === "link");
+    try {
+      const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "new" }));
+      await waitFor(() => expect(result.current.items).toHaveLength(1));
+      let outcome: unknown;
+      await act(async () => { outcome = await result.current.promoteFeedItem(item.id, "paper"); });
+      expect(paperReads).toBe(reads);
+      expect(fetchMock).not.toHaveBeenCalled();
+      const prompts = {
+        link: [['Link "Seed item" to the existing paper "Saved paper"?']],
+        create: [['Promote "Seed item" to paper? This creates a new paper.']],
+        error: [],
+      };
+      expect(confirmSpy.mock.calls).toEqual(prompts[mode as keyof typeof prompts]);
+      const linkedOutcome = expect.objectContaining({
+        entity: expect.objectContaining({ id: saved.id }),
+      });
+      expect(outcome).toEqual(mode === "link" ? linkedOutcome : null);
+      expect(linkWrite.update).toHaveBeenCalledTimes(mode === "link" ? 1 : 0);
+      expect(toast.error).toHaveBeenCalledTimes(mode === "error" ? 1 : 0);
+    } finally {
+      confirmSpy.mockRestore();
+    }
+  });
+
+  it("links the exact publisher record after an unrelated arXiv paper on an earlier page", async () => {
+    const url = "https://publisher.example/articles/2501.54321";
+    const lead = createFeedItem({ url, payload: {}, external_id: null });
+    const publisher = { id: "paper-2", title: "Publisher paper", source_url: url, authors: [] };
+    const picked = { ...lead, status: "promoted", payload: { promotion: { entity_id: publisher.id } } };
+    const link = createBuilder({ data: picked });
+    let paperReads = 0;
+    let feedReads = 0;
+    mockSupabaseClient.from.mockImplementation((table?: string) => {
+      if (table === "papers") {
+        return createBuilder({ data: ++paperReads === 1 ? [{
+          id: "paper-1", title: "Unrelated preprint", authors: [],
+          source_url: "https://arxiv.org/abs/2501.54321",
+        }] : [publisher] });
+      }
+      return feedReads++ === 0 ? createBuilder({ data: [lead], count: 1 }) : link;
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "new" }));
+      await waitFor(() => expect(result.current.items).toHaveLength(1));
+      await act(async () => { await result.current.promoteFeedItem(lead.id, "paper"); });
+      expect(confirm).toHaveBeenCalledWith('Link "Seed item" to the existing paper "Publisher paper"?');
+      expect(link.update).toHaveBeenCalledWith(expect.objectContaining({
+        payload: expect.objectContaining({ promotion: expect.objectContaining({ entity_id: publisher.id }) }),
+      }));
+      expect(paperReads).toBe(2);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it("creates a URL-less generic lead without inventing a source URL", async () => {
+    const externalId = "vendor:2501.54321:entry";
+    const item = createFeedItem({ url: null, external_id: externalId, payload: { id: externalId } });
+    mockSupabaseClient.from.mockImplementation((table?: string) =>
+      table === "papers" ? createBuilder({ data: [] }) : createBuilder({ data: [item], count: 1 }),
+    );
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ target: "paper", entity: { id: "created-paper" }, item: { ...item, status: "promoted" } }),
+    });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "new" }));
+      await waitFor(() => expect(result.current.items).toHaveLength(1));
+      await act(async () => { await result.current.promoteFeedItem(item.id, "paper"); });
+      expect(confirm).toHaveBeenCalledWith('Promote "Seed item" to paper? This creates a new paper.');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body).toMatchObject({ target: "paper", title: "Seed item" });
+      expect(body).not.toHaveProperty("source_url");
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it("does not confirm or create a paper when the existing-paper lookup fails", async () => {
+    const item = createFeedItem();
+    mockSupabaseClient.from.mockImplementation((table?: string) =>
+      table === "papers"
+        ? createBuilder({ error: { message: "lookup failed" } })
+        : createBuilder({ data: [item], count: 1 }),
+    );
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    const { result } = renderHook(() =>
+      useFeedItems("user-1", { type: "all", status: "new" }),
+    );
+    await waitFor(() => {
+      expect(result.current.items).toHaveLength(1);
+    });
+
+    let promoted: unknown = "unset";
+    await act(async () => {
+      promoted = await result.current.promoteFeedItem("item-1", "paper");
+    });
+
+    expect(promoted).toBeNull();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalled();
     confirmSpy.mockRestore();
   });
 

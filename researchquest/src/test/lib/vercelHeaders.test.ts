@@ -32,7 +32,7 @@ const immutable = "public, max-age=31536000, immutable";
 function headersAt(rules: Rule[], path: string) {
   return Object.fromEntries(
     rules.filter(({ source }) => new RegExp(`^${source}$`).test(path))
-      .flatMap(({ headers }) => headers.map(({ key, value }) => [key, value])),
+      .flatMap(({ headers }) => headers.map(({ key, value }) => [key.toLowerCase(), value])),
   );
 }
 
@@ -69,9 +69,9 @@ describe("deployment header contract", () => {
     ).map(({ source }) => source)).toEqual([globalSource, assetSource]);
 
     for (const rules of [vercel, apache]) {
-      expect(headersAt(rules, "/assets/index-P6r6.js")[cache]).toBe(immutable);
+      expect(headersAt(rules, "/assets/index-P6r6.js")[cache.toLowerCase()]).toBe(immutable);
       for (const path of [...shellSamples, ...publicSamples, "/assets-old/index.js"]) {
-        expect(headersAt(rules, path)[cache]).toBe(revalidate);
+        expect(headersAt(rules, path)[cache.toLowerCase()]).toBe(revalidate);
       }
     }
   });
@@ -79,15 +79,29 @@ describe("deployment header contract", () => {
   it("scopes CORP to the app shell without restricting static assets or share images", () => {
     for (const rules of [vercel, apache]) {
       for (const path of shellSamples) {
-        expect(headersAt(rules, path)[corp]).toBe("same-origin");
+        expect(headersAt(rules, path)[corp.toLowerCase()]).toBe("same-origin");
       }
       for (const path of [...publicSamples, "/assets/index-P6r6.js"]) {
-        expect(headersAt(rules, path)[corp]).toBeUndefined();
+        expect(headersAt(rules, path)[corp.toLowerCase()]).toBeUndefined();
+      }
+    }
+  });
+
+  it("does not let a later or differently cased rule override global protections", () => {
+    const globals = headersAt(vercel.filter(({ source }) => source === globalSource), "/");
+    delete globals[cache.toLowerCase()];
+    for (const rules of [vercel, apache]) {
+      for (const path of [
+        ...shellSamples, ...publicSamples, "/assets/index-P6r6.js", "/manifest.webmanifest",
+      ]) {
+        expect(headersAt(rules, path)).toMatchObject(globals);
       }
     }
   });
 
   it("mirrors every Vercel header and path rule on Apache", () => {
+    // Refuse to silently omit Header directives our narrow Apache parser cannot model.
+    expect(apache).toHaveLength([...apacheConfig.matchAll(/^\s*Header\b/gim)].length);
     expect(entries(apache)).toEqual(entries(vercel));
   });
 });

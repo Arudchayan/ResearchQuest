@@ -6,6 +6,7 @@ import type { Paper, Idea, Note, TopicWithCounts, Task } from "../types/database
 
 export type AppView =
   | "dashboard"
+  | "insights"
   | "notes"
   | "papers"
   | "ideas"
@@ -17,6 +18,7 @@ export type AppView =
 /** Every valid top-level view name. */
 export const VALID_VIEWS: readonly AppView[] = [
   "dashboard",
+  "insights",
   "notes",
   "papers",
   "ideas",
@@ -147,6 +149,7 @@ export function restoreRedirectPath(
 export interface RouteDataSnapshot {
   papers: Paper[];
   papersLoading: boolean;
+  selectedPaper?: Paper | null;
   ideas: Idea[];
   ideasLoading: boolean;
   notes: Note[];
@@ -175,8 +178,8 @@ export interface RouteSelectionSetters {
  *    caller must re-invoke when loading finishes).
  * 3. When data is ready and the item is found, the corresponding setter is
  *    called with the entity.
- * 4. When data is ready and the item is **not** found, the setter is called
- *    with `null` — ensuring stale selections are cleared.
+ * 4. Keep an already resolved paper for the same route when it is outside
+ *    the list window. Otherwise clear a selection not found in loaded data.
  *
  * This is a **pure function** (takes data + setters) so it can be tested
  * without a React environment.
@@ -194,7 +197,8 @@ export function selectEntityForRoute(
     case "papers": {
       if (data.papersLoading) return;
       setters.setSelectedPaper(
-        data.papers.find((p) => p.id === itemId) ?? null,
+        data.papers.find((p) => p.id === itemId) ??
+          (data.selectedPaper?.id === itemId ? data.selectedPaper : null),
       );
       break;
     }

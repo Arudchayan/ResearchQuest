@@ -44,6 +44,7 @@ const createMockBuilder = (overrides: any = {}) => {
   if (!builder.eq) builder.eq = vi.fn().mockReturnValue(builder);
   if (!builder.neq) builder.neq = vi.fn().mockReturnValue(builder);
   if (!builder.in) builder.in = vi.fn().mockReturnValue(builder);
+  if (!builder.range) builder.range = vi.fn().mockReturnValue(builder);
   if (!builder.order) builder.order = vi.fn().mockReturnValue(builder);
   if (!builder.gte) builder.gte = vi.fn().mockReturnValue(builder);
   if (!builder.lte) builder.lte = vi.fn().mockReturnValue(builder);

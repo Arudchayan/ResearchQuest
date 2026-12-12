@@ -3,6 +3,8 @@ const chunkImporters = [
   () => import("../components/layout/CommandPalette"),
 ];
 
+let prefetchPendingOrDone = false;
+
 /**
  * Warm Dashboard and Command Palette after first paint.
  * Skipped entirely on data-saver connections; Notes/Focus chunks stay
@@ -15,18 +17,22 @@ export function prefetchPlanChunks(): void {
       ? (navigator as Navigator & { connection?: { saveData?: boolean } })
           .connection
       : undefined;
-  if (connection?.saveData) {
+  if (connection?.saveData || prefetchPendingOrDone) {
     return;
   }
+  prefetchPendingOrDone = true;
   const run = () => {
     if (typeof document !== "undefined" && document.hidden) {
+      prefetchPendingOrDone = false;
       return;
     }
-    for (const load of chunkImporters) {
-      // Prefetch is best-effort: a stale chunk here rejects harmlessly and
-      // the real navigation goes through lazyWithReload's auto-reload guard.
-      void load().catch(() => {});
-    }
+    // Wait for both attempts so a retry never overlaps work still in flight.
+    // Navigation retains its own lazyWithReload recovery for stale chunks.
+    void Promise.allSettled(chunkImporters.map((load) => load())).then((results) => {
+      if (results.some((result) => result.status === "rejected")) {
+        prefetchPendingOrDone = false;
+      }
+    });
   };
   if (typeof requestIdleCallback === "function") {
     requestIdleCallback(run, { timeout: 4000 });

@@ -2,8 +2,8 @@ import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { TopicList } from "./TopicList";
 import { TopicDetailView } from "./TopicDetailView";
-import { ArrowLeft, ArrowUpDown, Download, FileJson, FileText, Hash, Plus, Search, Table, X } from "lucide-react";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { ArrowLeft, ArrowUpDown, Hash, Plus, Search, X } from "lucide-react";
+import { CollectionExportMenu } from "../ui/CollectionExportMenu";
 import { useState, useMemo, useRef, useCallback, useEffect } from "react";
 import { useTopics } from "../../hooks/useTopics";
 import { toast } from "sonner";
@@ -320,7 +320,7 @@ export function TopicsView() {
   const topicPanes = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:flex-row">
       <div
-        className={`flex min-h-0 w-full flex-1 flex-shrink-0 flex-col border-b border-border-subtle bg-bg-elevated/60 transition-colors duration-theme md:h-full md:w-80 md:flex-none md:border-b-0 md:border-r ${
+        className={`flex min-h-0 w-full flex-1 shrink-0 flex-col border-b border-border-subtle bg-bg-elevated/60 transition-colors duration-theme md:h-full md:w-80 md:flex-none md:border-b-0 md:border-r ${
           selectedTopic ? "hidden md:flex" : "flex"
         }`}
       >
@@ -333,48 +333,7 @@ export function TopicsView() {
           }
           actions={
             <>
-              <DropdownMenu.Root>
-                <DropdownMenu.Trigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    title="Export topics"
-                    aria-label="Export topics"
-                  >
-                    <Download className="w-5 h-5" aria-hidden="true" />
-                  </Button>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content
-                    className="z-dropdown min-w-44 rounded-surface border border-border-subtle bg-bg-surface p-1 shadow-md animate-in fade-in-0 zoom-in-95"
-                    align="start"
-                    sideOffset={5}
-                  >
-                    <DropdownMenu.Item
-                      onSelect={() => handleExport("markdown")}
-                      className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-secondary outline-none transition-colors hover:bg-bg-elevated hover:text-text-primary focus-visible:bg-bg-elevated"
-                    >
-                      <FileText className="w-4 h-4" />
-                      Markdown (.md)
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      onSelect={() => handleExport("csv")}
-                      className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-secondary outline-none transition-colors hover:bg-bg-elevated hover:text-text-primary focus-visible:bg-bg-elevated"
-                    >
-                      <Table className="w-4 h-4" />
-                      CSV (.csv)
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      onSelect={() => handleExport("json")}
-                      className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-secondary outline-none transition-colors hover:bg-bg-elevated hover:text-text-primary focus-visible:bg-bg-elevated"
-                    >
-                      <FileJson className="w-4 h-4" />
-                      JSON (.json)
-                    </DropdownMenu.Item>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
+              <CollectionExportMenu iconLabel="Export topics" onExport={handleExport} />
 
               <Button
                 type="button"
@@ -398,7 +357,7 @@ export function TopicsView() {
                 onChange={(e) => setNewTopicName(e.target.value)}
                 placeholder="Topic name..."
                 aria-label="Topic name"
-                className="min-h-11 min-w-0 flex-1 rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm placeholder:text-text-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-60 md:min-h-0"
+                className="min-h-11 min-w-0 flex-1 rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm placeholder:text-text-tertiary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-60 md:min-h-0"
                 autoFocus
                 disabled={isSubmittingTopic}
               />
@@ -441,7 +400,7 @@ export function TopicsView() {
                 placeholder="Search topics..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-surface py-2 pl-10 pr-12 text-small text-text-primary shadow-sm placeholder:text-text-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
+                className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-surface py-2 pl-10 pr-12 text-small text-text-primary shadow-sm placeholder:text-text-tertiary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
                 aria-label="Search topics"
               />
               {searchQuery && (
@@ -462,11 +421,11 @@ export function TopicsView() {
             </div>
 
             <div className="flex items-center gap-2">
-              <ArrowUpDown className="h-4 w-4 flex-shrink-0 text-text-tertiary" aria-hidden="true" />
+              <ArrowUpDown className="h-4 w-4 shrink-0 text-text-tertiary" aria-hidden="true" />
               <select
                 value={sortOption}
                 onChange={(e) => setSortOption(e.target.value as SortOption)}
-                className="min-h-11 w-full cursor-pointer rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
+                className="min-h-11 w-full cursor-pointer rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
                 aria-label="Sort topics"
               >
                 <option value="updated_desc">Last Updated (Newest)</option>

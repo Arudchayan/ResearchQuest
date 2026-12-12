@@ -375,7 +375,7 @@ export function IdeaDetailView({
                     type="text"
                     value={editedTitle}
                     onChange={(e) => setEditedTitle(e.target.value)}
-                    className="flex-1 text-2xl font-bold text-text-primary bg-bg-base border border-border-subtle rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-focus"
+                    className="flex-1 text-2xl font-bold text-text-primary bg-bg-base border border-border-subtle rounded-md px-4 py-2 focus:outline-hidden focus:ring-2 focus:ring-focus"
                     placeholder="Idea title..."
                     aria-label="Idea title"
                   />
@@ -458,21 +458,21 @@ export function IdeaDetailView({
                           align="end"
                         >
                           <DropdownMenu.Item
-                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-none"
+                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-hidden"
                             onSelect={() => handleExport("markdown")}
                           >
                             <FileText className="w-4 h-4 text-text-secondary" />
                             Markdown
                           </DropdownMenu.Item>
                           <DropdownMenu.Item
-                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-none"
+                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-hidden"
                             onSelect={() => handleExport("csv")}
                           >
                             <Table className="w-4 h-4 text-text-secondary" />
                             CSV
                           </DropdownMenu.Item>
                           <DropdownMenu.Item
-                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-none"
+                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-hidden"
                             onSelect={() => handleExport("json")}
                           >
                             <FileJson className="w-4 h-4 text-text-secondary" />
@@ -547,7 +547,7 @@ export function IdeaDetailView({
                   value={editedStage}
                   onChange={(e) => setEditedStage(e.target.value as IdeaStage)}
                   className={cn(
-                    "px-4 py-2 rounded-md border text-sm font-medium focus:outline-none focus:ring-2 focus:ring-focus",
+                    "px-4 py-2 rounded-md border text-sm font-medium focus:outline-hidden focus:ring-2 focus:ring-focus",
                     editedStageDef.selectClassName,
                   )}
                 >
@@ -586,7 +586,7 @@ export function IdeaDetailView({
                 value={editedDescription}
                 onChange={(e) => setEditedDescription(e.target.value)}
                 rows={8}
-                className="w-full px-4 py-3 bg-bg-base border border-border-subtle rounded-md text-body text-text-primary focus:outline-none focus:ring-2 focus:ring-focus resize-none"
+                className="w-full px-4 py-3 bg-bg-base border border-border-subtle rounded-md text-body text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus resize-none"
                 placeholder="Describe your idea in detail..."
                 aria-label="Idea description"
               />

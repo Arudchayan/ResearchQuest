@@ -66,7 +66,7 @@ export const NoteCard = React.memo(function NoteCard({
           aria-label={`Open note: ${title}`}
           aria-current={isSelected ? "true" : undefined}
           onClick={(event) => onSelect(note, event.detail === 0)}
-          className="min-w-0 flex-1 cursor-pointer rounded-sm text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-[-2px]"
+          className="min-w-0 flex-1 cursor-pointer rounded-sm text-left focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2"
         >
           <h3
             className={cn(
@@ -82,7 +82,7 @@ export const NoteCard = React.memo(function NoteCard({
             <button
               onClick={handleDelete}
               aria-label="Delete note"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control p-1 text-text-tertiary transition-colors hover:bg-destructive-bg hover:text-destructive focus:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-destructive focus-visible:outline-offset-2 md:min-h-0 md:min-w-0 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control p-1 text-text-tertiary transition-colors hover:bg-destructive-bg hover:text-destructive focus:opacity-100 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-destructive focus-visible:outline-offset-2 md:min-h-0 md:min-w-0 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
             </button>

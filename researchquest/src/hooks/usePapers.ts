@@ -11,7 +11,7 @@ import { dedupeById } from "../utils/collections";
 import { isValidUrl } from "../utils/security";
 import { toast } from "sonner";
 import type { Paper, CrossrefPaper, PaperDraft } from "../types/database";
-import { doisMatch, normalizeDoi } from "../utils/paperUtils";
+import { DOI_PATTERN, doisMatch, normalizeDoi } from "../utils/paperUtils";
 import { extractFunctionErrorMessage } from "../utils/errors";
 import { logger } from "../utils/logger";
 import { useAppStore } from "../store/appStore";
@@ -26,8 +26,6 @@ import {
 const PAPER_TITLE_MAX_LENGTH = 255;
 const PAPER_ABSTRACT_MAX_LENGTH = 5000;
 
-/** Shared DOI shape: `10.<registrant>/<suffix>`, tested after normalization. */
-export const DOI_PATTERN = /^10\.\d{4,}\/\S+$/;
 const DOI_TRAILING_JUNK_PATTERN = /[.,;)\]}>]+$/;
 
 /** Normalize a raw DOI input and strip trailing pasted punctuation. */
@@ -209,7 +207,7 @@ function cleanPaperDraft(
   return { ok: true, payload: cleanData, urlDropped };
 }
 
-export { normalizeDoi } from "../utils/paperUtils";
+export { DOI_PATTERN, normalizeDoi } from "../utils/paperUtils";
 
 // ARU-657: returns the set of NORMALIZED DOIs that this user already has
 // in their library among the given candidates. Fails open (empty set +

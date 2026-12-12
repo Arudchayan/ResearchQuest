@@ -43,10 +43,10 @@ describe("OnboardingGuide accessibility", () => {
   it("labels every control and disables Back on the first step", () => {
     renderGuide();
     expect(
-      screen.getByRole("button", { name: "Previous onboarding tip" }),
+      screen.getByRole("button", { name: "Back to the previous onboarding tip" }),
     ).toBeDisabled();
     expect(
-      screen.getByRole("button", { name: "Next onboarding tip" }),
+      screen.getByRole("button", { name: "Next tip (onboarding)" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Dismiss onboarding guide" }),
@@ -55,12 +55,12 @@ describe("OnboardingGuide accessibility", () => {
 
   it("advances the step announcement with Next and returns with Back", () => {
     renderGuide();
-    fireEvent.click(screen.getByRole("button", { name: "Next onboarding tip" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next tip (onboarding)" }));
     expect(
       screen.getByText("Step 2 of 3: Link your research"),
     ).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", { name: "Previous onboarding tip" }),
+      screen.getByRole("button", { name: "Back to the previous onboarding tip" }),
     );
     expect(
       screen.getByText("Step 1 of 3: Capture quickly"),
@@ -69,9 +69,9 @@ describe("OnboardingGuide accessibility", () => {
 
   it("dismisses via Done and persists the dismissal", () => {
     renderGuide();
-    fireEvent.click(screen.getByRole("button", { name: "Next onboarding tip" }));
-    fireEvent.click(screen.getByRole("button", { name: "Next onboarding tip" }));
-    fireEvent.click(screen.getByRole("button", { name: "Complete onboarding" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next tip (onboarding)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next tip (onboarding)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done with onboarding" }));
     expect(
       screen.queryByRole("region", { name: "Onboarding guide" }),
     ).not.toBeInTheDocument();
@@ -84,6 +84,48 @@ describe("OnboardingGuide accessibility", () => {
     expect(
       screen.queryByRole("region", { name: "Onboarding guide" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("welcome guide storage", () => {
+  it.each(["getter", "getItem", "setItem"] as const)(
+    "remembers dismissal across remount when %s throws",
+    (failure) => {
+      const key = `welcome-guide-${failure}`;
+      const descriptor = Object.getOwnPropertyDescriptor(window, "localStorage")!;
+      const storage = window.localStorage;
+      function deny(): never {
+        throw new DOMException("Storage denied", "SecurityError");
+      }
+      Object.defineProperty(window, "localStorage", {
+        configurable: true,
+        get: failure === "getter" ? deny : () => ({
+          getItem: failure === "getItem" ? deny : storage.getItem.bind(storage),
+          setItem: failure === "setItem" ? deny : storage.setItem.bind(storage),
+        }),
+      });
+      try {
+        const guide = render(<OnboardingGuide storageKey={key} />);
+        fireEvent.click(screen.getByRole("button", { name: "Dismiss onboarding guide" }));
+        expect(screen.queryByRole("region")).not.toBeInTheDocument();
+        guide.unmount();
+        render(<OnboardingGuide storageKey={key} />);
+        expect(screen.queryByRole("region")).not.toBeInTheDocument();
+      } finally {
+        Object.defineProperty(window, "localStorage", descriptor);
+        storage.removeItem(key);
+      }
+    },
+  );
+
+  it("reopens after a persisted dismissal is removed", () => {
+    window.localStorage.removeItem(STORAGE_KEY);
+    const guide = renderGuide();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss onboarding guide" }));
+    guide.unmount();
+    window.localStorage.removeItem(STORAGE_KEY);
+    renderGuide();
+    expect(screen.getByRole("region", { name: "Onboarding guide" })).toBeInTheDocument();
   });
 });
 

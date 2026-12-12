@@ -1,3 +1,5 @@
+import { compareNewestLibraryRows } from "../../lib/libraryContinuation";
+import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
 import { logger } from "../../utils/logger";
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useFilteredList } from "../../hooks/useFilteredList";
@@ -8,12 +10,8 @@ import {
   X,
   ArrowUpDown,
   ArrowLeft,
-  Download,
-  FileText,
-  FileJson,
-  Table,
 } from "lucide-react";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { CollectionExportMenu } from "../ui/CollectionExportMenu";
 import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { usePapers } from "../../hooks/usePapers";
@@ -88,6 +86,8 @@ export function PapersView() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const parentRef = useRef<HTMLDivElement>(null);
+  const detailsRef = useRef<HTMLDivElement>(null);
+  const detailsOpenerRef = useRef<{ paperId: string; button: HTMLButtonElement } | null>(null);
 
   const [columnCount, setColumnCount] = useState(1);
 
@@ -127,7 +127,8 @@ export function PapersView() {
   );
 
   const handleSelectPaper = useCallback(
-    (paper: Paper) => {
+    (paper: Paper, button: HTMLButtonElement) => {
+      detailsOpenerRef.current = { paperId: paper.id, button };
       clearPaperTopicOrigin();
       setSelectedPaper(paper);
     },
@@ -155,7 +156,7 @@ export function PapersView() {
     useCallback((a: Paper, b: Paper) => {
       switch (sortOption) {
         case "updated_desc":
-          return b.updated_at > a.updated_at ? 1 : -1;
+          return compareNewestLibraryRows(a, b);
         case "updated_asc":
           return a.updated_at > b.updated_at ? 1 : -1;
         case "created_desc":
@@ -267,7 +268,7 @@ export function PapersView() {
       <div
         className={cn(
           "flex min-w-0 flex-1 flex-col",
-          selectedPaper && "max-lg:hidden",
+          selectedPaper && "max-lg:invisible",
         )}
       >
         <PageHeader
@@ -276,50 +277,10 @@ export function PapersView() {
           description="Manage and organize your research papers"
           actions={
             <>
-              <DropdownMenu.Root>
-                <DropdownMenu.Trigger asChild>
-                  <Button type="button" variant="outline">
-                    <Download aria-hidden="true" />
-                    Export
-                  </Button>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content
-                    className="z-dropdown min-w-[220px] rounded-surface border border-border-subtle bg-bg-surface p-1 shadow-md animate-in fade-in-0 zoom-in-95"
-                    align="end"
-                    sideOffset={5}
-                  >
-                    <DropdownMenu.Item
-                      onSelect={() => handleExport("markdown")}
-                      className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus"
-                    >
-                      <FileText className="w-4 h-4" />
-                      Markdown (.md) — {searchQuery.trim() ? "filtered" : "all"} papers
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      onSelect={() => handleExport("bibtex")}
-                      className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus"
-                    >
-                      <FileText className="w-4 h-4" />
-                      BibTeX (.bib) — {searchQuery.trim() ? "filtered" : "all"} papers
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      onSelect={() => handleExport("csv")}
-                      className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus"
-                    >
-                      <Table className="w-4 h-4" />
-                      CSV (.csv) — {searchQuery.trim() ? "filtered" : "all"} papers
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      onSelect={() => handleExport("json")}
-                      className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus"
-                    >
-                      <FileJson className="w-4 h-4" />
-                      JSON (.json) — {searchQuery.trim() ? "filtered" : "all"} papers
-                    </DropdownMenu.Item>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
+              <CollectionExportMenu
+                paperScope={searchQuery.trim() ? "filtered" : "all"}
+                onExport={handleExport}
+              />
 
               <Button
                 type="button"
@@ -369,7 +330,7 @@ export function PapersView() {
             <select
               value={sortOption}
               onChange={(e) => setSortOption(e.target.value as SortOption)}
-              className="min-h-11 min-w-[180px] cursor-pointer rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus md:min-h-0"
+              className="min-h-11 min-w-[180px] cursor-pointer rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
               aria-label="Sort papers"
             >
               <option value="updated_desc">Last Updated (Newest)</option>
@@ -477,6 +438,7 @@ export function PapersView() {
             </div>
           )}
         </div>
+        <LibraryLoadOlder table="papers" />
       </div>
 
       {/* Detail Drawer (Sheet) — Radix Dialog in non-modal mode: provides
@@ -494,7 +456,22 @@ export function PapersView() {
       >
         {selectedPaper && (
           <Dialog.Content
+            ref={detailsRef}
             aria-describedby={undefined}
+            onCloseAutoFocus={(event) => {
+              const opener = detailsOpenerRef.current;
+              if (detailsRef.current || !opener || opener.paperId !== selectedPaper.id) return;
+              detailsOpenerRef.current = null;
+              event.preventDefault();
+              // Non-modal dismissal must not take focus from a control outside the drawer.
+              if (document.activeElement !== document.body) return;
+              if (opener.button.isConnected && !opener.button.closest("[inert]")) {
+                opener.button.focus({ preventScroll: true });
+              }
+              if (document.activeElement === document.body) {
+                searchInputRef.current?.focus({ preventScroll: true });
+              }
+            }}
             onEscapeKeyDown={closePaperDetails}
             onInteractOutside={(event) => {
               if (
@@ -550,10 +527,10 @@ export function PapersView() {
       {/* Add Paper Dialog */}
       <Dialog.Root open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-overlay backdrop-blur-sm animate-fade-in" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-overlay backdrop-blur-xs animate-fade-in" />
           <Dialog.Content
             aria-describedby={undefined}
-            className="fixed left-[50%] top-[50%] z-50 max-h-[85vh] w-[90vw] max-w-[1000px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-surface border border-border-subtle bg-bg-surface p-0 shadow-lg focus:outline-none animate-slide-in"
+            className="fixed left-[50%] top-[50%] z-50 max-h-[85vh] w-[90vw] max-w-[1000px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-surface border border-border-subtle bg-bg-surface p-0 shadow-lg focus:outline-hidden animate-slide-in"
           >
             <div className="flex items-center justify-between border-b border-border-subtle p-4">
               <Dialog.Title className="px-2 text-body-lg font-semibold text-text-primary">

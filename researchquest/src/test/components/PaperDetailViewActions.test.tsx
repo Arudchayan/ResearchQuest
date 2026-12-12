@@ -84,6 +84,33 @@ describe("PaperDetailView Actions", () => {
     mockAttachTopic.mockResolvedValue(true);
   });
 
+  it.each(["clear", "rename"])("sends the intended abstract patch on %s", async (action) => {
+    mockOnUpdate.mockResolvedValue(true);
+    render(
+      <TooltipProvider>
+        <PaperDetailView paper={mockPaper} onUpdate={mockOnUpdate} onDelete={mockOnDelete} />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
+    const isClear = action === "clear";
+    if (isClear) {
+      fireEvent.change(screen.getByPlaceholderText("Enter or paste the paper's abstract..."), {
+        target: { value: "" },
+      });
+    } else {
+      fireEvent.change(screen.getByRole("textbox", { name: "Paper title" }), {
+        target: { value: "Renamed" },
+      });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mockOnUpdate).toHaveBeenCalledTimes(1));
+    const [id, patch] = mockOnUpdate.mock.calls[0];
+    expect(id).toBe(mockPaper.id);
+    expect(Object.hasOwn(patch, "abstract")).toBe(isClear);
+    expect(patch.abstract).toBe(isClear ? null : undefined);
+    expect(patch.title).toBe(isClear ? mockPaper.title : "Renamed");
+  });
+
   it("should render the Create Linked Note button", () => {
     render(
       <TooltipProvider delayDuration={0}>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Plus, X, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "../../lib/supabase";
@@ -11,24 +11,50 @@ interface TopicSelectorProps {
   entityType: TopicEntityType;
 }
 
-export function TopicSelector({ entityId, entityType }: TopicSelectorProps) {
+export function TopicSelector(props: TopicSelectorProps) {
   const storeUserId = useAppStore((state) => state.user?.id);
   const [userId, setUserId] = useState<string | undefined>(storeUserId);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [loadingLinks, setLoadingLinks] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [newTopicName, setNewTopicName] = useState("");
-
   useEffect(() => {
     if (storeUserId) {
       setUserId(storeUserId);
       return;
     }
 
-    supabase.auth.getUser().then(({ data }) => {
-      setUserId(data.user?.id);
+    let active = true;
+    void supabase.auth.getUser().then(({ data }) => {
+      if (active) setUserId(data.user?.id);
     });
+    return () => { active = false; };
   }, [storeUserId]);
+
+  const owner = storeUserId ?? userId;
+  return (
+    <ScopedTopicSelector key={JSON.stringify([storeUserId, props.entityType, props.entityId])} {...props} userId={owner} />
+  );
+}
+
+function ScopedTopicSelector({ entityId, entityType, userId }: TopicSelectorProps & { userId?: string }) {
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [loadingLinks, setLoadingLinks] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [pendingTopic, setPendingTopic] = useState<Pick<TopicWithCounts, "id" | "name"> | null>(null);
+  const [newTopicName, setNewTopicName] = useState("");
+  const busy = useRef(false);
+  const mounted = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (pendingTopic && !working && document.activeElement === addButton.current) {
+      retryButton.current?.focus();
+    }
+  }, [pendingTopic, working]);
 
   const {
     topics,
@@ -40,18 +66,18 @@ export function TopicSelector({ entityId, entityType }: TopicSelectorProps) {
   } = useTopics(userId, { owner: false });
 
   useEffect(() => {
+    if (!entityId) return;
+    let active = true;
     const fetchSelected = async () => {
-      if (!entityId) {
-        setSelectedIds([]);
-        return;
-      }
       setLoadingLinks(true);
       const ids = await getTopicIdsForEntity(entityId, entityType);
+      if (!active) return;
       setSelectedIds(ids);
       setLoadingLinks(false);
     };
 
     void fetchSelected();
+    return () => { active = false; };
   }, [entityId, entityType, getTopicIdsForEntity]);
 
   // ⚡ PERFORMANCE OPTIMIZATION:
@@ -76,19 +102,20 @@ export function TopicSelector({ entityId, entityType }: TopicSelectorProps) {
   const selectedIdsSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   const availableTopics = useMemo(
-    () => topics.filter((topic) => !selectedIdsSet.has(topic.id)),
-    [selectedIdsSet, topics],
+    () => topics.filter((topic) => !selectedIdsSet.has(topic.id) && topic.id !== pendingTopic?.id),
+    [pendingTopic?.id, selectedIdsSet, topics],
   );
 
-  const handleAttach = async (topic: TopicWithCounts) => {
+  const handleAttach = async (topic: Pick<TopicWithCounts, "id">) => {
     if (!entityId) {
       toast.error("Save this item before adding topics");
-      return;
+      return false;
     }
     const success = await attachTopicToEntity(topic.id, entityId, entityType);
-    if (success) {
-      setSelectedIds((prev) => [...prev, topic.id]);
+    if (success && mounted.current) {
+      setSelectedIds((prev) => prev.includes(topic.id) ? prev : [...prev, topic.id]);
     }
+    return success;
   };
 
   const handleDetach = async (topicId: string) => {
@@ -99,24 +126,40 @@ export function TopicSelector({ entityId, entityType }: TopicSelectorProps) {
     }
   };
 
-  const handleCreate = async () => {
-    if (!newTopicName.trim()) {
-      toast.error("Topic name is required");
-      return;
-    }
-    setCreating(true);
-    const topic = await createTopic({ name: newTopicName.trim() });
-    setCreating(false);
-    setNewTopicName("");
-    if (topic && entityId) {
-      await handleAttach(topic);
+  const runTopicAction = async (run: () => Promise<void>) => {
+    if (busy.current || loadingLinks) return;
+    busy.current = true;
+    setWorking(true);
+    try {
+      await run();
+    } catch {
+      if (mounted.current) toast.error("Couldn’t complete the topic action");
+    } finally {
+      busy.current = false;
+      if (mounted.current) setWorking(false);
     }
   };
+
+  const handleCreate = () => runTopicAction(async () => {
+    const name = newTopicName.trim();
+    if (!name || !entityId || pendingTopic) return;
+    const topic = await createTopic({ name });
+    if (!topic || !mounted.current) return;
+    setNewTopicName("");
+    setPendingTopic({ id: topic.id, name: topic.name });
+    if (await handleAttach(topic) && mounted.current) setPendingTopic(null);
+  });
+
+  const retryAttachment = (button: HTMLButtonElement) => runTopicAction(async () => {
+    if (!pendingTopic || !await handleAttach(pendingTopic) || !mounted.current) return;
+    if (document.activeElement === button) heading.current?.focus();
+    setPendingTopic(null);
+  });
 
   return (
     <div className="bg-bg-surface border border-border-subtle rounded-lg p-4 space-y-3">
       <div className="flex items-center justify-between">
-        <h3 className="text-small font-semibold text-text-primary">Topics</h3>
+        <h3 ref={heading} tabIndex={-1} className="text-small font-semibold text-text-primary">Topics</h3>
         {(loading || loadingLinks) && (
           <Loader2 className="w-4 h-4 animate-spin text-text-tertiary" />
         )}
@@ -157,7 +200,8 @@ export function TopicSelector({ entityId, entityType }: TopicSelectorProps) {
           <div className="flex gap-2">
             <select
               aria-label="Add an existing topic"
-              className="flex-1 rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus"
+              disabled={working || loadingLinks}
+              className="flex-1 rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
               onChange={(event) => {
                 const topic = topicsMap.get(event.target.value);
                 if (topic) {
@@ -186,16 +230,19 @@ export function TopicSelector({ entityId, entityType }: TopicSelectorProps) {
             id="new-topic-input"
             value={newTopicName}
             onChange={(event) => setNewTopicName(event.target.value)}
+            disabled={working || pendingTopic !== null}
             placeholder="e.g. Literature Review"
             maxLength={50}
-            className="flex-1 rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-focus"
+            className="flex-1 rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-focus"
           />
           <button
+            ref={addButton}
+            type="button"
             onClick={() => void handleCreate()}
-            disabled={creating || !newTopicName.trim()}
-            className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-3 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+            aria-disabled={working || loadingLinks || pendingTopic !== null || !entityId || !newTopicName.trim()}
+            className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-3 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
-            {creating ? (
+            {working && !pendingTopic ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <Plus className="w-4 h-4" />
@@ -203,6 +250,33 @@ export function TopicSelector({ entityId, entityType }: TopicSelectorProps) {
             Add
           </button>
         </div>
+        {pendingTopic && (
+          <div className="mt-3 space-y-2 text-small text-text-secondary">
+            <p role="status">{pendingTopic.name}{working ? ": linking…" : " was created but is not linked."}</p>
+            <div className="flex flex-wrap gap-3">
+              <button
+                ref={retryButton}
+                type="button"
+                aria-disabled={working || loadingLinks}
+                onClick={(event) => void retryAttachment(event.currentTarget)}
+                className="min-h-10 rounded px-2 underline focus-visible:outline-2 focus-visible:outline-focus aria-disabled:opacity-60"
+              >
+                Retry attachment
+              </button>
+              <button
+                type="button"
+                disabled={working}
+                onClick={() => {
+                  heading.current?.focus();
+                  setPendingTopic(null);
+                }}
+                className="min-h-10 rounded px-2 underline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

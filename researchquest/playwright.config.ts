@@ -31,13 +31,16 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   // P1 Batch 3: single retry in CI — enough to absorb flakes, cheap enough to
-  // keep the default run fast. Trace stays on-first-retry for diagnosis.
+  // keep the default run fast. Retain CI traces only for failures.
   retries: process.env.CI ? 1 : 0,
   workers: process.env.CI ? 2 : undefined,
-  reporter: [["list"]],
+  reporter: process.env.CI
+    ? [["list"], ["html", { open: "never" }]]
+    : [["list"]],
   use: {
     baseURL,
-    trace: "on-first-retry",
+    trace: process.env.CI ? "retain-on-failure" : "on-first-retry",
+    screenshot: process.env.CI ? "only-on-failure" : "off",
     ...devices["Desktop Chrome"],
   },
   projects: [
