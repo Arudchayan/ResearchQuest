@@ -9,13 +9,19 @@ import {
 } from "../../utils/insights";
 import { parseDateInput, todayKey } from "../../utils/time";
 import { PageHeader } from "../ui/PageHeader";
-import { readFocusHistory } from "./focusHistory";
+import { readFocusHistory, readFocusTopicBreakdown } from "./focusHistory";
 
 type Point = { id?: string; label: string; value: number };
 type FocusSnapshot = {
   key: string;
   rows: FocusInsightRow[];
   failed: boolean;
+};
+
+type FocusTopicsSnapshot = {
+  source: FocusSnapshot;
+  attempt: number;
+  rows: FocusInsightRow[] | null;
 };
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -73,6 +79,25 @@ function Chart({ title, summary, values, unit = "Count" }: {
   );
 }
 
+function FocusTopicStatus({ failed, loading, onRetry }: {
+  failed: boolean; loading: boolean; onRetry: () => void;
+}) {
+  const heading = useId();
+  return (
+    <section aria-labelledby={heading} className="rounded-lg border border-border-subtle p-4">
+      <h2 id={heading} className="font-serif text-lg font-bold">Focus by topic</h2>
+      <p role="status" className="mt-1 text-sm text-text-secondary">
+        {loading ? "Loading focus by topic…" : "Couldn’t load the focus topic breakdown."}
+      </p>
+      {failed && (
+        <button type="button" aria-disabled={loading} onClick={() => { if (!loading) onRetry(); }} className="min-h-10 rounded px-2 underline focus-visible:outline-2 focus-visible:outline-focus">
+          Retry focus topic breakdown
+        </button>
+      )}
+    </section>
+  );
+}
+
 export default function InsightsView({ owner }: { owner: string | undefined }) {
   const { notes, ideas, papers } = useLibraryStore(useShallow(({ notes, ideas, papers }) => ({ notes, ideas, papers })));
   const tasks = useTasksStore((state) => state.tasks);
@@ -81,6 +106,8 @@ export default function InsightsView({ owner }: { owner: string | undefined }) {
   const [day, setDay] = useState(() => todayKey());
   const [retry, setRetry] = useState(0);
   const [snapshot, setSnapshot] = useState<FocusSnapshot | null>(null);
+  const [topicRetry, setTopicRetry] = useState(0);
+  const [topicSnapshot, setTopicSnapshot] = useState<FocusTopicsSnapshot | null>(null);
   const now = useMemo(() => parseDateInput(day)!, [day]);
   const key = JSON.stringify([owner, day, weeks, retry]);
 
@@ -112,14 +139,27 @@ export default function InsightsView({ owner }: { owner: string | undefined }) {
   }, [owner, now, weeks, key]);
 
   const focus = snapshot?.key === key ? snapshot : null;
+  const topicResult = topicSnapshot?.source === focus ? topicSnapshot : null;
+  const topicRows = topicResult?.attempt === topicRetry ? topicResult.rows : null;
+
+  useEffect(() => {
+    if (!owner || !focus || focus.failed) return;
+    const controller = new AbortController();
+    const finish = (rows: FocusInsightRow[] | null) => {
+      if (!controller.signal.aborted) setTopicSnapshot({ source: focus, attempt: topicRetry, rows });
+    };
+    void readFocusTopicBreakdown(owner, focus.rows, controller.signal).then(finish, () => finish(null));
+    return () => controller.abort();
+  }, [owner, focus, topicRetry]);
+
   const data = useMemo(() => aggregateInsights({
     papers: papers.filter((row) => row.user_id === owner),
     notes: notes.filter((row) => row.user_id === owner),
     ideas: ideas.filter((row) => row.user_id === owner),
     tasks: tasks.filter((row) => row.user_id === owner),
     topics: topics.filter((row) => row.user_id === owner),
-    focus: focus?.rows ?? noFocus,
-  }, weeks, now), [owner, papers, notes, ideas, tasks, topics, focus, weeks, now]);
+    focus: topicRows ?? focus?.rows ?? noFocus,
+  }, weeks, now), [owner, papers, notes, ideas, tasks, topics, focus, topicRows, weeks, now]);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -145,7 +185,15 @@ export default function InsightsView({ owner }: { owner: string | undefined }) {
           {focus && !focus.failed ? (
             <>
               <Chart title="Focus time" summary="Minutes from completed sessions by week, using local dates." unit="Minutes" values={data.week.map(({ label, focusSeconds }) => ({ label, value: focusSeconds / 60 }))} />
-              <Chart title="Focus by topic" summary="Top five loaded topics by minutes. Uses current topic links for focused notes and papers. A session can count under more than one topic." unit="Minutes" values={data.focusTopics.map(({ id, label, seconds }) => ({ id, label, value: seconds / 60 }))} />
+              {topicRows ? (
+                <Chart title="Focus by topic" summary="Top five loaded topics by minutes. Uses current topic links for focused notes and papers. A session can count under more than one topic." unit="Minutes" values={data.focusTopics.map(({ id, label, seconds }) => ({ id, label, value: seconds / 60 }))} />
+              ) : (
+                <FocusTopicStatus
+                  failed={topicResult !== null && topicResult.rows === null}
+                  loading={topicResult?.attempt !== topicRetry}
+                  onRetry={() => setTopicRetry((attempt) => attempt + 1)}
+                />
+              )}
             </>
           ) : focus?.failed ? (
             <div role="status" className="rounded-lg border border-border-subtle p-4">

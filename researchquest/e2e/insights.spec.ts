@@ -30,3 +30,55 @@ for (const theme of AXE_THEMES) {
     });
   });
 }
+
+test("Focus total stays visible when the topic breakdown fails and only links retry", async ({ page, context }) => {
+  await enableDemoMode(context);
+  await page.route("https://example.supabase.co/**", (route) => route.abort());
+  await context.route("**/src/lib/demoSupabase.ts", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      body: `${await response.text()}
+        let failNoteLinks = true;
+        window.insightsFixtureReads = { sessions: 0, noteLinks: 0 };
+        const originalFrom = demoSupabase.from.bind(demoSupabase);
+        demoSupabase.from = (table) => {
+          const query = originalFrom(table);
+          const select = query.select.bind(query);
+          const execute = query.then.bind(query);
+          let columns;
+          query.select = (value, ...args) => { columns = value; return select(value, ...args); };
+          query.then = (resolve, reject) => {
+            if (table === "focus_sessions" && columns === "id,duration_seconds,target_type,target_id,completed_at") {
+              window.insightsFixtureReads.sessions++;
+            }
+            if (table === "topic_notes" && columns === "id,topic_id,note_id") {
+              window.insightsFixtureReads.noteLinks++;
+              if (failNoteLinks) {
+                failNoteLinks = false;
+                return Promise.resolve({ data: null, error: { message: "Synthetic links unavailable" } }).then(resolve, reject);
+              }
+            }
+            return execute(resolve, reject);
+          };
+          return query;
+        };
+      `,
+    });
+  });
+
+  await gotoDemoView(page, "/insights");
+  await expect(page.getByText("Couldn’t load the focus topic breakdown.")).toBeVisible();
+  const weekly = page.getByRole("region", { name: "Focus time", exact: true });
+  await weekly.locator("summary").press("Enter");
+  await expect(weekly.getByRole("row").last()).toContainText("125");
+  const before = await page.evaluate(() => Reflect.get(window, "insightsFixtureReads"));
+  await page.getByRole("button", { name: "Retry focus topic breakdown" }).press("Enter");
+  const topic = page.getByRole("region", { name: "Focus by topic", exact: true });
+  await topic.locator("summary").press("Enter");
+  await expect(topic.getByRole("row", { name: /Memory.*60/ })).toBeVisible();
+  await expect(weekly.getByRole("row").last()).toContainText("125");
+  const after = await page.evaluate(() => Reflect.get(window, "insightsFixtureReads"));
+  expect(after.sessions).toBe(before.sessions);
+  expect(after.noteLinks).toBeGreaterThan(before.noteLinks);
+});

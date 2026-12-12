@@ -1,16 +1,22 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import InsightsView from "../../components/insights/InsightsView";
-import { readFocusHistory } from "../../components/insights/focusHistory";
+import { readFocusHistory, readFocusTopicBreakdown } from "../../components/insights/focusHistory";
 import { buildDemoTables, DEMO_USER_ID } from "../../lib/demoData";
 import { useLibraryStore } from "../../store/libraryStore";
-import type { Paper } from "../../types/database";
+import { useTopicsStore } from "../../store/topicsStore";
+import type { Paper, Topic } from "../../types/database";
 import type { FocusInsightRow } from "../../utils/insights";
 
-vi.mock("../../components/insights/focusHistory", () => ({ readFocusHistory: vi.fn() }));
+vi.mock("../../components/insights/focusHistory", () => ({
+  readFocusHistory: vi.fn(),
+  readFocusTopicBreakdown: vi.fn(async (_owner: string, rows: FocusInsightRow[]) => rows),
+}));
 
 afterEach(() => {
+  cleanup();
   useLibraryStore.setState({ papers: [], ideas: [], notes: [] });
+  useTopicsStore.setState({ topics: [] });
   vi.resetAllMocks();
 });
 
@@ -44,7 +50,68 @@ it("drops late focus results from a different owner and distinguishes a failure 
   expect(await screen.findByText("Couldn’t load focus history.")).toBeVisible();
   await act(async () => finish([{ duration_seconds: 120, completed_at: new Date().toISOString(), target_id: null, target_type: null }]));
   expect(screen.queryByRole("heading", { name: "Focus time" })).not.toBeInTheDocument();
+  expect(readFocusTopicBreakdown).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Retry focus history" }));
   await screen.findByRole("heading", { name: "Focus time" });
   expect(table("Focus time").getAllByRole("row").at(-1)).toHaveTextContent(/ 0$|0$/);
+});
+
+const focusFixture: FocusInsightRow[] = [
+  { duration_seconds: 7200, completed_at: new Date().toISOString(), target_type: "note", target_id: "focus-note" },
+  { duration_seconds: 300, completed_at: new Date().toISOString(), target_type: null, target_id: null },
+];
+
+function topicFixture() {
+  useTopicsStore.setState({ topics: [
+    { id: "topic-a", user_id: "a", name: "Synthetic topic A" },
+    { id: "topic-b", user_id: "b", name: "Synthetic topic B" },
+  ] as Topic[] });
+}
+
+it("keeps weekly totals visible and retries only the topic lookup", async () => {
+  topicFixture();
+  let finish: (rows: FocusInsightRow[]) => void = () => {};
+  vi.mocked(readFocusHistory).mockResolvedValue(focusFixture);
+  vi.mocked(readFocusTopicBreakdown)
+    .mockRejectedValueOnce(new Error("topic links unavailable"))
+    .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  render(<InsightsView owner="a" />);
+
+  const retry = await screen.findByRole("button", { name: "Retry focus topic breakdown" });
+  expect(screen.getByText("Couldn’t load the focus topic breakdown.")).toBeVisible();
+  const weekTable = table("Focus time");
+  expect(weekTable.getAllByRole("row").at(-1)).toHaveTextContent("125");
+  expect(screen.queryByRole("table", { name: "Focus by topic" })).not.toBeInTheDocument();
+  retry.focus();
+  fireEvent.click(retry);
+  expect(retry).toHaveFocus();
+  expect(retry).toHaveAttribute("aria-disabled", "true");
+  expect(weekTable.getAllByRole("row").at(-1)).toHaveTextContent("125");
+  fireEvent.click(retry);
+  expect(readFocusHistory).toHaveBeenCalledOnce();
+  expect(readFocusTopicBreakdown).toHaveBeenCalledTimes(2);
+  expect(readFocusTopicBreakdown).toHaveBeenLastCalledWith("a", focusFixture, expect.any(AbortSignal));
+
+  await act(async () => finish([{ ...focusFixture[0], topicIds: ["topic-a"] }, focusFixture[1]]));
+  expect(table("Focus by topic").getByRole("row", { name: /Synthetic topic A 120/ })).toBeVisible();
+  expect(weekTable.getAllByRole("row").at(-1)).toHaveTextContent("125");
+});
+
+it("ignores late topic lookup results after the owner changes", async () => {
+  topicFixture();
+  let finishA: (rows: FocusInsightRow[]) => void = () => {};
+  vi.mocked(readFocusHistory).mockResolvedValue(focusFixture);
+  vi.mocked(readFocusTopicBreakdown)
+    .mockImplementationOnce(() => new Promise((resolve) => { finishA = resolve; }))
+    .mockResolvedValueOnce([{ ...focusFixture[0], topicIds: ["topic-b"] }, focusFixture[1]]);
+  const { rerender } = render(<InsightsView owner="a" />);
+  await screen.findByRole("heading", { name: "Focus time" });
+  expect(readFocusTopicBreakdown).toHaveBeenCalledOnce();
+
+  await act(async () => { rerender(<InsightsView owner="b" />); });
+  await within(screen.getByRole("region", { name: "Focus by topic" })).findByText("Data table");
+  const breakdown = table("Focus by topic");
+  await act(async () => finishA([{ ...focusFixture[0], topicIds: ["topic-a"] }]));
+  expect(breakdown.getByRole("row", { name: /Synthetic topic B 120/ })).toBeVisible();
+  expect(screen.queryByText("Synthetic topic A")).not.toBeInTheDocument();
 });
