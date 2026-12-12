@@ -13,7 +13,7 @@ import {
   readListCache,
   writeListCache,
 } from "../lib/idbCache";
-import { doisMatch } from "../utils/paperUtils";
+import { normalizeDoi } from "../utils/paperUtils";
 
 export const FEED_ITEM_TYPES = ["paper", "job", "news", "custom"] as const;
 export const FEED_ITEM_STATUSES = [
@@ -358,33 +358,41 @@ function normalizeIdentityUrl(url: string): string {
   return url.trim().replace(/\/+$/, "").toLowerCase();
 }
 
-export function paperMatchesFeedItem(
-  paper: { doi?: string | null; source_url?: string | null },
+type PaperIdentity = { doi?: string | null; source_url?: string | null };
+
+function feedItemDoi(item: FeedItem): string {
+  const payload = isRecord(item.payload) ? item.payload : {};
+  return typeof payload.doi === "string" ? normalizeDoi(payload.doi) : "";
+}
+
+function paperMatchKind(
+  paper: PaperIdentity,
   item: FeedItem,
-): boolean {
-  const fields = buildPromotePaperFields(item);
-  const itemDoi =
-    (typeof fields.doi === "string" && fields.doi) ||
-    (isRecord(item.payload) && typeof item.payload.doi === "string"
-      ? item.payload.doi
-      : "");
-  if (paper.doi && itemDoi && doisMatch(paper.doi, itemDoi)) return true;
+  itemDoi: string,
+): "doi" | "fallback" | null {
+  const paperDoi = paper.doi ? normalizeDoi(paper.doi) : "";
+  if (paperDoi && itemDoi) return paperDoi === itemDoi ? "doi" : null;
 
   const itemArxiv = arxivIdFromFeedItem(item);
   const paperArxiv = paper.source_url ? arxivIdFromString(paper.source_url) : null;
   if (itemArxiv && paperArxiv && normalizeArxivId(itemArxiv) === paperArxiv) {
-    return true;
+    return "fallback";
   }
 
+  const fields = buildPromotePaperFields(item);
   const itemUrl =
     (typeof fields.source_url === "string" && fields.source_url) ||
     (typeof item.url === "string" ? item.url : "");
   if (paper.source_url && itemUrl) {
     if (normalizeIdentityUrl(paper.source_url) === normalizeIdentityUrl(itemUrl)) {
-      return true;
+      return "fallback";
     }
   }
-  return false;
+  return null;
+}
+
+export function paperMatchesFeedItem(paper: PaperIdentity, item: FeedItem): boolean {
+  return paperMatchKind(paper, item, feedItemDoi(item)) !== null;
 }
 
 export function buildPromotePaperFields(item: FeedItem): Record<string, unknown> {
@@ -670,9 +678,12 @@ const EXISTING_PAPER_PAGE = 500;
  * Search every one of the user's papers, not just the first page the API
  * returns (it caps a single read), so a match past that cap is still linked
  * instead of offered as a new paper. Pages by id so concurrent inserts or
- * deletes cannot skip or repeat rows, and stops at the first match.
+ * deletes cannot skip or repeat rows. With a lead DOI, hold the first
+ * fallback until all pages have been checked for an exact DOI.
  */
 async function findExistingPaper(current: FeedItem, userId: string): Promise<ExistingPaper | null> {
+  const doi = feedItemDoi(current);
+  let fallback: ExistingPaper | null = null;
   let afterId: string | null = null;
   for (;;) {
     let query = supabase.from("papers")
@@ -684,9 +695,12 @@ async function findExistingPaper(current: FeedItem, userId: string): Promise<Exi
       .limit(EXISTING_PAPER_PAGE);
     if (error) throw error;
     const page = (data ?? []) as ExistingPaper[];
-    const match = page.find((paper) => paperMatchesFeedItem(paper, current));
-    if (match) return match;
-    if (page.length === 0) return null;
+    for (const paper of page) {
+      const match = paperMatchKind(paper, current, doi);
+      if (match === "doi" || (match === "fallback" && !doi)) return paper;
+      if (match === "fallback") fallback ??= paper;
+    }
+    if (page.length === 0) return fallback;
     afterId = page[page.length - 1].id;
   }
 }

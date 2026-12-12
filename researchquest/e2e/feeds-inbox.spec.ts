@@ -56,3 +56,72 @@ test("Feeds pages older leads, reconciles realtime counts, and undoes a promotio
   await expect(inbox.getByRole("heading", { name: oldest })).toBeVisible();
   await expect(inbox.getByRole("button", { name: /load older/i })).toHaveCount(0);
 });
+
+test("Feeds links a later exact DOI instead of a shared URL and Undo keeps both papers", async ({ page, context }) => {
+  await enableDemoMode(context);
+  await gotoDemoView(page, "/tasks");
+  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  const title = "Lead with a shared URL";
+  const modulePath = "/src/lib/demoSupabase.ts";
+  await page.evaluate(async ({ modulePath, title }) => {
+    const { demoSupabase } = await import(modulePath);
+    const owner = "demo-user-0001";
+    const url = "https://example.org/shared-landing";
+    // The matching DOI belongs beyond the lookup's 500-row page boundary.
+    const rows = Array.from({ length: 501 }, (_, index) => ({
+      id: `doi-fixture-${String(index).padStart(3, "0")}`,
+      user_id: owner,
+      title: index === 0 ? "Wrong edition" : index === 500 ? "Exact edition" : `Other ${index}`,
+      authors: [],
+      doi: index === 500 ? "https://doi.org/10.5555/EDITION-B" : `10.9999/edition-${index}`,
+      source_url: index === 0 || index === 500 ? url : null,
+    }));
+    const { error: papersError } = await demoSupabase.from("papers").insert(rows);
+    if (papersError) throw new Error(papersError.message);
+    const { error: leadError } = await demoSupabase.from("feed_items").insert({
+      id: "lead-doi-precedence",
+      user_id: owner,
+      source_id: null,
+      status: "new",
+      type: "paper",
+      title,
+      url,
+      payload: { doi: "10.5555/edition-b" },
+      published_at: "2025-01-01T00:00:00Z",
+    });
+    if (leadError) throw new Error(leadError.message);
+  }, { modulePath, title });
+  const library = page.getByRole("button", { name: "Library", exact: true });
+  if (await library.isVisible()) await library.click();
+  await page.getByRole("link", { name: "Feeds", exact: true }).click();
+  const inbox = page.getByRole("region", { name: "Feed items", exact: true });
+
+  const readState = () => page.evaluate(async (path) => {
+    const { demoSupabase } = await import(path);
+    const [{ data: lead }, { data: papers }, { count }] = await Promise.all([
+      demoSupabase.from("feed_items").select("*").eq("id", "lead-doi-precedence").single(),
+      demoSupabase.from("papers").select("id,title").in("id", ["doi-fixture-000", "doi-fixture-500"]),
+      demoSupabase.from("papers").select("id", { count: "exact", head: true }),
+    ]);
+    return { status: lead?.status, paperId: lead?.payload?.promotion?.entity_id, papers, count };
+  }, modulePath);
+  const before = await readState();
+  expect(before.count).toBeGreaterThanOrEqual(501);
+  let prompt = "";
+  page.once("dialog", (dialog) => {
+    prompt = dialog.message();
+    return dialog.accept();
+  });
+  await inbox.getByRole("button", { name: `Promote ${title} to Paper` }).click();
+  await expect(page.getByText(/linked an existing paper/i)).toBeVisible();
+  expect(prompt).toBe(`Link "${title}" to the existing paper "Exact edition"?`);
+  const linked = await readState();
+  expect(linked).toMatchObject({ status: "promoted", paperId: "doi-fixture-500" });
+  expect(before.papers).toHaveLength(2);
+  expect(linked.papers).toEqual(before.papers);
+  expect(linked.count).toBe(before.count);
+
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(inbox.getByRole("heading", { name: title })).toBeVisible();
+  expect(await readState()).toMatchObject({ status: "new", papers: linked.papers, count: linked.count });
+});
