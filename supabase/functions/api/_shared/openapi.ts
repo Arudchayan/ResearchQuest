@@ -99,6 +99,7 @@ const entitySchemas: Record<string, unknown> = {
       priority: { type: "string", enum: ["high", "medium", "low"] },
       category: { type: ["string", "null"] },
       project_id: { type: ["string", "null"], format: "uuid" },
+      source_idea_id: { type: ["string", "null"], format: "uuid", readOnly: true },
       due_date: { type: ["string", "null"], format: "date-time" },
       created_at: { type: "string", format: "date-time" },
       updated_at: { type: "string", format: "date-time" },

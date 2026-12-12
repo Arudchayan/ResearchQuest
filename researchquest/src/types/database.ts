@@ -105,6 +105,7 @@ export interface Task {
   completed: boolean;
   category?: string | null;
   project_id?: string | null;
+  source_idea_id?: string | null;
   created_at: string;
   updated_at: string;
 }

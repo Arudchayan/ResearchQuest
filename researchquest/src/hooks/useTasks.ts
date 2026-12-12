@@ -219,10 +219,21 @@ export function useTasks(
       if (taskData.category && taskData.category.trim()) {
         cleanData.category = taskData.category.trim();
       }
+      if (taskData.source_idea_id) cleanData.source_idea_id = taskData.source_idea_id;
       if (taskData.project_id && taskData.project_id.trim()) {
         cleanData.project_id = taskData.project_id.trim();
       }
       return cleanData;
+    },
+    insert: async (payload) => {
+      // A racing promotion must not update the existing task or award creation XP.
+      const result = payload.source_idea_id
+        ? await supabase.from("tasks").upsert(payload, {
+            onConflict: "user_id,source_idea_id",
+            ignoreDuplicates: true,
+          }).select().maybeSingle()
+        : await supabase.from("tasks").insert(payload).select().single();
+      return { data: result.data ?? null, error: result.error };
     },
     prepareUpdate: (_current, updates, fail) => {
       if (updates.title && updates.title.length > 255) {
