@@ -8,7 +8,7 @@ import { highlightMatch } from "../../utils/highlight";
 interface PaperCardProps {
   paper: Paper;
   highlightQuery?: string;
-  onSelect: (paper: Paper) => void;
+  onSelect: (paper: Paper, opener: HTMLButtonElement) => void;
 }
 
 // Single source of truth for reading-status badge styling: each status maps
@@ -50,7 +50,7 @@ export const PaperCard = React.memo(function PaperCard({
             target="_blank"
             rel="noopener noreferrer"
             aria-label={`Open DOI for ${displayTitle}`}
-            className="inline-flex min-h-11 shrink-0 items-center gap-1 text-small text-text-tertiary transition-colors hover:text-primary-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1 text-small text-text-tertiary transition-colors hover:text-primary-500 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
           >
             DOI <ExternalLink className="h-3 w-3" aria-hidden="true" />
           </a>
@@ -60,15 +60,15 @@ export const PaperCard = React.memo(function PaperCard({
       <button
         type="button"
         aria-label={`Open paper: ${displayTitle}`}
-        onClick={() => onSelect(paper)}
-        className="mb-2 block min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+        onClick={(event) => onSelect(paper, event.currentTarget)}
+        className="mb-2 block min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
       >
-        <h3 className="line-clamp-2 break-words text-body-lg font-semibold text-text-primary">
+        <h3 className="line-clamp-2 wrap-break-word text-body-lg font-semibold text-text-primary">
           {paper.title ? highlightMatch(paper.title, highlightQuery) : displayTitle}
         </h3>
       </button>
 
-      <p className="line-clamp-2 break-words text-small text-text-secondary">
+      <p className="line-clamp-2 wrap-break-word text-small text-text-secondary">
         {paper.authors && paper.authors.length > 0
           ? highlightMatch(paper.authors.join(", "), highlightQuery)
           : "Unknown Authors"}

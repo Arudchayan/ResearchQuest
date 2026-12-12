@@ -133,7 +133,7 @@ export function NotesSidebar({
   };
 
   return (
-    <aside ref={listRef} data-notes-list className={`min-h-0 min-w-0 w-full h-full flex-shrink-0 flex-col border-b border-border-subtle bg-bg-surface lg:flex lg:h-full lg:max-h-none lg:w-80 lg:flex-none lg:border-b-0 lg:border-r ${isMobileEditorOpen ? "hidden" : "flex"}`} aria-label="Notes list">
+    <aside ref={listRef} data-notes-list className={`min-h-0 min-w-0 w-full h-full shrink-0 flex-col border-b border-border-subtle bg-bg-surface lg:flex lg:h-full lg:max-h-none lg:w-80 lg:flex-none lg:border-b-0 lg:border-r ${isMobileEditorOpen ? "hidden" : "flex"}`} aria-label="Notes list">
       <div className="space-y-4 border-b border-border-subtle p-4">
         <div className="flex items-center justify-between">
           <h1 className="font-serif text-subtitle font-bold text-text-primary">Notes</h1>
@@ -168,11 +168,11 @@ export function NotesSidebar({
           </div>
           <div className="flex items-center gap-2">
             <ArrowUpDown className="h-4 w-4 shrink-0 text-text-tertiary" aria-hidden="true" />
-            <select value={sortOption} onChange={(event) => setSortOption(event.target.value as SortOption)} className="min-h-11 min-w-0 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 md:min-h-0" aria-label="Sort notes">
+            <select value={sortOption} onChange={(event) => setSortOption(event.target.value as SortOption)} className="min-h-11 min-w-0 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary shadow-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 md:min-h-0" aria-label="Sort notes">
               <option value="updated_desc">Last updated (newest)</option><option value="updated_asc">Last updated (oldest)</option><option value="created_desc">Date created (newest)</option><option value="created_asc">Date created (oldest)</option><option value="title_asc">Title (A–Z)</option><option value="title_desc">Title (Z–A)</option>
             </select>
           </div>
-          {allTags.length > 0 && <div className="flex flex-wrap gap-2 overflow-x-auto pb-1">{allTags.map((tag) => <button key={tag} type="button" onClick={() => setSelectedTag((current) => current === tag ? null : tag)} className={`min-h-11 min-w-11 shrink-0 rounded-control border px-2 py-1 text-caption font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus md:min-h-0 ${selectedTag === tag ? "border-primary-500 bg-primary-50 text-text-primary" : "border-border-subtle bg-bg-elevated text-text-secondary hover:border-border-moderate hover:text-text-primary"}`} aria-label={`Filter notes by tag ${tag}`} aria-pressed={selectedTag === tag}>#{tag}</button>)}</div>}
+          {allTags.length > 0 && <div className="flex flex-wrap gap-2 overflow-x-auto pb-1">{allTags.map((tag) => <button key={tag} type="button" onClick={() => setSelectedTag((current) => current === tag ? null : tag)} className={`min-h-11 min-w-11 shrink-0 rounded-control border px-2 py-1 text-caption font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus md:min-h-0 ${selectedTag === tag ? "border-primary-500 bg-primary-50 text-text-primary" : "border-border-subtle bg-bg-elevated text-text-secondary hover:border-border-moderate hover:text-text-primary"}`} aria-label={`Filter notes by tag ${tag}`} aria-pressed={selectedTag === tag}>#{tag}</button>)}</div>}
         </div>
       </div>
 
@@ -197,7 +197,7 @@ export function NotesSidebar({
 }
 
 function ExportOption({ icon: Icon, label, onSelect }: { readonly icon: typeof FileText; readonly label: string; readonly onSelect: () => void }) {
-  return <DropdownMenu.Item onSelect={onSelect} className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-secondary outline-none transition-colors data-[highlighted]:bg-bg-elevated data-[highlighted]:text-text-primary"><Icon className="h-4 w-4" />{label}</DropdownMenu.Item>;
+  return <DropdownMenu.Item onSelect={onSelect} className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-secondary outline-hidden transition-colors data-highlighted:bg-bg-elevated data-highlighted:text-text-primary"><Icon className="h-4 w-4" />{label}</DropdownMenu.Item>;
 }
 
 function NotesEmptyState({ searchQuery, isCreating, onCreateNote }: { readonly searchQuery: string; readonly isCreating: boolean; readonly onCreateNote: () => void }) {

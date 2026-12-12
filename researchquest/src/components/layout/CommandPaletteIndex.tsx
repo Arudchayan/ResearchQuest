@@ -486,7 +486,7 @@ export function CommandPaletteIndex({
         >
           <Search className="w-5 h-5 text-text-tertiary mr-2" />
           <Command.Input
-            className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            className="focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             placeholder="Type a command or search..."
             value={query}
             onValueChange={updateQuery}

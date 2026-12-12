@@ -84,7 +84,7 @@ export function CitationPicker({
               value={`${paper.title} ${paper.authors?.join(" ") || ""} ${extractYear(paper.publication_date)}`}
               onSelect={() => handleSelect(paper)}
             >
-              <BookOpen className="w-4 h-4 text-primary-500 flex-shrink-0" />
+              <BookOpen className="w-4 h-4 text-primary-500 shrink-0" />
               <div className="flex flex-col overflow-hidden">
                 <span className="truncate font-medium">{paper.title}</span>
                 <span className="text-xs text-text-tertiary truncate">

@@ -21,6 +21,7 @@ vi.mock("../../utils/backupRows", () => ({
   readOwnedRows: (table: string, userId: string) => mockReadOwnedRows(table, userId),
 }));
 const mockHeadCount = vi.fn<(table: string) => Promise<{ count: number | null; error: Error | null }>>();
+const mode = vi.hoisted(() => ({ demo: false }));
 
 // Mock Supabase
 const mockUpsert = vi.fn().mockResolvedValue({ error: null });
@@ -29,6 +30,7 @@ const mockCount = vi.fn<(table: string, ids: string[]) => Promise<{
   error: Error | null;
 }>>();
 vi.mock("../../lib/supabase", () => ({
+  get isDemoMode() { return mode.demo; },
   supabase: {
     from: (table: string) => ({
       select: () => ({
@@ -56,6 +58,7 @@ describe("DataManagementDialog", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mode.demo = false;
     mockCount.mockReset().mockImplementation(async (_table, ids) => ({
       count: ids.filter((id) => id.startsWith("existing-")).length,
       error: null,
@@ -232,7 +235,22 @@ describe("DataManagementDialog", () => {
     expect(await screen.findByText("Nothing new to import.")).toBeInTheDocument();
   });
 
-  it("requires an explicit confirmation before clearing research data", async () => {
+  it("blocks Clear All for a signed-in account while ordinary backup remains available", async () => {
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+    await user.click(screen.getByRole("tab", { name: "Clear data" }));
+    expect(screen.getByText("Clear all data is temporarily unavailable")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Clear all data" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Export Data" }));
+    await user.click(screen.getByRole("button", { name: /Download Backup/ }));
+    await waitFor(() => expect(mockExportData).toHaveBeenCalledTimes(1));
+    expect(mockClearBackup).not.toHaveBeenCalled();
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it("requires an explicit confirmation before clearing demo data", async () => {
+    mode.demo = true;
     const user = userEvent.setup();
     render(<DataManagementDialog open={true} onClose={onClose} />);
 
@@ -246,7 +264,8 @@ describe("DataManagementDialog", () => {
       screen.getByText(/notes, papers, ideas, tasks, topics, and their connections/i),
     ).toBeInTheDocument();
   });
-  it("leaves the same delete confirmation open after a failed backup and successful retry", async () => {
+  it("leaves the same demo delete confirmation open after a failed backup and successful retry", async () => {
+    mode.demo = true;
     const user = userEvent.setup();
     mockClearBackup.mockRejectedValueOnce(new Error("Quest read failed")).mockResolvedValueOnce(undefined);
     render(<DataManagementDialog open onClose={onClose} />);

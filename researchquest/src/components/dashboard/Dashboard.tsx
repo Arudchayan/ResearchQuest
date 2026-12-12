@@ -33,6 +33,7 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
+import { ActivityHeatmap } from "./ActivityHeatmap";
 import { BackupReminder } from "./BackupReminder";
 import { TodayPlan } from "./TodayPlan";
 import type { Idea, Note, Paper, Task, TopicWithCounts } from "../../types/database";
@@ -154,7 +155,7 @@ function DashboardItem({
       <button
         type="button"
         onClick={onOpen}
-        className={`w-full text-left transition-colors hover:bg-bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 ${className}`}
+        className={`w-full text-left transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 ${className}`}
       >
         {children}
       </button>
@@ -353,7 +354,7 @@ export function Dashboard() {
     <div className="mx-auto max-w-7xl space-y-8 p-4 animate-in fade-in sm:p-6 lg:space-y-10 lg:p-8">
       <PageHeader
         title={
-          <span className="flex min-w-0 flex-wrap items-center gap-2 break-words">
+          <span className="flex min-w-0 flex-wrap items-center gap-2 wrap-break-word">
             {greeting}, {user.username || "Scholar"}
             <Sparkles className="h-6 w-6 shrink-0 text-warning" aria-hidden="true" />
           </span>
@@ -564,6 +565,8 @@ export function Dashboard() {
           </DashboardSection>
         </div>
       </div>
+
+      {user && <ActivityHeatmap owner={user.id} />}
 
       {stats && (
         <section aria-labelledby="progress-heading">

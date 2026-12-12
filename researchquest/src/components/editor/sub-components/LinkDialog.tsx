@@ -71,7 +71,7 @@ export function LinkDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="link-dialog-title"
@@ -92,7 +92,7 @@ export function LinkDialog({
               type="text"
               value={linkText}
               onChange={(e) => setLinkText(e.target.value)}
-              className="w-full rounded-lg border border-border-moderate bg-bg-surface px-3 py-2.5 text-small text-text-primary shadow-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30"
+              className="w-full rounded-lg border border-border-moderate bg-bg-surface px-3 py-2.5 text-small text-text-primary shadow-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
             />
           </div>
 
@@ -107,7 +107,7 @@ export function LinkDialog({
               required
               aria-invalid={!!error}
               aria-describedby={error ? "link-url-error" : undefined}
-              className="w-full rounded-lg border border-border-moderate bg-bg-surface px-3 py-2.5 text-small text-text-primary shadow-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30"
+              className="w-full rounded-lg border border-border-moderate bg-bg-surface px-3 py-2.5 text-small text-text-primary shadow-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
             />
             {error && <p id="link-url-error" role="alert" className="mt-1.5 text-caption font-medium text-coral-strong">{error}</p>}
           </div>
@@ -122,7 +122,7 @@ export function LinkDialog({
             </button>
             <button
               type="submit"
-              className="inline-flex h-10 items-center justify-center rounded-lg bg-text-primary px-4 text-sm font-semibold text-bg-base shadow-lift transition-transform hover:-translate-y-0.5 hover:opacity-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+              className="inline-flex h-10 items-center justify-center rounded-lg bg-text-primary px-4 text-sm font-semibold text-bg-base shadow-lift transition-transform hover:-translate-y-0.5 hover:opacity-95 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
             >
               Insert link
             </button>
