@@ -87,20 +87,12 @@ describe("ConfirmDialog Accessibility", () => {
       />,
     );
 
-    const dialog = screen.getByRole("alertdialog");
+    // Accessible name/description must resolve from the title/description.
+    // Radix wires aria-labelledby/-describedby itself (and may list several
+    // ids), so assert on resolution rather than on exact id strings.
+    const dialog = screen.getByRole("alertdialog", { name: "Accessible Dialog" });
     expect(dialog).toBeInTheDocument();
-    const labelledBy = dialog.getAttribute("aria-labelledby");
-    const describedBy = dialog.getAttribute("aria-describedby");
-    expect(labelledBy).toBeTruthy();
-    expect(describedBy).toBeTruthy();
-
-    // Make sure the title element has the exact id from aria-labelledby
-    const titleElement = screen.getByText("Accessible Dialog");
-    expect(titleElement).toHaveAttribute("id", labelledBy);
-
-    // Make sure the description element has the exact id from aria-describedby
-    const descElement = screen.getByText("Description text");
-    expect(descElement).toHaveAttribute("id", describedBy);
+    expect(dialog).toHaveAccessibleDescription("Description text");
   });
 
   it("should trap focus inside the dialog", async () => {

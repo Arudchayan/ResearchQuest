@@ -421,21 +421,21 @@ export function TaskManager() {
                 >
                   <DropdownMenu.Item
                     onSelect={() => handleExport("markdown")}
-                    className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated"
+                    className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated"
                   >
                     <FileText className="h-4 w-4" aria-hidden="true" />
                     Markdown (.md)
                   </DropdownMenu.Item>
                   <DropdownMenu.Item
                     onSelect={() => handleExport("csv")}
-                    className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated"
+                    className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated"
                   >
                     <Table className="h-4 w-4" aria-hidden="true" />
                     CSV (.csv)
                   </DropdownMenu.Item>
                   <DropdownMenu.Item
                     onSelect={() => handleExport("json")}
-                    className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated"
+                    className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated"
                   >
                     <FileJson className="h-4 w-4" aria-hidden="true" />
                     JSON (.json)
@@ -510,7 +510,7 @@ export function TaskManager() {
                 onChange={(e) =>
                   setCategoryFilter(e.target.value as "all" | TaskCategory)
                 }
-                className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus md:min-h-0"
+                className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
               >
                 <option value="all">All categories</option>
                 {CATEGORIES.map((c) => (
@@ -530,7 +530,7 @@ export function TaskManager() {
                     id="task-filter-project"
                     value={projectFilter}
                     onChange={(e) => setProjectFilter(e.target.value)}
-                    className="min-h-11 max-w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus sm:max-w-56 md:min-h-0"
+                    className="min-h-11 max-w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus sm:max-w-56 md:min-h-0"
                   >
                     <option value="all">All projects</option>
                     {projectIdsInUse.map((id) => (
@@ -590,7 +590,7 @@ export function TaskManager() {
                   onChange={(event) =>
                     setSortOption(event.target.value as SortOption)
                   }
-                  className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus md:min-h-0"
+                  className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
                 >
                   <option value="due_date">Due date</option>
                   <option value="priority">Priority</option>
@@ -742,7 +742,7 @@ export function TaskManager() {
               id="task-description"
               value={formDescription}
               onChange={(e) => setFormDescription(e.target.value)}
-              className="min-h-20 w-full resize-y rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus"
+              className="min-h-20 w-full resize-y rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
               placeholder="Add more details..."
             />
           </div>
@@ -762,7 +762,7 @@ export function TaskManager() {
                 onChange={(e) =>
                   setFormPriority(e.target.value as TaskPriority)
                 }
-                className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus capitalize md:min-h-0"
+                className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus capitalize md:min-h-0"
               >
                 {PRIORITIES.map((p) => (
                   <option key={p} value={p} className="capitalize">
@@ -786,7 +786,7 @@ export function TaskManager() {
                 onChange={(e) =>
                   setFormCategory(e.target.value as TaskCategory)
                 }
-                className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus md:min-h-0"
+                className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
               >
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>

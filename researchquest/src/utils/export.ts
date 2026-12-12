@@ -1,5 +1,6 @@
 import { readOwnedRows } from "./backupRows";
-import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest } from "../types/database";
+import { validBackupGoals } from "./backupGoal";
+import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest, ResearchGoal } from "../types/database";
 import { generateBibTeX } from "./citation";
 import { supabase } from "../lib/supabase";
 import { logger } from "./logger";
@@ -53,6 +54,7 @@ export interface ExportData {
   topicPapers: TopicPaperLink[];
   topicIdeas: TopicIdeaLink[];
   topicQuests?: TopicQuest[];
+  researchGoals?: ResearchGoal[];
 }
 
 /**
@@ -77,20 +79,21 @@ export function downloadFile(
 
 export type ExportDataInput = Omit<
   ExportData,
-  "metadata" | "topicNotes" | "topicPapers" | "topicIdeas" | "topicQuests"
+  "metadata" | "topicNotes" | "topicPapers" | "topicIdeas" | "topicQuests" | "researchGoals"
 >;
 
 /**
  * Builds a full backup JSON and triggers download, including topic junction rows.
  */
-export async function exportData(input: ExportDataInput & { userId: string }) {
-  const { userId, ...entityPayload } = input;
+export async function exportData(input: ExportDataInput & { userId: string; includeResearchGoals?: boolean }) {
+  const { userId, includeResearchGoals = true, ...entityPayload } = input;
 
-  const [topicNotesRes, topicPapersRes, topicIdeasRes, quests] = await Promise.all([
+  const [topicNotesRes, topicPapersRes, topicIdeasRes, quests, researchGoals] = await Promise.all([
     supabase.from("topic_notes").select("*").eq("user_id", userId),
     supabase.from("topic_papers").select("*").eq("user_id", userId),
     supabase.from("topic_ideas").select("*").eq("user_id", userId),
     input.topics.length ? readOwnedRows<TopicQuest>("topic_quests", userId) : null,
+    includeResearchGoals ? readOwnedRows<ResearchGoal>("research_goals", userId) : null,
   ]);
 
   if (topicNotesRes.error) {
@@ -103,9 +106,14 @@ export async function exportData(input: ExportDataInput & { userId: string }) {
     logger.error("[RQ] topic_ideas export fetch failed", topicIdeasRes.error);
   }
 
+  if (researchGoals !== null && !validBackupGoals(researchGoals)) {
+    throw new Error("Research goals could not be included in a restorable backup. No file was downloaded.");
+  }
+
   const topicIds = new Set(input.topics.map(({ id }) => id));
   downloadBackup({
     ...entityPayload,
+    ...(researchGoals === null ? {} : { researchGoals }),
     topicNotes: (topicNotesRes.data ?? []) as TopicNoteLink[],
     topicPapers: (topicPapersRes.data ?? []) as TopicPaperLink[],
     topicIdeas: (topicIdeasRes.data ?? []) as TopicIdeaLink[],

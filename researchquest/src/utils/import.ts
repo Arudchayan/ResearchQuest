@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabase";
+import { validBackupGoals, toOwnedBackupGoal } from "./backupGoal";
 import { isBackupQuest } from "./backupQuest";
 import type { ExportData } from "./export";
 import { toast } from "sonner";
@@ -48,6 +49,7 @@ function validateImportPayload(parsed: unknown):
   if (quests !== undefined && (!Array.isArray(quests) || !quests.every(isBackupQuest) || new Set(quests.map(({ id }) => id)).size !== quests.length)) {
     return { ok: false, error: "Invalid or duplicate review quest records in backup" };
   }
+  if (!validBackupGoals(record.researchGoals)) return { ok: false, error: "Invalid or duplicate research goals in backup" };
   return { ok: true, data: parsed as ExportData };
 }
 
@@ -160,6 +162,11 @@ export async function importData(
     if (data.tasks.length > 0) {
       const tasks = data.tasks.map((t) => ({ ...t, user_id: userId }));
       await upsertOnId("tasks", tasks);
+    }
+
+    if (data.researchGoals?.length) {
+      await upsertOnId("research_goals", data.researchGoals.map((row) => ({ ...toOwnedBackupGoal(row, userId) })));
+      document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
     }
 
     if (data.topicQuests?.length) {

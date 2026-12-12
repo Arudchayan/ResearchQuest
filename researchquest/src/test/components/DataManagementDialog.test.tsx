@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { DataManagementDialog } from "../../components/settings/DataManagementDialog";
 import { useAppStore } from "../../store/appStore";
+import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 
 // Mock dependencies
 const mockExportData = vi.fn();
@@ -15,6 +16,12 @@ vi.mock("../../utils/export", () => ({
 const mockClearBackup = vi.fn();
 vi.mock("../../utils/clearBackup", () => ({ downloadClearBackup: (id: string) => mockClearBackup(id) }));
 const mockDelete = vi.fn();
+const mockReadOwnedRows = vi.fn();
+vi.mock("../../utils/backupRows", () => ({
+  readOwnedRows: (table: string, userId: string) => mockReadOwnedRows(table, userId),
+}));
+const mockHeadCount = vi.fn<(table: string) => Promise<{ count: number | null; error: Error | null }>>();
+const mode = vi.hoisted(() => ({ demo: false }));
 
 // Mock Supabase
 const mockUpsert = vi.fn().mockResolvedValue({ error: null });
@@ -23,9 +30,13 @@ const mockCount = vi.fn<(table: string, ids: string[]) => Promise<{
   error: Error | null;
 }>>();
 vi.mock("../../lib/supabase", () => ({
+  get isDemoMode() { return mode.demo; },
   supabase: {
     from: (table: string) => ({
-      select: () => ({ in: (_column: string, ids: string[]) => mockCount(table, ids) }),
+      select: () => ({
+        in: (_column: string, ids: string[]) => mockCount(table, ids),
+        eq: () => mockHeadCount(table),
+      }),
       upsert: mockUpsert,
       delete: mockDelete,
     }),
@@ -47,6 +58,7 @@ describe("DataManagementDialog", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mode.demo = false;
     mockCount.mockReset().mockImplementation(async (_table, ids) => ({
       count: ids.filter((id) => id.startsWith("existing-")).length,
       error: null,
@@ -62,6 +74,8 @@ describe("DataManagementDialog", () => {
       topics: {},
       tasks: [],
     });
+    useLibraryPagingStore.getState().resetPages();
+    mockHeadCount.mockReset().mockResolvedValue({ count: null, error: null });
   });
 
   it("renders correctly when open", () => {
@@ -87,6 +101,36 @@ describe("DataManagementDialog", () => {
     expect(payload.userId).toBe("test-user");
     expect(payload.notes).toHaveLength(1);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("exports every row and counts from the server when only a page of notes is loaded", async () => {
+    const user = userEvent.setup();
+    const allNotes = [{ id: "n1", user_id: "test-user" }, { id: "n0", user_id: "test-user" }];
+    useLibraryPagingStore.getState().setPage("notes", {
+      loadOlder: vi.fn(), loading: false, done: false, error: null,
+    });
+    mockHeadCount.mockImplementation(async (table) => ({ count: table === "notes" ? 2 : null, error: null }));
+    mockReadOwnedRows.mockResolvedValue(allNotes);
+
+    render(<DataManagementDialog open={true} onClose={onClose} />);
+    const download = screen.getByRole("button", { name: /Download Backup/ });
+    await waitFor(() => expect(download).toHaveTextContent("(2 records)"));
+    await user.click(download);
+
+    await waitFor(() => expect(mockExportData).toHaveBeenCalled());
+    expect(mockReadOwnedRows).toHaveBeenCalledWith("notes", "test-user");
+    expect(mockReadOwnedRows).not.toHaveBeenCalledWith("papers", expect.anything());
+    expect(mockExportData.mock.calls[0][0]).toMatchObject({ notes: allNotes });
+  });
+
+  it("uses loaded library rows without counting library tables again", async () => {
+    const user = userEvent.setup();
+    render(<DataManagementDialog open={true} onClose={onClose} />);
+    await user.click(screen.getByRole("button", { name: /Download Backup/ }));
+    await waitFor(() => expect(mockExportData).toHaveBeenCalled());
+    expect(mockReadOwnedRows).not.toHaveBeenCalled();
+    expect(mockHeadCount.mock.calls).toEqual([["research_goals"]]);
+    expect(mockExportData.mock.calls[0][0]).toMatchObject({ notes: [{ id: "n1" }] });
   });
 
   it("switches to Import tab", async () => {
@@ -185,7 +229,22 @@ describe("DataManagementDialog", () => {
     expect(await screen.findByText("Nothing new to import.")).toBeInTheDocument();
   });
 
-  it("requires an explicit confirmation before clearing research data", async () => {
+  it("blocks Clear All for a signed-in account while ordinary backup remains available", async () => {
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+    await user.click(screen.getByRole("tab", { name: "Clear data" }));
+    expect(screen.getByText("Clear all data is temporarily unavailable")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Clear all data" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Export Data" }));
+    await user.click(screen.getByRole("button", { name: /Download Backup/ }));
+    await waitFor(() => expect(mockExportData).toHaveBeenCalledTimes(1));
+    expect(mockClearBackup).not.toHaveBeenCalled();
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it("requires an explicit confirmation before clearing demo data", async () => {
+    mode.demo = true;
     const user = userEvent.setup();
     render(<DataManagementDialog open={true} onClose={onClose} />);
 
@@ -199,7 +258,8 @@ describe("DataManagementDialog", () => {
       screen.getByText(/notes, papers, ideas, tasks, topics, and their connections/i),
     ).toBeInTheDocument();
   });
-  it("leaves the same delete confirmation open after a failed backup and successful retry", async () => {
+  it("leaves the same demo delete confirmation open after a failed backup and successful retry", async () => {
+    mode.demo = true;
     const user = userEvent.setup();
     mockClearBackup.mockRejectedValueOnce(new Error("Quest read failed")).mockResolvedValueOnce(undefined);
     render(<DataManagementDialog open onClose={onClose} />);

@@ -9,6 +9,7 @@ import {
   getLevelTitle,
 } from "../../utils/gamification";
 import type { Achievement } from "../../types/database";
+import { ActivityHeatmap } from "../dashboard/ActivityHeatmap";
 import { Skeleton } from "../../components/ui/Skeleton";
 
 interface ProfileDialogProps {
@@ -83,7 +84,7 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
           className="p-4 rounded-xl border border-border-subtle bg-bg-base/50 space-y-3"
         >
           <div className="flex items-center gap-3">
-            <Skeleton className="w-10 h-10 rounded-lg flex-shrink-0" />
+            <Skeleton className="w-10 h-10 rounded-lg shrink-0" />
             <div className="space-y-2 flex-1">
               <Skeleton className="h-4 w-3/4" />
               <Skeleton className="h-3 w-1/2" />
@@ -102,8 +103,8 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
   return (
     <Dialog.Root open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[60] bg-overlay backdrop-blur-sm animate-in fade-in duration-fast" />
-        <Dialog.Content onCloseAutoFocus={onCloseAutoFocus} className="fixed left-1/2 top-1/2 z-[60] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-surface border border-border-subtle bg-bg-surface shadow-lg outline-none animate-in zoom-in-95 duration-fast">
+        <Dialog.Overlay className="fixed inset-0 z-tooltip bg-overlay backdrop-blur-xs animate-in fade-in duration-fast" />
+        <Dialog.Content onCloseAutoFocus={onCloseAutoFocus} className="fixed left-1/2 top-1/2 z-tooltip max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-surface border border-border-subtle bg-bg-surface shadow-lg outline-hidden animate-in zoom-in-95 duration-fast">
           {/* Header */}
           <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-border-subtle bg-bg-elevated px-4 py-4 sm:px-6">
             <div className="flex items-center gap-3">
@@ -214,6 +215,8 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
                 </div>
               </div>
             </section>
+
+            {user && <ActivityHeatmap owner={user.id} profile />}
 
             {/* Achievements Section */}
             <section>

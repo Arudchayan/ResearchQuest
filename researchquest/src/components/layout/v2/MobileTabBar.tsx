@@ -23,9 +23,9 @@ type CreateView = (typeof createItems)[number]["id"];
 type Sheet = "add" | "library";
 
 const tabClass =
-  "flex min-h-11 flex-col items-center justify-center gap-1 rounded-sm text-caption font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2";
+  "flex min-h-11 flex-col items-center justify-center gap-1 rounded-sm text-caption font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2";
 const sheetItemClass =
-  "flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2 text-small font-medium text-text-secondary hover:bg-bg-base hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2";
+  "flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2 text-small font-medium text-text-secondary hover:bg-bg-base hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2";
 const activeClass = "bg-primary-50 text-primary-500";
 
 export function MobileTabBar() {
@@ -136,7 +136,7 @@ export function MobileTabBar() {
                   aria-label="Quick add"
                   aria-haspopup="dialog"
                   aria-expanded={sheet === "add"}
-                  className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-primary-500 text-bg-base shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                  className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-primary-500 text-bg-base shadow-md focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 >
                   <Plus className="h-5 w-5" aria-hidden="true" />
                 </button>
@@ -197,7 +197,7 @@ export function MobileTabBar() {
             <Dialog.Close
               aria-label={sheet === "add" ? "Close quick add" : "Close library"}
               aria-disabled={creating !== null || undefined}
-              className="absolute right-4 top-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-text-secondary hover:bg-bg-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+              className="absolute right-4 top-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-text-secondary hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </Dialog.Close>

@@ -27,6 +27,7 @@ import { useTasks } from "./hooks/useTasks";
 import { useDataSync } from "./hooks/useDataSync";
 import { selectLibraryItem, type LibraryResource } from "./lib/apiGateway";
 import { sortByUpdatedAt } from "./utils/sort";
+import { useDocumentTitle } from "./lib/documentTitle";
 import { AuthScreen } from "./components/auth/AuthScreen";
 import { SupabaseConfigErrorScreen } from "./components/auth/SupabaseConfigErrorScreen";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -56,6 +57,8 @@ const DashboardLazy = lazyWithReload(() =>
     default: module.Dashboard,
   })),
 );
+
+const InsightsView = lazyWithReload(() => import("./components/insights/InsightsView"));
 
 const NotesView = lazyWithReload(() =>
   import("./components/notes/NotesView").then((module) => ({
@@ -330,6 +333,10 @@ function App() {
     document.getElementById("main-content")?.focus({ preventScroll: true });
   }, [currentView]);
 
+  // Name the current destination in the tab and history menu (#1534). The
+  // sign-in screen keeps the static index.html title.
+  useDocumentTitle(currentView, routeError, isDemoMode || Boolean(user));
+
   if (!hasSupabaseConfig) {
     return <SupabaseConfigErrorScreen />;
   }
@@ -367,7 +374,7 @@ function App() {
               navigateToView("dashboard");
               setRouteError(null);
             }}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-primary-500 text-bg-base rounded-md hover:bg-primary-600 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-primary-500 text-bg-base rounded-md hover:bg-primary-600 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
           >
             <Home className="w-4 h-4" aria-hidden="true" />
             Go Home
@@ -387,6 +394,8 @@ function App() {
   const routeContent =
     currentView === "dashboard" ? (
       <DashboardLazy />
+    ) : currentView === "insights" ? (
+      <InsightsView owner={userId} />
     ) : currentView === "notes" || currentView === "focus" ? null : currentView === "papers" ? (
       <PapersView />
     ) : currentView === "ideas" ? (

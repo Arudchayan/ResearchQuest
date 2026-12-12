@@ -218,7 +218,7 @@ export function AuthScreen() {
               disabled={isBusy}
               aria-describedby={emailError ? emailErrorId : undefined}
               aria-invalid={emailError ? true : undefined}
-              className="w-full px-4 py-2 bg-bg-base border border-border-moderate rounded-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-shadow disabled:opacity-50"
+              className="w-full px-4 py-2 bg-bg-base border border-border-moderate rounded-sm text-text-primary focus:outline-hidden focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-shadow disabled:opacity-50"
               placeholder="scholar@university.edu"
             />
             {emailError && (
@@ -251,7 +251,7 @@ export function AuthScreen() {
                 disabled={isBusy}
                 aria-describedby={passwordError ? passwordErrorId : undefined}
                 aria-invalid={passwordError ? true : undefined}
-                className="w-full px-4 py-2 bg-bg-base border border-border-moderate rounded-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-shadow pr-10 disabled:opacity-50"
+                className="w-full px-4 py-2 bg-bg-base border border-border-moderate rounded-sm text-text-primary focus:outline-hidden focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-shadow pr-10 disabled:opacity-50"
                 placeholder={"\u2022".repeat(8)}
               />
               <button

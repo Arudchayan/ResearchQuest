@@ -77,10 +77,10 @@ export function TopicBriefDialog({ topic, notes, papers, loading, hasError, open
                   <legend className="font-semibold">Linked notes</legend>
                   {notes.length === 0 && <p className="text-small text-text-secondary">No notes linked.</p>}
                   {notes.map((note) => (
-                    <label key={note.id} className="flex min-h-10 items-center gap-2 break-words">
+                    <label key={note.id} className="flex min-h-10 items-center gap-2 wrap-break-word">
                       <input type="checkbox" checked={noteIds.has(note.id)}
                         onChange={(event) => setNoteIds(toggle(noteIds, note.id, event.target.checked))} />
-                      <span className="[overflow-wrap:anywhere]">{topicBriefNoteTitle(note)}</span>
+                      <span className="wrap-anywhere">{topicBriefNoteTitle(note)}</span>
                     </label>
                   ))}
                   {notes.length > 0 && (
@@ -95,16 +95,16 @@ export function TopicBriefDialog({ topic, notes, papers, loading, hasError, open
                   <legend className="font-semibold">Linked papers</legend>
                   {papers.length === 0 && <p className="text-small text-text-secondary">No papers linked.</p>}
                   {papers.map((paper) => (
-                    <label key={paper.id} className="flex min-h-10 items-center gap-2 break-words">
+                    <label key={paper.id} className="flex min-h-10 items-center gap-2 wrap-break-word">
                       <input type="checkbox" checked={paperIds.has(paper.id)}
                         onChange={(event) => setPaperIds(toggle(paperIds, paper.id, event.target.checked))} />
-                      <span className="[overflow-wrap:anywhere]">{paper.title}</span>
+                      <span className="wrap-anywhere">{paper.title}</span>
                     </label>
                   ))}
                 </fieldset>
                 <section aria-label="Markdown preview">
                   <h3 className="font-semibold">Markdown preview</h3>
-                  <pre className="mt-2 whitespace-pre-wrap rounded-control border border-border-subtle bg-bg-elevated p-3 text-small [overflow-wrap:anywhere]">{markdown}</pre>
+                  <pre className="mt-2 whitespace-pre-wrap rounded-control border border-border-subtle bg-bg-elevated p-3 text-small wrap-anywhere">{markdown}</pre>
                 </section>
               </>
             )}

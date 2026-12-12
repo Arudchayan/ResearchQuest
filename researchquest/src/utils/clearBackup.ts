@@ -1,7 +1,7 @@
 import { readOwnedRows } from "./backupRows";
 import { downloadBackup, type ExportData } from "./export";
 
-type BackupRows = Omit<ExportData, "metadata" | "user">;
+type BackupRows = Omit<ExportData, "metadata" | "user" | "researchGoals">;
 const tables = {
   notes: "notes", papers: "papers", ideas: "ideas", tasks: "tasks", topics: "topics",
   topicNotes: "topic_notes", topicPapers: "topic_papers", topicIdeas: "topic_ideas", topicQuests: "topic_quests",

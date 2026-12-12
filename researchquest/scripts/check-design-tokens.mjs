@@ -5,7 +5,7 @@
  * Fails on undefined design tokens in `researchquest/src`:
  *   accent | brand-gradient | shadow-card | shadow-lift | coral-soft | gold-soft
  *
- * None of these exist in tailwind.config.js (colors/boxShadow) or src CSS, so
+ * None of these exist in the src/index.css @theme tokens or src CSS, so
  * Tailwind silently generates no CSS for classes built from them. Findings are
  * suppressed only via `design-tokens.allowlist.txt` (same directory), whose
  * entries have the form:
