@@ -1,5 +1,6 @@
 import { supabase } from "../lib/supabase";
-import { validBackupGoals, toOwnedBackupGoal } from "./backupGoal";
+import { validBackupGoals } from "./backupGoal";
+import { restoreBackupGoals } from "./restoreBackupGoals";
 import { isBackupQuest } from "./backupQuest";
 import type { ExportData } from "./export";
 import { toast } from "sonner";
@@ -7,7 +8,7 @@ import { logger } from "./logger";
 import { validateFileSize } from "./security";
 
 export type ImportDataResult =
-  | { success: true; imported: number; skipped: number }
+  | { success: true; imported: number; skipped: number; notRestored?: number }
   | { success: false; error: string };
 
 const REQUIRED_ARRAY_KEYS = [
@@ -98,6 +99,7 @@ export async function importData(
   const toastId = toast.loading("Importing data...");
   let imported = 0;
   let skipped = 0;
+  let notRestored = 0;
 
   const upsertOnId = async (table: string, rows: Record<string, unknown>[]): Promise<{ imported: number; skipped: number }> => {
     if (rows.length === 0) return { imported: 0, skipped: 0 };
@@ -165,7 +167,10 @@ export async function importData(
     }
 
     if (data.researchGoals?.length) {
-      await upsertOnId("research_goals", data.researchGoals.map((row) => ({ ...toOwnedBackupGoal(row, userId) })));
+      const goals = await restoreBackupGoals(data.researchGoals, userId);
+      imported += goals.imported;
+      skipped += goals.skipped;
+      notRestored += goals.notRestored;
       document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
     }
 
@@ -194,8 +199,13 @@ export async function importData(
       await upsertOnId("topic_ideas", rows);
     }
 
-    toast.success(`Imported ${imported} rows${skipped > 0 ? ` (${skipped} skipped)` : ""}`, { id: toastId });
-    return { success: true, imported, skipped };
+    const summary = `Imported ${imported} ${imported === 1 ? "record" : "records"}${skipped > 0 ? ` (${skipped} preserved)` : ""}`;
+    if (notRestored) {
+      toast.warning(`${summary}. ${notRestored} research ${notRestored === 1 ? "goal was" : "goals were"} not restored.`, { id: toastId });
+    } else {
+      toast.success(summary, { id: toastId });
+    }
+    return { success: true, imported, skipped, ...(notRestored ? { notRestored } : {}) };
   } catch (error) {
     logger.error("Import failed", error);
     toast.error("Failed to import data. Please check the file and try again.", {
