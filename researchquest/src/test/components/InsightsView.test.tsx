@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import InsightsView from "../../components/insights/InsightsView";
 import { readFocusHistory, readFocusTopicBreakdown } from "../../components/insights/focusHistory";
@@ -105,8 +105,7 @@ it("ignores late topic lookup results after the owner changes", async () => {
     .mockImplementationOnce(() => new Promise((resolve) => { finishA = resolve; }))
     .mockResolvedValueOnce([{ ...focusFixture[0], topicIds: ["topic-b"] }, focusFixture[1]]);
   const { rerender } = render(<InsightsView owner="a" />);
-  await screen.findByRole("heading", { name: "Focus time" });
-  expect(readFocusTopicBreakdown).toHaveBeenCalledOnce();
+  await waitFor(() => expect(readFocusTopicBreakdown).toHaveBeenCalledOnce());
 
   await act(async () => { rerender(<InsightsView owner="b" />); });
   await within(screen.getByRole("region", { name: "Focus by topic" })).findByText("Data table");
