@@ -31,7 +31,8 @@ for (const theme of AXE_THEMES) {
   });
 }
 
-test("Focus total stays visible when the topic breakdown fails and only links retry", async ({ page, context }) => {
+for (const moveFocus of [false, true]) {
+test(`Focus topic retry keeps totals and ${moveFocus ? "does not steal moved focus" : "moves focus into the result"}`, async ({ page, context }) => {
   await enableDemoMode(context);
   await page.route("https://example.supabase.co/**", (route) => route.abort());
   await context.route("**/src/lib/demoSupabase.ts", async (route) => {
@@ -40,6 +41,8 @@ test("Focus total stays visible when the topic breakdown fails and only links re
       response,
       body: `${await response.text()}
         let failNoteLinks = true;
+        let holdRetry = true;
+        const retryHeld = new Promise(done => { window.finishInsightRetry = done; });
         window.insightsFixtureReads = { sessions: 0, noteLinks: 0 };
         const originalFrom = demoSupabase.from.bind(demoSupabase);
         demoSupabase.from = (table) => {
@@ -58,6 +61,10 @@ test("Focus total stays visible when the topic breakdown fails and only links re
                 failNoteLinks = false;
                 return Promise.resolve({ data: null, error: { message: "Synthetic links unavailable" } }).then(resolve, reject);
               }
+              if (holdRetry) {
+                holdRetry = false;
+                return retryHeld.then(() => execute(resolve, reject));
+              }
             }
             return execute(resolve, reject);
           };
@@ -73,8 +80,14 @@ test("Focus total stays visible when the topic breakdown fails and only links re
   await weekly.locator("summary").press("Enter");
   await expect(weekly.getByRole("row").last()).toContainText("125");
   const before = await page.evaluate(() => Reflect.get(window, "insightsFixtureReads"));
-  await page.getByRole("button", { name: "Retry focus topic breakdown" }).press("Enter");
+  const retry = page.getByRole("button", { name: "Retry focus topic breakdown" });
+  await retry.press("Enter");
+  await expect(retry).toBeFocused();
+  if (moveFocus) await weekly.locator("summary").focus();
+  await page.evaluate(() => Reflect.get(window, "finishInsightRetry")());
   const topic = page.getByRole("region", { name: "Focus by topic", exact: true });
+  await expect(topic.locator("summary")).toBeVisible();
+  await expect((moveFocus ? weekly : topic).locator("summary")).toBeFocused();
   await topic.locator("summary").press("Enter");
   await expect(topic.getByRole("row", { name: /Memory.*60/ })).toBeVisible();
   await expect(weekly.getByRole("row").last()).toContainText("125");
@@ -82,3 +95,4 @@ test("Focus total stays visible when the topic breakdown fails and only links re
   expect(after.sessions).toBe(before.sessions);
   expect(after.noteLinks).toBeGreaterThan(before.noteLinks);
 });
+}
