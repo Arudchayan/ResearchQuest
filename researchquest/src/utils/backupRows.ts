@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabase";
+import { isBackupQuest } from "./backupQuest";
 import type { ExportData } from "./export";
 
 export async function readOwnedRows<T extends { id: string; user_id: string }>(table: string, userId: string): Promise<T[]> {
@@ -34,6 +35,21 @@ const collections = [
   "topicNotes", "topicPapers", "topicIdeas", "topicQuests",
 ] as const satisfies ReadonlyArray<keyof BackupRows>;
 
+// Validate core non-null data, not just IDs. Empty text is data, not a
+// missing field; don't reject legitimate blank notes or nullable metadata.
+function hasRequiredBackupData(collection: typeof collections[number], row: Record<string, unknown>): boolean {
+  switch (collection) {
+    case "notes": return typeof row.markdown_body === "string";
+    case "papers":
+    case "ideas": return typeof row.title === "string";
+    case "tasks": return typeof row.title === "string" && typeof row.completed === "boolean"
+      && typeof row.priority === "string";
+    case "topics": return typeof row.name === "string";
+    case "topicQuests": return isBackupQuest(row);
+    default: return true; // Link endpoints are checked against the included parents below.
+  }
+}
+
 export async function readCompleteBackupSnapshot(userId: string): Promise<Omit<ExportData, "metadata">> {
   const { data, error } = await supabase.rpc("research_backup_snapshot");
   if (error || !data) throw new Error("Could not read a complete workspace backup. Try again.");
@@ -47,8 +63,9 @@ export async function readCompleteBackupSnapshot(userId: string): Promise<Omit<E
   const ids = Object.fromEntries(collections.map((name) => {
     const collection = rows[name];
     const entityIds = new Set<string>();
-    if (!Array.isArray(collection) || collection.some((row: { id?: unknown; user_id?: unknown } | null) => {
-      if (!row || row.user_id !== userId || typeof row.id !== "string" || !row.id || entityIds.has(row.id)) return true;
+    if (!Array.isArray(collection) || collection.some((row: Record<string, unknown> | null) => {
+      if (!row || row.user_id !== userId || typeof row.id !== "string" || !row.id || entityIds.has(row.id)
+        || !hasRequiredBackupData(name, row)) return true;
       entityIds.add(row.id);
       return false;
     })) {

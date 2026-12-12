@@ -16,8 +16,8 @@ const snapshot = {
   ownerId: userId,
   user: { id: userId, username: "Snapshot profile" },
   rows: {
-    notes: noteIds.map((id) => ({ id, user_id: userId })),
-    topics: [{ id: "topic-1", user_id: userId }],
+    notes: noteIds.map((id) => ({ id, user_id: userId, markdown_body: `Body of ${id}` })),
+    topics: [{ id: "topic-1", user_id: userId, name: "Fixture topic" }],
     topicNotes: linkIds.map((id, i) => ({
       id, user_id: userId, note_id: noteIds[i], topic_id: "topic-1",
     })),
@@ -86,7 +86,7 @@ it("does not re-page a snapshot when the first note and its link are replaced at
     ...snapshot,
     rows: {
       ...snapshot.rows,
-      notes: [...snapshot.rows.notes.slice(1), { id: "replacement", user_id: userId }],
+      notes: [...snapshot.rows.notes.slice(1), { id: "replacement", user_id: userId, markdown_body: "Replacement body" }],
       topicNotes: [...snapshot.rows.topicNotes.slice(1), { ...snapshot.rows.topicNotes[0], note_id: "replacement" }],
     },
   };
@@ -96,4 +96,31 @@ it("does not re-page a snapshot when the first note and its link are replaced at
   expect(payload.notes.map((note: { id: string }) => note.id)).toEqual([...noteIds.slice(1), "replacement"]);
   expect(payload.topicNotes.at(-1).note_id).toBe("replacement");
   expect(from).not.toHaveBeenCalled();
+});
+
+it("rejects a missing or malformed note body without downloading or advancing the reminder", async () => {
+  for (const note of [
+    { id: noteIds[0], user_id: userId },
+    { id: noteIds[0], user_id: userId, markdown_body: null },
+    { id: noteIds[0], user_id: userId, markdown_body: 42 },
+  ]) {
+    rpc.mockResolvedValueOnce({ data: {
+      ...snapshot,
+      rows: { ...snapshot.rows, notes: [note, ...snapshot.rows.notes.slice(1)] },
+    }, error: null });
+    await expect(exportData(full)).rejects.toThrow("incomplete");
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(beginBackup(userId)).toMatchObject({ changesSinceBackup: 50, lastBackupAt: null });
+  }
+});
+
+it("accepts and preserves an intentionally empty note body", async () => {
+  const blankNote = { ...snapshot.rows.notes[0], markdown_body: "" };
+  rpc.mockResolvedValueOnce({ data: {
+    ...snapshot,
+    rows: { ...snapshot.rows, notes: [blankNote, ...snapshot.rows.notes.slice(1)] },
+  }, error: null });
+  await exportData(full);
+  expect((await readDownload()).notes[0]).toEqual(blankNote);
+  expect(beginBackup(userId)).toMatchObject({ changesSinceBackup: 0, lastBackupAt: expect.any(String) });
 });
