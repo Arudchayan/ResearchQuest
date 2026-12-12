@@ -70,22 +70,15 @@ function idbRequest<T>(make: (store: IDBObjectStore) => IDBRequest<T>): Promise<
   return openDb().then(
     (db) =>
       new Promise<T>((resolve, reject) => {
-        let settled = false;
+        let result: T;
         const tx = db.transaction(STORE_NAME, "readwrite");
-        tx.oncomplete = () => db.close();
+        tx.oncomplete = () => {
+          db.close();
+          resolve(result);
+        };
         tx.onabort = () => {
           db.close();
-          if (!settled) {
-            settled = true;
-            reject(tx.error ?? new Error("IndexedDB transaction aborted"));
-          }
-        };
-        tx.onerror = () => {
-          db.close();
-          if (!settled) {
-            settled = true;
-            reject(tx.error ?? new Error("IndexedDB transaction failed"));
-          }
+          reject(tx.error ?? new Error("IndexedDB transaction aborted"));
         };
         let request: IDBRequest<T>;
         try {
@@ -100,11 +93,10 @@ function idbRequest<T>(make: (store: IDBObjectStore) => IDBRequest<T>): Promise<
           return;
         }
         request.onsuccess = () => {
-          settled = true;
-          resolve(request.result);
+          // A successful request can still be rolled back by the transaction.
+          result = request.result;
         };
         request.onerror = () => {
-          settled = true;
           reject(request.error ?? new Error("IndexedDB request failed"));
         };
       }),
@@ -119,21 +111,27 @@ function isValidEnvelope(value: CacheEnvelope | null | undefined): value is Cach
 }
 
 async function backendGet(key: string): Promise<CacheEnvelope | null> {
+  if (!idbAvailable()) return memoryStore.get(key) ?? null;
   let disk: CacheEnvelope | undefined;
-  if (idbAvailable()) {
-    try {
-      disk = await idbRequest<CacheEnvelope | undefined>((store) => store.get(key));
-    } catch {
-      // Reads can still use the in-memory snapshot if IndexedDB fails.
-    }
+  try {
+    disk = await idbRequest<CacheEnvelope | undefined>((store) => store.get(key));
+  } catch {
+    return memoryStore.get(key) ?? null;
   }
+
   const local = memoryStore.get(key);
-  if (!isValidEnvelope(disk)) return isValidEnvelope(local) ? local : null;
-  if (!isValidEnvelope(local)) return disk;
-  // Keep the local fallback on a tie only when its write did not reach disk.
-  const preferLocal = local.fetchedAt > disk.fetchedAt
-    || (local.fetchedAt === disk.fetchedAt && memoryOnly.has(local));
-  return preferLocal ? local : disk;
+  if (!isValidEnvelope(disk)) {
+    // A successful read with no usable row is authoritative for committed entries.
+    if (isValidEnvelope(local) && memoryOnly.has(local)) return local;
+    memoryStore.delete(key);
+    return null;
+  }
+  if (isValidEnvelope(local) && memoryOnly.has(local) && local.fetchedAt >= disk.fetchedAt) {
+    return local;
+  }
+  // A newer disk row supersedes any older memory-only write.
+  if (local) memoryStore.set(key, disk);
+  return disk;
 }
 
 async function backendSet(key: string, envelope: CacheEnvelope): Promise<void> {
