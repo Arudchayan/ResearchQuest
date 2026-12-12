@@ -123,13 +123,13 @@ describe("DataManagementDialog", () => {
     expect(mockExportData.mock.calls[0][0]).toMatchObject({ notes: allNotes });
   });
 
-  it("exports the loaded rows without a server read when the library is fully loaded", async () => {
+  it("uses loaded library rows without counting library tables again", async () => {
     const user = userEvent.setup();
     render(<DataManagementDialog open={true} onClose={onClose} />);
     await user.click(screen.getByRole("button", { name: /Download Backup/ }));
     await waitFor(() => expect(mockExportData).toHaveBeenCalled());
     expect(mockReadOwnedRows).not.toHaveBeenCalled();
-    expect(mockHeadCount).not.toHaveBeenCalled();
+    expect(mockHeadCount.mock.calls).toEqual([["research_goals"]]);
     expect(mockExportData.mock.calls[0][0]).toMatchObject({ notes: [{ id: "n1" }] });
   });
 
