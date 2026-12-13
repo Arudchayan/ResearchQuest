@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabase";
+import { countBackupConflicts } from "./backupConflictCount";
 import { isBackupQuest } from "./backupQuest";
 import type { ExportData } from "./export";
 import { toast } from "sonner";
@@ -101,19 +102,8 @@ export async function importData(
     if (rows.length === 0) return { imported: 0, skipped: 0 };
 
     // Count rows that already exist (will be skipped by ignoreDuplicates: true)
-    const ids = rows.map((r) => r["id"]).filter((id): id is NonNullable<typeof id> => id != null);
-    let existingCount = 0;
-    if (ids.length > 0) {
-      const { count, error: countError } = await supabase
-        .from(table)
-        .select("*", { count: "exact", head: true })
-        .in("id", ids);
-      if (countError) {
-        logger.error(`[RQ] import count query failed: ${table}`, countError);
-        throw countError;
-      }
-      existingCount = count ?? 0;
-    }
+    const ids = rows.map(({ id }) => id).filter((id): id is string => typeof id === "string");
+    const existingCount = await countBackupConflicts(table, ids);
 
     const { error } = await supabase.from(table).upsert(rows, {
       onConflict: "id",

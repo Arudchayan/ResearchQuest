@@ -6,13 +6,15 @@ import { useShallow } from "zustand/react/shallow";
 import { toast } from "sonner";
 import { isDemoMode, supabase } from "../../lib/supabase";
 import { accountDeletionEnabled, deleteOwnAccount, resetDemoWorkspace } from "../../lib/accountDeletion";
+import { DEMO_USER_ID } from "../../lib/demoData";
 import { useAppStore } from "../../store/appStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { resetTopicsCache } from "../../hooks/useTopics";
 import { downloadClearBackup } from "../../utils/clearBackup";
+import { countBackupConflicts } from "../../utils/backupConflictCount";
 import { isBackupQuest } from "../../utils/backupQuest";
 import { readOwnedRows } from "../../utils/backupRows";
-import { exportData } from "../../utils/export";
+import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
 import { importData } from "../../utils/import";
 import { validateFileSize } from "../../utils/security";
 import type { Idea, Note, Paper } from "../../types/database";
@@ -98,8 +100,7 @@ async function readConflictCounts(checks: ConflictCheck[]): Promise<ConflictCoun
     const ids = rows.filter(hasStringId).map(({ id }) => id);
     if (ids.length === 0) return [table, 0] as const;
     try {
-      const { count, error } = await supabase.from(table).select("id", { count: "exact", head: true }).in("id", ids);
-      return [table, !error && count !== null && Number.isSafeInteger(count) && count >= 0 ? count : null] as const;
+      return [table, await countBackupConflicts(table, ids)] as const;
     } catch {
       return [table, null] as const;
     }
@@ -236,18 +237,25 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const resetImport = () => { setBackup(null); setImportFile(null); setConflictPreview(null); setImportResult(null); if (fileInputRef.current) fileInputRef.current.value = ""; };
 
   const [exportMessage, setExportMessage] = useState("");
+  const [exportNotice, setExportNotice] = useState("");
   const handleExport = async () => {
     setExportMessage("");
+    setExportNotice("");
     if (!user?.id) { setError(new Error("Unauthorized export attempt")); return; }
     try {
-      // A partly loaded library would silently drop its older rows from the backup.
-      const complete = async <T extends { id: string; user_id: string }>(key: PagedKey, loaded: T[]) =>
-        !exportSelection[key] ? [] : partialTables.includes(key) ? readOwnedRows<T>(key, user.id) : loaded;
+      const completeWorkspace = user.id !== DEMO_USER_ID && Object.values(exportSelection).every(Boolean);
+      // Full signed-in export reads one coherent server snapshot in exportData.
+      // For a selected-only export, #1614 still loads the older rows of included tables.
+      const selectedRows = async <T extends { id: string; user_id: string }>(key: PagedKey, loaded: T[]) => {
+        if (!exportSelection[key]) return [];
+        return !completeWorkspace && partialTables.includes(key) ? readOwnedRows<T>(key, user.id) : loaded;
+      };
       const [fullNotes, fullPapers, fullIdeas] = await Promise.all([
-        complete<Note>("notes", notes), complete<Paper>("papers", papers), complete<Idea>("ideas", ideas),
+        selectedRows<Note>("notes", notes), selectedRows<Paper>("papers", papers), selectedRows<Idea>("ideas", ideas),
       ]);
-      await exportData({ userId: user.id, user: exportSelection.user ? user : null, notes: fullNotes, papers: fullPapers, ideas: fullIdeas, tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
-      toast.success("Backup download started");
+      const result = await exportData({ userId: user.id, completeWorkspace, user: exportSelection.user ? user : null, notes: fullNotes, papers: fullPapers, ideas: fullIdeas, tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
+      if (result?.unverified) setExportNotice(UNVERIFIED_BACKUP_NOTICE);
+      else toast.success("Backup download started");
     } catch (caught) { setExportMessage(caught instanceof Error ? caught.message : "Backup export failed"); }
   };
 
@@ -416,6 +424,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
             </div>
             <div className="flex shrink-0 flex-col items-end justify-end gap-3 border-t border-border-subtle px-4 py-3 sm:flex-row sm:items-center sm:px-6">
               <p role="alert" className="w-full text-small text-destructive empty:sr-only sm:flex-1">{exportMessage}</p>
+              {exportNotice && <p role="status" className="w-full text-small text-text-secondary sm:flex-1">{exportNotice}</p>}
               <button type="button" onClick={handleExport} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"><Download className="h-4 w-4" aria-hidden="true" />Download Backup <span className="font-mono tabular-nums">({selectedCount(exportCounts, exportSelection)} records)</span></button>
             </div>
           </Tabs.Content>
