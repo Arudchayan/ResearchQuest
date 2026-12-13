@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useLibraryStore } from "../../store/libraryStore";
 import { useTasksStore } from "../../store/tasksStore";
@@ -9,7 +9,7 @@ import {
 } from "../../utils/insights";
 import { parseDateInput, todayKey } from "../../utils/time";
 import { PageHeader } from "../ui/PageHeader";
-import { readFocusHistory } from "./focusHistory";
+import { readFocusHistory, readFocusTopicBreakdown } from "./focusHistory";
 
 type Point = { id?: string; label: string; value: number };
 type FocusSnapshot = {
@@ -18,17 +18,23 @@ type FocusSnapshot = {
   failed: boolean;
 };
 
+type FocusTopicsSnapshot = {
+  source: FocusSnapshot;
+  attempt: number;
+  rows: FocusInsightRow[] | null;
+};
+
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const noFocus: FocusInsightRow[] = [];
 
-function Chart({ title, summary, values, unit = "Count" }: {
-  title: string; summary: string; values: Point[]; unit?: string;
+function Chart({ title, summary, values, unit = "Count", summaryRef, headingRef }: {
+  title: string; summary: string; values: Point[]; unit?: string; summaryRef?: Ref<HTMLElement>; headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const heading = useId();
   const max = values.reduce((largest, point) => Math.max(largest, point.value), 0);
   return (
     <section aria-labelledby={heading} className="min-w-0 rounded-lg border border-border-subtle bg-bg-surface p-4">
-      <h2 id={heading} className="font-serif text-lg font-bold">{title}</h2>
+      <h2 id={heading} ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="font-serif text-lg font-bold">{title}</h2>
       <p className="mt-1 text-sm text-text-secondary">{summary}</p>
       {max > 0 ? (
         <div aria-hidden="true" className="mt-4">
@@ -52,7 +58,7 @@ function Chart({ title, summary, values, unit = "Count" }: {
       ) : <p className="mt-4 text-sm text-text-secondary">No activity to show.</p>}
       {values.length > 0 && (
         <details className="mt-3 text-sm">
-          <summary className="min-h-8 cursor-pointer rounded py-1 text-text-primary focus-visible:outline-2 focus-visible:outline-focus">
+          <summary ref={summaryRef} className="min-h-8 cursor-pointer rounded py-1 text-text-primary focus-visible:outline-2 focus-visible:outline-focus">
             Data table <span className="sr-only">for {title}</span>
           </summary>
           <table className="mt-2 w-full text-left">
@@ -73,6 +79,25 @@ function Chart({ title, summary, values, unit = "Count" }: {
   );
 }
 
+function FocusTopicStatus({ failed, loading, onRetry, retryRef }: {
+  failed: boolean; loading: boolean; onRetry: () => void; retryRef: Ref<HTMLButtonElement>;
+}) {
+  const heading = useId();
+  return (
+    <section aria-labelledby={heading} className="rounded-lg border border-border-subtle p-4">
+      <h2 id={heading} className="font-serif text-lg font-bold">Focus by topic</h2>
+      <p role="status" className="mt-1 text-sm text-text-secondary">
+        {loading ? "Loading focus by topic…" : "Couldn’t load the focus topic breakdown."}
+      </p>
+      {failed && (
+        <button ref={retryRef} type="button" aria-disabled={loading} onClick={() => { if (!loading) onRetry(); }} className="min-h-10 rounded px-2 underline focus-visible:outline-2 focus-visible:outline-focus">
+          Retry focus topic breakdown
+        </button>
+      )}
+    </section>
+  );
+}
+
 export default function InsightsView({ owner }: { owner: string | undefined }) {
   const { notes, ideas, papers } = useLibraryStore(useShallow(({ notes, ideas, papers }) => ({ notes, ideas, papers })));
   const tasks = useTasksStore((state) => state.tasks);
@@ -81,6 +106,12 @@ export default function InsightsView({ owner }: { owner: string | undefined }) {
   const [day, setDay] = useState(() => todayKey());
   const [retry, setRetry] = useState(0);
   const [snapshot, setSnapshot] = useState<FocusSnapshot | null>(null);
+  const [topicRetry, setTopicRetry] = useState(0);
+  const [topicSnapshot, setTopicSnapshot] = useState<FocusTopicsSnapshot | null>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const topicSummary = useRef<HTMLElement>(null);
+  const topicHeading = useRef<HTMLHeadingElement>(null);
+  const focusAfterRetry = useRef<FocusSnapshot | null>(null);
   const now = useMemo(() => parseDateInput(day)!, [day]);
   const key = JSON.stringify([owner, day, weeks, retry]);
 
@@ -112,14 +143,41 @@ export default function InsightsView({ owner }: { owner: string | undefined }) {
   }, [owner, now, weeks, key]);
 
   const focus = snapshot?.key === key ? snapshot : null;
+  const topicResult = topicSnapshot?.source === focus ? topicSnapshot : null;
+  const topicRows = topicResult?.attempt === topicRetry ? topicResult.rows : null;
+
+  useEffect(() => {
+    if (!owner || !focus || focus.failed) return;
+    const controller = new AbortController();
+    const finish = (rows: FocusInsightRow[] | null) => {
+      if (controller.signal.aborted) return;
+      // Only replace focus still held by Retry, not focus the user moved elsewhere.
+      if (rows && retryButton.current && document.activeElement === retryButton.current) {
+        focusAfterRetry.current = focus;
+      }
+      setTopicSnapshot({ source: focus, attempt: topicRetry, rows });
+    };
+    void readFocusTopicBreakdown(owner, focus.rows, controller.signal).then(finish, () => finish(null));
+    return () => controller.abort();
+  }, [owner, focus, topicRetry]);
+
+  useLayoutEffect(() => {
+    if (!topicRows || focusAfterRetry.current !== focus) return;
+    focusAfterRetry.current = null;
+    // Commit removed the focused button; don't override a different focused element.
+    if (document.activeElement === document.body) {
+      (topicSummary.current ?? topicHeading.current)?.focus();
+    }
+  }, [focus, topicRows]);
+
   const data = useMemo(() => aggregateInsights({
     papers: papers.filter((row) => row.user_id === owner),
     notes: notes.filter((row) => row.user_id === owner),
     ideas: ideas.filter((row) => row.user_id === owner),
     tasks: tasks.filter((row) => row.user_id === owner),
     topics: topics.filter((row) => row.user_id === owner),
-    focus: focus?.rows ?? noFocus,
-  }, weeks, now), [owner, papers, notes, ideas, tasks, topics, focus, weeks, now]);
+    focus: topicRows ?? focus?.rows ?? noFocus,
+  }, weeks, now), [owner, papers, notes, ideas, tasks, topics, focus, topicRows, weeks, now]);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -145,7 +203,16 @@ export default function InsightsView({ owner }: { owner: string | undefined }) {
           {focus && !focus.failed ? (
             <>
               <Chart title="Focus time" summary="Minutes from completed sessions by week, using local dates." unit="Minutes" values={data.week.map(({ label, focusSeconds }) => ({ label, value: focusSeconds / 60 }))} />
-              <Chart title="Focus by topic" summary="Top five loaded topics by minutes. Uses current topic links for focused notes and papers. A session can count under more than one topic." unit="Minutes" values={data.focusTopics.map(({ id, label, seconds }) => ({ id, label, value: seconds / 60 }))} />
+              {topicRows ? (
+                <Chart title="Focus by topic" summaryRef={topicSummary} headingRef={topicHeading} summary="Top five loaded topics by minutes. Uses current topic links for focused notes and papers. A session can count under more than one topic." unit="Minutes" values={data.focusTopics.map(({ id, label, seconds }) => ({ id, label, value: seconds / 60 }))} />
+              ) : (
+                <FocusTopicStatus
+                  retryRef={retryButton}
+                  failed={topicResult !== null && topicResult.rows === null}
+                  loading={topicResult?.attempt !== topicRetry}
+                  onRetry={() => setTopicRetry((attempt) => attempt + 1)}
+                />
+              )}
             </>
           ) : focus?.failed ? (
             <div role="status" className="rounded-lg border border-border-subtle p-4">

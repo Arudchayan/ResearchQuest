@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { useDataSync } from "../../hooks/useDataSync";
 import { useAppStore } from "../../store/appStore";
 import { mockIdea, mockPaper, mockSupabaseClient } from "../mocks/supabase";
-import { cacheKeyForList, clearListCache, forgetDeletedAccountCache, writeListCache } from "../../lib/idbCache";
+import { DELETION_STORAGE_PREFIX, cacheKeyForList, clearListCache, forgetDeletedAccountCache, writeListCache } from "../../lib/idbCache";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { useActivityStore } from "../../store/activityStore";
 import type { Note } from "../../types/database";
@@ -222,6 +222,38 @@ describe("useDataSync sync errors", () => {
 
     await act(async () => { await forgetDeletedAccountCache("different-library-owner"); });
     expect(useAppStore.getState().notes).toEqual([cachedNote]);
+  });
+
+  test("a sibling storage signal clears an idle deleted library but not another owner", async () => {
+    const owner = "idle-storage-deletion-fixture";
+    const note = { ...cachedNote, user_id: owner };
+    mockSupabaseClient.from.mockImplementation((table: string) =>
+      queryResult({ data: table === "notes" ? [note] : [], error: null }),
+    );
+    renderHook(() => useDataSync(owner));
+    await waitFor(() => expect(useAppStore.getState().notes).toEqual([note]));
+    act(() => useAppStore.getState().setSelectedNote(note));
+
+    const markerKey = async (id: string) => {
+      const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(id)));
+      return DELETION_STORAGE_PREFIX + Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    };
+    const notify = (key: string) => {
+      localStorage.setItem(key, "1");
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: "1" }));
+    };
+    const unrelated = await markerKey("unrelated-idle-owner");
+    const target = await markerKey(owner);
+    try {
+      await act(async () => notify(unrelated));
+      expect(useAppStore.getState().notes).toEqual([note]);
+      await act(async () => notify(target));
+      await waitFor(() => expect(useAppStore.getState().notes).toEqual([]));
+      expect(useAppStore.getState().selectedNote).toBeNull();
+    } finally {
+      localStorage.removeItem(unrelated);
+      localStorage.removeItem(target);
+    }
   });
 
   test("retry does not restore a cached note that has since been removed", async () => {

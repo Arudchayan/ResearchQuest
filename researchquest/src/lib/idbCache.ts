@@ -39,9 +39,11 @@ export interface CachedList<T> {
 // ---------------------------------------------------------------------------
 
 const memoryStore = new Map<string, CacheEnvelope>();
+const uncommitted = new WeakMap<CacheEnvelope, "pending" | "memory-only">();
 const deletedAccounts = new Set<string>();
 const deletionListeners = new Set<(userId: string) => void>();
 const DELETION_MARKER_PREFIX = "deleted-account:";
+export const DELETION_STORAGE_PREFIX = "rq-account-cache:";
 const accountDigests = new Map<string, Promise<string>>();
 let deletionChannel: BroadcastChannel | undefined;
 
@@ -118,61 +120,41 @@ function idbRequest<T>(
   owner?: { userId: string; marker: string },
   mode: IDBTransactionMode = "readwrite",
 ): Promise<T | undefined> {
-  return openDb().then(
-    (db) =>
-      new Promise<T | undefined>((resolve, reject) => {
-        let settled = false;
-        const tx = db.transaction(STORE_NAME, mode);
-        tx.oncomplete = () => db.close();
-        tx.onabort = () => {
-          db.close();
-          if (!settled) {
-            settled = true;
-            reject(tx.error ?? new Error("IndexedDB transaction aborted"));
-          }
-        };
-        tx.onerror = () => {
-          db.close();
-          if (!settled) {
-            settled = true;
-            reject(tx.error ?? new Error("IndexedDB transaction failed"));
-          }
-        };
-        const run = (store: IDBObjectStore) => {
-          let request: IDBRequest<T>;
-          try {
-            request = make(store);
-          } catch (error) {
-            db.close();
-            reject(error);
-            return;
-          }
-          request.onsuccess = () => {
-            settled = true;
-            resolve(request.result);
-          };
-          request.onerror = () => {
-            settled = true;
-            reject(request.error ?? new Error("IndexedDB request failed"));
-          };
-        };
-        const store = tx.objectStore(STORE_NAME);
-        if (!owner) {
-          run(store);
-        } else {
-          const marker = store.get(owner.marker);
-          marker.onsuccess = () => {
-            if (marker.result || deletedAccounts.has(owner.userId)) {
-              rememberDeletedAccount(owner.userId);
-              settled = true;
-              resolve(undefined);
-            } else {
-              run(store);
-            }
-          };
-        }
-      }),
-  );
+  return openDb().then((db) => new Promise<T | undefined>((resolve, reject) => {
+    let result: T | undefined;
+    const tx = db.transaction(STORE_NAME, mode);
+    tx.oncomplete = () => {
+      db.close();
+      resolve(result);
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error ?? new Error("IndexedDB transaction aborted"));
+    };
+    const run = (store: IDBObjectStore) => {
+      let request: IDBRequest<T>;
+      try {
+        request = make(store);
+      } catch (error) {
+        db.close();
+        reject(error);
+        return;
+      }
+      // Request success isn't durable until the entire transaction commits.
+      request.onsuccess = () => { result = request.result; };
+      request.onerror = () => { reject(request.error ?? new Error("IndexedDB request failed")); };
+    };
+    const store = tx.objectStore(STORE_NAME);
+    if (!owner) {
+      run(store);
+      return;
+    }
+    const marker = store.get(owner.marker);
+    marker.onsuccess = () => {
+      if (marker.result || deletedAccounts.has(owner.userId)) rememberDeletedAccount(owner.userId);
+      else run(store);
+    };
+  }));
 }
 
 /** Notify an active reader when its account is forgotten in this or another tab. */
@@ -186,15 +168,29 @@ export function isKnownDeletedAccount(userId: string): boolean {
   return deletedAccounts.has(userId);
 }
 
-/** Check the shared marker before publishing a network result to the UI. */
+function storageMarkerKey(marker: string): string {
+  return DELETION_STORAGE_PREFIX + marker.slice(DELETION_MARKER_PREFIX.length);
+}
+
+/** Check the shared markers before publishing a network result to the UI. */
 export async function isDeletedAccount(userId: string): Promise<boolean> {
-  if (!deletedAccounts.has(userId) && idbAvailable()) {
+  if (!deletedAccounts.has(userId)) {
     try {
       const marker = await deletionMarker(userId);
-      const removed = await idbRequest((store) => store.get(marker), undefined, "readonly");
-      if (removed) rememberDeletedAccount(userId);
+      try {
+        if (typeof window !== "undefined" && window.localStorage.getItem(storageMarkerKey(marker)) === "1") {
+          rememberDeletedAccount(userId);
+          return true;
+        }
+      } catch {
+        // Storage may be disabled; continue with IndexedDB.
+      }
+      if (idbAvailable()) {
+        const removed = await idbRequest((store) => store.get(marker), undefined, "readonly");
+        if (removed) rememberDeletedAccount(userId);
+      }
     } catch {
-      // Without IndexedDB, the in-memory marker and broadcast are still available.
+      // In-memory deletion and broadcast remain available.
     }
   }
   return deletedAccounts.has(userId);
@@ -205,32 +201,57 @@ async function markerForKey(key: string) {
   return userId === null ? undefined : { userId, marker: await deletionMarker(userId) };
 }
 
+function isValidEnvelope(value: CacheEnvelope | null | undefined): value is CacheEnvelope {
+  return value != null
+    && value.version === LIST_CACHE_VERSION
+    && Number.isFinite(value.fetchedAt)
+    && Array.isArray(value.data);
+}
+
 async function backendGet(key: string): Promise<CacheEnvelope | null> {
   getDeletionChannel();
   if (belongsToDeletedAccount(key)) return null;
   if (!idbAvailable()) return memoryStore.get(key) ?? null;
+  const atReadStart = memoryStore.get(key);
+  let disk: CacheEnvelope | undefined;
   try {
-    const value = await idbRequest<CacheEnvelope | undefined>(
-      (store) => store.get(key), await markerForKey(key),
-    );
-    return value ?? null;
+    disk = await idbRequest<CacheEnvelope | undefined>((store) => store.get(key), await markerForKey(key));
   } catch {
     return belongsToDeletedAccount(key) ? null : memoryStore.get(key) ?? null;
   }
+
+  if (belongsToDeletedAccount(key)) return null;
+  const local = memoryStore.get(key);
+  const state = local && uncommitted.get(local);
+  // A read that started before a write cannot retire that write's snapshot.
+  const canUpdateMemory = local && local === atReadStart && state !== "pending";
+  if (!isValidEnvelope(disk)) {
+    // A successful read with no usable row is authoritative for committed entries.
+    if (isValidEnvelope(local) && state) return local;
+    if (canUpdateMemory) memoryStore.delete(key);
+    return null;
+  }
+  if (isValidEnvelope(local) && state && local.fetchedAt >= disk.fetchedAt) return local;
+  // A newer disk row supersedes an older, settled memory-only write.
+  if (canUpdateMemory) memoryStore.set(key, disk);
+  return disk;
 }
 
 async function backendSet(key: string, envelope: CacheEnvelope): Promise<void> {
   getDeletionChannel();
   if (belongsToDeletedAccount(key)) return;
+  memoryStore.set(key, envelope);
+  uncommitted.set(envelope, "pending");
   if (!idbAvailable()) {
-    memoryStore.set(key, envelope);
+    uncommitted.set(envelope, "memory-only");
     return;
   }
   try {
-    const result = await idbRequest((store) => store.put(envelope, key), await markerForKey(key));
-    if (result !== undefined && !belongsToDeletedAccount(key)) memoryStore.set(key, envelope);
+    await idbRequest((store) => store.put(envelope, key), await markerForKey(key));
+    uncommitted.delete(envelope);
   } catch {
-    if (!belongsToDeletedAccount(key)) memoryStore.set(key, envelope);
+    uncommitted.set(envelope, "memory-only");
+    // Memory copy above is the fallback; never throw for cache writes.
   }
 }
 
@@ -283,8 +304,7 @@ export async function readListCache<T>(
   } catch {
     return null;
   }
-  if (belongsToDeletedAccount(key) || !envelope || envelope.version !== LIST_CACHE_VERSION) return null;
-  if (!Array.isArray(envelope.data)) return null;
+  if (belongsToDeletedAccount(key) || !isValidEnvelope(envelope)) return null;
   const age = Date.now() - envelope.fetchedAt;
   return { data: envelope.data as T[], stale: age > ttlMs };
 }
@@ -319,12 +339,18 @@ export async function clearListCache(): Promise<void> {
  */
 export async function forgetDeletedAccountCache(userId: string): Promise<void> {
   rememberDeletedAccount(userId);
-  getDeletionChannel()?.postMessage(userId);
+  try { getDeletionChannel()?.postMessage(userId); } catch { /* Keep the other signals. */ }
+  const marker = await deletionMarker(userId);
+  try {
+    if (typeof window !== "undefined") window.localStorage.setItem(storageMarkerKey(marker), "1");
+  } catch {
+    // If localStorage is disabled, the IndexedDB marker covers revalidation.
+  }
   if (!idbAvailable()) return;
   // The marker and removal are atomic with respect to all tabs' cache writes.
   await deleteMatchingEntries(
     (key) => typeof key === "string" && ownerForCacheKey(key) === userId,
-    await deletionMarker(userId),
+    marker,
   );
 }
 

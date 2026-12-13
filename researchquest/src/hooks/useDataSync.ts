@@ -8,6 +8,7 @@ import {
   markStaleKeys,
   readListCache,
   subscribeDeletedAccounts,
+  DELETION_STORAGE_PREFIX,
   writeListCache,
 } from "../lib/idbCache";
 import { compareNewestLibraryRows, continuationAfterPage, mergeLibraryPage, type LibraryContinuation } from "../lib/libraryContinuation";
@@ -77,6 +78,18 @@ export function useDataSync(userId: string | undefined) {
         LIBRARY_RESOURCES.forEach((table) => clearStaleKeys(cacheKeyForList(table, userId)));
       }
     });
+
+    // BroadcastChannel is best-effort. Recheck only the current owner when
+    // a sibling writes a deletion marker, or when a suspended tab resumes.
+    const recheckDeletion = () => { if (!closed) void isDeletedAccount(userId); };
+    const onStorage = (event: StorageEvent) => {
+      if (event.newValue === "1" && event.key?.startsWith(DELETION_STORAGE_PREFIX)) recheckDeletion();
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") recheckDeletion(); };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", recheckDeletion);
+    document.addEventListener("visibilitychange", onVisible);
+    recheckDeletion();
 
     const ownerId = userId;
     const cursors: Partial<Record<LibraryResource, LibraryContinuation | null>> = {};
@@ -478,6 +491,9 @@ export function useDataSync(userId: string | undefined) {
     return () => {
       closed = true;
       unsubscribeDeletion();
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", recheckDeletion);
+      document.removeEventListener("visibilitychange", onVisible);
       clearTimeout(midnightTimer);
       window.removeEventListener("focus", scheduleActivityDay);
       document.removeEventListener("focus-session-recorded", refreshRecordedFocusSession);

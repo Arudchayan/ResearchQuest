@@ -13,7 +13,7 @@ import {
   readListCache,
   writeListCache,
 } from "../lib/idbCache";
-import { doisMatch } from "../utils/paperUtils";
+import { normalizeDoi } from "../utils/paperUtils";
 
 export const FEED_ITEM_TYPES = ["paper", "job", "news", "custom"] as const;
 export const FEED_ITEM_STATUSES = [
@@ -309,24 +309,39 @@ export function mergeRealtimeFeedItem(
   };
 }
 
-const ARXIV_ID_RE =
-  /(?:arXiv:)?(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+\/\d{7})/i;
+const ARXIV_ID_RE = /^(?:\d{4}\.\d{4,5}|[a-z-]+\/\d{7})(?:v\d+)?$/i;
+const ARXIV_HOSTS = new Set(["arxiv.org", "www.arxiv.org", "export.arxiv.org"]);
+
+function arxivIdFromUrl(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:"].includes(url.protocol) || !ARXIV_HOSTS.has(url.hostname)) return null;
+    const [, kind, path] = /^\/(abs|pdf)\/(.+?)\/?$/i.exec(url.pathname) ?? [];
+    if (!path) return null;
+    const id = kind.toLowerCase() === "pdf" ? path.replace(/\.pdf$/i, "") : path;
+    return ARXIV_ID_RE.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+function explicitArxivId(value: unknown, allowBare = false): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  const prefix = /^arxiv:\s*/i.exec(text);
+  const id = prefix ? text.slice(prefix[0].length) : allowBare ? text : "";
+  return ARXIV_ID_RE.test(id) ? id : arxivIdFromUrl(text);
+}
 
 export function arxivIdFromFeedItem(item: FeedItem): string | null {
   const payload = isRecord(item.payload) ? item.payload : {};
-  const candidates = [
-    payload.arxiv_id,
-    payload.arxivId,
-    payload.id,
-    item.external_id,
-    item.url,
-  ];
-  for (const candidate of candidates) {
-    if (typeof candidate !== "string" || !candidate.trim()) continue;
-    const match = candidate.match(ARXIV_ID_RE);
-    if (match?.[1]) return match[1];
-  }
-  return null;
+  // Bare IDs only carry arXiv meaning in a dedicated field. Generic feed IDs
+  // and publisher URLs can contain identical-looking version or article numbers.
+  return explicitArxivId(payload.arxiv_id, true) ??
+    explicitArxivId(payload.arxivId, true) ??
+    explicitArxivId(payload.id) ??
+    explicitArxivId(item.external_id) ??
+    (item.url ? arxivIdFromUrl(item.url.trim()) : null);
 }
 
 function authorsFromPayload(payload: Record<string, unknown>): string[] {
@@ -349,50 +364,48 @@ function normalizeArxivId(id: string): string {
   return id.replace(/v\d+$/i, "").toLowerCase();
 }
 
-function arxivIdFromString(value: string): string | null {
-  const match = value.match(ARXIV_ID_RE);
-  return match?.[1] ? normalizeArxivId(match[1]) : null;
-}
-
 function normalizeIdentityUrl(url: string): string {
   return url.trim().replace(/\/+$/, "").toLowerCase();
 }
 
-export function paperMatchesFeedItem(
-  paper: { doi?: string | null; source_url?: string | null },
-  item: FeedItem,
-): boolean {
-  const fields = buildPromotePaperFields(item);
-  const itemDoi =
-    (typeof fields.doi === "string" && fields.doi) ||
-    (isRecord(item.payload) && typeof item.payload.doi === "string"
-      ? item.payload.doi
-      : "");
-  if (paper.doi && itemDoi && doisMatch(paper.doi, itemDoi)) return true;
+type PaperIdentity = { doi?: string | null; source_url?: string | null };
 
-  const itemArxiv = arxivIdFromFeedItem(item);
-  const paperArxiv = paper.source_url ? arxivIdFromString(paper.source_url) : null;
-  if (itemArxiv && paperArxiv && normalizeArxivId(itemArxiv) === paperArxiv) {
-    return true;
-  }
+function feedPaperSourceUrl(item: FeedItem, arxivId: string | null): string {
+  return (typeof item.url === "string" && item.url.trim()) ||
+    (arxivId ? `https://arxiv.org/abs/${arxivId}` : "");
+}
 
-  const itemUrl =
-    (typeof fields.source_url === "string" && fields.source_url) ||
-    (typeof item.url === "string" ? item.url : "");
-  if (paper.source_url && itemUrl) {
-    if (normalizeIdentityUrl(paper.source_url) === normalizeIdentityUrl(itemUrl)) {
-      return true;
-    }
-  }
-  return false;
+function feedPaperIdentity(item: FeedItem) {
+  const payload = isRecord(item.payload) ? item.payload : {};
+  const arxivId = arxivIdFromFeedItem(item);
+  return {
+    doi: typeof payload.doi === "string" ? normalizeDoi(payload.doi) : "",
+    arxiv: arxivId ? normalizeArxivId(arxivId) : null,
+    url: normalizeIdentityUrl(feedPaperSourceUrl(item, arxivId)),
+  };
+}
+
+function paperMatchKind(
+  paper: PaperIdentity,
+  lead: ReturnType<typeof feedPaperIdentity>,
+): "doi" | "fallback" | null {
+  const paperDoi = paper.doi ? normalizeDoi(paper.doi) : "";
+  if (paperDoi && lead.doi) return paperDoi === lead.doi ? "doi" : null;
+
+  const paperUrl = paper.source_url;
+  if (!paperUrl) return null;
+  const paperArxiv = lead.arxiv ? arxivIdFromUrl(paperUrl.trim()) : null;
+  if (paperArxiv && normalizeArxivId(paperArxiv) === lead.arxiv) return "fallback";
+  return lead.url && normalizeIdentityUrl(paperUrl) === lead.url ? "fallback" : null;
+}
+
+export function paperMatchesFeedItem(paper: PaperIdentity, item: FeedItem): boolean {
+  return paperMatchKind(paper, feedPaperIdentity(item)) !== null;
 }
 
 export function buildPromotePaperFields(item: FeedItem): Record<string, unknown> {
   const payload = isRecord(item.payload) ? item.payload : {};
-  const arxivId = arxivIdFromFeedItem(item);
-  const sourceUrl =
-    (typeof item.url === "string" && item.url.trim()) ||
-    (arxivId ? `https://arxiv.org/abs/${arxivId}` : undefined);
+  const sourceUrl = feedPaperSourceUrl(item, arxivIdFromFeedItem(item));
   const abstractFromPayload =
     typeof payload.abstract === "string" ? payload.abstract.trim() : "";
   const abstract = abstractFromPayload || item.summary || undefined;
@@ -670,9 +683,12 @@ const EXISTING_PAPER_PAGE = 500;
  * Search every one of the user's papers, not just the first page the API
  * returns (it caps a single read), so a match past that cap is still linked
  * instead of offered as a new paper. Pages by id so concurrent inserts or
- * deletes cannot skip or repeat rows, and stops at the first match.
+ * deletes cannot skip or repeat rows. With a lead DOI, hold the first
+ * fallback until all pages have been checked for an exact DOI.
  */
 async function findExistingPaper(current: FeedItem, userId: string): Promise<ExistingPaper | null> {
+  const lead = feedPaperIdentity(current);
+  let fallback: ExistingPaper | null = null;
   let afterId: string | null = null;
   for (;;) {
     let query = supabase.from("papers")
@@ -684,9 +700,12 @@ async function findExistingPaper(current: FeedItem, userId: string): Promise<Exi
       .limit(EXISTING_PAPER_PAGE);
     if (error) throw error;
     const page = (data ?? []) as ExistingPaper[];
-    const match = page.find((paper) => paperMatchesFeedItem(paper, current));
-    if (match) return match;
-    if (page.length === 0) return null;
+    for (const paper of page) {
+      const match = paperMatchKind(paper, lead);
+      if (match === "doi" || (match === "fallback" && !lead.doi)) return paper;
+      if (match === "fallback") fallback ??= paper;
+    }
+    if (page.length === 0) return fallback;
     afterId = page[page.length - 1].id;
   }
 }
