@@ -110,3 +110,28 @@ it("can reschedule an idle request that was skipped while hidden", async () => {
   expect(dashboard).toHaveBeenCalledOnce();
   expect(palette).toHaveBeenCalledOnce();
 });
+
+it("waits for the other in-flight import before letting a failed warm-up retry", async () => {
+  const idle = vi.fn<(callback: () => void) => void>();
+  vi.stubGlobal("requestIdleCallback", idle);
+  dashboard.mockRejectedValueOnce(new Error("fixture import failed"));
+  let finish!: (value: { CommandPalette: () => null }) => void;
+  palette.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+
+  prefetchPlanChunks();
+  idle.mock.calls[0][0]();
+  try {
+    await vi.waitFor(() => {
+      expect(dashboard).toHaveBeenCalledOnce();
+      expect(palette).toHaveBeenCalledOnce();
+    });
+    prefetchPlanChunks();
+    expect(idle).toHaveBeenCalledOnce();
+  } finally {
+    finish({ CommandPalette: () => null });
+    await vi.dynamicImportSettled();
+  }
+
+  prefetchPlanChunks();
+  expect(idle).toHaveBeenCalledTimes(2);
+});
