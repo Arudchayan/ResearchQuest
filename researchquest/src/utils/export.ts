@@ -120,7 +120,16 @@ export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRest
       timestamp: new Date().toISOString(),
       appName: "ResearchQuest",
     },
-    ...data,
+    user: data.user,
+    notes: data.notes,
+    papers: data.papers,
+    ideas: data.ideas,
+    topics: data.topics,
+    tasks: data.tasks,
+    topicNotes: data.topicNotes,
+    topicPapers: data.topicPapers,
+    topicIdeas: data.topicIdeas,
+    ...(data.topicQuests === undefined ? {} : { topicQuests: data.topicQuests }),
   };
 
   const jsonString = requireRestorable ? JSON.stringify(exportPayload) : JSON.stringify(exportPayload, null, 2);

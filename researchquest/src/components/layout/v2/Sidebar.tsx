@@ -13,6 +13,7 @@ import {
   Flame,
   Database,
   Keyboard,
+  KeyRound,
   Maximize2,
 } from "lucide-react";
 import { useAppStore } from "../../../store/appStore";
@@ -31,7 +32,11 @@ const ProfileDialog = lazyWithReload(() =>
   import("../ProfileDialog").then(({ ProfileDialog }) => ({ default: ProfileDialog })),
 );
 
-function OpeningProfile({ onCancel }: { onCancel: (event: KeyboardEvent) => void }) {
+const ApiAccessDialog = lazyWithReload(() =>
+  import("../../settings/ApiKeysPanel").then(({ ApiAccessDialog }) => ({ default: ApiAccessDialog })),
+);
+
+function OpeningAccountDialog({ label, onCancel }: { label: string; onCancel: (event: KeyboardEvent) => void }) {
   // Radix cannot handle Escape before its dialog code has loaded.
   useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -42,7 +47,7 @@ function OpeningProfile({ onCancel }: { onCancel: (event: KeyboardEvent) => void
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [onCancel]);
-  return <span role="status" className="sr-only">Opening profile…</span>;
+  return <span role="status" className="sr-only">{label}</span>;
 }
 
 const navGroups = [
@@ -77,6 +82,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const [showXpGuide, setShowXpGuide] = useState(false);
   const [showProfile, setShowProfile] = useState<boolean | null>(null);
   const [showDataDialog, setShowDataDialog] = useState(false);
+  const [apiAccessOwner, setApiAccessOwner] = useState<string | null>(null);
 
   useEffect(() => {
     const handleOpenDataManagement = (event: Event) => {
@@ -331,6 +337,16 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           Data & Backup
         </button>
 
+        {!isDemoMode && user && (
+          <button
+            onClick={(event) => { modalFocus.remember(event.currentTarget); setApiAccessOwner(user.id); }}
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-small font-medium text-text-secondary hover:bg-bg-elevated hover:text-text-primary transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+          >
+            <KeyRound className="w-4 h-4" aria-hidden="true" />
+            API access
+          </button>
+        )}
+
         <button
           onClick={handleLogout}
           className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-small font-medium text-warning hover:bg-warning-bg hover:text-warning transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
@@ -349,11 +365,20 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
       />
 
       {showProfile !== null && (
-        <Suspense fallback={<OpeningProfile onCancel={(event) => {
+        <Suspense fallback={<OpeningAccountDialog label="Opening profile…" onCancel={(event) => {
           setShowProfile(null);
           modalFocus.restore(event);
         }} />}>
           <ProfileDialog open={showProfile} onClose={() => setShowProfile(false)} onCloseAutoFocus={modalFocus.restore} />
+        </Suspense>
+      )}
+
+      {!isDemoMode && user && apiAccessOwner === user.id && (
+        <Suspense fallback={<OpeningAccountDialog label="Opening API access…" onCancel={(event) => {
+          setApiAccessOwner(null);
+          modalFocus.restore(event);
+        }} />}>
+          <ApiAccessDialog owner={user.id} onClose={() => setApiAccessOwner(null)} onCloseAutoFocus={modalFocus.restore} />
         </Suspense>
       )}
 
