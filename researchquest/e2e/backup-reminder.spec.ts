@@ -38,7 +38,7 @@ test("a signed-in reminder survives cancel and clears after a real backup downlo
       ...row, ...(row.user_id === DEMO_USER_ID ? { user_id: userId } : {}),
       ...(name === "user_profiles" ? { id: userId } : {}),
     }));
-    if (url.pathname === "/rest/v1/rpc/research_backup_snapshot" && req.method() === "POST") {
+    if (url.pathname === "/rest/v1/rpc/read_backup_snapshot" && req.method() === "POST") {
       snapshotRequests += 1;
       if (failSnapshot) return route.fulfill({ status: 503, json: { message: "Synthetic snapshot failure" } });
       const map = {
@@ -46,9 +46,8 @@ test("a signed-in reminder survives cancel and clears after a real backup downlo
         topicNotes: "topic_notes", topicPapers: "topic_papers", topicIdeas: "topic_ideas", topicQuests: "topic_quests",
       };
       return route.fulfill({ json: {
-        ownerId: userId,
         user: ownerRows("user_profiles")[0],
-        rows: Object.fromEntries(Object.entries(map).map(([key, name]) => [key, ownerRows(name)])),
+        ...Object.fromEntries(Object.entries(map).map(([key, name]) => [key, ownerRows(name)])),
       } });
     }
     if (!["GET", "HEAD"].includes(req.method())) return route.fulfill({ status: 500, json: { message: "Unexpected synthetic write" } });

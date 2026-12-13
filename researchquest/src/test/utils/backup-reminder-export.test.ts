@@ -13,16 +13,13 @@ const ids = (prefix: string, count: number) => Array.from({ length: count }, (_,
 const noteIds = ids("note", 1001);
 const linkIds = ids("link", 1001);
 const snapshot = {
-  ownerId: userId,
   user: { id: userId, username: "Snapshot profile" },
-  rows: {
-    notes: noteIds.map((id) => ({ id, user_id: userId, markdown_body: `Body of ${id}` })),
-    topics: [{ id: "topic-1", user_id: userId, name: "Fixture topic" }],
-    topicNotes: linkIds.map((id, i) => ({
-      id, user_id: userId, note_id: noteIds[i], topic_id: "topic-1",
-    })),
-    papers: [], ideas: [], tasks: [], topicPapers: [], topicIdeas: [], topicQuests: [],
-  },
+  notes: noteIds.map((id) => ({ id, user_id: userId, markdown_body: `Body of ${id}` })),
+  topics: [{ id: "topic-1", user_id: userId, name: "Fixture topic" }],
+  topicNotes: linkIds.map((id, i) => ({
+    id, user_id: userId, note_id: noteIds[i], topic_id: "topic-1",
+  })),
+  papers: [], ideas: [], tasks: [], topicPapers: [], topicIdeas: [], topicQuests: [],
 };
 
 beforeEach(() => {
@@ -48,7 +45,7 @@ it("uses one owner-scoped snapshot for all rows, links and the profile before ad
   expect(payload.notes.map((note: { id: string }) => note.id)).toEqual(noteIds);
   expect(payload.topicNotes.map((link: { id: string }) => link.id)).toEqual(linkIds);
   expect(payload.user).toEqual(snapshot.user);
-  expect(rpc).toHaveBeenCalledExactlyOnceWith("research_backup_snapshot");
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("read_backup_snapshot");
   expect(from).not.toHaveBeenCalled();
   expect(beginBackup(userId)).toMatchObject({ changesSinceBackup: 0, lastBackupAt: expect.any(String) });
 });
@@ -68,10 +65,10 @@ it("does not fall back to mixed reads or reset after snapshot failure, and expli
 it("does not download or reset after a foreign-owner profile, missing collection, or orphaned relationship", async () => {
   for (const data of [
     { ...snapshot, user: { id: "another-account" } },
-    { ...snapshot, rows: { ...snapshot.rows, topicQuests: undefined } },
+    { ...snapshot, topicQuests: undefined },
     {
       ...snapshot,
-      rows: { ...snapshot.rows, topicNotes: [{ ...snapshot.rows.topicNotes[0], note_id: "missing" }] },
+      topicNotes: [{ ...snapshot.topicNotes[0], note_id: "missing" }],
     },
   ]) {
     rpc.mockResolvedValueOnce({ data, error: null });
@@ -84,11 +81,8 @@ it("does not download or reset after a foreign-owner profile, missing collection
 it("does not re-page a snapshot when the first note and its link are replaced at the same count", async () => {
   const after = {
     ...snapshot,
-    rows: {
-      ...snapshot.rows,
-      notes: [...snapshot.rows.notes.slice(1), { id: "replacement", user_id: userId, markdown_body: "Replacement body" }],
-      topicNotes: [...snapshot.rows.topicNotes.slice(1), { ...snapshot.rows.topicNotes[0], note_id: "replacement" }],
-    },
+    notes: [...snapshot.notes.slice(1), { id: "replacement", user_id: userId, markdown_body: "Replacement body" }],
+    topicNotes: [...snapshot.topicNotes.slice(1), { ...snapshot.topicNotes[0], note_id: "replacement" }],
   };
   rpc.mockResolvedValueOnce({ data: after, error: null });
   await exportData(full);
@@ -106,7 +100,7 @@ it("rejects a missing or malformed note body without downloading or advancing th
   ]) {
     rpc.mockResolvedValueOnce({ data: {
       ...snapshot,
-      rows: { ...snapshot.rows, notes: [note, ...snapshot.rows.notes.slice(1)] },
+      notes: [note, ...snapshot.notes.slice(1)],
     }, error: null });
     await expect(exportData(full)).rejects.toThrow("incomplete");
     expect(URL.createObjectURL).not.toHaveBeenCalled();
@@ -115,12 +109,20 @@ it("rejects a missing or malformed note body without downloading or advancing th
 });
 
 it("accepts and preserves an intentionally empty note body", async () => {
-  const blankNote = { ...snapshot.rows.notes[0], markdown_body: "" };
+  const blankNote = { ...snapshot.notes[0], markdown_body: "" };
   rpc.mockResolvedValueOnce({ data: {
     ...snapshot,
-    rows: { ...snapshot.rows, notes: [blankNote, ...snapshot.rows.notes.slice(1)] },
+    notes: [blankNote, ...snapshot.notes.slice(1)],
   }, error: null });
   await exportData(full);
   expect((await readDownload()).notes[0]).toEqual(blankNote);
   expect(beginBackup(userId)).toMatchObject({ changesSinceBackup: 0, lastBackupAt: expect.any(String) });
+});
+
+it("does not reset the reminder for a UTF-8 backup beyond the restore limit", async () => {
+  const huge = { ...snapshot, notes: [{ ...snapshot.notes[0], markdown_body: "é".repeat(2_621_441) }] };
+  rpc.mockResolvedValueOnce({ data: { ...huge, topicNotes: [] }, error: null });
+  await expect(exportData(full)).rejects.toThrow("5 MiB restore limit");
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+  expect(beginBackup(userId)).toMatchObject({ changesSinceBackup: 50, lastBackupAt: null });
 });

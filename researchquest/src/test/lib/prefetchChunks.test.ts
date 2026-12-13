@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { prefetchPlanChunks } from "../../lib/prefetchChunks";
+
+let prefetchPlanChunks: typeof import("../../lib/prefetchChunks").prefetchPlanChunks;
 
 const { dashboard, palette } = vi.hoisted(() => ({ dashboard: vi.fn(), palette: vi.fn() }));
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules();
   vi.doMock("../../components/dashboard/Dashboard", () => dashboard());
   vi.doMock("../../components/layout/CommandPalette", () => palette());
@@ -12,6 +13,7 @@ beforeEach(() => {
   vi.spyOn(document, "hidden", "get").mockReturnValue(false);
   vi.stubGlobal("navigator", { connection: { saveData: false } });
   vi.stubGlobal("requestIdleCallback", undefined);
+  ({ prefetchPlanChunks } = await import("../../lib/prefetchChunks"));
 });
 
 afterEach(() => {
@@ -63,6 +65,47 @@ it("falls back to a timer and continues if one import fails", async () => {
   prefetchPlanChunks();
   expect(palette).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1);
+  await vi.dynamicImportSettled();
+  expect(dashboard).toHaveBeenCalledOnce();
+  expect(palette).toHaveBeenCalledOnce();
+  const idle = vi.fn();
+  vi.stubGlobal("requestIdleCallback", idle);
+  prefetchPlanChunks();
+  expect(idle).toHaveBeenCalledOnce();
+});
+
+it("coalesces duplicate requests before idle, during imports, and after successful warming", async () => {
+  const idle = vi.fn<(callback: () => void) => void>();
+  vi.stubGlobal("requestIdleCallback", idle);
+  let finish!: (value: { Dashboard: () => null }) => void;
+  dashboard.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+
+  prefetchPlanChunks();
+  prefetchPlanChunks();
+  expect(idle).toHaveBeenCalledOnce();
+  idle.mock.calls[0][0]();
+  prefetchPlanChunks();
+  expect(idle).toHaveBeenCalledOnce();
+
+  finish({ Dashboard: () => null });
+  await vi.dynamicImportSettled();
+  prefetchPlanChunks();
+  expect(idle).toHaveBeenCalledOnce();
+  expect(dashboard).toHaveBeenCalledOnce();
+  expect(palette).toHaveBeenCalledOnce();
+});
+
+it("can reschedule an idle request that was skipped while hidden", async () => {
+  const idle = vi.fn<(callback: () => void) => void>();
+  vi.stubGlobal("requestIdleCallback", idle);
+  const visibility = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  prefetchPlanChunks();
+  idle.mock.calls[0][0]();
+  expect(dashboard).not.toHaveBeenCalled();
+  visibility.mockReturnValue(false);
+  prefetchPlanChunks();
+  expect(idle).toHaveBeenCalledTimes(2);
+  idle.mock.calls[1][0]();
   await vi.dynamicImportSettled();
   expect(dashboard).toHaveBeenCalledOnce();
   expect(palette).toHaveBeenCalledOnce();

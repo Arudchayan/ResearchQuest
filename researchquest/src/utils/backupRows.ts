@@ -51,13 +51,12 @@ function hasRequiredBackupData(collection: typeof collections[number], row: Reco
 }
 
 export async function readCompleteBackupSnapshot(userId: string): Promise<Omit<ExportData, "metadata">> {
-  const { data, error } = await supabase.rpc("research_backup_snapshot");
+  const { data, error } = await supabase.rpc("read_backup_snapshot");
   if (error || !data) throw new Error("Could not read a complete workspace backup. Try again.");
 
-  const snapshot = data as { ownerId?: unknown; user?: { id?: unknown }; rows?: Record<string, unknown> };
-  const rows = snapshot.rows;
-  const user = snapshot.user;
-  if (snapshot.ownerId !== userId || user?.id !== userId || !rows || typeof rows !== "object") {
+  const rows = data as Record<string, unknown>;
+  const user = rows.user as { id?: unknown } | null | undefined;
+  if (user?.id !== userId) {
     throw new Error("The workspace backup response was incomplete. Try again.");
   }
   const ids = Object.fromEntries(collections.map((name) => {

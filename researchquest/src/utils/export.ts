@@ -6,7 +6,7 @@ import { generateBibTeX } from "./citation";
 import { supabase } from "../lib/supabase";
 import { logger } from "./logger";
 import { deriveTitleFromMarkdown } from "./text";
-import { MAX_FILE_SIZE_BYTES, validateFileSize } from "./security";
+import { MAX_FILE_SIZE_BYTES } from "./security";
 import { formatDueDate } from "./time";
 
 /** Rows from `topic_notes` (export/import backup). */
@@ -90,7 +90,7 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
   if (completeWorkspace && userId !== DEMO_USER_ID) {
     const started = beginBackup(userId);
     const snapshot = await readCompleteBackupSnapshot(userId);
-    downloadBackup(snapshot);
+    downloadBackup(snapshot, { requireRestorable: true });
     recordBackupDownload(userId, started);
     return;
   }
@@ -133,9 +133,6 @@ export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRest
   };
 
   const jsonString = requireRestorable ? JSON.stringify(exportPayload) : JSON.stringify(exportPayload, null, 2);
-  if (requireRestorable && !validateFileSize(new File([jsonString], "backup.json")).valid) {
-    throw new Error("This backup exceeds the import size limit. No backup was downloaded.");
-  }
   const dateStr = new Date().toISOString().split("T")[0];
   const filename = `researchquest_backup_${dateStr}.json`;
 

@@ -3,8 +3,12 @@ import { supabase } from "../lib/supabase";
 import {
   cacheKeyForList,
   clearStaleKeys,
+  isDeletedAccount,
+  isKnownDeletedAccount,
   markStaleKeys,
   readListCache,
+  subscribeDeletedAccounts,
+  DELETION_STORAGE_PREFIX,
   writeListCache,
 } from "../lib/idbCache";
 import { compareNewestLibraryRows, continuationAfterPage, mergeLibraryPage, type LibraryContinuation } from "../lib/libraryContinuation";
@@ -52,23 +56,40 @@ export function useDataSync(userId: string | undefined) {
     resetPages();
     const changedOwner = previousOwner.current !== undefined && previousOwner.current !== userId;
     previousOwner.current = userId;
-    if (!userId || changedOwner) {
-      setNotes([]);
-      setPapers([]);
-      setIdeas([]);
-      useLibraryStore.getState().setSelectedNote(null);
-      setSelectedPaper(null);
-      setSelectedIdea(null);
+    const clearWorkspace = () => {
+      useLibraryStore.setState({
+        notes: [], papers: [], ideas: [],
+        selectedNote: null, selectedPaper: null, selectedIdea: null,
+        notesLoading: false, papersLoading: false, ideasLoading: false,
+      });
+      setFocusSessionSecondsToday(0);
+      setXpToday(0);
       clearDataSyncErrors();
-    }
+      useActivityStore.setState({ snapshot: null });
+    };
+    if (!userId || changedOwner || isKnownDeletedAccount(userId)) clearWorkspace();
+    if (!userId || isKnownDeletedAccount(userId)) return;
     useActivityStore.setState({ snapshot: null });
-    if (!userId || changedOwner) setXpToday(0);
-    if (!userId) {
-      setNotesLoading(false);
-      setPapersLoading(false);
-      setIdeasLoading(false);
-      return;
-    }
+    const isActive = () => !closed && !isKnownDeletedAccount(userId);
+    const unsubscribeDeletion = subscribeDeletedAccounts((deletedId) => {
+      if (!closed && deletedId === userId) {
+        clearWorkspace();
+        resetPages();
+        LIBRARY_RESOURCES.forEach((table) => clearStaleKeys(cacheKeyForList(table, userId)));
+      }
+    });
+
+    // BroadcastChannel is best-effort. Recheck only the current owner when
+    // a sibling writes a deletion marker, or when a suspended tab resumes.
+    const recheckDeletion = () => { if (!closed) void isDeletedAccount(userId); };
+    const onStorage = (event: StorageEvent) => {
+      if (event.newValue === "1" && event.key?.startsWith(DELETION_STORAGE_PREFIX)) recheckDeletion();
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") recheckDeletion(); };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", recheckDeletion);
+    document.addEventListener("visibilitychange", onVisible);
+    recheckDeletion();
 
     const ownerId = userId;
     const cursors: Partial<Record<LibraryResource, LibraryContinuation | null>> = {};
@@ -107,15 +128,18 @@ export function useDataSync(userId: string | undefined) {
 
       async function loadOlder() {
         const next = cursors[table];
-        if (closed || !next || inFlightDeletes[table]) return;
+        if (!isActive() || !next || inFlightDeletes[table]) return;
         const request = version;
+        const isCurrent = () => isActive() && request === version;
         const deletes = new Set<string>();
         inFlightDeletes[table] = deletes;
         const displayedAtStart = new Set(opts.getItems().map(row => row.id));
         publishOlder(true);
         try {
           const rows = await directPage(next);
-          if (closed || request !== version) return;
+          if (!isCurrent()) return;
+          const deleted = await isDeletedAccount(ownerId);
+          if (deleted || !isCurrent()) return;
           cursors[table] = continuationAfterPage(rows, pageSize);
           olderPagesLoaded = true;
           const current = opts.getItems();
@@ -125,15 +149,16 @@ export function useDataSync(userId: string | undefined) {
           opts.setItems(mergeLibraryPage(current, available));
           publishOlder();
         } catch (error) {
-          if (!closed && request === version) publishOlder(false, extractFunctionErrorMessage(error, `Failed to load older ${table}.`));
+          if (isCurrent()) publishOlder(false, extractFunctionErrorMessage(error, `Failed to load older ${table}.`));
         } finally {
           if (inFlightDeletes[table] === deletes) delete inFlightDeletes[table];
         }
       }
 
       return async (restoreCache = false) => {
+        if (!isActive()) return;
         const request = ++version;
-        const isCurrent = () => !closed && request === version;
+        const isCurrent = () => isActive() && request === version;
         const deletes = new Set<string>();
         inFlightDeletes[table] = deletes;
         const events = opts.firstPageEvents ? new Map<string, T>() : undefined;
@@ -163,6 +188,8 @@ export function useDataSync(userId: string | undefined) {
             directPage,
           );
           if (!isCurrent()) return;
+          const deleted = await isDeletedAccount(ownerId);
+          if (deleted || !isCurrent()) return;
 
           const next = continuationAfterPage(rows, pageSize);
           cursors[table] = next;
@@ -198,9 +225,9 @@ export function useDataSync(userId: string | undefined) {
             );
           }
         } finally {
+          if (inFlightDeletes[table] === deletes) delete inFlightDeletes[table];
+          if (opts.firstPageEvents?.current === events && opts.firstPageEvents) delete opts.firstPageEvents.current;
           if (isCurrent()) {
-            if (opts.firstPageEvents) delete opts.firstPageEvents.current;
-            delete inFlightDeletes[table];
             publishOlder();
             opts.setLoading(false);
           }
@@ -255,7 +282,7 @@ export function useDataSync(userId: string | undefined) {
         .eq("user_id", userId)
         .gte("completed_at", startOfDay.toISOString());
 
-      if (closed || error || version !== focusReadVersion || day !== todayKey()) return;
+      if (!isActive() || error || version !== focusReadVersion || day !== todayKey()) return;
 
       const total = (data ?? []).reduce(
         (sum, row) => sum + (Number(row.duration_seconds) || 0),
@@ -274,6 +301,7 @@ export function useDataSync(userId: string | undefined) {
     let activityVersion = 0;
     let activityDay: string | undefined;
     const fetchActivity = async () => {
+      if (!isActive()) return;
       const request = ++activityVersion;
       const date = new Date();
       const { first, last } = activityBounds(date);
@@ -282,7 +310,7 @@ export function useDataSync(userId: string | undefined) {
         setXpToday(0);
         useActivityStore.setState({ snapshot: { owner: userId, status: "loading", date } });
       }
-      const current = () => !closed && request === activityVersion && last === todayKey();
+      const current = () => isActive() && request === activityVersion && last === todayKey();
       try {
         const { data, error } = await supabase
           .from("daily_logs")
@@ -290,7 +318,7 @@ export function useDataSync(userId: string | undefined) {
           .eq("user_id", userId)
           .gte("date", first)
           .lte("date", last);
-        if (!current()) return;
+        if (!current() || await isDeletedAccount(ownerId) || !current()) return;
         if (error) throw error;
         const logs = data ?? [];
         setXpToday(logs.find((row) => row.date === last)?.xp_earned ?? 0);
@@ -309,6 +337,7 @@ export function useDataSync(userId: string | undefined) {
     let midnightTimer: ReturnType<typeof setTimeout>;
     const scheduleActivityDay = () => {
       clearTimeout(midnightTimer);
+      if (!isActive()) return;
       const now = new Date();
       const midnight = new Date(now);
       midnight.setHours(24, 0, 0, 0);
@@ -328,7 +357,7 @@ export function useDataSync(userId: string | undefined) {
     const debounceRealtimeRefetch = (fetch: () => Promise<void>) => {
       let timer: ReturnType<typeof setTimeout> | null = null;
       return () => {
-        if (closed) return;
+        if (!isActive()) return;
         if (timer !== null) {
           clearTimeout(timer);
           pendingDebounceTimers.delete(timer);
@@ -365,7 +394,7 @@ export function useDataSync(userId: string | undefined) {
             filter: `user_id=eq.${userId}`,
           },
           (payload) => {
-            if (closed) return;
+            if (!isActive()) return;
             const items = getItems();
             if (payload.eventType === "DELETE") {
               const id = payload.old["id"];
@@ -461,6 +490,10 @@ export function useDataSync(userId: string | undefined) {
 
     return () => {
       closed = true;
+      unsubscribeDeletion();
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", recheckDeletion);
+      document.removeEventListener("visibilitychange", onVisible);
       clearTimeout(midnightTimer);
       window.removeEventListener("focus", scheduleActivityDay);
       document.removeEventListener("focus-session-recorded", refreshRecordedFocusSession);
