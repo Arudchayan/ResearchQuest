@@ -277,3 +277,30 @@ it("recovers the memory copy when a read transaction aborts", async () => {
   });
   expect(await readListCache(key)).toEqual({ data: ["fallback"], stale: false });
 });
+
+it("commits the later of two overlapping writes to the same list", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  const earlier = writeListCache(key, ["earlier"]);
+  clock.mockReturnValue(2_000);
+  const later = writeListCache(key, ["later"]);
+  await Promise.all([earlier, later]);
+
+  // A new module instance has no memory fallback and must read the winner from disk.
+  vi.resetModules();
+  const coldCache = await import("../../lib/idbCache");
+  expect(await coldCache.readListCache(key)).toEqual({ data: ["later"], stale: false });
+});
+
+it("uses memory when access to the IndexedDB getter itself is denied", async () => {
+  // Register the replacement with Vitest so it restores the original descriptor.
+  vi.stubGlobal("indexedDB", undefined);
+  Object.defineProperty(globalThis, "indexedDB", {
+    configurable: true,
+    get() { throw new DOMException("Fixture storage denied", "SecurityError"); },
+  });
+  await writeListCache(key, ["available for this tab"]);
+  expect(await readListCache(key)).toEqual({ data: ["available for this tab"], stale: false });
+  expect(await readListCache(otherKey)).toBeNull();
+  await clearListCache();
+  expect(await readListCache(key)).toBeNull();
+});
