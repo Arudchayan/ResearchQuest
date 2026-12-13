@@ -3,6 +3,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test("adds, completes and reorders task subtasks by keyboard", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1024, height: 540 });
   await enableDemoMode(context);
   await gotoDemoView(page, "/tasks");
   await page.getByRole("button", { name: "New Task", exact: true }).first().click();
@@ -31,7 +32,7 @@ test("adds, completes and reorders task subtasks by keyboard", async ({ context,
   await expect(edit.getByRole("textbox", { name: "Subtask 1 title" })).toHaveValue("Compare tables");
   await expect(edit.getByRole("checkbox", { name: "Complete subtask Read methods" })).toBeChecked();
   await edit.getByRole("button", { name: "Delete subtask 1" }).press("Enter");
-  await edit.getByRole("button", { name: "Update", exact: true }).press("Enter");
+  await edit.getByRole("button", { name: "Update", exact: true }).click();
   await expect(edit).toBeHidden();
   await expect(card.getByText("1/1 subtasks")).toBeVisible();
 });

@@ -712,7 +712,7 @@ export function TaskManager() {
           }
         }}
         title={editingTask ? "Edit Task" : "New Task"}
-        fitVisibleViewport={!editingTask}
+        fitVisibleViewport
         icon={
           <CheckCircle2
             className="h-6 w-6 text-primary-500"
