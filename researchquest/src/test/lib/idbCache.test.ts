@@ -2,12 +2,15 @@ import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   cacheKeyForList, clearListCache, clearStaleKeys, getStaleKeysSnapshot,
+  DELETION_STORAGE_PREFIX, forgetDeletedAccountCache, isDeletedAccount, isKnownDeletedAccount,
   LIST_CACHE_TTL_MS, LIST_CACHE_VERSION, markStaleKeys, readListCache,
-  subscribeStaleKeys, writeListCache,
+  subscribeDeletedAccounts, subscribeStaleKeys, writeListCache,
 } from "../../lib/idbCache";
 
 const key = cacheKeyForList("notes", "demo-a");
 const otherKey = cacheKeyForList("notes", "demo-b");
+const deletionStorageKeys = () => Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index) ?? "")
+  .filter((name) => name.startsWith(DELETION_STORAGE_PREFIX));
 
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
@@ -303,4 +306,44 @@ it("uses memory when access to the IndexedDB getter itself is denied", async () 
   expect(await readListCache(otherKey)).toBeNull();
   await clearListCache();
   expect(await readListCache(key)).toBeNull();
+});
+
+it("keeps a forgotten account purged in a fresh cache instance without affecting another owner", async () => {
+  const owner = "deleted-fixture";
+  const deletedKey = cacheKeyForList("notes", owner);
+  const listener = vi.fn();
+  const unsubscribe = subscribeDeletedAccounts(listener);
+  await writeListCache(deletedKey, ["deleted"]);
+  await writeListCache(otherKey, ["kept"]);
+
+  try {
+    await forgetDeletedAccountCache(owner);
+    expect(isKnownDeletedAccount(owner)).toBe(true);
+    expect(await readListCache(deletedKey)).toBeNull();
+    expect(listener).toHaveBeenCalledExactlyOnceWith(owner);
+
+    vi.resetModules();
+    const fresh = await import("../../lib/idbCache");
+    expect(await fresh.isDeletedAccount(owner)).toBe(true);
+    expect(await fresh.isDeletedAccount("demo-b")).toBe(false);
+
+    // Remove only the localStorage signal to exercise IndexedDB on its own.
+    const markers = deletionStorageKeys();
+    expect(markers).toHaveLength(1);
+    expect(markers[0]).not.toContain(owner);
+    markers.forEach((name) => localStorage.removeItem(name));
+    vi.resetModules();
+    const diskOnly = await import("../../lib/idbCache");
+    // Check the write's transaction-level marker without priming its in-memory set.
+    await diskOnly.writeListCache(deletedKey, ["late fixture"]);
+    expect(await diskOnly.readListCache(deletedKey)).toBeNull();
+    expect(await diskOnly.readListCache(otherKey)).toEqual({ data: ["kept"], stale: false });
+
+    vi.resetModules();
+    const reopened = await import("../../lib/idbCache");
+    expect(await reopened.isDeletedAccount(owner)).toBe(true);
+  } finally {
+    unsubscribe();
+    deletionStorageKeys().forEach((name) => localStorage.removeItem(name));
+  }
 });
