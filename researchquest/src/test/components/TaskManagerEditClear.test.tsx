@@ -1,8 +1,13 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskManager } from "../../components/tasks/TaskManager";
 import { useAppStore } from "../../store/appStore";
+import { mockSupabaseClient } from "../mocks/supabase";
 import type { Task } from "../../types/database";
+
+const { checklistProbe } = vi.hoisted(() => ({ checklistProbe: vi.fn(async (_owner: string) => true) }));
+vi.mock("../../lib/taskChecklistAvailability", () => ({ taskChecklistAvailable: checklistProbe }));
+vi.mock("../../lib/supabase", async () => ({ supabase: (await import("../mocks/supabase")).mockSupabaseClient, isDemoMode: false }));
 
 const { taskState, createTaskMock, updateTaskMock, saveChecklistMock } = vi.hoisted(() => ({
   taskState: { tasks: [] as Task[] },
@@ -59,6 +64,8 @@ function submitDialogForm() {
 describe("TaskManager edit-clear", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    checklistProbe.mockResolvedValue(true);
+    mockSupabaseClient.auth.getUser.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
     window.history.replaceState(null, "", "/tasks");
   });
 
@@ -117,6 +124,20 @@ const UUID_B = "22222222-2222-4222-8222-222222222222";
       "task-1",
       expect.objectContaining({ project_id: UUID_B }),
     );
+  });
+
+  it("still edits a plain task without sending a checklist before the migration", async () => {
+    checklistProbe.mockResolvedValue(false);
+    resetApp([fakeTask()]);
+    render(<TaskManager />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await waitFor(() => expect(checklistProbe).toHaveBeenCalledWith("user-1"));
+    expect(screen.queryByText("Subtasks", { selector: "legend" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New title" } });
+    submitDialogForm();
+    expect(updateTaskMock).toHaveBeenCalledWith("task-1", expect.objectContaining({ title: "New title" }));
+    expect(updateTaskMock.mock.calls[0]?.[1]).not.toHaveProperty("subtasks");
+    expect(saveChecklistMock).not.toHaveBeenCalled();
   });
 
   it("keeps a stale checklist edit in the dialog instead of claiming it saved", async () => {

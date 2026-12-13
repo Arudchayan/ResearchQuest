@@ -1,3 +1,4 @@
+import { taskChecklistAvailable } from "../lib/taskChecklistAvailability";
 import { validTaskSubtasks } from "./taskSubtasks";
 import { supabase } from "../lib/supabase";
 import { isBackupQuest } from "./backupQuest";
@@ -96,6 +97,12 @@ export async function importData(
       success: false,
       error: "Invalid backup file: Not a ResearchQuest backup",
     };
+  }
+
+  if (data.tasks.some((task) => task.subtasks !== undefined) && !await taskChecklistAvailable(userId)) {
+    const error = "Task checklists are unavailable. Nothing was imported. Try again once checklists are available, or exclude Tasks.";
+    toast.error(error);
+    return { success: false, imported: 0, skipped: 0, error };
   }
 
   const toastId = toast.loading("Importing data...");

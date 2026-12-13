@@ -15,7 +15,8 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useTasks } from "../../hooks/useTasks";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
 import type { Task, TaskSubtask } from "../../types/database";
-import { supabase } from "../../lib/supabase";
+import { isDemoMode, supabase } from "../../lib/supabase";
+import { taskChecklistAvailable } from "../../lib/taskChecklistAvailability";
 import { ListSkeleton } from "../ui/Skeleton";
 import { FormDialog } from "../ui/FormDialog";
 import { Button } from "../ui/button";
@@ -50,6 +51,16 @@ function taskFilterFromUrl(url: URL): TaskFilter {
 
 export function TaskManager() {
   const [userId, setUserId] = useState<string | undefined>(undefined);
+  const [checklistOwner, setChecklistOwner] = useState<string>();
+  const checklistAvailable = isDemoMode || (Boolean(userId) && checklistOwner === userId);
+  useEffect(() => {
+    if (!userId || isDemoMode) return;
+    let active = true;
+    void taskChecklistAvailable(userId).then((available) => {
+      if (active) setChecklistOwner(available ? userId : undefined);
+    });
+    return () => { active = false; };
+  }, [userId]);
   const {
     tasks,
     loading,
@@ -263,7 +274,7 @@ export function TaskManager() {
       }
       const saved = await createTask({
         title: formTitle.trim(),
-        ...(subtasks.length ? { subtasks } : {}),
+        ...(checklistAvailable && subtasks.length ? { subtasks } : {}),
         ...(formDescription.trim() ? { description: formDescription.trim() } : {}),
         priority: formPriority,
         category: formCategory,
@@ -317,7 +328,7 @@ export function TaskManager() {
       project_id: projectId || null,
     };
     try {
-      if (JSON.stringify(subtasks) !== JSON.stringify(taskSubtasks(editingTask))) {
+      if (checklistAvailable && JSON.stringify(subtasks) !== JSON.stringify(taskSubtasks(editingTask))) {
         const result = await saveChecklistEdit(editingTask, { ...changes, subtasks });
         if (result !== "saved") {
           setTaskSaveError(result === "conflict"
@@ -860,7 +871,7 @@ export function TaskManager() {
               placeholder="Assign to a project id"
             />
           </div>
-          <SubtaskEditor value={subtasks} onChange={setSubtasks} disabled={isSubmitting} />
+          {checklistAvailable && <SubtaskEditor value={subtasks} onChange={setSubtasks} disabled={isSubmitting} />}
         </div>
       </FormDialog>
     </div>

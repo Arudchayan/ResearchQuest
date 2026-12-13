@@ -4,6 +4,7 @@ import { mockSupabaseClient } from "../mocks/supabase";
 // Mock supabase module - MUST be before imports that use it
 vi.mock("../../lib/supabase", () => ({
   supabase: mockSupabaseClient,
+  isDemoMode: false,
 }));
 
 // Mock sonner
@@ -45,6 +46,26 @@ describe("importData", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("rejects a checklist backup before any writes when the column is absent", async () => {
+    const limit = vi.fn().mockResolvedValue({ error: { code: "42703" } });
+    const eq = vi.fn().mockReturnValue({ limit });
+    const select = vi.fn().mockReturnValue({ eq });
+    mockSupabaseClient.from.mockReturnValueOnce({ select } as never);
+    const file = createMockFile({
+      ...validData,
+      tasks: [{ ...validData.tasks[0], subtasks: [{ id: "s1", title: "Read", done: false }] }],
+    });
+
+    expect(await importData(file, userId)).toMatchObject({
+      success: false, imported: 0, error: expect.stringContaining("Nothing was imported"),
+    });
+    expect(mockSupabaseClient.from).toHaveBeenCalledTimes(1);
+    expect(mockSupabaseClient.from).toHaveBeenCalledWith("tasks");
+    expect(select).toHaveBeenCalledWith("subtasks", { head: true });
+    expect(eq).toHaveBeenCalledWith("user_id", userId);
+    expect(limit).toHaveBeenCalledWith(0);
   });
 
   it("should import data correctly", async () => {
