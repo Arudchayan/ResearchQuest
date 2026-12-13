@@ -242,6 +242,18 @@ describe("DataManagementDialog", () => {
     return user;
   }
 
+  it.each([true, false])("keeps backups importable with or without the advisory marker (%s)", async (marked) => {
+    await uploadBackup({
+      metadata: { appName: "ResearchQuest", ...(marked ? { consistency: "unverified" } : {}) },
+      notes: [{ id: "new-note" }],
+    });
+    expect(await screen.findByRole("button", { name: "Import 1 new record" })).toBeEnabled();
+    expect(screen.getByText("backup.json")).toBeVisible();
+    const notice = screen.queryByText("This backup may be incomplete. You can restore the records it contains.");
+    expect(notice !== null && document.body.contains(notice) && !notice.hidden).toBe(marked);
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
   it("offers only cancellation when every selected record already exists", async () => {
     const user = await uploadBackup({ notes: [{ id: "existing-note" }], papers: [{ id: "existing-paper" }] });
     expect(await screen.findByText("Nothing new to import.")).toBeInTheDocument();

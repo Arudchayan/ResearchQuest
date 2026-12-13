@@ -44,6 +44,7 @@ export interface ExportData {
     version: string;
     timestamp: string;
     appName: string;
+    consistency?: "unverified";
   };
   user: UserProfile | null;
   notes: Note[];
@@ -137,6 +138,7 @@ export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRest
       version: "1.0",
       timestamp: new Date().toISOString(),
       appName: "ResearchQuest",
+      ...(unverified ? { consistency: "unverified" as const } : {}),
     },
     ...data,
   };

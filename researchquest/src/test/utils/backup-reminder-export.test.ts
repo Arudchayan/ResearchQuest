@@ -116,7 +116,9 @@ it("accepts and preserves an intentionally empty note body", async () => {
     notes: [blankNote, ...snapshot.notes.slice(1)],
   }, error: null });
   await exportData(full);
-  expect((await readDownload()).notes[0]).toEqual(blankNote);
+  const payload = await readDownload();
+  expect(payload.notes[0]).toEqual(blankNote);
+  expect(payload.metadata).not.toHaveProperty("consistency");
   expect(beginBackup(userId)).toMatchObject({ changesSinceBackup: 0, lastBackupAt: expect.any(String) });
 });
 
@@ -146,6 +148,7 @@ it.each(["PGRST202", "PGRST204", "42703"])("downloads a marked, unverified copy 
   const click = vi.mocked(HTMLAnchorElement.prototype.click);
   await expect(exportData({ ...full, user: snapshot.user as UserProfile })).resolves.toEqual({ unverified: true });
   const payload = await readDownload();
+  expect(payload.metadata).toMatchObject({ version: "1.0", consistency: "unverified" });
   expect(payload.notes.map((row: { id: string }) => row.id)).toEqual(noteIds);
   expect(payload.topicNotes.map((row: { id: string }) => row.id)).toEqual(linkIds);
   const requestedTables = from.mock.calls.map(([table]) => table);
