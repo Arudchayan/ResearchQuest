@@ -15,7 +15,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useTasks } from "../../hooks/useTasks";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
 import type { Task, TaskSubtask } from "../../types/database";
-import { isDemoMode, supabase } from "../../lib/supabase";
+import { supabase } from "../../lib/supabase";
 import { taskChecklistAvailable } from "../../lib/taskChecklistAvailability";
 import { ListSkeleton } from "../ui/Skeleton";
 import { FormDialog } from "../ui/FormDialog";
@@ -52,9 +52,9 @@ function taskFilterFromUrl(url: URL): TaskFilter {
 export function TaskManager() {
   const [userId, setUserId] = useState<string | undefined>(undefined);
   const [checklistOwner, setChecklistOwner] = useState<string>();
-  const checklistAvailable = isDemoMode || (Boolean(userId) && checklistOwner === userId);
+  const checklistAvailable = Boolean(userId) && checklistOwner === userId;
   useEffect(() => {
-    if (!userId || isDemoMode) return;
+    if (!userId) return;
     let active = true;
     void taskChecklistAvailable(userId).then((available) => {
       if (active) setChecklistOwner(available ? userId : undefined);
