@@ -14,7 +14,7 @@ import {
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useTasks } from "../../hooks/useTasks";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
-import type { Task } from "../../types/database";
+import type { Task, TaskSubtask } from "../../types/database";
 import { supabase } from "../../lib/supabase";
 import { ListSkeleton } from "../ui/Skeleton";
 import { FormDialog } from "../ui/FormDialog";
@@ -35,6 +35,8 @@ import { Label } from "../ui/label";
 import { PageHeader } from "../ui/PageHeader";
 import type { TaskFilter, TaskPriority, TaskCategory, SortOption } from "./taskTypes";
 import { PRIORITIES, CATEGORIES, PRIORITY_ORDER } from "./taskTypes";
+import { taskSubtasks, validTaskSubtasks } from "../../utils/taskSubtasks";
+import { SubtaskEditor } from "./SubtaskEditor";
 import { TaskCard, isOverdue } from "./TaskCard";
 import { clearLearningTaskHandoff, readLearningTaskHandoff } from "./learningHandoff";
 import { ATLAS_ORIGIN } from "./savedLessonLink";
@@ -53,6 +55,7 @@ export function TaskManager() {
     loading,
     createTask,
     updateTask,
+    saveChecklistEdit,
     completeTask,
     deleteTask,
     restoreTask,
@@ -93,6 +96,7 @@ export function TaskManager() {
   }, [taskFocus.remember]);
 
   // Form state
+  const [subtasks, setSubtasks] = useState<TaskSubtask[]>([]);
   const [formTitle, setFormTitle] = useState("");
   const [formDescription, setFormDescription] = useState("");
   const [formPriority, setFormPriority] = useState<TaskPriority>("medium");
@@ -107,6 +111,7 @@ export function TaskManager() {
       const draft = readLearningTaskHandoff(url);
       if (!draft) return;
       setEditingTask(null);
+      setSubtasks([]);
       setFormTitle(draft.title);
       setFormDescription(draft.description);
       setFormPriority("medium");
@@ -241,6 +246,10 @@ export function TaskManager() {
 
   const handleAddTask = async () => {
     if (!formTitle.trim() || isSubmitting || savePendingRef.current) return;
+    if (!validTaskSubtasks(subtasks)) {
+      setTaskSaveError("Use up to 50 subtasks with titles of 1–200 characters.");
+      return;
+    }
     savePendingRef.current = true;
     setIsSubmitting(true);
     setTaskSaveError(null);
@@ -254,6 +263,7 @@ export function TaskManager() {
       }
       const saved = await createTask({
         title: formTitle.trim(),
+        ...(subtasks.length ? { subtasks } : {}),
         ...(formDescription.trim() ? { description: formDescription.trim() } : {}),
         priority: formPriority,
         category: formCategory,
@@ -265,6 +275,7 @@ export function TaskManager() {
         return;
       }
 
+      setSubtasks([]);
       setFormTitle("");
       setFormDescription("");
       setFormPriority("medium");
@@ -284,38 +295,54 @@ export function TaskManager() {
   };
 
   const handleUpdateTask = async () => {
-    if (!editingTask || !formTitle.trim()) return;
-
-    // Cleared fields persist as null (columns are nullable) — omitting them
-    // would leave the stale stored value in place. Whitespace-only input
-    // trims to empty and is stored as null, not whitespace.
+    if (!editingTask || !formTitle.trim() || savePendingRef.current) return;
     const projectId = formProjectId.trim();
     if (projectId && !isValidProjectId(projectId)) {
       setTaskSaveError("Project ID must be a valid UUID.");
       return;
     }
-    await updateTask(editingTask.id, {
+    if (!validTaskSubtasks(subtasks)) {
+      setTaskSaveError("Use up to 50 subtasks with titles of 1–200 characters.");
+      return;
+    }
+    setTaskSaveError(null);
+    savePendingRef.current = true;
+    setIsSubmitting(true);
+    const changes = {
       title: formTitle.trim(),
       description: formDescription.trim() || null,
       priority: formPriority,
       category: formCategory,
       due_date: formDueDate || null,
       project_id: projectId || null,
-    });
-
-    // Reset form
-    setEditingTask(null);
-    setFormTitle("");
-    setFormDescription("");
-    setFormPriority("medium");
-    setFormCategory("Research");
-    setFormDueDate("");
-    setFormProjectId("");
+    };
+    try {
+      if (JSON.stringify(subtasks) !== JSON.stringify(taskSubtasks(editingTask))) {
+        const result = await saveChecklistEdit(editingTask, { ...changes, subtasks });
+        if (result !== "saved") {
+          setTaskSaveError(result === "conflict"
+            ? "Another tab changed or deleted this task. Your edits are still here. Copy them, then close and reopen the task to retry with the latest version."
+            : "Task was not saved. Check the fields and try again.");
+          return;
+        }
+      } else if (!await updateTask(editingTask.id, changes)) {
+        setTaskSaveError("Task was not saved. Check the fields and try again.");
+        return;
+      }
+      handleCancelEdit();
+    } catch (error) {
+      logger.error("Failed to update task", error);
+      setTaskSaveError("Task was not saved. Please try again.");
+    } finally {
+      savePendingRef.current = false;
+      setIsSubmitting(false);
+    }
   };
 
   const handleEditClick = (task: Task, opener?: HTMLElement) => {
     taskFocus.remember(opener);
     setEditingTask(task);
+    setSubtasks(taskSubtasks(task));
     setFormTitle(task.title);
     setFormDescription(task.description || "");
     setFormPriority(task.priority);
@@ -342,6 +369,7 @@ export function TaskManager() {
   );
 
   const handleCancelEdit = () => {
+    setSubtasks([]);
     setEditingTask(null);
     setFormTitle("");
     setFormDescription("");
@@ -668,6 +696,7 @@ export function TaskManager() {
         isOpen={showAddModal || editingTask !== null}
         onCloseAutoFocus={taskFocus.restore}
         onClose={() => {
+          if (savePendingRef.current) return;
           setShowAddModal(false);
           setTaskSaveError(null);
           setIsLearningHandoff(false);
@@ -831,6 +860,7 @@ export function TaskManager() {
               placeholder="Assign to a project id"
             />
           </div>
+          <SubtaskEditor value={subtasks} onChange={setSubtasks} disabled={isSubmitting} />
         </div>
       </FormDialog>
     </div>

@@ -1,3 +1,4 @@
+import { taskSubtasks } from "./taskSubtasks";
 import { readOwnedRows } from "./backupRows";
 import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest } from "../types/database";
 import { generateBibTeX } from "./citation";
@@ -298,6 +299,7 @@ export function convertTasksToCSV(tasks: Task[]): string {
     "Category",
     "Due Date",
     "Created At",
+    "Subtasks",
   ];
 
   const rows = tasks.map((t) => {
@@ -309,6 +311,7 @@ export function convertTasksToCSV(tasks: Task[]): string {
       t.category,
       t.due_date,
       t.created_at,
+      JSON.stringify(taskSubtasks(t)),
     ];
   });
 
@@ -326,7 +329,9 @@ export function convertTasksToMarkdown(tasks: Task[]): string {
       const category = t.category ? `\nCategory: ${t.category}` : "";
       const dueDate = t.due_date ? `\nDue Date: ${formatDueDate(t.due_date)}` : "";
 
-      return `## ${status === "Completed" ? "[x]" : "[ ]"} ${title}\n*Created: ${date}*\nStatus: ${status}${priority}${category}${dueDate}\n\n${t.description || "No description provided."}`;
+      const checklist = taskSubtasks(t).map(item => `- [${item.done ? "x" : " "}] ${item.title}`).join("\n");
+
+      return `## ${status === "Completed" ? "[x]" : "[ ]"} ${title}\n*Created: ${date}*\nStatus: ${status}${priority}${category}${dueDate}\n\n${t.description || "No description provided."}${checklist ? `\n\n${checklist}` : ""}`;
     })
     .join("\n\n---\n\n");
 }

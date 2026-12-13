@@ -1,3 +1,4 @@
+import { taskSubtasks } from "../../utils/taskSubtasks";
 import type { Note, Paper, Task } from "../../types/database";
 import { deriveTitleFromMarkdown } from "../../utils/text";
 
@@ -361,10 +362,9 @@ export function extractPaperPreview(paper: Paper) {
 }
 
 export function extractTaskPreview(task: Task) {
-  if (task.description) {
-    return task.description;
-  }
-  return "Break this task into the next concrete step during your focus session.";
+  const checklist = taskSubtasks(task).map(item => `${item.done ? "✓" : "○"} ${item.title}`).join("\n");
+  return [task.description, checklist].filter(Boolean).join("\n\n")
+    || "Break this task into the next concrete step during your focus session.";
 }
 
 export function resolveFocusTitle(

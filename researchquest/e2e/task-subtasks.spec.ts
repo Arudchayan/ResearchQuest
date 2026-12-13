@@ -1,0 +1,37 @@
+import { expect, test } from "@playwright/test";
+import { AxeBuilder } from "@axe-core/playwright";
+import { enableDemoMode, gotoDemoView } from "./a11y";
+
+test("adds, completes and reorders task subtasks by keyboard", async ({ context, page }) => {
+  await enableDemoMode(context);
+  await gotoDemoView(page, "/tasks");
+  await page.getByRole("button", { name: "New Task", exact: true }).first().click();
+  const create = page.getByRole("dialog", { name: "New Task" });
+  await create.getByRole("textbox", { name: "Title", exact: true }).fill("Checklist fixture");
+  const add = create.getByRole("button", { name: "Add subtask" });
+  await add.press("Enter");
+  const first = create.getByRole("textbox", { name: "Subtask 1 title" });
+  await expect(first).toBeFocused();
+  await first.fill("Read methods");
+  await add.press("Enter");
+  await create.getByRole("textbox", { name: "Subtask 2 title" }).fill("Compare tables");
+  await create.getByRole("checkbox", { name: "Complete subtask Read methods" }).press("Space");
+  await create.getByRole("button", { name: "Move up: subtask 2" }).press("Enter");
+  await expect(first).toHaveValue("Compare tables");
+  await expect(first).toBeFocused();
+  const scan = await new AxeBuilder({ page }).setLegacyMode().include('[role="dialog"]').analyze();
+  expect(scan.violations).toEqual([]);
+  await create.getByRole("button", { name: "Create", exact: true }).press("Enter");
+  const card = page.getByRole("heading", { name: "Checklist fixture" }).locator("../../..");
+  await expect(card.getByText("1/2 subtasks")).toBeVisible();
+  await card.getByRole("button", { name: "Mark task as complete" }).click();
+  await expect(card.getByText("1/2 subtasks")).toBeVisible();
+  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  const edit = page.getByRole("dialog", { name: "Edit Task" });
+  await expect(edit.getByRole("textbox", { name: "Subtask 1 title" })).toHaveValue("Compare tables");
+  await expect(edit.getByRole("checkbox", { name: "Complete subtask Read methods" })).toBeChecked();
+  await edit.getByRole("button", { name: "Delete subtask 1" }).press("Enter");
+  await edit.getByRole("button", { name: "Update", exact: true }).press("Enter");
+  await expect(edit).toBeHidden();
+  await expect(card.getByText("1/1 subtasks")).toBeVisible();
+});

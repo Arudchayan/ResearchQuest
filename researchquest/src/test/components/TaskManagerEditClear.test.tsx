@@ -4,10 +4,11 @@ import { TaskManager } from "../../components/tasks/TaskManager";
 import { useAppStore } from "../../store/appStore";
 import type { Task } from "../../types/database";
 
-const { taskState, createTaskMock, updateTaskMock } = vi.hoisted(() => ({
+const { taskState, createTaskMock, updateTaskMock, saveChecklistMock } = vi.hoisted(() => ({
   taskState: { tasks: [] as Task[] },
   createTaskMock: vi.fn(async (input: Partial<Task>) => ({ id: "created-1", ...input })),
   updateTaskMock: vi.fn(async (_id: string, _updates: Partial<Task>) => true),
+  saveChecklistMock: vi.fn(async (_task: Task, _updates: Partial<Task>) => "conflict"),
 }));
 
 vi.mock("../../hooks/useTasks", () => ({
@@ -16,6 +17,7 @@ vi.mock("../../hooks/useTasks", () => ({
     loading: false,
     createTask: createTaskMock,
     updateTask: updateTaskMock,
+    saveChecklistEdit: saveChecklistMock,
     completeTask: vi.fn(async () => true),
     deleteTask: vi.fn(async () => true),
     restoreTask: vi.fn(async () => null),
@@ -115,6 +117,22 @@ const UUID_B = "22222222-2222-4222-8222-222222222222";
       "task-1",
       expect.objectContaining({ project_id: UUID_B }),
     );
+  });
+
+  it("keeps a stale checklist edit in the dialog instead of claiming it saved", async () => {
+    const original = fakeTask({ subtasks: [{ id: "step", title: "Old", done: false }] });
+    resetApp([original]);
+    render(<TaskManager />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const title = await screen.findByRole("textbox", { name: "Subtask 1 title" });
+    fireEvent.change(title, { target: { value: "My unsaved edit" } });
+    submitDialogForm();
+    expect(await screen.findByText(/Another tab changed or deleted/)).toBeInTheDocument();
+    expect(title).toHaveValue("My unsaved edit");
+    expect(saveChecklistMock).toHaveBeenCalledWith(original, expect.objectContaining({
+      subtasks: [{ id: "step", title: "My unsaved edit", done: false }],
+    }));
+    expect(updateTaskMock).not.toHaveBeenCalled();
   });
 
   it("rejects a non-UUID project id with a field error and no save", async () => {

@@ -1,3 +1,4 @@
+import { validTaskSubtasks } from "./taskSubtasks";
 import { supabase } from "../lib/supabase";
 import { isBackupQuest } from "./backupQuest";
 import type { ExportData } from "./export";
@@ -44,6 +45,10 @@ function validateImportPayload(parsed: unknown):
     }
   }
 
+  if ((record.tasks as unknown[]).some(task => !task || typeof task !== "object" ||
+    ("subtasks" in task && !validTaskSubtasks(task.subtasks)))) {
+    return { ok: false, error: "Invalid task checklist in backup" };
+  }
   const quests = record["topicQuests"];
   if (quests !== undefined && (!Array.isArray(quests) || !quests.every(isBackupQuest) || new Set(quests.map(({ id }) => id)).size !== quests.length)) {
     return { ok: false, error: "Invalid or duplicate review quest records in backup" };
