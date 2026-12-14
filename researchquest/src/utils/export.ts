@@ -1,4 +1,4 @@
-import { summarizeBackup, type BackupHealth } from "./backupHealth";
+import { summarizeBackup } from "./backupHealth";
 import { beginBackup, recordBackupDownload } from "../store/backupStore";
 import { readCompleteBackupSnapshot, readBackupGoals, readOwnedRows, readUnverifiedWorkspaceBackup } from "./backupRows";
 import { DEMO_USER_ID } from "../lib/demoData";
@@ -92,8 +92,8 @@ export type ExportDataInput = Omit<
 export const UNVERIFIED_BACKUP_NOTICE =
   "Backup download started. A full snapshot is unavailable, so this copy may be incomplete. Your reminder was not cleared.";
 
-export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean; onBackupDownloaded?: (health: BackupHealth) => void }) {
-  const { userId, completeWorkspace, includeResearchGoals = false, onBackupDownloaded, ...entityPayload } = input;
+export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean }) {
+  const { userId, completeWorkspace, includeResearchGoals = false, ...entityPayload } = input;
   if (completeWorkspace && userId !== DEMO_USER_ID) {
     const started = beginBackup(userId);
     const snapshot = await readCompleteBackupSnapshot(userId);
@@ -101,13 +101,11 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
       const rows = snapshot ?? await readUnverifiedWorkspaceBackup(userId, entityPayload.user);
       const goals = includeResearchGoals ? await readBackupGoals(userId) : null;
       const health = downloadBackup({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }, { requireRestorable: true, unverified: true });
-      onBackupDownloaded?.(health);
-      return { unverified: true };
+      return { unverified: true, health };
     }
     const health = downloadBackup(snapshot, { requireRestorable: true, verified: true });
-    onBackupDownloaded?.(health);
     recordBackupDownload(userId, started);
-    return { unverified: false };
+    return { unverified: false, health };
   }
 
   const [topicNotesRes, topicPapersRes, topicIdeasRes, quests, researchGoals] = await Promise.all([
@@ -138,8 +136,7 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
     topicIdeas: (topicIdeasRes.data ?? []) as TopicIdeaLink[],
     ...(quests === null ? {} : { topicQuests: quests.filter(({ topic_id }) => topicIds.has(topic_id)) }),
   }, { unverified });
-  onBackupDownloaded?.(health);
-  return { unverified };
+  return { unverified, health };
 }
 
 export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false, unverified = false, verified = false } = {}) {

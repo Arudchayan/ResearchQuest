@@ -24,6 +24,6 @@ describe("read-only backup health", () => {
     const unreadable = file(backup);
     Object.defineProperty(unreadable, "text", { value: async () => { throw new Error("fixture"); } });
     await expect(readBackupForPreview(unreadable)).rejects.toThrow("Could not read this backup file.");
-    await expect(readBackupForPreview(new File(["{"], "broken.json"))).rejects.toThrow("This file is not valid JSON.");
+    await expect(readBackupForPreview(new File(["{"], "broken.json"))).rejects.toThrow(SyntaxError);
   });
 });

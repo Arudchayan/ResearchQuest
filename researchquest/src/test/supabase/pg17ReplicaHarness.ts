@@ -276,7 +276,10 @@ CREATE TRIGGER update_user_profiles_updated_at
   FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
 `;
 
-export function startReplica(opts?: { through?: "1765700000" | "1765800000" }): Replica {
+export function startReplica(opts?: {
+  through?: "1765700000" | "1765800000";
+  seedBeforeMigrations?: (exec: Replica["exec"]) => void;
+}): Replica {
   const bin = pg17BinDir();
   if (!bin) {
     throw new Error("PostgreSQL 17 binaries not found");
@@ -356,6 +359,7 @@ export function startReplica(opts?: { through?: "1765700000" | "1765800000" }): 
   const bootstrapFile = path.join(root, "bootstrap.sql");
   writeFileSync(bootstrapFile, BOOTSTRAP_SQL);
   applyFile(bootstrapFile);
+  opts?.seedBeforeMigrations?.(exec);
   applyFile(path.join(repoRoot, "supabase/migrations/1765700000_reconcile_unapplied_master_delta.sql"));
   if ((opts?.through ?? "1765800000") === "1765800000") {
     applyFile(path.join(repoRoot, "supabase/migrations/1765800000_xp_integrity_hardening.sql"));

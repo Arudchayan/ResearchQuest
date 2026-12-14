@@ -146,7 +146,7 @@ it.each(["PGRST202", "PGRST204", "42703"])("downloads a marked, unverified copy 
   }));
   rpc.mockResolvedValueOnce({ data: null, error: { code } });
   const click = vi.mocked(HTMLAnchorElement.prototype.click);
-  await expect(exportData({ ...full, user: snapshot.user as UserProfile })).resolves.toEqual({ unverified: true });
+  await expect(exportData({ ...full, user: snapshot.user as UserProfile })).resolves.toMatchObject({ unverified: true });
   const payload = await readDownload();
   expect(payload.metadata).toMatchObject({ version: "1.0", consistency: "unverified" });
   expect(payload.notes.map((row: { id: string }) => row.id)).toEqual(noteIds);

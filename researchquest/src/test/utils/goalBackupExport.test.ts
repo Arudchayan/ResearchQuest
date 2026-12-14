@@ -48,7 +48,7 @@ it("exports goals from the same canonical snapshot without a second query", asyn
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:goal-snapshot");
   await expect(exportData({ ...input, completeWorkspace: true, includeResearchGoals: true }))
-    .resolves.toEqual({ unverified: false });
+    .resolves.toMatchObject({ unverified: false });
   expect(from).not.toHaveBeenCalled();
   const backup = JSON.parse(await (create.mock.lastCall?.[0] as Blob).text());
   expect(backup.researchGoals).toEqual([exampleGoal]);
@@ -63,7 +63,7 @@ it("warns when an older canonical snapshot has to read goals separately", async 
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:goal-unverified");
   await expect(exportData({ ...input, completeWorkspace: true, includeResearchGoals: true }))
-    .resolves.toEqual({ unverified: true });
+    .resolves.toMatchObject({ unverified: true });
   const backup = JSON.parse(await (create.mock.lastCall?.[0] as Blob).text());
   expect(backup.researchGoals).toEqual([exampleGoal]);
   expect(backup.metadata.consistency).toBe("unverified");
@@ -78,7 +78,7 @@ it.each(["PGRST205", "42P01"])("downloads an unverified backup if Goals is not d
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:old-schema-backup");
   await expect(exportData({ ...input, completeWorkspace: true, includeResearchGoals: true }))
-    .resolves.toEqual({ unverified: true });
+    .resolves.toMatchObject({ unverified: true });
   expect(range).toHaveBeenCalledOnce();
   const backup = JSON.parse(await (create.mock.lastCall?.[0] as Blob).text());
   expect(backup).toMatchObject({ metadata: { consistency: "unverified" }, notes: [] });

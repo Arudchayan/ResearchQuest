@@ -18,7 +18,7 @@ export type BackupData = {
   [key: string]: unknown;
 };
 
-export function isBackupData(value: unknown): value is BackupData {
+function isBackupData(value: unknown): value is BackupData {
   if (typeof value !== "object" || value === null) return false;
   const obj = value as Record<string, unknown>;
   if (
@@ -56,9 +56,7 @@ export async function readBackupForPreview(file: File): Promise<BackupData> {
   let contents: string;
   try { contents = await file.text(); }
   catch { throw new Error("Could not read this backup file. Choose it again."); }
-  let parsed: unknown;
-  try { parsed = JSON.parse(contents); }
-  catch { throw new Error("This file is not valid JSON."); }
+  const parsed: unknown = JSON.parse(contents);
   if (!isBackupData(parsed)) throw new Error("This is not a valid ResearchQuest backup.");
   return parsed;
 }

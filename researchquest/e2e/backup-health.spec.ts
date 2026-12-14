@@ -41,10 +41,10 @@ test("signed-in Backup health inspects files without writes or reminder changes"
   for (const [label, count] of [["Tasks", 1], ["Notes", 2], ["Papers", 1], ["Research goals", 1]] as const) {
     await expect(panel.getByText(label, { exact: true }).locator("..")).toHaveText(`${label}${count}`);
   }
-  const picker = panel.getByLabel("Backup file to check");
+  const picker = dialog.getByLabel("Backup file to check");
   const buffer = (value: unknown) => ({ name: "renamed.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(value)) });
   await picker.setInputFiles(buffer(data));
-  await expect(panel.getByText(/Restore Preview: 5 items already exist here/)).toBeVisible();
+  await expect(panel.getByText("Restore Preview: 5 matching records.")).toBeVisible();
   await picker.setInputFiles(buffer({ ...data, metadata: { ...data.metadata, consistency: "unverified" } }));
   await expect(panel.getByText("Unverified", { exact: true })).toBeVisible();
   await picker.setInputFiles({ name: "broken.json", mimeType: "application/json", buffer: Buffer.from("{") });
