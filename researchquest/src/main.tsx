@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
+import { capturePaperShare } from "./lib/paperShareTarget";
 import { restoreRedirectPath } from "./lib/router";
 import { installSoftLinkInterception } from "./lib/softNavigation";
 import "./index.css";
@@ -15,6 +16,7 @@ ensureFocusSessionGuardAttached();
 // without SPA rewrites). Must run before the first React render so App's
 // route effect reads the restored pathname.
 restoreRedirectPath();
+capturePaperShare();
 
 // Capture-phase same-origin <a> clicks → history.pushState (no document reload).
 installSoftLinkInterception();

@@ -68,6 +68,8 @@ export interface ParsedRoute {
 export function parseRoute(path: string): ParsedRoute {
   const normalized = path.startsWith("/") ? path.slice(1) : path;
 
+  if (normalized === "add-paper") return { view: "papers", itemId: null, isValid: true };
+
   if (normalized === "") {
     return { view: "dashboard", itemId: null, isValid: true };
   }
