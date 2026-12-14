@@ -16,13 +16,21 @@ interface EditorActionOptions {
   readonly selectedNote: Note | null;
   readonly userId: string | undefined;
   readonly updateNote: (noteId: string, updates: Partial<Note>) => Promise<boolean>;
+  readonly pendingClips: RefObject<Array<{ noteId: string; paperId: string; clip: string }>>;
   readonly setSaveState: (saveState: SaveState) => void;
 }
 
-export function useEditorActions({ content, title, previewRef, selectedNote, userId, updateNote, setSaveState }: EditorActionOptions) {
+function clipPaperLinks(noteId: string, note: Note | null, paperIds: string[]) {
+  const current = useAppStore.getState().selectedNote;
+  const previous = (current?.id === noteId ? current : note)?.linked_entity_ids ?? [];
+  const next = [...new Set([...previous, ...paperIds])];
+  return next.length > previous.length ? next : undefined;
+}
+
+export function useEditorActions({ content, title, previewRef, selectedNote, userId, updateNote, setSaveState, pendingClips }: EditorActionOptions) {
   const selectedNoteId = selectedNote?.id;
-  const draftRef = useRef({ content, title });
-  draftRef.current = { content, title };
+  const draftRef = useRef({ content, title, selectedNote });
+  draftRef.current = { content, title, selectedNote };
   const handleCopyMarkdown = useCallback(() => {
     if (!content) return;
     navigator.clipboard.writeText(content).then(() => {
@@ -119,7 +127,7 @@ export function useEditorActions({ content, title, previewRef, selectedNote, use
   const saveNote = useCallback(async () => {
     if (!selectedNoteId || !userId) return;
 
-    const { content: draftContent, title: draftTitle } = draftRef.current;
+    const { content: draftContent, title: draftTitle, selectedNote: note } = draftRef.current;
 
     if (draftContent.length > NOTE_BODY_MAX_LENGTH) {
       toast.error(`Note content exceeds ${NOTE_BODY_MAX_LENGTH.toLocaleString()} characters`);
@@ -142,7 +150,17 @@ export function useEditorActions({ content, title, previewRef, selectedNote, use
         title: persistedNoteTitle(draftTitle, draftContent),
       };
 
+      // Persist the clip and its paper relation in one note update. A failed
+      // save leaves both pending; undoing an unsaved clip adds no relation.
+      const clips = pendingClips.current.filter(entry => entry.noteId === noteId && draftContent.includes(entry.clip));
+      if (clips.length) {
+        const linked = clipPaperLinks(noteId, note, clips.map(entry => entry.paperId));
+        if (linked) updates.linked_entity_ids = linked;
+      }
       const didSave = await updateNote(noteId, updates);
+      if (didSave && clips.length) {
+        pendingClips.current = pendingClips.current.filter(entry => !clips.includes(entry));
+      }
       if (useAppStore.getState().selectedNote?.id === noteId) {
         setSaveState(didSave ? "saved" : "error");
       }
@@ -151,7 +169,7 @@ export function useEditorActions({ content, title, previewRef, selectedNote, use
         setSaveState("error");
       }
     }
-  }, [selectedNoteId, userId, updateNote, setSaveState]);
+  }, [selectedNoteId, userId, updateNote, setSaveState, pendingClips]);
 
   return {
     handleCopyMarkdown,

@@ -11,7 +11,7 @@ import type { Paper } from "../../types/database";
 interface CitationPickerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSelect: (citation: string, paper: Paper, append?: boolean) => void;
+  onSelect: (citation: string, paper: Paper, append?: boolean) => void | boolean;
 }
 
 export function CitationPicker({
@@ -74,8 +74,9 @@ export function CitationPicker({
           paper={clipPaper}
           onCancel={() => setClipPaper(null)}
           onInsert={(clip) => {
-            onSelect(clip, clipPaper, true);
+            if (onSelect(clip, clipPaper, true) === false) return false;
             onOpenChange(false);
+            return true;
           }}
         />
       )}

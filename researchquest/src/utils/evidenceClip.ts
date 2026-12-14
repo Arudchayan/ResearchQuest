@@ -32,5 +32,5 @@ export function evidenceClip(
 
   const quote = excerpt.split(/\r\n?|\n/).map((line) => `> ${literal(line).replace(/^ +/, (spaces) => "&#32;".repeat(spaces.length))}`).join("\n");
   const doi = paper.doi ? ` · DOI: ${label(paper.doi)}` : "";
-  return `${quote}\n\nSource: [${label(paper.title) || "Open paper"}](<${url}>) · Locator: ${locator} · Captured version: ${version}${doi}`;
+  return `${quote}\n\nSource: [${label(paper.title) || "Open paper"}](<${url}>) · Locator: ${locator} · Version noted at capture: ${version} · Link not verified to match this version${doi}`;
 }
