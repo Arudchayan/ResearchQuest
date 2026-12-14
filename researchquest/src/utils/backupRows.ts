@@ -1,3 +1,4 @@
+import { backupCollections as collections, backupTables } from "./backupCollections";
 import { supabase } from "../lib/supabase";
 import { validBackupGoals } from "./backupGoal";
 import type { ResearchGoal } from "../types/database";
@@ -53,11 +54,6 @@ export async function readBackupGoals(userId: string): Promise<ResearchGoal[] | 
 }
 
 type BackupRows = Omit<ExportData, "metadata" | "user">;
-const collections = [
-  "notes", "papers", "ideas", "tasks", "topics",
-  "topicNotes", "topicPapers", "topicIdeas", "topicQuests",
-] as const satisfies ReadonlyArray<keyof BackupRows>;
-
 // Validate core non-null data, not just IDs. Empty text is data, not a
 // missing field; don't reject legitimate blank notes or nullable metadata.
 function hasRequiredBackupData(collection: typeof collections[number], row: Record<string, unknown>): boolean {
@@ -81,11 +77,6 @@ export async function readCompleteBackupSnapshot(userId: string): Promise<Omit<E
   if (error || !data) throw new Error("Could not read a complete workspace backup. Try again.");
   return validateWorkspaceBackup(data as Record<string, unknown>, userId);
 }
-
-const backupTables = {
-  notes: "notes", papers: "papers", ideas: "ideas", tasks: "tasks", topics: "topics",
-  topicNotes: "topic_notes", topicPapers: "topic_papers", topicIdeas: "topic_ideas", topicQuests: "topic_quests",
-} as const satisfies Record<typeof collections[number], string>;
 
 // Older deployments can still export all pages, but separate reads are not
 // one transaction. Even when validation passes, never confirm this as a full backup.
