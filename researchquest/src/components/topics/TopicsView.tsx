@@ -4,7 +4,7 @@ import { TopicList } from "./TopicList";
 import { TopicDetailView } from "./TopicDetailView";
 import { ArrowLeft, ArrowUpDown, Hash, Plus, Search, X } from "lucide-react";
 import { CollectionExportMenu } from "../ui/CollectionExportMenu";
-import { useState, useMemo, useRef, useCallback, useEffect } from "react";
+import { useState, useMemo, useRef, useCallback, useEffect, lazy, Suspense } from "react";
 import { useTopics } from "../../hooks/useTopics";
 import { toast } from "sonner";
 import { convertTopicsToCSV, convertTopicsToJSON, convertTopicsToMarkdown, downloadFile } from "../../utils/export";
@@ -21,6 +21,8 @@ import {
   useTopicKindStore,
   type TopicKind,
 } from "../../store/topicKindStore";
+
+const ResearchProjects = lazy(() => import("../projects/ResearchProjects"));
 
 const UNDO_WINDOW_MS = 6000;
 
@@ -441,6 +443,9 @@ export function TopicsView() {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          {user && !selectedTopic && (
+            <Suspense fallback={null}><ResearchProjects key={user.id} owner={user.id} /></Suspense>
+          )}
           <SyncErrorNotice error={topicsSyncError} className="mb-4" />
           {(!topicsSyncError || filteredTopics.length > 0 || loading) && (
             <TopicList
