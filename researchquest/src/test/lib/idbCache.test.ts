@@ -2,12 +2,15 @@ import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   cacheKeyForList, clearListCache, clearStaleKeys, getStaleKeysSnapshot,
+  DELETION_STORAGE_PREFIX, forgetDeletedAccountCache, isDeletedAccount, isKnownDeletedAccount,
   LIST_CACHE_TTL_MS, LIST_CACHE_VERSION, markStaleKeys, readListCache,
-  subscribeStaleKeys, writeListCache,
+  subscribeDeletedAccounts, subscribeStaleKeys, writeListCache,
 } from "../../lib/idbCache";
 
 const key = cacheKeyForList("notes", "demo-a");
 const otherKey = cacheKeyForList("notes", "demo-b");
+const deletionStorageKeys = () => Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index) ?? "")
+  .filter((name) => name.startsWith(DELETION_STORAGE_PREFIX));
 
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
@@ -276,4 +279,71 @@ it("recovers the memory copy when a read transaction aborts", async () => {
     return request;
   });
   expect(await readListCache(key)).toEqual({ data: ["fallback"], stale: false });
+});
+
+it("commits the later of two overlapping writes to the same list", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  const earlier = writeListCache(key, ["earlier"]);
+  clock.mockReturnValue(2_000);
+  const later = writeListCache(key, ["later"]);
+  await Promise.all([earlier, later]);
+
+  // A new module instance has no memory fallback and must read the winner from disk.
+  vi.resetModules();
+  const coldCache = await import("../../lib/idbCache");
+  expect(await coldCache.readListCache(key)).toEqual({ data: ["later"], stale: false });
+});
+
+it("uses memory when access to the IndexedDB getter itself is denied", async () => {
+  // Register the replacement with Vitest so it restores the original descriptor.
+  vi.stubGlobal("indexedDB", undefined);
+  Object.defineProperty(globalThis, "indexedDB", {
+    configurable: true,
+    get() { throw new DOMException("Fixture storage denied", "SecurityError"); },
+  });
+  await writeListCache(key, ["available for this tab"]);
+  expect(await readListCache(key)).toEqual({ data: ["available for this tab"], stale: false });
+  expect(await readListCache(otherKey)).toBeNull();
+  await clearListCache();
+  expect(await readListCache(key)).toBeNull();
+});
+
+it("keeps a forgotten account purged in a fresh cache instance without affecting another owner", async () => {
+  const owner = "deleted-fixture";
+  const deletedKey = cacheKeyForList("notes", owner);
+  const listener = vi.fn();
+  const unsubscribe = subscribeDeletedAccounts(listener);
+  await writeListCache(deletedKey, ["deleted"]);
+  await writeListCache(otherKey, ["kept"]);
+
+  try {
+    await forgetDeletedAccountCache(owner);
+    expect(isKnownDeletedAccount(owner)).toBe(true);
+    expect(await readListCache(deletedKey)).toBeNull();
+    expect(listener).toHaveBeenCalledExactlyOnceWith(owner);
+
+    vi.resetModules();
+    const fresh = await import("../../lib/idbCache");
+    expect(await fresh.isDeletedAccount(owner)).toBe(true);
+    expect(await fresh.isDeletedAccount("demo-b")).toBe(false);
+
+    // Remove only the localStorage signal to exercise IndexedDB on its own.
+    const markers = deletionStorageKeys();
+    expect(markers).toHaveLength(1);
+    expect(markers[0]).not.toContain(owner);
+    markers.forEach((name) => localStorage.removeItem(name));
+    vi.resetModules();
+    const diskOnly = await import("../../lib/idbCache");
+    // Check the write's transaction-level marker without priming its in-memory set.
+    await diskOnly.writeListCache(deletedKey, ["late fixture"]);
+    expect(await diskOnly.readListCache(deletedKey)).toBeNull();
+    expect(await diskOnly.readListCache(otherKey)).toEqual({ data: ["kept"], stale: false });
+
+    vi.resetModules();
+    const reopened = await import("../../lib/idbCache");
+    expect(await reopened.isDeletedAccount(owner)).toBe(true);
+  } finally {
+    unsubscribe();
+    deletionStorageKeys().forEach((name) => localStorage.removeItem(name));
+  }
 });

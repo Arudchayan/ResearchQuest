@@ -1,3 +1,4 @@
+import { validTaskSubtasks } from "../../utils/taskSubtasks";
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
@@ -5,13 +6,16 @@ import { AlertTriangle, Check, Database, Download, FileJson, Loader2, Trash2, Up
 import { useShallow } from "zustand/react/shallow";
 import { toast } from "sonner";
 import { isDemoMode, supabase } from "../../lib/supabase";
+import { accountDeletionEnabled, deleteOwnAccount, resetDemoWorkspace } from "../../lib/accountDeletion";
+import { DEMO_USER_ID } from "../../lib/demoData";
 import { useAppStore } from "../../store/appStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { resetTopicsCache } from "../../hooks/useTopics";
 import { downloadClearBackup } from "../../utils/clearBackup";
+import { countBackupConflicts } from "../../utils/backupConflictCount";
 import { isBackupQuest } from "../../utils/backupQuest";
 import { readOwnedRows } from "../../utils/backupRows";
-import { exportData } from "../../utils/export";
+import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
 import { importData } from "../../utils/import";
 import { validateFileSize } from "../../utils/security";
 import type { Idea, Note, Paper } from "../../types/database";
@@ -27,7 +31,7 @@ type Selection = Record<EntityKey, boolean>;
 type Counts = Record<EntityKey, number>;
 
 type BackupData = {
-  metadata: { appName: "ResearchQuest"; timestamp?: string };
+  metadata: { appName: "ResearchQuest"; timestamp?: string; consistency?: unknown };
   notes: unknown[];
   papers: unknown[];
   ideas: unknown[];
@@ -54,6 +58,8 @@ function isBackupData(value: unknown): value is BackupData {
   for (const key of arrays) {
     if (!Array.isArray(obj[key])) return false;
   }
+  if ((obj.tasks as unknown[]).some(task => !task || typeof task !== "object" ||
+    ("subtasks" in task && !validTaskSubtasks(task.subtasks)))) return false;
   const quests = obj["topicQuests"];
   return quests === undefined || (Array.isArray(quests) && quests.every(isBackupQuest)
     && new Set(quests.map(({ id }) => id)).size === quests.length);
@@ -97,8 +103,7 @@ async function readConflictCounts(checks: ConflictCheck[]): Promise<ConflictCoun
     const ids = rows.filter(hasStringId).map(({ id }) => id);
     if (ids.length === 0) return [table, 0] as const;
     try {
-      const { count, error } = await supabase.from(table).select("id", { count: "exact", head: true }).in("id", ids);
-      return [table, !error && count !== null && Number.isSafeInteger(count) && count >= 0 ? count : null] as const;
+      return [table, await countBackupConflicts(table, ids)] as const;
     } catch {
       return [table, null] as const;
     }
@@ -191,6 +196,13 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const [clearBackupStatus, setClearBackupStatus] = useState<"idle" | "running" | "downloaded" | "failed">("idle");
   const [clearBackupError, setClearBackupError] = useState("");
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [showAccountConfirm, setShowAccountConfirm] = useState(false);
+  const [confirmation, setConfirmation] = useState("");
+  const [password, setPassword] = useState("");
+  const [deletionMessage, setDeletionMessage] = useState("");
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const deletingAccount = useRef(false);
+  const deletionConfirmed = useRef(false);
   const [importResult, setImportResult] = useState<{ readonly imported: number; readonly skipped: number } | null>(null);
   const [validationMessage, setValidationMessage] = useState("");
   const [error, setError] = useState<Error | null>(null);
@@ -228,18 +240,25 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const resetImport = () => { setBackup(null); setImportFile(null); setConflictPreview(null); setImportResult(null); if (fileInputRef.current) fileInputRef.current.value = ""; };
 
   const [exportMessage, setExportMessage] = useState("");
+  const [exportNotice, setExportNotice] = useState("");
   const handleExport = async () => {
     setExportMessage("");
+    setExportNotice("");
     if (!user?.id) { setError(new Error("Unauthorized export attempt")); return; }
     try {
-      // A partly loaded library would silently drop its older rows from the backup.
-      const complete = async <T extends { id: string; user_id: string }>(key: PagedKey, loaded: T[]) =>
-        !exportSelection[key] ? [] : partialTables.includes(key) ? readOwnedRows<T>(key, user.id) : loaded;
+      const completeWorkspace = user.id !== DEMO_USER_ID && Object.values(exportSelection).every(Boolean);
+      // Full signed-in export reads one coherent server snapshot in exportData.
+      // For a selected-only export, #1614 still loads the older rows of included tables.
+      const selectedRows = async <T extends { id: string; user_id: string }>(key: PagedKey, loaded: T[]) => {
+        if (!exportSelection[key]) return [];
+        return !completeWorkspace && partialTables.includes(key) ? readOwnedRows<T>(key, user.id) : loaded;
+      };
       const [fullNotes, fullPapers, fullIdeas] = await Promise.all([
-        complete<Note>("notes", notes), complete<Paper>("papers", papers), complete<Idea>("ideas", ideas),
+        selectedRows<Note>("notes", notes), selectedRows<Paper>("papers", papers), selectedRows<Idea>("ideas", ideas),
       ]);
-      await exportData({ userId: user.id, user: exportSelection.user ? user : null, notes: fullNotes, papers: fullPapers, ideas: fullIdeas, tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
-      toast.success("Backup download started");
+      const result = await exportData({ userId: user.id, completeWorkspace, user: exportSelection.user ? user : null, notes: fullNotes, papers: fullPapers, ideas: fullIdeas, tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
+      if (result?.unverified) setExportNotice(UNVERIFIED_BACKUP_NOTICE);
+      else toast.success("Backup download started");
     } catch (caught) { setExportMessage(caught instanceof Error ? caught.message : "Backup export failed"); }
   };
 
@@ -342,12 +361,45 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
     } catch (caught) { setError(caught instanceof Error ? caught : new Error("Could not clear research data.")); } finally { setIsClearing(false); }
   };
 
+  const closeAccountConfirm = () => {
+    setShowAccountConfirm(false);
+    setConfirmation("");
+    setPassword("");
+    setDeletionMessage("");
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!user?.id || !accountDeletionEnabled || isDemoMode || confirmation !== "DELETE" ||
+        !password || deletingAccount.current || deletionConfirmed.current) return;
+    deletingAccount.current = true;
+    setIsDeletingAccount(true);
+    setDeletionMessage("");
+    try {
+      const result = await deleteOwnAccount(user.id, confirmation, password);
+      deletionConfirmed.current = true;
+      closeAccountConfirm();
+      if (result.localCleanupFailed) {
+        toast.error("Account deleted. Clear this site's browser data to finish removing local copies.");
+      } else {
+        toast.success("Account deleted");
+        onClose();
+        window.location.replace("/");
+      }
+    } catch (caught) {
+      setPassword("");
+      setDeletionMessage(caught instanceof Error ? caught.message : "Could not confirm account deletion.");
+    } finally {
+      deletingAccount.current = false;
+      setIsDeletingAccount(false);
+    }
+  };
+
   const panelError = error ? <ErrorFallback error={error} resetError={() => setError(null)} title="Data management needs attention" showHomeButton={false} /> : null;
   const checkboxes = (counts: Counts, selection: Selection, onChange: (key: EntityKey, checked: boolean) => void, suffix: string) => <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{ENTITY_KEYS.map((key) => <label key={key} className="flex min-h-12 items-center gap-3 rounded-control border border-border-subtle bg-bg-base p-3 text-small has-checked:border-border-strong has-checked:bg-bg-elevated"><input type="checkbox" checked={selection[key]} disabled={counts[key] === 0} onChange={(event) => onChange(key, event.target.checked)} className="h-4 w-4 accent-primary-500 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus" /><span className="min-w-0 flex-1 text-text-primary">{labels[key]}<span className="ml-2 text-caption text-text-tertiary">{counts[key]} {suffix}</span></span></label>)}</div>;
 
-  return <><Dialog.Root open={open} modal={!showClearConfirm} onOpenChange={(isOpen) => { if (!isOpen && !showClearConfirm) onClose(); }}><Dialog.Portal>
+  return <><Dialog.Root open={open} modal={!showClearConfirm && !showAccountConfirm} onOpenChange={(isOpen) => { if (!isOpen && !showClearConfirm && !showAccountConfirm) onClose(); }}><Dialog.Portal>
     <Dialog.Overlay className="fixed inset-0 z-tooltip bg-overlay backdrop-blur-xs animate-in fade-in duration-fast" />
-    <Dialog.Content ref={dialogContentRef} onInteractOutside={(event) => { if (showClearConfirm) event.preventDefault(); }} onCloseAutoFocus={(event) => { if (!dialogContentRef.current) onCloseAutoFocus?.(event); }} className="fixed left-1/2 top-1/2 z-tooltip flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-surface border border-border-subtle bg-bg-surface shadow-lg outline-hidden animate-in zoom-in-95 duration-fast">
+    <Dialog.Content ref={dialogContentRef} onInteractOutside={(event) => { if (showClearConfirm || showAccountConfirm) event.preventDefault(); }} onCloseAutoFocus={(event) => { if (!dialogContentRef.current) onCloseAutoFocus?.(event); }} className="fixed left-1/2 top-1/2 z-tooltip flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-surface border border-border-subtle bg-bg-surface shadow-lg outline-hidden animate-in zoom-in-95 duration-fast">
       <header className="flex items-start justify-between gap-4 border-b border-border-subtle bg-bg-elevated px-4 py-4 sm:px-6"><div className="flex min-w-0 items-center gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-info-bg text-info"><Database className="h-5 w-5" aria-hidden="true" /></div><div><Dialog.Title className="font-serif text-subtitle text-text-primary">Data Management</Dialog.Title><Dialog.Description className="text-small text-text-secondary">{isDemoMode ? "Create a backup, preview a restore, or clear this demo workspace." : "Create a backup or preview a restore."}</Dialog.Description></div></div><Dialog.Close asChild><button className="rounded-control p-2 text-text-secondary transition-colors hover:bg-bg-base hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus" aria-label="Close data management"><X className="h-5 w-5" aria-hidden="true" /></button></Dialog.Close></header>
       <Tabs.Root value={activeTab} onValueChange={setActiveTab} className="flex min-h-0 flex-1 flex-col"><Tabs.List aria-label="Data management actions" className="flex shrink-0 gap-4 overflow-x-auto border-b border-border-subtle px-4 pt-3 sm:px-6">{([["export", "Export Data"], ["import", "Import Data"], ["clear", "Clear data"]] as const).map(([value, label]) => <Tabs.Trigger key={value} value={value} className="border-b-2 border-transparent px-1 pb-3 text-small font-medium text-text-secondary outline-hidden transition-colors data-[state=active]:border-primary-500 data-[state=active]:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">{label}</Tabs.Trigger>)}</Tabs.List>
         <div className={activeTab === "export" && !panelError ? "flex min-h-0 flex-1 flex-col" : "min-h-0 overflow-y-auto p-4 sm:p-6"}>{panelError || <>
@@ -375,13 +427,20 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
             </div>
             <div className="flex shrink-0 flex-col items-end justify-end gap-3 border-t border-border-subtle px-4 py-3 sm:flex-row sm:items-center sm:px-6">
               <p role="alert" className="w-full text-small text-destructive empty:sr-only sm:flex-1">{exportMessage}</p>
+              {exportNotice && <p role="status" className="w-full text-small text-text-secondary sm:flex-1">{exportNotice}</p>}
               <button type="button" onClick={handleExport} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"><Download className="h-4 w-4" aria-hidden="true" />Download Backup <span className="font-mono tabular-nums">({selectedCount(exportCounts, exportSelection)} records)</span></button>
             </div>
           </Tabs.Content>
           <Tabs.Content value="import" className="space-y-5 outline-hidden">
             <p role="alert" className="empty:sr-only text-small text-destructive">{validationMessage}</p>
             {isCheckingBackup && <p role="status" className="text-small text-text-secondary">Checking the backup for matching records…</p>}
-            {!backup ? <div role="button" tabIndex={0} aria-disabled={isCheckingBackup} onClick={(event) => { if (event.target === event.currentTarget) chooseBackupFile(); }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); chooseBackupFile(); } }} onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)} onDrop={(event) => { event.preventDefault(); setIsDragging(false); const [file] = event.dataTransfer.files; if (file) void processFile(file); }} aria-describedby="backup-upload-help" className={`flex min-h-72 flex-col items-center justify-center rounded-surface border-2 border-dashed p-6 text-center transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus ${isDragging ? "border-border-strong bg-bg-elevated" : "border-border-moderate bg-bg-base"}`}><Upload className="mb-4 h-8 w-8 text-text-secondary" aria-hidden="true" /><h3 className="font-serif text-subtitle text-text-primary">Upload Backup File</h3><p id="backup-upload-help" className="mt-2 max-w-md text-small text-text-secondary">Drag a ResearchQuest JSON backup here, or use the button below. Press Enter or Space when this area is focused to select a file.</p><button type="button" aria-disabled={isCheckingBackup} onClick={chooseBackupFile} className="mt-5 min-h-10 rounded-control border border-border-moderate bg-bg-surface px-4 py-2 text-small font-medium text-text-primary transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Select backup file</button><input ref={fileInputRef} type="file" accept="application/json,.json" onChange={(event) => { const [file] = Array.from(event.target.files ?? []); if (file) void processFile(file); }} className="sr-only" aria-label="Select a ResearchQuest JSON backup" /></div> : <div className="space-y-5"><section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><div className="flex items-start justify-between gap-3"><div className="flex gap-3"><FileJson className="mt-0.5 h-5 w-5 shrink-0 text-info" aria-hidden="true" /><div><h3 className="text-small font-medium text-text-primary">{importFile?.name}</h3><p className="mt-1 text-caption text-text-secondary">Backup from {backup.metadata.timestamp ? new Date(backup.metadata.timestamp).toLocaleDateString() : "an unknown date"}</p></div></div><button onClick={resetImport} disabled={isCheckingBackup} className="text-caption font-medium text-text-secondary underline hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Remove</button></div></section>{importResult ? <section className="rounded-surface border border-success bg-success-bg p-4"><p className="text-small font-medium text-success">Import complete</p><p className="mt-1 text-small text-text-secondary">Added {importResult.imported} records. Preserved {importResult.skipped} matching existing records.</p><div className="mt-4 flex justify-end"><button onClick={onClose} className="min-h-10 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Done</button></div></section> : <><section><h3 className="text-small font-medium text-text-primary">Import preview</h3><p className="mt-1 text-small text-text-secondary">Choose exactly what to add. {countLabel(selectedRecords, "record", "records")} selected.</p><div className="mt-3">{checkboxes(importCounts, importSelection, (key, checked) => setImportSelection((current) => ({ ...current, [key]: checked })), "found")}</div></section><section className="rounded-surface border border-warning bg-warning-bg p-4"><div className="flex gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" /><div><p className="text-small font-medium text-warning">Conflict policy: preserve existing on conflict</p><p className="mt-1 text-small text-text-secondary">{verified && `${countLabel(skippedRecords, "matching-ID record", "matching-ID records")} will be skipped. `}Existing data is never replaced.</p>
+            {!backup ? <div role="button" tabIndex={0} aria-disabled={isCheckingBackup} onClick={(event) => { if (event.target === event.currentTarget) chooseBackupFile(); }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); chooseBackupFile(); } }} onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)} onDrop={(event) => { event.preventDefault(); setIsDragging(false); const [file] = event.dataTransfer.files; if (file) void processFile(file); }} aria-describedby="backup-upload-help" className={`flex min-h-72 flex-col items-center justify-center rounded-surface border-2 border-dashed p-6 text-center transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus ${isDragging ? "border-border-strong bg-bg-elevated" : "border-border-moderate bg-bg-base"}`}><Upload className="mb-4 h-8 w-8 text-text-secondary" aria-hidden="true" /><h3 className="font-serif text-subtitle text-text-primary">Upload Backup File</h3><p id="backup-upload-help" className="mt-2 max-w-md text-small text-text-secondary">Drag a ResearchQuest JSON backup here, or use the button below. Press Enter or Space when this area is focused to select a file.</p><button type="button" aria-disabled={isCheckingBackup} onClick={chooseBackupFile} className="mt-5 min-h-10 rounded-control border border-border-moderate bg-bg-surface px-4 py-2 text-small font-medium text-text-primary transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Select backup file</button><input ref={fileInputRef} type="file" accept="application/json,.json" onChange={(event) => { const [file] = Array.from(event.target.files ?? []); if (file) void processFile(file); }} className="sr-only" aria-label="Select a ResearchQuest JSON backup" /></div> : <div className="space-y-5"><section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><div className="flex items-start justify-between gap-3"><div className="flex gap-3"><FileJson className="mt-0.5 h-5 w-5 shrink-0 text-info" aria-hidden="true" /><div><h3 className="text-small font-medium text-text-primary">{importFile?.name}</h3><p className="mt-1 text-caption text-text-secondary">Backup from {backup.metadata.timestamp ? new Date(backup.metadata.timestamp).toLocaleDateString() : "an unknown date"}</p></div></div><button onClick={resetImport} disabled={isCheckingBackup} className="text-caption font-medium text-text-secondary underline hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Remove</button></div></section>
+            {!importResult && backup.metadata.consistency === "unverified" && (
+              <p role="status" className="rounded-surface border border-warning bg-warning-bg p-4 text-small text-warning">
+                This backup may be incomplete. You can restore the records it contains.
+              </p>
+            )}
+            {importResult ? <section className="rounded-surface border border-success bg-success-bg p-4"><p className="text-small font-medium text-success">Import complete</p><p className="mt-1 text-small text-text-secondary">Added {importResult.imported} records. Preserved {importResult.skipped} matching existing records.</p><div className="mt-4 flex justify-end"><button onClick={onClose} className="min-h-10 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Done</button></div></section> : <><section><h3 className="text-small font-medium text-text-primary">Import preview</h3><p className="mt-1 text-small text-text-secondary">Choose exactly what to add. {countLabel(selectedRecords, "record", "records")} selected.</p><div className="mt-3">{checkboxes(importCounts, importSelection, (key, checked) => setImportSelection((current) => ({ ...current, [key]: checked })), "found")}</div></section><section className="rounded-surface border border-warning bg-warning-bg p-4"><div className="flex gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" /><div><p className="text-small font-medium text-warning">Conflict policy: preserve existing on conflict</p><p className="mt-1 text-small text-text-secondary">{verified && `${countLabel(skippedRecords, "matching-ID record", "matching-ID records")} will be skipped. `}Existing data is never replaced.</p>
               {verified && skippedTopicLinks > 0 && <p className="mt-1 text-small text-text-secondary">{countLabel(skippedTopicLinks, "matching topic connection", "matching topic connections")} will also be skipped.</p>}
             </div></div></section>
             {retryCategories.length > 0 && (
@@ -400,7 +459,30 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
             )}
             <ImportPreviewActions newRecords={newRecords} newTopicLinks={newTopicLinks} newQuests={newQuests} selectedRecords={selectedRecords} isImporting={isImporting} isChecking={isCheckingBackup} verified={verified} cancelRef={cancelImportRef} importRef={importActionRef} onCancel={resetImport} onImport={handleImport} />
             </>}</div>}</Tabs.Content>
-          <Tabs.Content value="clear" className="space-y-5 outline-hidden">{isDemoMode ? <><section className="rounded-surface border border-destructive bg-destructive-bg p-4"><div className="flex gap-3"><Trash2 className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" /><div><h3 className="text-small font-medium text-destructive">Permanently clear research data</h3><p className="mt-1 text-small text-text-secondary">This deletes {exportCounts.notes} notes, {exportCounts.papers} papers, {exportCounts.ideas} ideas, {tasks.length} tasks, {Object.keys(topics).length} topics, and all topic connections and review quests from this account. This cannot be undone.</p></div></div></section><div className="flex justify-end"><button ref={clearButtonRef} onClick={() => { if (!isDemoMode) return; setClearBackupStatus("idle"); setClearBackupError(""); setShowClearConfirm(true); }} disabled={!user?.id} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-destructive px-4 py-2 text-small font-medium text-destructive-foreground hover:bg-destructive-hover focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"><Trash2 className="h-4 w-4" aria-hidden="true" />Clear all data</button></div></> : <section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><h3 className="text-small font-medium text-text-primary">Clear all data is temporarily unavailable</h3><p className="mt-1 text-small text-text-secondary">Your data can still be downloaded. Open Export Data and choose Download Backup.</p></section>}</Tabs.Content>
+          <Tabs.Content value="clear" className="space-y-5 outline-hidden">{isDemoMode ? <><section className="rounded-surface border border-destructive bg-destructive-bg p-4"><div className="flex gap-3"><Trash2 className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" /><div><h3 className="text-small font-medium text-destructive">Permanently clear research data</h3><p className="mt-1 text-small text-text-secondary">This deletes {exportCounts.notes} notes, {exportCounts.papers} papers, {exportCounts.ideas} ideas, {tasks.length} tasks, {Object.keys(topics).length} topics, and all topic connections and review quests from this account. This cannot be undone.</p></div></div></section><div className="flex justify-end"><button ref={clearButtonRef} onClick={() => { if (!isDemoMode) return; setClearBackupStatus("idle"); setClearBackupError(""); setShowClearConfirm(true); }} disabled={!user?.id} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-destructive px-4 py-2 text-small font-medium text-destructive-foreground hover:bg-destructive-hover focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"><Trash2 className="h-4 w-4" aria-hidden="true" />Clear all data</button></div></> : <section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><h3 className="text-small font-medium text-text-primary">Clear all data is temporarily unavailable</h3><p className="mt-1 text-small text-text-secondary">Your data can still be downloaded. Open Export Data and choose Download Backup.</p></section>}
+            {(isDemoMode || accountDeletionEnabled) && (
+              <section className="space-y-3 rounded-surface border border-destructive p-4">
+                <h3 className="text-small font-medium text-destructive">{isDemoMode ? "Reset demo workspace" : "Delete account"}</h3>
+                <p className="text-small text-text-secondary">
+                  {isDemoMode ? "Restore the sample workspace on this device." : "Permanently remove your sign-in and all account data, including research records, API keys, and feed sources. This cannot be undone."}
+                </p>
+                {!isDemoMode && (
+                  <button type="button" onClick={() => setActiveTab("export")} className="min-h-10 text-small text-text-primary underline">
+                    Download a backup first
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowAccountConfirm(true)}
+                  disabled={!isDemoMode && (!user?.id || deletionConfirmed.current)}
+                  className="min-h-10 rounded-control bg-destructive px-4 text-small font-medium text-destructive-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50"
+                >
+                  {isDemoMode ? "Reset demo" : "Delete my account"}
+                </button>
+              </section>
+            )}
+          </Tabs.Content>
+
         </>}</div></Tabs.Root>
     </Dialog.Content></Dialog.Portal></Dialog.Root>
     <ConfirmDialog isOpen={isDemoMode && showClearConfirm} onClose={() => { if (!clearBackupInFlight.current) setShowClearConfirm(false); }} onCloseAutoFocus={(event) => { event.preventDefault(); clearButtonRef.current?.focus({ preventScroll: true }); }} onConfirm={clearAllData} title="Clear all research data" message="This will permanently delete all your notes, papers, ideas, tasks, topics, and their connections, plus all review quests. This cannot be undone." confirmText="Delete everything" cancelText="Keep my data" variant="danger" isLoading={isClearing} disableConfirm={clearBackupStatus === "running" || clearBackupStatus === "failed"}
@@ -411,5 +493,33 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
         {clearBackupStatus === "downloaded" && <p role="status">Backup download started. Check that the file saved before confirming deletion.</p>}
         {clearBackupStatus === "failed" && <p role="alert">{clearBackupError} No data was deleted.</p>}
       </section>} />
+    <ConfirmDialog
+      isOpen={(isDemoMode || accountDeletionEnabled) && showAccountConfirm}
+      onClose={closeAccountConfirm}
+      onConfirm={isDemoMode ? resetDemoWorkspace : handleDeleteAccount}
+      title={isDemoMode ? "Reset demo workspace" : "Permanently delete your account?"}
+      message={isDemoMode ? "Your changes to this demo will be replaced with the original sample data." :
+        "This deletes your sign-in and all account data, including API keys and feed sources. It cannot be undone."}
+      confirmText={isDemoMode ? "Reset demo" : "Permanently delete account"}
+      disableConfirm={!isDemoMode && (confirmation !== "DELETE" || !password)}
+      isLoading={isDeletingAccount}
+      supplementalAction={!isDemoMode && (
+        <div className="space-y-3">
+          <label className="block text-small text-text-primary">
+            Type DELETE to confirm
+            <input value={confirmation} autoComplete="off" spellCheck={false} disabled={isDeletingAccount}
+              onChange={(event) => setConfirmation(event.target.value)}
+              className="mt-1 block w-full rounded-control border border-border-moderate bg-bg-base p-2" />
+          </label>
+          <label className="block text-small text-text-primary">
+            Current password
+            <input value={password} type="password" autoComplete="current-password" disabled={isDeletingAccount}
+              onChange={(event) => setPassword(event.target.value)}
+              className="mt-1 block w-full rounded-control border border-border-moderate bg-bg-base p-2" />
+          </label>
+          {deletionMessage && <p role="alert" className="text-small text-destructive">{deletionMessage}</p>}
+        </div>
+      )}
+    />
   </>;
 }

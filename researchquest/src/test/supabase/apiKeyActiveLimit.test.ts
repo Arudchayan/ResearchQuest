@@ -11,7 +11,7 @@ describe.skipIf(!PG17_AVAILABLE)("API key quota and owner isolation on PostgreSQ
     db = startReplica();
     db.exec("DROP TABLE public.api_keys, public.api_key_audit;");
     db.exec(migration("1764600000_api_keys.sql"));
-    db.exec(migration("1765900001_api_key_active_limit.sql"));
+    db.exec(migration("1765900011_api_key_active_limit.sql"));
   }, 20_000);
   afterAll(() => db?.stop());
   beforeEach(() => db.exec("DELETE FROM public.api_keys;"));

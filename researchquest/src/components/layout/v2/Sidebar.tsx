@@ -32,6 +32,8 @@ const ProfileDialog = lazyWithReload(() =>
   import("../ProfileDialog").then(({ ProfileDialog }) => ({ default: ProfileDialog })),
 );
 
+const apiKeySettingsEnabled = import.meta.env.VITE_ENABLE_API_KEY_SETTINGS === "true";
+
 const ApiAccessDialog = lazyWithReload(() =>
   import("../../settings/ApiKeysPanel").then(({ ApiAccessDialog }) => ({ default: ApiAccessDialog })),
 );
@@ -337,7 +339,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           Data & Backup
         </button>
 
-        {!isDemoMode && user && (
+        {apiKeySettingsEnabled && !isDemoMode && user && (
           <button
             onClick={(event) => { modalFocus.remember(event.currentTarget); setApiAccessOwner(user.id); }}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-small font-medium text-text-secondary hover:bg-bg-elevated hover:text-text-primary transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
@@ -373,7 +375,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         </Suspense>
       )}
 
-      {!isDemoMode && user && apiAccessOwner === user.id && (
+      {apiKeySettingsEnabled && !isDemoMode && user && apiAccessOwner === user.id && (
         <Suspense fallback={<OpeningAccountDialog label="Opening API access…" onCancel={(event) => {
           setApiAccessOwner(null);
           modalFocus.restore(event);

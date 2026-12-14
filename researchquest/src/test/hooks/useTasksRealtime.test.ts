@@ -100,4 +100,21 @@ describe("useTasks realtime subscription", () => {
     ).toHaveLength(1);
     hook.unmount();
   });
+  it("updates checklist rows from the sole task realtime subscription", async () => {
+    const hook = renderHook(() => useTasks(userId));
+    await act(async () => { await Promise.resolve(); });
+    const handler = channelOn.mock.calls[0][2];
+    const original = { id: "task-1", user_id: userId, title: "Review", priority: "medium" as const,
+      completed: false, created_at: "2026-09-23T12:00:00Z", updated_at: "2026-09-23T12:00:00Z" };
+    act(() => {
+      useAppStore.setState({ tasks: [original] });
+      handler({
+        eventType: "UPDATE", old: original,
+        new: { ...original, subtasks: [{ id: "step-1", title: "Read methods", done: true }] },
+      });
+    });
+    expect(hook.result.current.tasks[0].subtasks).toEqual([{ id: "step-1", title: "Read methods", done: true }]);
+    expect(hook.result.current.tasks[0].completed).toBe(false);
+    hook.unmount();
+  });
 });

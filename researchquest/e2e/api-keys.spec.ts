@@ -58,6 +58,13 @@ test("signed-in Settings creates, forgets, and revokes an API key", async ({ con
   await page.getByLabel(/^Password$/).fill("Synthetic-only-1!");
   await page.getByRole("button", { name: /^Sign In$/i }).click();
   const open = page.getByRole("button", { name: "API access" });
+  if (process.env.VITE_ENABLE_API_KEY_SETTINGS === "false") {
+    await expect(page.locator("#main-content")).toBeVisible();
+    await expect(open).toHaveCount(0);
+    expect(authHeader).toBe("");
+    expect(created).toBe(0);
+    return;
+  }
   const dialog = page.getByRole("dialog", { name: "API access" });
   await open.press("Enter");
   await expect(dialog.getByText("No API keys yet.")).toBeVisible();
