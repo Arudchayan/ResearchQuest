@@ -1,3 +1,5 @@
+import { contentSecurityPolicy } from "../../../scripts/content-security-policy";
+import { makeVercelConfig } from "../../../vercel";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -12,6 +14,37 @@ describe("index.html production meta", () => {
     html.indexOf("<head>"),
     html.indexOf("</head>"),
   );
+
+  it("loads the first-run bootstrap from a same-origin file and permits no inline scripts or eval", () => {
+    const policy = head.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/i)?.[1];
+    expect(policy?.split(";").map((directive) => directive.trim()).find((directive) => directive.startsWith("script-src "))).toBe("script-src 'self'");
+    const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+    expect(scripts).toHaveLength(2);
+    for (const [, attrs, body] of scripts) {
+      expect(attrs).toMatch(/\bsrc="\/(?!\/)/);
+      expect(body.trim()).toBe("");
+    }
+    expect(html.indexOf('src="/demo-entry.js"')).toBeLessThan(html.indexOf('src="/src/main.tsx"'));
+    expect(readFileSync(resolve(projectRoot, "public/demo-entry.js"), "utf8")).toContain("data-rq-demo-entry");
+  });
+
+  it("limits both the served CSP and build fallback to the configured backend and Crossref", () => {
+    const url = "https://rq-fixture.supabase.co";
+    const originDirective = "connect-src 'self' https://api.crossref.org https://rq-fixture.supabase.co wss://rq-fixture.supabase.co";
+    const hosted = makeVercelConfig({ VITE_SUPABASE_URL: url }).headers
+      .flatMap(rule => rule.headers).find(header => header.key === "Content-Security-Policy")?.value;
+    const fallback = contentSecurityPolicy(url);
+    expect(hosted?.split("; ")).toContain(originDirective);
+    expect(fallback.split("; ")).toContain(originDirective);
+    expect(hosted).toContain("frame-ancestors 'none';");
+    expect(fallback).not.toContain("frame-ancestors");
+    expect(hosted).not.toMatch(/(?:^| )https?:[ ;]|(?:^| )wss?:[ ;]|unsafe-eval|\*/);
+    for (const directive of ["base-uri 'self'", "form-action 'self'", "object-src 'none'"]) {
+      expect(hosted).toContain(directive);
+    }
+    expect(() => contentSecurityPolicy("https://rq-fixture.supabase.co/path")).toThrow();
+    expect(() => makeVercelConfig({ VERCEL_ENV: "production" })).toThrow("VITE_SUPABASE_URL");
+  });
 
   it("uses a serious production title without gamification marketing", () => {
     expect(head).toContain("<title>ResearchQuest — Research workspace</title>");

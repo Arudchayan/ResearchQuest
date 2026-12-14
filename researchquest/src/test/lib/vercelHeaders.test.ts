@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import vercel from "../../../vercel.json";
+import { makeVercelConfig } from "../../../vercel";
+
+const vercel = makeVercelConfig({ VITE_SUPABASE_URL: "https://rq-fixture.supabase.co" });
 
 const apache = readFileSync("public/.htaccess", "utf8");
 const baseline = {
@@ -35,7 +37,8 @@ describe("static host response-header contract", () => {
     const headers = Object.fromEntries(vercel.headers.find(({ source }) => source === "/(.*)")!
       .headers.map(({ key, value }) => [key, value]));
     const { "Strict-Transport-Security": hsts, ...required } = baseline;
-    const { "Strict-Transport-Security": actual, ...rest } = headers;
+    const { "Strict-Transport-Security": actual, "Content-Security-Policy": csp, ...rest } = headers;
+    expect(csp).toContain("frame-ancestors 'none'");
     expect(rest).toEqual(required);
     expect(actual).toMatch(/^max-age=\d+; includeSubDomains; preload$/);
     expect(Number(actual.match(/max-age=(\d+)/)?.[1])).toBeGreaterThanOrEqual(
@@ -58,13 +61,21 @@ describe("static host response-header contract", () => {
     ["/404.html", false, revalidate],
   ])("keeps CORP and caching correctly scoped at %s on both hosts", (path, shell, cache) => {
     const response = vercelHeaders(path);
+    const apacheResponse = apacheHeaders(path);
+    expect(response.filter(([key]) => key === "Content-Security-Policy")).toEqual([
+      ["Content-Security-Policy", expect.stringContaining("frame-ancestors 'none'")],
+    ]);
+    expect(apacheResponse.filter(([key]) => key === "Content-Security-Policy")).toEqual([
+      ["Content-Security-Policy", "frame-ancestors 'none'"],
+    ]);
+    const withoutCsp = (headers: [string, string][]) => headers.filter(([key]) => key !== "Content-Security-Policy");
     const expected = {
       ...baseline,
       "Cache-Control": cache,
       ...(shell ? { "Cross-Origin-Resource-Policy": "same-origin" } : {}),
     };
-    expect(response).toHaveLength(Object.keys(expected).length);
-    expect(Object.fromEntries(response)).toEqual(expected);
-    expect(apacheHeaders(path).sort()).toEqual(response.sort());
+    expect(withoutCsp(response)).toHaveLength(Object.keys(expected).length);
+    expect(Object.fromEntries(withoutCsp(response))).toEqual(expected);
+    expect(withoutCsp(apacheResponse).sort()).toEqual(withoutCsp(response).sort());
   });
 });

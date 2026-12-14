@@ -69,7 +69,7 @@ describe("restoreRedirectPath", () => {
 describe("SPA deploy config", () => {
   it("keeps Vercel SPA rewrites at the project root (not public/)", () => {
     const vercel = JSON.parse(
-      readFileSync(path.join(projectRoot, "vercel.json"), "utf8"),
+      readFileSync(path.join(projectRoot, "vercel.base.json"), "utf8"),
     ) as { rewrites?: Array<{ source: string; destination: string }> };
 
     expect(vercel.rewrites).toEqual([
@@ -86,7 +86,9 @@ describe("SPA deploy config", () => {
       path.join(projectRoot, "public/404.html"),
       "utf8",
     );
-    expect(html).toContain(`sessionStorage.setItem('${REDIRECT_PATH_STORAGE_KEY}'`);
-    expect(html).toContain("window.location.replace('/')");
+    expect(html).toContain('src="/route-recovery.js"');
+    const js = readFileSync(path.join(projectRoot, "public/route-recovery.js"), "utf8");
+    expect(js).toContain(`sessionStorage.setItem('${REDIRECT_PATH_STORAGE_KEY}'`);
+    expect(js).toContain("window.location.replace('/')");
   });
 });

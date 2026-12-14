@@ -101,6 +101,13 @@ export default function EditorContent({
             urlTransform={sanitizeMarkdownUrl}
             components={{
               pre: (props) => <pre {...props} tabIndex={0} />,
+              img: ({ src, alt, title }) => {
+                if (!src || src === "#") return alt || null;
+                const url = new URL(src, window.location.href);
+                if (url.origin === window.location.origin) return <img src={src} alt={alt ?? ""} title={title} />;
+                if (url.protocol !== "http:" && url.protocol !== "https:") return alt || null;
+                return <a href={url.href} target="_blank" rel="noopener noreferrer">{alt || "Open linked image"}</a>;
+              },
             }}
           >
             {debouncedContent || "*Start typing to see preview...*"}
