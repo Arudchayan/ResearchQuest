@@ -1,5 +1,5 @@
 import { roundLevelProgress } from "../../utils/levelProgress";
-import { useCallback, useMemo, type ReactElement, type ReactNode } from "react";
+import { Suspense, useCallback, useMemo, type ReactElement, type ReactNode } from "react";
 import { getTopN } from "../../utils/collections";
 import {
   FileText,
@@ -59,6 +59,8 @@ const taskPriorityBadgeVariants = {
 
 const formatCount = (count: number, singular: string) =>
   `${count} ${count === 1 ? singular : `${singular}s`}`;
+
+import ResearchGoals from "./ResearchGoals";
 
 interface SectionIndexProps {
   number: string;
@@ -567,6 +569,7 @@ export function Dashboard() {
       </div>
 
       {user && <ActivityHeatmap owner={user.id} />}
+      {user && <Suspense fallback={null}><ResearchGoals key={user.id} owner={user.id} /></Suspense>}
 
       {stats && (
         <section aria-labelledby="progress-heading">

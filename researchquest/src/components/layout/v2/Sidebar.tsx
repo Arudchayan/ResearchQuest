@@ -32,11 +32,12 @@ const ProfileDialog = lazyWithReload(() =>
   import("../ProfileDialog").then(({ ProfileDialog }) => ({ default: ProfileDialog })),
 );
 
-const apiKeySettingsEnabled = import.meta.env.VITE_ENABLE_API_KEY_SETTINGS === "true";
-
-const ApiAccessDialog = lazyWithReload(() =>
-  import("../../settings/ApiKeysPanel").then(({ ApiAccessDialog }) => ({ default: ApiAccessDialog })),
-);
+// Do not ship the disabled Settings panel in a default-off build.
+const ApiAccessDialog = import.meta.env.VITE_ENABLE_API_KEY_SETTINGS === "true"
+  ? lazyWithReload(() =>
+    import("../../settings/ApiKeysPanel").then(({ ApiAccessDialog }) => ({ default: ApiAccessDialog })),
+  )
+  : null;
 
 function OpeningAccountDialog({ label, onCancel }: { label: string; onCancel: (event: KeyboardEvent) => void }) {
   // Radix cannot handle Escape before its dialog code has loaded.
@@ -339,7 +340,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           Data & Backup
         </button>
 
-        {apiKeySettingsEnabled && !isDemoMode && user && (
+        {ApiAccessDialog && !isDemoMode && user && (
           <button
             onClick={(event) => { modalFocus.remember(event.currentTarget); setApiAccessOwner(user.id); }}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-small font-medium text-text-secondary hover:bg-bg-elevated hover:text-text-primary transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
@@ -375,7 +376,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         </Suspense>
       )}
 
-      {apiKeySettingsEnabled && !isDemoMode && user && apiAccessOwner === user.id && (
+      {ApiAccessDialog && !isDemoMode && user && apiAccessOwner === user.id && (
         <Suspense fallback={<OpeningAccountDialog label="Opening API access…" onCancel={(event) => {
           setApiAccessOwner(null);
           modalFocus.restore(event);
