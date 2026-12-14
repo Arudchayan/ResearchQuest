@@ -37,3 +37,6 @@ core
 /playwright/.cache/
 .vercel
 NUL
+
+# Local Lighthouse reports
+.lighthouseci/
