@@ -1,3 +1,5 @@
+import { taskChecklistAvailable } from "../lib/taskChecklistAvailability";
+import { validTaskSubtasks } from "./taskSubtasks";
 import { supabase } from "../lib/supabase";
 import { countBackupConflicts } from "./backupConflictCount";
 import { isBackupQuest } from "./backupQuest";
@@ -45,6 +47,10 @@ function validateImportPayload(parsed: unknown):
     }
   }
 
+  if ((record.tasks as unknown[]).some(task => !task || typeof task !== "object" ||
+    ("subtasks" in task && !validTaskSubtasks(task.subtasks)))) {
+    return { ok: false, error: "Invalid task checklist in backup" };
+  }
   const quests = record["topicQuests"];
   if (quests !== undefined && (!Array.isArray(quests) || !quests.every(isBackupQuest) || new Set(quests.map(({ id }) => id)).size !== quests.length)) {
     return { ok: false, error: "Invalid or duplicate review quest records in backup" };
@@ -92,6 +98,14 @@ export async function importData(
       success: false,
       error: "Invalid backup file: Not a ResearchQuest backup",
     };
+  }
+
+  const taskPayloadHasChecklists = data.tasks.some((task) => task.subtasks !== undefined);
+  const canWriteChecklists = !taskPayloadHasChecklists || await taskChecklistAvailable(userId);
+  if (!canWriteChecklists && data.tasks.some((task) => (task.subtasks?.length ?? 0) > 0)) {
+    const error = "Task checklists are unavailable. Nothing was imported. Try again once checklists are available, or exclude Tasks.";
+    toast.error(error);
+    return { success: false, error };
   }
 
   const toastId = toast.loading("Importing data...");
@@ -148,7 +162,12 @@ export async function importData(
     }
 
     if (data.tasks.length > 0) {
-      const tasks = data.tasks.map((t) => ({ ...t, user_id: userId }));
+      const tasks = data.tasks.map(({ subtasks, ...task }) => ({
+        ...task,
+        user_id: userId,
+        // Compatible with older schemas: empty lists contain nothing to restore.
+        ...(canWriteChecklists && subtasks !== undefined ? { subtasks } : {}),
+      }));
       await upsertOnId("tasks", tasks);
     }
 

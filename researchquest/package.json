@@ -14,6 +14,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "preview": "vite preview",
+    "lhci": "lhci collect && lhci assert",
     "install-deps": "pnpm install --prefer-offline --config.confirmModulesPurge=false",
     "clean": "rimraf node_modules .pnpm-store && pnpm store prune",
     "test": "vitest",
@@ -76,6 +77,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^9.39.4",
+    "@lhci/cli": "0.17.0",
     "@playwright/test": "^1.59.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/jest-dom": "^7.0.1",
