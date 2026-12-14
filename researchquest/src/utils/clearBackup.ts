@@ -1,12 +1,8 @@
+import { backupCollections as collections } from "./backupCollections";
 import { supabase } from "../lib/supabase";
 import { downloadBackup, type ExportData } from "./export";
 
-type BackupRows = Omit<ExportData, "metadata" | "user">;
-const collections = [
-  "notes", "papers", "ideas", "tasks", "topics",
-  "topicNotes", "topicPapers", "topicIdeas", "topicQuests",
-] as const satisfies ReadonlyArray<keyof BackupRows>;
-
+type BackupRows = Omit<ExportData, "metadata" | "user" | "researchGoals">;
 export interface ClearBackupReceipt {
   ownerId: string;
   fingerprint: string;

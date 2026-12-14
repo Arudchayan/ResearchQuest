@@ -129,6 +129,9 @@ async function handleCreateKey(
   let body: { name?: string; scopes?: string[]; expires_at?: string | null };
   try {
     body = await req.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw new Error();
+    }
   } catch {
     return errorResponse(
       "VALIDATION_ERROR",
@@ -138,7 +141,9 @@ async function handleCreateKey(
     );
   }
 
-  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const name = typeof body.name === "string"
+    ? body.name.replace(/\p{Cc}/gu, " ").trim()
+    : "";
   if (!name || name.length > 100) {
     return errorResponse(
       "VALIDATION_ERROR",
@@ -191,7 +196,18 @@ async function handleCreateKey(
     .single();
 
   if (error || !data) {
-    console.error("create key", error);
+    if (
+      error?.code === "23514" &&
+      error.message === "API key active limit reached"
+    ) {
+      return errorResponse(
+        "CONFLICT",
+        "Revoke an active API key before creating another (limit: 10)",
+        409,
+        corsHeaders,
+      );
+    }
+    console.error("create key failed");
     return errorResponse(
       "INTERNAL_ERROR",
       "Failed to create API key",
@@ -204,7 +220,10 @@ async function handleCreateKey(
     scopes,
   });
 
-  return jsonResponse({ key: rawKey, api_key: data }, 201, corsHeaders);
+  return jsonResponse({ key: rawKey, api_key: data }, 201, {
+    ...corsHeaders,
+    "Cache-Control": "no-store",
+  });
 }
 
 async function handleRevokeKey(

@@ -6,7 +6,7 @@ import { PG17_AVAILABLE, USER_A, USER_B, startReplica, type Replica } from "./pg
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 const fromRoot = (relative: string) => path.join(repoRoot, relative);
-const SQL = "supabase/migrations/1796901720_atomic_research_backup_clear.sql";
+const SQL = "supabase/migrations/1796912602_atomic_research_backup_clear.sql";
 const ATTEMPT = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const NOTE_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const NOTE_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";

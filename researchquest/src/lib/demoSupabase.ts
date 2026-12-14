@@ -1,3 +1,4 @@
+import { backupTables as clearBackupTables } from "../utils/backupCollections";
 import { validTaskSubtasks } from "../utils/taskSubtasks";
 /**
  * In-memory Supabase-compatible client for ResearchQuest demo mode.
@@ -162,10 +163,6 @@ function emitTable(table: TableName, payload: Parameters<ChannelSubscription["ca
   });
 }
 
-const clearBackupTables = {
-  notes: "notes", papers: "papers", ideas: "ideas", tasks: "tasks", topics: "topics",
-  topicNotes: "topic_notes", topicPapers: "topic_papers", topicIdeas: "topic_ideas", topicQuests: "topic_quests",
-} as const;
 let latestClearBackup: { fingerprint: string; serialized: string } | null = null;
 const demoClearReceipts = new Map<string, string>();
 
@@ -745,7 +742,14 @@ class DemoQuery {
       emitTable(this.tableName, { eventType: "DELETE", old: row }),
     );
     tables[this.tableName] = remaining;
-    return { data: null, error: null, count: matching.length };
+    const data = this.returnSelected
+      ? matching.map((row) => projectRow(row, this.selectColumns))
+      : null;
+    return {
+      data: this.wantSingle || this.wantMaybeSingle ? data?.[0] ?? null : data,
+      error: null,
+      count: matching.length,
+    };
   }
 
   then<TResult1 = QueryResult, TResult2 = never>(

@@ -1,8 +1,8 @@
 import { beginBackup, recordBackupDownload } from "../store/backupStore";
-import { readCompleteBackupSnapshot, readOwnedRows, readUnverifiedWorkspaceBackup } from "./backupRows";
+import { readCompleteBackupSnapshot, readBackupGoals, readOwnedRows, readUnverifiedWorkspaceBackup } from "./backupRows";
 import { DEMO_USER_ID } from "../lib/demoData";
 import { taskSubtasks } from "./taskSubtasks";
-import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest } from "../types/database";
+import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest, ResearchGoal } from "../types/database";
 import { generateBibTeX } from "./citation";
 import { supabase } from "../lib/supabase";
 import { logger } from "./logger";
@@ -57,6 +57,7 @@ export interface ExportData {
   topicPapers: TopicPaperLink[];
   topicIdeas: TopicIdeaLink[];
   topicQuests?: TopicQuest[];
+  researchGoals?: ResearchGoal[];
 }
 
 /**
@@ -81,7 +82,7 @@ export function downloadFile(
 
 export type ExportDataInput = Omit<
   ExportData,
-  "metadata" | "topicNotes" | "topicPapers" | "topicIdeas" | "topicQuests"
+  "metadata" | "topicNotes" | "topicPapers" | "topicIdeas" | "topicQuests" | "researchGoals"
 >;
 
 /**
@@ -90,14 +91,15 @@ export type ExportDataInput = Omit<
 export const UNVERIFIED_BACKUP_NOTICE =
   "Backup download started. A full snapshot is unavailable, so this copy may be incomplete. Your reminder was not cleared.";
 
-export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean }) {
-  const { userId, completeWorkspace, ...entityPayload } = input;
+export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean }) {
+  const { userId, completeWorkspace, includeResearchGoals = false, ...entityPayload } = input;
   if (completeWorkspace && userId !== DEMO_USER_ID) {
     const started = beginBackup(userId);
     const snapshot = await readCompleteBackupSnapshot(userId);
-    if (!snapshot) {
-      const fallback = await readUnverifiedWorkspaceBackup(userId, entityPayload.user);
-      downloadBackup(fallback, { requireRestorable: true, unverified: true });
+    if (!snapshot || (includeResearchGoals && snapshot.researchGoals === undefined)) {
+      const rows = snapshot ?? await readUnverifiedWorkspaceBackup(userId, entityPayload.user);
+      const goals = includeResearchGoals ? await readBackupGoals(userId) : null;
+      downloadBackup({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }, { requireRestorable: true, unverified: true });
       return { unverified: true };
     }
     downloadBackup(snapshot, { requireRestorable: true });
@@ -105,11 +107,12 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
     return { unverified: false };
   }
 
-  const [topicNotesRes, topicPapersRes, topicIdeasRes, quests] = await Promise.all([
+  const [topicNotesRes, topicPapersRes, topicIdeasRes, quests, researchGoals] = await Promise.all([
     supabase.from("topic_notes").select("*").eq("user_id", userId),
     supabase.from("topic_papers").select("*").eq("user_id", userId),
     supabase.from("topic_ideas").select("*").eq("user_id", userId),
     input.topics.length ? readOwnedRows<TopicQuest>("topic_quests", userId) : null,
+    includeResearchGoals ? readBackupGoals(userId) : null,
   ]);
 
   if (topicNotesRes.error) {
@@ -123,14 +126,16 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
   }
 
   const topicIds = new Set(input.topics.map(({ id }) => id));
+  const unverified = includeResearchGoals && researchGoals === null;
   downloadBackup({
     ...entityPayload,
+    ...(researchGoals === null ? {} : { researchGoals }),
     topicNotes: (topicNotesRes.data ?? []) as TopicNoteLink[],
     topicPapers: (topicPapersRes.data ?? []) as TopicPaperLink[],
     topicIdeas: (topicIdeasRes.data ?? []) as TopicIdeaLink[],
     ...(quests === null ? {} : { topicQuests: quests.filter(({ topic_id }) => topicIds.has(topic_id)) }),
-  });
-  return { unverified: false };
+  }, { unverified });
+  return { unverified };
 }
 
 export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false, unverified = false } = {}) {
@@ -141,7 +146,17 @@ export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRest
       appName: "ResearchQuest",
       ...(unverified ? { consistency: "unverified" as const } : {}),
     },
-    ...data,
+    user: data.user,
+    notes: data.notes,
+    papers: data.papers,
+    ideas: data.ideas,
+    topics: data.topics,
+    tasks: data.tasks,
+    topicNotes: data.topicNotes,
+    topicPapers: data.topicPapers,
+    topicIdeas: data.topicIdeas,
+    ...(data.topicQuests === undefined ? {} : { topicQuests: data.topicQuests }),
+    ...(data.researchGoals === undefined ? {} : { researchGoals: data.researchGoals }),
   };
 
   const jsonString = requireRestorable ? JSON.stringify(exportPayload) : JSON.stringify(exportPayload, null, 2);

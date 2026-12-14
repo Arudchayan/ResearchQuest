@@ -31,6 +31,23 @@ export interface TopicWithCounts extends Topic {
 
 export type TopicEntityType = "note" | "paper" | "idea";
 
+export type ResearchGoalSource = "manual" | "papers_added" | "notes_created" | "focus_minutes";
+export type ResearchGoalStatus = "active" | "completed" | "archived";
+
+export interface ResearchGoal {
+  id: string;
+  user_id: string;
+  title: string;
+  description: string | null;
+  target_date: string | null;
+  target_value: number;
+  progress: number;
+  progress_source: ResearchGoalSource;
+  status: ResearchGoalStatus;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface TopicQuest {
   id: string;
   user_id: string;
