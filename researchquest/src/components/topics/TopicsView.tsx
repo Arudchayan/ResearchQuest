@@ -320,7 +320,7 @@ export function TopicsView() {
   const topicPanes = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:flex-row">
       <div
-        className={`flex min-h-0 w-full flex-1 flex-shrink-0 flex-col border-b border-border-subtle bg-bg-elevated/60 transition-colors duration-theme md:h-full md:w-80 md:flex-none md:border-b-0 md:border-r ${
+        className={`flex min-h-0 w-full flex-1 shrink-0 flex-col border-b border-border-subtle bg-bg-elevated/60 transition-colors duration-theme md:h-full md:w-80 md:flex-none md:border-b-0 md:border-r ${
           selectedTopic ? "hidden md:flex" : "flex"
         }`}
       >
@@ -357,7 +357,7 @@ export function TopicsView() {
                 onChange={(e) => setNewTopicName(e.target.value)}
                 placeholder="Topic name..."
                 aria-label="Topic name"
-                className="min-h-11 min-w-0 flex-1 rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm placeholder:text-text-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-60 md:min-h-0"
+                className="min-h-11 min-w-0 flex-1 rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm placeholder:text-text-tertiary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-60 md:min-h-0"
                 autoFocus
                 disabled={isSubmittingTopic}
               />
@@ -400,7 +400,7 @@ export function TopicsView() {
                 placeholder="Search topics..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-surface py-2 pl-10 pr-12 text-small text-text-primary shadow-sm placeholder:text-text-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
+                className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-surface py-2 pl-10 pr-12 text-small text-text-primary shadow-sm placeholder:text-text-tertiary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
                 aria-label="Search topics"
               />
               {searchQuery && (
@@ -421,11 +421,11 @@ export function TopicsView() {
             </div>
 
             <div className="flex items-center gap-2">
-              <ArrowUpDown className="h-4 w-4 flex-shrink-0 text-text-tertiary" aria-hidden="true" />
+              <ArrowUpDown className="h-4 w-4 shrink-0 text-text-tertiary" aria-hidden="true" />
               <select
                 value={sortOption}
                 onChange={(e) => setSortOption(e.target.value as SortOption)}
-                className="min-h-11 w-full cursor-pointer rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
+                className="min-h-11 w-full cursor-pointer rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
                 aria-label="Sort topics"
               >
                 <option value="updated_desc">Last Updated (Newest)</option>

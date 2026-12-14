@@ -68,7 +68,7 @@ export function FeedSourcesPanel({ userId }: { userId: string | undefined }) {
         <button
           type="button"
           onClick={() => void refreshSources()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1.5 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1.5 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
         >
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           Reload
@@ -85,7 +85,7 @@ export function FeedSourcesPanel({ userId }: { userId: string | undefined }) {
           value={name}
           onChange={(event) => setName(event.target.value)}
           placeholder="Source name (e.g. arXiv cs.CL)"
-          className="rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          className="rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
         />
         <label className="sr-only" htmlFor="feed-source-kind">
           Source kind
@@ -94,7 +94,7 @@ export function FeedSourcesPanel({ userId }: { userId: string | undefined }) {
           id="feed-source-kind"
           value={kind}
           onChange={(event) => setKind(event.target.value as FeedSourceKind)}
-          className="rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          className="rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
         >
           {FEED_SOURCE_KINDS.map((option) => (
             <option key={option} value={option}>
@@ -111,13 +111,13 @@ export function FeedSourcesPanel({ userId }: { userId: string | undefined }) {
           value={url}
           onChange={(event) => setUrl(event.target.value)}
           placeholder="https://… (optional)"
-          className="rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          className="rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
         />
         <button
           type="button"
           onClick={() => void handleAdd()}
           disabled={adding || !name.trim()}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-text-primary px-3 py-2 text-small font-medium text-bg-base shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-text-primary px-3 py-2 text-small font-medium text-bg-base shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           Add
@@ -135,7 +135,7 @@ export function FeedSourcesPanel({ userId }: { userId: string | undefined }) {
             <button
               type="button"
               onClick={() => void refreshSources()}
-              className="rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+              className="rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
             >
               Retry
             </button>
@@ -175,14 +175,14 @@ export function FeedSourcesPanel({ userId }: { userId: string | undefined }) {
                       void setSourceEnabled(source.id, !source.enabled)
                     }
                     className={cn(
-                      "relative h-6 w-11 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
+                      "relative h-6 w-11 rounded-full transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent",
                       source.enabled ? "bg-accent" : "bg-border-strong",
                     )}
                   >
                     <span
                       className={cn(
                         "absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all",
-                        source.enabled ? "left-[1.375rem]" : "left-0.5",
+                        source.enabled ? "left-5.5" : "left-0.5",
                       )}
                     />
                   </button>
@@ -191,7 +191,7 @@ export function FeedSourcesPanel({ userId }: { userId: string | undefined }) {
                     onClick={() => void removeSource(source.id)}
                     disabled={busyId === source.id}
                     aria-label={`Remove ${source.name}`}
-                    className="rounded-lg border border-border-moderate bg-bg-surface p-1.5 text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                    className="rounded-lg border border-border-moderate bg-bg-surface p-1.5 text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
                   </button>

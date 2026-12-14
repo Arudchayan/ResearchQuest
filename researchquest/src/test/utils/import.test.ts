@@ -4,6 +4,7 @@ import { mockSupabaseClient } from "../mocks/supabase";
 // Mock supabase module - MUST be before imports that use it
 vi.mock("../../lib/supabase", () => ({
   supabase: mockSupabaseClient,
+  isDemoMode: false,
 }));
 
 // Mock sonner
@@ -45,6 +46,52 @@ describe("importData", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("rejects a checklist backup before any writes when the column is absent", async () => {
+    const limit = vi.fn().mockResolvedValue({ error: { code: "42703" } });
+    const eq = vi.fn().mockReturnValue({ limit });
+    const select = vi.fn().mockReturnValue({ eq });
+    mockSupabaseClient.from.mockReturnValueOnce({ select } as never);
+    const file = createMockFile({
+      ...validData,
+      tasks: [{ ...validData.tasks[0], subtasks: [{ id: "s1", title: "Read", done: false }] }],
+    });
+
+    expect(await importData(file, userId)).toMatchObject({
+      success: false, error: expect.stringContaining("Nothing was imported"),
+    });
+    expect(mockSupabaseClient.from).toHaveBeenCalledTimes(1);
+    expect(mockSupabaseClient.from).toHaveBeenCalledWith("tasks");
+    expect(select).toHaveBeenCalledWith("subtasks", { head: true });
+    expect(eq).toHaveBeenCalledWith("user_id", userId);
+    expect(limit).toHaveBeenCalledWith(0);
+  });
+
+  it.each([false, true])("restores plain tasks and notes when checklist support is %s", async (schemaAvailable) => {
+    const limit = vi.fn().mockResolvedValue({ error: schemaAvailable ? null : { code: "42703" } });
+    const select = vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ limit }) });
+    const upsert = vi.fn().mockResolvedValue({ error: null });
+    const builder = {
+      select: vi.fn().mockImplementation(() => builder),
+      in: vi.fn().mockResolvedValue({ count: 0, error: null }),
+      upsert,
+    };
+    mockSupabaseClient.from.mockReturnValueOnce({ select } as never)
+      .mockReturnValue(builder as never);
+    const file = createMockFile({
+      ...validData, papers: [], ideas: [], topics: [],
+      tasks: [{ ...validData.tasks[0], subtasks: [] }],
+    });
+
+    expect(await importData(file, userId)).toMatchObject({
+      success: true, imported: 2, skipped: 0,
+    });
+    expect(select).toHaveBeenCalledWith("subtasks", { head: true });
+    expect(upsert).toHaveBeenCalledTimes(2);
+    expect(upsert.mock.calls[1][0]).toEqual([{
+      ...validData.tasks[0], user_id: userId, ...(schemaAvailable ? { subtasks: [] } : {}),
+    }]);
   });
 
   it("should import data correctly", async () => {
@@ -99,13 +146,17 @@ describe("importData", () => {
       return builder;
     });
     builder.in.mockReturnValue(builder);
-    mockSupabaseClient.from.mockReturnValue(builder);
+    mockSupabaseClient.from.mockReturnValueOnce({
+      select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({
+        limit: vi.fn().mockResolvedValue({ error: null }),
+      }) }),
+    } as never).mockReturnValue(builder);
     const file = createMockFile({
       ...validData,
       notes: [], papers: [], topics: [],
       ideas: [{ id: "i1" }, { id: "claimed" }],
       tasks: [
-        { id: "preserved", source_idea_id: "i1" },
+        { id: "preserved", source_idea_id: "i1", subtasks: [{ id: "check-1", title: "Check", done: false }] },
         { id: "partial", source_idea_id: "missing" },
         { id: "conflict", source_idea_id: "claimed" },
       ],
@@ -113,7 +164,7 @@ describe("importData", () => {
 
     expect(await importData(file, userId)).toMatchObject({ success: true });
     expect(upsert).toHaveBeenLastCalledWith([
-      { id: "preserved", user_id: userId, source_idea_id: "i1" },
+      { id: "preserved", user_id: userId, source_idea_id: "i1", subtasks: [{ id: "check-1", title: "Check", done: false }] },
       { id: "partial", user_id: userId, source_idea_id: null },
       { id: "conflict", user_id: userId, source_idea_id: null },
     ], { onConflict: "id", ignoreDuplicates: true });

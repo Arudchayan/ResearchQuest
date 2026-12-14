@@ -1,4 +1,9 @@
+import { taskChecklistAvailable } from "../lib/taskChecklistAvailability";
+import { validTaskSubtasks } from "./taskSubtasks";
 import { supabase } from "../lib/supabase";
+import { countBackupConflicts } from "./backupConflictCount";
+import { validBackupGoals } from "./backupGoal";
+import { restoreBackupGoals } from "./restoreBackupGoals";
 import { isBackupQuest } from "./backupQuest";
 import type { ExportData } from "./export";
 import { toast } from "sonner";
@@ -6,7 +11,7 @@ import { logger } from "./logger";
 import { validateFileSize } from "./security";
 
 export type ImportDataResult =
-  | { success: true; imported: number; skipped: number }
+  | { success: true; imported: number; skipped: number; notRestored?: number }
   | { success: false; error: string };
 
 const REQUIRED_ARRAY_KEYS = [
@@ -44,14 +49,19 @@ function validateImportPayload(parsed: unknown):
     }
   }
 
+  if ((record.tasks as unknown[]).some(task => !task || typeof task !== "object" ||
+    ("subtasks" in task && !validTaskSubtasks(task.subtasks)))) {
+    return { ok: false, error: "Invalid task checklist in backup" };
+  }
   const quests = record["topicQuests"];
   if (quests !== undefined && (!Array.isArray(quests) || !quests.every(isBackupQuest) || new Set(quests.map(({ id }) => id)).size !== quests.length)) {
     return { ok: false, error: "Invalid or duplicate review quest records in backup" };
   }
+  if (!validBackupGoals(record.researchGoals)) return { ok: false, error: "Invalid or duplicate research goals in backup" };
   return { ok: true, data: parsed as ExportData };
 }
 
-async function prepareImportedTasks(data: ExportData, userId: string) {
+async function prepareImportedTasks(data: ExportData, userId: string, canWriteChecklists: boolean) {
   const includedIdeas = new Set(data.ideas.map((idea) => idea.id));
   const sources = [...new Set(data.tasks.flatMap((task) => {
     const id = task.source_idea_id;
@@ -67,14 +77,20 @@ async function prepareImportedTasks(data: ExportData, userId: string) {
     for (const row of rows ?? []) claimed.set(row.source_idea_id, row.id);
   }
 
-  return data.tasks.map(({ source_idea_id: source, ...task }) => {
-    if (!source) return { ...task, user_id: userId };
+  return data.tasks.map(({ source_idea_id: source, subtasks, ...task }) => {
+    const row = {
+      ...task,
+      user_id: userId,
+      // Compatible with older schemas: empty lists contain nothing to restore.
+      ...(canWriteChecklists && subtasks !== undefined ? { subtasks } : {}),
+    };
+    if (!source) return row;
     const owner = claimed.get(source);
     // Restore the task even if the user left out its idea or another task owns
     // that promotion. Do not overwrite the existing promotion relationship.
     const keepSource = includedIdeas.has(source) && (!owner || owner === task.id);
     if (keepSource) claimed.set(source, task.id);
-    return { ...task, user_id: userId, source_idea_id: keepSource ? source : null };
+    return { ...row, source_idea_id: keepSource ? source : null };
   });
 }
 
@@ -120,27 +136,25 @@ export async function importData(
     };
   }
 
+  const taskPayloadHasChecklists = data.tasks.some((task) => task.subtasks !== undefined);
+  const canWriteChecklists = !taskPayloadHasChecklists || await taskChecklistAvailable(userId);
+  if (!canWriteChecklists && data.tasks.some((task) => (task.subtasks?.length ?? 0) > 0)) {
+    const error = "Task checklists are unavailable. Nothing was imported. Try again once checklists are available, or exclude Tasks.";
+    toast.error(error);
+    return { success: false, error };
+  }
+
   const toastId = toast.loading("Importing data...");
   let imported = 0;
   let skipped = 0;
+  let notRestored = 0;
 
   const upsertOnId = async (table: string, rows: Record<string, unknown>[]): Promise<{ imported: number; skipped: number }> => {
     if (rows.length === 0) return { imported: 0, skipped: 0 };
 
     // Count rows that already exist (will be skipped by ignoreDuplicates: true)
-    const ids = rows.map((r) => r["id"]).filter((id): id is NonNullable<typeof id> => id != null);
-    let existingCount = 0;
-    if (ids.length > 0) {
-      const { count, error: countError } = await supabase
-        .from(table)
-        .select("*", { count: "exact", head: true })
-        .in("id", ids);
-      if (countError) {
-        logger.error(`[RQ] import count query failed: ${table}`, countError);
-        throw countError;
-      }
-      existingCount = count ?? 0;
-    }
+    const ids = rows.map(({ id }) => id).filter((id): id is string => typeof id === "string");
+    const existingCount = await countBackupConflicts(table, ids);
 
     const { error } = await supabase.from(table).upsert(rows, {
       onConflict: "id",
@@ -185,8 +199,16 @@ export async function importData(
     }
 
     if (data.tasks.length > 0) {
-      const tasks = await prepareImportedTasks(data, userId);
+      const tasks = await prepareImportedTasks(data, userId, canWriteChecklists);
       await upsertOnId("tasks", tasks);
+    }
+
+    if (data.researchGoals?.length) {
+      const goals = await restoreBackupGoals(data.researchGoals, userId);
+      imported += goals.imported;
+      skipped += goals.skipped;
+      notRestored += goals.notRestored;
+      document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
     }
 
     if (data.topicQuests?.length) {
@@ -214,8 +236,13 @@ export async function importData(
       await upsertOnId("topic_ideas", rows);
     }
 
-    toast.success(`Imported ${imported} rows${skipped > 0 ? ` (${skipped} skipped)` : ""}`, { id: toastId });
-    return { success: true, imported, skipped };
+    const summary = `Imported ${imported} ${imported === 1 ? "record" : "records"}${skipped > 0 ? ` (${skipped} preserved)` : ""}`;
+    if (notRestored) {
+      toast.warning(`${summary}. ${notRestored} research ${notRestored === 1 ? "goal was" : "goals were"} not restored.`, { id: toastId });
+    } else {
+      toast.success(summary, { id: toastId });
+    }
+    return { success: true, imported, skipped, ...(notRestored ? { notRestored } : {}) };
   } catch (error) {
     logger.error("Import failed", error);
     toast.error("Failed to import data. Please check the file and try again.", {

@@ -92,3 +92,62 @@ test("reopening the same paper from the Papers list clears the origin", async ({
     page.getByRole("button", { name: `Remove ${originTopic}` }),
   ).toHaveCount(0);
 });
+
+test("retrying a newly created topic links it once without creating it again", async ({ page, context }) => {
+  await page.route("https://example.supabase.co/**", (route) => route.abort());
+  await context.route("**/src/lib/demoSupabase.ts", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      body: `${await response.text()}
+        const originalFrom = demoSupabase.from.bind(demoSupabase);
+        const writes = { creates: 0, links: [] };
+        window.topicRetryWrites = writes;
+        demoSupabase.from = (table) => {
+          const builder = originalFrom(table);
+          if (table === "topics") {
+            const insert = builder.insert.bind(builder);
+            builder.insert = (...args) => { writes.creates++; return insert(...args); };
+          }
+          if (table === "topic_papers") {
+            const upsert = builder.upsert.bind(builder);
+            builder.upsert = (row, ...args) => {
+              writes.links.push(row);
+              if (writes.links.length === 1) {
+                builder.then = (resolve, reject) => Promise.resolve({
+                  data: null, error: { message: "Synthetic attachment failure" }
+                }).then(resolve, reject);
+                return builder;
+              }
+              return upsert(row, ...args);
+            };
+          }
+          return builder;
+        };
+      `,
+    });
+  });
+  await gotoDemoView(page, paperPath);
+  const paper = page.getByRole("dialog", { name: "Paper Details" });
+  const name = "Attachment retry fixture";
+  await paper.getByLabel("Create and link new topic").fill(name);
+  const add = paper.getByRole("button", { name: "Add", exact: true });
+  await expect(add).toHaveAttribute("aria-disabled", "false");
+  await add.press("Enter");
+  const retry = paper.getByRole("button", { name: "Retry attachment" });
+  await expect(paper.getByText(`${name} was created but is not linked.`)).toBeVisible();
+  await expect(retry).toBeFocused();
+  await expect(paper.getByRole("button", { name: `Remove ${name}` })).toHaveCount(0);
+
+  await page.keyboard.press("Enter");
+  await expect(paper.getByRole("button", { name: `Remove ${name}` })).toBeVisible();
+  await expect(paper.getByRole("heading", { name: "Topics" })).toBeFocused();
+  await expect(retry).toHaveCount(0);
+  const writes = await page.evaluate(() => Reflect.get(window, "topicRetryWrites"));
+  expect(writes.creates).toBe(1);
+  expect(writes.links).toHaveLength(2);
+  expect(writes.links[1]).toEqual(writes.links[0]);
+  expect(writes.links[1]).toMatchObject({ paper_id: "paper-0001", topic_id: expect.any(String) });
+  await page.reload();
+  await expect(paper.getByRole("button", { name: `Remove ${name}` })).toHaveCount(1);
+});

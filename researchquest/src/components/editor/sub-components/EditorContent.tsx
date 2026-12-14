@@ -91,7 +91,7 @@ export default function EditorContent({
         </div>
       </div>
 
-      {viewMode === "split" && <div className="hidden lg:block w-px bg-border-subtle flex-shrink-0" />}
+      {viewMode === "split" && <div className="hidden lg:block w-px bg-border-subtle shrink-0" />}
 
       <div className={`${viewMode === "split" ? "lg:w-2/5" : "w-full"} ${viewMode === "edit" ? "hidden" : "block"} h-full min-h-0 overflow-auto bg-bg-base p-4 sm:p-6`}>
         <div ref={previewRef} className="prose prose-sm max-w-none dark:prose-invert">
@@ -101,6 +101,13 @@ export default function EditorContent({
             urlTransform={sanitizeMarkdownUrl}
             components={{
               pre: (props) => <pre {...props} tabIndex={0} />,
+              img: ({ src, alt, title }) => {
+                if (!src || src === "#") return alt || null;
+                const url = new URL(src, window.location.href);
+                if (url.origin === window.location.origin) return <img src={src} alt={alt ?? ""} title={title} />;
+                if (url.protocol !== "http:" && url.protocol !== "https:") return alt || null;
+                return <a href={url.href} target="_blank" rel="noopener noreferrer">{alt || "Open linked image"}</a>;
+              },
             }}
           >
             {debouncedContent || "*Start typing to see preview...*"}

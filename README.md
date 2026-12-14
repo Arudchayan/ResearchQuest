@@ -168,7 +168,7 @@ exists historically — do not delete it without confirming aliases and DNS.
 | Output directory | `dist` |
 
 Client-side routes (e.g. `/topics/topic-ai-agents`) survive a full-page
-refresh via the SPA fallback rewrite in `researchquest/vercel.json`
+refresh via the SPA fallback rewrite in `researchquest/vercel.ts`
 (`/(.*)` → `/index.html`).
 
 ### Required environment variables (Vercel → Project → Settings → Environment Variables)

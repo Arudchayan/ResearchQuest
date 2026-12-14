@@ -74,19 +74,6 @@ export function makeFocusRunId(nowMs = Date.now()): string {
   return `${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export interface FocusTimerSessionImport {
-  selectedTarget: SelectedTarget | null;
-  sessionLength: number;
-  status: FocusTimerStatus;
-  deadlineMs: number | null;
-  endsAt?: number | null;
-  remainingSec: number;
-  startedAtMs: number | null;
-  runId?: string | null;
-  sessionCount: number;
-  awardedRunId: string | null;
-}
-
 interface FocusTimerActions {
   /** Fresh start: new run id, new deadline, session count + 1. */
   start: (input: {
@@ -106,8 +93,6 @@ interface FocusTimerActions {
   setSessionLength: (sessionLength: number) => void;
   /** Finish an expired run and return its snapshot only to the first caller. */
   completeRun: () => FocusTimerData | null;
-  /** One-way restore of a legacy rq_focus_session snapshot. */
-  importSession: (snapshot: FocusTimerSessionImport) => void;
 }
 
 export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
@@ -206,12 +191,6 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
         });
         return awardedRunId === runId ? null : snapshot;
       },
-      importSession: (snapshot) =>
-        set({
-          ...snapshot,
-          endsAt: snapshot.endsAt ?? snapshot.deadlineMs,
-          runId: snapshot.runId ?? null,
-        }),
     }),
     {
       name: FOCUS_TIMER_STORAGE_KEY,

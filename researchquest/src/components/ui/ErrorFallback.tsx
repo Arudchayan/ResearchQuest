@@ -89,11 +89,11 @@ export function ErrorFallback({
 
         {/* Technical Details (Collapsible) */}
         <details className="mb-6 p-4 bg-bg-elevated rounded-lg border border-border-moderate">
-          <summary className="text-small font-medium text-text-secondary cursor-pointer hover:text-text-primary transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2">
+          <summary className="text-small font-medium text-text-secondary cursor-pointer hover:text-text-primary transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2">
             Technical Details
           </summary>
           <div className="mt-3 space-y-2">
-            <p className="text-caption font-mono text-destructive break-words">
+            <p className="text-caption font-mono text-destructive wrap-break-word">
               {error.message}
             </p>
             
@@ -129,7 +129,7 @@ export function ErrorFallback({
           If the problem persists, please{" "}
           <a
             href="mailto:support@researchquest.com"
-            className="inline-flex min-h-11 items-center text-primary-500 hover:text-primary-600 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            className="inline-flex min-h-11 items-center text-primary-500 hover:text-primary-600 underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
           >
             contact support
           </a>
@@ -158,9 +158,9 @@ export function InlineError({
         className={`p-4 rounded-surface bg-destructive-bg border border-destructive ${className}`}
     >
       <div className="flex items-start gap-3">
-        <AlertTriangle className="w-5 h-5 text-destructive flex-shrink-0 mt-0.5" aria-hidden="true" />
+        <AlertTriangle className="w-5 h-5 text-destructive shrink-0 mt-0.5" aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <p role="alert" className="mb-2 break-words text-small text-destructive">
+          <p role="alert" className="mb-2 wrap-break-word text-small text-destructive">
             {message}
           </p>
           {onRetry && (

@@ -134,7 +134,7 @@ export function AppShell({ children }: AppShellProps) {
       <a
         href="#main-content"
         tabIndex={0}
-        className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-bg-surface focus:text-primary-500 focus:font-medium focus:outline-none focus:ring-2 focus:ring-focus focus:ring-offset-2 focus:ring-offset-bg-base focus:rounded-sm focus:shadow-md"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-skip-link focus:px-4 focus:py-2 focus:bg-bg-surface focus:text-primary-500 focus:font-medium focus:outline-hidden focus:ring-2 focus:ring-focus focus:ring-offset-2 focus:ring-offset-bg-base focus:rounded-sm focus:shadow-md"
       >
         Skip to content
       </a>
@@ -172,7 +172,7 @@ export function AppShell({ children }: AppShellProps) {
         >
           <button
             onClick={() => setIsMobileSidebarOpen(false)}
-            className="mr-4 mt-1 inline-flex shrink-0 self-end min-h-11 min-w-11 items-center justify-center rounded-sm bg-bg-surface text-text-tertiary hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            className="mr-4 mt-1 inline-flex shrink-0 self-end min-h-11 min-w-11 items-center justify-center rounded-sm bg-bg-surface text-text-tertiary hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             aria-label="Close sidebar"
           >
             <Cross1Icon className="w-4 h-4" aria-hidden="true" />
@@ -194,7 +194,7 @@ export function AppShell({ children }: AppShellProps) {
               <button
                 ref={mobileSidebarTriggerRef}
                 onClick={() => setIsMobileSidebarOpen(true)}
-                className="-ml-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm text-text-secondary hover:bg-bg-elevated hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                className="-ml-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm text-text-secondary hover:bg-bg-elevated hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 aria-label="Open sidebar"
               >
                 <HamburgerMenuIcon className="w-5 h-5" aria-hidden="true" />
@@ -203,7 +203,7 @@ export function AppShell({ children }: AppShellProps) {
             </div>
               <button
                 onClick={(event) => document.dispatchEvent(new CustomEvent("open-command-palette", { detail: event.currentTarget }))}
-                className="-mr-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm text-text-secondary hover:bg-bg-elevated hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                className="-mr-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm text-text-secondary hover:bg-bg-elevated hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 aria-label="Open search"
             >
               <MagnifyingGlassIcon className="w-5 h-5" aria-hidden="true" />
@@ -257,7 +257,7 @@ export function AppShell({ children }: AppShellProps) {
           <TooltipTrigger asChild>
             <button
               onClick={() => toggleZenMode()}
-              className="group fixed bottom-6 right-6 z-[100] inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-border-moderate bg-bg-elevated/80 text-text-secondary shadow-lg backdrop-blur-sm transition-all hover:bg-bg-base hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+              className="group fixed bottom-6 right-6 z-skip-link inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-border-moderate bg-bg-elevated/80 text-text-secondary shadow-lg backdrop-blur-xs transition-all hover:bg-bg-base hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
               aria-label="Exit Zen Mode"
             >
               <DoubleArrowDownIcon className="w-5 h-5 group-hover:scale-110 transition-transform" aria-hidden="true" />

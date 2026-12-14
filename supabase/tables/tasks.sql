@@ -4,6 +4,7 @@ CREATE TABLE tasks (
     title TEXT NOT NULL,
     description TEXT,
     completed BOOLEAN NOT NULL DEFAULT false,
+    subtasks JSONB NOT NULL DEFAULT '[]'::jsonb,
     priority VARCHAR(20) NOT NULL DEFAULT 'medium',
     category TEXT,
     project_id UUID,

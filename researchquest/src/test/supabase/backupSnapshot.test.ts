@@ -1,0 +1,174 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PG17_AVAILABLE, startReplica, USER_A, USER_B, type Replica } from "./pg17ReplicaHarness";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+const sqlFile = (file: string) => readFileSync(path.join(repoRoot, "supabase", file), "utf8");
+const snapshotQuery = "SELECT public.read_backup_snapshot() AS snapshot";
+const junctions = ["topic_notes", "topic_papers", "topic_ideas"] as const;
+
+type Row = { id: string; user_id: string; title?: string; completed?: boolean };
+type Snapshot = {
+  user: Record<string, unknown> | null;
+  notes: Row[];
+  papers: Row[];
+  ideas: Row[];
+  tasks: Row[];
+  topics: Row[];
+  topicNotes: Row[];
+  topicPapers: Row[];
+  topicIdeas: Row[];
+  topicQuests: Row[];
+};
+
+describe.skipIf(!PG17_AVAILABLE)("backup snapshot (disposable PostgreSQL 17)", () => {
+  let replica: Replica;
+  const read = (uid: string) => replica.jsonAs<{ snapshot: Snapshot }>(uid, snapshotQuery).snapshot;
+
+  beforeAll(() => {
+    replica = startReplica();
+    for (const table of junctions) replica.exec(sqlFile(`tables/${table}.sql`));
+    // The shared XP replica does not recreate the legacy owner policies for
+    // these six tables. Model their owner-select path in this fixture only.
+    for (const table of [...junctions, "ideas", "topics", "topic_quests"]) {
+      replica.exec(`
+        ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY fixture_owner ON public.${table} FOR SELECT TO authenticated
+          USING (user_id = (SELECT auth.uid()));
+      `);
+    }
+    replica.exec(sqlFile("migrations/1765900000_read_backup_snapshot.sql"));
+  }, 30_000);
+
+  afterAll(() => replica?.stop());
+
+  it("allows only an authenticated identity and returns no fabricated rows", () => {
+    expect(() => replica.execAs(null, snapshotQuery)).toThrow(/permission denied/);
+    expect(() => replica.exec(`SET ROLE service_role; ${snapshotQuery}`)).toThrow(/permission denied/);
+    expect(() => replica.exec(`SET ROLE authenticated; ${snapshotQuery}`)).toThrow(/Sign in/);
+
+    const empty = read("33333333-3333-3333-3333-333333333333");
+    expect(empty).toEqual({
+      user: null,
+      notes: [], papers: [], ideas: [], tasks: [], topics: [],
+      topicNotes: [], topicPapers: [], topicIdeas: [], topicQuests: [],
+    });
+  });
+
+  it("returns every owned row beyond a page, all junctions, and only the app profile fields", () => {
+    replica.exec(`
+      INSERT INTO public.user_profiles(id, username) VALUES
+        ('${USER_A}', 'Snapshot A'), ('${USER_B}', 'Snapshot B')
+        ON CONFLICT (id) DO UPDATE SET username = EXCLUDED.username;
+      INSERT INTO public.notes(id, user_id, title)
+        SELECT md5('snapshot-a-' || i)::uuid, '${USER_A}', 'Note ' || i
+        FROM generate_series(1, 1001) AS i;
+      INSERT INTO public.notes(id, user_id, title)
+        VALUES (md5('snapshot-b-1')::uuid, '${USER_B}', 'B note');
+      INSERT INTO public.papers(id, user_id, title) VALUES
+        (md5('paper-a')::uuid, '${USER_A}', 'A paper'), (md5('paper-b')::uuid, '${USER_B}', 'B paper');
+      INSERT INTO public.ideas(id, user_id, title) VALUES
+        (md5('idea-a')::uuid, '${USER_A}', 'A idea'), (md5('idea-b')::uuid, '${USER_B}', 'B idea');
+      INSERT INTO public.tasks(id, user_id, title) VALUES
+        (md5('task-a')::uuid, '${USER_A}', 'A task'), (md5('task-b')::uuid, '${USER_B}', 'B task');
+      INSERT INTO public.topics(id, user_id, name) VALUES
+        (md5('topic-a')::uuid, '${USER_A}', 'A topic'), (md5('topic-b')::uuid, '${USER_B}', 'B topic');
+      INSERT INTO public.topic_quests(user_id, topic_id) VALUES
+        ('${USER_A}', md5('topic-a')::uuid), ('${USER_B}', md5('topic-b')::uuid);
+      INSERT INTO public.topic_notes(user_id, topic_id, note_id) VALUES
+        ('${USER_A}', md5('topic-a')::uuid, md5('snapshot-a-1')::uuid),
+        ('${USER_B}', md5('topic-b')::uuid, md5('snapshot-b-1')::uuid);
+      INSERT INTO public.topic_papers(user_id, topic_id, paper_id) VALUES
+        ('${USER_A}', md5('topic-a')::uuid, md5('paper-a')::uuid),
+        ('${USER_B}', md5('topic-b')::uuid, md5('paper-b')::uuid);
+      INSERT INTO public.topic_ideas(user_id, topic_id, idea_id) VALUES
+        ('${USER_A}', md5('topic-a')::uuid, md5('idea-a')::uuid),
+        ('${USER_B}', md5('topic-b')::uuid, md5('idea-b')::uuid);
+    `);
+    const a = read(USER_A);
+    const b = read(USER_B);
+    expect(a.notes).toHaveLength(1001);
+    expect(new Set(a.notes.map(({ id }) => id)).size).toBe(1001);
+    expect(a.notes.some(({ title }) => title === "Note 1001")).toBe(true);
+    for (const key of ["papers", "ideas", "tasks", "topics", "topicNotes", "topicPapers", "topicIdeas", "topicQuests"] as const) {
+      expect(a[key]).toEqual([expect.objectContaining({ user_id: USER_A })]);
+      expect(b[key]).toEqual([expect.objectContaining({ user_id: USER_B })]);
+    }
+    expect(b.notes).toEqual([expect.objectContaining({ user_id: USER_B, title: "B note" })]);
+    expect(a.user).toMatchObject({ id: USER_A, username: "Snapshot A" });
+    expect(b.user).toMatchObject({ id: USER_B, username: "Snapshot B" });
+    expect(a.user).not.toHaveProperty("streak_credit_at");
+  });
+
+  it("keeps the before-state when another session commits while the read is waiting", async () => {
+    replica.exec(`
+      INSERT INTO public.notes(id, user_id, title)
+        VALUES (md5('snapshot-race-note')::uuid, '${USER_A}', 'Before commit');
+      INSERT INTO public.tasks(id, user_id, title, completed)
+        VALUES (md5('snapshot-race-task')::uuid, '${USER_A}', 'Snapshot task', false);
+      INSERT INTO public.topics(id, user_id, name)
+        VALUES (md5('snapshot-race-topic')::uuid, '${USER_A}', 'Snapshot topic');
+
+      -- Test-only barrier inside the notes scan. It runs after the reader
+      -- has acquired its READ COMMITTED statement snapshot.
+      CREATE FUNCTION public.fixture_wait_for_snapshot() RETURNS boolean
+      LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM pg_advisory_xact_lock(1477);
+        RETURN true;
+      END;
+      $$;
+      CREATE POLICY snapshot_barrier ON public.notes AS RESTRICTIVE FOR SELECT TO authenticated
+        USING (CASE WHEN id = md5('snapshot-race-note')::uuid
+          THEN public.fixture_wait_for_snapshot() ELSE true END);
+    `);
+    const writer = replica.execAsync(`
+      BEGIN;
+      SELECT pg_advisory_xact_lock(1477);
+      UPDATE public.notes SET title = 'After commit' WHERE id = md5('snapshot-race-note')::uuid;
+      UPDATE public.tasks SET completed = true WHERE id = md5('snapshot-race-task')::uuid;
+      INSERT INTO public.topic_notes(user_id, topic_id, note_id)
+        VALUES ('${USER_A}', md5('snapshot-race-topic')::uuid, md5('snapshot-race-note')::uuid);
+      DO $$
+      DECLARE stop_at timestamptz := clock_timestamp() + interval '8 seconds';
+      BEGIN
+        LOOP
+          EXIT WHEN EXISTS (SELECT FROM pg_locks
+            WHERE locktype = 'advisory' AND classid = 0 AND objid = 1477 AND objsubid = 1 AND NOT granted);
+          IF clock_timestamp() > stop_at THEN
+            RAISE EXCEPTION 'Reader never reached the database barrier';
+          END IF;
+          PERFORM pg_sleep(0.02);
+        END LOOP;
+      END; $$;
+      COMMIT;
+    `);
+    const outcome = writer.then(() => null, (error: unknown) => error);
+    try {
+      let writerHasLock = false;
+      for (let tries = 0; tries < 100 && !writerHasLock; tries += 1) {
+        writerHasLock = replica.exec(`SELECT EXISTS (SELECT FROM pg_locks
+          WHERE locktype = 'advisory' AND classid = 0 AND objid = 1477 AND objsubid = 1 AND granted)`).trim() === "t";
+        if (!writerHasLock) await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(writerHasLock).toBe(true);
+      const before = read(USER_A);
+      expect(await outcome).toBeNull();
+
+      const [noteId, taskId, topicId] = replica.exec(
+        "SELECT md5('snapshot-race-note')::uuid, md5('snapshot-race-task')::uuid, md5('snapshot-race-topic')::uuid",
+      ).trim().split("|");
+      expect(before.notes.find(({ id }) => id === noteId)?.title).toBe("Before commit");
+      expect(before.tasks.find(({ id }) => id === taskId)?.completed).toBe(false);
+      expect(before.topicNotes).not.toContainEqual(expect.objectContaining({ topic_id: topicId }));
+      const after = read(USER_A);
+      expect(after.notes.find(({ id }) => id === noteId)?.title).toBe("After commit");
+      expect(after.tasks.find(({ id }) => id === taskId)?.completed).toBe(true);
+      expect(after.topicNotes).toContainEqual(expect.objectContaining({ topic_id: topicId, note_id: noteId }));
+    } finally {
+      await outcome;
+    }
+  }, 20_000);
+});

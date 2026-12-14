@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "../../mocks/supabase";
 
@@ -136,4 +136,67 @@ describe("TopicSelector", () => {
       expect(attachMock).toHaveBeenCalledWith("topic-3", "note-1", "note");
     });
   });
+  it("keeps a created topic pending and retries only the same attachment", async () => {
+    const createTopic = vi.fn().mockResolvedValue({ id: "new-topic", name: "Field Methods" });
+    let finishRetry!: (result: boolean) => void;
+    const retryResult = new Promise<boolean>((resolve) => { finishRetry = resolve; });
+    const attachTopicToEntity = vi.fn().mockResolvedValueOnce(false).mockReturnValueOnce(retryResult);
+    useTopicsMock.mockReturnValue({
+      topics: [{ id: "new-topic", name: "Field Methods" }],
+      loading: false,
+      attachTopicToEntity,
+      detachTopicFromEntity: vi.fn(),
+      getTopicIdsForEntity: vi.fn().mockResolvedValue([]),
+      createTopic,
+    });
+
+    render(<TopicSelector entityId="note-1" entityType="note" />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Create and link new topic"), "Field Methods");
+    await user.click(screen.getByRole("button", { name: "Add", exact: true }));
+
+    const retry = await screen.findByRole("button", { name: "Retry attachment" });
+    expect(screen.getByText(/Field Methods.*not linked/i)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Remove Field Methods" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Field Methods" })).not.toBeInTheDocument();
+    expect(retry).toHaveFocus();
+    await user.keyboard("{Enter}{Enter}");
+    expect(retry).toHaveAttribute("aria-disabled", "true");
+    expect(attachTopicToEntity).toHaveBeenCalledTimes(2);
+    await act(async () => { finishRetry(true); });
+
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+    expect(attachTopicToEntity.mock.calls).toEqual([
+      ["new-topic", "note-1", "note"], ["new-topic", "note-1", "note"],
+    ]);
+    expect(createTopic).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Remove Field Methods" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Topics" })).toHaveFocus();
+  });
+
+  it("does not attach a late-created topic after moving to another record", async () => {
+    let finishCreate!: (result: { id: string; name: string }) => void;
+    const pendingCreate = new Promise<{ id: string; name: string }>((resolve) => { finishCreate = resolve; });
+    const createTopic = vi.fn().mockReturnValue(pendingCreate);
+    const attachTopicToEntity = vi.fn();
+    useTopicsMock.mockReturnValue({
+      topics: [],
+      loading: false,
+      attachTopicToEntity,
+      detachTopicFromEntity: vi.fn(),
+      getTopicIdsForEntity: vi.fn().mockResolvedValue([]),
+      createTopic,
+    });
+
+    const { rerender } = render(<TopicSelector entityId="note-1" entityType="note" />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Create and link new topic"), "Field Methods");
+    await user.click(screen.getByRole("button", { name: "Add", exact: true }));
+    expect(createTopic).toHaveBeenCalledOnce();
+    rerender(<TopicSelector entityId="note-2" entityType="note" />);
+    await act(async () => { finishCreate({ id: "new-topic", name: "Field Methods" }); });
+    expect(attachTopicToEntity).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Retry attachment" })).not.toBeInTheDocument();
+  });
+
 });

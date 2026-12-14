@@ -1,3 +1,4 @@
+import { validTaskSubtasks } from "../_shared/taskSubtasks.ts";
 import {
   type AuthContext,
   requireScopes,
@@ -90,7 +91,7 @@ const ENTITY_CONFIGS: Record<EntityResource, EntityConfig> = {
     table: "tasks",
     scopeResource: "tasks",
     select:
-      "id, user_id, title, description, completed, priority, category, project_id, source_idea_id, due_date, created_at, updated_at",
+      "id, user_id, title, description, completed, subtasks, priority, category, project_id, source_idea_id, due_date, created_at, updated_at",
     orderColumn: "due_date",
   },
   goals: {
@@ -506,6 +507,12 @@ export function validateEntityPayload(
         }
         optionalTrimmedString(payload, value, "description", 1000);
         copyBoolean(payload, value, "completed");
+        if (value.subtasks !== undefined) {
+          if (!validTaskSubtasks(value.subtasks)) {
+            return { ok: false, error: "subtasks must contain up to 50 unique items with titles of 1–200 characters" };
+          }
+          payload.subtasks = value.subtasks;
+        }
         copyEnum(
           payload,
           value,

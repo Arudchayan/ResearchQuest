@@ -1,5 +1,17 @@
 import { ALL_SCOPES } from "./http.ts";
 
+const SUBTASKS = {
+  type: "array", maxItems: 50,
+  items: {
+    type: "object", required: ["id", "title", "done"],
+    properties: {
+      id: { type: "string", minLength: 1, maxLength: 80 },
+      title: { type: "string", minLength: 1, maxLength: 200, pattern: "\\S" },
+      done: { type: "boolean" },
+    },
+  },
+};
+
 const JSON_MEDIA = "application/json";
 
 function jsonContent(schema: Record<string, unknown>): Record<string, unknown> {
@@ -96,6 +108,7 @@ const entitySchemas: Record<string, unknown> = {
       title: { type: "string", maxLength: 255 },
       description: { type: ["string", "null"], maxLength: 1000 },
       completed: { type: "boolean" },
+      subtasks: SUBTASKS,
       priority: { type: "string", enum: ["high", "medium", "low"] },
       category: { type: ["string", "null"] },
       project_id: { type: ["string", "null"], format: "uuid" },
@@ -173,6 +186,7 @@ const entitySchemas: Record<string, unknown> = {
       title: { type: "string", minLength: 1, maxLength: 255 },
       description: { type: ["string", "null"], maxLength: 1000 },
       completed: { type: "boolean" },
+      subtasks: SUBTASKS,
       priority: { type: "string", enum: ["high", "medium", "low"] },
       category: { type: ["string", "null"] },
       project_id: { type: ["string", "null"], format: "uuid" },

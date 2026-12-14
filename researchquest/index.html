@@ -11,20 +11,25 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icon-180.png" />
   <link rel="canonical" href="https://research-quest-wine.vercel.app/" />
-  <link rel="alternate" href="https://rq.arudchayan.com/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="ResearchQuest" />
   <meta property="og:title" content="ResearchQuest — Research workspace" />
   <meta property="og:description" content="Alpha research workspace for papers, notes, ideas, tasks, and focus sessions." />
   <meta property="og:url" content="https://research-quest-wine.vercel.app/" />
-  <meta property="og:image" content="https://research-quest-wine.vercel.app/icon.svg" />
-  <meta name="twitter:card" content="summary" />
+  <meta property="og:image" content="https://research-quest-wine.vercel.app/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="ResearchQuest: Papers, notes, and ideas in one workspace." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://research-quest-wine.vercel.app/og-image.png" />
+  <meta name="twitter:image:alt" content="ResearchQuest: Papers, notes, and ideas in one workspace." />
   <meta name="twitter:title" content="ResearchQuest — Research workspace" />
   <meta name="twitter:description" content="Alpha research workspace for papers, notes, ideas, tasks, and focus sessions." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <title>ResearchQuest — Research workspace</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data:; connect-src 'self' https: wss:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data:; connect-src 'self' https: wss:;">
   <style>
     #rq-static-gate {
       box-sizing: border-box;
@@ -133,48 +138,7 @@
       </div>
     </main>
   </div>
-  <script>
-    (function () {
-      var KEY = "rq_demo_mode";
-      var PATH = "/topics/topic-ai-agents";
-      function armDemo() {
-        try {
-          localStorage.setItem(KEY, "1");
-        } catch (e) {}
-      }
-      try {
-        if (location.pathname === PATH) {
-          armDemo();
-        }
-        // The static first-run link is clickable before React mounts. Keep a
-        // valid lesson task handoff through that early demo entry as well.
-        if (location.pathname === "/tasks") {
-          var params = new URLSearchParams(location.search);
-          if (params.get("source") === "learning-platform" && (params.get("title") || "").trim()) {
-            var entryLink = document.querySelector("#rq-static-gate [data-rq-demo-entry]");
-            if (entryLink) entryLink.setAttribute("href", location.pathname + location.search + location.hash);
-          }
-        }
-      } catch (e) {}
-      document.addEventListener(
-        "click",
-        function (event) {
-          var target = event.target;
-          if (!target || !target.closest) return;
-          var entry = target.closest("[data-rq-demo-entry]");
-          if (!entry) return;
-          armDemo();
-          // Real link: let navigation proceed after arming.
-          // Button fallback: assign explicitly.
-          if (entry.tagName !== "A") {
-            event.preventDefault();
-            location.assign(PATH);
-          }
-        },
-        true,
-      );
-    })();
-  </script>
+  <script src="/demo-entry.js"></script>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 

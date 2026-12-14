@@ -1,3 +1,5 @@
+import { backupTables as clearBackupTables } from "../utils/backupCollections";
+import { validTaskSubtasks } from "../utils/taskSubtasks";
 /**
  * In-memory Supabase-compatible client for ResearchQuest demo mode.
  *
@@ -161,10 +163,22 @@ function emitTable(table: TableName, payload: Parameters<ChannelSubscription["ca
   });
 }
 
-function compareValues(a: unknown, b: unknown): number {
+let latestClearBackup: { fingerprint: string; serialized: string } | null = null;
+const demoClearReceipts = new Map<string, string>();
+
+function demoClearSnapshotRows() {
+  return Object.fromEntries(Object.entries(clearBackupTables).map(([key, table]) => [
+    key, (tables[table] ?? []).filter(row => row.user_id === DEMO_USER_ID)
+      .sort((a, b) => String(a.id).localeCompare(String(b.id))),
+  ]));
+}
+
+function compareValues(a: unknown, b: unknown, column: string, table: TableName): number {
   if (a == null && b == null) return 0;
   if (a == null) return -1;
   if (b == null) return 1;
+  // Date.parse treats demo library IDs such as note-0050 as dates.
+  if (column === "id" && ["notes", "papers", "ideas"].includes(table)) return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
   const aDate = typeof a === "string" ? Date.parse(a) : NaN;
   const bDate = typeof b === "string" ? Date.parse(b) : NaN;
   if (!Number.isNaN(aDate) && !Number.isNaN(bDate)) {
@@ -175,6 +189,7 @@ function compareValues(a: unknown, b: unknown): number {
 }
 
 function matchesFilter(
+  table: TableName,
   row: Row,
   filter: { column: string; operator: string; value: unknown; negatedValue?: unknown },
 ): boolean {
@@ -188,13 +203,13 @@ function matchesFilter(
       return typeof actual === "string" && filter.value instanceof RegExp &&
         filter.value.test(actual);
     case "gt":
-      return compareValues(actual, filter.value) > 0;
+      return compareValues(actual, filter.value, filter.column, table) > 0;
     case "gte":
-      return compareValues(actual, filter.value) >= 0;
+      return compareValues(actual, filter.value, filter.column, table) >= 0;
     case "lt":
-      return compareValues(actual, filter.value) < 0;
+      return compareValues(actual, filter.value, filter.column, table) < 0;
     case "lte":
-      return compareValues(actual, filter.value) <= 0;
+      return compareValues(actual, filter.value, filter.column, table) <= 0;
     case "is":
       return filter.value == null ? actual == null : actual === filter.value;
     case "in": {
@@ -210,7 +225,7 @@ function matchesFilter(
     case "is-not-null":
       return actual != null;
     case "not":
-      return !matchesFilter(row, {
+      return !matchesFilter(table, row, {
         column: filter.column,
         operator: String(filter.value),
         value: filter.negatedValue,
@@ -567,12 +582,12 @@ class DemoQuery {
 
   private filteredRows(): Row[] {
     return (tables[this.tableName] ?? []).filter((row) => {
-      if (!this.filters.every((filter) => matchesFilter(row, filter))) {
+      if (!this.filters.every((filter) => matchesFilter(this.tableName, row, filter))) {
         return false;
       }
       return this.orClauses.every((clause) =>
         clause.some((group) =>
-          group.every((filter) => matchesFilter(row, filter)),
+          group.every((filter) => matchesFilter(this.tableName, row, filter)),
         ),
       );
     });
@@ -587,7 +602,7 @@ class DemoQuery {
         if (aValue == null && bValue == null) return 0;
         if (aValue == null) return sort.nullsFirst ? -1 : 1;
         if (bValue == null) return sort.nullsFirst ? 1 : -1;
-        const compared = compareValues(aValue, bValue);
+        const compared = compareValues(aValue, bValue, sort.column, this.tableName);
         return sort.ascending ? compared : -compared;
       });
     }
@@ -626,6 +641,10 @@ class DemoQuery {
     }
 
     if (this.operation === "insert" || this.operation === "upsert") {
+      if (this.tableName === "tasks" && this.insertRows.some(row =>
+        row.subtasks !== undefined && !validTaskSubtasks(row.subtasks))) {
+        return { data: null, count: 0, error: { code: "23514", message: "Invalid task checklist" } };
+      }
       const tableRows = (tables[this.tableName] ??= []);
       const inserted: Row[] = [];
       const conflictColumns = (this.onConflict ?? "id")
@@ -649,6 +668,7 @@ class DemoQuery {
 
         const now = new Date().toISOString();
         const row: Row = {
+          ...(this.tableName === "tasks" && !existing ? { subtasks: [] } : {}),
           ...input,
           id: input.id ?? generateId(this.tableName),
           ...(this.tableName === "focus_sessions" ? { completed_at: input.completed_at ?? now } : {}),
@@ -682,11 +702,17 @@ class DemoQuery {
     }
 
     if (this.operation === "update") {
+      if (this.tableName === "tasks" && this.updatePatch.subtasks !== undefined &&
+        !validTaskSubtasks(this.updatePatch.subtasks)) {
+        return { data: null, count: 0, error: { code: "23514", message: "Invalid task checklist" } };
+      }
       const matching = this.filteredRows();
       const updated: Row[] = [];
       for (const row of matching) {
         const previous = { ...row };
-        const now = new Date().toISOString();
+        const last = typeof row.updated_at === "string" ? Date.parse(row.updated_at) : NaN;
+        const now = new Date(this.tableName === "tasks" && Number.isFinite(last)
+          ? Math.max(Date.now(), last + 1) : Date.now()).toISOString();
         Object.entries(this.updatePatch).forEach(([column, value]) => {
           if (value !== undefined) row[column] = value;
         });
@@ -716,7 +742,14 @@ class DemoQuery {
       emitTable(this.tableName, { eventType: "DELETE", old: row }),
     );
     tables[this.tableName] = remaining;
-    return { data: null, error: null, count: matching.length };
+    const data = this.returnSelected
+      ? matching.map((row) => projectRow(row, this.selectColumns))
+      : null;
+    return {
+      data: this.wantSingle || this.wantMaybeSingle ? data?.[0] ?? null : data,
+      error: null,
+      count: matching.length,
+    };
   }
 
   then<TResult1 = QueryResult, TResult2 = never>(
@@ -949,11 +982,41 @@ export const demoSupabase = {
   from(tableName: TableName) {
     return new DemoQuery(tableName);
   },
-  rpc(functionName: string, args: Record<string, unknown>) {
+  rpc(functionName: string, args: Record<string, unknown> = {}) {
     const permissionDenied = {
       data: null,
       error: { message: "permission denied", code: "42501" },
     };
+    if (functionName === "research_clear_snapshot" || functionName === "research_clear_if_current") {
+      if (currentSession?.user.id !== DEMO_USER_ID) return Promise.resolve(permissionDenied);
+      if (functionName === "research_clear_snapshot") {
+        const rows = demoClearSnapshotRows();
+        const fingerprint = crypto.randomUUID().replace(/-/g, "").repeat(2);
+        const serialized = JSON.stringify(rows);
+        latestClearBackup = { fingerprint, serialized };
+        return Promise.resolve({ data: { rows: JSON.parse(serialized), fingerprint }, error: null });
+      }
+      const attempt = String(args.p_attempt_id ?? "");
+      const fingerprint = String(args.p_fingerprint ?? "");
+      if (!attempt || !/^[0-9a-f]{64}$/.test(fingerprint)) return Promise.resolve(permissionDenied);
+      const earlier = demoClearReceipts.get(attempt);
+      if (earlier) return Promise.resolve({ data: earlier === fingerprint ? "replayed" : "stale", error: null });
+      if (latestClearBackup?.fingerprint !== fingerprint
+        || latestClearBackup.serialized !== JSON.stringify(demoClearSnapshotRows())) {
+        return Promise.resolve({ data: "stale", error: null });
+      }
+      const changes = Object.values(clearBackupTables).flatMap(table => {
+        const rows = tables[table] ?? [];
+        tables[table] = rows.filter(row => row.user_id !== DEMO_USER_ID);
+        return rows.filter(row => row.user_id === DEMO_USER_ID).map(row => ({ table, row }));
+      });
+      demoClearReceipts.set(attempt, fingerprint);
+      persistDemoTables();
+      for (const { table, row } of changes) {
+        emitTable(table, { eventType: "DELETE", old: row, new: {} });
+      }
+      return Promise.resolve({ data: "cleared", error: null });
+    }
     if (functionName === "global_search") {
       // Demo equivalent of the hardened global_search RPC: search_user_id
       // must equal the demo caller (auth.uid() in live).
