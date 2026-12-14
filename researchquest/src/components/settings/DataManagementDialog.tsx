@@ -142,8 +142,9 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const dialogContentRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const healthSequence = useRef(0);
+  const ownerGeneration = useRef(0);
   const [health, setHealth] = useState<{ owner: string; summary?: BackupHealth; finding?: string; error?: string }>();
-  useEffect(() => { ++healthSequence.current; }, [user?.id]);
+  useLayoutEffect(() => { ++healthSequence.current; ++ownerGeneration.current; }, [user?.id]);
   const currentHealth = health?.owner === user?.id ? health : undefined;
   const [activeTab, setActiveTab] = useState("export");
   const [exportSelection, setExportSelection] = useState({ user: true, ...Object.fromEntries(ENTITY_KEYS.map((key) => [key, true])) } as Selection & { user: boolean });
@@ -276,6 +277,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
     const owner = user?.id;
     if (!owner || checkingBackup.current) return;
     const sequence = ++healthSequence.current;
+    const generation = ownerGeneration.current;
     setHealth({ owner });
     if (restorePreview) {
       setValidationMessage("");
@@ -288,11 +290,11 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
       const selection = Object.fromEntries(ENTITY_KEYS.map(key => [key, (parsed[key] ?? []).length > 0])) as Selection;
       const checks = getConflictChecks(parsed).filter(check => !restorePreview || selection[check.category]);
       const result = await readConflictCounts(checks, owner);
-      if (sequence !== healthSequence.current) return;
+      if (generation !== ownerGeneration.current) return;
       const unavailable = Object.values(result).includes(null);
       const duplicates = Object.values(result).reduce<number>((sum, count) => sum + (count ?? 0), 0);
       const finding = unavailable ? "Some preview checks failed." : `Restore Preview: ${duplicates} matching records.`;
-      setHealth({ owner, summary: summarizeBackup(parsed), finding });
+      if (sequence === healthSequence.current) setHealth({ owner, summary: summarizeBackup(parsed), finding });
       if (restorePreview) {
         setConflictPreview({ ownerId: owner, counts: result });
         setImportFile(file);
@@ -300,9 +302,9 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
         setImportSelection(selection);
       }
     } catch (caught) {
-      if (sequence !== healthSequence.current) return;
+      if (generation !== ownerGeneration.current) return;
       const message = caught instanceof SyntaxError ? "This file is not valid JSON." : (caught as Error).message;
-      setHealth({ owner, error: message });
+      if (sequence === healthSequence.current) setHealth({ owner, error: message });
       if (restorePreview) setValidationMessage(message);
     } finally {
       if (restorePreview) {
