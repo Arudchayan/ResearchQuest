@@ -52,7 +52,7 @@ it("exports goals from the same canonical snapshot without a second query", asyn
   expect(from).not.toHaveBeenCalled();
   const backup = JSON.parse(await (create.mock.lastCall?.[0] as Blob).text());
   expect(backup.researchGoals).toEqual([exampleGoal]);
-  expect(backup.metadata).not.toHaveProperty("consistency");
+  expect(backup.metadata).toHaveProperty("consistency", "verified");
 });
 
 it("warns when an older canonical snapshot has to read goals separately", async () => {

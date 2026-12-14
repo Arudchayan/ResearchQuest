@@ -118,7 +118,7 @@ it("accepts and preserves an intentionally empty note body", async () => {
   await exportData(full);
   const payload = await readDownload();
   expect(payload.notes[0]).toEqual(blankNote);
-  expect(payload.metadata).not.toHaveProperty("consistency");
+  expect(payload.metadata).toHaveProperty("consistency", "verified");
   expect(beginBackup(userId)).toMatchObject({ changesSinceBackup: 0, lastBackupAt: expect.any(String) });
 });
 
