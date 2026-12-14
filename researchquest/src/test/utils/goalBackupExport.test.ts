@@ -68,3 +68,30 @@ it("warns when an older canonical snapshot has to read goals separately", async 
   expect(backup.researchGoals).toEqual([exampleGoal]);
   expect(backup.metadata.consistency).toBe("unverified");
 });
+
+it.each(["PGRST205", "42P01"])("downloads an unverified backup if Goals is not deployed (%s)", async (code) => {
+  rpc.mockResolvedValue({ data: fullBackup, error: null });
+  const range = vi.fn().mockResolvedValue({
+    data: null, count: null, error: { code, message: 'relation "public.research_goals" does not exist' },
+  });
+  from.mockReturnValue({ select: () => ({ eq: () => ({ order: () => ({ range }) }) }) });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:old-schema-backup");
+  await expect(exportData({ ...input, completeWorkspace: true, includeResearchGoals: true }))
+    .resolves.toEqual({ unverified: true });
+  expect(range).toHaveBeenCalledOnce();
+  const backup = JSON.parse(await (create.mock.lastCall?.[0] as Blob).text());
+  expect(backup).toMatchObject({ metadata: { consistency: "unverified" }, notes: [] });
+  expect(backup).not.toHaveProperty("researchGoals");
+});
+
+it.each(["42501", "57014"])("does not mistake Goal read errors for missing schema (%s)", async (code) => {
+  rpc.mockResolvedValue({ data: fullBackup, error: null });
+  from.mockReturnValue({ select: () => ({ eq: () => ({ order: () => ({
+    range: async () => ({ data: null, count: null, error: { code, message: "read failed" } }),
+  }) }) }) });
+  const create = vi.spyOn(URL, "createObjectURL");
+  await expect(exportData({ ...input, completeWorkspace: true, includeResearchGoals: true }))
+    .rejects.toThrow("complete backup of research_goals");
+  expect(create).not.toHaveBeenCalled();
+});

@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs"
 import path from "path"
 import react from "@vitejs/plugin-react"
 import { defineConfig, loadEnv } from "vite"
+import { contentSecurityPolicy } from "./scripts/content-security-policy"
 import sourceIdentifierPlugin from 'vite-plugin-source-identifier'
 
 const repoRoot = path.resolve(__dirname, "..")
@@ -43,7 +44,15 @@ export default defineConfig(({ mode, command }) => {
       "import.meta.env.VITE_SUPABASE_ANON_KEY": JSON.stringify(supabaseAnonKey),
     },
     plugins: [
-      react(), 
+      react(),
+      ...(command === "build" ? [{
+        name: "rq-production-csp",
+        transformIndexHtml(html: string) {
+          const policy = contentSecurityPolicy(supabaseUrl, { allowLoopback: true });
+          return html.replace(/(<meta http-equiv="Content-Security-Policy" content=")[^"]+(")/, (_match, begin, end) =>
+            begin + policy + end);
+        },
+      }] : []),
       sourceIdentifierPlugin({
         enabled: command === 'serve',
         attributePrefix: 'data-matrix',

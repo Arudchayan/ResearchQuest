@@ -29,7 +29,7 @@ export function useGoals(owner: string) {
     pending.current = true;
     void readResearchGoals(owner).then(
       (list) => { if (!canceled) { setRows(list); setLoaded(true); } },
-      (reason: unknown) => { if (!canceled) setError(message(reason)); },
+      (reason: unknown) => { if (!canceled) { setLoaded(false); setError(message(reason)); } },
     ).finally(() => {
       if (!canceled) { pending.current = false; setBusy(false); }
     });
@@ -45,7 +45,7 @@ export function useGoals(owner: string) {
   }, [owner]);
 
   async function change(operation: () => Promise<ResearchGoal>, remove = false) {
-    if (pending.current || !active.current) return null;
+    if (pending.current || !active.current || !loaded) return null;
     pending.current = true;
     setBusy(true);
     setError("");

@@ -96,13 +96,10 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
   if (completeWorkspace && userId !== DEMO_USER_ID) {
     const started = beginBackup(userId);
     const snapshot = await readCompleteBackupSnapshot(userId);
-    if (!snapshot) {
-      const fallback = await readUnverifiedWorkspaceBackup(userId, entityPayload.user);
-      downloadBackup({ ...fallback, ...(includeResearchGoals ? { researchGoals: await readBackupGoals(userId) } : {}) }, { requireRestorable: true, unverified: true });
-      return { unverified: true };
-    }
-    if (includeResearchGoals && snapshot.researchGoals === undefined) {
-      downloadBackup({ ...snapshot, researchGoals: await readBackupGoals(userId) }, { requireRestorable: true, unverified: true });
+    if (!snapshot || (includeResearchGoals && snapshot.researchGoals === undefined)) {
+      const rows = snapshot ?? await readUnverifiedWorkspaceBackup(userId, entityPayload.user);
+      const goals = includeResearchGoals ? await readBackupGoals(userId) : null;
+      downloadBackup({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }, { requireRestorable: true, unverified: true });
       return { unverified: true };
     }
     downloadBackup(snapshot, { requireRestorable: true });
@@ -129,6 +126,7 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
   }
 
   const topicIds = new Set(input.topics.map(({ id }) => id));
+  const unverified = includeResearchGoals && researchGoals === null;
   downloadBackup({
     ...entityPayload,
     ...(researchGoals === null ? {} : { researchGoals }),
@@ -136,8 +134,8 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
     topicPapers: (topicPapersRes.data ?? []) as TopicPaperLink[],
     topicIdeas: (topicIdeasRes.data ?? []) as TopicIdeaLink[],
     ...(quests === null ? {} : { topicQuests: quests.filter(({ topic_id }) => topicIds.has(topic_id)) }),
-  });
-  return { unverified: false };
+  }, { unverified });
+  return { unverified };
 }
 
 export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false, unverified = false } = {}) {
@@ -148,7 +146,17 @@ export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRest
       appName: "ResearchQuest",
       ...(unverified ? { consistency: "unverified" as const } : {}),
     },
-    ...data,
+    user: data.user,
+    notes: data.notes,
+    papers: data.papers,
+    ideas: data.ideas,
+    topics: data.topics,
+    tasks: data.tasks,
+    topicNotes: data.topicNotes,
+    topicPapers: data.topicPapers,
+    topicIdeas: data.topicIdeas,
+    ...(data.topicQuests === undefined ? {} : { topicQuests: data.topicQuests }),
+    ...(data.researchGoals === undefined ? {} : { researchGoals: data.researchGoals }),
   };
 
   const jsonString = requireRestorable ? JSON.stringify(exportPayload) : JSON.stringify(exportPayload, null, 2);

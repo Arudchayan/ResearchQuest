@@ -19,13 +19,14 @@ describe("static first-run gate (index.html)", () => {
     expect(html).toContain("Scholar Access");
   });
 
-  it("arms rq_demo_mode before the module bundle so first click is not lost", () => {
-    expect(html).toContain('localStorage.setItem(KEY, "1")');
-    expect(html).toContain("[data-rq-demo-entry]");
-    // Sync script must appear before the deferred module entry.
-    const armIdx = html.indexOf("rq_demo_mode");
+  it("runs the external demo bootstrap before the module bundle", () => {
+    const boot = html.match(/<script\s+src="(\/demo-entry\.js)"\s*><\/script>/);
     const moduleIdx = html.indexOf('type="module"');
-    expect(armIdx).toBeGreaterThan(-1);
-    expect(moduleIdx).toBeGreaterThan(armIdx);
+    expect(boot?.index).toBeDefined();
+    expect(moduleIdx).toBeGreaterThan(boot!.index!);
+    const script = readFileSync(resolve(__dirname, "../../../public/demo-entry.js"), "utf8");
+    expect(script).toContain('var KEY = "rq_demo_mode"');
+    expect(script).toContain('localStorage.setItem(KEY, "1")');
+    expect(script).toContain("[data-rq-demo-entry]");
   });
 });

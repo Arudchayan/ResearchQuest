@@ -67,6 +67,7 @@ export default defineConfig({
         "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24ifQ.stub",
       VITE_DEMO_MODE: "",
       VITE_USE_DEMO: "",
+      VITE_ENABLE_API_KEY_SETTINGS: process.env.VITE_ENABLE_API_KEY_SETTINGS ?? "true",
     },
   },
 });

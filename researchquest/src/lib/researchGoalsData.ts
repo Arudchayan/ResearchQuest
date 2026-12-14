@@ -15,10 +15,13 @@ export async function readResearchGoals(userId: string): Promise<ResearchGoal[]>
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const { data, error } = await supabase
       .from(GOALS_TABLE)
-      .select("*")
+      .select("id,user_id,title,description,target_date,target_value,progress,status,progress_source,created_at,updated_at")
       .eq("user_id", userId)
       .order("id", { ascending: true })
       .range(offset, offset + PAGE_SIZE - 1);
+    if (error?.code === "PGRST205" || error?.code === "42703" || error?.code === "PGRST204") {
+      throw new Error("Research goals aren’t ready on this workspace yet.");
+    }
     if (error || !data) throw new Error("Could not load research goals.");
     for (const row of data as ResearchGoal[]) {
       // Earlier schema revisions allowed null for fields with defaults.

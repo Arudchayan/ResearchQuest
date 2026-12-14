@@ -131,7 +131,7 @@ export default function ResearchGoals({ owner }: { owner: string }) {
           <Button type="button" variant="outline" aria-expanded={manage} onClick={() => setManage(!manage)}>
             {manage ? "Show top goals" : "Manage goals"}
           </Button>
-          <Button ref={addButton} type="button" onClick={(e) => openEditor(null, e.currentTarget)} disabled={goals.busy}>
+          <Button ref={addButton} type="button" onClick={(e) => openEditor(null, e.currentTarget)} disabled={goals.busy || !goals.loaded}>
             Add goal
           </Button>
         </div>
@@ -148,13 +148,13 @@ export default function ResearchGoals({ owner }: { owner: string }) {
         {visible.map((goal) => <li className="flex flex-wrap gap-3 py-3" key={goal.id}>
           <GoalSummary goal={goal} refresh={refresh + goals.progressRevision} />
           {manage && <div className="flex flex-wrap items-start gap-2">
-            <Button type="button" variant="outline" aria-label={`Edit ${goal.title}`} onClick={(e) => openEditor(goal, e.currentTarget)} disabled={goals.busy}>Edit</Button>
+            <Button type="button" variant="outline" aria-label={`Edit ${goal.title}`} onClick={(e) => openEditor(goal, e.currentTarget)} disabled={goals.busy || !goals.loaded}>Edit</Button>
             {([["Complete", "completed", goal.status === "active"], ["Archive", "archived", goal.status !== "archived"],
               ["Reopen", "active", goal.status !== "active"]] as const).map(([label, status, show]) => show && (
               <Button key={label} type="button" variant="outline" aria-label={`${label} ${goal.title}`}
-                onClick={() => void goals.setStatus(goal.id, status)} disabled={goals.busy}>{label}</Button>
+                onClick={() => void goals.setStatus(goal.id, status)} disabled={goals.busy || !goals.loaded}>{label}</Button>
             ))}
-            <Button type="button" variant="outline" aria-label={`Delete ${goal.title}`} onClick={() => void handleDeleteWithUndo(goal)} disabled={goals.busy || isDeleting || undoPending}>Delete</Button>
+            <Button type="button" variant="outline" aria-label={`Delete ${goal.title}`} onClick={() => void handleDeleteWithUndo(goal)} disabled={goals.busy || !goals.loaded || isDeleting || undoPending}>Delete</Button>
           </div>}
         </li>)}
       </ul>}
