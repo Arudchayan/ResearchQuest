@@ -164,13 +164,16 @@ export function useFormatting(editorViewRef: React.MutableRefObject<EditorView |
     [applyListFormatting, applyWrappedFormatting, applyHeadingFormatting],
   );
 
-  const handleCitationSelect = useCallback((citation: string, setCitationPickerOpen: (open: boolean) => void) => {
+  const handleCitationSelect = useCallback((citation: string, setCitationPickerOpen: (open: boolean) => void, append?: boolean) => {
     const view = editorViewRef.current;
     if (!view) return;
 
     const { state } = view;
-    const { from, to } = state.selection.main;
-    const insert = citationInsertText(state.doc.toString(), from, citation);
+    const end = state.doc.length;
+    const { from, to } = append ? { from: end, to: end } : state.selection.main;
+    const insert = append
+      ? `${end ? "\n\n" : ""}${citation}\n`
+      : citationInsertText(state.doc.toString(), from, citation);
 
     view.dispatch({
       changes: { from, to, insert },
