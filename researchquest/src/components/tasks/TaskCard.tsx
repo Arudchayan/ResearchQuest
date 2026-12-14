@@ -11,6 +11,7 @@ import {
 import { Badge, type BadgeVariant } from "../ui/Badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
+import { taskSubtasks } from "../../utils/taskSubtasks";
 import type { Task } from "../../types/database";
 import { isOverdue, parseDateInput } from "../../utils/time";
 import { highlightMatch } from "../../utils/highlight";
@@ -55,6 +56,7 @@ export function TaskCard({
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const descriptionId = useId();
 
+  const subtasks = taskSubtasks(task);
   const overdue = !task.completed && isOverdue(task.due_date);
   const dueDate = task.due_date ? parseDateInput(task.due_date) : null;
   const lessonUrl = savedAtlasLessonUrl(task.description);
@@ -205,6 +207,11 @@ export function TaskCard({
 
           {/* Metadata */}
           <div className="col-span-full row-start-3 flex flex-wrap items-center gap-2 sm:pt-2">
+            {subtasks.length > 0 && (
+              <Badge variant="neutral" aria-label={`${subtasks.filter(item => item.done).length} of ${subtasks.length} subtasks complete`}>
+                {subtasks.filter(item => item.done).length}/{subtasks.length} subtasks
+              </Badge>
+            )}
             {/* Priority Badge */}
             <Badge variant={getPriorityColor(task.priority)} className="capitalize text-small">
               {task.priority}

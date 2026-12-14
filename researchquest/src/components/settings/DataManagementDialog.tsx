@@ -1,3 +1,4 @@
+import { validTaskSubtasks } from "../../utils/taskSubtasks";
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
@@ -57,6 +58,8 @@ function isBackupData(value: unknown): value is BackupData {
   for (const key of arrays) {
     if (!Array.isArray(obj[key])) return false;
   }
+  if ((obj.tasks as unknown[]).some(task => !task || typeof task !== "object" ||
+    ("subtasks" in task && !validTaskSubtasks(task.subtasks)))) return false;
   const quests = obj["topicQuests"];
   return quests === undefined || (Array.isArray(quests) && quests.every(isBackupQuest)
     && new Set(quests.map(({ id }) => id)).size === quests.length);
