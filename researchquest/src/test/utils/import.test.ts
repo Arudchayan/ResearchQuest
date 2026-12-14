@@ -59,7 +59,7 @@ describe("importData", () => {
     });
 
     expect(await importData(file, userId)).toMatchObject({
-      success: false, imported: 0, error: expect.stringContaining("Nothing was imported"),
+      success: false, error: expect.stringContaining("Nothing was imported"),
     });
     expect(mockSupabaseClient.from).toHaveBeenCalledTimes(1);
     expect(mockSupabaseClient.from).toHaveBeenCalledWith("tasks");

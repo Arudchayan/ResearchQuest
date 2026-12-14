@@ -67,11 +67,18 @@ for (const outcome of ["request error", "missing count", "numeric zero", "focus 
     await page.getByRole("button", { name: "Data & Backup" }).click();
     const dialog = page.getByRole("dialog", { name: "Data Management" });
     await dialog.getByRole("tab", { name: "Import Data" }).click();
+    const marked = outcome === "numeric zero";
+    const uploaded = marked
+      ? { ...backup, metadata: { ...backup.metadata, consistency: "unverified" } }
+      : backup;
     await dialog.getByLabel("Select a ResearchQuest JSON backup").setInputFiles({
-      name: "synthetic-backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)),
+      name: "synthetic-backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(uploaded)),
     });
 
     await expect(dialog.getByRole("heading", { name: "synthetic-backup.json" })).toBeVisible();
+    const warning = dialog.getByText("This backup may be incomplete. You can restore the records it contains.");
+    if (marked) await expect(warning).toBeVisible();
+    else await expect(warning).toHaveCount(0);
     const notes = dialog.getByRole("checkbox", { name: /Notes/ });
     const papers = dialog.getByRole("checkbox", { name: /Papers/ });
     const importAction = dialog.getByRole("button", { name: /^Import/ });
