@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
+  downloadBackup,
   convertPapersToMarkdown,
   convertPapersToCSV,
   convertPapersToJSON,
@@ -305,4 +306,24 @@ describe("Export Utils", () => {
       expect(md).toContain("Just a quick thought");
     });
   });
+});
+
+it("downloads only the backup collections even if a caller includes API key fields", async () => {
+  const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:backup");
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  try {
+    const data = {
+      user: null, notes: mockNotes, ideas: [], topics: [], papers: [], tasks: [],
+      topicNotes: [], topicPapers: [], topicIdeas: [], topicQuests: [],
+      api_keys: [{ key_hash: "synthetic-hash", secret: "synthetic-raw-key" }],
+    };
+    downloadBackup(data);
+    const json = await (createObjectURL.mock.calls[0][0] as Blob).text();
+    expect(JSON.parse(json).notes).toEqual(mockNotes);
+    expect(JSON.parse(json).topicQuests).toEqual([]);
+    expect(json).not.toMatch(/api_keys|synthetic-hash|synthetic-raw-key/);
+  } finally {
+    createObjectURL.mockRestore();
+    click.mockRestore();
+  }
 });
