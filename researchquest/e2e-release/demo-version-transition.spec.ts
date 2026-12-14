@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { extname, resolve, sep } from "node:path";
+import { extname, isAbsolute, resolve, sep } from "node:path";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 const origin = "http://localhost:4280";
@@ -19,12 +19,14 @@ const roots = {
   forward: process.env.RQ_DEMO_FORWARD_DIST,
 };
 
-async function simulateReleases(context: BrowserContext) {
+async function simulateReleases(context: BrowserContext, forwardRoot = roots.forward) {
   let selected: Release = "legacy";
   const paths = {} as Record<Release, string>;
-  for (const version of Object.keys(roots) as Release[]) {
-    if (!roots[version]) throw new Error(`Set the dist path for the ${version} build`);
-    paths[version] = resolve(roots[version]!);
+  const artifacts = { ...roots, forward: forwardRoot };
+  for (const version of Object.keys(artifacts) as Release[]) {
+    const dir = artifacts[version];
+    if (!dir) throw new Error(`Set the dist path for the ${version} build`);
+    paths[version] = resolve(dir);
     await readFile(resolve(paths[version], "index.html"));
   }
 
@@ -67,8 +69,8 @@ async function save(page: Page, name: string, key: string) {
   await expect.poll(async () => (await storage(page, key))?.includes(name)).toBe(true);
 }
 
-test("a v2-aware forward build preserves both versions' edits and resets demo", async ({ context, page }) => {
-  const release = await simulateReleases(context);
+async function verifyForwardBuild(context: BrowserContext, page: Page, dir?: string) {
+  const release = await simulateReleases(context, dir);
   await release(page, "legacy", "/");
   await enter(page).click();
   await release(page, "legacy", firstNote);
@@ -102,7 +104,40 @@ test("a v2-aware forward build preserves both versions' edits and resets demo", 
   await expect(title(page)).toHaveValue("RAG design notes");
   await release(page, "forward", secondNote);
   await expect(title(page)).toHaveValue("Interview prep: research narratives");
+}
+
+test("a v2-aware forward build preserves both versions' edits and resets demo", async ({ context, page }) => {
+  await verifyForwardBuild(context, page);
 });
+
+type Target = { deployment: string; sha: string; dist: string };
+function readRecoveryTargets(raw: string): Target[] {
+  const targets: unknown = JSON.parse(raw);
+  if (!Array.isArray(targets) || targets.length === 0) {
+    throw new Error("Recovery target inventory must name at least one exact artifact");
+  }
+  const ids = new Set<string>();
+  for (const target of targets) {
+    if (!target || typeof target !== "object" ||
+        typeof target.deployment !== "string" || !/^dpl_[a-zA-Z0-9]+$/.test(target.deployment) ||
+        typeof target.sha !== "string" || !/^[a-f0-9]{40}$/.test(target.sha) ||
+        typeof target.dist !== "string" || !isAbsolute(target.dist)) {
+      throw new Error("Every recovery target needs a deployment ID, full Git SHA and absolute dist path");
+    }
+    if (ids.has(target.deployment)) throw new Error("Duplicate deployment in recovery target inventory");
+    ids.add(target.deployment);
+  }
+  return targets;
+}
+
+const inventory = process.env.RQ_DEMO_RECOVERY_TARGETS;
+if (inventory !== undefined) {
+  for (const { deployment, sha, dist } of readRecoveryTargets(inventory)) {
+    test(`recovery target ${deployment} at ${sha} reads, writes and resets v2`, async ({ context, page }) => {
+      await verifyForwardBuild(context, page, dist);
+    });
+  }
+}
 
 test("a plain legacy revert cannot read or reset demo v2", async ({ context, page }) => {
   const release = await simulateReleases(context);

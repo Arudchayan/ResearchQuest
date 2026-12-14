@@ -892,7 +892,14 @@ class DemoQuery {
       emitTable(this.tableName, { eventType: "DELETE", old: row }),
     );
     tables[this.tableName] = remaining;
-    return { data: null, error: null, count: matching.length };
+    const data = this.returnSelected
+      ? matching.map((row) => projectRow(row, this.selectColumns))
+      : null;
+    return {
+      data: this.wantSingle || this.wantMaybeSingle ? data?.[0] ?? null : data,
+      error: null,
+      count: matching.length,
+    };
   }
 
   private conflictsWith(before: Row[]): boolean {

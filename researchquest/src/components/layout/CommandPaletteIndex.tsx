@@ -363,6 +363,7 @@ export function CommandPaletteIndex({
       }));
 
       const result = await exportData({
+        includeResearchGoals: true,
         userId: user.id,
         completeWorkspace: true,
         user,

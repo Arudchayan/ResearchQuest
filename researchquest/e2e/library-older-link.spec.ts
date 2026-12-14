@@ -14,13 +14,9 @@ async function limitLibraryList(
 ) {
   // Force the current signed-in list window in a disposable, signed-out demo.
   // ID reads still work because the fake server's range follows its filters.
-  await context.route(/\/(notes|papers|ideas)\/[a-z0-9-]+$/, async (route) => {
-    if (route.request().resourceType() !== "document") return route.continue();
-    const original = await route.fetch();
-    const html = await original.text();
-    if (!html.includes('src="/src/main.tsx"')) throw new Error("Expected Vite application HTML");
+  const fixturePath = "/__test/older-library-fixture.js";
+  await context.route(`**${fixturePath}`, async (route) => {
     const script = `
-      <script type="module">
         import { demoSupabase } from "/src/lib/demoSupabase.ts";
         const from = demoSupabase.from.bind(demoSupabase);
         window.__olderLibraryReads = [];
@@ -70,11 +66,18 @@ async function limitLibraryList(
           await from("notes").insert({ ...data, id: "foreign-note", user_id: "another-owner", title: "Other owner private note" });
         }
         await import("/src/main.tsx");
-      </script>
     `;
+    await route.fulfill({ contentType: "application/javascript", body: script });
+  });
+  await context.route(/\/(notes|papers|ideas)\/[a-z0-9-]+$/, async (route) => {
+    if (route.request().resourceType() !== "document") return route.continue();
+    const original = await route.fetch();
+    const html = await original.text();
+    const entry = '<script type="module" src="/src/main.tsx"></script>';
+    if (!html.includes(entry)) throw new Error("Expected Vite application HTML");
     await route.fulfill({
       response: original,
-      body: html.replace(/<script type="module" src="\/src\/main\.tsx"><\/script>/, script),
+      body: html.replace(entry, `<script type="module" src="${fixturePath}"></script>`),
     });
   });
 }

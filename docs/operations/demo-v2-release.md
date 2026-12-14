@@ -64,3 +64,44 @@ of a v1 edit, a v2 edit, another edit after a forward fix, and a real Exit demo
 and re-entry. The negative control confirms a plain v1 revert cannot show or
 clear v2 and that the next v2-aware build does not import intervening v1
 writes. Do not use a passing negative control as permission to revert.
+
+## Check every permitted recovery target
+
+Run this preflight from an authorized checkout before releasing v2 and before
+moving either production alias in an incident. Use immutable provider
+deployment IDs and their full source SHAs. Retrieve the built files for
+each ID from that exact artifact, not from an alias or a rebuild. Record how
+each ID was matched to its checkout and files. Use the previous procedure to
+obtain the legacy control and the exact current/candidate v2 build.
+
+Inventory **every target the approved production recovery path can actually
+select**. A v1-only artifact in that set must fail the gate. With the
+forward-only procedure, this list contains only the explicit v2-capable
+promote targets; do not use Instant Rollback if it can select v1. Do not
+substitute an unpromoted preview for an eligible Instant Rollback target.
+
+```sh
+RQ_DEMO_LEGACY_DIST=/absolute/path/to/legacy/dist \
+RQ_DEMO_CURRENT_DIST=/absolute/path/to/current-v2/dist \
+RQ_DEMO_RECOVERY_TARGETS="$(cat /absolute/path/to/recovery-targets.json)" \
+pnpm exec playwright test --config=playwright.demo-transition.config.ts \
+  --grep 'recovery target ' --workers=1
+```
+
+The JSON is a nonempty array of objects. Each object names a provider
+`deployment` ID (for example `dpl_EXAMPLE`), the full 40-character Git `sha`,
+and the absolute `dist` directory for that artifact. Missing inventories
+select no tests and fail; invalid entries and duplicate IDs fail. For each
+target, the browser must read the migrated v1 edit and the newer v2 edit,
+save and reload a v2 edit, and reset both versions without resurrecting either
+edit on re-entry. Keep the named test results with the deployment inventory.
+As a negative control, run with the v1-only build as the recovery target:
+it must fail rather than be accepted as a fallback.
+
+Only a listed target that passes can be used in this procedure. If the
+inventory is incomplete, a target fails, or any automated or manual
+recovery path in use can still select v1, stop the release. This local test
+does not enumerate provider permissions, disable the dashboard's rollback
+button, or change any aliases. After an authorized forward promotion, verify
+both live aliases point to the tested deployment ID/SHA. A Git push or a
+passing preview is not an alias receipt.
