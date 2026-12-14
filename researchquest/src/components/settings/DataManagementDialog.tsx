@@ -1,4 +1,3 @@
-import { validTaskSubtasks } from "../../utils/taskSubtasks";
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
@@ -13,12 +12,10 @@ import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { resetTopicsCache } from "../../hooks/useTopics";
 import { clearBackedUpResearchData, downloadClearBackup, type ClearBackupReceipt } from "../../utils/clearBackup";
 import { countBackupConflicts } from "../../utils/backupConflictCount";
-import { validBackupGoals } from "../../utils/backupGoal";
-import { isBackupQuest } from "../../utils/backupQuest";
 import { readOwnedRows } from "../../utils/backupRows";
 import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
 import { importData } from "../../utils/import";
-import { validateFileSize } from "../../utils/security";
+import { readBackupForPreview, summarizeBackup, type BackupData, type BackupHealth } from "../../utils/backupHealth";
 import type { Idea, Note, Paper } from "../../types/database";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ErrorFallback } from "../ui/ErrorFallback";
@@ -32,42 +29,6 @@ type PagedKey = (typeof PAGED_KEYS)[number];
 type EntityKey = (typeof ENTITY_KEYS)[number];
 type Selection = Record<EntityKey, boolean>;
 type Counts = Record<EntityKey, number>;
-
-type BackupData = {
-  metadata: { appName: "ResearchQuest"; timestamp?: string; consistency?: unknown };
-  notes: unknown[];
-  papers: unknown[];
-  ideas: unknown[];
-  tasks: unknown[];
-  topics: unknown[];
-  topicNotes?: unknown[];
-  topicPapers?: unknown[];
-  topicIdeas?: unknown[];
-  topicQuests?: unknown[];
-  researchGoals?: unknown[];
-  [key: string]: unknown;
-};
-
-function isBackupData(value: unknown): value is BackupData {
-  if (typeof value !== "object" || value === null) return false;
-  const obj = value as Record<string, unknown>;
-  if (
-    typeof obj.metadata !== "object" ||
-    obj.metadata === null ||
-    (obj.metadata as Record<string, unknown>).appName !== "ResearchQuest"
-  ) {
-    return false;
-  }
-  for (const key of LEGACY_ENTITY_KEYS) {
-    if (!Array.isArray(obj[key])) return false;
-  }
-  if ((obj.tasks as unknown[]).some(task => !task || typeof task !== "object" ||
-    ("subtasks" in task && !validTaskSubtasks(task.subtasks)))) return false;
-  if (!validBackupGoals(obj.researchGoals)) return false;
-  const quests = obj["topicQuests"];
-  return quests === undefined || (Array.isArray(quests) && quests.every(isBackupQuest)
-    && new Set(quests.map(({ id }) => id)).size === quests.length);
-}
 
 const EMPTY_COUNTS: Counts = { notes: 0, papers: 0, ideas: 0, tasks: 0, topics: 0, researchGoals: 0 };
 const labels: Record<EntityKey, string> = { notes: "Notes", papers: "Papers", ideas: "Ideas", tasks: "Tasks", topics: "Topics", researchGoals: "Research goals" };
@@ -180,6 +141,11 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   }, [open, user?.id, partialKey]);
   const dialogContentRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const healthSequence = useRef(0);
+  const ownerGeneration = useRef(0);
+  const [health, setHealth] = useState<{ owner: string; summary?: BackupHealth; finding?: string; error?: string }>();
+  useLayoutEffect(() => { ++healthSequence.current; ++ownerGeneration.current; }, [user?.id]);
+  const currentHealth = health?.owner === user?.id ? health : undefined;
   const [activeTab, setActiveTab] = useState("export");
   const [exportSelection, setExportSelection] = useState({ user: true, ...Object.fromEntries(ENTITY_KEYS.map((key) => [key, true])) } as Selection & { user: boolean });
   const [backup, setBackup] = useState<BackupData | null>(null);
@@ -277,8 +243,10 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
       const [fullNotes, fullPapers, fullIdeas] = await Promise.all([
         selectedRows<Note>("notes", notes), selectedRows<Paper>("papers", papers), selectedRows<Idea>("ideas", ideas),
       ]);
+      const sequence = ++healthSequence.current;
       const result = await exportData({ userId: user.id, completeWorkspace, includeResearchGoals: exportSelection.researchGoals, user: exportSelection.user ? user : null, notes: fullNotes, papers: fullPapers, ideas: fullIdeas, tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
-      if (result?.unverified) setExportNotice(UNVERIFIED_BACKUP_NOTICE);
+      if (healthSequence.current === sequence) setHealth({ owner: user.id, summary: result.health });
+      if (result.unverified) setExportNotice(UNVERIFIED_BACKUP_NOTICE);
       else toast.success("Backup download started");
     } catch (caught) { setExportMessage(caught instanceof Error ? caught.message : "Backup export failed"); }
   };
@@ -305,41 +273,44 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
     if (!checkingBackup.current) fileInputRef.current?.click();
   };
 
-  const processFile = async (file: File) => {
-    if (checkingBackup.current) return;
-    setValidationMessage("");
-    if (fileInputRef.current) fileInputRef.current.value = "";
-    const size = validateFileSize(file);
-    if (!size.valid) { setValidationMessage(size.message || "Backup file is too large"); return; }
-    checkingBackup.current = true;
-    setIsCheckingBackup(true);
-    try {
-      const contents = await file.text();
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(contents);
-      } catch (caught) {
-        if (!(caught instanceof SyntaxError)) throw caught;
-        setValidationMessage("This file is not valid JSON.");
-        return;
-      }
-      if (!isBackupData(parsed)) {
-        setValidationMessage("This is not a valid ResearchQuest backup.");
-        return;
-      }
-      const selection = Object.fromEntries(ENTITY_KEYS.map((key) => [key, (parsed[key] ?? []).length > 0])) as Selection;
-      const result = await readConflictCounts(getConflictChecks(parsed).filter(check => selection[check.category]), user?.id);
-      setConflictPreview({ ownerId: user?.id, counts: result });
-      setImportFile(file);
-      setBackup(parsed);
-      setImportSelection(selection);
-      setImportResult(null);
-    } catch (caught) {
+  const inspectBackup = async (file: File, restorePreview: boolean) => {
+    const owner = user?.id;
+    if (!owner || checkingBackup.current) return;
+    const sequence = ++healthSequence.current;
+    const generation = ownerGeneration.current;
+    setHealth({ owner });
+    if (restorePreview) {
+      setValidationMessage("");
       resetImport();
-      setError(caught instanceof Error ? caught : new Error("Could not read the backup file."));
+      checkingBackup.current = true;
+      setIsCheckingBackup(true);
+    }
+    try {
+      const parsed = await readBackupForPreview(file);
+      const selection = Object.fromEntries(ENTITY_KEYS.map(key => [key, (parsed[key] ?? []).length > 0])) as Selection;
+      const checks = getConflictChecks(parsed).filter(check => !restorePreview || selection[check.category]);
+      const result = await readConflictCounts(checks, owner);
+      if (generation !== ownerGeneration.current) return;
+      const unavailable = Object.values(result).includes(null);
+      const duplicates = Object.values(result).reduce<number>((sum, count) => sum + (count ?? 0), 0);
+      const finding = unavailable ? "Some preview checks failed." : `Restore Preview: ${duplicates} matching records.`;
+      if (sequence === healthSequence.current) setHealth({ owner, summary: summarizeBackup(parsed), finding });
+      if (restorePreview) {
+        setConflictPreview({ ownerId: owner, counts: result });
+        setImportFile(file);
+        setBackup(parsed);
+        setImportSelection(selection);
+      }
+    } catch (caught) {
+      if (generation !== ownerGeneration.current) return;
+      const message = caught instanceof SyntaxError ? "This file is not valid JSON." : (caught as Error).message;
+      if (sequence === healthSequence.current) setHealth({ owner, error: message });
+      if (restorePreview) setValidationMessage(message);
     } finally {
-      checkingBackup.current = false;
-      setIsCheckingBackup(false);
+      if (restorePreview) {
+        checkingBackup.current = false;
+        setIsCheckingBackup(false);
+      }
     }
   };
 
@@ -456,7 +427,12 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
     <Dialog.Overlay className="fixed inset-0 z-tooltip bg-overlay backdrop-blur-xs animate-in fade-in duration-fast" />
     <Dialog.Content ref={dialogContentRef} onInteractOutside={(event) => { if (showClearConfirm || showAccountConfirm) event.preventDefault(); }} onCloseAutoFocus={(event) => { if (!dialogContentRef.current) onCloseAutoFocus?.(event); }} className="fixed left-1/2 top-1/2 z-tooltip flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-surface border border-border-subtle bg-bg-surface shadow-lg outline-hidden animate-in zoom-in-95 duration-fast">
       <header className="flex items-start justify-between gap-4 border-b border-border-subtle bg-bg-elevated px-4 py-4 sm:px-6"><div className="flex min-w-0 items-center gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-info-bg text-info"><Database className="h-5 w-5" aria-hidden="true" /></div><div><Dialog.Title className="font-serif text-subtitle text-text-primary">Data Management</Dialog.Title><Dialog.Description className="text-small text-text-secondary">{isDemoMode ? "Create a backup, preview a restore, or clear this demo workspace." : "Create a backup or preview a restore."}</Dialog.Description></div></div><Dialog.Close asChild><button className="rounded-control p-2 text-text-secondary transition-colors hover:bg-bg-base hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus" aria-label="Close data management"><X className="h-5 w-5" aria-hidden="true" /></button></Dialog.Close></header>
-      <Tabs.Root value={activeTab} onValueChange={setActiveTab} className="flex min-h-0 flex-1 flex-col"><Tabs.List aria-label="Data management actions" className="flex shrink-0 gap-4 overflow-x-auto border-b border-border-subtle px-4 pt-3 sm:px-6">{([["export", "Export Data"], ["import", "Import Data"], ["clear", "Clear data"]] as const).map(([value, label]) => <Tabs.Trigger key={value} value={value} className="border-b-2 border-transparent px-1 pb-3 text-small font-medium text-text-secondary outline-hidden transition-colors data-[state=active]:border-primary-500 data-[state=active]:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">{label}</Tabs.Trigger>)}</Tabs.List>
+      <input ref={fileInputRef} type="file" tabIndex={-1} accept=".json,application/json" onChange={event => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = "";
+        if (file) void inspectBackup(file, activeTab === "import");
+      }} className="sr-only" aria-label={activeTab === "health" ? "Backup file to check" : "Select a ResearchQuest JSON backup"} />
+      <Tabs.Root value={activeTab} onValueChange={setActiveTab} className="flex min-h-0 flex-1 flex-col"><Tabs.List aria-label="Data management actions" className="flex shrink-0 gap-4 overflow-x-auto border-b border-border-subtle px-4 pt-3 sm:px-6">{([["export", "Export Data"], ["import", "Import Data"], ["health", "Backup health"], ["clear", "Clear data"]] as const).map(([value, label]) => <Tabs.Trigger key={value} value={value} className="border-b-2 border-transparent px-1 pb-3 text-small font-medium text-text-secondary outline-hidden transition-colors data-[state=active]:border-primary-500 data-[state=active]:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">{label}</Tabs.Trigger>)}</Tabs.List>
         <div className={activeTab === "export" && !panelError ? "flex min-h-0 flex-1 flex-col" : "min-h-0 overflow-y-auto p-4 sm:p-6"}>{panelError || <>
           <Tabs.Content value="export" className="min-h-0 flex-1 outline-hidden data-[state=active]:flex data-[state=active]:flex-col">
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
@@ -489,7 +465,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
           <Tabs.Content value="import" className="space-y-5 outline-hidden">
             <p role="alert" className="empty:sr-only text-small text-destructive">{validationMessage}</p>
             {isCheckingBackup && <p role="status" className="text-small text-text-secondary">Checking the backup for matching records…</p>}
-            {!backup ? <div role="button" tabIndex={0} aria-disabled={isCheckingBackup} onClick={(event) => { if (event.target === event.currentTarget) chooseBackupFile(); }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); chooseBackupFile(); } }} onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)} onDrop={(event) => { event.preventDefault(); setIsDragging(false); const [file] = event.dataTransfer.files; if (file) void processFile(file); }} aria-describedby="backup-upload-help" className={`flex min-h-72 flex-col items-center justify-center rounded-surface border-2 border-dashed p-6 text-center transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus ${isDragging ? "border-border-strong bg-bg-elevated" : "border-border-moderate bg-bg-base"}`}><Upload className="mb-4 h-8 w-8 text-text-secondary" aria-hidden="true" /><h3 className="font-serif text-subtitle text-text-primary">Upload Backup File</h3><p id="backup-upload-help" className="mt-2 max-w-md text-small text-text-secondary">Drag a ResearchQuest JSON backup here, or use the button below. Press Enter or Space when this area is focused to select a file.</p><button type="button" aria-disabled={isCheckingBackup} onClick={chooseBackupFile} className="mt-5 min-h-10 rounded-control border border-border-moderate bg-bg-surface px-4 py-2 text-small font-medium text-text-primary transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Select backup file</button><input ref={fileInputRef} type="file" accept="application/json,.json" onChange={(event) => { const [file] = Array.from(event.target.files ?? []); if (file) void processFile(file); }} className="sr-only" aria-label="Select a ResearchQuest JSON backup" /></div> : <div className="space-y-5"><section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><div className="flex items-start justify-between gap-3"><div className="flex gap-3"><FileJson className="mt-0.5 h-5 w-5 shrink-0 text-info" aria-hidden="true" /><div><h3 className="text-small font-medium text-text-primary">{importFile?.name}</h3><p className="mt-1 text-caption text-text-secondary">Backup from {backup.metadata.timestamp ? new Date(backup.metadata.timestamp).toLocaleDateString() : "an unknown date"}</p></div></div><button onClick={resetImport} disabled={isCheckingBackup} className="text-caption font-medium text-text-secondary underline hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Remove</button></div></section>
+            {!backup ? <div role="button" tabIndex={0} aria-disabled={isCheckingBackup} onClick={(event) => { if (event.target === event.currentTarget) chooseBackupFile(); }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); chooseBackupFile(); } }} onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)} onDrop={(event) => { event.preventDefault(); setIsDragging(false); const [file] = event.dataTransfer.files; if (file) void inspectBackup(file, true); }} aria-describedby="backup-upload-help" className={`flex min-h-72 flex-col items-center justify-center rounded-surface border-2 border-dashed p-6 text-center transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus ${isDragging ? "border-border-strong bg-bg-elevated" : "border-border-moderate bg-bg-base"}`}><Upload className="mb-4 h-8 w-8 text-text-secondary" aria-hidden="true" /><h3 className="font-serif text-subtitle text-text-primary">Upload Backup File</h3><p id="backup-upload-help" className="mt-2 max-w-md text-small text-text-secondary">Drag a ResearchQuest JSON backup here, or use the button below. Press Enter or Space when this area is focused to select a file.</p><button type="button" aria-disabled={isCheckingBackup} onClick={chooseBackupFile} className="mt-5 min-h-10 rounded-control border border-border-moderate bg-bg-surface px-4 py-2 text-small font-medium text-text-primary transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Select backup file</button></div> : <div className="space-y-5"><section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><div className="flex items-start justify-between gap-3"><div className="flex gap-3"><FileJson className="mt-0.5 h-5 w-5 shrink-0 text-info" aria-hidden="true" /><div><h3 className="text-small font-medium text-text-primary">{importFile?.name}</h3><p className="mt-1 text-caption text-text-secondary">Backup from {backup.metadata.timestamp ? new Date(backup.metadata.timestamp).toLocaleDateString() : "an unknown date"}</p></div></div><button onClick={resetImport} disabled={isCheckingBackup} className="text-caption font-medium text-text-secondary underline hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Remove</button></div></section>
             {!importResult && backup.metadata.consistency === "unverified" && (
               <p role="status" className="rounded-surface border border-warning bg-warning-bg p-4 text-small text-warning">
                 This backup may be incomplete. You can restore the records it contains.
@@ -514,6 +490,14 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
             )}
             <ImportPreviewActions newRecords={newRecords} newTopicLinks={newTopicLinks} newQuests={newQuests} selectedRecords={selectedRecords} isImporting={isImporting} isChecking={isCheckingBackup} verified={verified} cancelRef={cancelImportRef} importRef={importActionRef} onCancel={resetImport} onImport={handleImport} />
             </>}</div>}</Tabs.Content>
+          <Tabs.Content value="health" className="space-y-3">
+            <button type="button" onClick={chooseBackupFile} className="min-h-10 underline">Check a backup file</button>
+            {currentHealth?.error ? <p role="alert">{currentHealth.error}</p> : currentHealth?.summary ? <div role="status" className="space-y-2">
+              <p><strong>{currentHealth.summary.verified ? "Verified" : "Unverified"}</strong>{currentHealth.summary.verified ? " · Full snapshot" : " · Completeness unknown"}</p>
+              <dl className="text-small">{(["tasks", "notes", "papers", "researchGoals"] as const).map((key, i) => <div key={key}><dt>{labels[key]}</dt><dd>{currentHealth.summary?.counts[i]}</dd></div>)}</dl>
+              <p>{currentHealth.finding ?? "Check the saved file for preview findings."}</p>
+            </div> : <p role="status" className="text-small text-text-secondary">{currentHealth ? "Checking backup…" : "No backup checked yet."}</p>}
+          </Tabs.Content>
           <Tabs.Content value="clear" className="space-y-5 outline-hidden">{isDemoMode ? <><section className="rounded-surface border border-destructive bg-destructive-bg p-4"><div className="flex gap-3"><Trash2 className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden="true" /><div><h3 className="text-small font-medium text-destructive">Permanently clear research data</h3><p className="mt-1 text-small text-text-secondary">This deletes {exportCounts.notes} notes, {exportCounts.papers} papers, {exportCounts.ideas} ideas, {tasks.length} tasks, {Object.keys(topics).length} topics, and all topic connections and review quests from this account. This cannot be undone.</p></div></div></section><div className="flex justify-end"><button ref={clearButtonRef} onClick={() => { if (!isDemoMode) return; clearReceipt.current = null; setClearBackupStatus("idle"); setClearBackupError(""); setShowClearConfirm(true); }} disabled={!user?.id} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-destructive px-4 py-2 text-small font-medium text-destructive-foreground hover:bg-destructive-hover focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"><Trash2 className="h-4 w-4" aria-hidden="true" />Clear all data</button></div></> : <section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><h3 className="text-small font-medium text-text-primary">Clear all data is temporarily unavailable</h3><p className="mt-1 text-small text-text-secondary">Your data can still be downloaded. Open Export Data and choose Download Backup.</p></section>}
             {(isDemoMode || accountDeletionEnabled) && (
               <section className="space-y-3 rounded-surface border border-destructive p-4">

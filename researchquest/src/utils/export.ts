@@ -1,3 +1,4 @@
+import { summarizeBackup } from "./backupHealth";
 import { beginBackup, recordBackupDownload } from "../store/backupStore";
 import { readCompleteBackupSnapshot, readBackupGoals, readOwnedRows, readUnverifiedWorkspaceBackup } from "./backupRows";
 import { DEMO_USER_ID } from "../lib/demoData";
@@ -45,7 +46,7 @@ export interface ExportData {
     version: string;
     timestamp: string;
     appName: string;
-    consistency?: "unverified";
+    consistency?: "verified" | "unverified";
   };
   user: UserProfile | null;
   notes: Note[];
@@ -99,12 +100,12 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
     if (!snapshot || (includeResearchGoals && snapshot.researchGoals === undefined)) {
       const rows = snapshot ?? await readUnverifiedWorkspaceBackup(userId, entityPayload.user);
       const goals = includeResearchGoals ? await readBackupGoals(userId) : null;
-      downloadBackup({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }, { requireRestorable: true, unverified: true });
-      return { unverified: true };
+      const health = downloadBackup({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }, { requireRestorable: true, unverified: true });
+      return { unverified: true, health };
     }
-    downloadBackup(snapshot, { requireRestorable: true });
+    const health = downloadBackup(snapshot, { requireRestorable: true, verified: true });
     recordBackupDownload(userId, started);
-    return { unverified: false };
+    return { unverified: false, health };
   }
 
   const [topicNotesRes, topicPapersRes, topicIdeasRes, quests, researchGoals] = await Promise.all([
@@ -127,7 +128,7 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
 
   const topicIds = new Set(input.topics.map(({ id }) => id));
   const unverified = includeResearchGoals && researchGoals === null;
-  downloadBackup({
+  const health = downloadBackup({
     ...entityPayload,
     ...(researchGoals === null ? {} : { researchGoals }),
     topicNotes: (topicNotesRes.data ?? []) as TopicNoteLink[],
@@ -135,16 +136,16 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
     topicIdeas: (topicIdeasRes.data ?? []) as TopicIdeaLink[],
     ...(quests === null ? {} : { topicQuests: quests.filter(({ topic_id }) => topicIds.has(topic_id)) }),
   }, { unverified });
-  return { unverified };
+  return { unverified, health };
 }
 
-export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false, unverified = false } = {}) {
+export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false, unverified = false, verified = false } = {}) {
   const exportPayload: ExportData = {
     metadata: {
       version: "1.0",
       timestamp: new Date().toISOString(),
       appName: "ResearchQuest",
-      ...(unverified ? { consistency: "unverified" as const } : {}),
+      ...(unverified ? { consistency: "unverified" as const } : verified ? { consistency: "verified" as const } : {}),
     },
     user: data.user,
     notes: data.notes,
@@ -168,6 +169,7 @@ export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRest
     throw new Error(`This backup exceeds the ${MAX_FILE_SIZE_BYTES / (1024 * 1024)} MiB restore limit. Keep your original workspace for full recovery. Choosing fewer record types creates a partial backup and may omit linked records.`);
   }
   downloadFile(blob, filename, "application/json");
+  return summarizeBackup(exportPayload);
 }
 
 export function convertPapersToMarkdown(papers: Paper[]): string {
