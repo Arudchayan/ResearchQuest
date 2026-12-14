@@ -4,18 +4,29 @@ import ts from "typescript";
 
 const origin = "http://localhost:4188";
 const modulePath = "/idbCache.js";
-const source = ts.transpileModule(readFileSync("src/lib/idbCache.ts", "utf8"), {
+const transpileFixture = (file: string) => ts.transpileModule(readFileSync(file, "utf8"), {
   compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
 }).outputText;
+const fixtureModules = new Map([
+  [modulePath, transpileFixture("src/lib/idbCache.ts")],
+  ["/demoData", transpileFixture("src/lib/demoData.ts")],
+]);
 
 test("deleted account cannot be recached by a late tab or a reopened tab", async ({ context }) => {
   // Intercept the fixture origin entirely. This test has no backend or live account.
   await context.route(`${origin}/**`, async (route) => {
-    const module = new URL(route.request().url()).pathname === modulePath;
-    await route.fulfill({
-      contentType: module ? "application/javascript" : "text/html",
-      body: module ? source : "<!doctype html><title>Account cache fixture</title>",
-    });
+    const pathname = new URL(route.request().url()).pathname;
+    const source = fixtureModules.get(pathname);
+    if (source !== undefined) {
+      await route.fulfill({ contentType: "application/javascript", body: source });
+    } else if (pathname === "/") {
+      await route.fulfill({
+        contentType: "text/html",
+        body: "<!doctype html><title>Account cache fixture</title>",
+      });
+    } else {
+      await route.fulfill({ status: 404, body: "Fixture resource not found" });
+    }
   });
   // Simulate a tab that misses the broadcast; shared IndexedDB must enforce deletion.
   await context.addInitScript(() => {
