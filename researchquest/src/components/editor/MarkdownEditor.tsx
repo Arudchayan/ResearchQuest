@@ -54,8 +54,8 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   const { handleCopyMarkdown, handleCopyRichText, handleExport, handlePrint, saveNote } = useEditorActions({ content, title, previewRef, selectedNote, userId, updateNote, setSaveState });
 
   const handleCitationPicked = useCallback(
-    (citation: string, paper: Paper) => {
-      handleCitationSelect(citation, setCitationPickerOpen);
+    (citation: string, paper: Paper, append?: boolean) => {
+      handleCitationSelect(citation, setCitationPickerOpen, append);
       const note = useAppStore.getState().selectedNote;
       if (!note) return;
       const { next, changed } = appendUniqueId(note.linked_entity_ids, paper.id);

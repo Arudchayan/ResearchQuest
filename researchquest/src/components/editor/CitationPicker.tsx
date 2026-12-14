@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { EvidenceClipForm } from "./EvidenceClipForm";
 import { Command } from "cmdk";
 import { useShallow } from "zustand/react/shallow";
 import { BookOpen, Search } from "lucide-react";
@@ -9,7 +11,7 @@ import type { Paper } from "../../types/database";
 interface CitationPickerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSelect: (citation: string, paper: Paper) => void;
+  onSelect: (citation: string, paper: Paper, append?: boolean) => void;
 }
 
 export function CitationPicker({
@@ -20,7 +22,13 @@ export function CitationPicker({
   const userId = useAppStore(useShallow((state) => state.user?.id));
   const { papers, loading } = usePapers(userId);
 
+  const [capture, setCapture] = useState(false);
+  const [clipPaper, setClipPaper] = useState<Paper | null>(null);
   const handleSelect = (paper: Paper) => {
+    if (capture) {
+      setClipPaper(paper);
+      return;
+    }
     const year = extractYear(paper.publication_date);
 
     let firstAuthor = "Anonymous";
@@ -61,7 +69,29 @@ export function CitationPicker({
       onOpenChange={onOpenChange}
       label="Insert Citation"
     >
-      <div
+      {clipPaper && (
+        <EvidenceClipForm
+          paper={clipPaper}
+          onCancel={() => setClipPaper(null)}
+          onInsert={(clip) => {
+            onSelect(clip, clipPaper, true);
+            onOpenChange(false);
+          }}
+        />
+      )}
+      {!clipPaper && <div className="px-3 pt-3">
+        <button
+          type="button"
+          aria-pressed={capture}
+          className="rounded border border-border-moderate px-2 py-1 text-small"
+          onClick={() => setCapture(!capture)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") event.stopPropagation();
+          }}
+        >Capture evidence clip</button>
+        {capture && <p className="py-1 text-caption">Choose a paper to clip.</p>}
+      </div>}
+      {!clipPaper && <div
         className="flex items-center border-b border-border-subtle px-3"
         cmdk-input-wrapper=""
       >
@@ -70,9 +100,10 @@ export function CitationPicker({
           placeholder="Search papers by title, author, or year..."
           autoFocus
         />
-      </div>
+      </div>}
 
-      <Command.List>
+      <Command.List className={clipPaper ? "hidden" : undefined}>
+        {!clipPaper && <>
         <Command.Empty role="status" aria-live="polite">
           {loading ? "Loading library..." : "No papers found."}
         </Command.Empty>
@@ -95,6 +126,7 @@ export function CitationPicker({
             </Command.Item>
           ))}
         </Command.Group>
+        </>}
       </Command.List>
     </Command.Dialog>
   );

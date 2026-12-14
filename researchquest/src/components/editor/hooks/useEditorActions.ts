@@ -130,7 +130,8 @@ export function useEditorActions({ content, title, previewRef, selectedNote, use
     const noteId = selectedNoteId;
     setSaveState("saving");
     try {
-      const tagMatches = draftContent.match(/#(\w+)/g);
+      // Clip source fragments are link destinations, not note tags.
+      const tagMatches = draftContent.replace(/<https?:\/\/[^>\s]+>/g, "").match(/(?<!\\)#(\w+)/g);
       const tags = tagMatches
         ? [...new Set(tagMatches.map((tag) => tag.slice(1)))]
         : [];
