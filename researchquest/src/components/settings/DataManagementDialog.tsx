@@ -6,13 +6,15 @@ import { useShallow } from "zustand/react/shallow";
 import { toast } from "sonner";
 import { isDemoMode, supabase } from "../../lib/supabase";
 import { accountDeletionEnabled, deleteOwnAccount, resetDemoWorkspace } from "../../lib/accountDeletion";
+import { DEMO_USER_ID } from "../../lib/demoData";
 import { useAppStore } from "../../store/appStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { resetTopicsCache } from "../../hooks/useTopics";
 import { downloadClearBackup } from "../../utils/clearBackup";
+import { countBackupConflicts } from "../../utils/backupConflictCount";
 import { isBackupQuest } from "../../utils/backupQuest";
 import { readOwnedRows } from "../../utils/backupRows";
-import { exportData } from "../../utils/export";
+import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
 import { importData } from "../../utils/import";
 import { validateFileSize } from "../../utils/security";
 import type { Idea, Note, Paper } from "../../types/database";
@@ -28,7 +30,7 @@ type Selection = Record<EntityKey, boolean>;
 type Counts = Record<EntityKey, number>;
 
 type BackupData = {
-  metadata: { appName: "ResearchQuest"; timestamp?: string };
+  metadata: { appName: "ResearchQuest"; timestamp?: string; consistency?: unknown };
   notes: unknown[];
   papers: unknown[];
   ideas: unknown[];
@@ -98,8 +100,7 @@ async function readConflictCounts(checks: ConflictCheck[]): Promise<ConflictCoun
     const ids = rows.filter(hasStringId).map(({ id }) => id);
     if (ids.length === 0) return [table, 0] as const;
     try {
-      const { count, error } = await supabase.from(table).select("id", { count: "exact", head: true }).in("id", ids);
-      return [table, !error && count !== null && Number.isSafeInteger(count) && count >= 0 ? count : null] as const;
+      return [table, await countBackupConflicts(table, ids)] as const;
     } catch {
       return [table, null] as const;
     }
@@ -236,18 +237,25 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const resetImport = () => { setBackup(null); setImportFile(null); setConflictPreview(null); setImportResult(null); if (fileInputRef.current) fileInputRef.current.value = ""; };
 
   const [exportMessage, setExportMessage] = useState("");
+  const [exportNotice, setExportNotice] = useState("");
   const handleExport = async () => {
     setExportMessage("");
+    setExportNotice("");
     if (!user?.id) { setError(new Error("Unauthorized export attempt")); return; }
     try {
-      // A partly loaded library would silently drop its older rows from the backup.
-      const complete = async <T extends { id: string; user_id: string }>(key: PagedKey, loaded: T[]) =>
-        !exportSelection[key] ? [] : partialTables.includes(key) ? readOwnedRows<T>(key, user.id) : loaded;
+      const completeWorkspace = user.id !== DEMO_USER_ID && Object.values(exportSelection).every(Boolean);
+      // Full signed-in export reads one coherent server snapshot in exportData.
+      // For a selected-only export, #1614 still loads the older rows of included tables.
+      const selectedRows = async <T extends { id: string; user_id: string }>(key: PagedKey, loaded: T[]) => {
+        if (!exportSelection[key]) return [];
+        return !completeWorkspace && partialTables.includes(key) ? readOwnedRows<T>(key, user.id) : loaded;
+      };
       const [fullNotes, fullPapers, fullIdeas] = await Promise.all([
-        complete<Note>("notes", notes), complete<Paper>("papers", papers), complete<Idea>("ideas", ideas),
+        selectedRows<Note>("notes", notes), selectedRows<Paper>("papers", papers), selectedRows<Idea>("ideas", ideas),
       ]);
-      await exportData({ userId: user.id, user: exportSelection.user ? user : null, notes: fullNotes, papers: fullPapers, ideas: fullIdeas, tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
-      toast.success("Backup download started");
+      const result = await exportData({ userId: user.id, completeWorkspace, user: exportSelection.user ? user : null, notes: fullNotes, papers: fullPapers, ideas: fullIdeas, tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
+      if (result?.unverified) setExportNotice(UNVERIFIED_BACKUP_NOTICE);
+      else toast.success("Backup download started");
     } catch (caught) { setExportMessage(caught instanceof Error ? caught.message : "Backup export failed"); }
   };
 
@@ -416,13 +424,20 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
             </div>
             <div className="flex shrink-0 flex-col items-end justify-end gap-3 border-t border-border-subtle px-4 py-3 sm:flex-row sm:items-center sm:px-6">
               <p role="alert" className="w-full text-small text-destructive empty:sr-only sm:flex-1">{exportMessage}</p>
+              {exportNotice && <p role="status" className="w-full text-small text-text-secondary sm:flex-1">{exportNotice}</p>}
               <button type="button" onClick={handleExport} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"><Download className="h-4 w-4" aria-hidden="true" />Download Backup <span className="font-mono tabular-nums">({selectedCount(exportCounts, exportSelection)} records)</span></button>
             </div>
           </Tabs.Content>
           <Tabs.Content value="import" className="space-y-5 outline-hidden">
             <p role="alert" className="empty:sr-only text-small text-destructive">{validationMessage}</p>
             {isCheckingBackup && <p role="status" className="text-small text-text-secondary">Checking the backup for matching records…</p>}
-            {!backup ? <div role="button" tabIndex={0} aria-disabled={isCheckingBackup} onClick={(event) => { if (event.target === event.currentTarget) chooseBackupFile(); }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); chooseBackupFile(); } }} onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)} onDrop={(event) => { event.preventDefault(); setIsDragging(false); const [file] = event.dataTransfer.files; if (file) void processFile(file); }} aria-describedby="backup-upload-help" className={`flex min-h-72 flex-col items-center justify-center rounded-surface border-2 border-dashed p-6 text-center transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus ${isDragging ? "border-border-strong bg-bg-elevated" : "border-border-moderate bg-bg-base"}`}><Upload className="mb-4 h-8 w-8 text-text-secondary" aria-hidden="true" /><h3 className="font-serif text-subtitle text-text-primary">Upload Backup File</h3><p id="backup-upload-help" className="mt-2 max-w-md text-small text-text-secondary">Drag a ResearchQuest JSON backup here, or use the button below. Press Enter or Space when this area is focused to select a file.</p><button type="button" aria-disabled={isCheckingBackup} onClick={chooseBackupFile} className="mt-5 min-h-10 rounded-control border border-border-moderate bg-bg-surface px-4 py-2 text-small font-medium text-text-primary transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Select backup file</button><input ref={fileInputRef} type="file" accept="application/json,.json" onChange={(event) => { const [file] = Array.from(event.target.files ?? []); if (file) void processFile(file); }} className="sr-only" aria-label="Select a ResearchQuest JSON backup" /></div> : <div className="space-y-5"><section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><div className="flex items-start justify-between gap-3"><div className="flex gap-3"><FileJson className="mt-0.5 h-5 w-5 shrink-0 text-info" aria-hidden="true" /><div><h3 className="text-small font-medium text-text-primary">{importFile?.name}</h3><p className="mt-1 text-caption text-text-secondary">Backup from {backup.metadata.timestamp ? new Date(backup.metadata.timestamp).toLocaleDateString() : "an unknown date"}</p></div></div><button onClick={resetImport} disabled={isCheckingBackup} className="text-caption font-medium text-text-secondary underline hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Remove</button></div></section>{importResult ? <section className="rounded-surface border border-success bg-success-bg p-4"><p className="text-small font-medium text-success">Import complete</p><p className="mt-1 text-small text-text-secondary">Added {importResult.imported} records. Preserved {importResult.skipped} matching existing records.</p><div className="mt-4 flex justify-end"><button onClick={onClose} className="min-h-10 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Done</button></div></section> : <><section><h3 className="text-small font-medium text-text-primary">Import preview</h3><p className="mt-1 text-small text-text-secondary">Choose exactly what to add. {countLabel(selectedRecords, "record", "records")} selected.</p><div className="mt-3">{checkboxes(importCounts, importSelection, (key, checked) => setImportSelection((current) => ({ ...current, [key]: checked })), "found")}</div></section><section className="rounded-surface border border-warning bg-warning-bg p-4"><div className="flex gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" /><div><p className="text-small font-medium text-warning">Conflict policy: preserve existing on conflict</p><p className="mt-1 text-small text-text-secondary">{verified && `${countLabel(skippedRecords, "matching-ID record", "matching-ID records")} will be skipped. `}Existing data is never replaced.</p>
+            {!backup ? <div role="button" tabIndex={0} aria-disabled={isCheckingBackup} onClick={(event) => { if (event.target === event.currentTarget) chooseBackupFile(); }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); chooseBackupFile(); } }} onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)} onDrop={(event) => { event.preventDefault(); setIsDragging(false); const [file] = event.dataTransfer.files; if (file) void processFile(file); }} aria-describedby="backup-upload-help" className={`flex min-h-72 flex-col items-center justify-center rounded-surface border-2 border-dashed p-6 text-center transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus ${isDragging ? "border-border-strong bg-bg-elevated" : "border-border-moderate bg-bg-base"}`}><Upload className="mb-4 h-8 w-8 text-text-secondary" aria-hidden="true" /><h3 className="font-serif text-subtitle text-text-primary">Upload Backup File</h3><p id="backup-upload-help" className="mt-2 max-w-md text-small text-text-secondary">Drag a ResearchQuest JSON backup here, or use the button below. Press Enter or Space when this area is focused to select a file.</p><button type="button" aria-disabled={isCheckingBackup} onClick={chooseBackupFile} className="mt-5 min-h-10 rounded-control border border-border-moderate bg-bg-surface px-4 py-2 text-small font-medium text-text-primary transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Select backup file</button><input ref={fileInputRef} type="file" accept="application/json,.json" onChange={(event) => { const [file] = Array.from(event.target.files ?? []); if (file) void processFile(file); }} className="sr-only" aria-label="Select a ResearchQuest JSON backup" /></div> : <div className="space-y-5"><section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><div className="flex items-start justify-between gap-3"><div className="flex gap-3"><FileJson className="mt-0.5 h-5 w-5 shrink-0 text-info" aria-hidden="true" /><div><h3 className="text-small font-medium text-text-primary">{importFile?.name}</h3><p className="mt-1 text-caption text-text-secondary">Backup from {backup.metadata.timestamp ? new Date(backup.metadata.timestamp).toLocaleDateString() : "an unknown date"}</p></div></div><button onClick={resetImport} disabled={isCheckingBackup} className="text-caption font-medium text-text-secondary underline hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Remove</button></div></section>
+            {!importResult && backup.metadata.consistency === "unverified" && (
+              <p role="status" className="rounded-surface border border-warning bg-warning-bg p-4 text-small text-warning">
+                This backup may be incomplete. You can restore the records it contains.
+              </p>
+            )}
+            {importResult ? <section className="rounded-surface border border-success bg-success-bg p-4"><p className="text-small font-medium text-success">Import complete</p><p className="mt-1 text-small text-text-secondary">Added {importResult.imported} records. Preserved {importResult.skipped} matching existing records.</p><div className="mt-4 flex justify-end"><button onClick={onClose} className="min-h-10 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Done</button></div></section> : <><section><h3 className="text-small font-medium text-text-primary">Import preview</h3><p className="mt-1 text-small text-text-secondary">Choose exactly what to add. {countLabel(selectedRecords, "record", "records")} selected.</p><div className="mt-3">{checkboxes(importCounts, importSelection, (key, checked) => setImportSelection((current) => ({ ...current, [key]: checked })), "found")}</div></section><section className="rounded-surface border border-warning bg-warning-bg p-4"><div className="flex gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" /><div><p className="text-small font-medium text-warning">Conflict policy: preserve existing on conflict</p><p className="mt-1 text-small text-text-secondary">{verified && `${countLabel(skippedRecords, "matching-ID record", "matching-ID records")} will be skipped. `}Existing data is never replaced.</p>
               {verified && skippedTopicLinks > 0 && <p className="mt-1 text-small text-text-secondary">{countLabel(skippedTopicLinks, "matching topic connection", "matching topic connections")} will also be skipped.</p>}
             </div></div></section>
             {retryCategories.length > 0 && (

@@ -153,7 +153,7 @@ describe("DataManagementDialog", () => {
     expect(mockDeleteOwnAccount).not.toHaveBeenCalled();
   });
 
-  it("exports every row and counts from the server when only a page of notes is loaded", async () => {
+  it("loads older included rows for a selected-only export and preserves the server count", async () => {
     const user = userEvent.setup();
     const allNotes = [{ id: "n1", user_id: "test-user" }, { id: "n0", user_id: "test-user" }];
     useLibraryPagingStore.getState().setPage("notes", {
@@ -165,22 +165,28 @@ describe("DataManagementDialog", () => {
     render(<DataManagementDialog open={true} onClose={onClose} />);
     const download = screen.getByRole("button", { name: /Download Backup/ });
     await waitFor(() => expect(download).toHaveTextContent("(2 records)"));
+    await user.click(screen.getByRole("checkbox", { name: /Profile and progress/ }));
     await user.click(download);
 
     await waitFor(() => expect(mockExportData).toHaveBeenCalled());
     expect(mockReadOwnedRows).toHaveBeenCalledWith("notes", "test-user");
     expect(mockReadOwnedRows).not.toHaveBeenCalledWith("papers", expect.anything());
-    expect(mockExportData.mock.calls[0][0]).toMatchObject({ notes: allNotes });
+    expect(mockExportData.mock.calls[0][0]).toMatchObject({ notes: allNotes, user: null, completeWorkspace: false });
   });
 
-  it("exports the loaded rows without a server read when the library is fully loaded", async () => {
+  it("delegates an all-selected export to the complete reader without fetching a table twice", async () => {
     const user = userEvent.setup();
+    useLibraryPagingStore.getState().setPage("notes", {
+      loadOlder: vi.fn(), loading: false, done: false, error: null,
+    });
+    mockHeadCount.mockImplementation(async (table) => ({ count: table === "notes" ? 2 : null, error: null }));
     render(<DataManagementDialog open={true} onClose={onClose} />);
-    await user.click(screen.getByRole("button", { name: /Download Backup/ }));
+    const download = screen.getByRole("button", { name: /Download Backup/ });
+    await waitFor(() => expect(download).toHaveTextContent("(2 records)"));
+    await user.click(download);
     await waitFor(() => expect(mockExportData).toHaveBeenCalled());
     expect(mockReadOwnedRows).not.toHaveBeenCalled();
-    expect(mockHeadCount).not.toHaveBeenCalled();
-    expect(mockExportData.mock.calls[0][0]).toMatchObject({ notes: [{ id: "n1" }] });
+    expect(mockExportData.mock.calls[0][0]).toMatchObject({ completeWorkspace: true, notes: [{ id: "n1" }] });
   });
 
   it("switches to Import tab", async () => {
@@ -235,6 +241,18 @@ describe("DataManagementDialog", () => {
     await user.upload(screen.getByLabelText("Select a ResearchQuest JSON backup"), file);
     return user;
   }
+
+  it.each([true, false])("keeps backups importable with or without the advisory marker (%s)", async (marked) => {
+    await uploadBackup({
+      metadata: { appName: "ResearchQuest", ...(marked ? { consistency: "unverified" } : {}) },
+      notes: [{ id: "new-note" }],
+    });
+    expect(await screen.findByRole("button", { name: "Import 1 new record" })).toBeEnabled();
+    expect(screen.getByText("backup.json")).toBeVisible();
+    const notice = screen.queryByText("This backup may be incomplete. You can restore the records it contains.");
+    expect(notice !== null && document.body.contains(notice) && !notice.hidden).toBe(marked);
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
 
   it("offers only cancellation when every selected record already exists", async () => {
     const user = await uploadBackup({ notes: [{ id: "existing-note" }], papers: [{ id: "existing-paper" }] });

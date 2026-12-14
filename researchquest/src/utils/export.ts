@@ -1,10 +1,12 @@
-import { readOwnedRows } from "./backupRows";
+import { beginBackup, recordBackupDownload } from "../store/backupStore";
+import { readCompleteBackupSnapshot, readOwnedRows, readUnverifiedWorkspaceBackup } from "./backupRows";
+import { DEMO_USER_ID } from "../lib/demoData";
 import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest } from "../types/database";
 import { generateBibTeX } from "./citation";
 import { supabase } from "../lib/supabase";
 import { logger } from "./logger";
 import { deriveTitleFromMarkdown } from "./text";
-import { MAX_FILE_SIZE_BYTES, validateFileSize } from "./security";
+import { MAX_FILE_SIZE_BYTES } from "./security";
 import { formatDueDate } from "./time";
 
 /** Rows from `topic_notes` (export/import backup). */
@@ -42,6 +44,7 @@ export interface ExportData {
     version: string;
     timestamp: string;
     appName: string;
+    consistency?: "unverified";
   };
   user: UserProfile | null;
   notes: Note[];
@@ -83,8 +86,23 @@ export type ExportDataInput = Omit<
 /**
  * Builds a full backup JSON and triggers download, including topic junction rows.
  */
-export async function exportData(input: ExportDataInput & { userId: string }) {
-  const { userId, ...entityPayload } = input;
+export const UNVERIFIED_BACKUP_NOTICE =
+  "Backup download started. A full snapshot is unavailable, so this copy may be incomplete. Your reminder was not cleared.";
+
+export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean }) {
+  const { userId, completeWorkspace, ...entityPayload } = input;
+  if (completeWorkspace && userId !== DEMO_USER_ID) {
+    const started = beginBackup(userId);
+    const snapshot = await readCompleteBackupSnapshot(userId);
+    if (!snapshot) {
+      const fallback = await readUnverifiedWorkspaceBackup(userId, entityPayload.user);
+      downloadBackup(fallback, { requireRestorable: true, unverified: true });
+      return { unverified: true };
+    }
+    downloadBackup(snapshot, { requireRestorable: true });
+    recordBackupDownload(userId, started);
+    return { unverified: false };
+  }
 
   const [topicNotesRes, topicPapersRes, topicIdeasRes, quests] = await Promise.all([
     supabase.from("topic_notes").select("*").eq("user_id", userId),
@@ -111,24 +129,23 @@ export async function exportData(input: ExportDataInput & { userId: string }) {
     topicIdeas: (topicIdeasRes.data ?? []) as TopicIdeaLink[],
     ...(quests === null ? {} : { topicQuests: quests.filter(({ topic_id }) => topicIds.has(topic_id)) }),
   });
+  return { unverified: false };
 }
 
-export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false } = {}) {
+export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false, unverified = false } = {}) {
   const exportPayload: ExportData = {
     metadata: {
       version: "1.0",
       timestamp: new Date().toISOString(),
       appName: "ResearchQuest",
+      ...(unverified ? { consistency: "unverified" as const } : {}),
     },
     ...data,
   };
 
   const jsonString = requireRestorable ? JSON.stringify(exportPayload) : JSON.stringify(exportPayload, null, 2);
-  if (requireRestorable && !validateFileSize(new File([jsonString], "backup.json")).valid) {
-    throw new Error("This backup exceeds the import size limit. No backup was downloaded.");
-  }
   const dateStr = new Date().toISOString().split("T")[0];
-  const filename = `researchquest_backup_${dateStr}.json`;
+  const filename = `researchquest_backup${unverified ? "_unverified" : ""}_${dateStr}.json`;
 
   const blob = new Blob([jsonString], { type: "application/json" });
   if (blob.size > MAX_FILE_SIZE_BYTES) {
