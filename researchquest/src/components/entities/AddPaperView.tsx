@@ -1,3 +1,4 @@
+import type { PaperShareDraft } from "../../lib/paperShareTarget";
 import { useState, useCallback } from "react";
 import { BookOpen, CheckCircle2, Info, LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -19,6 +20,7 @@ import { ManualEntryTab, type ManualEntryErrors } from "./AddPaperTabs/ManualEnt
 import { BibTeXImportTab } from "./AddPaperTabs/BibTeXImportTab";
 
 interface AddPaperViewProps {
+  shareDraft?: PaperShareDraft;
   onAdd: (paperData: PaperDraft) => Promise<Paper | null>;
   onAddBatch?: (papersData: PaperDraft[]) => Promise<Paper[]>;
   onExistingPaper?: (paper: Paper) => void;
@@ -82,8 +84,8 @@ function toDraftAndWarning(
   return { draft: built as PaperDraft };
 }
 
-export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, searchByQuery }: AddPaperViewProps) {
-  const [activeTab, setActiveTab] = useState<"doi" | "search" | "manual" | "import">("doi");
+export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, searchByQuery, shareDraft }: AddPaperViewProps) {
+  const [activeTab, setActiveTab] = useState<"doi" | "search" | "manual" | "import">(shareDraft && !shareDraft.doi ? "manual" : "doi");
   const [successMessage, setSuccessMessage] = useState("");
   const [isAdding, setIsAdding] = useState(false);
   const [duplicatePaper, setDuplicatePaper] = useState<Paper | null>(null);
@@ -118,7 +120,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
   } = useBibTeXImport(onAdd, onAddBatch);
 
   // DOI State
-  const [doiInput, setDoiInput] = useState("");
+  const [doiInput, setDoiInput] = useState(shareDraft?.doi ?? "");
 
   // Search State
   const [searchQuery, setSearchQuery] = useState("");
@@ -127,10 +129,10 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
 
   // Manual State
-  const [manualTitle, setManualTitle] = useState("");
+  const [manualTitle, setManualTitle] = useState(shareDraft?.title ?? "");
   const [manualAuthors, setManualAuthors] = useState("");
   const [manualDoi, setManualDoi] = useState("");
-  const [manualUrl, setManualUrl] = useState("");
+  const [manualUrl, setManualUrl] = useState(shareDraft?.url ?? "");
   const [manualLoading, setManualLoading] = useState(false);
   const [manualErrors, setManualErrors] = useState<ManualEntryErrors>({});
   const [hasSearchedDOI, setHasSearchedDOI] = useState(false);
@@ -349,6 +351,9 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
 
   return (
     <div className="p-6 max-w-5xl mx-auto">
+      {shareDraft?.error && (
+        <p role="alert" className="mb-4 text-destructive">{shareDraft.error}</p>
+      )}
       <div className="mb-8 flex items-center gap-3">
         <div className="p-3 bg-primary-100 dark:bg-primary-900/20 rounded-lg">
           <BookOpen className="w-6 h-6 text-primary-600" />

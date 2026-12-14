@@ -14,6 +14,7 @@ const manifest = JSON.parse(readFileSync(resolve(publicDir, "manifest.json"), "u
   lang: string;
   categories: string[];
   icons: { src: string; type: string; sizes: string; purpose: string }[];
+  share_target: { action: string; method: string; enctype: string; params: Record<string, string> };
   shortcuts: { name: string; url: string }[];
 };
 
@@ -62,4 +63,13 @@ it("links shortcuts to real views within scope", () => {
     expect(url.startsWith(manifest.scope)).toBe(true);
     return parseRoute(url);
   })).toEqual(["notes", "papers", "focus"].map(view => ({ view, itemId: null, isValid: true })));
+});
+
+it("registers the read-only share landing route within scope", () => {
+  expect(manifest.share_target).toEqual({
+    action: "/add-paper", method: "GET", enctype: "application/x-www-form-urlencoded",
+    params: { title: "title", text: "text", url: "url" },
+  });
+  expect(manifest.share_target.action.startsWith(manifest.scope)).toBe(true);
+  expect(parseRoute(manifest.share_target.action)).toEqual({ view: "papers", itemId: null, isValid: true });
 });
