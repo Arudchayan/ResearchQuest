@@ -91,7 +91,7 @@ const ENTITY_CONFIGS: Record<EntityResource, EntityConfig> = {
     table: "tasks",
     scopeResource: "tasks",
     select:
-      "id, user_id, title, description, completed, subtasks, priority, category, project_id, source_idea_id, due_date, created_at, updated_at",
+      "id, user_id, title, description, completed, subtasks, priority, category, project_id, due_date, created_at, updated_at",
     orderColumn: "due_date",
   },
   goals: {
@@ -606,6 +606,7 @@ async function handleList(
   req: Request,
   route: EntityRouteMatch,
   corsHeaders: Record<string, string>,
+  projection: string,
 ): Promise<Response> {
   const config = configFor(route.resource);
   const url = new URL(req.url);
@@ -620,7 +621,7 @@ async function handleList(
 
   const query = ctx.supabaseAdmin
     .from(config.table)
-    .select(config.select)
+    .select(projection)
     .eq("user_id", ctx.userId)
     .order(config.orderColumn, { ascending: false, nullsFirst: false });
   if (route.resource === "notes" || route.resource === "papers" || route.resource === "ideas") {
@@ -645,6 +646,7 @@ async function handleGet(
   ctx: AuthContext,
   route: EntityRouteMatch,
   corsHeaders: Record<string, string>,
+  projection: string,
 ): Promise<Response> {
   if (!route.id || !isValidUuid(route.id)) {
     return invalidIdResponse(corsHeaders);
@@ -653,7 +655,7 @@ async function handleGet(
 
   const { data, error } = await ctx.supabaseAdmin
     .from(config.table)
-    .select(config.select)
+    .select(projection)
     .eq("id", route.id)
     .eq("user_id", ctx.userId)
     .maybeSingle();
@@ -830,6 +832,7 @@ async function createEntity(
   ctx: AuthContext,
   resource: EntityResource,
   payload: Record<string, unknown>,
+  projection: string,
 ): Promise<{ data: Record<string, unknown> | null; error: unknown | null }> {
   const config = configFor(resource);
 
@@ -864,7 +867,7 @@ async function createEntity(
   const { data, error } = await ctx.supabaseAdmin
     .from(config.table)
     .insert(payload)
-    .select(config.select)
+    .select(projection)
     .single();
 
   const row = rowOrNull(data);
@@ -880,6 +883,7 @@ async function handleCreate(
   req: Request,
   route: EntityRouteMatch,
   corsHeaders: Record<string, string>,
+  projection: string,
 ): Promise<Response> {
   const body = await parseJsonBody(req, corsHeaders);
   if (body instanceof Response) return body;
@@ -903,6 +907,7 @@ async function handleCreate(
     ctx,
     route.resource,
     validation.payload,
+    projection,
   );
   if (error || !data) {
     console.error(`create ${route.resource}`, error);
@@ -991,6 +996,7 @@ async function handleUpdate(
   req: Request,
   route: EntityRouteMatch,
   corsHeaders: Record<string, string>,
+  projection: string,
 ): Promise<Response> {
   if (!route.id || !isValidUuid(route.id)) {
     return invalidIdResponse(corsHeaders);
@@ -1029,7 +1035,7 @@ async function handleUpdate(
       .update(validation.payload)
       .eq("id", route.id)
       .eq("user_id", ctx.userId)
-      .select(config.select)
+      .select(projection)
       .maybeSingle();
     data = rowOrNull(result.data);
     error = result.error ?? null;
@@ -1117,6 +1123,7 @@ async function handleBatchCreate(
   req: Request,
   route: EntityRouteMatch,
   corsHeaders: Record<string, string>,
+  projection: string,
 ): Promise<Response> {
   const body = await parseJsonBody(req, corsHeaders);
   if (body instanceof Response) return body;
@@ -1141,7 +1148,7 @@ async function handleBatchCreate(
       continue;
     }
 
-    const created = await createEntity(ctx, route.resource, validation.payload);
+    const created = await createEntity(ctx, route.resource, validation.payload, projection);
     if (created.error || !created.data) {
       errors.push({ index, error: postgrestMessage(created.error) });
       continue;
@@ -1296,19 +1303,36 @@ export async function handleEntityRoute(
   );
   if (denied) return denied;
 
+  let projection = configFor(route.resource).select;
+  if (route.resource === "tasks" && route.action !== "delete") {
+    // Check before writes: never try an insert or update twice. GET with a
+    // zero-row limit preserves PostgREST's error code without reading task data.
+    const { error } = await ctx.supabaseAdmin.from("tasks")
+      .select("source_idea_id").eq("user_id", ctx.userId).limit(0);
+    if (!error) {
+      projection += ", source_idea_id";
+    } else if (
+      !(error.code === "42703" || error.code === "PGRST204") ||
+      !/\bsource_idea_id\b/.test(error.message)
+    ) {
+      console.error("tasks projection probe", error);
+      return errorResponse("INTERNAL_ERROR", "Could not read task schema", 500, corsHeaders);
+    }
+  }
+
   switch (route.action) {
     case "list":
-      return await handleList(ctx, req, route, corsHeaders);
+      return await handleList(ctx, req, route, corsHeaders, projection);
     case "get":
-      return await handleGet(ctx, route, corsHeaders);
+      return await handleGet(ctx, route, corsHeaders, projection);
     case "create":
-      return await handleCreate(ctx, req, route, corsHeaders);
+      return await handleCreate(ctx, req, route, corsHeaders, projection);
     case "update":
-      return await handleUpdate(ctx, req, route, corsHeaders);
+      return await handleUpdate(ctx, req, route, corsHeaders, projection);
     case "delete":
       return await handleDelete(ctx, req, route, corsHeaders);
     case "batchCreate":
-      return await handleBatchCreate(ctx, req, route, corsHeaders);
+      return await handleBatchCreate(ctx, req, route, corsHeaders, projection);
     case "attach":
     case "detach":
       return await handleTopicAttachDetach(ctx, req, route, corsHeaders);

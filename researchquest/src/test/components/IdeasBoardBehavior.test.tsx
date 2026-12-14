@@ -29,6 +29,10 @@ const mocks = vi.hoisted(() => ({
   toastDismiss: vi.fn(),
 }));
 
+vi.mock("../../lib/supabase", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/supabase")>()),
+  isDemoMode: true,
+}));
 vi.mock("../../store/appStore", () => ({ useAppStore: mocks.useAppStore }));
 vi.mock("../../hooks/useIdeas", () => ({
   useIdeas: () => ({

@@ -18,6 +18,7 @@ const {
   setSelectedNoteMock,
   setSelectedTaskMock,
   findPromotedTaskMock,
+  promotionAvailabilityMock,
   setSelectedIdeaMock,
   setCurrentViewMock,
 } = vi.hoisted(() => ({
@@ -33,6 +34,7 @@ const {
   setSelectedNoteMock: vi.fn(),
   setSelectedTaskMock: vi.fn(),
   findPromotedTaskMock: vi.fn(),
+  promotionAvailabilityMock: vi.fn(),
   setSelectedIdeaMock: vi.fn(),
   setCurrentViewMock: vi.fn(),
 }));
@@ -50,11 +52,13 @@ vi.mock("../../hooks/useTasks", () => ({
 }));
 
 vi.mock("../../lib/supabase", () => ({
+  isDemoMode: false,
   supabase: {
     from: () => ({
       select: () => ({
         eq: () => ({
           eq: () => ({ maybeSingle: findPromotedTaskMock }),
+          limit: promotionAvailabilityMock,
         }),
       }),
     }),
@@ -193,6 +197,7 @@ describe("Idea pipeline: promote to task (idea cards)", () => {
     updateIdeaMock.mockReset().mockResolvedValue(true);
     createTaskMock.mockReset().mockResolvedValue(mockTask);
     findPromotedTaskMock.mockReset().mockResolvedValue({ data: null });
+    promotionAvailabilityMock.mockReset().mockResolvedValue({ error: null });
     setSelectedTaskMock.mockReset();
     createNoteMock.mockReset().mockResolvedValue(mockNote);
     toastSuccessMock.mockReset();
@@ -269,6 +274,18 @@ describe("Idea pipeline: promote to task (idea cards)", () => {
     expect(updateIdeaMock).not.toHaveBeenCalled();
   });
 
+  it("does not create an unlinked task or advance the idea when the schema is unavailable", async () => {
+    promotionAvailabilityMock.mockResolvedValueOnce({ error: new Error("missing column") });
+    render(<IdeasBoard />);
+    fireEvent.click(screen.getByRole("button", { name: "Promote to task" }));
+    await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith(expect.stringContaining("Idea promotion is unavailable")));
+    expect(createTaskMock).not.toHaveBeenCalled();
+    expect(updateIdeaMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Promote to task" }));
+    await waitFor(() => expect(createTaskMock).toHaveBeenCalledTimes(1));
+    expect(createTaskMock).toHaveBeenCalledWith(expect.objectContaining({ source_idea_id: seedIdea.id }));
+  });
+
   it("opens the existing task when another browser wins the insert race", async () => {
     const linkedTask = { ...mockTask, source_idea_id: seedIdea.id };
     createTaskMock.mockResolvedValueOnce(null);
@@ -323,6 +340,7 @@ describe("Idea pipeline: IdeaDetailView actions", () => {
     updateIdeaMock.mockReset().mockResolvedValue(true);
     createTaskMock.mockReset().mockResolvedValue(mockTask);
     findPromotedTaskMock.mockReset().mockResolvedValue({ data: null });
+    promotionAvailabilityMock.mockReset().mockResolvedValue({ error: null });
     setSelectedTaskMock.mockReset();
     createNoteMock.mockReset().mockResolvedValue(mockNote);
     toastSuccessMock.mockReset();

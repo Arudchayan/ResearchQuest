@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { IDEA_STAGES } from "../components/ideas/ideaStages";
 import { navigateToView } from "../lib/softNavigation";
-import { supabase } from "../lib/supabase";
+import { isDemoMode, supabase } from "../lib/supabase";
 import { useAppStore } from "../store/appStore";
 import type { Idea, IdeaStage, Task } from "../types/database";
 
@@ -38,6 +38,19 @@ export function useIdeaTaskPromotion(createTask: CreateTask, updateIdea: UpdateI
     inFlight.current = true;
     setPendingIdeaId(idea.id);
     try {
+      if (!isDemoMode) {
+        const { error } = await supabase.from("tasks")
+          .select("source_idea_id", { head: true })
+          .eq("user_id", userId)
+          .limit(0);
+        if (useAppStore.getState().user?.id !== userId) return;
+        if (error) {
+          toast.error("Idea promotion is unavailable right now. Try again later; you can still create tasks in Tasks.");
+          return;
+        }
+      }
+      // Never create an unlinked task as a fallback: a second click could
+      // duplicate it, and the next migration cannot safely recover its source.
       const created = await createTask({
         title: idea.title,
         ...(idea.description ? { description: idea.description.slice(0, 1000) } : {}),
