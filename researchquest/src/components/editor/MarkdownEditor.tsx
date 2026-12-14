@@ -2,6 +2,7 @@ import { useEffect, useCallback, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
 import { CitationPicker } from "./CitationPicker";
 import { TopicSelector } from "../topics/TopicSelector";
+import { NOTE_BODY_MAX_LENGTH } from "../../hooks/useNotes";
 import { persistedNoteTitle } from "../../utils/text";
 import { appendUniqueId } from "../../utils/collections";
 import { useAppStore } from "../../store/appStore";
@@ -26,6 +27,7 @@ interface MarkdownEditorProps {
 
 export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   const editorViewRef = useRef<EditorView | null>(null);
+  const pendingClips = useRef<Array<{ noteId: string; paperId: string; clip: string }>>([]);
   const previewRef = useRef<HTMLDivElement>(null);
   const [citationPickerOpen, setCitationPickerOpen] = useState(false);
 
@@ -51,12 +53,21 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
 
   const { applyFormatting, handleCitationSelect } = useFormatting(editorViewRef);
   const { linkDialogOpen, openLinkDialog, closeLinkDialog, handleLinkSubmit, linkTextValue, setLinkTextValue, linkUrlValue, setLinkUrlValue, linkError, linkUrlInputRef } = useLinkDialog(editorViewRef);
-  const { handleCopyMarkdown, handleCopyRichText, handleExport, handlePrint, saveNote } = useEditorActions({ content, title, previewRef, selectedNote, userId, updateNote, setSaveState });
+  const { handleCopyMarkdown, handleCopyRichText, handleExport, handlePrint, saveNote } = useEditorActions({ content, title, previewRef, selectedNote, userId, updateNote, setSaveState, pendingClips });
 
   const handleCitationPicked = useCallback(
-    (citation: string, paper: Paper) => {
-      handleCitationSelect(citation, setCitationPickerOpen);
+    (citation: string, paper: Paper, append?: boolean) => {
       const note = useAppStore.getState().selectedNote;
+      if (append) {
+        const end = editorViewRef.current?.state.doc.length;
+        if (!note || end === undefined || end + (end ? 2 : 0) + citation.length + 1 > NOTE_BODY_MAX_LENGTH) {
+          return false;
+        }
+        pendingClips.current.push({ noteId: note.id, paperId: paper.id, clip: citation });
+        handleCitationSelect(citation, setCitationPickerOpen, true);
+        return true;
+      }
+      handleCitationSelect(citation, setCitationPickerOpen);
       if (!note) return;
       const { next, changed } = appendUniqueId(note.linked_entity_ids, paper.id);
       if (!changed) return;
