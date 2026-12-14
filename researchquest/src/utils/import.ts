@@ -136,6 +136,21 @@ export async function importData(
     };
   }
 
+  // Fail closed before writing any collection, including when Ideas are
+  // deselected: clearing a source link still needs the destination column.
+  if (data.tasks.some((task) => task.source_idea_id)) {
+    const { error } = await supabase.from("tasks")
+      .select("source_idea_id", { head: true })
+      .eq("user_id", userId)
+      .limit(0);
+    if (error) {
+      logger.error("Backup task provenance preflight failed", error);
+      const message = "Task links could not be verified. Nothing was imported. Try again later or exclude Tasks.";
+      toast.error(message);
+      return { success: false, error: message };
+    }
+  }
+
   const taskPayloadHasChecklists = data.tasks.some((task) => task.subtasks !== undefined);
   const canWriteChecklists = !taskPayloadHasChecklists || await taskChecklistAvailable(userId);
   if (!canWriteChecklists && data.tasks.some((task) => (task.subtasks?.length ?? 0) > 0)) {
@@ -171,6 +186,10 @@ export async function importData(
   };
 
   try {
+    // Resolve existing source links before any upserts so lookup errors
+    // cannot leave earlier backup collections partially restored.
+    const tasks = await prepareImportedTasks(data, userId, canWriteChecklists);
+
     if (data.topics.length > 0) {
       const topics = data.topics.map((t) => ({
         id: t.id,
@@ -198,10 +217,7 @@ export async function importData(
       await upsertOnId("ideas", ideas);
     }
 
-    if (data.tasks.length > 0) {
-      const tasks = await prepareImportedTasks(data, userId, canWriteChecklists);
-      await upsertOnId("tasks", tasks);
-    }
+    await upsertOnId("tasks", tasks);
 
     if (data.researchGoals?.length) {
       const goals = await restoreBackupGoals(data.researchGoals, userId);

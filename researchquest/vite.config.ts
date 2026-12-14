@@ -90,6 +90,7 @@ export default defineConfig(({ mode, command }) => {
         allow: [__dirname, ...fontsourceAllowlist],
       },
     },
+    esbuild: { legalComments: "eof" },
     build: {
       rollupOptions: {
         output: {

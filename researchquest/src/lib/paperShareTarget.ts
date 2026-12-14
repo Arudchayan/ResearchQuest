@@ -1,0 +1,68 @@
+import { DOI_PATTERN, normalizeDoi } from "../utils/paperUtils";
+
+export const PAPER_SHARE_PATH = "/add-paper";
+
+export type PaperShareDraft = {
+  doi?: string;
+  title?: string;
+  url?: string;
+  error?: string;
+};
+
+function safeSharedUrl(link: string): URL | null {
+  if (link.length > 2048 || !/^https?:\/\//i.test(link) || /\s/.test(link)) return null;
+  if (Array.from(link).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) return null;
+  try {
+    const url = new URL(link);
+    return url.username || url.password ? null : url;
+  } catch {
+    return null;
+  }
+}
+
+export function parsePaperShare(search: string): PaperShareDraft {
+  const invalid = { error: "Could not use the shared link. Share an HTTP or HTTPS link, or enter the paper manually." };
+  if (search.length > 16_384) return invalid;
+  const params = new URLSearchParams(search);
+  const title = params.get("title")?.trim() ?? "";
+  const body = params.get("text")?.trim() ?? "";
+  const explicit = params.get("url")?.trim() ?? "";
+  if (title.length > 500 || body.length > 4096) return invalid;
+
+  // Android may put the link in text or title rather than the URL field.
+  const linkPattern = /(?:^|\s)((?:[a-z][a-z\d+.-]*:\/\/|javascript:|data:|file:)\S+)/i;
+  const embedded = linkPattern.exec(body)?.[1] ?? linkPattern.exec(title)?.[1];
+  const link = explicit || embedded;
+  if (!link) {
+    const doi = normalizeDoi(body);
+    if (DOI_PATTERN.test(doi) && doi.length <= 512) return { doi };
+    return title ? { title } : invalid;
+  }
+  const url = safeSharedUrl(link);
+  if (!url) return invalid;
+  if (["doi.org", "dx.doi.org"].includes(url.hostname)) {
+    try {
+      const doi = normalizeDoi(decodeURIComponent(url.pathname.slice(1)));
+      if (DOI_PATTERN.test(doi) && doi.length <= 512) return { doi };
+    } catch {
+      return invalid;
+    }
+  }
+  return { url: url.href, title: title === link ? undefined : title };
+}
+
+// Only in this document: remove the share parameters before auth renders,
+// keep them across in-page sign-in, then hand them off to the form once.
+let pending: PaperShareDraft | undefined;
+
+export function capturePaperShare(): void {
+  if (window.location.pathname !== PAPER_SHARE_PATH) return;
+  pending = parsePaperShare(window.location.search);
+  window.history.replaceState(window.history.state, "", "/papers");
+}
+
+export function takePaperShare(): PaperShareDraft | undefined {
+  const draft = pending;
+  pending = undefined;
+  return draft;
+}

@@ -1,5 +1,6 @@
-import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useEditorActions } from "../../components/editor/hooks/useEditorActions";
 import { MarkdownEditor } from "../../components/editor/MarkdownEditor";
 import { useAppStore } from "../../store/appStore";
 import { useBacklinks } from "../../hooks/useBacklinks";
@@ -141,5 +142,40 @@ describe("MarkdownEditor citation linking", () => {
     expect(result.current.backlinks.map((item) => item.id)).toEqual([
       "note-cite",
     ]);
+  });
+});
+
+describe("evidence clip persistence", () => {
+  beforeEach(resetStore);
+
+  it("retries the body and new paper relation together after a rejected note update", async () => {
+    const clip = "> Original finding";
+    const pendingClips = { current: [{ noteId: savedNote.id, paperId: libraryPaper.id, clip }] };
+    const updateNote = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const setSaveState = vi.fn();
+    const { result } = renderHook(() => useEditorActions({
+      content: "Draft\n\n" + clip,
+      title: savedNote.title,
+      previewRef: { current: null },
+      selectedNote: savedNote,
+      userId: savedNote.user_id,
+      pendingClips,
+      updateNote,
+      setSaveState,
+    }));
+
+    await act(result.current.saveNote);
+    expect(updateNote).toHaveBeenCalledTimes(1);
+    expect(updateNote).toHaveBeenLastCalledWith(savedNote.id, expect.objectContaining({
+      markdown_body: "Draft\n\n" + clip,
+      linked_entity_ids: ["idea-keep", libraryPaper.id],
+    }));
+    expect(setSaveState).toHaveBeenLastCalledWith("error");
+    expect(pendingClips.current).toHaveLength(1);
+
+    await act(result.current.saveNote);
+    expect(updateNote.mock.calls[1]).toEqual(updateNote.mock.calls[0]);
+    expect(setSaveState).toHaveBeenLastCalledWith("saved");
+    expect(pendingClips.current).toHaveLength(0);
   });
 });

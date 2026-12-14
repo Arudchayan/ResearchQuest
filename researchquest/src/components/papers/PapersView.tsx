@@ -15,6 +15,7 @@ import { CollectionExportMenu } from "../ui/CollectionExportMenu";
 import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { usePapers } from "../../hooks/usePapers";
+import { takePaperShare, type PaperShareDraft } from "../../lib/paperShareTarget";
 import { AddPaperView } from "../entities/AddPaperView";
 import { PaperDetailView } from "../entities/PaperDetailView";
 import { PaperCard } from "./PaperCard";
@@ -83,6 +84,18 @@ export function PapersView() {
   const [searchInput, setSearchInput] = useState("");
   const [sortOption, setSortOption] = useState<SortOption>("updated_desc");
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+  const [shareDraft, setShareDraft] = useState<PaperShareDraft>();
+  useEffect(() => {
+    const draft = takePaperShare();
+    if (draft) {
+      setShareDraft(draft);
+      setIsAddDialogOpen(true);
+    }
+  }, []);
+  const changeAddDialog = (open: boolean) => {
+    if (!open) setShareDraft(undefined);
+    setIsAddDialogOpen(open);
+  };
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const parentRef = useRef<HTMLDivElement>(null);
@@ -525,7 +538,7 @@ export function PapersView() {
       </Dialog.Root>
 
       {/* Add Paper Dialog */}
-      <Dialog.Root open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
+      <Dialog.Root open={isAddDialogOpen} onOpenChange={changeAddDialog}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-overlay backdrop-blur-xs animate-fade-in" />
           <Dialog.Content
@@ -544,17 +557,18 @@ export function PapersView() {
             </div>
             <div className="max-h-[calc(85vh-60px)] overflow-auto">
               <AddPaperView
+                shareDraft={shareDraft}
                 onAdd={async (data) => {
                   const paper = await createPaper(data);
-                  if (paper) setIsAddDialogOpen(false);
+                  if (paper) changeAddDialog(false);
                   return paper;
                 }}
                 onAddBatch={async (data) => {
                   const newPapers = await createPapers(data);
-                  if (newPapers.length > 0) setIsAddDialogOpen(false);
+                  if (newPapers.length > 0) changeAddDialog(false);
                   return newPapers;
                 }}
-                onExistingPaper={() => setIsAddDialogOpen(false)}
+                onExistingPaper={() => changeAddDialog(false)}
                 searchByDOI={searchPaperByDOI}
                 searchByQuery={searchPapersByQuery}
               />

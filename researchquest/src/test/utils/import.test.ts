@@ -123,6 +123,37 @@ describe("importData", () => {
     expect(toast.success).toHaveBeenCalled();
   });
 
+  it.each([false, true])("rejects promoted tasks before writes without provenance support (ideas selected: %s)", async (includeIdeas) => {
+    const missingColumn = { code: "42703", message: "column tasks.source_idea_id does not exist" };
+    const limit = vi.fn().mockResolvedValue({ error: missingColumn });
+    const upsert = vi.fn().mockResolvedValue({ error: null });
+    const builder = {
+      select: vi.fn(),
+      eq: vi.fn(),
+      in: vi.fn(),
+      upsert,
+      limit,
+      then: (resolve: (value: unknown) => unknown) =>
+        Promise.resolve({ error: null, count: 0 }).then(resolve),
+    };
+    builder.select.mockImplementation((columns) => columns === "id, source_idea_id"
+      ? { eq: () => ({ in: () => Promise.resolve({ error: missingColumn }) }) }
+      : builder);
+    builder.eq.mockReturnValue(builder);
+    builder.in.mockReturnValue(builder);
+    mockSupabaseClient.from.mockReturnValue(builder as never);
+    const file = createMockFile({
+      ...validData, papers: [], topics: [],
+      ideas: includeIdeas ? validData.ideas : [],
+      tasks: [{ ...validData.tasks[0], source_idea_id: "i1" }],
+    });
+
+    expect(await importData(file, userId)).toMatchObject({
+      success: false, error: expect.stringContaining("Nothing was imported"),
+    });
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
   it("preserves only available, unclaimed idea provenance when restoring tasks", async () => {
     const upsert = vi.fn().mockResolvedValue({ error: null });
     const builder = {
@@ -146,11 +177,13 @@ describe("importData", () => {
       return builder;
     });
     builder.in.mockReturnValue(builder);
-    mockSupabaseClient.from.mockReturnValueOnce({
+    const preflight = {
       select: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({
         limit: vi.fn().mockResolvedValue({ error: null }),
       }) }),
-    } as never).mockReturnValue(builder);
+    };
+    mockSupabaseClient.from.mockReturnValueOnce(preflight as never)
+      .mockReturnValueOnce(preflight as never).mockReturnValue(builder);
     const file = createMockFile({
       ...validData,
       notes: [], papers: [], topics: [],
