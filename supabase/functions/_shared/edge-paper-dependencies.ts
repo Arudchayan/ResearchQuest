@@ -1,0 +1,6 @@
+/** Boundaries used by the paper Edge handlers. Tests provide in-memory adapters. */
+export interface EdgePaperDependencies {
+  authenticate(authorization: string): Promise<string | null>;
+  fetch: typeof globalThis.fetch;
+  readEnv(name: string): string | undefined;
+}

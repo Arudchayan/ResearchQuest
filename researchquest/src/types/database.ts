@@ -94,10 +94,18 @@ export interface Idea {
   updated_at: string;
 }
 
+export interface TaskSubtask {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
 export interface Task {
   id: string;
   user_id: string;
   title: string;
+  /** Missing on pre-checklist cached rows and backups. */
+  subtasks?: TaskSubtask[];
   // Nullable columns (see supabase/tables/tasks.sql): cleared fields persist as null.
   description?: string | null;
   priority: "high" | "medium" | "low";

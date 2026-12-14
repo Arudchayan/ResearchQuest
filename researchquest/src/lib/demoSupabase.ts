@@ -1,3 +1,4 @@
+import { validTaskSubtasks } from "../utils/taskSubtasks";
 /**
  * In-memory Supabase-compatible client for ResearchQuest demo mode.
  *
@@ -643,6 +644,10 @@ class DemoQuery {
     }
 
     if (this.operation === "insert" || this.operation === "upsert") {
+      if (this.tableName === "tasks" && this.insertRows.some(row =>
+        row.subtasks !== undefined && !validTaskSubtasks(row.subtasks))) {
+        return { data: null, count: 0, error: { code: "23514", message: "Invalid task checklist" } };
+      }
       const tableRows = (tables[this.tableName] ??= []);
       const inserted: Row[] = [];
       const conflictColumns = (this.onConflict ?? "id")
@@ -666,6 +671,7 @@ class DemoQuery {
 
         const now = new Date().toISOString();
         const row: Row = {
+          ...(this.tableName === "tasks" && !existing ? { subtasks: [] } : {}),
           ...input,
           id: input.id ?? generateId(this.tableName),
           ...(this.tableName === "focus_sessions" ? { completed_at: input.completed_at ?? now } : {}),
@@ -699,11 +705,17 @@ class DemoQuery {
     }
 
     if (this.operation === "update") {
+      if (this.tableName === "tasks" && this.updatePatch.subtasks !== undefined &&
+        !validTaskSubtasks(this.updatePatch.subtasks)) {
+        return { data: null, count: 0, error: { code: "23514", message: "Invalid task checklist" } };
+      }
       const matching = this.filteredRows();
       const updated: Row[] = [];
       for (const row of matching) {
         const previous = { ...row };
-        const now = new Date().toISOString();
+        const last = typeof row.updated_at === "string" ? Date.parse(row.updated_at) : NaN;
+        const now = new Date(this.tableName === "tasks" && Number.isFinite(last)
+          ? Math.max(Date.now(), last + 1) : Date.now()).toISOString();
         Object.entries(this.updatePatch).forEach(([column, value]) => {
           if (value !== undefined) row[column] = value;
         });

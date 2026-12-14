@@ -27,6 +27,7 @@ import {
 } from "../lib/apiGateway";
 import { useAppStore } from "../store/appStore";
 import { useEntityCrud, awardXPAndNotify, type AppStoreState } from "./useEntityCrud";
+import { validTaskSubtasks } from "../utils/taskSubtasks";
 import type { Task } from "../types/database";
 
 export type { Task } from "../types/database";
@@ -204,11 +205,16 @@ export function useTasks(
         return null;
       }
 
+      if (taskData.subtasks !== undefined && !validTaskSubtasks(taskData.subtasks)) {
+        fail("Use up to 50 subtasks with titles of 1–200 characters.");
+        return null;
+      }
       const cleanData: Partial<Task> = {
         user_id: uid,
         title: taskData.title.trim(),
         completed: false,
         priority: taskData.priority || "medium",
+        ...(taskData.subtasks !== undefined ? { subtasks: taskData.subtasks } : {}),
       };
       if (taskData.description && taskData.description.trim()) {
         cleanData.description = taskData.description.trim();
@@ -372,6 +378,36 @@ export function useTasks(
     userId,
   ]);
 
+  // Keep the dialog snapshot as the precondition, not the realtime store's
+  // latest row. The database checks and updates it atomically.
+  const saveChecklistEdit = useCallback(async (original: Task, updates: Partial<Task>) => {
+    if (!userId || original.user_id !== userId || !validTaskSubtasks(updates.subtasks) ||
+      !updates.title?.trim() || updates.title.length > 255 ||
+      (updates.description?.length ?? 0) > 1000) return "failed";
+    const payload = { ...updates };
+    if (typeof payload.due_date === "string" && payload.due_date.trim()) {
+      payload.due_date = normalizeDate(payload.due_date.trim());
+    }
+    const query = supabase.from("tasks").update(payload)
+      .eq("id", original.id).eq("user_id", userId);
+    const { data, error } = await (original.updated_at == null
+      ? query.is("updated_at", null)
+      : query.eq("updated_at", original.updated_at)).select("*").maybeSingle();
+    if (error) return "failed";
+    if (!data) return "conflict";
+    if (useAppStore.getState().tasks.some(task => task.id === original.id && task.user_id === userId)) {
+      const saved = data as Task;
+      const store = useAppStore.getState();
+      store.setTasks(sortTasksByDueDate(store.tasks.map(task =>
+        task.id === saved.id && task.updated_at === original.updated_at ? saved : task,
+      )));
+      if (store.selectedTask?.id === saved.id) {
+        store.setSelectedTask(useAppStore.getState().tasks.find(task => task.id === saved.id) ?? null);
+      }
+    }
+    return "saved";
+  }, [userId]);
+
   const completeTask = useCallback(
     async (taskId: string): Promise<boolean> => {
       const task = useAppStore.getState().tasks.find((t) => t.id === taskId);
@@ -387,6 +423,7 @@ export function useTasks(
     error: crud.error ?? fetchError,
     createTask: crud.create,
     updateTask: crud.update,
+    saveChecklistEdit,
     completeTask,
     deleteTask: crud.delete,
     restoreTask: crud.restore,

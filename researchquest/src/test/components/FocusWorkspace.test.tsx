@@ -293,11 +293,20 @@ describe("FocusWorkspace", () => {
     });
 
     // Expect sound and notification
-    expect(playTimerCompleteSound).toHaveBeenCalled();
+    expect(playTimerCompleteSound).toHaveBeenCalledOnce();
+    expect(showTimerCompleteNotification).toHaveBeenCalledOnce();
+    expect(vi.mocked(playTimerCompleteSound).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(showTimerCompleteNotification).mock.invocationCallOrder[0]);
     expect(showTimerCompleteNotification).toHaveBeenCalledWith(
       "Focus session complete!",
       expect.objectContaining({ body: expect.stringContaining("My Note") }),
     );
+
+    await act(async () => {
+      vi.advanceTimersByTime(60 * 1000);
+    });
+    expect(playTimerCompleteSound).toHaveBeenCalledOnce();
+    expect(showTimerCompleteNotification).toHaveBeenCalledOnce();
   });
 
   it("remount mid-session resumes the live countdown from the deadline", async () => {

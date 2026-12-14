@@ -34,6 +34,7 @@ import { Card } from "../ui/card";
 import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
 import { ActivityHeatmap } from "./ActivityHeatmap";
+import { BackupReminder } from "./BackupReminder";
 import { TodayPlan } from "./TodayPlan";
 import type { Idea, Note, Paper, Task, TopicWithCounts } from "../../types/database";
 import { navigateToView } from "../../lib/softNavigation";
@@ -382,6 +383,7 @@ export function Dashboard() {
         }
       />
 
+      <BackupReminder userId={user.id} demo={isDemoMode} />
       <TodayPlan tasksLoading={tasksLoading} />
 
       {/* RQ-M2-07 entity counts — source: store */}

@@ -6,7 +6,7 @@
  * followed by 1765800000. Spawns an ephemeral initdb cluster. CI installs
  * PostgreSQL 17 so live cases run with 0 skipped.
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -45,6 +45,7 @@ export const PG17_AVAILABLE = pg17BinDir() !== null;
 
 export interface Replica {
   exec: (sql: string) => string;
+  execAsync: (sql: string) => Promise<string>;
   execAs: (uid: string | null, sql: string) => string;
   jsonAs: <T>(uid: string | null, sql: string) => T;
   stop: () => void;
@@ -337,7 +338,18 @@ export function startReplica(opts?: {
     }
   };
 
-  const execFile = (file: string) => {
+  const execAsync = (sql: string) => new Promise<string>((resolve, reject) => {
+    execFile(psql, [...psqlArgs, "-t", "-A", "-c", sql], {
+      encoding: "utf8",
+      maxBuffer: 10 * 1024 * 1024,
+      timeout: 15_000,
+    }, (error, stdout, stderr) => {
+      if (error) reject(new Error(stderr || error.message));
+      else resolve(stdout);
+    });
+  });
+
+  const applyFile = (file: string) => {
     execFileSync(psql, [...psqlArgs, "-f", file], {
       encoding: "utf8",
       maxBuffer: 10 * 1024 * 1024,
@@ -346,11 +358,11 @@ export function startReplica(opts?: {
 
   const bootstrapFile = path.join(root, "bootstrap.sql");
   writeFileSync(bootstrapFile, BOOTSTRAP_SQL);
-  execFile(bootstrapFile);
+  applyFile(bootstrapFile);
   opts?.seedBeforeMigrations?.(exec);
-  execFile(path.join(repoRoot, "supabase/migrations/1765700000_reconcile_unapplied_master_delta.sql"));
+  applyFile(path.join(repoRoot, "supabase/migrations/1765700000_reconcile_unapplied_master_delta.sql"));
   if ((opts?.through ?? "1765800000") === "1765800000") {
-    execFile(path.join(repoRoot, "supabase/migrations/1765800000_xp_integrity_hardening.sql"));
+    applyFile(path.join(repoRoot, "supabase/migrations/1765800000_xp_integrity_hardening.sql"));
   }
   exec(`
     INSERT INTO auth.users (id) VALUES ('${USER_A}'), ('${USER_B}')
@@ -384,7 +396,7 @@ export function startReplica(opts?: {
     rmSync(root, { recursive: true, force: true });
   };
 
-  return { exec, execAs, jsonAs, stop };
+  return { exec, execAsync, execAs, jsonAs, stop };
 }
 
 export type AwardRow = {
