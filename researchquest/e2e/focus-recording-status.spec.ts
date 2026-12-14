@@ -1,0 +1,88 @@
+import { expect, test } from "@playwright/test";
+import { enableDemoMode, gotoDemoView } from "./a11y";
+
+declare global {
+  interface Window {
+    focusRecordingTest: {
+      respond?: () => void;
+      inserts: number;
+      rowCount: () => number;
+    };
+  }
+}
+
+const outcomes = [
+  { outcome: "confirmed", status: "Session recorded", rows: 1 },
+  { outcome: "rejected", status: "Session save not confirmed", rows: 0 },
+  { outcome: "response lost", status: "Session save not confirmed", rows: 1 },
+] as const;
+
+for (const { outcome, status, rows } of outcomes) {
+  test(`shows the Focus session recording status for outcome: ${outcome}`, async ({ page, context }) => {
+    await enableDemoMode(context);
+    await page.clock.install({ time: new Date("2026-06-15T12:00:00") });
+    await context.route("**/src/lib/demoSupabase.ts", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        body: `${await response.text()}
+          const outcome = ${JSON.stringify(outcome)};
+          tables.focus_sessions = [];
+          const control = window.focusRecordingTest = {
+            inserts: 0,
+            rowCount: () => tables.focus_sessions.length,
+          };
+          const originalFrom = demoSupabase.from.bind(demoSupabase);
+          demoSupabase.from = (table) => {
+            const query = originalFrom(table);
+            if (table !== "focus_sessions") return query;
+            const insert = query.insert.bind(query);
+            query.insert = (payload) => {
+              control.inserts += 1;
+              const committed = outcome === "rejected" ? null : insert(payload);
+              return Promise.resolve(committed).then(result => new Promise((resolve, reject) => {
+                control.respond = () => {
+                  if (outcome === "response lost") {
+                    reject(new Error("Fixture: response lost after commit"));
+                  } else if (outcome === "rejected") {
+                    resolve({ error: { message: "Fixture: write rejected" } });
+                  } else {
+                    resolve(result);
+                  }
+                };
+              }));
+            };
+            return query;
+          };
+        `,
+      });
+    });
+
+    await gotoDemoView(page, "/tasks");
+    await page.getByRole("button", {
+      name: "Start focus: Read RAG paper and capture three takeaways",
+    }).click();
+    await page.getByRole("button", { name: "Start focus", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+    await page.clock.fastForward(25 * 60_000);
+
+    await expect(page.getByText("Session complete", { exact: true })).toBeVisible();
+    const receipt = page.getByRole("status").filter({ hasText: /Saving session|Session recorded|Session save not confirmed/ });
+    await expect(receipt).toHaveText("Saving session…");
+    await page.waitForFunction(() => !!window.focusRecordingTest.respond);
+    await page.evaluate(() => window.focusRecordingTest.respond?.());
+    await expect(receipt).toHaveText(status);
+
+    await page.getByRole("link", { name: "Tasks", exact: true }).click();
+    await page.getByRole("link", { name: /^Focus( Studio)?$/ }).click();
+    await expect(receipt).toHaveText(status);
+    await expect(page.getByRole("button", { name: /retry/i })).toHaveCount(0);
+    await page.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(receipt).toHaveCount(0);
+
+    expect(await page.evaluate(() => ({
+      inserts: window.focusRecordingTest.inserts,
+      rows: window.focusRecordingTest.rowCount(),
+    }))).toEqual({ inserts: 1, rows });
+  });
+}

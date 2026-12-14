@@ -1,14 +1,13 @@
+import { persistPausedFocusSession, saveFocusSession } from "./focusLegacyFixtures";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   FOCUS_SESSION_STORAGE_KEY,
   FOCUS_TIMER_STORAGE_KEY,
   legacyImportForStore,
-  persistPausedFocusSession,
   remainingSecondsOnRestore,
   restoredSessionNeedsContinue,
-  rewriteStoredFocusSessionPaused,
+  prepareFocusTimerStorageForNewDocument,
   isFocusDocumentReload,
-  saveFocusSession,
   type FocusSessionSnapshot,
 } from "../../components/focus/focusUtils";
 
@@ -151,22 +150,76 @@ describe("focus session hydrate", () => {
     expect(remainingSecondsOnRestore(snapshot)).toBe(23 * 60);
   });
 
-  it("boot rewrite of a live Pause snapshot is paused Continue-hold, empty stays empty", () => {
-    expect(rewriteStoredFocusSessionPaused()).toBeNull();
-    expect(window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY)).toBeNull();
+  it("migrates a legacy run once, frozen at the last saved time", () => {
+    prepareFocusTimerStorageForNewDocument();
+    expect(window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)).toBeNull();
 
     saveFocusSession(runningSnapshot({ timeLeft: 24 * 60 + 55 }));
-    const rewritten = rewriteStoredFocusSessionPaused();
-    expect(rewritten).not.toBeNull();
-    expect(rewritten?.isRunning).toBe(false);
-    expect(rewritten?.timeLeft).toBe(24 * 60 + 55);
-    expect(restoredSessionNeedsContinue(rewritten)).toBe(true);
-    expect(remainingSecondsOnRestore(rewritten!)).toBe(24 * 60 + 55);
+    prepareFocusTimerStorageForNewDocument();
+    const raw = window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)!;
+    expect(JSON.parse(raw).state).toMatchObject({
+      status: "paused", remainingSec: 24 * 60 + 55, deadlineMs: null,
+      selectedTarget: { type: "note", id: "note-1" },
+    });
+    expect(window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY)).toBeNull();
+
+    saveFocusSession(runningSnapshot({ timeLeft: 100 }));
+    prepareFocusTimerStorageForNewDocument();
+    expect(window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)).toBe(raw);
+    expect(window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY)).toBeNull();
+  });
+
+  it("does not revive a stale legacy run when the current run was reset", () => {
+    const current = JSON.stringify({ state: { status: "idle", runId: null, sessionLength: 1500, remainingSec: 1500, selectedTarget: null, deadlineMs: null }, version: 0 });
+    window.localStorage.setItem(FOCUS_TIMER_STORAGE_KEY, current);
+    saveFocusSession(runningSnapshot());
+    prepareFocusTimerStorageForNewDocument();
+    expect(window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)).toBe(current);
+    expect(window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY)).toBeNull();
+  });
+
+  it.each([
+    { status: "paused" },
+    { status: "running", sessionLength: 1500, remainingSec: 6,
+      selectedTarget: { type: "note", id: "note-1" }, runId: "partial", deadlineMs: null },
+  ])("recovers the legacy countdown if the current snapshot is incomplete", (partial) => {
+    window.localStorage.setItem(FOCUS_TIMER_STORAGE_KEY, JSON.stringify({ state: partial, version: 0 }));
+    saveFocusSession(runningSnapshot({ timeLeft: 431 }));
+    prepareFocusTimerStorageForNewDocument();
+    const { state } = JSON.parse(window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)!);
+    expect(state).toMatchObject({
+      status: "paused", remainingSec: 431, selectedTarget: { type: "note", id: "note-1" },
+    });
+    expect(window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY)).toBeNull();
+  });
+
+  it("retains the legacy source if the current-format write fails", () => {
+    saveFocusSession(runningSnapshot());
+    const old = window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY);
+    const spy = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+      throw new Error("Storage full");
+    });
+    try {
+      prepareFocusTimerStorageForNewDocument();
+      expect(window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY)).toBe(old);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("preserves a legacy completion and marks its award claimed", () => {
+    saveFocusSession(runningSnapshot({ timeLeft: 0, hasCompletedSession: true }));
+    prepareFocusTimerStorageForNewDocument();
+    const { state } = JSON.parse(window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)!);
+    expect(state.status).toBe("complete");
+    expect(state.remainingSec).toBe(0);
+    expect(state.awardedRunId).toBe(state.runId);
+    expect(window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY)).toBeNull();
   });
 
   it("boot rewrite pauses a live persist-store run at deadline remaining, empty persist stays empty", () => {
     expect(window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)).toBeNull();
-    rewriteStoredFocusSessionPaused();
+    prepareFocusTimerStorageForNewDocument();
     expect(window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)).toBeNull();
 
     const now = Date.now();
@@ -189,7 +242,7 @@ describe("focus session hydrate", () => {
         version: 0,
       }),
     );
-    rewriteStoredFocusSessionPaused();
+    prepareFocusTimerStorageForNewDocument();
     const parsed = JSON.parse(
       window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)!,
     ) as {

@@ -6,6 +6,7 @@ import type { Paper, Idea, Note, TopicWithCounts, Task } from "../types/database
 
 export type AppView =
   | "dashboard"
+  | "insights"
   | "notes"
   | "papers"
   | "ideas"
@@ -17,6 +18,7 @@ export type AppView =
 /** Every valid top-level view name. */
 export const VALID_VIEWS: readonly AppView[] = [
   "dashboard",
+  "insights",
   "notes",
   "papers",
   "ideas",

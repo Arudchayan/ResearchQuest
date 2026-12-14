@@ -11,6 +11,7 @@ import {
 import { Badge, type BadgeVariant } from "../ui/Badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
+import { taskSubtasks } from "../../utils/taskSubtasks";
 import type { Task } from "../../types/database";
 import { isOverdue, parseDateInput } from "../../utils/time";
 import { highlightMatch } from "../../utils/highlight";
@@ -55,6 +56,7 @@ export function TaskCard({
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const descriptionId = useId();
 
+  const subtasks = taskSubtasks(task);
   const overdue = !task.completed && isOverdue(task.due_date);
   const dueDate = task.due_date ? parseDateInput(task.due_date) : null;
   const lessonUrl = savedAtlasLessonUrl(task.description);
@@ -121,7 +123,7 @@ export function TaskCard({
             className={`contents sm:flex sm:flex-wrap sm:items-start sm:justify-between sm:gap-2 ${compact ? "mb-1" : "mb-2"}`}
           >
             <h2
-              className={`col-span-full row-start-1 min-w-0 break-words sm:flex-1 text-small font-semibold ${
+              className={`col-span-full row-start-1 min-w-0 wrap-break-word sm:flex-1 text-small font-semibold ${
                 task.completed
                   ? "text-text-secondary line-through"
                   : "text-text-primary"
@@ -186,7 +188,7 @@ export function TaskCard({
           {description && (
             <p
               id={descriptionId}
-              className={`col-span-full ${hasLongDescription && !descriptionExpanded ? "hidden sm:block" : ""} ${compact ? "mb-2 text-caption" : "mb-3 text-small"} break-words ${task.completed ? "text-text-tertiary" : "text-text-secondary"}`}
+              className={`col-span-full ${hasLongDescription && !descriptionExpanded ? "hidden sm:block" : ""} ${compact ? "mb-2 text-caption" : "mb-3 text-small"} wrap-break-word ${task.completed ? "text-text-tertiary" : "text-text-secondary"}`}
             >
               {highlightMatch(description, highlightQuery)}
             </p>
@@ -205,6 +207,11 @@ export function TaskCard({
 
           {/* Metadata */}
           <div className="col-span-full row-start-3 flex flex-wrap items-center gap-2 sm:pt-2">
+            {subtasks.length > 0 && (
+              <Badge variant="neutral" aria-label={`${subtasks.filter(item => item.done).length} of ${subtasks.length} subtasks complete`}>
+                {subtasks.filter(item => item.done).length}/{subtasks.length} subtasks
+              </Badge>
+            )}
             {/* Priority Badge */}
             <Badge variant={getPriorityColor(task.priority)} className="capitalize text-small">
               {task.priority}

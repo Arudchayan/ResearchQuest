@@ -1,3 +1,4 @@
+import { persistPausedFocusSession, saveFocusSession } from "./focusLegacyFixtures";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, fireEvent } from "@testing-library/react";
 import { StrictMode } from "react";
@@ -5,7 +6,6 @@ import { FocusWorkspace } from "../../components/focus/FocusWorkspace";
 import { useAppStore } from "../../store/appStore";
 import {
   ensureFocusSessionGuardAttached,
-  publishLiveFocusSnapshot,
   useFocusHydrateEpoch,
 } from "../../components/focus/focusSessionGuard";
 
@@ -31,9 +31,9 @@ import {
   warmupAudio,
 } from "../../utils/alerts";
 import {
-  saveFocusSession,
-  persistPausedFocusSession,
-  rewriteStoredFocusSessionPaused,
+  prepareFocusTimerStorageForNewDocument,
+  legacyImportForStore,
+  loadStoredFocusSession,
   FOCUS_SESSION_STORAGE_KEY,
 } from "../../components/focus/focusUtils";
 import {
@@ -118,6 +118,7 @@ describe("FocusWorkspace", () => {
     // The live timer store is a module singleton: reset it so each test
     // starts from a clean slate (localStorage.clear alone cannot).
     useFocusTimerStore.setState({ ...initialFocusTimerData });
+    window.localStorage.removeItem(FOCUS_TIMER_STORAGE_KEY);
 
     const storeMock = (selector: any) => {
       return vi.fn();
@@ -292,11 +293,20 @@ describe("FocusWorkspace", () => {
     });
 
     // Expect sound and notification
-    expect(playTimerCompleteSound).toHaveBeenCalled();
+    expect(playTimerCompleteSound).toHaveBeenCalledOnce();
+    expect(showTimerCompleteNotification).toHaveBeenCalledOnce();
+    expect(vi.mocked(playTimerCompleteSound).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(showTimerCompleteNotification).mock.invocationCallOrder[0]);
     expect(showTimerCompleteNotification).toHaveBeenCalledWith(
       "Focus session complete!",
       expect.objectContaining({ body: expect.stringContaining("My Note") }),
     );
+
+    await act(async () => {
+      vi.advanceTimersByTime(60 * 1000);
+    });
+    expect(playTimerCompleteSound).toHaveBeenCalledOnce();
+    expect(showTimerCompleteNotification).toHaveBeenCalledOnce();
   });
 
   it("remount mid-session resumes the live countdown from the deadline", async () => {
@@ -325,10 +335,10 @@ describe("FocusWorkspace", () => {
     ).not.toBeInTheDocument();
 
     const stored = JSON.parse(
-      window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY)!,
-    );
-    expect(stored.isRunning).toBe(true);
-    expect(stored.deadline).toBeGreaterThan(Date.now());
+      window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)!,
+    ).state;
+    expect(stored.status).toBe("running");
+    expect(stored.deadlineMs).toBeGreaterThan(Date.now());
 
     await act(async () => {
       vi.advanceTimersByTime(60 * 1000);
@@ -400,7 +410,7 @@ describe("FocusWorkspace", () => {
     expect(supabaseInsert).toHaveBeenCalledTimes(1);
   });
 
-  it("persists the live run with isRunning true and a deadline after Start", async () => {
+  it("persists the live run only in the current timer key", async () => {
     render(<FocusWorkspace userId={userId} />);
     fireEvent.click(screen.getByText("My Note"));
     fireEvent.click(screen.getByText("Start focus"));
@@ -409,15 +419,16 @@ describe("FocusWorkspace", () => {
     // Deadline-derived countdown: the live snapshot carries the deadline so
     // any remount can resume instead of freezing.
     const stored = JSON.parse(
-      window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY)!,
-    );
-    expect(stored.isRunning).toBe(true);
+      window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)!,
+    ).state;
+    expect(window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY)).toBeNull();
+    expect(stored.status).toBe("running");
     expect(stored.selectedTarget).toEqual({ type: "note", id: "note-1" });
-    expect(stored.startedAt).not.toBeNull();
-    expect(stored.deadline).toBe(stored.startedAt + 25 * 60 * 1000);
+    expect(stored.startedAtMs).not.toBeNull();
+    expect(stored.deadlineMs).toBe(stored.startedAtMs + 25 * 60 * 1000);
   });
 
-  it("cold hydrate of a deadline snapshot resumes live from the deadline", async () => {
+  it("rehydrating a live in-document snapshot resumes from the deadline", async () => {
     // Crash-style snapshot WITH a deadline: the 2 minutes since start count
     // down (25:00 - 2:00 = 23:00) and the run resumes live, not Continue.
     const startedAt = Date.now() - 2 * 60 * 1000;
@@ -432,6 +443,10 @@ describe("FocusWorkspace", () => {
       hasCompletedSession: false,
       sessionCount: 1,
     });
+    const live = legacyImportForStore(loadStoredFocusSession())!;
+    seedPersistedTimer({ ...live, endsAt: live.deadlineMs });
+    window.localStorage.removeItem(FOCUS_SESSION_STORAGE_KEY);
+    rehydrateFocusTimerStoreFromStorage();
 
     const view = render(<FocusWorkspace userId={userId} />);
     expect(view.getByText("23:00")).toBeInTheDocument();
@@ -446,7 +461,7 @@ describe("FocusWorkspace", () => {
     expect(view.getByText("22:00")).toBeInTheDocument();
   });
 
-  it("cold hydrate from storage (QA hard-refresh) resumes the live countdown", async () => {
+  it("rehydrating a live snapshot with a reconstructed deadline keeps counting", async () => {
     // A hard refresh remounts React and hydrates from rq_focus_session.
     // startedAt is 2 minutes ago, so the reconstructed deadline
     // (startedAt + sessionLength) shows 23:00 and keeps ticking live.
@@ -460,6 +475,10 @@ describe("FocusWorkspace", () => {
       hasCompletedSession: false,
       sessionCount: 1,
     });
+    const live = legacyImportForStore(loadStoredFocusSession())!;
+    seedPersistedTimer({ ...live, endsAt: live.deadlineMs });
+    window.localStorage.removeItem(FOCUS_SESSION_STORAGE_KEY);
+    rehydrateFocusTimerStoreFromStorage();
 
     const view = render(<FocusWorkspace userId={userId} />);
     expect(view.getByText("23:00")).toBeInTheDocument();
@@ -469,9 +488,9 @@ describe("FocusWorkspace", () => {
     ).not.toBeInTheDocument();
 
     const storedBeforeWait = JSON.parse(
-      window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY)!,
-    );
-    expect(storedBeforeWait.isRunning).toBe(true);
+      window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)!,
+    ).state;
+    expect(storedBeforeWait.status).toBe("running");
 
     await act(async () => {
       vi.advanceTimersByTime(18 * 1000);
@@ -502,8 +521,8 @@ describe("FocusWorkspace", () => {
       hasCompletedSession: false,
       sessionCount: 1,
     });
-    rewriteStoredFocusSessionPaused();
-    publishLiveFocusSnapshot(null);
+    prepareFocusTimerStorageForNewDocument();
+    rehydrateFocusTimerStoreFromStorage();
 
     function DelayedFocus({
       userId,
@@ -590,7 +609,8 @@ describe("FocusWorkspace", () => {
       hasCompletedSession: false,
       sessionCount: 1,
     });
-    rewriteStoredFocusSessionPaused();
+    prepareFocusTimerStorageForNewDocument();
+    rehydrateFocusTimerStoreFromStorage();
 
     const view = render(<FocusWorkspace userId={userId} />);
     expect(view.getByText("24:52")).toBeInTheDocument();
@@ -647,7 +667,7 @@ describe("FocusWorkspace", () => {
       sessionCount: 1,
       keepAlive: true,
     });
-    rewriteStoredFocusSessionPaused();
+    prepareFocusTimerStorageForNewDocument();
     rehydrateFocusTimerStoreFromStorage();
 
     const view = render(<FocusWorkspace userId={userId} />);
@@ -688,7 +708,7 @@ describe("FocusWorkspace", () => {
       sessionCount: 1,
       awardedRunId: null,
     });
-    rewriteStoredFocusSessionPaused();
+    prepareFocusTimerStorageForNewDocument();
     rehydrateFocusTimerStoreFromStorage();
 
     const view = render(<FocusWorkspace userId={userId} />);
@@ -718,7 +738,8 @@ describe("FocusWorkspace", () => {
       hasCompletedSession: false,
       sessionCount: 1,
     });
-    rewriteStoredFocusSessionPaused();
+    prepareFocusTimerStorageForNewDocument();
+    rehydrateFocusTimerStoreFromStorage();
 
     const view = render(<FocusWorkspace userId={userId} />);
     expect(view.getByText("24:52")).toBeInTheDocument();
@@ -783,7 +804,8 @@ describe("FocusWorkspace", () => {
       sessionCount: 1,
       keepAlive: false,
     });
-    rewriteStoredFocusSessionPaused();
+    prepareFocusTimerStorageForNewDocument();
+    rehydrateFocusTimerStoreFromStorage();
 
     const view = render(<FocusWorkspace userId={userId} />);
     expect(view.getByText("24:55")).toBeInTheDocument();
@@ -1035,6 +1057,10 @@ describe("FocusWorkspace", () => {
       sessionCount: 1,
       keepAlive: false,
     });
+    const live = legacyImportForStore(loadStoredFocusSession())!;
+    seedPersistedTimer({ ...live, endsAt: live.deadlineMs });
+    window.localStorage.removeItem(FOCUS_SESSION_STORAGE_KEY);
+    rehydrateFocusTimerStoreFromStorage();
 
     const view = render(<FocusWorkspace userId={userId} />);
     expect(view.getByText("24:43")).toBeInTheDocument();
@@ -1117,6 +1143,10 @@ describe("FocusWorkspace", () => {
       timeLeft: 20 * 60,
       hasCompletedSession: false,
     });
+    const live = legacyImportForStore(loadStoredFocusSession())!;
+    seedPersistedTimer({ ...live, endsAt: live.deadlineMs });
+    window.localStorage.removeItem(FOCUS_SESSION_STORAGE_KEY);
+    rehydrateFocusTimerStoreFromStorage();
 
     const { unmount, getByText, getByRole } = render(
       <StrictMode>
@@ -1130,10 +1160,10 @@ describe("FocusWorkspace", () => {
     expect(getByRole("button", { name: /^Pause$/i })).toBeInTheDocument();
 
     const stored = JSON.parse(
-      window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY)!,
-    );
-    expect(stored.isRunning).toBe(true);
-    expect(stored.timeLeft).toBe(20 * 60);
+      window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)!,
+    ).state;
+    expect(stored.status).toBe("running");
+    expect(stored.remainingSec).toBe(20 * 60);
 
     await act(async () => {
       vi.advanceTimersByTime(60 * 1000);
@@ -1211,8 +1241,8 @@ describe("FocusWorkspace", () => {
     });
 
     const storedAfterCompletion = JSON.parse(
-      window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY)!,
-    );
+      window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)!,
+    ).state;
     expect(storedAfterCompletion.sessionCount).toBe(1);
 
     // A fresh start after completion is a new session.
@@ -1220,8 +1250,8 @@ describe("FocusWorkspace", () => {
     expect(getByText(/SESSION 02 · 25 MIN · NOTE/)).toBeInTheDocument();
 
     const storedAfterRestart = JSON.parse(
-      window.localStorage.getItem(FOCUS_SESSION_STORAGE_KEY)!,
-    );
+      window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)!,
+    ).state;
     expect(storedAfterRestart.sessionCount).toBe(2);
 
     // The ordinal persists across remounts.

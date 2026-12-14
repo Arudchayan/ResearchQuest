@@ -31,7 +31,7 @@ import { useTasks } from "../../hooks/useTasks";
 import { findSavedPaperByDoi, serverSearch, type GlobalSearchRow } from "../../lib/apiGateway";
 import type { Paper } from "../../types/database";
 import { DOI_PATTERN, normalizeDoi } from "../../utils/paperUtils";
-import { exportData } from "../../utils/export";
+import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
 import { navigateToView } from "../../lib/softNavigation";
 import type { AppView } from "../../lib/router";
 import { libraryItems, planItems } from "./v2/navigation";
@@ -362,8 +362,9 @@ export function CommandPaletteIndex({
         updated_at: t.updated_at,
       }));
 
-      await exportData({
+      const result = await exportData({
         userId: user.id,
+        completeWorkspace: true,
         user,
         notes,
         papers,
@@ -371,7 +372,8 @@ export function CommandPaletteIndex({
         topics: cleanTopics,
         tasks,
       });
-      toast.success("Backup download started");
+      if (result?.unverified) toast.warning(UNVERIFIED_BACKUP_NOTICE);
+      else toast.success("Backup download started");
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Backup export failed",
@@ -485,7 +487,7 @@ export function CommandPaletteIndex({
         >
           <Search className="w-5 h-5 text-text-tertiary mr-2" />
           <Command.Input
-            className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            className="focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             placeholder="Type a command or search..."
             value={query}
             onValueChange={updateQuery}

@@ -39,7 +39,7 @@ function EntityCardSkeleton({
   lineWidths = [],
   badgeWidth,
   chipWidths = [],
-  iconSize = "w-4 h-4 flex-shrink-0",
+  iconSize = "w-4 h-4 shrink-0",
   padding = "p-3",
 }: EntityCardSkeletonProps) {
   return (
@@ -89,7 +89,7 @@ const CARD_SKELETON_CONFIG = {
     titleWidth: "w-4/5",
     lineWidths: ["w-2/3"],
     badgeWidth: "w-16",
-    iconSize: "w-5 h-5 rounded flex-shrink-0 mt-0.5",
+    iconSize: "w-5 h-5 rounded shrink-0 mt-0.5",
     padding: "p-4",
   },
   topic: {
@@ -289,7 +289,7 @@ export function SearchResultSkeleton() {
       aria-label="Loading search result..."
     >
       <div aria-hidden="true" className="flex items-start gap-3">
-        <Skeleton className="w-10 h-10 rounded-md flex-shrink-0" />
+        <Skeleton className="w-10 h-10 rounded-md shrink-0" />
         <div className="flex-1 space-y-2">
           <Skeleton className="h-5 w-3/4" />
           <Skeleton className="h-4 w-full" />

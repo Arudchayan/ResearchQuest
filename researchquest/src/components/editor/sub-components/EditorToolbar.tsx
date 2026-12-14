@@ -112,7 +112,7 @@ export function EditorToolbar({
               key={id}
               type="button"
               onClick={() => setViewMode(id)}
-              className={`flex min-h-11 items-center gap-2 px-3 py-2 text-small transition-colors md:min-h-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 ${
+              className={`flex min-h-11 items-center gap-2 px-3 py-2 text-small transition-colors md:min-h-0 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 ${
                 viewMode === id ? "bg-primary-500 text-bg-base" : "text-text-secondary hover:bg-bg-surface hover:text-text-primary"
               }`}
               title={`${label} (${shortcut})`}
@@ -153,7 +153,7 @@ function MoreMenu({
       <DropdownMenu.Trigger asChild>
         <button
           type="button"
-          className="rounded-control p-2 text-text-secondary min-h-11 min-w-11 transition-colors hover:bg-bg-surface hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+          className="rounded-control p-2 text-text-secondary min-h-11 min-w-11 transition-colors hover:bg-bg-surface hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
           aria-label="More actions"
           title="More actions"
         >
@@ -197,7 +197,7 @@ function MoreMenuItem({ icon: Icon, label, shortcut, active, onSelect }: MoreMen
   return (
     <DropdownMenu.Item
       onSelect={onSelect}
-      className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated ${active ? "bg-primary-50 text-text-primary" : ""}`}
+      className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated ${active ? "bg-primary-50 text-text-primary" : ""}`}
     >
       <Icon className="h-4 w-4" aria-hidden="true" />
       <span className="flex-1">{label}</span>
@@ -219,7 +219,7 @@ function ToolbarButton({ onClick, icon: Icon, label, shortcut, active }: Toolbar
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-control p-2 text-text-secondary min-h-11 min-w-11 transition-colors md:min-h-0 md:min-w-0 hover:bg-bg-surface hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 ${active ? "bg-primary-50 text-text-primary" : ""}`}
+      className={`rounded-control p-2 text-text-secondary min-h-11 min-w-11 transition-colors md:min-h-0 md:min-w-0 hover:bg-bg-surface hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 ${active ? "bg-primary-50 text-text-primary" : ""}`}
       aria-label={shortcut ? `${label} (${shortcut})` : label}
       title={shortcut ? `${label} (${shortcut})` : label}
     >

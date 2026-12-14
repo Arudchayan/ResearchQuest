@@ -56,15 +56,10 @@ import {
   extractNotePreview,
   extractPaperPreview,
   extractTaskPreview,
-  loadStoredFocusSession,
-  legacyImportForStore,
-  saveFocusSession,
-  clearStoredFocusSession,
   resolveFocusTitle,
   isFocusDocumentReload,
   FOCUS_DOCUMENT_RELOAD_START_QUIET_MS,
 } from "./focusUtils";
-import { publishLiveFocusSnapshot } from "./focusSessionGuard";
 import {
   remainingSecondsForRun,
   initialFocusTimerData,
@@ -72,6 +67,18 @@ import {
   useFocusTimerStore,
 } from "../../store/focusTimerStore";
 import { FocusTargetAside } from "./FocusTargetAside";
+
+const recordingLabels = {
+  saving: "Saving session…",
+  recorded: "Session recorded",
+  unconfirmed: "Session save not confirmed",
+};
+
+interface FocusRecording {
+  runId: string | null;
+  userId: string;
+  status: keyof typeof recordingLabels;
+}
 
 interface FocusWorkspaceProps {
   userId: string | undefined;
@@ -100,7 +107,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const storeDeadlineMs = useFocusTimerStore((state) => state.deadlineMs);
   const storeRemainingSec = useFocusTimerStore((state) => state.remainingSec);
   const storeRunId = useFocusTimerStore((state) => state.runId);
-  const storeStartedAtMs = useFocusTimerStore((state) => state.startedAtMs);
   const storeSessionCount = useFocusTimerStore((state) => state.sessionCount);
   const selectedTarget = useFocusTimerStore((state) => state.selectedTarget);
   const sessionLength = useFocusTimerStore((state) => state.sessionLength);
@@ -152,6 +158,11 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const [customMinutes, setCustomMinutes] = useState("");
   // Completion XP display (lands async after the colophon first renders).
   const [awardedXp, setAwardedXp] = useState<number | null>(null);
+  const [focusRecording, setFocusRecording] = useState<FocusRecording | null>(null);
+  const recordingLabel = hasCompletedSession &&
+    focusRecording?.runId === storeRunId && focusRecording.userId === userId
+    ? recordingLabels[focusRecording.status]
+    : "";
   const [showOnboarding, setShowOnboarding] = useState(() => {
     if (typeof window === "undefined") {
       return true;
@@ -244,21 +255,31 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
         });
       }
 
-      void supabase
-        .from("focus_sessions")
-        .insert({
-          user_id: userId,
-          duration_seconds: completedLength,
-          target_type: completedTarget?.type ?? null,
-          target_id: completedTarget?.id ?? null,
-        })
-        .then(({ error }) => {
-          if (error) {
-            logger.error("[RQ] focus_sessions insert failed", error);
-            return;
-          }
-          document.dispatchEvent(new CustomEvent("focus-session-recorded", { detail: userId }));
-        });
+      const pending: FocusRecording = { runId: completed.runId, userId, status: "saving" };
+      setFocusRecording(pending);
+      const finishRecording = (status: "recorded" | "unconfirmed") => {
+        setFocusRecording(current => current === pending ? { ...pending, status } : current);
+      };
+
+      void (async () => {
+        try {
+          const { error } = await supabase
+            .from("focus_sessions")
+            .insert({
+              user_id: userId,
+              duration_seconds: completedLength,
+              target_type: completedTarget?.type ?? null,
+              target_id: completedTarget?.id ?? null,
+            });
+          if (error) throw error;
+        } catch (error) {
+          logger.error("[RQ] focus_sessions insert failed", error);
+          finishRecording("unconfirmed");
+          return;
+        }
+        finishRecording("recorded");
+        document.dispatchEvent(new CustomEvent("focus-session-recorded", { detail: userId }));
+      })();
     }
   }, [
     userId,
@@ -352,66 +373,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     ) {
       useFocusTimerStore.setState({ ...initialFocusTimerData });
     }
-  }, []);
-
-  // One-way migration of a legacy rq_focus_session snapshot (pre-fix
-  // leftovers or a crash mirror) into the live store. Skipped whenever the
-  // store already holds a run — a restore must never clobber live state.
-  useEffect(() => {
-    const timerState = useFocusTimerStore.getState();
-    if (timerState.status !== "idle" || timerState.runId !== null) return;
-    const mapped = legacyImportForStore(loadStoredFocusSession());
-    if (!mapped) return;
-    timerState.importSession(mapped);
-  }, []);
-
-  // Compat mirror: keep rq_focus_session fresh (with the live deadline) for
-  // crash recovery and the page-lifecycle guard. Idle clears it. Ticks never
-  // touch the store, so this writes on transitions only — no churn.
-  useEffect(() => {
-    const timerState = useFocusTimerStore.getState();
-    if (timerState.status === "idle" || !timerState.selectedTarget) {
-      clearStoredFocusSession();
-      return;
-    }
-    saveFocusSession({
-      version: 1,
-      selectedTarget: timerState.selectedTarget,
-      sessionLength: timerState.sessionLength,
-      isRunning: timerState.status === "running",
-      startedAt:
-        timerState.status === "running" ? timerState.startedAtMs : null,
-      deadline:
-        timerState.status === "running" ? timerState.deadlineMs : null,
-      timeLeft: remainingSecondsForRun(timerState),
-      hasCompletedSession: timerState.status === "complete",
-      sessionCount: timerState.sessionCount,
-    });
-  }, [
-    timerStatus,
-    storeRunId,
-    storeRemainingSec,
-    storeSessionCount,
-    selectedTarget,
-    sessionLength,
-  ]);
-
-  publishLiveFocusSnapshot({
-    selectedTarget,
-    sessionLength,
-    timeLeft: effectiveTimeLeft,
-    hasCompletedSession,
-    sessionCount: storeSessionCount,
-    isLive: isRunning,
-    resumeHold: timerStatus === "paused",
-    deadlineMs: storeDeadlineMs,
-    startedAtMs: storeStartedAtMs,
-  });
-
-  useLayoutEffect(() => {
-    return () => {
-      publishLiveFocusSnapshot(null);
-    };
   }, []);
 
   const quickTargets = useMemo(() => {
@@ -694,7 +655,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     <p className="text-small font-semibold text-text-secondary">
                       Current session
                     </p>
-                    <p className="break-words text-body-lg font-semibold leading-snug text-text-primary">
+                    <p className="wrap-break-word text-body-lg font-semibold leading-snug text-text-primary">
                       {selectedTarget ? (
                         <>
                           {selectedTarget.type === "note" && "Note review · "}
@@ -914,6 +875,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                 </div>
               </div>
 
+              <p role="status" className="empty:sr-only text-small text-text-secondary">
+                {recordingLabel}
+              </p>
               {hasCompletedSession && (
                 <div className="flex w-full flex-wrap items-center justify-between gap-4 border-t-2 border-success pt-3">
                   <span className="text-caption font-semibold uppercase tracking-[0.14em] text-success">
@@ -945,7 +909,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                   <p className="text-small font-semibold text-text-secondary">
                     Focus target
                   </p>
-                  <h2 className="mt-2 break-words font-serif text-subtitle font-semibold leading-tight text-text-primary">
+                  <h2 className="mt-2 wrap-break-word font-serif text-subtitle font-semibold leading-tight text-text-primary">
                     {resolveFocusTitle(
                       selectedTarget,
                       selectedItem as Note | Paper | Task | null,
@@ -966,7 +930,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
             <CardContent className="space-y-4 px-4 pb-4 pt-0 sm:px-6 sm:pb-6">
               {selectedItem || selectedTarget?.type === "freeform" ? (
                 <>
-                  <div className="max-h-56 overflow-y-auto break-words whitespace-pre-line rounded-control border border-border-moderate bg-bg-elevated p-4 text-body text-text-secondary">
+                  <div className="max-h-56 overflow-y-auto wrap-break-word whitespace-pre-line rounded-control border border-border-moderate bg-bg-elevated p-4 text-body text-text-secondary">
                     {selectedTarget?.type === "note" &&
                       extractNotePreview(selectedItem as Note)}
                     {selectedTarget?.type === "paper" &&

@@ -101,7 +101,7 @@ export function useBibTeXImport(
           await onAdd(buildPaperPayloadFromBibTeX(entry));
           successCount++;
         } catch (err) {
-          logger.error(`Failed to import paper ${entry.title}`, err);
+          logger.error("Failed to import paper", err);
           failedCount++;
         }
         setImportProgress({ current: i + 1, total: entriesToImport.length });

@@ -104,7 +104,7 @@ export function TopicList({
                   aria-label={`Open topic: ${topic.name || "Untitled"}`}
                   aria-pressed={isActive}
                   onClick={() => onSelectTopic(topic)}
-                  className="block w-full min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                  className="block w-full min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 >
                   <h2 className="truncate text-body font-semibold text-text-primary">
                     {topic.name ? highlightMatch(topic.name, highlightQuery) : "Untitled"}
@@ -116,7 +116,7 @@ export function TopicList({
                   )}
                 </button>
                 {topic.description && (
-                  <p className="mt-1 line-clamp-2 break-words text-caption text-text-secondary">
+                  <p className="mt-1 line-clamp-2 wrap-break-word text-caption text-text-secondary">
                     {highlightMatch(topic.description, highlightQuery)}
                   </p>
                 )}
@@ -139,7 +139,7 @@ export function TopicList({
                         }
                       }}
                       aria-label={`Delete ${topic.name}`}
-                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control bg-bg-elevated text-text-tertiary transition-colors hover:bg-destructive-bg hover:text-destructive focus-visible:outline focus-visible:outline-2 focus-visible:outline-destructive focus-visible:outline-offset-2 md:min-h-0 md:min-w-0 md:p-1"
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control bg-bg-elevated text-text-tertiary transition-colors hover:bg-destructive-bg hover:text-destructive focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-destructive focus-visible:outline-offset-2 md:min-h-0 md:min-w-0 md:p-1"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>

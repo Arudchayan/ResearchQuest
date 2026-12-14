@@ -130,7 +130,7 @@ function IdeaBoardCard({
           <button
             type="button"
             onClick={() => setSelectedIdea(idea)}
-            className="rounded text-left underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            className="rounded text-left underline-offset-4 hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             aria-label={`Open idea: ${idea.title || "Untitled"}`}
           >
             {idea.title ? highlightMatch(idea.title, searchQuery) : "Untitled"}
@@ -174,7 +174,7 @@ function IdeaBoardCard({
           disabled={updatingIdeaId === idea.id}
           aria-label={`Change stage for ${idea.title || "untitled idea"}`}
           className={cn(
-            "min-h-11 min-w-0 flex-1 cursor-pointer rounded-control border px-2 py-1 text-small font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-focus disabled:cursor-not-allowed disabled:opacity-60 md:min-h-0 md:flex-none",
+            "min-h-11 min-w-0 flex-1 cursor-pointer rounded-control border px-2 py-1 text-small font-semibold transition-colors focus:outline-hidden focus:ring-2 focus:ring-focus disabled:cursor-not-allowed disabled:opacity-60 md:min-h-0 md:flex-none",
             stage.selectClassName,
           )}
         >

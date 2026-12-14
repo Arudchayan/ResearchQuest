@@ -35,6 +35,8 @@ export function resolveViewedEntity(
       return selected.paper ? { id: selected.paper.id, type: "paper" } : null;
     case "ideas":
       return selected.idea ? { id: selected.idea.id, type: "idea" } : null;
+    case "insights":
+      return null;
     case "dashboard":
     case "tasks":
     case "topics":

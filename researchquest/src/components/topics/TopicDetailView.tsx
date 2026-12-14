@@ -395,7 +395,7 @@ export function TopicDetailView({
                 markDemoWorkspaceEntered();
                 navigateToView("dashboard");
               }}
-              className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-3 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+              className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-3 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             >
               Go to full workspace
             </button>
@@ -415,7 +415,7 @@ export function TopicDetailView({
                 maxLength={50}
                 placeholder="Topic name..."
                 aria-label="Topic name"
-                className="w-full rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-subtitle font-semibold text-text-primary focus:outline-none focus:ring-2 focus:ring-focus"
+                className="w-full rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-subtitle font-semibold text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
               />
             ) : (
               <h2 className="text-2xl font-bold text-text-primary">
@@ -428,7 +428,7 @@ export function TopicDetailView({
                 onChange={(event) => setDescription(event.target.value)}
                 rows={4}
                 maxLength={500}
-                className="w-full rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-none focus:ring-2 focus:ring-focus"
+                className="w-full rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
                 placeholder="Describe what belongs in this topic..."
                 aria-label="Topic description"
               />
@@ -444,7 +444,7 @@ export function TopicDetailView({
               <div className="flex gap-2">
                 <button
                   onClick={handleSave}
-                  className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-3 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                  className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-3 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 >
                   <Save className="w-4 h-4" aria-hidden="true" />
                   Save
@@ -455,7 +455,7 @@ export function TopicDetailView({
                     setName(topic.name);
                     setDescription(topic.description || "");
                   }}
-                  className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                  className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 >
                   <XCircle className="w-4 h-4" aria-hidden="true" />
                   Cancel
@@ -466,7 +466,7 @@ export function TopicDetailView({
                 <DropdownMenu.Root>
                   <DropdownMenu.Trigger asChild>
                     <button
-                      className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                      className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                       ref={exportTrigger}
                       title="Export topic"
                       aria-label="Export topic"
@@ -489,21 +489,21 @@ export function TopicDetailView({
                       }}
                     >
                       <DropdownMenu.Item
-                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-none hover:bg-bg-elevated focus-visible:bg-bg-elevated"
+                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus-visible:bg-bg-elevated"
                         onSelect={() => handleExport("markdown")}
                       >
                         <FileText className="w-4 h-4 text-text-secondary" />
                         Markdown
                       </DropdownMenu.Item>
                       <DropdownMenu.Item
-                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-none hover:bg-bg-elevated focus-visible:bg-bg-elevated"
+                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus-visible:bg-bg-elevated"
                         onSelect={() => handleExport("csv")}
                       >
                         <Table className="w-4 h-4 text-text-secondary" />
                         CSV
                       </DropdownMenu.Item>
                       <DropdownMenu.Item
-                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-none hover:bg-bg-elevated focus-visible:bg-bg-elevated"
+                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus-visible:bg-bg-elevated"
                         onSelect={() => handleExport("json")}
                       >
                         <FileJson className="w-4 h-4 text-text-secondary" />
@@ -511,7 +511,7 @@ export function TopicDetailView({
                       </DropdownMenu.Item>
                       <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
                       <DropdownMenu.Item
-                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-none hover:bg-bg-elevated focus-visible:bg-bg-elevated"
+                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus-visible:bg-bg-elevated"
                         onSelect={() => { briefAfterMenu.current = scope; }}
                       >
                         Export topic brief
@@ -521,14 +521,14 @@ export function TopicDetailView({
                 </DropdownMenu.Root>
                 <button
                   onClick={() => setIsEditing(true)}
-                  className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                  className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 >
                   <Pencil className="w-4 h-4" />
                   Edit
                 </button>
                 <button
                   onClick={handleDelete}
-                  className="inline-flex items-center gap-2 rounded-control bg-destructive-bg px-3 py-2 text-destructive transition-colors hover:bg-destructive/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                  className="inline-flex items-center gap-2 rounded-control bg-destructive-bg px-3 py-2 text-destructive transition-colors hover:bg-destructive/20 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 >
                   <Trash2 className="w-4 h-4" />
                   Delete
@@ -573,7 +573,7 @@ export function TopicDetailView({
             onClick={() => void refreshQuests()}
             disabled={questsLoading}
             aria-label="Refresh topic quests"
-            className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-small text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-small text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {questsLoading ? "Refreshing…" : "Refresh"}
           </button>
@@ -625,7 +625,7 @@ export function TopicDetailView({
                           type="button"
                           onClick={() => void advanceQuest(topic.id)}
                           disabled={questsLoading}
-                          className="inline-flex items-center gap-1 rounded-control bg-bg-elevated px-2.5 py-1.5 text-small font-medium text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+                          className="inline-flex items-center gap-1 rounded-control bg-bg-elevated px-2.5 py-1.5 text-small font-medium text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           Mark progress
                         </button>
@@ -670,7 +670,7 @@ export function TopicDetailView({
           <button
             onClick={() => void loadAssociations()}
             disabled={loadingAssociations}
-            className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-small text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-small text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {loadingAssociations ? "Refreshing…" : "Refresh"}
           </button>

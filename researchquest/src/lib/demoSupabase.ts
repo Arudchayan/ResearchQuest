@@ -1,3 +1,4 @@
+import { validTaskSubtasks } from "../utils/taskSubtasks";
 /**
  * In-memory Supabase-compatible client for ResearchQuest demo mode.
  *
@@ -310,10 +311,12 @@ function emitTable(table: TableName, payload: TableChange) {
   });
 }
 
-function compareValues(a: unknown, b: unknown): number {
+function compareValues(a: unknown, b: unknown, column: string, table: TableName): number {
   if (a == null && b == null) return 0;
   if (a == null) return -1;
   if (b == null) return 1;
+  // Date.parse treats demo library IDs such as note-0050 as dates.
+  if (column === "id" && ["notes", "papers", "ideas"].includes(table)) return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
   const aDate = typeof a === "string" ? Date.parse(a) : NaN;
   const bDate = typeof b === "string" ? Date.parse(b) : NaN;
   if (!Number.isNaN(aDate) && !Number.isNaN(bDate)) {
@@ -324,6 +327,7 @@ function compareValues(a: unknown, b: unknown): number {
 }
 
 function matchesFilter(
+  table: TableName,
   row: Row,
   filter: { column: string; operator: string; value: unknown; negatedValue?: unknown },
 ): boolean {
@@ -337,13 +341,13 @@ function matchesFilter(
       return typeof actual === "string" && filter.value instanceof RegExp &&
         filter.value.test(actual);
     case "gt":
-      return compareValues(actual, filter.value) > 0;
+      return compareValues(actual, filter.value, filter.column, table) > 0;
     case "gte":
-      return compareValues(actual, filter.value) >= 0;
+      return compareValues(actual, filter.value, filter.column, table) >= 0;
     case "lt":
-      return compareValues(actual, filter.value) < 0;
+      return compareValues(actual, filter.value, filter.column, table) < 0;
     case "lte":
-      return compareValues(actual, filter.value) <= 0;
+      return compareValues(actual, filter.value, filter.column, table) <= 0;
     case "is":
       return filter.value == null ? actual == null : actual === filter.value;
     case "in": {
@@ -359,7 +363,7 @@ function matchesFilter(
     case "is-not-null":
       return actual != null;
     case "not":
-      return !matchesFilter(row, {
+      return !matchesFilter(table, row, {
         column: filter.column,
         operator: String(filter.value),
         value: filter.negatedValue,
@@ -722,9 +726,9 @@ class DemoQuery {
   }
 
   private matchesRow(row: Row): boolean {
-    return this.filters.every((filter) => matchesFilter(row, filter)) &&
+    return this.filters.every((filter) => matchesFilter(this.tableName, row, filter)) &&
       this.orClauses.every((clause) =>
-        clause.some((group) => group.every((filter) => matchesFilter(row, filter))),
+        clause.some((group) => group.every((filter) => matchesFilter(this.tableName, row, filter))),
       );
   }
 
@@ -741,7 +745,7 @@ class DemoQuery {
         if (aValue == null && bValue == null) return 0;
         if (aValue == null) return sort.nullsFirst ? -1 : 1;
         if (bValue == null) return sort.nullsFirst ? 1 : -1;
-        const compared = compareValues(aValue, bValue);
+        const compared = compareValues(aValue, bValue, sort.column, this.tableName);
         return sort.ascending ? compared : -compared;
       });
     }
@@ -787,6 +791,10 @@ class DemoQuery {
     }
 
     if (this.operation === "insert" || this.operation === "upsert") {
+      if (this.tableName === "tasks" && this.insertRows.some(row =>
+        row.subtasks !== undefined && !validTaskSubtasks(row.subtasks))) {
+        return { data: null, count: 0, error: { code: "23514", message: "Invalid task checklist" } };
+      }
       const tableRows = (tables[this.tableName] ??= []);
       const inserted: Row[] = [];
       const conflictColumns = (this.onConflict ?? "id")
@@ -810,6 +818,7 @@ class DemoQuery {
 
         const now = new Date().toISOString();
         const row: Row = {
+          ...(this.tableName === "tasks" && !existing ? { subtasks: [] } : {}),
           ...input,
           id: input.id ?? generateId(this.tableName),
           ...(this.tableName === "focus_sessions" ? { completed_at: input.completed_at ?? now } : {}),
@@ -843,11 +852,17 @@ class DemoQuery {
     }
 
     if (this.operation === "update") {
+      if (this.tableName === "tasks" && this.updatePatch.subtasks !== undefined &&
+        !validTaskSubtasks(this.updatePatch.subtasks)) {
+        return { data: null, count: 0, error: { code: "23514", message: "Invalid task checklist" } };
+      }
       const matching = this.filteredRows();
       const updated: Row[] = [];
       for (const row of matching) {
         const previous = { ...row };
-        const now = new Date().toISOString();
+        const last = typeof row.updated_at === "string" ? Date.parse(row.updated_at) : NaN;
+        const now = new Date(this.tableName === "tasks" && Number.isFinite(last)
+          ? Math.max(Date.now(), last + 1) : Date.now()).toISOString();
         Object.entries(this.updatePatch).forEach(([column, value]) => {
           if (value !== undefined) row[column] = value;
         });

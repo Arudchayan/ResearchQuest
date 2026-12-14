@@ -143,7 +143,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             placeholder="Gym, CS homework, read a paper…"
-            className="min-h-11 min-w-0 flex-1 rounded-sm border border-border-moderate bg-bg-base px-3 text-small text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            className="min-h-11 min-w-0 flex-1 rounded-sm border border-border-moderate bg-bg-base px-3 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
           />
           <Button type="submit" disabled={submitting || !draft.trim()}>
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -188,13 +188,13 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                   onChange={() => {
                     handleToggleComplete(task.id, task.completed);
                   }}
-                  className="h-4 w-4 shrink-0 accent-[var(--primary-500)]"
+                  className="h-4 w-4 shrink-0 accent-(--primary-500)"
                 />
                 <button
                   type="button"
                   onClick={() => handleOpenTask(task.id)}
                   aria-label={`Open task: ${task.title}`}
-                  className="min-w-0 flex-1 truncate text-left text-small font-medium text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                  className="min-w-0 flex-1 truncate text-left text-small font-medium text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 >
                   {task.title}
                 </button>
@@ -229,7 +229,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                     aria-label={`Move ${task.title} up`}
                     disabled={index === 0}
                     onClick={() => moveTask(index, index - 1)}
-                    className="inline-flex min-h-6 min-w-8 items-center justify-center text-text-tertiary hover:text-text-primary disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+                    className="inline-flex min-h-6 min-w-8 items-center justify-center text-text-tertiary hover:text-text-primary disabled:opacity-40 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
                   >
                     <ChevronUp className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -238,7 +238,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                     aria-label={`Move ${task.title} down`}
                     disabled={index === todayTasks.length - 1}
                     onClick={() => moveTask(index, index + 1)}
-                    className="inline-flex min-h-6 min-w-8 items-center justify-center text-text-tertiary hover:text-text-primary disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+                    className="inline-flex min-h-6 min-w-8 items-center justify-center text-text-tertiary hover:text-text-primary disabled:opacity-40 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
                   >
                     <ChevronDown className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -260,7 +260,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                     type="button"
                     onClick={() => handleOpenTask(task.id)}
                     aria-label={`Open overdue task: ${task.title}`}
-                    className="flex w-full items-center justify-between gap-3 p-2 text-left hover:bg-bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                    className="flex w-full items-center justify-between gap-3 p-2 text-left hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       <CheckSquare

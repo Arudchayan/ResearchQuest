@@ -1,11 +1,10 @@
+import { persistPausedFocusSession, saveFocusSession } from "../components/focusLegacyFixtures";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   FOCUS_SESSION_STORAGE_KEY,
   loadStoredFocusSession,
-  persistPausedFocusSession,
   remainingSecondsOnRestore,
   restoredSessionNeedsContinue,
-  saveFocusSession,
   type FocusSessionSnapshot,
 } from "../../components/focus/focusUtils";
 import {

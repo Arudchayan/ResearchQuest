@@ -2,12 +2,15 @@ import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   cacheKeyForList, clearListCache, clearStaleKeys, getStaleKeysSnapshot,
+  DELETION_STORAGE_PREFIX, forgetDeletedAccountCache, isDeletedAccount, isKnownDeletedAccount,
   LIST_CACHE_TTL_MS, LIST_CACHE_VERSION, markStaleKeys, readListCache,
-  subscribeStaleKeys, writeListCache,
+  subscribeDeletedAccounts, subscribeStaleKeys, writeListCache,
 } from "../../lib/idbCache";
 
 const key = cacheKeyForList("notes", "demo-a");
 const otherKey = cacheKeyForList("notes", "demo-b");
+const deletionStorageKeys = () => Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index) ?? "")
+  .filter((name) => name.startsWith(DELETION_STORAGE_PREFIX));
 
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
@@ -93,6 +96,152 @@ it("retains the memory copy after quota failure during an outage", async () => {
   expect(await readListCache(key)).toEqual({ data: ["fallback"], stale: false });
 });
 
+it.each([false, true])("uses a failed write's memory snapshot while IndexedDB is readable (prior row: %s)", async hasPriorRow => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  if (hasPriorRow) await writeListCache(key, ["older disk"]);
+  await writeListCache(otherKey, ["other owner"]);
+
+  clock.mockReturnValue(2_000);
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+    throw new DOMException("Fixture quota", "QuotaExceededError");
+  });
+  await writeListCache(key, ["new memory"]);
+
+  expect(await readListCache(key)).toEqual({ data: ["new memory"], stale: false });
+  expect(await readListCache(otherKey)).toEqual({ data: ["other owner"], stale: false });
+  clock.mockReturnValue(2_001 + LIST_CACHE_TTL_MS);
+  expect(await readListCache(key)).toEqual({ data: ["new memory"], stale: true });
+});
+
+it("does not hide a newer disk row behind an unsaved snapshot or revive it after clear", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(1_000);
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+    throw new DOMException("Fixture quota", "QuotaExceededError");
+  });
+  await writeListCache(key, ["unsaved memory"]);
+  await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt: 1_001, data: ["newer disk"] });
+  expect(await readListCache(key)).toEqual({ data: ["newer disk"], stale: false });
+
+  vi.resetModules();
+  const otherTab = await import("../../lib/idbCache");
+  await otherTab.clearListCache();
+  expect(await readListCache(key)).toBeNull();
+});
+
+it("prefers disk on a timestamp tie after a successful local write", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(1_000);
+  await writeListCache(key, ["saved locally"]);
+  await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt: 1_000, data: ["saved on disk"] });
+  expect(await readListCache(key)).toEqual({ data: ["saved on disk"], stale: false });
+});
+
+it("keeps the latest local snapshot on equal timestamps and ignores malformed disk rows", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(1_000);
+  await writeListCache(key, ["old"]);
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+    throw new DOMException("Fixture quota", "QuotaExceededError");
+  });
+  await writeListCache(key, ["new"]);
+  expect(await readListCache(key)).toEqual({ data: ["new"], stale: false });
+
+  await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt: 2_000, data: "invalid" });
+  expect(await readListCache(key)).toEqual({ data: ["new"], stale: false });
+  await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt: "2000", data: ["invalid"] });
+  expect(await readListCache(key)).toEqual({ data: ["new"], stale: false });
+});
+
+it("persists a successful retry and clears both stores afterward", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  await writeListCache(key, ["old"]);
+  clock.mockReturnValue(2_000);
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+    throw new DOMException("Fixture quota", "QuotaExceededError");
+  });
+  await writeListCache(key, ["retry"]);
+  expect(await readListCache(key)).toEqual({ data: ["retry"], stale: false });
+  await writeListCache(key, ["retry"]);
+  vi.resetModules();
+  const coldCache = await import("../../lib/idbCache");
+  expect(await coldCache.readListCache(key)).toEqual({ data: ["retry"], stale: false });
+
+  await clearListCache();
+  expect(await coldCache.readListCache(key)).toBeNull();
+  vi.stubGlobal("indexedDB", undefined);
+  expect(await readListCache(key)).toBeNull();
+});
+
+it("honors a committed clear from another module without reviving a saved copy", async () => {
+  await writeListCache(key, ["previously committed"]);
+  vi.resetModules();
+  const otherTab = await import("../../lib/idbCache");
+  expect(await otherTab.readListCache(key)).toEqual({ data: ["previously committed"], stale: false });
+
+  await otherTab.clearListCache();
+  expect(await readListCache(key)).toBeNull();
+  vi.stubGlobal("indexedDB", undefined);
+  expect(await readListCache(key)).toBeNull();
+});
+
+it("does not report an aborted first write as committed after request success", async () => {
+  let aborted = false;
+  const originalPut = IDBObjectStore.prototype.put;
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(function (
+    this: IDBObjectStore, ...args: Parameters<IDBObjectStore["put"]>
+  ) {
+    const request = originalPut.apply(this, args);
+    request.addEventListener("success", () => this.transaction.abort());
+    this.transaction.addEventListener("abort", () => { aborted = true; });
+    return request;
+  });
+
+  await writeListCache(key, ["first load"]);
+  expect(aborted).toBe(true);
+  expect(await readListCache(key)).toEqual({ data: ["first load"], stale: false });
+
+  vi.resetModules();
+  const otherTab = await import("../../lib/idbCache");
+  expect(await otherTab.readListCache(key)).toBeNull();
+  await writeListCache(key, ["durable retry"]);
+  expect(await otherTab.readListCache(key)).toEqual({ data: ["durable retry"], stale: false });
+  await otherTab.clearListCache();
+  expect(await readListCache(key)).toBeNull();
+});
+
+it.each([false, true])("keeps an aborted write when a disk read was already in flight (prior row: %s)", async hasPriorRow => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  if (hasPriorRow) await writeListCache(key, ["old disk"]);
+
+  const originalPut = IDBObjectStore.prototype.put;
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(function (
+    this: IDBObjectStore, ...args: Parameters<IDBObjectStore["put"]>
+  ) {
+    const request = originalPut.apply(this, args);
+    request.addEventListener("success", () => this.transaction.abort());
+    return request;
+  });
+  const originalGet = IDBObjectStore.prototype.get;
+  let pendingWrite: Promise<void> | undefined;
+  vi.spyOn(IDBObjectStore.prototype, "get").mockImplementationOnce(function (
+    this: IDBObjectStore, ...args: Parameters<IDBObjectStore["get"]>
+  ) {
+    const request = originalGet.apply(this, args);
+    clock.mockReturnValue(2_000);
+    pendingWrite = writeListCache(key, ["new memory"]);
+    return request;
+  });
+
+  await readListCache(key);
+  expect(pendingWrite).toBeDefined();
+  await pendingWrite;
+  expect(await readListCache(key)).toEqual({ data: ["new memory"], stale: false });
+
+  vi.resetModules();
+  const otherTab = await import("../../lib/idbCache");
+  expect(await otherTab.readListCache(key)).toEqual(
+    hasPriorRow ? { data: ["old disk"], stale: false } : null,
+  );
+});
+
 it("notifies only for changed stale keys and supports unsubscribe", () => {
   const listener = vi.fn();
   const unsubscribe = subscribeStaleKeys(listener);
@@ -130,4 +279,71 @@ it("recovers the memory copy when a read transaction aborts", async () => {
     return request;
   });
   expect(await readListCache(key)).toEqual({ data: ["fallback"], stale: false });
+});
+
+it("commits the later of two overlapping writes to the same list", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  const earlier = writeListCache(key, ["earlier"]);
+  clock.mockReturnValue(2_000);
+  const later = writeListCache(key, ["later"]);
+  await Promise.all([earlier, later]);
+
+  // A new module instance has no memory fallback and must read the winner from disk.
+  vi.resetModules();
+  const coldCache = await import("../../lib/idbCache");
+  expect(await coldCache.readListCache(key)).toEqual({ data: ["later"], stale: false });
+});
+
+it("uses memory when access to the IndexedDB getter itself is denied", async () => {
+  // Register the replacement with Vitest so it restores the original descriptor.
+  vi.stubGlobal("indexedDB", undefined);
+  Object.defineProperty(globalThis, "indexedDB", {
+    configurable: true,
+    get() { throw new DOMException("Fixture storage denied", "SecurityError"); },
+  });
+  await writeListCache(key, ["available for this tab"]);
+  expect(await readListCache(key)).toEqual({ data: ["available for this tab"], stale: false });
+  expect(await readListCache(otherKey)).toBeNull();
+  await clearListCache();
+  expect(await readListCache(key)).toBeNull();
+});
+
+it("keeps a forgotten account purged in a fresh cache instance without affecting another owner", async () => {
+  const owner = "deleted-fixture";
+  const deletedKey = cacheKeyForList("notes", owner);
+  const listener = vi.fn();
+  const unsubscribe = subscribeDeletedAccounts(listener);
+  await writeListCache(deletedKey, ["deleted"]);
+  await writeListCache(otherKey, ["kept"]);
+
+  try {
+    await forgetDeletedAccountCache(owner);
+    expect(isKnownDeletedAccount(owner)).toBe(true);
+    expect(await readListCache(deletedKey)).toBeNull();
+    expect(listener).toHaveBeenCalledExactlyOnceWith(owner);
+
+    vi.resetModules();
+    const fresh = await import("../../lib/idbCache");
+    expect(await fresh.isDeletedAccount(owner)).toBe(true);
+    expect(await fresh.isDeletedAccount("demo-b")).toBe(false);
+
+    // Remove only the localStorage signal to exercise IndexedDB on its own.
+    const markers = deletionStorageKeys();
+    expect(markers).toHaveLength(1);
+    expect(markers[0]).not.toContain(owner);
+    markers.forEach((name) => localStorage.removeItem(name));
+    vi.resetModules();
+    const diskOnly = await import("../../lib/idbCache");
+    // Check the write's transaction-level marker without priming its in-memory set.
+    await diskOnly.writeListCache(deletedKey, ["late fixture"]);
+    expect(await diskOnly.readListCache(deletedKey)).toBeNull();
+    expect(await diskOnly.readListCache(otherKey)).toEqual({ data: ["kept"], stale: false });
+
+    vi.resetModules();
+    const reopened = await import("../../lib/idbCache");
+    expect(await reopened.isDeletedAccount(owner)).toBe(true);
+  } finally {
+    unsubscribe();
+    deletionStorageKeys().forEach((name) => localStorage.removeItem(name));
+  }
 });

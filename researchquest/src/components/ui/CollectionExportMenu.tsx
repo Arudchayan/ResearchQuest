@@ -47,7 +47,7 @@ export function CollectionExportMenu(props: Props) {
                   else if (props.paperScope) props.onExport(format);
                 }}
                 className={cn(
-                  "flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small outline-none hover:bg-bg-elevated",
+                  "flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small outline-hidden hover:bg-bg-elevated",
                   paperScope ? "text-text-primary" : "text-text-secondary transition-colors hover:text-text-primary",
                   iconLabel ? "focus-visible:bg-bg-elevated" : "focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus",
                 )}

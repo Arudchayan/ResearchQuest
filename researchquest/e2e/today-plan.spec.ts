@@ -90,6 +90,13 @@ test.describe("Today plan smoke", () => {
     await page.getByRole("button", { name: "Start focus", exact: true }).click();
     await expect(pause).toBeVisible();
     await expect(countdown).not.toHaveText("25:00");
+    const readTimer = () => page.evaluate(() => ({
+      current: JSON.parse(localStorage.getItem("researchquest-focus-timer") ?? "null"),
+      legacy: localStorage.getItem("rq_focus_session"),
+    }));
+    const active = await readTimer();
+    expect(active.current.state.status).toBe("running");
+    expect(active.legacy).toBeNull();
     await tasks.click();
     await focus.click();
     await expect(pause).toBeVisible();
@@ -97,6 +104,11 @@ test.describe("Today plan smoke", () => {
     await page.reload();
     await expect(resume).toBeVisible();
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    const paused = await readTimer();
+    expect(paused.current.state).toMatchObject({
+      status: "paused", deadlineMs: null, runId: active.current.state.runId,
+    });
+    expect(paused.legacy).toBeNull();
     const frozenTime = await countdown.textContent();
     await page.clock.runFor(1_500);
     await expect(countdown).toHaveText(frozenTime!);
@@ -120,4 +132,35 @@ test.describe("Today plan smoke", () => {
     await expect(complete).toBeVisible();
     expect(await sessionCount()).toBe(expectedCount);
   });
+
+  test("recovers a legacy Focus run from incomplete current storage and never resurrects it after reset", async ({ page }) => {
+    await gotoDemoView(page, "/focus");
+    await page.evaluate(() => {
+      localStorage.setItem("researchquest-focus-timer", JSON.stringify({ state: { status: "paused" }, version: 0 }));
+      localStorage.setItem("rq_focus_session", JSON.stringify({
+        version: 1,
+        selectedTarget: { type: "freeform", id: "freeform", title: "Legacy focus QA" },
+        sessionLength: 1500,
+        isRunning: false,
+        startedAt: null,
+        timeLeft: 1337,
+        hasCompletedSession: false,
+        sessionCount: 1,
+      }));
+    });
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
+    await expect(page.getByText("22:17", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Legacy focus QA" })).toBeVisible();
+
+    const legacy = () => page.evaluate(() => localStorage.getItem("rq_focus_session"));
+    expect(await legacy()).toBeNull();
+    await page.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Start focus", exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Start focus", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Continue", exact: true })).toHaveCount(0);
+    expect(await legacy()).toBeNull();
+  });
+
 });

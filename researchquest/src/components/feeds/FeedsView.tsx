@@ -57,7 +57,7 @@ function FeedFilterBar({
               type="button"
               onClick={() => onTypeChange(filter)}
               className={cn(
-                "rounded-full border px-3 py-1.5 text-small font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
+                "rounded-full border px-3 py-1.5 text-small font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent",
                 type === filter
                   ? "border-accent bg-accent-soft text-accent-strong"
                   : "border-border-subtle bg-bg-surface text-text-secondary hover:border-border-moderate hover:text-text-primary",
@@ -82,7 +82,7 @@ function FeedFilterBar({
                 type="button"
                 onClick={() => onStatusChange(filter)}
                 className={cn(
-                  "rounded-full border px-3 py-1.5 text-small font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
+                  "rounded-full border px-3 py-1.5 text-small font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent",
                   status === filter
                     ? "border-accent bg-accent-soft text-accent-strong"
                     : "border-border-subtle bg-bg-surface text-text-secondary hover:border-border-moderate hover:text-text-primary",
@@ -192,7 +192,7 @@ export function FeedsView() {
             <button
               type="button"
               onClick={() => void refreshFeedItems()}
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
               Refresh
@@ -251,7 +251,7 @@ export function FeedsView() {
                   type="button"
                   onClick={handleArchiveAllMatching}
                   disabled={archiving || loading}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1.5 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1.5 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
                 >
                   <Archive className="h-3.5 w-3.5" aria-hidden="true" />
                   {archiving ? "Archiving…" : "Archive all matching"}
@@ -295,7 +295,7 @@ export function FeedsView() {
                   <button
                     type="button"
                     onClick={() => void retryFeedItems()}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
                   >
                     <RefreshCw className="h-4 w-4" aria-hidden="true" />
                     Retry
@@ -307,7 +307,7 @@ export function FeedsView() {
                   type="button"
                   onClick={() => void loadOlderFeedItems()}
                   disabled={loadingOlder}
-                  className="w-full rounded-xl border border-border-moderate bg-bg-surface px-3 py-2.5 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                  className="w-full rounded-xl border border-border-moderate bg-bg-surface px-3 py-2.5 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
                 >
                   {loadingOlder
                     ? "Loading older…"

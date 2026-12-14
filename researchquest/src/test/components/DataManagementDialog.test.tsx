@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { DataManagementDialog } from "../../components/settings/DataManagementDialog";
 import { useAppStore } from "../../store/appStore";
+import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 
 // Mock dependencies
 const mockExportData = vi.fn();
@@ -12,9 +13,22 @@ vi.mock("../../utils/export", () => ({
   }),
 }));
 
+const mockDeleteOwnAccount = vi.fn();
+const mockResetDemoWorkspace = vi.fn();
+const modes = vi.hoisted(() => ({ demo: false, deletionEnabled: false }));
+vi.mock("../../lib/accountDeletion", () => ({
+  get accountDeletionEnabled() { return modes.deletionEnabled; },
+  deleteOwnAccount: (...args: unknown[]) => mockDeleteOwnAccount(...args),
+  resetDemoWorkspace: () => mockResetDemoWorkspace(),
+}));
 const mockClearBackup = vi.fn();
 vi.mock("../../utils/clearBackup", () => ({ downloadClearBackup: (id: string) => mockClearBackup(id) }));
 const mockDelete = vi.fn();
+const mockReadOwnedRows = vi.fn();
+vi.mock("../../utils/backupRows", () => ({
+  readOwnedRows: (table: string, userId: string) => mockReadOwnedRows(table, userId),
+}));
+const mockHeadCount = vi.fn<(table: string) => Promise<{ count: number | null; error: Error | null }>>();
 
 // Mock Supabase
 const mockUpsert = vi.fn().mockResolvedValue({ error: null });
@@ -23,9 +37,13 @@ const mockCount = vi.fn<(table: string, ids: string[]) => Promise<{
   error: Error | null;
 }>>();
 vi.mock("../../lib/supabase", () => ({
+  get isDemoMode() { return modes.demo; },
   supabase: {
     from: (table: string) => ({
-      select: () => ({ in: (_column: string, ids: string[]) => mockCount(table, ids) }),
+      select: () => ({
+        in: (_column: string, ids: string[]) => mockCount(table, ids),
+        eq: () => mockHeadCount(table),
+      }),
       upsert: mockUpsert,
       delete: mockDelete,
     }),
@@ -47,6 +65,8 @@ describe("DataManagementDialog", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    modes.demo = false;
+    modes.deletionEnabled = false;
     mockCount.mockReset().mockImplementation(async (_table, ids) => ({
       count: ids.filter((id) => id.startsWith("existing-")).length,
       error: null,
@@ -62,6 +82,8 @@ describe("DataManagementDialog", () => {
       topics: {},
       tasks: [],
     });
+    useLibraryPagingStore.getState().resetPages();
+    mockHeadCount.mockReset().mockResolvedValue({ count: null, error: null });
   });
 
   it("renders correctly when open", () => {
@@ -87,6 +109,84 @@ describe("DataManagementDialog", () => {
     expect(payload.userId).toBe("test-user");
     expect(payload.notes).toHaveLength(1);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("offers backup before deletion and requires the labelled password and confirmation", async () => {
+    modes.deletionEnabled = true;
+    mockDeleteOwnAccount.mockRejectedValueOnce(new Error("Could not verify your current password."));
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+
+    await user.click(screen.getByRole("tab", { name: "Clear data" }));
+    await user.click(screen.getByRole("button", { name: "Download a backup first" }));
+    expect(screen.getByRole("button", { name: /Download Backup/ })).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Clear data" }));
+    await user.click(screen.getByRole("button", { name: "Delete my account" }));
+
+    expect(screen.getByRole("alertdialog", { name: "Permanently delete your account?" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
+    const submit = screen.getByRole("button", { name: "Permanently delete account" });
+    expect(submit).toBeDisabled();
+    await user.type(screen.getByLabelText("Type DELETE to confirm"), "DELETE");
+    expect(submit).toBeDisabled();
+    await user.type(screen.getByLabelText("Current password"), "synthetic-password");
+    await user.click(submit);
+    expect(mockDeleteOwnAccount).toHaveBeenCalledExactlyOnceWith(
+      "test-user", "DELETE", "synthetic-password",
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify");
+    expect(screen.getByLabelText("Current password")).toHaveValue("");
+    expect(submit).toBeDisabled();
+  });
+
+  it("uses local demo reset rather than making an account deletion request", async () => {
+    modes.demo = true;
+    modes.deletionEnabled = true;
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+    await user.click(screen.getByRole("tab", { name: "Clear data" }));
+    expect(screen.queryByRole("button", { name: "Delete my account" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reset demo" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Reset demo workspace" });
+    await user.click(within(dialog).getByRole("button", { name: "Reset demo" }));
+    expect(mockResetDemoWorkspace).toHaveBeenCalledTimes(1);
+    expect(mockDeleteOwnAccount).not.toHaveBeenCalled();
+  });
+
+  it("loads older included rows for a selected-only export and preserves the server count", async () => {
+    const user = userEvent.setup();
+    const allNotes = [{ id: "n1", user_id: "test-user" }, { id: "n0", user_id: "test-user" }];
+    useLibraryPagingStore.getState().setPage("notes", {
+      loadOlder: vi.fn(), loading: false, done: false, error: null,
+    });
+    mockHeadCount.mockImplementation(async (table) => ({ count: table === "notes" ? 2 : null, error: null }));
+    mockReadOwnedRows.mockResolvedValue(allNotes);
+
+    render(<DataManagementDialog open={true} onClose={onClose} />);
+    const download = screen.getByRole("button", { name: /Download Backup/ });
+    await waitFor(() => expect(download).toHaveTextContent("(2 records)"));
+    await user.click(screen.getByRole("checkbox", { name: /Profile and progress/ }));
+    await user.click(download);
+
+    await waitFor(() => expect(mockExportData).toHaveBeenCalled());
+    expect(mockReadOwnedRows).toHaveBeenCalledWith("notes", "test-user");
+    expect(mockReadOwnedRows).not.toHaveBeenCalledWith("papers", expect.anything());
+    expect(mockExportData.mock.calls[0][0]).toMatchObject({ notes: allNotes, user: null, completeWorkspace: false });
+  });
+
+  it("delegates an all-selected export to the complete reader without fetching a table twice", async () => {
+    const user = userEvent.setup();
+    useLibraryPagingStore.getState().setPage("notes", {
+      loadOlder: vi.fn(), loading: false, done: false, error: null,
+    });
+    mockHeadCount.mockImplementation(async (table) => ({ count: table === "notes" ? 2 : null, error: null }));
+    render(<DataManagementDialog open={true} onClose={onClose} />);
+    const download = screen.getByRole("button", { name: /Download Backup/ });
+    await waitFor(() => expect(download).toHaveTextContent("(2 records)"));
+    await user.click(download);
+    await waitFor(() => expect(mockExportData).toHaveBeenCalled());
+    expect(mockReadOwnedRows).not.toHaveBeenCalled();
+    expect(mockExportData.mock.calls[0][0]).toMatchObject({ completeWorkspace: true, notes: [{ id: "n1" }] });
   });
 
   it("switches to Import tab", async () => {
@@ -142,6 +242,18 @@ describe("DataManagementDialog", () => {
     return user;
   }
 
+  it.each([true, false])("keeps backups importable with or without the advisory marker (%s)", async (marked) => {
+    await uploadBackup({
+      metadata: { appName: "ResearchQuest", ...(marked ? { consistency: "unverified" } : {}) },
+      notes: [{ id: "new-note" }],
+    });
+    expect(await screen.findByRole("button", { name: "Import 1 new record" })).toBeEnabled();
+    expect(screen.getByText("backup.json")).toBeVisible();
+    const notice = screen.queryByText("This backup may be incomplete. You can restore the records it contains.");
+    expect(notice !== null && document.body.contains(notice) && !notice.hidden).toBe(marked);
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
   it("offers only cancellation when every selected record already exists", async () => {
     const user = await uploadBackup({ notes: [{ id: "existing-note" }], papers: [{ id: "existing-paper" }] });
     expect(await screen.findByText("Nothing new to import.")).toBeInTheDocument();
@@ -175,6 +287,27 @@ describe("DataManagementDialog", () => {
     expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument();
   });
 
+  it("blocks a selected topic group until its failed connection count is verified", async () => {
+    mockCount.mockImplementation(async (table) => ({
+      count: table === "topic_notes" ? null : 0, error: null,
+    }));
+    const user = await uploadBackup({
+      topics: [{ id: "topic" }],
+      topicNotes: [{ id: "note-link" }],
+      topicPapers: [{ id: "paper-link" }],
+    });
+    const retry = await screen.findByRole("button", { name: "Retry Topics check" });
+    expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument();
+    mockCount.mockClear().mockResolvedValue({ count: 0, error: null });
+
+    await user.click(retry);
+
+    expect(await screen.findByRole("button", { name: "Import 1 new record" })).toBeEnabled();
+    expect(screen.getByText("2 new topic connections will be added with Topics.")).toBeVisible();
+    expect(mockCount.mock.calls).toEqual([["topic_notes", ["note-link"]]]);
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
   it("does not offer import before the conflict check completes", async () => {
     let finishCheck!: (result: { count: number; error: null }) => void;
     mockCount.mockReturnValueOnce(new Promise((resolve) => { finishCheck = resolve; }));
@@ -185,7 +318,22 @@ describe("DataManagementDialog", () => {
     expect(await screen.findByText("Nothing new to import.")).toBeInTheDocument();
   });
 
-  it("requires an explicit confirmation before clearing research data", async () => {
+  it("blocks Clear All for a signed-in account while ordinary backup remains available", async () => {
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+    await user.click(screen.getByRole("tab", { name: "Clear data" }));
+    expect(screen.getByText("Clear all data is temporarily unavailable")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Clear all data" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Export Data" }));
+    await user.click(screen.getByRole("button", { name: /Download Backup/ }));
+    await waitFor(() => expect(mockExportData).toHaveBeenCalledTimes(1));
+    expect(mockClearBackup).not.toHaveBeenCalled();
+    expect(mockDelete).not.toHaveBeenCalled();
+  });
+
+  it("requires an explicit confirmation before clearing demo data", async () => {
+    modes.demo = true;
     const user = userEvent.setup();
     render(<DataManagementDialog open={true} onClose={onClose} />);
 
@@ -199,7 +347,8 @@ describe("DataManagementDialog", () => {
       screen.getByText(/notes, papers, ideas, tasks, topics, and their connections/i),
     ).toBeInTheDocument();
   });
-  it("leaves the same delete confirmation open after a failed backup and successful retry", async () => {
+  it("leaves the same demo delete confirmation open after a failed backup and successful retry", async () => {
+    modes.demo = true;
     const user = userEvent.setup();
     mockClearBackup.mockRejectedValueOnce(new Error("Quest read failed")).mockResolvedValueOnce(undefined);
     render(<DataManagementDialog open onClose={onClose} />);

@@ -11,7 +11,10 @@ const css = () => src("src/index.css");
 // `.dark { ... }` blocks of index.css.
 function parseThemeVars(blockSelector: ":root" | ".dark") {
   const text = css();
-  const start = text.indexOf(blockSelector);
+  // Match the rule itself (line-start selector + `{`), not mentions such as
+  // Tailwind v4's `@custom-variant dark (&:is(.dark *))`.
+  const escaped = blockSelector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const start = text.search(new RegExp(`^\\s*${escaped}\\s*\\{`, "m"));
   if (start === -1) throw new Error(`missing ${blockSelector} block`);
   const open = text.indexOf("{", start);
   let depth = 0;

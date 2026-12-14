@@ -121,7 +121,7 @@ test.describe("mobile workspace drawer", () => {
 
       await open.tap();
       const paths = await links.evaluateAll(nodes => nodes.map(node => node.getAttribute("href")));
-      expect(paths).toHaveLength(8);
+      expect(paths).toEqual(["/", "/tasks", "/focus", "/notes", "/papers", "/ideas", "/topics", "/feeds", "/insights"]);
       await page.keyboard.press("Escape");
       await expect(open).toBeFocused();
       await open.tap();

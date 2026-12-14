@@ -455,7 +455,7 @@ describe("Focus target navigation", () => {
     );
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Open the full notes view" }),
+      screen.getByRole("button", { name: "View all notes" }),
     );
 
     expect(window.location.pathname).toBe("/notes");

@@ -19,6 +19,7 @@
  * Zustand remains the single UI-state owner; this module only fetches rows.
  */
 
+import { libraryContinuationFilter, type LibraryContinuation } from "./libraryContinuation";
 import { supabase } from "./supabase";
 import type { Paper } from "../types/database";
 import * as supabaseModule from "./supabase";
@@ -57,7 +58,7 @@ export type LibraryResource = Exclude<GatewayListResource, "tasks">;
 export function selectLibraryRows(
   table: LibraryResource,
   userId: string,
-  page?: Pick<GatewayListOptions, "limit" | "offset">,
+  page?: Pick<GatewayListOptions, "limit" | "offset"> & { after?: LibraryContinuation },
 ) {
   const query = supabase
     .from(table)
@@ -66,6 +67,7 @@ export function selectLibraryRows(
     .order("updated_at", { ascending: false, nullsFirst: false })
     .order("id", { ascending: true });
   if (!page) return query;
+  if (page.after) return query.or(libraryContinuationFilter(page.after)).range(0, clampGatewayLimit(page.limit) - 1);
   const start = clampGatewayOffset(page.offset);
   return query.range(start, start + clampGatewayLimit(page.limit) - 1);
 }
