@@ -1,5 +1,5 @@
 import { roundLevelProgress } from "../../utils/levelProgress";
-import { lazy, Suspense, useCallback, useMemo, type ReactElement, type ReactNode } from "react";
+import { Suspense, useCallback, useMemo, type ReactElement, type ReactNode } from "react";
 import { getTopN } from "../../utils/collections";
 import {
   FileText,
@@ -34,6 +34,7 @@ import { Card } from "../ui/card";
 import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
 import { ActivityHeatmap } from "./ActivityHeatmap";
+import { BackupReminder } from "./BackupReminder";
 import { TodayPlan } from "./TodayPlan";
 import type { Idea, Note, Paper, Task, TopicWithCounts } from "../../types/database";
 import { navigateToView } from "../../lib/softNavigation";
@@ -59,7 +60,7 @@ const taskPriorityBadgeVariants = {
 const formatCount = (count: number, singular: string) =>
   `${count} ${count === 1 ? singular : `${singular}s`}`;
 
-const ResearchGoals = lazy(() => import("./ResearchGoals"));
+import ResearchGoals from "./ResearchGoals";
 
 interface SectionIndexProps {
   number: string;
@@ -384,6 +385,7 @@ export function Dashboard() {
         }
       />
 
+      <BackupReminder userId={user.id} demo={isDemoMode} />
       <TodayPlan tasksLoading={tasksLoading} />
 
       {/* RQ-M2-07 entity counts — source: store */}

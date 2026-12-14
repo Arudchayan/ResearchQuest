@@ -31,7 +31,7 @@ import { useTasks } from "../../hooks/useTasks";
 import { findSavedPaperByDoi, serverSearch, type GlobalSearchRow } from "../../lib/apiGateway";
 import type { Paper } from "../../types/database";
 import { DOI_PATTERN, normalizeDoi } from "../../utils/paperUtils";
-import { exportData } from "../../utils/export";
+import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
 import { navigateToView } from "../../lib/softNavigation";
 import type { AppView } from "../../lib/router";
 import { libraryItems, planItems } from "./v2/navigation";
@@ -362,8 +362,10 @@ export function CommandPaletteIndex({
         updated_at: t.updated_at,
       }));
 
-      await exportData({
+      const result = await exportData({
+        includeResearchGoals: true,
         userId: user.id,
+        completeWorkspace: true,
         user,
         notes,
         papers,
@@ -371,7 +373,8 @@ export function CommandPaletteIndex({
         topics: cleanTopics,
         tasks,
       });
-      toast.success("Backup download started");
+      if (result?.unverified) toast.warning(UNVERIFIED_BACKUP_NOTICE);
+      else toast.success("Backup download started");
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Backup export failed",

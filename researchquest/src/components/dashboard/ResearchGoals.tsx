@@ -3,7 +3,7 @@ import { useGoals } from "../../hooks/useGoals";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
 import { readLinkedGoalProgress } from "../../lib/researchGoalProgress";
 import type { ResearchGoal, ResearchGoalSource } from "../../types/database";
-import { prepareResearchGoal, researchGoalDaysRemaining, type ResearchGoalInput } from "../../utils/researchGoals";
+import { researchGoalDaysRemaining, type ResearchGoalInput } from "../../utils/researchGoals";
 import { todayKey } from "../../utils/time";
 import { FormDialog } from "../ui/FormDialog";
 import { Button } from "../ui/button";
@@ -67,10 +67,8 @@ function GoalSummary({ goal, refresh }: { goal: ResearchGoal; refresh: number })
 export default function ResearchGoals({ owner }: { owner: string }) {
   const goals = useGoals(owner);
   const title = useId();
-  const form = useId();
   const [editor, setEditor] = useState<{ id?: string } | null>(null);
   const [input, setInput] = useState(initial);
-  const [formError, setFormError] = useState("");
   const [manage, setManage] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const opener = useRef<HTMLElement | null>(null);
@@ -117,7 +115,6 @@ export default function ResearchGoals({ owner }: { owner: string }) {
   const openEditor = (goal: ResearchGoal | null, pressed: HTMLElement) => {
     opener.current = pressed;
     goals.clearError();
-    setFormError("");
     setInput(goalInput(goal));
     setEditor(goal ? { id: goal.id } : {});
   };
@@ -152,9 +149,11 @@ export default function ResearchGoals({ owner }: { owner: string }) {
           <GoalSummary goal={goal} refresh={refresh + goals.progressRevision} />
           {manage && <div className="flex flex-wrap items-start gap-2">
             <Button type="button" variant="outline" aria-label={`Edit ${goal.title}`} onClick={(e) => openEditor(goal, e.currentTarget)} disabled={goals.busy}>Edit</Button>
-            {goal.status === "active" && <Button type="button" variant="outline" aria-label={`Complete ${goal.title}`} onClick={() => void goals.setStatus(goal.id, "completed")} disabled={goals.busy}>Complete</Button>}
-            {goal.status !== "archived" && <Button type="button" variant="outline" aria-label={`Archive ${goal.title}`} onClick={() => void goals.setStatus(goal.id, "archived")} disabled={goals.busy}>Archive</Button>}
-            {goal.status !== "active" && <Button type="button" variant="outline" aria-label={`Reopen ${goal.title}`} onClick={() => void goals.setStatus(goal.id, "active")} disabled={goals.busy}>Reopen</Button>}
+            {([["Complete", "completed", goal.status === "active"], ["Archive", "archived", goal.status !== "archived"],
+              ["Reopen", "active", goal.status !== "active"]] as const).map(([label, status, show]) => show && (
+              <Button key={label} type="button" variant="outline" aria-label={`${label} ${goal.title}`}
+                onClick={() => void goals.setStatus(goal.id, status)} disabled={goals.busy}>{label}</Button>
+            ))}
             <Button type="button" variant="outline" aria-label={`Delete ${goal.title}`} onClick={() => void handleDeleteWithUndo(goal)} disabled={goals.busy || isDeleting || undoPending}>Delete</Button>
           </div>}
         </li>)}
@@ -170,13 +169,9 @@ export default function ResearchGoals({ owner }: { owner: string }) {
         onSubmit={async (event) => {
           event.preventDefault();
           if (!editor) return;
-          setFormError("");
-          const prepared = prepareResearchGoal(input);
-          if (prepared.error) { setFormError(prepared.error); return; }
-          if (await goals.save(input, editor.id)) setEditor(null);
+                if (await goals.save(input, editor.id)) setEditor(null);
         }}>
-        <label htmlFor={`${form}-title`} className="block text-sm">Title</label>
-        <input id={`${form}-title`} className={fieldClass} value={input.title} maxLength={120} required onChange={(e) => setField("title", e.currentTarget.value)} />
+        <label className="block text-sm">Title<input className={fieldClass} value={input.title} maxLength={120} required onChange={(e) => setField("title", e.currentTarget.value)} /></label>
         <label className="block text-sm">Description (optional)<textarea className={fieldClass} value={input.description} onChange={(e) => setField("description", e.currentTarget.value)} /></label>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="block text-sm">Target<input className={fieldClass} type="number" min={1} max={10000} step={1} required value={Number.isNaN(input.targetValue) ? "" : input.targetValue} onChange={(e) => setField("targetValue", e.currentTarget.valueAsNumber)} /></label>
@@ -187,7 +182,7 @@ export default function ResearchGoals({ owner }: { owner: string }) {
         </select></label>
         {input.source === "manual" ? <label className="block text-sm">Progress<input className={fieldClass} type="number" min={0} step={1} required value={Number.isNaN(input.progress) ? "" : input.progress} onChange={(e) => setField("progress", e.currentTarget.valueAsNumber)} /></label>
           : <p className="text-sm text-text-secondary">Linked progress starts on the goal’s creation date and counts activity since then.</p>}
-        {(formError || goals.error) && <p role="alert" className="text-sm text-destructive">{formError || goals.error}</p>}
+        {goals.error && <p role="alert" className="text-sm text-destructive">{goals.error}</p>}
       </FormDialog>
     </section>
   );

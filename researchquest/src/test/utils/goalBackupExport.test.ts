@@ -1,11 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { exportData } from "../../utils/export";
 
-const { from } = vi.hoisted(() => ({ from: vi.fn() }));
-vi.mock("../../lib/supabase", () => ({ supabase: { from } }));
+const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
+vi.mock("../../lib/supabase", () => ({ supabase: { from, rpc } }));
 const input = { userId: "owner", user: null, notes: [], ideas: [], papers: [], tasks: [], topics: [] };
 
-afterEach(() => { vi.restoreAllMocks(); from.mockReset(); });
+afterEach(() => { vi.restoreAllMocks(); from.mockReset(); rpc.mockReset(); });
 
 it("does not download after a later-page goal read fails", async () => {
   const goal = { id: "8269ac33-87c9-4b0a-8e5d-4b4110f3384e", user_id: input.userId };
@@ -18,7 +18,7 @@ it("does not download after a later-page goal read fails", async () => {
       : Promise.resolve({ data: [], error: null }),
   }) }));
   const create = vi.spyOn(URL, "createObjectURL");
-  await expect(exportData(input)).rejects.toThrow("complete backup of research_goals");
+  await expect(exportData({ ...input, includeResearchGoals: true })).rejects.toThrow("complete backup of research_goals");
   expect(range).toHaveBeenCalledTimes(2);
   expect(create).not.toHaveBeenCalled();
 });
@@ -31,4 +31,40 @@ it("does not read goals for an explicitly excluded collection", async () => {
   expect(from).not.toHaveBeenCalledWith("research_goals");
   const file = create.mock.lastCall?.[0] as Blob;
   expect(JSON.parse(await file.text())).not.toHaveProperty("researchGoals");
+});
+
+const fullBackup = {
+  user: { id: input.userId }, notes: [], papers: [], ideas: [], tasks: [], topics: [],
+  topicNotes: [], topicPapers: [], topicIdeas: [], topicQuests: [],
+};
+const exampleGoal = {
+  id: "8269ac33-87c9-4b0a-8e5d-4b4110f3384e", user_id: input.userId, title: "Owner goal",
+  description: null, target_date: null, target_value: 10, progress: 2, status: "active",
+  progress_source: "manual", created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z",
+};
+
+it("exports goals from the same canonical snapshot without a second query", async () => {
+  rpc.mockResolvedValue({ data: { ...fullBackup, researchGoals: [exampleGoal] }, error: null });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:goal-snapshot");
+  await expect(exportData({ ...input, completeWorkspace: true, includeResearchGoals: true }))
+    .resolves.toEqual({ unverified: false });
+  expect(from).not.toHaveBeenCalled();
+  const backup = JSON.parse(await (create.mock.lastCall?.[0] as Blob).text());
+  expect(backup.researchGoals).toEqual([exampleGoal]);
+  expect(backup.metadata).not.toHaveProperty("consistency");
+});
+
+it("warns when an older canonical snapshot has to read goals separately", async () => {
+  rpc.mockResolvedValue({ data: fullBackup, error: null });
+  from.mockReturnValue({ select: () => ({ eq: () => ({ order: () => ({
+    range: async () => ({ data: [{ ...exampleGoal, progress_source: undefined }], count: 1, error: null }),
+  }) }) }) });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:goal-unverified");
+  await expect(exportData({ ...input, completeWorkspace: true, includeResearchGoals: true }))
+    .resolves.toEqual({ unverified: true });
+  const backup = JSON.parse(await (create.mock.lastCall?.[0] as Blob).text());
+  expect(backup.researchGoals).toEqual([exampleGoal]);
+  expect(backup.metadata.consistency).toBe("unverified");
 });

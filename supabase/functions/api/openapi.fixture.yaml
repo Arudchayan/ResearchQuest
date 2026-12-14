@@ -289,6 +289,9 @@ paths:
     }
     patch: {
       operationId: updateTasks,
+      requestBody: { content: { application/json: { schema: {
+        type: object, properties: { subtasks: { $ref: "#/components/schemas/TaskSubtasks" } }
+      } } } },
       security: [{ BearerAuth: [] }],
       responses: {
         "200": { description: updated },
@@ -504,6 +507,17 @@ paths:
         "404": { description: not found }
         "409": { description: conflict }
 components:
+  schemas:
+    TaskSubtasks:
+      type: array
+      maxItems: 50
+      items:
+        type: object
+        required: [id, title, done]
+        properties:
+          id: { type: string, minLength: 1, maxLength: 80 }
+          title: { type: string, minLength: 1, maxLength: 200, pattern: '\S' }
+          done: { type: boolean }
   securitySchemes:
     BearerAuth:
       type: http

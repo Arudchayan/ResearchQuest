@@ -1,11 +1,13 @@
-import { readOwnedRows } from "./backupRows";
-import { validBackupGoals } from "./backupGoal";
+import { beginBackup, recordBackupDownload } from "../store/backupStore";
+import { readCompleteBackupSnapshot, readBackupGoals, readOwnedRows, readUnverifiedWorkspaceBackup } from "./backupRows";
+import { DEMO_USER_ID } from "../lib/demoData";
+import { taskSubtasks } from "./taskSubtasks";
 import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest, ResearchGoal } from "../types/database";
 import { generateBibTeX } from "./citation";
 import { supabase } from "../lib/supabase";
 import { logger } from "./logger";
 import { deriveTitleFromMarkdown } from "./text";
-import { MAX_FILE_SIZE_BYTES, validateFileSize } from "./security";
+import { MAX_FILE_SIZE_BYTES } from "./security";
 import { formatDueDate } from "./time";
 
 /** Rows from `topic_notes` (export/import backup). */
@@ -43,6 +45,7 @@ export interface ExportData {
     version: string;
     timestamp: string;
     appName: string;
+    consistency?: "unverified";
   };
   user: UserProfile | null;
   notes: Note[];
@@ -85,15 +88,34 @@ export type ExportDataInput = Omit<
 /**
  * Builds a full backup JSON and triggers download, including topic junction rows.
  */
-export async function exportData(input: ExportDataInput & { userId: string; includeResearchGoals?: boolean }) {
-  const { userId, includeResearchGoals = true, ...entityPayload } = input;
+export const UNVERIFIED_BACKUP_NOTICE =
+  "Backup download started. A full snapshot is unavailable, so this copy may be incomplete. Your reminder was not cleared.";
+
+export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean }) {
+  const { userId, completeWorkspace, includeResearchGoals = false, ...entityPayload } = input;
+  if (completeWorkspace && userId !== DEMO_USER_ID) {
+    const started = beginBackup(userId);
+    const snapshot = await readCompleteBackupSnapshot(userId);
+    if (!snapshot) {
+      const fallback = await readUnverifiedWorkspaceBackup(userId, entityPayload.user);
+      downloadBackup({ ...fallback, ...(includeResearchGoals ? { researchGoals: await readBackupGoals(userId) } : {}) }, { requireRestorable: true, unverified: true });
+      return { unverified: true };
+    }
+    if (includeResearchGoals && snapshot.researchGoals === undefined) {
+      downloadBackup({ ...snapshot, researchGoals: await readBackupGoals(userId) }, { requireRestorable: true, unverified: true });
+      return { unverified: true };
+    }
+    downloadBackup(snapshot, { requireRestorable: true });
+    recordBackupDownload(userId, started);
+    return { unverified: false };
+  }
 
   const [topicNotesRes, topicPapersRes, topicIdeasRes, quests, researchGoals] = await Promise.all([
     supabase.from("topic_notes").select("*").eq("user_id", userId),
     supabase.from("topic_papers").select("*").eq("user_id", userId),
     supabase.from("topic_ideas").select("*").eq("user_id", userId),
     input.topics.length ? readOwnedRows<TopicQuest>("topic_quests", userId) : null,
-    includeResearchGoals ? readOwnedRows<ResearchGoal>("research_goals", userId) : null,
+    includeResearchGoals ? readBackupGoals(userId) : null,
   ]);
 
   if (topicNotesRes.error) {
@@ -106,10 +128,6 @@ export async function exportData(input: ExportDataInput & { userId: string; incl
     logger.error("[RQ] topic_ideas export fetch failed", topicIdeasRes.error);
   }
 
-  if (researchGoals !== null && !validBackupGoals(researchGoals)) {
-    throw new Error("Research goals could not be included in a restorable backup. No file was downloaded.");
-  }
-
   const topicIds = new Set(input.topics.map(({ id }) => id));
   downloadBackup({
     ...entityPayload,
@@ -119,24 +137,23 @@ export async function exportData(input: ExportDataInput & { userId: string; incl
     topicIdeas: (topicIdeasRes.data ?? []) as TopicIdeaLink[],
     ...(quests === null ? {} : { topicQuests: quests.filter(({ topic_id }) => topicIds.has(topic_id)) }),
   });
+  return { unverified: false };
 }
 
-export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false } = {}) {
+export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false, unverified = false } = {}) {
   const exportPayload: ExportData = {
     metadata: {
       version: "1.0",
       timestamp: new Date().toISOString(),
       appName: "ResearchQuest",
+      ...(unverified ? { consistency: "unverified" as const } : {}),
     },
     ...data,
   };
 
   const jsonString = requireRestorable ? JSON.stringify(exportPayload) : JSON.stringify(exportPayload, null, 2);
-  if (requireRestorable && !validateFileSize(new File([jsonString], "backup.json")).valid) {
-    throw new Error("This backup exceeds the import size limit. No backup was downloaded.");
-  }
   const dateStr = new Date().toISOString().split("T")[0];
-  const filename = `researchquest_backup_${dateStr}.json`;
+  const filename = `researchquest_backup${unverified ? "_unverified" : ""}_${dateStr}.json`;
 
   const blob = new Blob([jsonString], { type: "application/json" });
   if (blob.size > MAX_FILE_SIZE_BYTES) {
@@ -306,6 +323,7 @@ export function convertTasksToCSV(tasks: Task[]): string {
     "Category",
     "Due Date",
     "Created At",
+    "Subtasks",
   ];
 
   const rows = tasks.map((t) => {
@@ -317,6 +335,7 @@ export function convertTasksToCSV(tasks: Task[]): string {
       t.category,
       t.due_date,
       t.created_at,
+      JSON.stringify(taskSubtasks(t)),
     ];
   });
 
@@ -334,7 +353,9 @@ export function convertTasksToMarkdown(tasks: Task[]): string {
       const category = t.category ? `\nCategory: ${t.category}` : "";
       const dueDate = t.due_date ? `\nDue Date: ${formatDueDate(t.due_date)}` : "";
 
-      return `## ${status === "Completed" ? "[x]" : "[ ]"} ${title}\n*Created: ${date}*\nStatus: ${status}${priority}${category}${dueDate}\n\n${t.description || "No description provided."}`;
+      const checklist = taskSubtasks(t).map(item => `- [${item.done ? "x" : " "}] ${item.title}`).join("\n");
+
+      return `## ${status === "Completed" ? "[x]" : "[ ]"} ${title}\n*Created: ${date}*\nStatus: ${status}${priority}${category}${dueDate}\n\n${t.description || "No description provided."}${checklist ? `\n\n${checklist}` : ""}`;
     })
     .join("\n\n---\n\n");
 }

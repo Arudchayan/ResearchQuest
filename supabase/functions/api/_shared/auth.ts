@@ -48,6 +48,11 @@ function getAnonBaseClient(): SupabaseClient {
   return anonBaseClient;
 }
 
+export async function getVerifiedJwtUser(token: string) {
+  const { data, error } = await getAnonBaseClient().auth.getUser(token);
+  return error ? null : data.user;
+}
+
 function getAnonClient(jwt: string): SupabaseClient {
   const url = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
@@ -140,11 +145,9 @@ export async function authenticateRequest(
     }
 
     // JWT session path (for key management from the app)
-    const supabaseAnon = getAnonBaseClient();
     const supabaseUser = getAnonClient(token);
-    const { data: userData, error: userError } = await supabaseAnon.auth
-      .getUser(token);
-    if (userError || !userData?.user) {
+    const user = await getVerifiedJwtUser(token);
+    if (!user) {
       return errorResponse(
         "UNAUTHORIZED",
         "Invalid session token",
@@ -153,7 +156,7 @@ export async function authenticateRequest(
       );
     }
 
-    const rl = checkRateLimit(`jwt:${userData.user.id}`);
+    const rl = checkRateLimit(`jwt:${user.id}`);
     if (!rl.allowed) {
       return errorResponse(
         "RATE_LIMITED",
@@ -164,7 +167,7 @@ export async function authenticateRequest(
     }
 
     return {
-      userId: userData.user.id,
+      userId: user.id,
       apiKeyId: null,
       scopes: ["*"],
       authMode: "jwt",

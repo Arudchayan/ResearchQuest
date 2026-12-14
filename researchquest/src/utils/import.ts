@@ -1,4 +1,7 @@
+import { taskChecklistAvailable } from "../lib/taskChecklistAvailability";
+import { validTaskSubtasks } from "./taskSubtasks";
 import { supabase } from "../lib/supabase";
+import { countBackupConflicts } from "./backupConflictCount";
 import { validBackupGoals } from "./backupGoal";
 import { restoreBackupGoals } from "./restoreBackupGoals";
 import { isBackupQuest } from "./backupQuest";
@@ -46,6 +49,10 @@ function validateImportPayload(parsed: unknown):
     }
   }
 
+  if ((record.tasks as unknown[]).some(task => !task || typeof task !== "object" ||
+    ("subtasks" in task && !validTaskSubtasks(task.subtasks)))) {
+    return { ok: false, error: "Invalid task checklist in backup" };
+  }
   const quests = record["topicQuests"];
   if (quests !== undefined && (!Array.isArray(quests) || !quests.every(isBackupQuest) || new Set(quests.map(({ id }) => id)).size !== quests.length)) {
     return { ok: false, error: "Invalid or duplicate review quest records in backup" };
@@ -96,6 +103,14 @@ export async function importData(
     };
   }
 
+  const taskPayloadHasChecklists = data.tasks.some((task) => task.subtasks !== undefined);
+  const canWriteChecklists = !taskPayloadHasChecklists || await taskChecklistAvailable(userId);
+  if (!canWriteChecklists && data.tasks.some((task) => (task.subtasks?.length ?? 0) > 0)) {
+    const error = "Task checklists are unavailable. Nothing was imported. Try again once checklists are available, or exclude Tasks.";
+    toast.error(error);
+    return { success: false, error };
+  }
+
   const toastId = toast.loading("Importing data...");
   let imported = 0;
   let skipped = 0;
@@ -105,19 +120,8 @@ export async function importData(
     if (rows.length === 0) return { imported: 0, skipped: 0 };
 
     // Count rows that already exist (will be skipped by ignoreDuplicates: true)
-    const ids = rows.map((r) => r["id"]).filter((id): id is NonNullable<typeof id> => id != null);
-    let existingCount = 0;
-    if (ids.length > 0) {
-      const { count, error: countError } = await supabase
-        .from(table)
-        .select("*", { count: "exact", head: true })
-        .in("id", ids);
-      if (countError) {
-        logger.error(`[RQ] import count query failed: ${table}`, countError);
-        throw countError;
-      }
-      existingCount = count ?? 0;
-    }
+    const ids = rows.map(({ id }) => id).filter((id): id is string => typeof id === "string");
+    const existingCount = await countBackupConflicts(table, ids);
 
     const { error } = await supabase.from(table).upsert(rows, {
       onConflict: "id",
@@ -162,7 +166,12 @@ export async function importData(
     }
 
     if (data.tasks.length > 0) {
-      const tasks = data.tasks.map((t) => ({ ...t, user_id: userId }));
+      const tasks = data.tasks.map(({ subtasks, ...task }) => ({
+        ...task,
+        user_id: userId,
+        // Compatible with older schemas: empty lists contain nothing to restore.
+        ...(canWriteChecklists && subtasks !== undefined ? { subtasks } : {}),
+      }));
       await upsertOnId("tasks", tasks);
     }
 
