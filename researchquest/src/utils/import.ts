@@ -100,7 +100,9 @@ export async function importData(
     };
   }
 
-  if (data.tasks.some((task) => task.subtasks !== undefined) && !await taskChecklistAvailable(userId)) {
+  const taskPayloadHasChecklists = data.tasks.some((task) => task.subtasks !== undefined);
+  const canWriteChecklists = !taskPayloadHasChecklists || await taskChecklistAvailable(userId);
+  if (!canWriteChecklists && data.tasks.some((task) => (task.subtasks?.length ?? 0) > 0)) {
     const error = "Task checklists are unavailable. Nothing was imported. Try again once checklists are available, or exclude Tasks.";
     toast.error(error);
     return { success: false, error };
@@ -160,7 +162,12 @@ export async function importData(
     }
 
     if (data.tasks.length > 0) {
-      const tasks = data.tasks.map((t) => ({ ...t, user_id: userId }));
+      const tasks = data.tasks.map(({ subtasks, ...task }) => ({
+        ...task,
+        user_id: userId,
+        // Compatible with older schemas: empty lists contain nothing to restore.
+        ...(canWriteChecklists && subtasks !== undefined ? { subtasks } : {}),
+      }));
       await upsertOnId("tasks", tasks);
     }
 

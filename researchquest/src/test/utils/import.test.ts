@@ -68,6 +68,32 @@ describe("importData", () => {
     expect(limit).toHaveBeenCalledWith(0);
   });
 
+  it.each([false, true])("restores plain tasks and notes when checklist support is %s", async (schemaAvailable) => {
+    const limit = vi.fn().mockResolvedValue({ error: schemaAvailable ? null : { code: "42703" } });
+    const select = vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ limit }) });
+    const upsert = vi.fn().mockResolvedValue({ error: null });
+    const builder = {
+      select: vi.fn().mockImplementation(() => builder),
+      in: vi.fn().mockResolvedValue({ count: 0, error: null }),
+      upsert,
+    };
+    mockSupabaseClient.from.mockReturnValueOnce({ select } as never)
+      .mockReturnValue(builder as never);
+    const file = createMockFile({
+      ...validData, papers: [], ideas: [], topics: [],
+      tasks: [{ ...validData.tasks[0], subtasks: [] }],
+    });
+
+    expect(await importData(file, userId)).toMatchObject({
+      success: true, imported: 2, skipped: 0,
+    });
+    expect(select).toHaveBeenCalledWith("subtasks", { head: true });
+    expect(upsert).toHaveBeenCalledTimes(2);
+    expect(upsert.mock.calls[1][0]).toEqual([{
+      ...validData.tasks[0], user_id: userId, ...(schemaAvailable ? { subtasks: [] } : {}),
+    }]);
+  });
+
   it("should import data correctly", async () => {
     // Setup mock responses
     const upsertMock = vi.fn().mockResolvedValue({ error: null });
