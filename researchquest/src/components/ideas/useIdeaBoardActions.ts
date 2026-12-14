@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useIdeas } from "../../hooks/useIdeas";
 import { useTasks } from "../../hooks/useTasks";
+import { useIdeaTaskPromotion } from "../../hooks/useIdeaTaskPromotion";
 import type { Idea, IdeaStage } from "../../types/database";
 import { IDEA_STAGES } from "./ideaStages";
 
@@ -10,8 +11,8 @@ const UNDO_WINDOW_MS = 6000;
 export function useIdeaBoardActions(ideas: Idea[], userId: string | undefined) {
   const { createIdea, updateIdea, deleteIdea, restoreIdea } = useIdeas(userId);
   const { createTask } = useTasks(userId, { owner: false });
+  const promotion = useIdeaTaskPromotion(createTask, updateIdea);
   const [updatingIdeaId, setUpdatingIdeaId] = useState<string | null>(null);
-  const [promotingIdeaId, setPromotingIdeaId] = useState<string | null>(null);
   const [ideaToDelete, setIdeaToDelete] = useState<Idea | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -98,37 +99,7 @@ export function useIdeaBoardActions(ideas: Idea[], userId: string | undefined) {
 
   const handlePromoteToTask = async (event: React.MouseEvent, idea: Idea) => {
     event.stopPropagation();
-    if (promotingIdeaId) return;
-
-    setPromotingIdeaId(idea.id);
-    try {
-      const task = await createTask({
-        title: idea.title,
-        ...(idea.description
-          ? { description: idea.description.slice(0, 1000) }
-          : {}),
-        priority: "medium",
-        category: "Research",
-        completed: false,
-      });
-
-      if (!task) {
-        toast.error("Failed to create task");
-        return;
-      }
-
-      if (idea.stage !== "Mature") {
-        const currentIndex = IDEA_STAGES.findIndex(
-          ({ id }) => id === idea.stage,
-        );
-        const nextStage = IDEA_STAGES[currentIndex + 1]?.id;
-        if (nextStage) {
-          await updateIdea(idea.id, { stage: nextStage }, idea.stage);
-        }
-      }
-    } finally {
-      setPromotingIdeaId(null);
-    }
+    await promotion.promote(idea);
   };
 
   const confirmDelete = async () => {
@@ -151,7 +122,8 @@ export function useIdeaBoardActions(ideas: Idea[], userId: string | undefined) {
     isDeleting,
     confirmDelete,
     updatingIdeaId,
-    promotingIdeaId,
+    promotingIdeaId: promotion.pendingIdeaId,
+    promotedTasksByIdea: promotion.byIdea,
     handleStageChange,
     handleAdvanceStage,
     handlePromoteToTask,

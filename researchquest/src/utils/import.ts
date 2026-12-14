@@ -61,6 +61,39 @@ function validateImportPayload(parsed: unknown):
   return { ok: true, data: parsed as ExportData };
 }
 
+async function prepareImportedTasks(data: ExportData, userId: string, canWriteChecklists: boolean) {
+  const includedIdeas = new Set(data.ideas.map((idea) => idea.id));
+  const sources = [...new Set(data.tasks.flatMap((task) => {
+    const id = task.source_idea_id;
+    return id && includedIdeas.has(id) ? [id] : [];
+  }))];
+  const claimed = new Map<string, string>();
+  for (let offset = 0; offset < sources.length; offset += 100) {
+    const { data: rows, error } = await supabase.from("tasks")
+      .select("id, source_idea_id")
+      .eq("user_id", userId)
+      .in("source_idea_id", sources.slice(offset, offset + 100));
+    if (error) throw error;
+    for (const row of rows ?? []) claimed.set(row.source_idea_id, row.id);
+  }
+
+  return data.tasks.map(({ source_idea_id: source, subtasks, ...task }) => {
+    const row = {
+      ...task,
+      user_id: userId,
+      // Compatible with older schemas: empty lists contain nothing to restore.
+      ...(canWriteChecklists && subtasks !== undefined ? { subtasks } : {}),
+    };
+    if (!source) return row;
+    const owner = claimed.get(source);
+    // Restore the task even if the user left out its idea or another task owns
+    // that promotion. Do not overwrite the existing promotion relationship.
+    const keepSource = includedIdeas.has(source) && (!owner || owner === task.id);
+    if (keepSource) claimed.set(source, task.id);
+    return { ...row, source_idea_id: keepSource ? source : null };
+  });
+}
+
 export async function importData(
   file: File,
   userId: string,
@@ -103,6 +136,21 @@ export async function importData(
     };
   }
 
+  // Fail closed before writing any collection, including when Ideas are
+  // deselected: clearing a source link still needs the destination column.
+  if (data.tasks.some((task) => task.source_idea_id)) {
+    const { error } = await supabase.from("tasks")
+      .select("source_idea_id", { head: true })
+      .eq("user_id", userId)
+      .limit(0);
+    if (error) {
+      logger.error("Backup task provenance preflight failed", error);
+      const message = "Task links could not be verified. Nothing was imported. Try again later or exclude Tasks.";
+      toast.error(message);
+      return { success: false, error: message };
+    }
+  }
+
   const taskPayloadHasChecklists = data.tasks.some((task) => task.subtasks !== undefined);
   const canWriteChecklists = !taskPayloadHasChecklists || await taskChecklistAvailable(userId);
   if (!canWriteChecklists && data.tasks.some((task) => (task.subtasks?.length ?? 0) > 0)) {
@@ -138,6 +186,10 @@ export async function importData(
   };
 
   try {
+    // Resolve existing source links before any upserts so lookup errors
+    // cannot leave earlier backup collections partially restored.
+    const tasks = await prepareImportedTasks(data, userId, canWriteChecklists);
+
     if (data.topics.length > 0) {
       const topics = data.topics.map((t) => ({
         id: t.id,
@@ -165,15 +217,7 @@ export async function importData(
       await upsertOnId("ideas", ideas);
     }
 
-    if (data.tasks.length > 0) {
-      const tasks = data.tasks.map(({ subtasks, ...task }) => ({
-        ...task,
-        user_id: userId,
-        // Compatible with older schemas: empty lists contain nothing to restore.
-        ...(canWriteChecklists && subtasks !== undefined ? { subtasks } : {}),
-      }));
-      await upsertOnId("tasks", tasks);
-    }
+    await upsertOnId("tasks", tasks);
 
     if (data.researchGoals?.length) {
       const goals = await restoreBackupGoals(data.researchGoals, userId);

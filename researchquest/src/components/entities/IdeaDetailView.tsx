@@ -27,6 +27,7 @@ import { Button } from "../ui/button";
 import { cn } from "../../lib/utils";
 import { useNotes } from "../../hooks/useNotes";
 import { useTasks } from "../../hooks/useTasks";
+import { useIdeaTaskPromotion } from "../../hooks/useIdeaTaskPromotion";
 import { useIdeas } from "../../hooks/useIdeas";
 import { IDEA_STAGES } from "../ideas/ideaStages";
 import { useAppStore } from "../../store/appStore";
@@ -91,6 +92,7 @@ export function IdeaDetailView({
   const { createNote } = useNotes(userId);
   const { createTask } = useTasks(userId, { owner: false });
   const { updateIdea } = useIdeas(userId);
+  const promotion = useIdeaTaskPromotion(createTask, updateIdea);
 
   const [pipelineBusy, setPipelineBusy] = useState(false);
 
@@ -189,41 +191,6 @@ export function IdeaDetailView({
       useAppStore.getState().setSelectedNote(newNote);
       useAppStore.getState().setSelectedIdea(null);
       navigateToView("notes", `/notes/${newNote.id}`);
-    }
-  };
-
-  const getNextStage = (stage: IdeaStage): IdeaStage | undefined => {
-    const currentIndex = IDEA_STAGES.findIndex(({ id }) => id === stage);
-    return IDEA_STAGES[currentIndex + 1]?.id;
-  };
-
-  const handlePromoteToTask = async () => {
-    if (pipelineBusy) return;
-    setPipelineBusy(true);
-    try {
-      const task = await createTask({
-        title: idea.title,
-        ...(idea.description ? { description: idea.description.slice(0, 1000) } : {}),
-        priority: "medium",
-        category: "Research",
-        completed: false,
-      });
-
-      if (!task) {
-        toast.error("Failed to create task");
-        return;
-      }
-
-      if (idea.stage !== "Mature") {
-        const nextStage = getNextStage(idea.stage);
-        if (nextStage) {
-          await updateIdea(idea.id, { stage: nextStage }, idea.stage);
-        }
-      }
-    } finally {
-      if (isMounted.current) {
-        setPipelineBusy(false);
-      }
     }
   };
 
@@ -421,18 +388,18 @@ export function IdeaDetailView({
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => void handlePromoteToTask()}
-                      disabled={pipelineBusy}
+                      onClick={() => void promotion.promote(idea)}
+                      disabled={pipelineBusy || promotion.pendingIdeaId !== null}
                     >
                       <ListTodo className="w-4 h-4" aria-hidden="true" />
-                      Promote to task
+                      {promotion.byIdea.has(idea.id) ? "Open task" : "Promote to task"}
                     </Button>
                     {idea.stage === "Mature" && (
                       <Button
                         type="button"
                         size="sm"
                         onClick={() => void handleStartWriting()}
-                        disabled={pipelineBusy}
+                        disabled={pipelineBusy || promotion.pendingIdeaId !== null}
                       >
                         <PenLine className="w-4 h-4" aria-hidden="true" />
                         Start writing

@@ -196,6 +196,23 @@ describe("demoSupabase", () => {
     expect(kept?.title).toBe(existing.title);
   });
 
+  it("ignores repeat idea promotions without updating the original task", async () => {
+    const first = {
+      user_id: DEMO_USER_ID,
+      source_idea_id: "demo-source-idea",
+      title: "First promoted task",
+    };
+    const conflict = { onConflict: "user_id,source_idea_id", ignoreDuplicates: true };
+    const { data: inserted } = await demoSupabase.from("tasks")
+      .upsert(first, conflict).select().maybeSingle();
+    const repeat = await demoSupabase.from("tasks")
+      .upsert({ ...first, title: "Repeat" }, conflict).select().maybeSingle();
+    expect(repeat.data).toBeNull();
+    const { data: tasks } = await demoSupabase.from("tasks")
+      .select("*").eq("source_idea_id", first.source_idea_id);
+    expect(tasks).toEqual([expect.objectContaining({ id: inserted?.id, title: first.title })]);
+  });
+
   it("runs the idea transaction RPC", async () => {
     const { data } = await demoSupabase.rpc("save_idea_with_links", {
       p_user_id: DEMO_USER_ID,
