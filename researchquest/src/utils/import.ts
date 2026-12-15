@@ -2,7 +2,6 @@ import { PROJECT_BACKUP_APP, readProjectBackupFile, type ResearchProjectBackupPa
 import { taskChecklistAvailable } from "../lib/taskChecklistAvailability";
 import { validTaskSubtasks } from "./taskSubtasks";
 import { supabase } from "../lib/supabase";
-import { countBackupConflicts } from "./backupConflictCount";
 import { validBackupGoals } from "./backupGoal";
 import { restoreBackupGoals } from "./restoreBackupGoals";
 import { isBackupQuest } from "./backupQuest";
@@ -174,23 +173,28 @@ export async function importData(
   let skipped = 0;
   let notRestored = 0;
   let projectFailure: string | undefined;
+  let couldNotVerifyCount = false;
 
   const upsertOnId = async (table: string, rows: Record<string, unknown>[]): Promise<{ imported: number; skipped: number }> => {
     if (rows.length === 0) return { imported: 0, skipped: 0 };
 
-    // Count rows that already exist (will be skipped by ignoreDuplicates: true)
-    const ids = rows.map(({ id }) => id).filter((id): id is string => typeof id === "string");
-    const existingCount = await countBackupConflicts(table, ids);
-
-    const { error } = await supabase.from(table).upsert(rows, {
+    // Preview counts can go stale. PostgREST reports the rows the
+    // INSERT ... ON CONFLICT DO NOTHING statement actually inserted.
+    const { error, count } = await supabase.from(table).upsert(rows, {
       onConflict: "id",
       ignoreDuplicates: true,
+      count: "exact",
     });
     if (error) {
       logger.error(`[RQ] import upsert failed: ${table}`, error);
       throw error;
     }
-    const tableImported = rows.length - existingCount;
+    if (count === null || !Number.isInteger(count) || count < 0 || count > rows.length) {
+      couldNotVerifyCount = true;
+      throw new Error("The server did not return the number of restored records.");
+    }
+    const tableImported = count;
+    const existingCount = rows.length - count;
     imported += tableImported;
     skipped += existingCount;
     return { imported: tableImported, skipped: existingCount };
@@ -295,7 +299,7 @@ export async function importData(
       await upsertOnId("topic_ideas", rows);
     }
 
-    const summary = `Imported ${imported} ${imported === 1 ? "record" : "records"}${skipped > 0 ? ` (${skipped} preserved)` : ""}`;
+    const summary = `Imported ${imported} ${imported === 1 ? "record" : "records"}${skipped > 0 ? ` (${skipped} skipped: IDs already in use)` : ""}`;
     if (notRestored) {
       toast.warning(`${summary}. ${notRestored} research ${notRestored === 1 ? "goal was" : "goals were"} not restored.`, { id: toastId });
     } else {
@@ -304,7 +308,9 @@ export async function importData(
     return { success: true, imported, skipped, ...(notRestored ? { notRestored } : {}) };
   } catch (error) {
     logger.error("Import failed", error);
-    const message = projectFailure ?? (projectPair && imported > 0
+    const message = projectFailure ?? (couldNotVerifyCount
+      ? "The server did not confirm how many records were added. Some records may have been added; retrying preserves existing records."
+      : projectPair && imported > 0
       ? "Import stopped after some records were added. Existing records were preserved; you can retry."
       : "Failed to import data. Please check the file and try again.");
     toast.error(message, { id: toastId });
