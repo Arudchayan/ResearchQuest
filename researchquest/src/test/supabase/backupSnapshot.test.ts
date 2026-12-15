@@ -225,33 +225,45 @@ describe.skipIf(!PG17_AVAILABLE)("backup snapshot (disposable PostgreSQL 17)", (
     };
     const snapshot = (id: string) =>
       replica.jsonAs<{ snapshot: ProjectSnapshot }>(id, projectSnapshotQuery).snapshot;
+    replica.exec(`
+      INSERT INTO public.research_projects(id, user_id, name)
+        VALUES (md5('restore-source-project')::uuid, '${USER_A}', 'Restore fixture project');
+      INSERT INTO public.research_milestones(user_id, project_id, title, completed) VALUES
+        ('${USER_A}', md5('restore-source-project')::uuid, 'Restore fixture complete', true),
+        ('${USER_A}', md5('restore-source-project')::uuid, 'Restore fixture pending', false),
+        ('${USER_A}', NULL, 'Restore fixture unlinked', false);
+    `);
     const a = snapshot(USER_A);
+    const fixtureProjects = a.researchProjects.filter(({ name }) => name === "Restore fixture project");
+    const fixtureMilestones = a.researchMilestones.filter(({ title }) => title?.startsWith("Restore fixture "));
+    expect(fixtureProjects).toHaveLength(1);
+    expect(fixtureMilestones).toHaveLength(3);
     const before = snapshot(USER_B);
     const payload = (value: unknown) => `'${JSON.stringify(value).replaceAll("'", "''")}'::jsonb`;
-    const restoreQuery = (source: string, projects = a.researchProjects, milestones = a.researchMilestones) =>
+    const restoreQuery = (source: string, projects = fixtureProjects, milestones = fixtureMilestones) =>
       `SELECT public.restore_project_backup_pair('${source}', ${payload(projects)}, ${payload(milestones)}) AS receipt`;
     expect(() => replica.execAs(null, restoreQuery(USER_A))).toThrow(/permission denied/);
-    expect(() => replica.execAs(USER_B, restoreQuery(USER_A, a.researchProjects, [
-      { ...a.researchMilestones[0], project_id: USER_A },
+    expect(() => replica.execAs(USER_B, restoreQuery(USER_A, fixtureProjects, [
+      { ...fixtureMilestones[0], project_id: USER_A },
     ]))).toThrow(/missing milestone parent/);
     expect(snapshot(USER_B)).toEqual(before);
 
     const restore = () => replica.jsonAs<{ receipt: Record<string, number> }>(USER_B, restoreQuery(USER_A)).receipt;
     expect(restore()).toEqual({ projectsImported: 1, milestonesImported: 3, projectsSkipped: 0, milestonesSkipped: 0 });
     const after = snapshot(USER_B);
-    const project = after.researchProjects.find(({ name }) => name === "A project")!;
-    expect(project.id).not.toBe(a.researchProjects[0].id);
+    const project = after.researchProjects.find(({ name }) => name === "Restore fixture project")!;
+    expect(project.id).not.toBe(fixtureProjects[0].id);
     expect(after.researchMilestones).toEqual(expect.arrayContaining([
-      expect.objectContaining({ user_id: USER_B, project_id: project.id, title: "Complete", completed: true }),
-      expect.objectContaining({ user_id: USER_B, project_id: project.id, title: "Pending", completed: false }),
-      expect.objectContaining({ user_id: USER_B, project_id: null, title: "Legacy unlinked" }),
+      expect.objectContaining({ user_id: USER_B, project_id: project.id, title: "Restore fixture complete", completed: true }),
+      expect.objectContaining({ user_id: USER_B, project_id: project.id, title: "Restore fixture pending", completed: false }),
+      expect.objectContaining({ user_id: USER_B, project_id: null, title: "Restore fixture unlinked" }),
     ]));
     expect(after.user).toEqual(before.user);
     expect(snapshot(USER_A)).toEqual(a);
     expect(restore()).toEqual({ projectsImported: 0, milestonesImported: 0, projectsSkipped: 1, milestonesSkipped: 3 });
 
     const fresh = { ...project, id: "88888888-8888-8888-8888-888888888888" };
-    const conflict = { ...after.researchMilestones.find((row) => row.title === "Complete")!, project_id: fresh.id };
+    const conflict = { ...after.researchMilestones.find((row) => row.title === "Restore fixture complete")!, project_id: fresh.id };
     expect(() => replica.execAs(USER_B, restoreQuery(USER_B, [fresh], [conflict]))).toThrow(/relationship could not be restored/);
     expect(snapshot(USER_B)).toEqual(after);
   });
