@@ -43,6 +43,15 @@ describe.skipIf(!PG17_AVAILABLE)("backup snapshot (disposable PostgreSQL 17)", (
     }
     replica.exec(sqlFile("migrations/1765900000_read_backup_snapshot.sql"));
     replica.exec(sqlFile("migrations/1796912604_read_backup_snapshot_with_projects.sql"));
+    for (const table of projectTables) {
+      replica.exec(`
+        CREATE POLICY fixture_insert ON public.${table} FOR INSERT TO authenticated
+          WITH CHECK (user_id = (SELECT auth.uid()));
+        CREATE POLICY fixture_update ON public.${table} FOR UPDATE TO authenticated
+          USING (user_id = (SELECT auth.uid()));
+      `);
+    }
+    replica.exec(sqlFile("migrations/1796912605_restore_project_backup_pair.sql"));
   }, 30_000);
 
   afterAll(() => replica?.stop());
@@ -208,4 +217,55 @@ describe.skipIf(!PG17_AVAILABLE)("backup snapshot (disposable PostgreSQL 17)", (
       await outcome;
     }
   }, 20_000);
+  it("restores project links atomically under the destination owner and makes retry a no-op", () => {
+    type ProjectSnapshot = {
+      user: { total_xp: number } | null;
+      researchProjects: Array<Row & { name: string }>;
+      researchMilestones: Array<Row & { project_id: string | null }>;
+    };
+    const snapshot = (id: string) =>
+      replica.jsonAs<{ snapshot: ProjectSnapshot }>(id, projectSnapshotQuery).snapshot;
+    replica.exec(`
+      INSERT INTO public.research_projects(id, user_id, name)
+        VALUES (md5('restore-source-project')::uuid, '${USER_A}', 'Restore fixture project');
+      INSERT INTO public.research_milestones(user_id, project_id, title, completed) VALUES
+        ('${USER_A}', md5('restore-source-project')::uuid, 'Restore fixture complete', true),
+        ('${USER_A}', md5('restore-source-project')::uuid, 'Restore fixture pending', false),
+        ('${USER_A}', NULL, 'Restore fixture unlinked', false);
+    `);
+    const a = snapshot(USER_A);
+    const fixtureProjects = a.researchProjects.filter(({ name }) => name === "Restore fixture project");
+    const fixtureMilestones = a.researchMilestones.filter(({ title }) => title?.startsWith("Restore fixture "));
+    expect(fixtureProjects).toHaveLength(1);
+    expect(fixtureMilestones).toHaveLength(3);
+    const before = snapshot(USER_B);
+    const payload = (value: unknown) => `'${JSON.stringify(value).replaceAll("'", "''")}'::jsonb`;
+    const restoreQuery = (source: string, projects = fixtureProjects, milestones = fixtureMilestones) =>
+      `SELECT public.restore_project_backup_pair('${source}', ${payload(projects)}, ${payload(milestones)}) AS receipt`;
+    expect(() => replica.execAs(null, restoreQuery(USER_A))).toThrow(/permission denied/);
+    expect(() => replica.execAs(USER_B, restoreQuery(USER_A, fixtureProjects, [
+      { ...fixtureMilestones[0], project_id: USER_A },
+    ]))).toThrow(/missing milestone parent/);
+    expect(snapshot(USER_B)).toEqual(before);
+
+    const restore = () => replica.jsonAs<{ receipt: Record<string, number> }>(USER_B, restoreQuery(USER_A)).receipt;
+    expect(restore()).toEqual({ projectsImported: 1, milestonesImported: 3, projectsSkipped: 0, milestonesSkipped: 0 });
+    const after = snapshot(USER_B);
+    const project = after.researchProjects.find(({ name }) => name === "Restore fixture project")!;
+    expect(project.id).not.toBe(fixtureProjects[0].id);
+    expect(after.researchMilestones).toEqual(expect.arrayContaining([
+      expect.objectContaining({ user_id: USER_B, project_id: project.id, title: "Restore fixture complete", completed: true }),
+      expect.objectContaining({ user_id: USER_B, project_id: project.id, title: "Restore fixture pending", completed: false }),
+      expect.objectContaining({ user_id: USER_B, project_id: null, title: "Restore fixture unlinked" }),
+    ]));
+    expect(after.user).toEqual(before.user);
+    expect(snapshot(USER_A)).toEqual(a);
+    expect(restore()).toEqual({ projectsImported: 0, milestonesImported: 0, projectsSkipped: 1, milestonesSkipped: 3 });
+
+    const fresh = { ...project, id: "88888888-8888-8888-8888-888888888888" };
+    const conflict = { ...after.researchMilestones.find((row) => row.title === "Restore fixture complete")!, project_id: fresh.id };
+    expect(() => replica.execAs(USER_B, restoreQuery(USER_B, [fresh], [conflict]))).toThrow(/relationship could not be restored/);
+    expect(snapshot(USER_B)).toEqual(after);
+  });
+
 });
