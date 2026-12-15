@@ -27,3 +27,15 @@ it("opens earlier v1 downloads that lacked original URLs without inventing a sou
   delete evidence[0].sourceUrl;
   expect(decodeMatrixDraft(JSON.stringify(exported), topic.id)[0]?.edges[0]?.source.url).toBeNull();
 });
+
+it("enforces the reopen cap on the final UTF-8 download, not its character count", () => {
+  const longEdge = { ...edge, source: { ...edge.source, title: "界".repeat(2000) } };
+  const half = [{ text: "Large but valid draft", edges: Array.from({ length: 190 }, () => longEdge) }];
+  const encoded = encodeMatrixDraft(topic, half);
+  expect(decodeMatrixDraft(encoded, topic.id)[0]?.edges).toHaveLength(190);
+  expect(encoded.length * 2).toBeLessThan(2 * 1024 * 1024);
+  expect(() => encodeMatrixDraft(topic, [...half, ...half])).toThrow(/2 MiB reopen limit/);
+  const oversized = JSON.parse(encoded);
+  oversized.claims.push(oversized.claims[0]);
+  expect(() => decodeMatrixDraft(JSON.stringify(oversized), topic.id)).toThrow(/valid/);
+});

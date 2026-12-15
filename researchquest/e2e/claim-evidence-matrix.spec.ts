@@ -191,3 +191,33 @@ test("two locators keep the captured title, DOI and PDF after the linked paper c
   await expect(preview.getByRole("link", { name: "Open current paper record" })).toHaveCount(0);
   await expect(preview.getByText(/Paper no longer linked/)).toHaveCount(2);
 });
+
+test("combined drafts over the download limit remain editable and do not download", async ({ context, page }) => {
+  await enableDemoMode(context);
+  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
+  await gotoDemoView(page, "/topics/topic-ai-agents");
+  await page.getByText("Claim-to-evidence draft", { exact: true }).click();
+  const matrix = page.getByRole("region", { name: "Claim-to-evidence matrix" });
+  const input = matrix.getByLabel("Add claims from a downloaded draft");
+  const evidence = Array.from({ length: 190 }, () => ({
+    paperId: "removed-fixture-paper", direction: "supports", confidence: "high",
+    rationale: "A local reference", locator: "Page 4", paperTitle: "界".repeat(2000),
+  }));
+  for (const text of ["First imported claim", "Second imported claim"]) {
+    const buffer = Buffer.from(JSON.stringify({
+      format: "researchquest-claim-evidence-draft", version: 1, topic: { id: "topic-ai-agents" },
+      claims: [{ text, evidence }],
+    }));
+    expect(buffer.length).toBeLessThan(2 * 1024 * 1024);
+    await input.setInputFiles({ name: "matrix.json", mimeType: "application/json", buffer });
+    await expect(matrix.getByRole("heading", { name: text })).toBeVisible();
+  }
+  let downloads = 0;
+  page.on("download", () => { downloads++; });
+  await matrix.getByRole("button", { name: "Download all claims" }).click();
+  await expect(matrix.getByRole("alert")).toContainText("2 MiB reopen limit");
+  await expect(matrix.getByRole("heading", { name: "First imported claim" })).toBeVisible();
+  await expect(matrix.getByRole("heading", { name: "Second imported claim" })).toBeVisible();
+  expect(downloads).toBe(0);
+  await expect(matrix.getByRole("textbox", { name: "Claim", exact: true })).toBeEditable();
+});

@@ -2,6 +2,8 @@ import { recordMatrixSource, type MatrixEvidence } from "./claimMatrixNote";
 
 const format = "researchquest-claim-evidence-draft";
 export const MAX_MATRIX_DRAFT_BYTES = 2 * 1024 * 1024;
+export const MATRIX_DRAFT_TOO_LARGE = "This draft exceeds the 2 MiB reopen limit. Nothing was downloaded. Keep this draft open and reopen the original files separately to download smaller copies.";
+const fitsDraft = (raw: string) => new TextEncoder().encode(raw).byteLength <= MAX_MATRIX_DRAFT_BYTES;
 type DraftClaim = { text: string; edges: MatrixEvidence[] };
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -9,7 +11,7 @@ const checked = (value: unknown, max: number) =>
   typeof value === "string" && value.trim() && value.length <= max ? value : null;
 
 export function encodeMatrixDraft(topic: { id: string; name: string }, claims: readonly DraftClaim[]) {
-  return JSON.stringify({
+  const raw = JSON.stringify({
     format, version: 1, topic,
     claims: claims.map(({ text, edges }) => ({
       text,
@@ -19,11 +21,13 @@ export function encodeMatrixDraft(topic: { id: string; name: string }, claims: r
       })),
     })),
   }, null, 2);
+  if (!fitsDraft(raw)) throw new Error(MATRIX_DRAFT_TOO_LARGE);
+  return raw;
 }
 
 export function decodeMatrixDraft(raw: string, topicId: string): DraftClaim[] {
   const invalid = () => new Error("Choose a valid ResearchQuest matrix draft.");
-  if (raw.length > MAX_MATRIX_DRAFT_BYTES) throw invalid();
+  if (!fitsDraft(raw)) throw invalid();
   let payload: unknown;
   try { payload = JSON.parse(raw); } catch { throw invalid(); }
   if (!isRecord(payload) || payload.format !== format || payload.version !== 1 ||

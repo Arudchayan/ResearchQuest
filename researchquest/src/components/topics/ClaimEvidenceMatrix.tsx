@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from "react";
-import { decodeMatrixDraft, encodeMatrixDraft, MAX_MATRIX_DRAFT_BYTES } from "../../utils/claimMatrixDraft";
+import { decodeMatrixDraft, encodeMatrixDraft, MATRIX_DRAFT_TOO_LARGE, MAX_MATRIX_DRAFT_BYTES } from "../../utils/claimMatrixDraft";
 import { useSavedClaimMatrix } from "../../hooks/useSavedClaimMatrix";
 import { recordMatrixSource, type MatrixEvidence } from "../../utils/claimMatrixNote";
 import { paperPathFromTopic } from "../../lib/paperTopicOrigin";
@@ -82,12 +82,14 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }:
   }
 
   function download() {
+    setNotice("");
     try {
       downloadFile(encodeMatrixDraft(topic, claims), "claim-evidence-draft.json", "application/json");
       setError("");
       setNotice("Draft download started.");
-    } catch {
-      setError("The draft could not be downloaded. Your entries are still here.");
+    } catch (error) {
+      setError(error instanceof Error && error.message === MATRIX_DRAFT_TOO_LARGE
+        ? MATRIX_DRAFT_TOO_LARGE : "The draft could not be downloaded. Your entries are still here.");
     }
   }
 
