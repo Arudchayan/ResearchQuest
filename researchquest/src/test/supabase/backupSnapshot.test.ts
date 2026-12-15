@@ -7,6 +7,8 @@ import { PG17_AVAILABLE, startReplica, USER_A, USER_B, type Replica } from "./pg
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const sqlFile = (file: string) => readFileSync(path.join(repoRoot, "supabase", file), "utf8");
 const snapshotQuery = "SELECT public.read_backup_snapshot() AS snapshot";
+const projectSnapshotQuery = "SELECT public.read_backup_snapshot_with_projects() AS snapshot";
+const projectTables = ["research_projects", "research_milestones"] as const;
 const junctions = ["topic_notes", "topic_papers", "topic_ideas"] as const;
 
 type Row = { id: string; user_id: string; title?: string; completed?: boolean };
@@ -29,10 +31,10 @@ describe.skipIf(!PG17_AVAILABLE)("backup snapshot (disposable PostgreSQL 17)", (
 
   beforeAll(() => {
     replica = startReplica();
-    for (const table of junctions) replica.exec(sqlFile(`tables/${table}.sql`));
+    for (const table of [...junctions, ...projectTables]) replica.exec(sqlFile(`tables/${table}.sql`));
     // The shared XP replica does not recreate the legacy owner policies for
-    // these six tables. Model their owner-select path in this fixture only.
-    for (const table of [...junctions, "ideas", "topics", "topic_quests"]) {
+    // all these tables. Model their owner-select path in this fixture only.
+    for (const table of [...junctions, ...projectTables, "ideas", "topics", "topic_quests"]) {
       replica.exec(`
         ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;
         CREATE POLICY fixture_owner ON public.${table} FOR SELECT TO authenticated
@@ -40,6 +42,7 @@ describe.skipIf(!PG17_AVAILABLE)("backup snapshot (disposable PostgreSQL 17)", (
       `);
     }
     replica.exec(sqlFile("migrations/1765900000_read_backup_snapshot.sql"));
+    replica.exec(sqlFile("migrations/1796912604_read_backup_snapshot_with_projects.sql"));
   }, 30_000);
 
   afterAll(() => replica?.stop());
@@ -55,6 +58,40 @@ describe.skipIf(!PG17_AVAILABLE)("backup snapshot (disposable PostgreSQL 17)", (
       notes: [], papers: [], ideas: [], tasks: [], topics: [],
       topicNotes: [], topicPapers: [], topicIdeas: [], topicQuests: [],
     });
+  });
+
+  it("adds both collections for the caller without changing the legacy backup or its permissions", () => {
+    const versionedRead = (uid: string) => replica.jsonAs<{
+      snapshot: Snapshot & { researchProjects: Row[]; researchMilestones: Row[] };
+    }>(uid, projectSnapshotQuery).snapshot;
+
+    expect(() => replica.execAs(null, projectSnapshotQuery)).toThrow(/permission denied/);
+    expect(() => replica.exec(`SET ROLE service_role; ${projectSnapshotQuery}`)).toThrow(/permission denied/);
+    expect(() => replica.exec(`SET ROLE authenticated; ${projectSnapshotQuery}`)).toThrow(/Sign in/);
+    const empty = versionedRead(USER_A);
+    expect(empty.researchProjects).toEqual([]);
+    expect(empty.researchMilestones).toEqual([]);
+    replica.exec(`
+      INSERT INTO public.research_projects(id, user_id, name) VALUES
+        (md5('a-project')::uuid, '${USER_A}', 'A project'),
+        (md5('b-project')::uuid, '${USER_B}', 'B project');
+      INSERT INTO public.research_milestones(user_id, project_id, title, completed) VALUES
+        ('${USER_A}', md5('a-project')::uuid, 'Complete', true),
+        ('${USER_A}', md5('a-project')::uuid, 'Pending', false),
+        ('${USER_A}', NULL, 'Legacy unlinked', false),
+        ('${USER_B}', md5('b-project')::uuid, 'Foreign', true);
+    `);
+    const { researchProjects, researchMilestones, ...legacy } = versionedRead(USER_A);
+    expect(legacy).toEqual(read(USER_A));
+    expect(researchProjects).toEqual([expect.objectContaining({ user_id: USER_A, name: "A project" })]);
+    const projectId = researchProjects[0].id;
+    expect(researchMilestones).toHaveLength(3);
+    expect(researchMilestones).toEqual(expect.arrayContaining([
+      expect.objectContaining({ user_id: USER_A, project_id: projectId, title: "Complete", completed: true }),
+      expect.objectContaining({ user_id: USER_A, project_id: projectId, title: "Pending", completed: false }),
+      expect.objectContaining({ user_id: USER_A, project_id: null, title: "Legacy unlinked" }),
+    ]));
+    expect(versionedRead(USER_B).researchMilestones).toEqual([expect.objectContaining({ user_id: USER_B, title: "Foreign" })]);
   });
 
   it("returns every owned row beyond a page, all junctions, and only the app profile fields", () => {
