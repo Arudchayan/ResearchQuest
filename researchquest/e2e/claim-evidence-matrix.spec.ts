@@ -240,3 +240,65 @@ test("combined drafts over the download limit remain editable and do not downloa
   expect(downloads).toBe(0);
   await expect(matrix.getByRole("textbox", { name: "Claim", exact: true })).toBeEditable();
 });
+
+test("transferring into a separate workspace appends with explicit destination links only", async ({ browser }) => {
+  const from = await browser.newContext();
+  const to = await browser.newContext();
+  try {
+    for (const context of [from, to]) {
+      await enableDemoMode(context);
+      await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
+    }
+    const source = await from.newPage();
+    await gotoDemoView(source, "/topics/topic-ai-agents");
+    await source.getByText("Claim-to-evidence draft", { exact: true }).click();
+    const sourceMatrix = source.getByRole("region", { name: "Claim-to-evidence matrix" });
+    await sourceMatrix.getByRole("textbox", { name: "Claim", exact: true }).fill("Transfer this original claim");
+    await sourceMatrix.getByRole("button", { name: "Add claim", exact: true }).click();
+    for (const [paper, locator] of [["paper-0001", "Page 4"], ["paper-0004", "Figure 2"]] as const) {
+      await sourceMatrix.getByRole("combobox", { name: "Paper", exact: true }).selectOption(paper);
+      await sourceMatrix.getByRole("textbox", { name: "Rationale" }).fill(`Evidence at ${locator}`);
+      await sourceMatrix.getByRole("textbox", { name: "Citation locator" }).fill(locator);
+      await sourceMatrix.getByRole("button", { name: "Add evidence", exact: true }).click();
+    }
+    const [download] = await Promise.all([
+      source.waitForEvent("download"),
+      sourceMatrix.getByRole("button", { name: "Download all claims" }).click(),
+    ]);
+    const file = { name: "matrix.json", mimeType: "application/json", buffer: await readFile(await download.path()) };
+    const sourceStored = await source.evaluate(() => localStorage.getItem("rq_demo_tables_v1"));
+    const destination = await to.newPage();
+    await gotoDemoView(destination, "/topics/topic-memory");
+    await destination.getByText("Claim-to-evidence draft", { exact: true }).click();
+    const matrix = destination.getByRole("region", { name: "Claim-to-evidence matrix" });
+    await matrix.getByRole("textbox", { name: "Claim", exact: true }).fill("Existing destination draft claim");
+    await matrix.getByRole("button", { name: "Add claim", exact: true }).click();
+    const destStored = await destination.evaluate(() => localStorage.getItem("rq_demo_tables_v1"));
+    await matrix.getByLabel("Add claims from a downloaded draft").setInputFiles(file);
+    await expect(matrix.getByRole("alert")).toContainText("different topic");
+    await matrix.getByText("Restore a matrix from another topic or account", { exact: true }).click();
+    await matrix.getByLabel("Choose a matrix to transfer").setInputFiles(file);
+    await expect(matrix.getByRole("heading", { name: "Transfer this original claim" })).toHaveCount(0);
+    await expect(matrix.getByRole("combobox", { name: /^Paper 1:/ })).toHaveValue("");
+    await expect(matrix.getByRole("combobox", { name: /^Paper 2:/ })).toHaveValue("");
+    await matrix.getByRole("combobox", { name: /^Paper 1:/ }).selectOption("paper-0002");
+    await matrix.getByRole("button", { name: "Add transferred claims to this draft" }).click();
+    await expect(matrix.getByRole("heading", { name: "Transfer this original claim" })).toBeVisible();
+    await expect(matrix.getByRole("heading", { name: "Existing destination draft claim" })).toBeVisible();
+    await expect(matrix.getByRole("link", { name: /Evidence at Page 4/ })).toHaveAttribute("href", "/papers/paper-0002?fromTopic=topic-memory");
+    await expect(matrix.getByText("Evidence at Figure 2 (paper unavailable)")).toBeVisible();
+    expect(await destination.evaluate(() => localStorage.getItem("rq_demo_tables_v1"))).toBe(destStored);
+    expect(await source.evaluate(() => localStorage.getItem("rq_demo_tables_v1"))).toBe(sourceStored);
+    await matrix.getByRole("button", { name: "Save as note" }).click();
+    await expect(matrix.getByText("Matrix saved as a note.")).toBeVisible();
+    await destination.reload();
+    await destination.getByText("Claim-to-evidence draft", { exact: true }).click();
+    await matrix.getByRole("button", { name: "Add saved snapshot" }).click();
+    await expect(matrix.getByRole("link", { name: /Evidence at Page 4/ })).toHaveAttribute("href", "/papers/paper-0002?fromTopic=topic-memory");
+    await expect(matrix.getByText("Evidence at Figure 2 (paper unavailable)")).toBeVisible();
+    expect(await source.evaluate(() => localStorage.getItem("rq_demo_tables_v1"))).toBe(sourceStored);
+  } finally {
+    await from.close();
+    await to.close();
+  }
+});

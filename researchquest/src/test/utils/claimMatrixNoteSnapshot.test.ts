@@ -28,6 +28,6 @@ it("does not infer evidence from legacy prose or accept foreign-topic or broken 
   expect(() => readMatrixNoteSnapshot("# Legacy\n", topic.id)).toThrow();
   const saved = attachMatrixNoteSnapshot("# Original\n", topic, claims);
   expect(() => readMatrixNoteSnapshot(saved, "different")).toThrow(/different topic/);
-  expect(() => readMatrixNoteSnapshot(saved.replace('"version":1', '"version":2'), topic.id)).toThrow();
+  expect(() => readMatrixNoteSnapshot(saved.replace('"version":1', '"version":9'), topic.id)).toThrow();
   expect(() => readMatrixNoteSnapshot(saved.replace(" -->", "") + "\n<!-- unrelated -->", topic.id)).toThrow();
 });
