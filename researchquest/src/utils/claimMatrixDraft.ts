@@ -72,8 +72,9 @@ export function previewMatrixTransfer(raw: string) {
 }
 
 // Keep detached citations selectable without inventing a live paper ID.
-export function matrixTransferSourceKey(paperId: string | null, claimIndex: number, edgeIndex: number) {
-  return paperId === null ? `citation:${claimIndex}:${edgeIndex}` : `paper:${paperId}`;
+export function matrixTransferSourceKey({ paperId, source }: MatrixEvidence, claimIndex: number, edgeIndex: number) {
+  return paperId === null ? `citation:${claimIndex}:${edgeIndex}`
+    : `paper:${JSON.stringify([paperId, source.title, source.doi, source.url])}`;
 }
 
 export function rebaseMatrixTransfer(
@@ -84,7 +85,7 @@ export function rebaseMatrixTransfer(
   return claims.map(({ text, edges }, claimIndex) => ({
     text,
     edges: edges.map((edge, edgeIndex) => {
-      const target = choices.get(matrixTransferSourceKey(edge.paperId, claimIndex, edgeIndex));
+      const target = choices.get(matrixTransferSourceKey(edge, claimIndex, edgeIndex));
       return { ...edge, paperId: target && linkedPaperIds.has(target) ? target : null };
     }),
   }));

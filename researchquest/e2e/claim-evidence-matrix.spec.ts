@@ -318,3 +318,33 @@ test("transferring into a separate workspace appends with explicit destination l
     await to.close();
   }
 });
+
+test("transfer does not group recorded versions that shared a previous paper link", async ({ context, page }) => {
+  await enableDemoMode(context);
+  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
+  await gotoDemoView(page, "/topics/topic-memory");
+  await page.getByText("Claim-to-evidence draft", { exact: true }).click();
+  const matrix = page.getByRole("region", { name: "Claim-to-evidence matrix" });
+  await matrix.getByText("Restore a matrix from another topic or account").click();
+  const evidence = ["Page 4", "Figure 2"].map((locator, i) => ({
+    paperId: "same-intermediate-paper", paperTitle: "Same study title", locator,
+    direction: "supports", confidence: "high",
+    rationale: `Recorded evidence at ${locator}`,
+    sourceUrl: `https://example.invalid/${i ? "publication" : "preprint"}.pdf`,
+  }));
+  await matrix.getByLabel("Choose a matrix to transfer").setInputFiles({
+    name: "study.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
+      format: "researchquest-claim-evidence-draft", version: 1, topic: { id: "intermediate", name: "Intermediate topic" },
+      claims: [{ text: "Compare versions", evidence }],
+    })),
+  });
+  const preprint = matrix.getByRole("combobox", { name: /Page 4.*preprint\.pdf/ });
+  const publication = matrix.getByRole("combobox", { name: /Figure 2.*publication\.pdf/ });
+  await expect(preprint).toHaveValue("");
+  await expect(publication).toHaveValue("");
+  await preprint.selectOption("paper-0002");
+  await matrix.getByRole("button", { name: "Add transferred claims to this draft" }).click();
+  await expect(matrix.getByRole("link", { name: /Recorded evidence at Page 4/ }))
+    .toHaveAttribute("href", "/papers/paper-0002?fromTopic=topic-memory");
+  await expect(matrix.getByText("Recorded evidence at Figure 2 (paper unavailable)")).toBeVisible();
+});
