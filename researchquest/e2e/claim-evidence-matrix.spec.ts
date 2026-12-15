@@ -117,7 +117,18 @@ test("a saved matrix reopens from its topic and appears in the ordinary Notes ba
   await expect(note.locator(".prose").getByText(/Locator: Figure 2/)).toBeVisible();
   await expect(note.locator(".prose").getByRole("link", { name: "Open current paper record" }))
     .toHaveAttribute("href", "../papers/paper-0001?fromTopic=topic-ai-agents");
+  await expect(note.locator(".prose")).not.toContainText("researchquest:matrix-snapshot");
   await note.close();
+  await matrix.getByRole("textbox", { name: "Claim", exact: true }).fill("Keep this unsaved claim");
+  await matrix.getByRole("button", { name: "Add claim", exact: true }).click();
+  const storedBeforeReopen = await page.evaluate(() => localStorage.getItem("rq_demo_tables_v1"));
+  await matrix.getByRole("button", { name: "Add saved snapshot" }).click();
+  await expect(matrix.getByRole("heading", { name: "Keep this unsaved claim" })).toBeVisible();
+  await expect(matrix.getByRole("heading", { name: "Coverage varies by task" })).toBeVisible();
+  await expect(matrix.getByText(/Disputes.*Figure 2/)).toBeVisible();
+  await expect(matrix.getByText(/Nothing was saved to your account/)).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("rq_demo_tables_v1"))).toBe(storedBeforeReopen);
+  await expect(matrix.getByRole("link", { name: "Evidence matrix: AI Agents for Research" })).toHaveCount(1);
   await gotoDemoView(page, "/notes");
   await page.getByRole("button", { name: "Data & Backup" }).click();
   const dialog = page.getByRole("dialog", { name: "Data Management" });
@@ -190,6 +201,14 @@ test("two locators keep the captured title, DOI and PDF after the linked paper c
   await expect(preview.getByText(/Synthetic study v7/)).toHaveCount(0);
   await expect(preview.getByRole("link", { name: "Open current paper record" })).toHaveCount(0);
   await expect(preview.getByText(/Paper no longer linked/)).toHaveCount(2);
+  await saved.close();
+  await page.reload();
+  await page.getByText("Claim-to-evidence draft", { exact: true }).click();
+  await matrix.getByRole("button", { name: "Add saved snapshot" }).click();
+  await expect(matrix.getByText("Recorded: Synthetic study v1", { exact: true })).toHaveCount(2);
+  await expect(matrix.getByText(/confidence · Page 4/)).toBeVisible();
+  await expect(matrix.getByText(/confidence · Figure 2/)).toBeVisible();
+  await expect(matrix.getByText(/paper unavailable/)).toHaveCount(2);
 });
 
 test("combined drafts over the download limit remain editable and do not download", async ({ context, page }) => {

@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { decodeMatrixDraft, encodeMatrixDraft, MATRIX_DRAFT_TOO_LARGE, MAX_MATRIX_DRAFT_BYTES } from "../../utils/claimMatrixDraft";
 import { useSavedClaimMatrix } from "../../hooks/useSavedClaimMatrix";
+import { hasMatrixNoteSnapshot, readMatrixNoteSnapshot } from "../../utils/claimMatrixNoteSnapshot";
 import { recordMatrixSource, type MatrixEvidence } from "../../utils/claimMatrixNote";
 import { paperPathFromTopic } from "../../lib/paperTopicOrigin";
 import type { Note, Paper, TopicWithCounts } from "../../types/database";
@@ -112,7 +113,11 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }:
       <p className="text-small text-text-secondary">
         Draft only until you save a copy. Save as a note or download the draft before leaving this topic.
       </p>
-      <SavedMatrixNotes notes={saved.savedNotes} loading={saved.notesLoading} />
+      <SavedMatrixNotes notes={saved.savedNotes} loading={saved.notesLoading} onReopen={(note) => {
+        setNotice("");
+        try { importClaims(readMatrixNoteSnapshot(note.markdown_body, topic.id)); }
+        catch { setError("This note’s saved matrix is invalid or belongs to another topic. Nothing was added."); }
+      }} />
       <MatrixDraftImport topicId={topic.id} onImport={importClaims} onError={setError} />
       <form className="flex flex-wrap items-end gap-2" onSubmit={addClaim}>
         <label className="min-w-0 flex-1 text-small">
@@ -223,17 +228,25 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }:
 }
 
 
-function SavedMatrixNotes({ notes, loading }: { notes: readonly Note[]; loading: boolean }) {
+function SavedMatrixNotes({ notes, loading, onReopen }: {
+  notes: readonly Note[];
+  loading: boolean;
+  onReopen: (note: Note) => void;
+}) {
   if (!notes.length) return loading ? <p role="status">Loading saved matrix notes…</p> : null;
   return (
     <div className="space-y-1 text-small">
       <h4 className="font-semibold">Saved matrix notes</h4>
+      <p className="text-text-secondary">Add the original saved snapshot to this draft. Later edits to the note text aren’t imported.</p>
       <ul className="space-y-1">
         {notes.map((note) => (
-          <li key={note.id}>
+          <li key={note.id} className="flex flex-wrap items-center gap-2">
             <a className="underline" href={`/notes/${encodeURIComponent(note.id)}`} target="_blank" rel="noopener noreferrer">
               {note.title || "Untitled matrix note"}
             </a>
+            {hasMatrixNoteSnapshot(note.markdown_body) ? (
+              <Button type="button" variant="outline" onClick={() => onReopen(note)}>Add saved snapshot</Button>
+            ) : <span className="text-text-secondary">Readable note only</span>}
           </li>
         ))}
       </ul>
