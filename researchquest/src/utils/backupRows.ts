@@ -74,7 +74,7 @@ const missingSnapshotSchema = new Set(["PGRST202", "PGRST204", "42703"]);
 
 export async function readCompleteBackupSnapshot(userId: string, includeProjects = false): Promise<Omit<ExportData, "metadata"> | null> {
   const { data, error } = await supabase.rpc(includeProjects ? "read_backup_snapshot_with_projects" : "read_backup_snapshot");
-  if (error && !includeProjects && missingSnapshotSchema.has(error.code)) return null;
+  if (error && (includeProjects ? error.code === "PGRST202" : missingSnapshotSchema.has(error.code))) return null;
   if (error || !data) throw new Error("Could not read a complete workspace backup. Try again.");
   const response = data as Record<string, unknown>;
   const validated = validateWorkspaceBackup(response, userId);

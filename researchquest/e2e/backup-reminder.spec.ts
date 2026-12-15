@@ -38,7 +38,7 @@ test("a signed-in reminder survives cancel and clears after a real backup downlo
       ...row, ...(row.user_id === DEMO_USER_ID ? { user_id: userId } : {}),
       ...(name === "user_profiles" ? { id: userId } : {}),
     }));
-    if (url.pathname === "/rest/v1/rpc/read_backup_snapshot" && req.method() === "POST") {
+    if (["/rest/v1/rpc/read_backup_snapshot", "/rest/v1/rpc/read_backup_snapshot_with_projects"].includes(url.pathname) && req.method() === "POST") {
       snapshotRequests += 1;
       if (snapshotFailure === "outage") return route.fulfill({ status: 503, json: { message: "Synthetic snapshot failure" } });
       if (snapshotFailure === "missing") return route.fulfill({ status: 404, json: { code: "PGRST202", message: "Synthetic missing snapshot RPC" } });
@@ -48,6 +48,7 @@ test("a signed-in reminder survives cancel and clears after a real backup downlo
       };
       return route.fulfill({ json: {
         user: ownerRows("user_profiles")[0],
+        researchProjects: [], researchMilestones: [], researchGoals: [],
         ...Object.fromEntries(Object.entries(map).map(([key, name]) => [key, ownerRows(name)])),
       } });
     }
@@ -103,10 +104,10 @@ test("a signed-in reminder survives cancel and clears after a real backup downlo
   const path = await downloaded.path();
   expect(path).toBeTruthy();
   const data = JSON.parse(await readFile(path!, "utf8"));
-  expect(data.metadata.appName).toBe("ResearchQuest");
+  expect(data.metadata).toMatchObject({ appName: "ResearchQuest Projects Backup", consistency: "verified" });
   expect(data.user.id).toBe(userId);
   expect(data.notes.length).toBe(tables.notes.length);
-  expect(snapshotRequests).toBe(3);
+  expect(snapshotRequests).toBe(4);
   await dialog.getByRole("button", { name: "Close data management" }).press("Enter");
   await expect(reminder.getByRole("status")).toHaveCount(0);
   await expect(reminder.getByText(/Last full backup download started: Today/)).toBeVisible();

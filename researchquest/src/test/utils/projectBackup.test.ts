@@ -18,7 +18,7 @@ const legacy = { ...pending, id: b, project_id: null, title: "Unlinked" };
 const snapshot = { user: { id: a }, notes: [{ id: "n1", user_id: a, markdown_body: "Reading" }],
   papers: [], ideas: [], tasks: [], topics: [], topicNotes: [], topicPapers: [], topicIdeas: [],
   topicQuests: [], researchGoals: [], researchProjects: [project], researchMilestones: [complete, pending, legacy] };
-const input = { userId: a, completeWorkspace: true, includeResearchProjects: true,
+const input = { userId: a, completeWorkspace: true,
   includeResearchGoals: true, user: null, notes: [], papers: [], ideas: [], tasks: [], topics: [] };
 
 function backupFile(value: unknown) {
@@ -60,7 +60,7 @@ it("round-trips the download and read-only preview before a paired restore and l
   expect(upsert).toHaveBeenCalledWith([expect.objectContaining({ id: "n1", user_id: b })], expect.anything());
 });
 
-it("does not download a partial, missing or oversized project snapshot", async () => {
+it("does not download an invalid, unavailable or oversized project snapshot", async () => {
   for (const data of [
     { ...snapshot, researchMilestones: undefined },
     { ...snapshot, researchMilestones: [{ ...pending, project_id: b }] },
@@ -69,7 +69,7 @@ it("does not download a partial, missing or oversized project snapshot", async (
     rpc.mockResolvedValueOnce({ data, error: null });
     await expect(exportData(input)).rejects.toThrow();
   }
-  rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
+  rpc.mockResolvedValueOnce({ data: null, error: { code: "57014" } });
   await expect(exportData(input)).rejects.toThrow();
   expect(URL.createObjectURL).not.toHaveBeenCalled();
   expect(from).not.toHaveBeenCalled();

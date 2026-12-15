@@ -5,7 +5,6 @@ import { backupReminderKey } from "../src/store/backupStore";
 import { PROJECT_BACKUP_APP } from "../src/utils/projectBackup";
 
 test("project backup downloads both collections and restores them only after confirmation (mock transport)", async ({ context, page }) => {
-  test.skip(process.env.VITE_ENABLE_RESEARCH_PROJECT_EDITING !== "true", "enable project backups in this fixture");
   const owner = "00000000-0000-4000-8000-000000001568";
   const projectId = "00000000-0000-4000-8000-000000001569";
   const noteId = "00000000-0000-4000-8000-000000001570";

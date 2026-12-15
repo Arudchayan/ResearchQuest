@@ -95,14 +95,18 @@ export type ExportDataInput = Omit<
 export const UNVERIFIED_BACKUP_NOTICE =
   "Backup download started. A full snapshot is unavailable, so this copy may be incomplete. Your reminder was not cleared.";
 
-export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean; includeResearchProjects?: boolean }) {
-  const { userId, completeWorkspace, includeResearchGoals = false, includeResearchProjects = false, ...entityPayload } = input;
+export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean }) {
+  const { userId, completeWorkspace, includeResearchGoals = false, ...entityPayload } = input;
   if (completeWorkspace && userId !== DEMO_USER_ID) {
     const started = beginBackup(userId);
-    const snapshot = await readCompleteBackupSnapshot(userId, includeResearchProjects);
+    // Project data can survive a UI rollback or be restored with editing off.
+    // Only the inclusive atomic snapshot can verify a complete workspace copy.
+    const snapshot = await readCompleteBackupSnapshot(userId, true);
     if (!snapshot || (includeResearchGoals && snapshot.researchGoals === undefined)) {
-      const rows = snapshot ?? await readUnverifiedWorkspaceBackup(userId, entityPayload.user);
-      const goals = includeResearchGoals ? await readBackupGoals(userId) : null;
+      const rows = snapshot
+        ?? await readCompleteBackupSnapshot(userId)
+        ?? await readUnverifiedWorkspaceBackup(userId, entityPayload.user);
+      const goals = includeResearchGoals && rows.researchGoals === undefined ? await readBackupGoals(userId) : null;
       const health = downloadBackup({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }, { requireRestorable: true, unverified: true });
       return { unverified: true, health };
     }
