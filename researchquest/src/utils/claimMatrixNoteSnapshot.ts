@@ -15,15 +15,16 @@ export function attachMatrixNoteSnapshot(
 }
 
 export function hasMatrixNoteSnapshot(markdown: string) {
-  return markdown.lastIndexOf("\n" + marker) !== -1;
+  return markdown.indexOf("\n" + marker) !== -1;
 }
 
 export function readMatrixNoteSnapshot(markdown: string, topicId: string) {
-  const start = markdown.lastIndexOf("\n" + marker);
-  const tail = markdown.trimEnd();
-  if (start < 0 || !tail.endsWith(ending)) {
+  const start = markdown.indexOf("\n" + marker);
+  const payloadStart = start + 1 + marker.length;
+  const close = start < 0 ? -1 : markdown.indexOf("-->", payloadStart);
+  if (close < 0 || markdown[close - 1] !== " ") {
     throw new Error("This note has no readable saved matrix snapshot. Nothing was added.");
   }
-  const json = tail.slice(start + 1 + marker.length, -ending.length);
+  const json = markdown.slice(payloadStart, close - 1);
   return decodeMatrixDraft(json, topicId);
 }
