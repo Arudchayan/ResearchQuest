@@ -71,7 +71,7 @@ describe("importData", () => {
   it.each([false, true])("restores plain tasks and notes when checklist support is %s", async (schemaAvailable) => {
     const limit = vi.fn().mockResolvedValue({ error: schemaAvailable ? null : { code: "42703" } });
     const select = vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ limit }) });
-    const upsert = vi.fn().mockResolvedValue({ error: null });
+    const upsert = vi.fn().mockImplementation((rows: unknown[]) => Promise.resolve({ error: null, count: rows.length }));
     const builder = {
       select: vi.fn().mockImplementation(() => builder),
       in: vi.fn().mockResolvedValue({ count: 0, error: null }),
@@ -96,7 +96,7 @@ describe("importData", () => {
 
   it("should import data correctly", async () => {
     // Setup mock responses
-    const upsertMock = vi.fn().mockResolvedValue({ error: null });
+    const upsertMock = vi.fn().mockResolvedValue({ error: null, count: 1 });
 
     // Build a proper mock builder chain: from(table).select("*", {...}).in("id", ids) => count, then from(table).upsert(...)
     const builder: any = { __count: 0 };
@@ -126,7 +126,7 @@ describe("importData", () => {
   it.each([false, true])("rejects promoted tasks before writes without provenance support (ideas selected: %s)", async (includeIdeas) => {
     const missingColumn = { code: "42703", message: "column tasks.source_idea_id does not exist" };
     const limit = vi.fn().mockResolvedValue({ error: missingColumn });
-    const upsert = vi.fn().mockResolvedValue({ error: null });
+    const upsert = vi.fn().mockImplementation((rows: unknown[]) => Promise.resolve({ error: null, count: rows.length }));
     const builder = {
       select: vi.fn(),
       eq: vi.fn(),
@@ -155,7 +155,7 @@ describe("importData", () => {
   });
 
   it("preserves only available, unclaimed idea provenance when restoring tasks", async () => {
-    const upsert = vi.fn().mockResolvedValue({ error: null });
+    const upsert = vi.fn().mockImplementation((rows: unknown[]) => Promise.resolve({ error: null, count: rows.length }));
     const builder = {
       select: vi.fn(),
       in: vi.fn(),
@@ -200,7 +200,7 @@ describe("importData", () => {
       { id: "preserved", user_id: userId, source_idea_id: "i1", subtasks: [{ id: "check-1", title: "Check", done: false }] },
       { id: "partial", user_id: userId, source_idea_id: null },
       { id: "conflict", user_id: userId, source_idea_id: null },
-    ], { onConflict: "id", ignoreDuplicates: true });
+    ], { onConflict: "id", ignoreDuplicates: true, count: "exact" });
   });
 
   it("should handle invalid JSON", async () => {
@@ -279,10 +279,10 @@ describe("importData", () => {
   });
 
   it("should report skipped rows when duplicates exist", async () => {
-    const upsertMock = vi.fn().mockResolvedValue({ error: null });
+    const upsertMock = vi.fn().mockResolvedValue({ error: null, count: 0 });
 
-    // Simulate all 5 rows already existing in the DB
-    const builder: any = { __count: 1 };
+    // Simulate a stale preview: no matching row was visible before each write.
+    const builder: any = { __count: 0 };
     builder.select = vi.fn().mockReturnValue(builder);
     builder.in = vi.fn().mockReturnValue(builder);
     builder.upsert = upsertMock;
@@ -297,5 +297,20 @@ describe("importData", () => {
     // Each table had exactly 1 row, and all 1 already existed => 0 imported, 5 skipped
     expect(result).toEqual({ success: true, imported: 0, skipped: 5 });
     expect(upsertMock).toHaveBeenCalledTimes(5);
+    expect(builder.select).not.toHaveBeenCalled();
+    expect(upsertMock).toHaveBeenCalledWith(expect.any(Array), {
+      onConflict: "id", ignoreDuplicates: true, count: "exact",
+    });
   });
+  it("does not report success if the write returned no durable count", async () => {
+    const upsert = vi.fn().mockResolvedValue({ error: null, count: null });
+    mockSupabaseClient.from.mockReturnValue({ upsert } as never);
+
+    await expect(importData(mockFile, userId)).resolves.toMatchObject({
+      success: false, error: expect.stringContaining("did not confirm"),
+    });
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
 });

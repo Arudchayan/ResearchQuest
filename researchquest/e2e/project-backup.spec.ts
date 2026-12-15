@@ -54,7 +54,7 @@ test("project backup downloads both collections and restores them only after con
       expect(restored).toBe(true);
       expect(req.postDataJSON()).toEqual([note]);
       writes.push("notes");
-      return route.fulfill({ status: 201, json: [] });
+      return route.fulfill({ status: 201, headers: { "content-range": "*/1", "access-control-expose-headers": "content-range" } });
     }
     if (!["GET", "HEAD"].includes(req.method())) return route.fulfill({ status: 500, json: { message: "Unexpected write" } });
     const name = url.pathname.split("/").at(-1) ?? "";
