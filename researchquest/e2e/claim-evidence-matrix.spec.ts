@@ -62,6 +62,23 @@ test("a topic drafts two claims and three traceable edges without saving workspa
   expect(draft.claims.map((claim: { evidence: Array<{ locator: string }> }) =>
     claim.evidence.map((edge) => edge.locator))).toEqual([["Page 4"], ["Section 3", "Figure 2"]]);
   expect(await page.evaluate(() => localStorage.getItem("rq_demo_tables_v1"))).toBe(stored);
+  await page.reload();
+  await page.getByText("Claim-to-evidence draft", { exact: true }).press("Enter");
+  await matrix.getByRole("textbox", { name: "Claim", exact: true }).fill("Already in this draft");
+  await matrix.getByRole("button", { name: "Add claim", exact: true }).click();
+  const input = matrix.getByLabel("Add claims from a downloaded draft");
+  await input.setInputFiles({
+    name: "other-topic.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ ...draft, topic: { id: "topic-memory" } })),
+  });
+  await expect(matrix.getByRole("alert")).toContainText("different topic");
+  await expect(matrix.getByRole("heading", { name: "Already in this draft" })).toBeVisible();
+  await expect(matrix.getByRole("heading", { name: "All tasks benefit equally" })).toHaveCount(0);
+  await input.setInputFiles({ name: "matrix.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(draft)) });
+  await expect(matrix.getByRole("heading", { name: "Already in this draft" })).toBeVisible();
+  await expect(matrix.getByRole("heading", { name: "All tasks benefit equally" })).toBeVisible();
+  await expect(matrix.getByText("Disputes · Moderate confidence · Figure 2")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("rq_demo_tables_v1"))).toBe(stored);
   await page.getByRole("button", { name: "Back to topics" }).click();
   await page.getByRole("button", { name: "Open topic: Memory & Attention" }).click();
   await page.getByText("Claim-to-evidence draft", { exact: true }).press("Enter");
@@ -173,4 +190,34 @@ test("two locators keep the captured title, DOI and PDF after the linked paper c
   await expect(preview.getByText(/Synthetic study v7/)).toHaveCount(0);
   await expect(preview.getByRole("link", { name: "Open current paper record" })).toHaveCount(0);
   await expect(preview.getByText(/Paper no longer linked/)).toHaveCount(2);
+});
+
+test("combined drafts over the download limit remain editable and do not download", async ({ context, page }) => {
+  await enableDemoMode(context);
+  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
+  await gotoDemoView(page, "/topics/topic-ai-agents");
+  await page.getByText("Claim-to-evidence draft", { exact: true }).click();
+  const matrix = page.getByRole("region", { name: "Claim-to-evidence matrix" });
+  const input = matrix.getByLabel("Add claims from a downloaded draft");
+  const evidence = Array.from({ length: 190 }, () => ({
+    paperId: "removed-fixture-paper", direction: "supports", confidence: "high",
+    rationale: "A local reference", locator: "Page 4", paperTitle: "界".repeat(2000),
+  }));
+  for (const text of ["First imported claim", "Second imported claim"]) {
+    const buffer = Buffer.from(JSON.stringify({
+      format: "researchquest-claim-evidence-draft", version: 1, topic: { id: "topic-ai-agents" },
+      claims: [{ text, evidence }],
+    }));
+    expect(buffer.length).toBeLessThan(2 * 1024 * 1024);
+    await input.setInputFiles({ name: "matrix.json", mimeType: "application/json", buffer });
+    await expect(matrix.getByRole("heading", { name: text })).toBeVisible();
+  }
+  let downloads = 0;
+  page.on("download", () => { downloads++; });
+  await matrix.getByRole("button", { name: "Download all claims" }).click();
+  await expect(matrix.getByRole("alert")).toContainText("2 MiB reopen limit");
+  await expect(matrix.getByRole("heading", { name: "First imported claim" })).toBeVisible();
+  await expect(matrix.getByRole("heading", { name: "Second imported claim" })).toBeVisible();
+  expect(downloads).toBe(0);
+  await expect(matrix.getByRole("textbox", { name: "Claim", exact: true })).toBeEditable();
 });
