@@ -103,6 +103,8 @@ async function fetchWithTimeout(
   try {
     return await fetch(url, {
       ...options,
+      // The configured provider is the only destination.
+      redirect: "error",
       signal: controller.signal,
     });
   } finally {

@@ -141,3 +141,17 @@ Deno.test("fetch-paper: provider output above the byte budget returns the error 
   await assertError(await f.send({ query: "fixture" }), 500, "FUNCTION_ERROR");
   strictEqual(f.calls.length, 1);
 });
+
+Deno.test("fetch-paper: DOI and keyword provider requests disable redirects", async () => {
+  for (const body of [{ doi: paper.DOI }, { query: "fixture" }]) {
+    const redirectModes: (RequestRedirect | undefined)[] = [];
+    const f = fixture(handleFetchPaper, (_url, options) => {
+      redirectModes.push(options?.redirect);
+      // Model the Fetch transport's redirect rejection, without any network.
+      throw new TypeError("Fixture provider redirect rejected");
+    });
+    await assertError(await f.send(body), 500, "FUNCTION_ERROR");
+    deepStrictEqual(redirectModes, ["error"]);
+    strictEqual(f.calls.length, 1);
+  }
+});
