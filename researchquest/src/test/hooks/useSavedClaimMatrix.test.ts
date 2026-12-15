@@ -19,7 +19,7 @@ const options = {
   ownerId: "owner",
   topic: { id: "topic", name: "Topic" },
   claims: [{ text: "A research claim", edges: [] }],
-  papers: new Map(),
+  linkedPaperIds: new Set<string>(),
   blocked: false,
   onError,
   onSaved,

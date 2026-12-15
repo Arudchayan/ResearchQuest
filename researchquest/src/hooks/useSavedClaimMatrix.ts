@@ -5,11 +5,11 @@ import { NOTE_BODY_MAX_LENGTH, useNotes } from "./useNotes";
 
 type ClaimSnapshot = { text: string; edges: readonly MatrixEvidence[] };
 
-export function useSavedClaimMatrix({ ownerId, topic, claims, papers, blocked, onError, onSaved }: {
+export function useSavedClaimMatrix({ ownerId, topic, claims, linkedPaperIds, blocked, onError, onSaved }: {
   ownerId: string;
   topic: { id: string; name: string };
   claims: readonly ClaimSnapshot[];
-  papers: Parameters<typeof buildClaimMatrixNote>[2];
+  linkedPaperIds: Parameters<typeof buildClaimMatrixNote>[2];
   blocked: boolean;
   onError: (text: string) => void;
   onSaved: () => void;
@@ -26,7 +26,7 @@ export function useSavedClaimMatrix({ ownerId, topic, claims, papers, blocked, o
   async function saveNote() {
     if (inFlight.current || disabled || useAppStore.getState().user?.id !== ownerId) return;
     const snapshot = claims;
-    const note = buildClaimMatrixNote(topic, snapshot, papers);
+    const note = buildClaimMatrixNote(topic, snapshot, linkedPaperIds);
     if (note.markdown_body.length > NOTE_BODY_MAX_LENGTH) {
       onError("This matrix is too long for a note. Download the JSON draft to keep every entry.");
       return;

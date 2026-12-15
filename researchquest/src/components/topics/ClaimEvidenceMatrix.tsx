@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useSavedClaimMatrix } from "../../hooks/useSavedClaimMatrix";
-import type { MatrixEvidence } from "../../utils/claimMatrixNote";
+import { recordMatrixSource, type MatrixEvidence } from "../../utils/claimMatrixNote";
 import { paperPathFromTopic } from "../../lib/paperTopicOrigin";
 import type { Note, Paper, TopicWithCounts } from "../../types/database";
 import { downloadFile } from "../../utils/export";
@@ -17,7 +17,7 @@ const textField = (data: FormData, name: string) => String(data.get(name) ?? "")
 export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }: {
   ownerId: string;
   topic: Pick<TopicWithCounts, "id" | "name">;
-  papers: readonly Pick<Paper, "id" | "title" | "doi">[];
+  papers: readonly Pick<Paper, "id" | "title" | "doi" | "source_url">[];
   loading: boolean;
   failed: boolean;
 }) {
@@ -33,7 +33,7 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }:
     claim.edges.some((edge) => edge.direction === "disputes")) : claims;
 
   const saved = useSavedClaimMatrix({
-    ownerId, topic, claims, papers: papersById, blocked: loading || failed,
+    ownerId, topic, claims, linkedPaperIds: new Set(papersById.keys()), blocked: loading || failed,
     onError: setError, onSaved: () => setNotice("Matrix saved as a note."),
   });
 
@@ -64,13 +64,14 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }:
     const confidence = textField(values, "confidence");
     const rationale = textField(values, "rationale");
     const locator = textField(values, "locator");
-    if (!papersById.has(paperId) || (direction !== "supports" && direction !== "disputes") ||
+    const paper = papersById.get(paperId);
+    if (!paper || (direction !== "supports" && direction !== "disputes") ||
       (confidence !== "low" && confidence !== "moderate" && confidence !== "high") ||
       !rationale || rationale.length > 500 || !locator || locator.length > 120) {
       setError("Choose a linked paper and enter a rationale and citation locator.");
       return;
     }
-    const edge: Edge = { id: ++nextId.current, paperId, direction, confidence, rationale, locator };
+    const edge: Edge = { id: ++nextId.current, paperId, direction, confidence, rationale, locator, source: recordMatrixSource(paper) };
     setClaims((previous) => previous.map((claim) => claim.id === claimId
       ? { ...claim, edges: [...claim.edges, edge] } : claim));
     if (direction === "supports") setDisputedOnly(false);
@@ -87,10 +88,9 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }:
         topic,
         claims: claims.map((claim) => ({
           text: claim.text,
-          evidence: claim.edges.map(({ paperId, direction, confidence, rationale, locator }) => ({
+          evidence: claim.edges.map(({ paperId, direction, confidence, rationale, locator, source }) => ({
             paperId, direction, confidence, rationale, locator,
-            paperTitle: papersById.get(paperId)?.title ?? null,
-            doi: papersById.get(paperId)?.doi ?? null,
+            paperTitle: source.title, doi: source.doi, sourceUrl: source.url,
           })),
         })),
       };
@@ -197,6 +197,7 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }:
                     return (
                       <li key={edge.id} className="text-small">
                         <p>{directions[edge.direction]} · {confidenceLevels[edge.confidence]} confidence · {edge.locator}</p>
+                        <p className="text-text-secondary">Recorded: {edge.source.title}</p>
                         {paper ? (
                           <a className="underline" href={paperPathFromTopic(paper.id, topic.id)} target="_blank" rel="noopener noreferrer">
                             {edge.rationale} <span className="sr-only"> (open {paper.title} in a new tab)</span>

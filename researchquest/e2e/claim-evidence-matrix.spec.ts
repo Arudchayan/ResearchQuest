@@ -98,7 +98,7 @@ test("a saved matrix reopens from its topic and appears in the ordinary Notes ba
   await note.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(note.getByRole("heading", { name: "Coverage varies by task" })).toBeVisible();
   await expect(note.locator(".prose").getByText(/Locator: Figure 2/)).toBeVisible();
-  await expect(note.locator(".prose").getByRole("link", { name: /Retrieval-Augmented Generation/ }))
+  await expect(note.locator(".prose").getByRole("link", { name: "Open current paper record" }))
     .toHaveAttribute("href", "../papers/paper-0001?fromTopic=topic-ai-agents");
   await note.close();
   await gotoDemoView(page, "/notes");
@@ -115,4 +115,62 @@ test("a saved matrix reopens from its topic and appears in the ordinary Notes ba
     linked_entity_ids: ["topic-ai-agents", "paper-0001"],
     tags: ["claim-evidence-matrix"],
   })]);
+});
+
+test("two locators keep the captured title, DOI and PDF after the linked paper changes and is removed", async ({ context, page }) => {
+  await enableDemoMode(context);
+  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
+  await context.route("**/src/lib/demoSupabase.ts", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `${await response.text()}
+      window.setMatrixSource = async (version) => {
+        if (version === "unlink") {
+          return demoSupabase.from("topic_papers").delete().eq("topic_id", "topic-ai-agents").eq("paper_id", "paper-0001");
+        }
+        return demoSupabase.from("papers").update({
+          title: "Synthetic study " + version,
+          doi: "10.1000/" + version,
+          source_url: "https://example.invalid/" + version + ".pdf",
+        }).eq("id", "paper-0001");
+      };
+    ` });
+  });
+  await gotoDemoView(page, "/topics/topic-ai-agents");
+  await page.getByText("Claim-to-evidence draft", { exact: true }).click();
+  const matrix = page.getByRole("region", { name: "Claim-to-evidence matrix" });
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  async function revise(version: string) {
+    const result = await page.evaluate((value) => Reflect.get(window, "setMatrixSource")(value), version);
+    expect(result.error).toBeNull();
+    await refresh.click();
+  }
+
+  await revise("v1");
+  await matrix.getByRole("textbox", { name: "Claim", exact: true }).fill("One original source, two passages");
+  await matrix.getByRole("button", { name: "Add claim", exact: true }).click();
+  for (const [index, locator] of ["Page 4", "Figure 2"].entries()) {
+    await matrix.getByRole("combobox", { name: "Paper", exact: true }).selectOption({ label: "Synthetic study v1" });
+    await matrix.getByRole("textbox", { name: "Rationale" }).fill(`Evidence ${index + 1}`);
+    await matrix.getByRole("textbox", { name: "Citation locator" }).fill(locator);
+    await matrix.getByRole("button", { name: "Add evidence", exact: true }).click();
+  }
+
+  await revise("v7");
+  await expect(matrix.getByRole("option", { name: "Synthetic study v7" })).toHaveCount(1);
+  await expect(matrix.getByText("Recorded: Synthetic study v1", { exact: true })).toHaveCount(2);
+  await revise("unlink");
+  await expect(matrix.getByText(/paper unavailable/)).toHaveCount(2);
+  await matrix.getByRole("button", { name: "Save as note" }).click();
+  const [saved] = await Promise.all([
+    page.waitForEvent("popup"),
+    matrix.getByRole("link", { name: "Open saved copy" }).click(),
+  ]);
+  await saved.getByRole("button", { name: "Preview", exact: true }).click();
+  const preview = saved.locator(".prose");
+  await expect(preview.getByText(/Locator: Page 4/)).toBeVisible();
+  await expect(preview.getByText(/Locator: Figure 2/)).toBeVisible();
+  await expect(preview.getByText(/Recorded at attachment: Synthetic study v1 · DOI: 10\.1000\/v1 · Original URL: https:\/\/example\.invalid\/v1\.pdf/)).toHaveCount(2);
+  await expect(preview.getByText(/Synthetic study v7/)).toHaveCount(0);
+  await expect(preview.getByRole("link", { name: "Open current paper record" })).toHaveCount(0);
+  await expect(preview.getByText(/Paper no longer linked/)).toHaveCount(2);
 });

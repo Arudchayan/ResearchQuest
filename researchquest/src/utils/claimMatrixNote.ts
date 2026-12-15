@@ -1,9 +1,22 @@
 import { paperPathFromTopic } from "../lib/paperTopicOrigin";
+import type { Paper } from "../types/database";
 import { evidenceSource } from "./evidenceClip";
 
 export const CLAIM_MATRIX_NOTE_TAG = "claim-evidence-matrix";
 
+type PaperSource = Pick<Paper, "title" | "doi" | "source_url">;
+type RecordedSource = { title: string; doi: string | null; url: string | null };
+
+export function recordMatrixSource(paper: PaperSource): RecordedSource {
+  return {
+    title: paper.title,
+    doi: paper.doi?.trim() || null,
+    url: evidenceSource({ source_url: paper.source_url ?? null }) || null,
+  };
+}
+
 export type MatrixEvidence = {
+  source: RecordedSource;
   paperId: string;
   direction: "supports" | "disputes";
   confidence: "low" | "moderate" | "high";
@@ -17,7 +30,7 @@ const literal = (value: string) =>
 export function buildClaimMatrixNote(
   topic: { id: string; name: string },
   claims: readonly { text: string; edges: readonly MatrixEvidence[] }[],
-  papers: ReadonlyMap<string, { title: string; doi?: string; source_url?: string | null }>,
+  linkedPaperIds: ReadonlySet<string>,
 ) {
   const lines = [`# Claim-to-evidence matrix: ${literal(topic.name)}`];
   const ids = new Set([topic.id]);
@@ -26,18 +39,18 @@ export function buildClaimMatrixNote(
     lines.push("", `## ${literal(claim.text)}`);
     if (claim.edges.length === 0) lines.push("", "No evidence linked.");
     for (const edge of claim.edges) {
-      const { paperId, direction, confidence, locator, rationale } = edge;
-      const paper = papers.get(paperId);
+      const { paperId, direction, confidence, locator, rationale, source } = edge;
       const label = direction === "supports" ? "Supports" : "Disputes";
-      const source = paper
-        ? `[${literal(paper.title || "Open paper")}](<..${paperPathFromTopic(encodeURIComponent(paperId), topic.id)}>)`
+      const live = linkedPaperIds.has(paperId);
+      const currentRecord = live
+        ? `[Open current paper record](<..${paperPathFromTopic(encodeURIComponent(paperId), topic.id)}>)`
         : "Paper no longer linked to this topic";
-      if (paper) ids.add(paperId);
-      const original = paper && !paper.doi ? evidenceSource(paper) : "";
-      const trace = paper?.doi ? ` · DOI: ${literal(paper.doi)}` :
-        original ? ` · Original URL: ${literal(original)}` : "";
+      if (live) ids.add(paperId);
+      const doi = source.doi ? ` · DOI: ${literal(source.doi)}` : "";
+      const url = source.url ? ` · Original URL: ${literal(source.url)}` : "";
       lines.push("", `- **${label}** · ${confidence} confidence · Locator: ${literal(locator)}`,
-        `  ${literal(rationale)}`, `  Source: ${source}${trace}`);
+        `  ${literal(rationale)}`, `  Recorded at attachment: ${literal(source.title || "Untitled paper")}${doi}${url}`,
+        `  ${currentRecord}`);
     }
   }
 
