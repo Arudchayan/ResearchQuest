@@ -45,6 +45,22 @@
     "enctype": "application/x-www-form-urlencoded",
     "params": { "title": "title", "text": "text", "url": "url" }
   },
+  "screenshots": [
+    {
+      "src": "/install-wide.png",
+      "sizes": "1280x800",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "ResearchQuest demo library on desktop"
+    },
+    {
+      "src": "/install-narrow.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "ResearchQuest demo library on mobile"
+    }
+  ],
   "shortcuts": [
     {
       "name": "Notes",
