@@ -14,10 +14,12 @@ export function MatrixTransfer({ topicName, papers, onImport }: {
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
   const [paperPage, setPaperPage] = useState(0);
-  const recorded = new Map<string, { title: string; doi: string | null; locator?: string }>();
-  preview?.claims.forEach(({ edges }, claimIndex) => edges.forEach(({ paperId, source, locator }, edgeIndex) => {
-    const key = matrixTransferSourceKey(paperId, claimIndex, edgeIndex);
-    if (!recorded.has(key)) recorded.set(key, { ...source, locator: paperId === null ? locator : undefined });
+  const recorded = new Map<string, { title: string; doi: string | null; url: string | null; locators: string[] }>();
+  preview?.claims.forEach(({ edges }, claimIndex) => edges.forEach((edge, edgeIndex) => {
+    const key = matrixTransferSourceKey(edge, claimIndex, edgeIndex);
+    const group = recorded.get(key);
+    if (group) group.locators.push(edge.locator);
+    else recorded.set(key, { ...edge.source, locators: [edge.locator] });
   }));
 
   return (
@@ -48,7 +50,8 @@ export function MatrixTransfer({ topicName, papers, onImport }: {
           <p>From <strong>{preview.topic.name}</strong> into <strong>{topicName}</strong>: {preview.claims.length} {preview.claims.length === 1 ? "claim" : "claims"}.</p>
           {[...recorded].slice(paperPage * pageSize, (paperPage + 1) * pageSize).map(([sourceId, source], index) => (
             <label key={sourceId} className="block">
-              Paper {paperPage * pageSize + index + 1}: {source.title}{source.doi && ` (${source.doi})`}{source.locator && ` · ${source.locator}`}
+              Paper {paperPage * pageSize + index + 1}: {source.title}{source.doi && ` (${source.doi})`}{source.locators.length === 1 ? ` · ${source.locators[0]}` : ` · ${source.locators.length} citations`}
+              {source.url && <span className="block break-all text-text-secondary">Recorded URL: {source.url}</span>}
               <select className="block max-w-full" value={choices.get(sourceId) ?? ""}
                 onChange={(event) => {
                   const selected = event.target.value;

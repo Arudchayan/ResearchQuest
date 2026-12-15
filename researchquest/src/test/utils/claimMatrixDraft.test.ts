@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { decodeMatrixDraft, encodeMatrixDraft } from "../../utils/claimMatrixDraft";
+import { decodeMatrixDraft, encodeMatrixDraft, matrixTransferSourceKey, previewMatrixTransfer, rebaseMatrixTransfer } from "../../utils/claimMatrixDraft";
 import type { MatrixEvidence } from "../../utils/claimMatrixNote";
 
 const topic = { id: "topic-a", name: "Topic A" };
@@ -40,15 +40,14 @@ it("enforces the reopen cap on the final UTF-8 download, not its character count
   expect(() => decodeMatrixDraft(JSON.stringify(oversized), topic.id)).toThrow(/valid/);
 });
 
-it("keeps recording data but only links explicitly mapped papers that are still in the destination", async () => {
-  const { previewMatrixTransfer, rebaseMatrixTransfer } = await import("../../utils/claimMatrixDraft");
+it("keeps recording data but only links explicitly mapped papers that are still in the destination", () => {
   const file = encodeMatrixDraft(topic, claims);
   const preview = previewMatrixTransfer(file);
   const active = new Set(["paper-1", "new-paper"]);
   expect(rebaseMatrixTransfer(preview.claims, new Map(), active)[0]?.edges.map((record) => record.paperId))
     .toEqual([null, null]);
-  expect(rebaseMatrixTransfer(preview.claims, new Map([["paper:paper-1", "removed"]]), active)[0]?.edges[0]?.paperId).toBeNull();
-  const remapped = rebaseMatrixTransfer(preview.claims, new Map([["paper:paper-1", "new-paper"]]), active);
+  expect(rebaseMatrixTransfer(preview.claims, new Map([[matrixTransferSourceKey(edge, 0, 0), "removed"]]), active)[0]?.edges[0]?.paperId).toBeNull();
+  const remapped = rebaseMatrixTransfer(preview.claims, new Map([[matrixTransferSourceKey(edge, 0, 0), "new-paper"]]), active);
   expect(remapped[0]?.edges).toEqual(claims[0].edges.map((record) => ({ ...record, paperId: "new-paper" })));
   const unlinked = rebaseMatrixTransfer(preview.claims, new Map(), active);
   const destination = { id: "destination", name: "Destination" };
@@ -59,8 +58,7 @@ it("keeps recording data but only links explicitly mapped papers that are still 
   expect(() => decodeMatrixDraft(transferred.replace('"version": 2', '"version": 1'), destination.id)).toThrow();
 });
 
-it("allows an explicit link after exporting a detached v2 draft and transferring again", async () => {
-  const { previewMatrixTransfer, rebaseMatrixTransfer } = await import("../../utils/claimMatrixDraft");
+it("allows an explicit link after exporting a detached v2 draft and transferring again", () => {
   const first = rebaseMatrixTransfer(claims, new Map(), new Set(["paper-1"]));
   const v2 = encodeMatrixDraft({ id: "intermediate", name: "Intermediate" }, first);
   const { claims: reopened } = previewMatrixTransfer(v2);
@@ -71,4 +69,18 @@ it("allows an explicit link after exporting a detached v2 draft and transferring
     { ...claims[0].edges[1], paperId: "new-paper" },
   ]);
   expect(rebaseMatrixTransfer(reopened, new Map(), available)).toEqual(first);
+});
+
+it("does not group different recorded versions that shared one intermediate paper", () => {
+  const publication = { ...edge, locator: "Figure 2", source: {
+    ...edge.source, url: "https://example.invalid/record-of-version.pdf",
+  } };
+  const viaIntermediate = [{ text: "Claim", edges: [edge, publication] }];
+  const preview = previewMatrixTransfer(encodeMatrixDraft(topic, viaIntermediate));
+  const [preprint, published] = preview.claims[0].edges;
+  expect(matrixTransferSourceKey(preprint, 0, 0)).not.toBe(matrixTransferSourceKey(published, 0, 1));
+  const mapped = rebaseMatrixTransfer(preview.claims, new Map([
+    [matrixTransferSourceKey(preprint, 0, 0), "destination-preprint"],
+  ]), new Set(["destination-preprint"]));
+  expect(mapped[0].edges).toEqual([{ ...preprint, paperId: "destination-preprint" }, { ...published, paperId: null }]);
 });
