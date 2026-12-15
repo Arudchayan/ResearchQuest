@@ -9,7 +9,7 @@ test("a topic drafts two claims and three traceable edges without saving workspa
   await gotoDemoView(page, "/topics/topic-ai-agents");
   await page.getByText("Claim-to-evidence draft", { exact: true }).press("Enter");
   const matrix = page.getByRole("region", { name: "Claim-to-evidence matrix" });
-  await expect(matrix.getByText("Draft only.", { exact: false })).toBeVisible();
+  await expect(matrix.getByText("Draft only until", { exact: false })).toBeVisible();
   await expect(matrix.getByText("Loading linked papers…")).toHaveCount(0);
   const stored = await page.evaluate(() => localStorage.getItem("rq_demo_tables_v1"));
 
@@ -67,4 +67,110 @@ test("a topic drafts two claims and three traceable edges without saving workspa
   await page.getByText("Claim-to-evidence draft", { exact: true }).press("Enter");
   await expect(matrix.getByRole("textbox", { name: "Claim", exact: true })).toBeVisible();
   await expect(matrix.getByRole("button", { name: "Download all claims" })).toHaveCount(0);
+});
+
+test("a saved matrix reopens from its topic and appears in the ordinary Notes backup", async ({ context, page }) => {
+  await enableDemoMode(context);
+  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
+  await gotoDemoView(page, "/topics/topic-ai-agents");
+  await page.getByText("Claim-to-evidence draft", { exact: true }).click();
+  const matrix = page.getByRole("region", { name: "Claim-to-evidence matrix" });
+  await matrix.getByRole("textbox", { name: "Claim", exact: true }).fill("Coverage varies by task");
+  await matrix.getByRole("button", { name: "Add claim", exact: true }).click();
+  await matrix.getByRole("combobox", { name: "Paper", exact: true }).selectOption("paper-0001");
+  await matrix.getByRole("combobox", { name: "Direction" }).selectOption("disputes");
+  await matrix.getByRole("textbox", { name: "Rationale" }).fill("The subgroup results disagree.");
+  await matrix.getByRole("textbox", { name: "Citation locator" }).fill("Figure 2");
+  await matrix.getByRole("button", { name: "Add evidence", exact: true }).click();
+  await matrix.getByRole("checkbox", { name: "Disputed claims only" }).check();
+  const save = matrix.getByRole("button", { name: "Save as note" });
+  await save.click();
+  await expect(matrix.getByText("Matrix saved as a note.")).toBeVisible();
+  await expect(save).toBeDisabled();
+  const savedHref = await matrix.getByRole("link", { name: "Open saved copy" }).getAttribute("href");
+  expect(savedHref).toMatch(/^\/notes\/[^/]+$/);
+  await page.reload();
+  await page.getByText("Claim-to-evidence draft", { exact: true }).click();
+  const savedLink = matrix.getByRole("link", { name: "Evidence matrix: AI Agents for Research" });
+  await expect(savedLink).toHaveAttribute("href", savedHref!);
+  const [note] = await Promise.all([page.waitForEvent("popup"), savedLink.click()]);
+  await expect(note.getByRole("textbox", { name: "Note title" })).toHaveValue("Evidence matrix: AI Agents for Research");
+  await note.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(note.getByRole("heading", { name: "Coverage varies by task" })).toBeVisible();
+  await expect(note.locator(".prose").getByText(/Locator: Figure 2/)).toBeVisible();
+  await expect(note.locator(".prose").getByRole("link", { name: "Open current paper record" }))
+    .toHaveAttribute("href", "../papers/paper-0001?fromTopic=topic-ai-agents");
+  await note.close();
+  await gotoDemoView(page, "/notes");
+  await page.getByRole("button", { name: "Data & Backup" }).click();
+  const dialog = page.getByRole("dialog", { name: "Data Management" });
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    dialog.getByRole("button", { name: /Download Backup/ }).click(),
+  ]);
+  const backup = JSON.parse(await readFile(await download.path(), "utf8"));
+  const matching = backup.notes.filter((record: { id: string }) => record.id === savedHref?.split("/").at(-1));
+  expect(matching).toEqual([expect.objectContaining({
+    markdown_body: expect.stringContaining("Locator: Figure 2"),
+    linked_entity_ids: ["topic-ai-agents", "paper-0001"],
+    tags: ["claim-evidence-matrix"],
+  })]);
+});
+
+test("two locators keep the captured title, DOI and PDF after the linked paper changes and is removed", async ({ context, page }) => {
+  await enableDemoMode(context);
+  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
+  await context.route("**/src/lib/demoSupabase.ts", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `${await response.text()}
+      window.setMatrixSource = async (version) => {
+        if (version === "unlink") {
+          return demoSupabase.from("topic_papers").delete().eq("topic_id", "topic-ai-agents").eq("paper_id", "paper-0001");
+        }
+        return demoSupabase.from("papers").update({
+          title: "Synthetic study " + version,
+          doi: "10.1000/" + version,
+          source_url: "https://example.invalid/" + version + ".pdf",
+        }).eq("id", "paper-0001");
+      };
+    ` });
+  });
+  await gotoDemoView(page, "/topics/topic-ai-agents");
+  await page.getByText("Claim-to-evidence draft", { exact: true }).click();
+  const matrix = page.getByRole("region", { name: "Claim-to-evidence matrix" });
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  async function revise(version: string) {
+    const result = await page.evaluate((value) => Reflect.get(window, "setMatrixSource")(value), version);
+    expect(result.error).toBeNull();
+    await refresh.click();
+  }
+
+  await revise("v1");
+  await matrix.getByRole("textbox", { name: "Claim", exact: true }).fill("One original source, two passages");
+  await matrix.getByRole("button", { name: "Add claim", exact: true }).click();
+  for (const [index, locator] of ["Page 4", "Figure 2"].entries()) {
+    await matrix.getByRole("combobox", { name: "Paper", exact: true }).selectOption({ label: "Synthetic study v1" });
+    await matrix.getByRole("textbox", { name: "Rationale" }).fill(`Evidence ${index + 1}`);
+    await matrix.getByRole("textbox", { name: "Citation locator" }).fill(locator);
+    await matrix.getByRole("button", { name: "Add evidence", exact: true }).click();
+  }
+
+  await revise("v7");
+  await expect(matrix.getByRole("option", { name: "Synthetic study v7" })).toHaveCount(1);
+  await expect(matrix.getByText("Recorded: Synthetic study v1", { exact: true })).toHaveCount(2);
+  await revise("unlink");
+  await expect(matrix.getByText(/paper unavailable/)).toHaveCount(2);
+  await matrix.getByRole("button", { name: "Save as note" }).click();
+  const [saved] = await Promise.all([
+    page.waitForEvent("popup"),
+    matrix.getByRole("link", { name: "Open saved copy" }).click(),
+  ]);
+  await saved.getByRole("button", { name: "Preview", exact: true }).click();
+  const preview = saved.locator(".prose");
+  await expect(preview.getByText(/Locator: Page 4/)).toBeVisible();
+  await expect(preview.getByText(/Locator: Figure 2/)).toBeVisible();
+  await expect(preview.getByText(/Recorded at attachment: Synthetic study v1 · DOI: 10\.1000\/v1 · Original URL: https:\/\/example\.invalid\/v1\.pdf/)).toHaveCount(2);
+  await expect(preview.getByText(/Synthetic study v7/)).toHaveCount(0);
+  await expect(preview.getByRole("link", { name: "Open current paper record" })).toHaveCount(0);
+  await expect(preview.getByText(/Paper no longer linked/)).toHaveCount(2);
 });

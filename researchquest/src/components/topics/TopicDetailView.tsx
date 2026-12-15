@@ -564,6 +564,7 @@ export function TopicDetailView({
         <details key={scope} className="rounded-xl border border-border-subtle bg-bg-surface">
           <summary className="cursor-pointer p-4 font-semibold text-text-primary">Claim-to-evidence draft</summary>
           <ClaimEvidenceMatrix
+            ownerId={userId}
             topic={{ id: topic.id, name: topic.name }}
             papers={papers.filter((paper) => paper.user_id === userId)}
             loading={loadingAssociations}
