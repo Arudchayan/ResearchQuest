@@ -1,16 +1,9 @@
-import { logger } from "../../utils/logger";
-import { useEffect, useState, useMemo } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Trophy, X, Flame, Star, Medal, Award, Calendar } from "lucide-react";
+import { Trophy, X, Flame, Star, Award } from "lucide-react";
 import { useAppStore } from "../../store/appStore";
-import { supabase } from "../../lib/supabase";
-import {
-  ACHIEVEMENTS,
-  getLevelTitle,
-} from "../../utils/gamification";
-import type { Achievement } from "../../types/database";
+import { getLevelTitle } from "../../utils/gamification";
 import { ActivityHeatmap } from "../dashboard/ActivityHeatmap";
-import { Skeleton } from "../../components/ui/Skeleton";
+import { ProfileAchievements } from "./ProfileAchievements";
 
 interface ProfileDialogProps {
   open: boolean;
@@ -24,81 +17,10 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
   // This prevents ProfileDialog from unnecessarily re-rendering on other state changes.
   const user = useAppStore((state) => state.user);
 
-  const [earnedAchievements, setEarnedAchievements] = useState<Set<string>>(
-    new Set(),
-  );
-  const [achievementDates, setAchievementDates] = useState<
-    Record<string, string>
-  >({});
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (open && user) {
-      fetchAchievements();
-    }
-  }, [open, user]);
-
-  const fetchAchievements = async () => {
-    if (!user) return;
-    setLoading(true);
-
-    try {
-      const { data, error } = await supabase
-        .from("research_achievements")
-        .select("*")
-        .eq("user_id", user.id);
-
-      if (error) throw error;
-
-      const earned = new Set<string>();
-      const dates: Record<string, string> = {};
-
-      data?.forEach((a: Achievement) => {
-        earned.add(a.achievement_type);
-        dates[a.achievement_type] = a.earned_at;
-      });
-
-      setEarnedAchievements(earned);
-      setAchievementDates(dates);
-    } catch (err) {
-      logger.error("Failed to fetch achievements", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const currentLevel = user?.current_level || 1;
   const totalXP = user?.total_xp || 0;
   const xpInLevel = totalXP % 500; // Assuming 500 XP per level as per gamification.ts
   const progressPercent = Math.min(100, (xpInLevel / 500) * 100);
-
-  const allAchievements = useMemo(() => {
-    return Object.values(ACHIEVEMENTS);
-  }, []);
-
-  const AchievementsSkeleton = () => (
-    <>
-      {Array.from({ length: 6 }).map((_, i) => (
-        <div
-          key={i}
-          className="p-4 rounded-xl border border-border-subtle bg-bg-base/50 space-y-3"
-        >
-          <div className="flex items-center gap-3">
-            <Skeleton className="w-10 h-10 rounded-lg shrink-0" />
-            <div className="space-y-2 flex-1">
-              <Skeleton className="h-4 w-3/4" />
-              <Skeleton className="h-3 w-1/2" />
-            </div>
-          </div>
-          <Skeleton className="h-12 w-full rounded-md" />
-          <div className="flex justify-between pt-2">
-            <Skeleton className="h-3 w-12" />
-            <Skeleton className="h-3 w-20" />
-          </div>
-        </div>
-      ))}
-    </>
-  );
 
   return (
     <Dialog.Root open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
@@ -218,80 +140,7 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
 
             {user && <ActivityHeatmap owner={user.id} profile />}
 
-            {/* Achievements Section */}
-            <section>
-              <h3 className="text-lg font-semibold text-text-primary mb-4 flex items-center gap-2">
-                <Medal className="w-5 h-5 text-primary-500" />
-                Achievements
-                <span className="text-sm font-normal text-text-tertiary ml-2">
-                  ({earnedAchievements.size} / {allAchievements.length}{" "}
-                  unlocked)
-                </span>
-              </h3>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {loading ? (
-                  <AchievementsSkeleton />
-                ) : (
-                  allAchievements.map((achievement) => {
-                    const isUnlocked = earnedAchievements.has(achievement.type);
-                    const earnedDate = achievementDates[achievement.type];
-
-                    return (
-                      <article
-                        key={achievement.type}
-                        aria-label={`${achievement.title} - ${isUnlocked ? "Unlocked" : "Locked"}`}
-                        className={`relative p-4 rounded-xl border transition-all duration-200 ${
-                          isUnlocked
-                        ? "bg-bg-surface border-border-moderate shadow-sm"
-                            : "bg-bg-base/50 border-border-subtle opacity-70 grayscale-[0.5]"
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-3 mb-2">
-                          <div
-                            className={`p-2 rounded-lg ${
-                              isUnlocked
-                                ? "bg-primary-100 text-primary-600 dark:bg-primary-900/30 dark:text-primary-400"
-                                : "bg-bg-elevated text-text-tertiary"
-                            }`}
-                          >
-                            <Medal className="w-5 h-5" />
-                          </div>
-                          {isUnlocked && (
-                            <span className="text-xs font-bold px-2 py-1 rounded-full bg-success-bg text-success border border-success/20">
-                              Unlocked
-                            </span>
-                          )}
-                        </div>
-
-                        <h4
-                          className={`font-bold mb-1 ${isUnlocked ? "text-text-primary" : "text-text-secondary"}`}
-                        >
-                          {achievement.title}
-                        </h4>
-                        <p className="text-sm text-text-secondary mb-3 line-clamp-2">
-                          {achievement.description}
-                        </p>
-
-                        <div className="flex items-center justify-between text-caption pt-3 border-t border-border-subtle/50">
-                          <span
-                            className={`font-semibold ${isUnlocked ? "text-primary-500" : "text-text-tertiary"}`}
-                          >
-                            +{achievement.xp} XP
-                          </span>
-                          {isUnlocked && earnedDate && (
-                            <span className="text-text-tertiary flex items-center gap-1">
-                              <Calendar className="w-3 h-3" />
-                              {new Date(earnedDate).toLocaleDateString()}
-                            </span>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })
-                )}
-              </div>
-            </section>
+            {open && user && <ProfileAchievements key={user.id} owner={user.id} />}
           </div>
         </Dialog.Content>
       </Dialog.Portal>

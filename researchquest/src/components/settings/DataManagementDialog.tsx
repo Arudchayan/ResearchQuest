@@ -80,6 +80,7 @@ interface ImportPreviewActionsProps {
   newTopicLinks: number;
   selectedRecords: number;
   newQuests: number;
+  projectRecords: number;
   isImporting: boolean;
   isChecking: boolean;
   verified: boolean;
@@ -89,9 +90,9 @@ interface ImportPreviewActionsProps {
   onImport: () => void;
 }
 
-function ImportPreviewActions({ newRecords, newTopicLinks, newQuests, selectedRecords, isImporting, isChecking, verified, cancelRef, importRef, onCancel, onImport }: ImportPreviewActionsProps) {
-  const hasNewData = newRecords + newTopicLinks + newQuests > 0;
-  const importLabel = newRecords > 0
+function ImportPreviewActions({ newRecords, newTopicLinks, newQuests, projectRecords, selectedRecords, isImporting, isChecking, verified, cancelRef, importRef, onCancel, onImport }: ImportPreviewActionsProps) {
+  const hasNewData = newRecords + newTopicLinks + newQuests + projectRecords > 0;
+  const importLabel = projectRecords > 0 ? "Import selected backup" : newRecords > 0
     ? `Import ${countLabel(newRecords, "new record", "new records")}`
     : newTopicLinks > 0
       ? `Import ${countLabel(newTopicLinks, "new topic connection", "new topic connections")}`
@@ -103,6 +104,7 @@ function ImportPreviewActions({ newRecords, newTopicLinks, newQuests, selectedRe
         {newRecords > 0 && <p>{countLabel(newRecords, "new record", "new records")} will be added.</p>}
         {newTopicLinks > 0 && <p>{countLabel(newTopicLinks, "new topic connection", "new topic connections")} will be added with Topics.</p>}
         {newQuests > 0 && <p>{countLabel(newQuests, "review quest", "review quests")} will be added with Topics.</p>}
+        {projectRecords > 0 && <p>Projects and Milestones are restored together. The database checks which ones already exist when you import.</p>}
       </div>}
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <button ref={cancelRef} onClick={onCancel} disabled={isImporting || isChecking} className="min-h-10 rounded-control border border-border-moderate px-4 py-2 text-small font-medium text-text-primary hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50">Cancel without importing</button>
@@ -150,6 +152,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const [exportSelection, setExportSelection] = useState({ user: true, ...Object.fromEntries(ENTITY_KEYS.map((key) => [key, true])) } as Selection & { user: boolean });
   const [backup, setBackup] = useState<BackupData | null>(null);
   const [importFile, setImportFile] = useState<File | null>(null);
+  const [includeProjectRestore, setIncludeProjectRestore] = useState(true);
   const [importSelection, setImportSelection] = useState<Selection>({ ...EMPTY_COUNTS, notes: true, papers: true, ideas: true, tasks: true, topics: true, researchGoals: true });
   const [conflictPreview, setConflictPreview] = useState<{ ownerId?: string; counts: ConflictCounts } | null>(null);
   const [isCheckingBackup, setIsCheckingBackup] = useState(false);
@@ -200,7 +203,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const counts = conflictPreview?.ownerId === user?.id ? conflictPreview?.counts ?? {} : {};
   const selectedChecks = backup ? getConflictChecks(backup).filter(check => importSelection[check.category]) : [];
   const unavailable = selectedChecks.filter(({ table, rows }) => rows.length > 0 && counts[table] == null);
-  const verified = !isCheckingBackup && unavailable.length === 0;
+  const verified = !isCheckingBackup && unavailable.length === 0 && (!backup || conflictPreview?.ownerId === user?.id);
   const retryCategories = ENTITY_KEYS.filter(key => key === retryingCategory || unavailable.some(check => check.category === key));
   useLayoutEffect(() => {
     if (isCheckingBackup) return;
@@ -223,8 +226,10 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const skippedTopicLinks = topicLinkCounts.reduce((sum, entry) => sum + entry.conflicts, 0);
   const newTopicLinks = topicLinkCounts.reduce((sum, entry) => sum + entry.total - entry.conflicts, 0);
   const newQuests = importSelection.topics ? (backup?.topicQuests?.length ?? 0) - (counts.topic_quests ?? 0) : 0;
-  const hasNewData = newRecords + newTopicLinks + newQuests > 0;
-  const resetImport = () => { setBackup(null); setImportFile(null); setConflictPreview(null); setImportResult(null); if (fileInputRef.current) fileInputRef.current.value = ""; };
+  const pairCount = (backup?.researchProjects?.length ?? 0) + (backup?.researchMilestones?.length ?? 0);
+  const projectRecords = includeProjectRestore ? pairCount : 0;
+  const hasNewData = newRecords + newTopicLinks + newQuests + projectRecords > 0;
+  const resetImport = () => { setIncludeProjectRestore(true); setBackup(null); setImportFile(null); setConflictPreview(null); setImportResult(null); if (fileInputRef.current) fileInputRef.current.value = ""; };
 
   const [exportMessage, setExportMessage] = useState("");
   const [exportNotice, setExportNotice] = useState("");
@@ -244,7 +249,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
         selectedRows<Note>("notes", notes), selectedRows<Paper>("papers", papers), selectedRows<Idea>("ideas", ideas),
       ]);
       const sequence = ++healthSequence.current;
-      const result = await exportData({ userId: user.id, completeWorkspace, includeResearchGoals: exportSelection.researchGoals, user: exportSelection.user ? user : null, notes: fullNotes, papers: fullPapers, ideas: fullIdeas, tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
+      const result = await exportData({ userId: user.id, completeWorkspace, includeResearchProjects: completeWorkspace && import.meta.env.VITE_ENABLE_RESEARCH_PROJECT_EDITING === "true", includeResearchGoals: exportSelection.researchGoals, user: exportSelection.user ? user : null, notes: fullNotes, papers: fullPapers, ideas: fullIdeas, tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
       if (healthSequence.current === sequence) setHealth({ owner: user.id, summary: result.health });
       if (result.unverified) setExportNotice(UNVERIFIED_BACKUP_NOTICE);
       else toast.success("Backup download started");
@@ -319,6 +324,10 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
     setIsImporting(true);
     try {
       const payload = { ...backup, ...Object.fromEntries(ENTITY_KEYS.filter((key) => key !== "researchGoals" || backup.researchGoals !== undefined).map((key) => [key, importSelection[key] ? backup[key] ?? [] : []])), topicNotes: importSelection.topics ? backup.topicNotes ?? [] : [], topicPapers: importSelection.topics ? backup.topicPapers ?? [] : [], topicIdeas: importSelection.topics ? backup.topicIdeas ?? [] : [], ...(backup.topicQuests === undefined ? {} : { topicQuests: importSelection.topics ? backup.topicQuests : [] }) };
+      if (!includeProjectRestore && backup.researchProjects && backup.researchMilestones) {
+        payload.researchProjects = [];
+        payload.researchMilestones = [];
+      }
       const result = await importData(new File([JSON.stringify(payload)], "import.json", { type: "application/json" }), user.id);
       if (!result.success) throw new Error(result.error);
       resetTopicsCache();
@@ -471,7 +480,10 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
                 This backup may be incomplete. You can restore the records it contains.
               </p>
             )}
-            {importResult ? <section className="rounded-surface border border-success bg-success-bg p-4"><p className="text-small font-medium text-success">Import complete</p><p className="mt-1 text-small text-text-secondary">Added {countLabel(importResult.imported, "record", "records")}. Preserved {countLabel(importResult.skipped, "matching existing record", "matching existing records")}.</p>{(importResult.notRestored ?? 0) > 0 && <p role="status" className="mt-1 text-small text-text-primary">{countLabel(importResult.notRestored ?? 0, "research goal was", "research goals were")} not restored.</p>}<div className="mt-4 flex justify-end"><button onClick={onClose} className="min-h-10 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Done</button></div></section> : <><section><h3 className="text-small font-medium text-text-primary">Import preview</h3><p className="mt-1 text-small text-text-secondary">Choose exactly what to add. {countLabel(selectedRecords, "record", "records")} selected.</p><div className="mt-3">{checkboxes(importCounts, importSelection, (key, checked) => setImportSelection((current) => ({ ...current, [key]: checked })), "found")}</div></section><section className="rounded-surface border border-warning bg-warning-bg p-4"><div className="flex gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" /><div><p className="text-small font-medium text-warning">Conflict policy: preserve existing on conflict</p><p className="mt-1 text-small text-text-secondary">{verified && `${countLabel(skippedRecords, "matching-ID record", "matching-ID records")} will be skipped. `}Existing data is never replaced.</p>
+            {importResult ? <section className="rounded-surface border border-success bg-success-bg p-4"><p className="text-small font-medium text-success">Import complete</p><p className="mt-1 text-small text-text-secondary">Added {countLabel(importResult.imported, "record", "records")}. Preserved {countLabel(importResult.skipped, "matching existing record", "matching existing records")}.</p>{(importResult.notRestored ?? 0) > 0 && <p role="status" className="mt-1 text-small text-text-primary">{countLabel(importResult.notRestored ?? 0, "research goal was", "research goals were")} not restored.</p>}<div className="mt-4 flex justify-end"><button onClick={onClose} className="min-h-10 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Done</button></div></section> : <><section><h3 className="text-small font-medium text-text-primary">Import preview</h3><p className="mt-1 text-small text-text-secondary">Choose exactly what to add. {countLabel(selectedRecords + projectRecords, "record", "records")} selected.</p><div className="mt-3">{checkboxes(importCounts, importSelection, (key, checked) => setImportSelection((current) => ({ ...current, [key]: checked })), "found")}</div>{pairCount > 0 && <label className="mt-3 flex items-center gap-3 text-small">
+              <input type="checkbox" checked={includeProjectRestore} onChange={(event) => setIncludeProjectRestore(event.target.checked)} />
+              Projects and Milestones ({countLabel(backup.researchProjects?.length ?? 0, "project", "projects")}, {countLabel(backup.researchMilestones?.length ?? 0, "milestone", "milestones")})
+            </label>}</section><section className="rounded-surface border border-warning bg-warning-bg p-4"><div className="flex gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" /><div><p className="text-small font-medium text-warning">Conflict policy: preserve existing on conflict</p><p className="mt-1 text-small text-text-secondary">{verified && `${countLabel(skippedRecords, "matching-ID record", "matching-ID records")} will be skipped. `}Existing data is never replaced.</p>
               {verified && skippedTopicLinks > 0 && <p className="mt-1 text-small text-text-secondary">{countLabel(skippedTopicLinks, "matching topic connection", "matching topic connections")} will also be skipped.</p>}
             </div></div></section>
             {retryCategories.length > 0 && (
@@ -488,13 +500,14 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
                 </ul>
               </section>
             )}
-            <ImportPreviewActions newRecords={newRecords} newTopicLinks={newTopicLinks} newQuests={newQuests} selectedRecords={selectedRecords} isImporting={isImporting} isChecking={isCheckingBackup} verified={verified} cancelRef={cancelImportRef} importRef={importActionRef} onCancel={resetImport} onImport={handleImport} />
+            <ImportPreviewActions newRecords={newRecords} newTopicLinks={newTopicLinks} newQuests={newQuests} projectRecords={projectRecords} selectedRecords={selectedRecords + projectRecords} isImporting={isImporting} isChecking={isCheckingBackup} verified={verified} cancelRef={cancelImportRef} importRef={importActionRef} onCancel={resetImport} onImport={handleImport} />
             </>}</div>}</Tabs.Content>
           <Tabs.Content value="health" className="space-y-3">
             <button type="button" onClick={chooseBackupFile} className="min-h-10 underline">Check a backup file</button>
             {currentHealth?.error ? <p role="alert">{currentHealth.error}</p> : currentHealth?.summary ? <div role="status" className="space-y-2">
               <p><strong>{currentHealth.summary.verified ? "Verified" : "Unverified"}</strong>{currentHealth.summary.verified ? " · Full snapshot" : " · Completeness unknown"}</p>
               <dl className="text-small">{(["tasks", "notes", "papers", "researchGoals"] as const).map((key, i) => <div key={key}><dt>{labels[key]}</dt><dd>{currentHealth.summary?.counts[i]}</dd></div>)}</dl>
+              {currentHealth.summary?.projectCounts && <p>{currentHealth.summary.projectCounts.projects} projects · {currentHealth.summary.projectCounts.milestones} milestones</p>}
               <p>{currentHealth.finding ?? "Check the saved file for preview findings."}</p>
             </div> : <p role="status" className="text-small text-text-secondary">{currentHealth ? "Checking backup…" : "No backup checked yet."}</p>}
           </Tabs.Content>
