@@ -5,6 +5,7 @@ interface ImportMetaEnv {
   readonly VITE_SUPABASE_ANON_KEY: string;
   readonly VITE_DEMO_MODE?: string;
   readonly VITE_USE_DEMO?: string;
+  readonly VITE_ENABLE_RESEARCH_PROJECT_EDITING?: string;
   // Already declared by vite/client; restated so demo/backend flags (read in
   // src/lib/supabase.ts) and the build-mode flags are visible in one place.
   readonly DEV: boolean;

@@ -2,11 +2,12 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ResearchProjects from "../../components/projects/ResearchProjects";
 
-const { projects, milestones } = vi.hoisted(() => ({
-  projects: vi.fn(), milestones: vi.fn(),
+const { projects, milestones, canRename, rename } = vi.hoisted(() => ({
+  projects: vi.fn(), milestones: vi.fn(), canRename: vi.fn(), rename: vi.fn(),
 }));
 vi.mock("../../lib/researchProjects", () => ({
   readResearchProjects: projects, readProjectMilestones: milestones,
+  canRenameResearchProjects: canRename, renameResearchProject: rename,
 }));
 
 const project = (id: string, name: string) => ({
@@ -20,6 +21,8 @@ function openProjects() {
 }
 
 beforeEach(() => {
+  canRename.mockReset().mockReturnValue(false);
+  rename.mockReset();
   projects.mockReset();
   milestones.mockReset();
 });
@@ -41,6 +44,7 @@ describe("Research Projects first slice", () => {
     expect(await screen.findByText("1 of 2 milestones complete")).toBeVisible();
     expect(milestones).toHaveBeenCalledWith("owner", "one");
     expect(screen.getByText("Active")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Rename project" })).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
@@ -78,5 +82,32 @@ describe("Research Projects first slice", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry projects" }));
     fireEvent.change(await screen.findByRole("combobox"), { target: { value: "one" } });
     expect(await screen.findByText("1 of the first 1 milestones complete")).toBeVisible();
+  });
+});
+
+describe("Project rename", () => {
+  it("keeps the draft on failure, skips a no-op and refreshes after one successful retry", async () => {
+    canRename.mockReturnValue(true);
+    projects.mockResolvedValueOnce({ rows: [project("one", "Thesis")], more: false })
+      .mockResolvedValueOnce({ rows: [project("one", "Revised thesis")], more: false });
+    milestones.mockResolvedValue({ rows: [], more: false });
+    rename.mockRejectedValueOnce(new Error("Try again.")).mockResolvedValueOnce(undefined);
+    render(<ResearchProjects owner="owner" />);
+    openProjects();
+    fireEvent.change(await screen.findByRole("combobox"), { target: { value: "one" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rename project" }));
+    const field = screen.getByRole("textbox", { name: "Project name" });
+    expect(field).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Save name" })).toBeDisabled();
+    fireEvent.change(field, { target: { value: "Revised thesis" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Try again.");
+    expect(field).toHaveValue("Revised thesis");
+    expect(screen.getByRole("heading", { name: "Thesis" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    expect(await screen.findByRole("heading", { name: "Revised thesis" })).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Research project" })).toHaveFocus();
+    expect(rename).toHaveBeenCalledTimes(2);
+    expect(rename).toHaveBeenLastCalledWith("owner", project("one", "Thesis"), "Revised thesis");
   });
 });
