@@ -1,4 +1,5 @@
 import type { EdgePaperDependencies } from "../_shared/edge-paper-dependencies.ts";
+import { readProviderJson } from "../_shared/provider-json.ts";
 
 interface SemanticPaper {
   paperId: string;
@@ -163,7 +164,7 @@ async function searchSemanticScholar(
     console.error(`[RQ] Semantic Scholar returned ${response.status}`);
     return [];
   }
-  const data = await response.json();
+  const data = await readProviderJson<{ data?: SemanticPaper[] }>(response);
   return Array.isArray(data?.data) ? data.data : [];
 }
 
@@ -223,7 +224,9 @@ async function synthesiseWithOpenAI(
       15000,
     );
     if (!response.ok) return null;
-    const data = await response.json();
+    const data = await readProviderJson<{
+      choices?: Array<{ message?: { content?: string } }>;
+    }>(response);
     const content = data?.choices?.[0]?.message?.content;
     if (!content) {
       console.error("[ERROR] OpenRouter response missing content");

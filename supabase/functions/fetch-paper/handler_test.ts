@@ -127,3 +127,17 @@ Deno.test("fetch-paper: malformed provider JSON and simulated abort use the erro
   strictEqual(invalid.calls.length, 1);
   strictEqual(aborted.calls.length, 1);
 });
+
+Deno.test("fetch-paper: provider output above the byte budget returns the error envelope", async () => {
+  const f = fixture(
+    handleFetchPaper,
+    () =>
+      Response.json({
+        message: {
+          items: [{ ...paper, abstract: "x".repeat(4 * 1024 * 1024) }],
+        },
+      }),
+  );
+  await assertError(await f.send({ query: "fixture" }), 500, "FUNCTION_ERROR");
+  strictEqual(f.calls.length, 1);
+});

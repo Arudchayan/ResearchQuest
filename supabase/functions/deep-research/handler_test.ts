@@ -125,3 +125,22 @@ Deno.test("deep-research: unusable synthesis JSON falls back to returned papers"
   strictEqual(data.papers[0].title, paper.title);
   strictEqual(f.calls.length, 2);
 });
+
+Deno.test("deep-research: over-budget synthesis keeps the paper metadata fallback", async () => {
+  const f = fixture(
+    handleDeepResearch,
+    (url) =>
+      url.hostname === "api.semanticscholar.org"
+        ? papersResponse()
+        : Response.json({
+          choices: [{ message: { content: "x".repeat(4 * 1024 * 1024) } }],
+        }),
+    { OPENAI_API_KEY: "fixture-only" },
+  );
+  const response = await f.send({ query: "fixture" });
+  strictEqual(response.status, 200);
+  const { data } = await response.json();
+  match(data.summary, /Retrieval methods/);
+  strictEqual(data.papers[0].title, paper.title);
+  strictEqual(f.calls.length, 2);
+});
