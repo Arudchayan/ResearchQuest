@@ -24,13 +24,10 @@ export type BackupData = {
 function isBackupData(value: unknown): value is BackupData {
   if (typeof value !== "object" || value === null) return false;
   const obj = value as Record<string, unknown>;
-  if (
-    typeof obj.metadata !== "object" ||
-    obj.metadata === null ||
-    !["ResearchQuest", PROJECT_BACKUP_APP].includes(String((obj.metadata as Record<string, unknown>).appName))
-  ) {
-    return false;
-  }
+  const metadata = obj.metadata;
+  if (typeof metadata !== "object" || metadata === null) return false;
+  const appName = (metadata as Record<string, unknown>).appName;
+  if (appName !== "ResearchQuest" && appName !== PROJECT_BACKUP_APP) return false;
   for (const key of ["notes", "papers", "ideas", "tasks", "topics"]) {
     if (!Array.isArray(obj[key])) return false;
   }

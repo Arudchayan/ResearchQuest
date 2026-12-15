@@ -78,6 +78,7 @@ it("does not download a partial, missing or oversized project snapshot", async (
 it("rejects malformed paired files before any writes or preflight attempts", async () => {
   for (const value of [
     { ...payload, metadata: { appName: "ResearchQuest" } },
+    { ...payload, metadata: { ...payload.metadata, appName: [PROJECT_BACKUP_APP] } },
     { ...payload, metadata: { ...payload.metadata, version: "9.0" } },
     { ...payload, researchProjects: [project, { ...project, id: id.toUpperCase() }] },
     { ...payload, researchMilestones: [{ ...pending, project_id: b }] },
@@ -97,5 +98,16 @@ it("does not import the Note when the project RPC is missing or the account chan
   getSession.mockResolvedValueOnce({ data: { session: { user: { id: a }, access_token: "other" } }, error: null });
   await expect(importData(backupFile(payload), b)).resolves.toMatchObject({ success: false });
   expect(rpc).toHaveBeenCalledTimes(1);
+  expect(from).not.toHaveBeenCalled();
+});
+
+it("rejects a coerced legacy format marker in both preview and confirm, before writes", async () => {
+  const { researchProjects: _projects, researchMilestones: _milestones, ...old } = snapshot;
+  const malformed = backupFile({ ...old, metadata: { appName: ["ResearchQuest"], version: "1.0" } });
+  await expect(readBackupForPreview(malformed)).rejects.toThrow("not a valid ResearchQuest backup");
+  await expect(importData(malformed, b)).resolves.toMatchObject({ success: false });
+  await expect(readBackupForPreview(backupFile({ ...old, metadata: { appName: "ResearchQuest", version: "1.0" } })))
+    .resolves.toMatchObject({ metadata: { appName: "ResearchQuest" } });
+  expect(rpc).not.toHaveBeenCalled();
   expect(from).not.toHaveBeenCalled();
 });
