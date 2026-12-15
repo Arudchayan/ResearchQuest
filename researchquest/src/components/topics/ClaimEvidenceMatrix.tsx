@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from "react";
+import { decodeMatrixDraft, encodeMatrixDraft, MAX_MATRIX_DRAFT_BYTES } from "../../utils/claimMatrixDraft";
 import { useSavedClaimMatrix } from "../../hooks/useSavedClaimMatrix";
 import { recordMatrixSource, type MatrixEvidence } from "../../utils/claimMatrixNote";
 import { paperPathFromTopic } from "../../lib/paperTopicOrigin";
@@ -82,24 +83,25 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }:
 
   function download() {
     try {
-      const content = {
-        format: "researchquest-claim-evidence-draft",
-        version: 1,
-        topic,
-        claims: claims.map((claim) => ({
-          text: claim.text,
-          evidence: claim.edges.map(({ paperId, direction, confidence, rationale, locator, source }) => ({
-            paperId, direction, confidence, rationale, locator,
-            paperTitle: source.title, doi: source.doi, sourceUrl: source.url,
-          })),
-        })),
-      };
-      downloadFile(JSON.stringify(content, null, 2), "claim-evidence-draft.json", "application/json");
+      downloadFile(encodeMatrixDraft(topic, claims), "claim-evidence-draft.json", "application/json");
       setError("");
       setNotice("Draft download started.");
     } catch {
       setError("The draft could not be downloaded. Your entries are still here.");
     }
+  }
+
+  function importClaims(draft: ReturnType<typeof decodeMatrixDraft>) {
+    const restored = draft.map(({ text, edges }) => ({
+      id: ++nextId.current,
+      text,
+      edges: edges.map((edge) => ({ ...edge, id: ++nextId.current })),
+    }));
+    setClaims((previous) => [...previous, ...restored]);
+    if (restored[0]) setClaimId(restored[0].id);
+    setDisputedOnly(false);
+    setError("");
+    setNotice(`Added ${restored.length} ${restored.length === 1 ? "claim" : "claims"} to the draft. Nothing was saved to your account.`);
   }
 
   return (
@@ -109,6 +111,7 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }:
         Draft only until you save a copy. Save as a note or download the draft before leaving this topic.
       </p>
       <SavedMatrixNotes notes={saved.savedNotes} loading={saved.notesLoading} />
+      <MatrixDraftImport topicId={topic.id} onImport={importClaims} onError={setError} />
       <form className="flex flex-wrap items-end gap-2" onSubmit={addClaim}>
         <label className="min-w-0 flex-1 text-small">
           Claim
@@ -233,5 +236,39 @@ function SavedMatrixNotes({ notes, loading }: { notes: readonly Note[]; loading:
         ))}
       </ul>
     </div>
+  );
+}
+
+
+function MatrixDraftImport({ topicId, onImport, onError }: {
+  topicId: string;
+  onImport: (draft: ReturnType<typeof decodeMatrixDraft>) => void;
+  onError: (message: string) => void;
+}) {
+  const [reading, setReading] = useState(false);
+  return (
+    <label className="block text-small">
+      Add claims from a downloaded draft
+      <input
+        className={field}
+        type="file"
+        accept=".json,application/json"
+        disabled={reading}
+        onChange={async (event) => {
+          const input = event.currentTarget;
+          const file = input.files?.[0];
+          input.value = "";
+          if (!file) return;
+          if (file.size > MAX_MATRIX_DRAFT_BYTES) {
+            onError("Choose a draft smaller than 2 MiB.");
+            return;
+          }
+          setReading(true);
+          try { onImport(decodeMatrixDraft(await file.text(), topicId)); }
+          catch (error) { onError(error instanceof Error ? error.message : "The draft could not be read."); }
+          finally { setReading(false); }
+        }}
+      />
+    </label>
   );
 }

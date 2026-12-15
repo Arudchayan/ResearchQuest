@@ -62,6 +62,23 @@ test("a topic drafts two claims and three traceable edges without saving workspa
   expect(draft.claims.map((claim: { evidence: Array<{ locator: string }> }) =>
     claim.evidence.map((edge) => edge.locator))).toEqual([["Page 4"], ["Section 3", "Figure 2"]]);
   expect(await page.evaluate(() => localStorage.getItem("rq_demo_tables_v1"))).toBe(stored);
+  await page.reload();
+  await page.getByText("Claim-to-evidence draft", { exact: true }).press("Enter");
+  await matrix.getByRole("textbox", { name: "Claim", exact: true }).fill("Already in this draft");
+  await matrix.getByRole("button", { name: "Add claim", exact: true }).click();
+  const input = matrix.getByLabel("Add claims from a downloaded draft");
+  await input.setInputFiles({
+    name: "other-topic.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ ...draft, topic: { id: "topic-memory" } })),
+  });
+  await expect(matrix.getByRole("alert")).toContainText("different topic");
+  await expect(matrix.getByRole("heading", { name: "Already in this draft" })).toBeVisible();
+  await expect(matrix.getByRole("heading", { name: "All tasks benefit equally" })).toHaveCount(0);
+  await input.setInputFiles({ name: "matrix.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(draft)) });
+  await expect(matrix.getByRole("heading", { name: "Already in this draft" })).toBeVisible();
+  await expect(matrix.getByRole("heading", { name: "All tasks benefit equally" })).toBeVisible();
+  await expect(matrix.getByText("Disputes · Moderate confidence · Figure 2")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("rq_demo_tables_v1"))).toBe(stored);
   await page.getByRole("button", { name: "Back to topics" }).click();
   await page.getByRole("button", { name: "Open topic: Memory & Attention" }).click();
   await page.getByText("Claim-to-evidence draft", { exact: true }).press("Enter");
