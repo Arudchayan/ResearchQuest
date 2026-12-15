@@ -41,6 +41,7 @@ import {
 import { InlineError } from "../ui/ErrorFallback";
 import { Skeleton } from "../ui/Skeleton";
 import { TopicBriefDialog } from "./TopicBriefDialog";
+import { ClaimEvidenceMatrix } from "./ClaimEvidenceMatrix";
 import { OnboardingGuide } from "../layout/OnboardingGuide";
 import {
   DEMO_FIRST_RUN_TOPIC_ID,
@@ -558,6 +559,18 @@ export function TopicDetailView({
           </div>
         </div>
       </div>
+
+      {userId && (
+        <details key={scope} className="rounded-xl border border-border-subtle bg-bg-surface">
+          <summary className="cursor-pointer p-4 font-semibold text-text-primary">Claim-to-evidence draft</summary>
+          <ClaimEvidenceMatrix
+            topic={{ id: topic.id, name: topic.name }}
+            papers={papers.filter((paper) => paper.user_id === userId)}
+            loading={loadingAssociations}
+            failed={Boolean(associationErrors.papers)}
+          />
+        </details>
+      )}
 
       <div className="bg-bg-surface border border-border-subtle rounded-xl shadow-sm">
         <div className="px-6 py-4 border-b border-border-subtle flex items-center justify-between">
