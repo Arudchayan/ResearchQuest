@@ -4,6 +4,7 @@
  * Non-DOI identifiers are not implemented; extend before calling this production-ready for broader search.
  */
 import type { EdgePaperDependencies } from "../_shared/edge-paper-dependencies.ts";
+import { readProviderJson } from "../_shared/provider-json.ts";
 
 const APP_USER_AGENT = "ResearchQuest/1.0 (mailto:research@researchquest.app)";
 const DEFAULT_TIMEOUT_MS = 8000;
@@ -116,7 +117,7 @@ function normalizeDoi(doi: string): string {
   return value;
 }
 
-function formatCrossrefWork(work: CrossrefWork) {
+function formatCrossrefWork(work: CrossrefWork | null | undefined) {
   return {
     doi: work?.DOI || "",
     title: work?.title?.[0] || "Untitled",
@@ -247,7 +248,7 @@ export async function handleFetchPaper(
         );
       }
 
-      const data = await response.json();
+      const data = await readProviderJson<{ message?: CrossrefWork }>(response);
       const paper = formatCrossrefWork(data?.message);
       if (paper.doi && normalizeDoi(paper.doi) !== requestedDoi) {
         return jsonResponse(
@@ -305,7 +306,7 @@ export async function handleFetchPaper(
         );
       }
 
-      const data = await response.json();
+      const data = await readProviderJson<{ message?: { items?: CrossrefWork[] } }>(response);
       const papers = Array.isArray(data?.message?.items)
         ? data.message.items.map(formatCrossrefWork)
         : [];
