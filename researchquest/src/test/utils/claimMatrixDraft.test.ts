@@ -39,3 +39,36 @@ it("enforces the reopen cap on the final UTF-8 download, not its character count
   oversized.claims.push(oversized.claims[0]);
   expect(() => decodeMatrixDraft(JSON.stringify(oversized), topic.id)).toThrow(/valid/);
 });
+
+it("keeps recording data but only links explicitly mapped papers that are still in the destination", async () => {
+  const { previewMatrixTransfer, rebaseMatrixTransfer } = await import("../../utils/claimMatrixDraft");
+  const file = encodeMatrixDraft(topic, claims);
+  const preview = previewMatrixTransfer(file);
+  const active = new Set(["paper-1", "new-paper"]);
+  expect(rebaseMatrixTransfer(preview.claims, new Map(), active)[0]?.edges.map((record) => record.paperId))
+    .toEqual([null, null]);
+  expect(rebaseMatrixTransfer(preview.claims, new Map([["paper:paper-1", "removed"]]), active)[0]?.edges[0]?.paperId).toBeNull();
+  const remapped = rebaseMatrixTransfer(preview.claims, new Map([["paper:paper-1", "new-paper"]]), active);
+  expect(remapped[0]?.edges).toEqual(claims[0].edges.map((record) => ({ ...record, paperId: "new-paper" })));
+  const unlinked = rebaseMatrixTransfer(preview.claims, new Map(), active);
+  const destination = { id: "destination", name: "Destination" };
+  const transferred = encodeMatrixDraft(destination, unlinked);
+  expect(JSON.parse(transferred).version).toBe(2);
+  expect(decodeMatrixDraft(transferred, destination.id)).toEqual(unlinked);
+  expect(() => decodeMatrixDraft(transferred, topic.id)).toThrow(/different topic/);
+  expect(() => decodeMatrixDraft(transferred.replace('"version": 2', '"version": 1'), destination.id)).toThrow();
+});
+
+it("allows an explicit link after exporting a detached v2 draft and transferring again", async () => {
+  const { previewMatrixTransfer, rebaseMatrixTransfer } = await import("../../utils/claimMatrixDraft");
+  const first = rebaseMatrixTransfer(claims, new Map(), new Set(["paper-1"]));
+  const v2 = encodeMatrixDraft({ id: "intermediate", name: "Intermediate" }, first);
+  const { claims: reopened } = previewMatrixTransfer(v2);
+  const available = new Set(["new-paper"]);
+  const again = rebaseMatrixTransfer(reopened, new Map([["citation:0:1", "new-paper"]]), available);
+  expect(again[0].edges).toEqual([
+    { ...claims[0].edges[0], paperId: null },
+    { ...claims[0].edges[1], paperId: "new-paper" },
+  ]);
+  expect(rebaseMatrixTransfer(reopened, new Map(), available)).toEqual(first);
+});

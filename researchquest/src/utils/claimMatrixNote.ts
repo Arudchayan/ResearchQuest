@@ -17,7 +17,7 @@ export function recordMatrixSource(paper: PaperSource): RecordedSource {
 
 export type MatrixEvidence = {
   source: RecordedSource;
-  paperId: string;
+  paperId: string | null;
   direction: "supports" | "disputes";
   confidence: "low" | "moderate" | "high";
   rationale: string;
@@ -41,7 +41,7 @@ export function buildClaimMatrixNote(
     for (const edge of claim.edges) {
       const { paperId, direction, confidence, locator, rationale, source } = edge;
       const label = direction === "supports" ? "Supports" : "Disputes";
-      const live = linkedPaperIds.has(paperId);
+      const live = paperId !== null && linkedPaperIds.has(paperId);
       const currentRecord = live
         ? `[Open current paper record](<..${paperPathFromTopic(encodeURIComponent(paperId), topic.id)}>)`
         : "Paper no longer linked to this topic";

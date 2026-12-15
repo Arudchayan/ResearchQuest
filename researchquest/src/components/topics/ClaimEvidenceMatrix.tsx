@@ -7,6 +7,7 @@ import { paperPathFromTopic } from "../../lib/paperTopicOrigin";
 import type { Note, Paper, TopicWithCounts } from "../../types/database";
 import { downloadFile } from "../../utils/export";
 import { Button } from "../ui/button";
+import { MatrixTransfer } from "./MatrixTransfer";
 
 const directions = { supports: "Supports", disputes: "Disputes" } as const;
 const confidenceLevels = { low: "Low", moderate: "Moderate", high: "High" } as const;
@@ -119,6 +120,7 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }:
         catch { setError("This note’s saved matrix is invalid or belongs to another topic. Nothing was added."); }
       }} />
       <MatrixDraftImport topicId={topic.id} onImport={importClaims} onError={setError} />
+      <MatrixTransfer topicName={topic.name} papers={loading || failed ? [] : papers} onImport={importClaims} />
       <form className="flex flex-wrap items-end gap-2" onSubmit={addClaim}>
         <label className="min-w-0 flex-1 text-small">
           Claim
@@ -203,7 +205,7 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }:
                 {claim.edges.length === 0 && <p className="text-small text-text-secondary">No evidence linked yet.</p>}
                 <ul className="space-y-2">
                   {claim.edges.map((edge) => {
-                    const paper = papersById.get(edge.paperId);
+                    const paper = edge.paperId === null ? undefined : papersById.get(edge.paperId);
                     return (
                       <li key={edge.id} className="text-small">
                         <p>{directions[edge.direction]} · {confidenceLevels[edge.confidence]} confidence · {edge.locator}</p>
