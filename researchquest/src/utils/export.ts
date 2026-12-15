@@ -1,3 +1,4 @@
+import { parseProjectBackupPair, PROJECT_BACKUP_APP, PROJECT_BACKUP_VERSION, type ResearchProjectBackupPair } from "./projectBackup";
 import { summarizeBackup } from "./backupHealth";
 import { beginBackup, recordBackupDownload } from "../store/backupStore";
 import { readCompleteBackupSnapshot, readBackupGoals, readOwnedRows, readUnverifiedWorkspaceBackup } from "./backupRows";
@@ -59,6 +60,8 @@ export interface ExportData {
   topicIdeas: TopicIdeaLink[];
   topicQuests?: TopicQuest[];
   researchGoals?: ResearchGoal[];
+  researchProjects?: ResearchProjectBackupPair["researchProjects"];
+  researchMilestones?: ResearchProjectBackupPair["researchMilestones"];
 }
 
 /**
@@ -83,7 +86,7 @@ export function downloadFile(
 
 export type ExportDataInput = Omit<
   ExportData,
-  "metadata" | "topicNotes" | "topicPapers" | "topicIdeas" | "topicQuests" | "researchGoals"
+  "metadata" | "topicNotes" | "topicPapers" | "topicIdeas" | "topicQuests" | "researchGoals" | "researchProjects" | "researchMilestones"
 >;
 
 /**
@@ -92,11 +95,11 @@ export type ExportDataInput = Omit<
 export const UNVERIFIED_BACKUP_NOTICE =
   "Backup download started. A full snapshot is unavailable, so this copy may be incomplete. Your reminder was not cleared.";
 
-export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean }) {
-  const { userId, completeWorkspace, includeResearchGoals = false, ...entityPayload } = input;
+export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean; includeResearchProjects?: boolean }) {
+  const { userId, completeWorkspace, includeResearchGoals = false, includeResearchProjects = false, ...entityPayload } = input;
   if (completeWorkspace && userId !== DEMO_USER_ID) {
     const started = beginBackup(userId);
-    const snapshot = await readCompleteBackupSnapshot(userId);
+    const snapshot = await readCompleteBackupSnapshot(userId, includeResearchProjects);
     if (!snapshot || (includeResearchGoals && snapshot.researchGoals === undefined)) {
       const rows = snapshot ?? await readUnverifiedWorkspaceBackup(userId, entityPayload.user);
       const goals = includeResearchGoals ? await readBackupGoals(userId) : null;
@@ -140,11 +143,13 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
 }
 
 export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false, unverified = false, verified = false } = {}) {
+  const projectPair = data.researchProjects === undefined && data.researchMilestones === undefined
+    ? null : parseProjectBackupPair(data as unknown as Record<string, unknown>, data.user?.id);
   const exportPayload: ExportData = {
     metadata: {
-      version: "1.0",
+      version: projectPair ? PROJECT_BACKUP_VERSION : "1.0",
       timestamp: new Date().toISOString(),
-      appName: "ResearchQuest",
+      appName: projectPair ? PROJECT_BACKUP_APP : "ResearchQuest",
       ...(unverified ? { consistency: "unverified" as const } : verified ? { consistency: "verified" as const } : {}),
     },
     user: data.user,
@@ -158,11 +163,12 @@ export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRest
     topicIdeas: data.topicIdeas,
     ...(data.topicQuests === undefined ? {} : { topicQuests: data.topicQuests }),
     ...(data.researchGoals === undefined ? {} : { researchGoals: data.researchGoals }),
+    ...(projectPair ? { researchProjects: projectPair.researchProjects, researchMilestones: projectPair.researchMilestones } : {}),
   };
 
   const jsonString = requireRestorable ? JSON.stringify(exportPayload) : JSON.stringify(exportPayload, null, 2);
   const dateStr = new Date().toISOString().split("T")[0];
-  const filename = `researchquest_backup${unverified ? "_unverified" : ""}_${dateStr}.json`;
+  const filename = `researchquest_backup${projectPair ? "_projects" : ""}${unverified ? "_unverified" : ""}_${dateStr}.json`;
 
   const blob = new Blob([jsonString], { type: "application/json" });
   if (blob.size > MAX_FILE_SIZE_BYTES) {
