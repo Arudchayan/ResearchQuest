@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useAppStore } from "../store/appStore";
 import { buildClaimMatrixNote, CLAIM_MATRIX_NOTE_TAG, type MatrixEvidence } from "../utils/claimMatrixNote";
+import { attachMatrixNoteSnapshot } from "../utils/claimMatrixNoteSnapshot";
 import { NOTE_BODY_MAX_LENGTH, useNotes } from "./useNotes";
 
 type ClaimSnapshot = { text: string; edges: readonly MatrixEvidence[] };
@@ -27,6 +28,12 @@ export function useSavedClaimMatrix({ ownerId, topic, claims, linkedPaperIds, bl
     if (inFlight.current || disabled || useAppStore.getState().user?.id !== ownerId) return;
     const snapshot = claims;
     const note = buildClaimMatrixNote(topic, snapshot, linkedPaperIds);
+    try {
+      note.markdown_body = attachMatrixNoteSnapshot(note.markdown_body, topic, snapshot);
+    } catch {
+      onError("This matrix is too long for a note. Your draft is still here.");
+      return;
+    }
     if (note.markdown_body.length > NOTE_BODY_MAX_LENGTH) {
       onError("This matrix is too long for a note. Download the JSON draft to keep every entry.");
       return;

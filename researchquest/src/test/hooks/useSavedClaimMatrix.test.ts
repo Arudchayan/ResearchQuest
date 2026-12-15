@@ -52,3 +52,11 @@ it("an editor left open under the previous account cannot save", async () => {
   expect(mocks.createNote).not.toHaveBeenCalled();
   expect(onSaved).not.toHaveBeenCalled();
 });
+
+it("checks the full Note body size before any write", async () => {
+  const claims = Array.from({ length: 180 }, () => ({ text: "x".repeat(300), edges: [] }));
+  const { result } = renderHook(() => useSavedClaimMatrix({ ...options, claims }));
+  await act(() => result.current.saveNote());
+  expect(mocks.createNote).not.toHaveBeenCalled();
+  expect(onError).toHaveBeenLastCalledWith(expect.stringContaining("too long for a note"));
+});

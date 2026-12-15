@@ -10,7 +10,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 const checked = (value: unknown, max: number) =>
   typeof value === "string" && value.trim() && value.length <= max ? value : null;
 
-export function encodeMatrixDraft(topic: { id: string; name: string }, claims: readonly DraftClaim[]) {
+export function encodeMatrixDraft(topic: { id: string; name: string }, claims: readonly { text: string; edges: readonly MatrixEvidence[] }[], pretty = true) {
   const raw = JSON.stringify({
     format, version: 1, topic,
     claims: claims.map(({ text, edges }) => ({
@@ -20,7 +20,7 @@ export function encodeMatrixDraft(topic: { id: string; name: string }, claims: r
         paperTitle: source.title, doi: source.doi, sourceUrl: source.url,
       })),
     })),
-  }, null, 2);
+  }, null, pretty ? 2 : undefined);
   if (!fitsDraft(raw)) throw new Error(MATRIX_DRAFT_TOO_LARGE);
   return raw;
 }
