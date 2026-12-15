@@ -1,27 +1,21 @@
 import { useId, useRef, useState, type FormEvent } from "react";
+import { useSavedClaimMatrix } from "../../hooks/useSavedClaimMatrix";
+import type { MatrixEvidence } from "../../utils/claimMatrixNote";
 import { paperPathFromTopic } from "../../lib/paperTopicOrigin";
-import type { Paper, TopicWithCounts } from "../../types/database";
+import type { Note, Paper, TopicWithCounts } from "../../types/database";
 import { downloadFile } from "../../utils/export";
 import { Button } from "../ui/button";
 
 const directions = { supports: "Supports", disputes: "Disputes" } as const;
 const confidenceLevels = { low: "Low", moderate: "Moderate", high: "High" } as const;
-type Direction = keyof typeof directions;
-type Confidence = keyof typeof confidenceLevels;
-type Edge = {
-  id: number;
-  paperId: string;
-  direction: Direction;
-  confidence: Confidence;
-  rationale: string;
-  locator: string;
-};
+type Edge = MatrixEvidence & { id: number };
 type Claim = { id: number; text: string; edges: Edge[] };
 
 const field = "w-full rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-text-primary";
 const textField = (data: FormData, name: string) => String(data.get(name) ?? "").trim();
 
-export function ClaimEvidenceMatrix({ topic, papers, loading, failed }: {
+export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }: {
+  ownerId: string;
   topic: Pick<TopicWithCounts, "id" | "name">;
   papers: readonly Pick<Paper, "id" | "title" | "doi">[];
   loading: boolean;
@@ -37,6 +31,11 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed }: {
   const papersById = new Map(papers.map((paper) => [paper.id, paper]));
   const visible = disputedOnly ? claims.filter((claim) =>
     claim.edges.some((edge) => edge.direction === "disputes")) : claims;
+
+  const saved = useSavedClaimMatrix({
+    ownerId, topic, claims, papers: papersById, blocked: loading || failed,
+    onError: setError, onSaved: () => setNotice("Matrix saved as a note."),
+  });
 
   function addClaim(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -107,9 +106,9 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed }: {
     <section aria-labelledby={headingId} className="space-y-4 border-t border-border-subtle p-4 sm:p-6">
       <h3 id={headingId} className="text-lg font-semibold text-text-primary">Claim-to-evidence matrix</h3>
       <p className="text-small text-text-secondary">
-        Draft only. Entries are not saved to your account and are lost when you leave this topic.
-        Download the draft to keep a copy.
+        Draft only until you save a copy. Save as a note or download the draft before leaving this topic.
       </p>
+      <SavedMatrixNotes notes={saved.savedNotes} loading={saved.notesLoading} />
       <form className="flex flex-wrap items-end gap-2" onSubmit={addClaim}>
         <label className="min-w-0 flex-1 text-small">
           Claim
@@ -175,7 +174,17 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed }: {
               <input type="checkbox" checked={disputedOnly} onChange={(event) => setDisputedOnly(event.target.checked)} />
               Disputed claims only
             </label>
-            <Button type="button" variant="outline" onClick={download}>Download all claims</Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={download}>Download all claims</Button>
+              <Button type="button" onClick={() => void saved.saveNote()} disabled={saved.disabled}>
+                {saved.saving ? "Saving…" : "Save as note"}
+              </Button>
+              {saved.savedNoteId && (
+                <a className="self-center text-small underline" href={`/notes/${encodeURIComponent(saved.savedNoteId)}`} target="_blank" rel="noopener noreferrer">
+                  Open saved copy
+                </a>
+              )}
+            </div>
           </div>
           <ul className="space-y-3">
             {visible.map((claim) => (
@@ -204,5 +213,24 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed }: {
         </>
       )}
     </section>
+  );
+}
+
+
+function SavedMatrixNotes({ notes, loading }: { notes: readonly Note[]; loading: boolean }) {
+  if (!notes.length) return loading ? <p role="status">Loading saved matrix notes…</p> : null;
+  return (
+    <div className="space-y-1 text-small">
+      <h4 className="font-semibold">Saved matrix notes</h4>
+      <ul className="space-y-1">
+        {notes.map((note) => (
+          <li key={note.id}>
+            <a className="underline" href={`/notes/${encodeURIComponent(note.id)}`} target="_blank" rel="noopener noreferrer">
+              {note.title || "Untitled matrix note"}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
