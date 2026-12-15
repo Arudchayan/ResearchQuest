@@ -10,7 +10,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 const checked = (value: unknown, max: number) =>
   typeof value === "string" && value.trim() && value.length <= max ? value : null;
 
-export function encodeMatrixDraft(topic: { id: string; name: string }, claims: readonly DraftClaim[], pretty = true) {
+export function encodeMatrixDraft(topic: { id: string; name: string }, claims: readonly { text: string; edges: readonly MatrixEvidence[] }[], pretty = true) {
   const raw = JSON.stringify({
     format, version: 1, topic,
     claims: claims.map(({ text, edges }) => ({
