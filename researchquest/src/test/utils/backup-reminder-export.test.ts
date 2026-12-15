@@ -6,7 +6,7 @@ import { exportData } from "../../utils/export";
 const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock("../../lib/supabase", () => ({ supabase: { from, rpc } }));
 
-const userId = "backup-user";
+const userId = "a1234567-1234-4123-8123-123456789abc";
 const input = { userId, user: null, notes: [], papers: [], ideas: [], tasks: [], topics: [] };
 const full = { ...input, completeWorkspace: true };
 const ids = (prefix: string, count: number) => Array.from({ length: count }, (_, n) =>
@@ -20,7 +20,7 @@ const snapshot = {
   topicNotes: linkIds.map((id, i) => ({
     id, user_id: userId, note_id: noteIds[i], topic_id: "topic-1",
   })),
-  papers: [], ideas: [], tasks: [], topicPapers: [], topicIdeas: [], topicQuests: [],
+  papers: [], ideas: [], tasks: [], topicPapers: [], topicIdeas: [], topicQuests: [], researchProjects: [], researchMilestones: [],
 };
 
 beforeEach(() => {
@@ -46,7 +46,7 @@ it("uses one owner-scoped snapshot for all rows, links and the profile before ad
   expect(payload.notes.map((note: { id: string }) => note.id)).toEqual(noteIds);
   expect(payload.topicNotes.map((link: { id: string }) => link.id)).toEqual(linkIds);
   expect(payload.user).toEqual(snapshot.user);
-  expect(rpc).toHaveBeenCalledExactlyOnceWith("read_backup_snapshot");
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("read_backup_snapshot_with_projects");
   expect(from).not.toHaveBeenCalled();
   expect(beginBackup(userId)).toMatchObject({ changesSinceBackup: 0, lastBackupAt: expect.any(String) });
 });
@@ -144,7 +144,8 @@ it.each(["PGRST202", "PGRST204", "42703"])("downloads a marked, unverified copy 
       } }) };
     } }),
   }));
-  rpc.mockResolvedValueOnce({ data: null, error: { code } });
+  rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } })
+    .mockResolvedValueOnce({ data: null, error: { code } });
   const click = vi.mocked(HTMLAnchorElement.prototype.click);
   await expect(exportData({ ...full, user: snapshot.user as UserProfile })).resolves.toMatchObject({ unverified: true });
   const payload = await readDownload();
@@ -163,11 +164,24 @@ it.each(["PGRST202", "PGRST204", "42703"])("downloads a marked, unverified copy 
 });
 
 it("fails closed when a fallback table read fails", async () => {
-  rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
+  rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } })
+    .mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
   from.mockReturnValue({ select: () => ({ eq: () => ({ order: () => ({
     range: async () => ({ data: null, count: null, error: { code: "42501" } }),
   }) }) }) });
   await expect(exportData(full)).rejects.toThrow("Try again");
   expect(URL.createObjectURL).not.toHaveBeenCalled();
+  expect(beginBackup(userId)).toMatchObject({ changesSinceBackup: 50, lastBackupAt: null });
+});
+
+it("keeps a coherent legacy download unverified when the project snapshot is missing", async () => {
+  const { researchProjects: _projects, researchMilestones: _milestones, ...legacy } = snapshot;
+  rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } })
+    .mockResolvedValueOnce({ data: legacy, error: null });
+  await expect(exportData(full)).resolves.toMatchObject({ unverified: true });
+  const payload = await readDownload();
+  expect(payload.metadata).toMatchObject({ appName: "ResearchQuest", consistency: "unverified" });
+  expect(payload).not.toHaveProperty("researchProjects");
+  expect(from).not.toHaveBeenCalled();
   expect(beginBackup(userId)).toMatchObject({ changesSinceBackup: 50, lastBackupAt: null });
 });
