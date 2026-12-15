@@ -1,8 +1,9 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import {
-  readProjectMilestones, readResearchProjects, type ProjectMilestone, type ResearchProject,
+  readProjectMilestones, readResearchProjects, type ProjectMilestone, type ResearchProject, canRenameResearchProjects,
 } from "../../lib/researchProjects";
+import RenameProject from "./RenameProject";
 
 type ReadState<T> = { status: "loading" } | { status: "error" } | { status: "ready"; data: T };
 
@@ -60,12 +61,13 @@ function formatDate(date: string) {
     : date;
 }
 
-function ProjectDetails({ owner, project }: { owner: string; project: ResearchProject }) {
+function ProjectDetails({ owner, project, reload }: { owner: string; project: ResearchProject; reload: () => void }) {
   return <div className="space-y-2 rounded-control border border-border-subtle p-2">
     <h3 className="break-words font-semibold">{project.name}</h3>
     <p>{project.status ? statusText[project.status] ?? "Status unavailable" : "Status unavailable"}</p>
     {project.start_date && <p>Start: {formatDate(project.start_date)}</p>}
     {project.target_date && <p>Target: {formatDate(project.target_date)}</p>}
+    {canRenameResearchProjects() && <RenameProject owner={owner} project={project} onSaved={reload} />}
     <Milestones key={project.id} owner={owner} project={project.id} />
   </div>;
 }
@@ -75,6 +77,14 @@ function ProjectList({ owner }: { owner: string }) {
   const [selected, setSelected] = useState("");
   const [load] = useState(() => () => readResearchProjects(owner));
   const { state, retry } = useRead(load);
+  const projectPicker = useRef<HTMLSelectElement>(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (state.status === "ready" && restoreFocus.current) {
+      restoreFocus.current = false;
+      projectPicker.current?.focus();
+    }
+  }, [state.status]);
   if (state.status === "loading") return <p role="status">Loading projects…</p>;
   if (state.status === "error") return <LoadProblem resource="projects" retry={retry} />;
   const { rows, more } = state.data;
@@ -82,13 +92,16 @@ function ProjectList({ owner }: { owner: string }) {
   const project = rows.find((item) => item.id === selected);
   return <>
     <label className="block font-medium" htmlFor={projectLabel}>Research project</label>
-    <select id={projectLabel} className="w-full rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
+    <select ref={projectPicker} id={projectLabel} className="w-full rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
       value={project?.id ?? ""} onChange={(event) => setSelected(event.target.value)}>
       <option value="">Choose a project</option>
       {rows.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
     </select>
     {more && <p>Showing the first {rows.length} projects by name.</p>}
-    {project && <ProjectDetails owner={owner} project={project} />}
+    {project && <ProjectDetails key={project.id} owner={owner} project={project} reload={() => {
+      restoreFocus.current = true;
+      retry();
+    }} />}
   </>;
 }
 
