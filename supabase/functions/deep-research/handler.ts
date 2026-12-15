@@ -138,7 +138,12 @@ async function fetchWithTimeout(
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...options, signal: controller.signal });
+    return await fetch(url, {
+      ...options,
+      // Never follow a provider redirect, including requests with auth headers.
+      redirect: "error",
+      signal: controller.signal,
+    });
   } finally {
     clearTimeout(id);
   }

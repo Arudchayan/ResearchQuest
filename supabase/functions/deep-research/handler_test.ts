@@ -144,3 +144,30 @@ Deno.test("deep-research: over-budget synthesis keeps the paper metadata fallbac
   strictEqual(data.papers[0].title, paper.title);
   strictEqual(f.calls.length, 2);
 });
+
+Deno.test("deep-research: retrieval and synthesis disable provider redirects", async () => {
+  const retrievalModes: (RequestRedirect | undefined)[] = [];
+  const retrieval = fixture(handleDeepResearch, (_url, options) => {
+    retrievalModes.push(options?.redirect);
+    throw new TypeError("Fixture provider redirect rejected");
+  });
+  await assertError(
+    await retrieval.send({ query: "fixture" }),
+    500,
+    "FUNCTION_ERROR",
+  );
+  deepStrictEqual(retrievalModes, ["error"]);
+  strictEqual(retrieval.calls.length, 1);
+
+  const modes: (RequestRedirect | undefined)[] = [];
+  const synthesis = fixture(handleDeepResearch, (url, options) => {
+    modes.push(options?.redirect);
+    if (url.hostname === "api.semanticscholar.org") return papersResponse();
+    throw new TypeError("Fixture provider redirect rejected");
+  }, { OPENAI_API_KEY: "fixture-only" });
+  const response = await synthesis.send({ query: "fixture" });
+  strictEqual(response.status, 200);
+  strictEqual((await response.json()).data.papers[0].title, paper.title);
+  deepStrictEqual(modes, ["error", "error"]);
+  strictEqual(synthesis.calls.length, 2);
+});
