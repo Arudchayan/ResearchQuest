@@ -13,6 +13,14 @@ test("the demo profile shows earned and locked badges without contacting Supabas
   await opener.focus();
   await page.keyboard.press("Enter");
   const profile = page.getByRole("dialog", { name: "Researcher profile", exact: true });
+  const overview = profile.getByRole("tab", { name: "Overview", exact: true });
+  const achievements = profile.getByRole("tab", { name: "Achievements", exact: true });
+  await expect(overview).toHaveAttribute("aria-selected", "true");
+  await expect(profile.getByRole("region", { name: "Achievements", exact: true })).toHaveCount(0);
+  await overview.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(achievements).toBeFocused();
+  await expect(achievements).toHaveAttribute("aria-selected", "true");
   const badges = profile.getByRole("region", { name: "Achievements", exact: true });
   const firstPaper = badges.getByRole("article", { name: "First Paper - Unlocked" });
   await expect(firstPaper.getByText("50 XP awarded")).toBeVisible();
@@ -20,5 +28,7 @@ test("the demo profile shows earned and locked badges without contacting Supabas
   await page.keyboard.press("Escape");
   await expect(profile).toBeHidden();
   await expect(opener).toBeFocused();
+  await opener.press("Enter");
+  await expect(overview).toHaveAttribute("aria-selected", "true");
   expect(backendRequests).toBe(0);
 });
