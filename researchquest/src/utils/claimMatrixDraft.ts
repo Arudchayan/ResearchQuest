@@ -71,15 +71,20 @@ export function previewMatrixTransfer(raw: string) {
   return readMatrixDraft(raw);
 }
 
+// Keep detached citations selectable without inventing a live paper ID.
+export function matrixTransferSourceKey(paperId: string | null, claimIndex: number, edgeIndex: number) {
+  return paperId === null ? `citation:${claimIndex}:${edgeIndex}` : `paper:${paperId}`;
+}
+
 export function rebaseMatrixTransfer(
   claims: readonly DraftClaim[],
   choices: ReadonlyMap<string, string>,
   linkedPaperIds: ReadonlySet<string>,
 ): DraftClaim[] {
-  return claims.map(({ text, edges }) => ({
+  return claims.map(({ text, edges }, claimIndex) => ({
     text,
-    edges: edges.map((edge) => {
-      const target = edge.paperId === null ? undefined : choices.get(edge.paperId);
+    edges: edges.map((edge, edgeIndex) => {
+      const target = choices.get(matrixTransferSourceKey(edge.paperId, claimIndex, edgeIndex));
       return { ...edge, paperId: target && linkedPaperIds.has(target) ? target : null };
     }),
   }));

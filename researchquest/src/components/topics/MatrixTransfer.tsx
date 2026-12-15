@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MAX_MATRIX_DRAFT_BYTES, previewMatrixTransfer, rebaseMatrixTransfer, type DraftClaim } from "../../utils/claimMatrixDraft";
+import { MAX_MATRIX_DRAFT_BYTES, matrixTransferSourceKey, previewMatrixTransfer, rebaseMatrixTransfer, type DraftClaim } from "../../utils/claimMatrixDraft";
 import { Button } from "../ui/button";
 
 const pageSize = 12;
@@ -14,10 +14,11 @@ export function MatrixTransfer({ topicName, papers, onImport }: {
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
   const [paperPage, setPaperPage] = useState(0);
-  const recorded = new Map<string, { title: string; doi: string | null }>();
-  for (const claim of preview?.claims ?? []) for (const { paperId, source } of claim.edges) {
-    if (paperId !== null && !recorded.has(paperId)) recorded.set(paperId, source);
-  }
+  const recorded = new Map<string, { title: string; doi: string | null; locator?: string }>();
+  preview?.claims.forEach(({ edges }, claimIndex) => edges.forEach(({ paperId, source, locator }, edgeIndex) => {
+    const key = matrixTransferSourceKey(paperId, claimIndex, edgeIndex);
+    if (!recorded.has(key)) recorded.set(key, { ...source, locator: paperId === null ? locator : undefined });
+  }));
 
   return (
     <details className="space-y-2 text-small">
@@ -47,7 +48,7 @@ export function MatrixTransfer({ topicName, papers, onImport }: {
           <p>From <strong>{preview.topic.name}</strong> into <strong>{topicName}</strong>: {preview.claims.length} {preview.claims.length === 1 ? "claim" : "claims"}.</p>
           {[...recorded].slice(paperPage * pageSize, (paperPage + 1) * pageSize).map(([sourceId, source], index) => (
             <label key={sourceId} className="block">
-              Paper {paperPage * pageSize + index + 1}: {source.title}{source.doi && ` (${source.doi})`}
+              Paper {paperPage * pageSize + index + 1}: {source.title}{source.doi && ` (${source.doi})`}{source.locator && ` · ${source.locator}`}
               <select className="block max-w-full" value={choices.get(sourceId) ?? ""}
                 onChange={(event) => {
                   const selected = event.target.value;
