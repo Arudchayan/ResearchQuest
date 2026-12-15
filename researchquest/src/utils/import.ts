@@ -1,3 +1,4 @@
+import { PROJECT_BACKUP_APP, readProjectBackupFile, type ResearchProjectBackupPair } from "./projectBackup";
 import { taskChecklistAvailable } from "../lib/taskChecklistAvailability";
 import { validTaskSubtasks } from "./taskSubtasks";
 import { supabase } from "../lib/supabase";
@@ -128,12 +129,21 @@ export async function importData(
 
   const data = validated.data;
 
-  if (data.metadata.appName !== "ResearchQuest") {
+  if (data.metadata.appName !== "ResearchQuest" && data.metadata.appName !== PROJECT_BACKUP_APP) {
     toast.error("Invalid backup file: Not a ResearchQuest backup");
     return {
       success: false,
       error: "Invalid backup file: Not a ResearchQuest backup",
     };
+  }
+
+  let projectPair: ResearchProjectBackupPair | null;
+  try {
+    projectPair = readProjectBackupFile(data as unknown as Record<string, unknown>);
+  } catch (caught) {
+    const error = caught instanceof Error ? caught.message : "Invalid project backup.";
+    toast.error(error);
+    return { success: false, error };
   }
 
   // Fail closed before writing any collection, including when Ideas are
@@ -163,6 +173,7 @@ export async function importData(
   let imported = 0;
   let skipped = 0;
   let notRestored = 0;
+  let projectFailure: string | undefined;
 
   const upsertOnId = async (table: string, rows: Record<string, unknown>[]): Promise<{ imported: number; skipped: number }> => {
     if (rows.length === 0) return { imported: 0, skipped: 0 };
@@ -189,6 +200,38 @@ export async function importData(
     // Resolve existing source links before any upserts so lookup errors
     // cannot leave earlier backup collections partially restored.
     const tasks = await prepareImportedTasks(data, userId, canWriteChecklists);
+
+    // The pair is atomic; the existing workspace importer is not a single
+    // transaction. Reject a missing schema or conflicting pair before any
+    // legacy collection is written.
+    if (projectPair && projectPair.researchProjects.length + projectPair.researchMilestones.length > 0) {
+      const { data: auth, error: authError } = await supabase.auth.getSession();
+      if (authError || !auth.session || auth.session.user.id !== userId) {
+        throw new Error(projectFailure = "The signed-in account changed. Nothing was imported.");
+      }
+      // Bind the write to the account that opened the preview, even if the
+      // active session changes while the request is being sent.
+      const { data: receipt, error } = await supabase.rpc("restore_project_backup_pair", {
+        p_source_owner: projectPair.sourceOwner,
+        p_projects: projectPair.researchProjects,
+        p_milestones: projectPair.researchMilestones,
+      }).setHeader("Authorization", `Bearer ${auth.session.access_token}`);
+      if (error || !receipt || typeof receipt !== "object") {
+        throw new Error(projectFailure = "Could not restore Projects and Milestones. No other collections were imported.");
+      }
+      const values: unknown[] = [
+        receipt.projectsImported, receipt.milestonesImported, receipt.projectsSkipped, receipt.milestonesSkipped,
+      ];
+      const pairImported = Number(values[0]) + Number(values[1]);
+      const pairSkipped = Number(values[2]) + Number(values[3]);
+      if (!values.every((value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
+        || Number(values[0]) + Number(values[2]) !== projectPair.researchProjects.length
+        || Number(values[1]) + Number(values[3]) !== projectPair.researchMilestones.length) {
+        throw new Error(projectFailure = "Could not verify the Projects and Milestones restore. No other collections were imported.");
+      }
+      imported += pairImported;
+      skipped += pairSkipped;
+    }
 
     if (data.topics.length > 0) {
       const topics = data.topics.map((t) => ({
@@ -261,12 +304,10 @@ export async function importData(
     return { success: true, imported, skipped, ...(notRestored ? { notRestored } : {}) };
   } catch (error) {
     logger.error("Import failed", error);
-    toast.error("Failed to import data. Please check the file and try again.", {
-      id: toastId,
-    });
-    return {
-      success: false,
-      error: "Failed to import data. Please check the file and try again.",
-    };
+    const message = projectFailure ?? (projectPair && imported > 0
+      ? "Import stopped after some records were added. Existing records were preserved; you can retry."
+      : "Failed to import data. Please check the file and try again.");
+    toast.error(message, { id: toastId });
+    return { success: false, error: message };
   }
 }

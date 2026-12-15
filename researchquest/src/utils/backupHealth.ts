@@ -1,10 +1,11 @@
+import { PROJECT_BACKUP_APP, readProjectBackupFile } from "./projectBackup";
 import { validTaskSubtasks } from "./taskSubtasks";
 import { validBackupGoals } from "./backupGoal";
 import { isBackupQuest } from "./backupQuest";
 import { validateFileSize } from "./security";
 
 export type BackupData = {
-  metadata: { appName: "ResearchQuest"; timestamp?: string; consistency?: unknown };
+  metadata: { appName: "ResearchQuest" | typeof PROJECT_BACKUP_APP; timestamp?: string; consistency?: unknown };
   notes: unknown[];
   papers: unknown[];
   ideas: unknown[];
@@ -15,6 +16,8 @@ export type BackupData = {
   topicIdeas?: unknown[];
   topicQuests?: unknown[];
   researchGoals?: unknown[];
+  researchProjects?: unknown[];
+  researchMilestones?: unknown[];
   [key: string]: unknown;
 };
 
@@ -24,7 +27,7 @@ function isBackupData(value: unknown): value is BackupData {
   if (
     typeof obj.metadata !== "object" ||
     obj.metadata === null ||
-    (obj.metadata as Record<string, unknown>).appName !== "ResearchQuest"
+    !["ResearchQuest", PROJECT_BACKUP_APP].includes(String((obj.metadata as Record<string, unknown>).appName))
   ) {
     return false;
   }
@@ -34,17 +37,20 @@ function isBackupData(value: unknown): value is BackupData {
   if ((obj.tasks as unknown[]).some(task => !task || typeof task !== "object" ||
     ("subtasks" in task && !validTaskSubtasks(task.subtasks)))) return false;
   if (!validBackupGoals(obj.researchGoals)) return false;
+  readProjectBackupFile(obj);
   const quests = obj["topicQuests"];
   return quests === undefined || (Array.isArray(quests) && quests.every(isBackupQuest)
     && new Set(quests.map(({ id }) => id)).size === quests.length);
 }
 
 export function summarizeBackup({
-  metadata, tasks, notes, papers, researchGoals,
-}: Pick<BackupData, "tasks" | "notes" | "papers" | "researchGoals"> & { metadata: { consistency?: unknown } }) {
+  metadata, tasks, notes, papers, researchGoals, researchProjects, researchMilestones,
+}: Pick<BackupData, "tasks" | "notes" | "papers" | "researchGoals" | "researchProjects" | "researchMilestones"> & { metadata: { consistency?: unknown } }) {
   return {
     verified: metadata.consistency === "verified",
     counts: [tasks.length, notes.length, papers.length, researchGoals?.length ?? 0],
+    ...(researchProjects && researchMilestones
+      ? { projectCounts: { projects: researchProjects.length, milestones: researchMilestones.length } } : {}),
   };
 }
 
