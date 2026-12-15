@@ -1,4 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import * as Tabs from "@radix-ui/react-tabs";
 import { Trophy, X, Flame, Star, Award } from "lucide-react";
 import { useAppStore } from "../../store/appStore";
 import { getLevelTitle } from "../../utils/gamification";
@@ -21,6 +22,7 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
   const totalXP = user?.total_xp || 0;
   const xpInLevel = totalXP % 500; // Assuming 500 XP per level as per gamification.ts
   const progressPercent = Math.min(100, (xpInLevel / 500) * 100);
+  const profileTab = "rounded-control px-3 py-2 text-sm font-semibold text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 data-[state=active]:bg-bg-base data-[state=active]:text-text-primary";
 
   return (
     <Dialog.Root open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
@@ -52,7 +54,12 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
             </Dialog.Close>
           </div>
 
-          <div className="space-y-6 p-4 sm:space-y-8 sm:p-6">
+          <Tabs.Root defaultValue="overview" key={user?.id} className="p-4 sm:p-6">
+            <Tabs.List aria-label="Profile sections" className="mb-4 flex flex-wrap gap-2 border-b border-border-subtle pb-2">
+              <Tabs.Trigger className={profileTab} value="overview">Overview</Tabs.Trigger>
+              {user && <Tabs.Trigger className={profileTab} value="achievements">Achievements</Tabs.Trigger>}
+            </Tabs.List>
+            <Tabs.Content value="overview" className="space-y-6 sm:space-y-8">
             {/* Stats Section */}
             <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {/* Level Card */}
@@ -140,8 +147,13 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
 
             {user && <ActivityHeatmap owner={user.id} profile />}
 
-            {open && user && <ProfileAchievements key={user.id} owner={user.id} />}
-          </div>
+            </Tabs.Content>
+            {user && (
+              <Tabs.Content value="achievements">
+                {open && <ProfileAchievements owner={user.id} />}
+              </Tabs.Content>
+            )}
+          </Tabs.Root>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
