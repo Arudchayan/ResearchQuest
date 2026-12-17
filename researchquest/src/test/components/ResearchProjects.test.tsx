@@ -88,8 +88,9 @@ describe("Research Projects first slice", () => {
 describe("Project rename", () => {
   it("keeps the draft on failure, skips a no-op and refreshes after one successful retry", async () => {
     canRename.mockReturnValue(true);
+    let finishRefresh!: (result: { rows: ReturnType<typeof project>[]; more: boolean }) => void;
     projects.mockResolvedValueOnce({ rows: [project("one", "Thesis")], more: false })
-      .mockResolvedValueOnce({ rows: [project("one", "Revised thesis")], more: false });
+      .mockImplementationOnce(() => new Promise((resolve) => { finishRefresh = resolve; }));
     milestones.mockResolvedValue({ rows: [], more: false });
     rename.mockRejectedValueOnce(new Error("Try again.")).mockResolvedValueOnce(undefined);
     render(<ResearchProjects owner="owner" />);
@@ -105,8 +106,16 @@ describe("Project rename", () => {
     expect(field).toHaveValue("Revised thesis");
     expect(screen.getByRole("heading", { name: "Thesis" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    await waitFor(() => expect(projects).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Loading projects…")).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "Research project" })).not.toBeInTheDocument();
+    finishRefresh({ rows: [project("one", "Revised thesis")], more: false });
     expect(await screen.findByRole("heading", { name: "Revised thesis" })).toBeVisible();
-    expect(screen.getByRole("combobox", { name: "Research project" })).toHaveFocus();
+    await waitFor(() => {
+      const picker = screen.getByRole("combobox", { name: "Research project" });
+      expect(picker).toHaveValue("one");
+      expect(picker).toHaveFocus();
+    });
     expect(rename).toHaveBeenCalledTimes(2);
     expect(rename).toHaveBeenLastCalledWith("owner", project("one", "Thesis"), "Revised thesis");
   });
