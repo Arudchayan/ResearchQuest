@@ -48,7 +48,9 @@ interface SearchEntry {
   /** Long-form text, searched only for quoted exact-phrase queries. */
   body?: string | null;
   /** Why the entry matched when it was not the title. */
-  matched?: "phrase";
+  matched?: "phrase" | "tag";
+  /** Saved note tags, matched exactly (case-insensitive). */
+  tags?: string[];
 }
 
 function paperEntry(paper: Paper): SearchEntry {
@@ -76,6 +78,8 @@ const searchIcons = {
 /** Below every exact, prefix and substring score. */
 const TOKEN_MATCH_SCORE = 5;
 const MAX_QUERY_TOKENS = 8;
+/** An exact tag hit ranks under a title substring but above token matches. */
+const TAG_MATCH_SCORE = 8;
 
 /**
  * Rank a client-side label against the query (higher is better, < 0 is no
@@ -128,7 +132,13 @@ function rankEntry(
   parsed: ParsedQuery,
 ): { score: number; matched?: SearchEntry["matched"] } {
   if (!parsed.phrases.length) {
-    return { score: rankLabel(entry.label, parsed.rest || query) };
+    const needle = (parsed.rest || query).toLowerCase();
+    const titleScore = rankLabel(entry.label, needle);
+    if (titleScore >= 0) return { score: titleScore };
+    if (entry.tags?.some((tag) => tag.trim().toLowerCase() === needle)) {
+      return { score: TAG_MATCH_SCORE, matched: "tag" };
+    }
+    return { score: -1 };
   }
   const label = entry.label.toLowerCase().replace(/\s+/g, " ");
   const text = `${label} ${(entry.body ?? "").toLowerCase().replace(/\s+/g, " ")}`;
@@ -215,6 +225,9 @@ function SearchResultsGroup({ entries, onSelect }: {
               <span>{entry.label}</span>
               {entry.snippet && (
                 <span className="command-palette-snippet">{entry.snippet}</span>
+              )}
+              {entry.matched === "tag" && (
+                <span className="command-palette-snippet">Tag matched</span>
               )}
               {entry.matched === "phrase" && (
                 <span className="command-palette-snippet">Exact phrase matched in text</span>
@@ -463,6 +476,7 @@ export function CommandPaletteIndex({
       item: note,
       label: note.title || "Untitled Note",
       body: note.markdown_body,
+      tags: note.tags,
     })),
     ...papers.filter((paper) => paper.id !== remotePaper?.id).map(paperEntry),
     ...(remotePaper ? [paperEntry(remotePaper)] : []),

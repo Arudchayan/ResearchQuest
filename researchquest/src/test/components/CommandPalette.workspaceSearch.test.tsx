@@ -157,4 +157,20 @@ describe("CommandPalette workspace search", () => {
     expect(screen.getByText("Exact phrase matched in text")).toBeVisible();
     expect(screen.queryByRole("option", { name: /Other log/ })).not.toBeInTheDocument();
   });
+
+  it("finds notes by an exact saved tag and says the tag matched", async () => {
+    mockNotes = [
+      { id: "n1", title: "Site visit A", markdown_body: "", tags: ["Fieldwork"] },
+      { id: "n2", title: "Interview B", markdown_body: "", tags: ["fieldwork", "draft"] },
+      { id: "n3", title: "Reading C", markdown_body: "", tags: ["fieldworkers"] },
+    ];
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("fieldwork");
+
+    expect(await screen.findByRole("option", { name: /Site visit A/ })).toBeVisible();
+    expect(screen.getByRole("option", { name: /Interview B/ })).toBeVisible();
+    expect(screen.getAllByText("Tag matched")).toHaveLength(2);
+    expect(screen.queryByRole("option", { name: /Reading C/ })).not.toBeInTheDocument();
+  });
 });
