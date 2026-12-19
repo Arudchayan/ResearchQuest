@@ -66,7 +66,7 @@ test("settled Escape closes only Cite, returns to its header button, then closes
 test("dismissing a paper opened from a topic puts keyboard focus in the Library", async ({ page }) => {
   const paperTitle = "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks";
   await gotoDemoView(page, "/topics/topic-ai-agents");
-  await page.getByRole("button", { name: paperTitle, exact: true }).press("Enter");
+  await page.getByRole("button").filter({ has: page.getByText(paperTitle, { exact: true }) }).press("Enter");
   await expect(page).toHaveURL(/\/papers\/paper-0001\?fromTopic=topic-ai-agents$/);
 
   const details = page.getByRole("dialog", { name: "Paper Details", exact: true });
