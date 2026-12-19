@@ -38,7 +38,7 @@ import {
   downloadFile,
 } from "../../utils/export";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
-import { clearPaperTopicOrigin } from "../../lib/paperTopicOrigin";
+import { clearPaperTopicOrigin, getPaperTopicOrigin } from "../../lib/paperTopicOrigin";
 
 type SortOption =
   | "updated_desc"
@@ -101,6 +101,7 @@ export function PapersView() {
   const parentRef = useRef<HTMLDivElement>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
   const detailsOpenerRef = useRef<{ paperId: string; button: HTMLButtonElement } | null>(null);
+  const closingTopicPaperRef = useRef<string | null>(null);
 
   const [columnCount, setColumnCount] = useState(1);
 
@@ -141,6 +142,7 @@ export function PapersView() {
 
   const handleSelectPaper = useCallback(
     (paper: Paper, button: HTMLButtonElement) => {
+      closingTopicPaperRef.current = null;
       detailsOpenerRef.current = { paperId: paper.id, button };
       clearPaperTopicOrigin();
       setSelectedPaper(paper);
@@ -149,6 +151,9 @@ export function PapersView() {
   );
 
   const closePaperDetails = () => {
+    if (selectedPaper && getPaperTopicOrigin(selectedPaper.id)) {
+      closingTopicPaperRef.current = selectedPaper.id;
+    }
     clearPaperTopicOrigin();
     setSelectedPaper(null);
   };
@@ -472,14 +477,21 @@ export function PapersView() {
             ref={detailsRef}
             aria-describedby={undefined}
             onCloseAutoFocus={(event) => {
+              if (detailsRef.current) return;
               const opener = detailsOpenerRef.current;
-              if (detailsRef.current || !opener || opener.paperId !== selectedPaper.id) return;
-              detailsOpenerRef.current = null;
+              const fromList = opener?.paperId === selectedPaper.id;
+              const fromTopic = closingTopicPaperRef.current === selectedPaper.id;
+              if (!fromList && !fromTopic) return;
+              if (fromList) detailsOpenerRef.current = null;
+              if (fromTopic) closingTopicPaperRef.current = null;
               event.preventDefault();
               // Non-modal dismissal must not take focus from a control outside the drawer.
               if (document.activeElement !== document.body) return;
-              if (opener.button.isConnected && !opener.button.closest("[inert]")) {
-                opener.button.focus({ preventScroll: true });
+              const button = fromList ? opener.button : Array.from(
+                parentRef.current?.querySelectorAll<HTMLButtonElement>("button[data-paper-id]") ?? [],
+              ).find((candidate) => candidate.dataset.paperId === selectedPaper.id);
+              if (button?.isConnected && !button.closest("[inert]")) {
+                button.focus({ preventScroll: fromList });
               }
               if (document.activeElement === document.body) {
                 searchInputRef.current?.focus({ preventScroll: true });
