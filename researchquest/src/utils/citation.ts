@@ -247,6 +247,12 @@ export function generateBibTeX(paper: Paper, used?: Set<string>): string {
     fields.push(`  author = {${bibAuthors}}`);
   }
   if (year !== "nd") fields.push(`  year = {${year}}`);
+  if (paper.venue?.trim()) {
+    fields.push(`  journal = {${escapeBibTeX(paper.venue.trim())}}`);
+  }
+  if (paper.publisher?.trim()) {
+    fields.push(`  publisher = {${escapeBibTeX(paper.publisher.trim())}}`);
+  }
   if (doi) fields.push(`  doi = {${escapeBibTeX(doi)}}`);
   if (source_url) fields.push(`  url = {${escapeBibTeX(source_url)}}`);
   if (abstract) {
@@ -262,6 +268,14 @@ ${fields.join(",\n")}
 }`;
 }
 
+/** Venue and publisher as sentence-style segments (each ends with a period). */
+function sourceSegments(paper: Paper): string {
+  const parts = [paper.venue?.trim(), paper.publisher?.trim()]
+    .filter((part): part is string => Boolean(part))
+    .map((part) => (/[.!?]$/.test(part) ? part : `${part}.`));
+  return parts.length ? ` ${parts.join(" ")}` : "";
+}
+
 /**
  * Generates an APA 7th edition citation.
  */
@@ -270,7 +284,7 @@ export function generateAPA(paper: Paper): string {
   const year = extractYear(paper.publication_date);
   const title = paper.title || "Untitled";
 
-  let citation = `${authorText} (${year}). ${title}.`;
+  let citation = `${authorText} (${year}). ${title}.${sourceSegments(paper)}`;
 
   if (paper.doi) {
     citation += ` https://doi.org/${paper.doi}`;
@@ -290,6 +304,8 @@ export function generateMLA(paper: Paper): string {
   const year = extractYear(paper.publication_date);
 
   let citation = `${authorText} ${title}`;
+
+  citation += sourceSegments(paper);
 
   if (year !== "n.d.") {
     citation += ` ${year}.`;
@@ -314,6 +330,8 @@ export function generateChicago(paper: Paper): string {
 
   let citation = `${authorText} ${title}`;
 
+  citation += sourceSegments(paper);
+
   if (year !== "n.d.") {
     citation += ` (${year}).`;
   }
@@ -335,7 +353,7 @@ export function generateHarvard(paper: Paper): string {
   const year = extractYear(paper.publication_date);
   const title = paper.title ? `'${paper.title}'` : `'Untitled'`;
 
-  let citation = `${authorText} (${year}) ${title}.`;
+  let citation = `${authorText} (${year}) ${title}.${sourceSegments(paper)}`;
 
   if (paper.doi) {
     citation += ` doi: ${paper.doi}`;

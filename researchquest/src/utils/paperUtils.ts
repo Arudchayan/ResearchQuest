@@ -50,6 +50,10 @@ export const buildPaperPayload = (paper: CrossrefPaper) => {
     // Only mirror clean 4-digit years; omit anything else.
     if (/^\d{4}$/.test(year)) paperData.publication_date = `${year}-01-01`;
   }
+  if (paper.containerTitle && paper.containerTitle.trim())
+    paperData.venue = paper.containerTitle.trim();
+  if (paper.publisher && paper.publisher.trim())
+    paperData.publisher = paper.publisher.trim();
 
   return paperData;
 };
@@ -74,6 +78,10 @@ export const buildPaperPayloadFromBibTeX = (entry: BibTeXEntry) => {
     // Only mirror clean 4-digit years; omit anything else.
     if (/^\d{4}$/.test(year)) paperData.publication_date = `${year}-01-01`;
   }
+  const venue = (entry.journal || entry.booktitle || "").trim();
+  if (venue) paperData.venue = venue;
+  if (entry.publisher && entry.publisher.trim())
+    paperData.publisher = entry.publisher.trim();
 
   return paperData;
 };

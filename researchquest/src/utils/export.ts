@@ -191,10 +191,12 @@ export function convertPapersToMarkdown(papers: Paper[]): string {
       const status = p.status ? `\nStatus: ${p.status}` : "";
       const authors = p.authors?.length ? `\nAuthors: ${p.authors.join(", ")}` : "";
       const publicationDate = p.publication_date ? `\nPublication Date: ${p.publication_date}` : "";
+      const venue = p.venue ? `\nVenue: ${p.venue}` : "";
+      const publisher = p.publisher ? `\nPublisher: ${p.publisher}` : "";
       const doi = p.doi ? `\nDOI: ${p.doi}` : "";
       const sourceUrl = p.source_url ? `\nSource URL: ${p.source_url}` : "";
 
-      return `# ${title}\n*Added: ${date}*${status}${authors}${publicationDate}${doi}${sourceUrl}\n\n${p.abstract || "No abstract provided."}`;
+      return `# ${title}\n*Added: ${date}*${status}${authors}${publicationDate}${venue}${publisher}${doi}${sourceUrl}\n\n${p.abstract || "No abstract provided."}`;
     })
     .join("\n\n---\n\n");
 }
@@ -226,6 +228,8 @@ export function convertPapersToCSV(papers: Paper[]): string {
     "Source URL",
     "Abstract",
     "Created At",
+    "Venue",
+    "Publisher",
   ];
 
   const rows = papers.map((p) => {
@@ -243,6 +247,8 @@ export function convertPapersToCSV(papers: Paper[]): string {
       p.source_url,
       p.abstract,
       p.created_at,
+      p.venue,
+      p.publisher,
     ];
   });
 

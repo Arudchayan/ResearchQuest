@@ -41,7 +41,30 @@ export const PAPER_SOURCE_URL_WARNING_EDIT =
   "Changes saved, but the new source link looked unsafe so the previous link was kept.";
 
 type PaperInsertPayload = Pick<Paper, "user_id" | "title" | "authors" | "status"> &
-  Partial<Pick<Paper, "doi" | "source_url" | "abstract" | "publication_date" | "topic_ids">>;
+  Partial<
+    Pick<
+      Paper,
+      | "doi"
+      | "source_url"
+      | "abstract"
+      | "publication_date"
+      | "topic_ids"
+      | "venue"
+      | "publisher"
+    >
+  >;
+
+export const PAPER_VENUE_MAX_LENGTH = 500;
+export const PAPER_PUBLISHER_MAX_LENGTH = 500;
+
+/** Trim optional bibliographic text; blank or oversized values are not stored. */
+function cleanBibliographicText(
+  value: string | null | undefined,
+  maxLength: number,
+): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed.slice(0, maxLength) : undefined;
+}
 
 interface FunctionErrorPayload<T> {
   error?: {
@@ -195,6 +218,14 @@ function cleanPaperDraft(
       cleanData.publication_date = pubDate;
     }
   }
+
+  const venue = cleanBibliographicText(paperData.venue, PAPER_VENUE_MAX_LENGTH);
+  if (venue) cleanData.venue = venue;
+  const publisher = cleanBibliographicText(
+    paperData.publisher,
+    PAPER_PUBLISHER_MAX_LENGTH,
+  );
+  if (publisher) cleanData.publisher = publisher;
 
   if (
     paperData.topic_ids &&
