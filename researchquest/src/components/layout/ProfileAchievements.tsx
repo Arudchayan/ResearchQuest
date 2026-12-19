@@ -1,6 +1,7 @@
 import { Calendar, Medal } from "lucide-react";
 import { useEffect, useState } from "react";
-import { supabase } from "../../lib/supabase";
+import { isDemoMode, supabase } from "../../lib/supabase";
+import { readDemoBadges } from "../../lib/demoSupabase";
 import { ACHIEVEMENTS } from "../../utils/gamification";
 import { Button } from "../ui/button";
 
@@ -14,6 +15,13 @@ export function ProfileAchievements({ owner }: { owner: string }) {
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (isDemoMode) {
+      const earned = new Map(readDemoBadges(owner).map((type) => [type, {
+        user_id: owner, achievement_type: type, earned_at: null, xp_awarded: null,
+      }]));
+      setState({ status: "ready", earned });
+      return;
+    }
     let active = true;
     const request = supabase.from("research_achievements").select("user_id,achievement_type,earned_at,xp_awarded")
       .eq("user_id", owner);
@@ -61,8 +69,8 @@ export function ProfileAchievements({ owner }: { owner: string }) {
           <h4 className="font-bold text-text-primary">{achievement.title}</h4>
           <p className="text-sm text-text-secondary mb-3">{achievement.description}</p>
           <div className="flex flex-wrap items-center justify-between gap-2 text-caption border-t border-border-subtle pt-3">
-            {earned ? (Number.isInteger(earned.xp_awarded) && <span>{earned.xp_awarded} XP awarded</span>)
-              : <span>{achievement.xp} XP when unlocked</span>}
+            {!isDemoMode && (earned ? (Number.isInteger(earned.xp_awarded) && <span>{earned.xp_awarded} XP awarded</span>)
+              : <span>{achievement.xp} XP when unlocked</span>)}
             {date && Number.isFinite(date.valueOf()) && <time dateTime={date.toISOString()} className="flex items-center gap-1">
               <Calendar className="w-3 h-3" aria-hidden="true" />
               {date.toLocaleDateString()}
