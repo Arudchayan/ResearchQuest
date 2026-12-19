@@ -45,6 +45,10 @@ interface SearchEntry {
   label: string;
   snippet?: string | null;
   doi?: string | null;
+  /** Long-form text, searched only for quoted exact-phrase queries. */
+  body?: string | null;
+  /** Why the entry matched when it was not the title. */
+  matched?: "phrase";
 }
 
 function paperEntry(paper: Paper): SearchEntry {
@@ -53,6 +57,7 @@ function paperEntry(paper: Paper): SearchEntry {
     item: paper,
     label: paper.title || "Untitled Paper",
     doi: paper.doi,
+    body: paper.abstract,
   };
 }
 
@@ -67,6 +72,10 @@ const searchIcons = {
   task: { icon: CheckSquare, className: "text-success" },
   topic: { icon: Hash, className: "text-purple" },
 } satisfies Record<SearchEntryType, { icon: typeof FileText; className: string }>;
+
+/** Below every exact, prefix and substring score. */
+const TOKEN_MATCH_SCORE = 5;
+const MAX_QUERY_TOKENS = 8;
 
 /**
  * Rank a client-side label against the query (higher is better, < 0 is no
@@ -84,15 +93,55 @@ function rankLabel(label: string, query: string): number {
   return matchesAllTokens(haystack, needle) ? TOKEN_MATCH_SCORE : -1;
 }
 
-/** Below every exact, prefix and substring score. */
-const TOKEN_MATCH_SCORE = 5;
-const MAX_QUERY_TOKENS = 8;
-
 /** Every whitespace-separated query token occurs somewhere, in any order. */
 function matchesAllTokens(haystack: string, query: string): boolean {
   const tokens = query.split(/\s+/).filter(Boolean);
   if (tokens.length < 2 || tokens.length > MAX_QUERY_TOKENS) return false;
   return tokens.every((token) => haystack.includes(token));
+}
+
+interface ParsedQuery {
+  /** Double-quoted segments that must appear verbatim (whitespace-normalized). */
+  phrases: string[];
+  /** Everything outside the quotes, with stray quote characters removed. */
+  rest: string;
+}
+
+function parseQuery(query: string): ParsedQuery {
+  if (!query.includes('"')) return { phrases: [], rest: query };
+  const phrases: string[] = [];
+  const rest = query
+    .replace(/"([^"]*)"/g, (_match, phrase: string) => {
+      const normalized = phrase.trim().replace(/\s+/g, " ").toLowerCase();
+      if (normalized) phrases.push(normalized);
+      return " ";
+    })
+    .replace(/"/g, " ")
+    .trim();
+  return { phrases, rest };
+}
+
+/** Score an entry; < 0 means no match. */
+function rankEntry(
+  entry: SearchEntry,
+  query: string,
+  parsed: ParsedQuery,
+): { score: number; matched?: SearchEntry["matched"] } {
+  if (!parsed.phrases.length) {
+    return { score: rankLabel(entry.label, parsed.rest || query) };
+  }
+  const label = entry.label.toLowerCase().replace(/\s+/g, " ");
+  const text = `${label} ${(entry.body ?? "").toLowerCase().replace(/\s+/g, " ")}`;
+  const restTokens = parsed.rest.toLowerCase().split(/\s+/).filter(Boolean);
+  if (
+    !parsed.phrases.every((phrase) => text.includes(phrase)) ||
+    !restTokens.every((token) => text.includes(token))
+  ) {
+    return { score: -1 };
+  }
+  return parsed.phrases.every((phrase) => label.includes(phrase))
+    ? { score: 60 }
+    : { score: 40, matched: "phrase" };
 }
 
 function searchEntryValue({ type, item }: SearchEntry): string {
@@ -166,6 +215,9 @@ function SearchResultsGroup({ entries, onSelect }: {
               <span>{entry.label}</span>
               {entry.snippet && (
                 <span className="command-palette-snippet">{entry.snippet}</span>
+              )}
+              {entry.matched === "phrase" && (
+                <span className="command-palette-snippet">Exact phrase matched in text</span>
               )}
               <span className="text-xs text-text-tertiary capitalize">
                 {entry.type}
@@ -410,6 +462,7 @@ export function CommandPaletteIndex({
       type: "note" as const,
       item: note,
       label: note.title || "Untitled Note",
+      body: note.markdown_body,
     })),
     ...papers.filter((paper) => paper.id !== remotePaper?.id).map(paperEntry),
     ...(remotePaper ? [paperEntry(remotePaper)] : []),
@@ -417,16 +470,19 @@ export function CommandPaletteIndex({
       type: "idea" as const,
       item: idea,
       label: idea.title || "Untitled Idea",
+      body: idea.description,
     })),
     ...tasks.map((task) => ({
       type: "task" as const,
       item: task,
       label: task.title || "Untitled Task",
+      body: task.description,
     })),
     ...topicsArray.map((topic) => ({
       type: "topic" as const,
       item: topic,
       label: topic.name || "Untitled Topic",
+      body: topic.description,
     })),
   ], [notes, papers, ideas, tasks, topicsArray, remotePaper]);
 
@@ -434,11 +490,13 @@ export function CommandPaletteIndex({
     if (!trimmedQuery) return index.slice(0, SEARCH_PAGE_SIZE);
     const isExactDoi = (entry: SearchEntry) =>
       !!(doiQuery && entry.doi && normalizeDoi(entry.doi) === doiQuery);
+    const parsed = parseQuery(trimmedQuery);
     const clientEntries = index
-      .map((entry) => ({
-        entry,
-        score: isExactDoi(entry) ? 101 : rankLabel(entry.label, trimmedQuery),
-      }))
+      .map((entry) => {
+        if (isExactDoi(entry)) return { entry, score: 101 };
+        const { score, matched } = rankEntry(entry, trimmedQuery, parsed);
+        return { entry: matched ? { ...entry, matched } : entry, score };
+      })
       .filter(({ score }) => score >= 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, SEARCH_PAGE_SIZE)

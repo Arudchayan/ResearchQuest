@@ -143,4 +143,18 @@ describe("CommandPalette workspace search", () => {
     expect(screen.queryByText("Methods for Cooking")).not.toBeInTheDocument();
     expect(screen.queryByText("A Survey of Lakes")).not.toBeInTheDocument();
   });
+
+  it("returns only the note with the exact quoted phrase in degraded mode", async () => {
+    mockNotes = [
+      { id: "n1", title: "Interview log", markdown_body: "Participants described a tipping point in March." },
+      { id: "n2", title: "Other log", markdown_body: "The point was a tipping scale, not a point of no return." },
+    ];
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor('"tipping point"');
+
+    expect(await screen.findByRole("option", { name: /Interview log/ })).toBeVisible();
+    expect(screen.getByText("Exact phrase matched in text")).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Other log/ })).not.toBeInTheDocument();
+  });
 });

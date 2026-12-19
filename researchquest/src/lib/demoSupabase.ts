@@ -1038,7 +1038,18 @@ export const demoSupabase = {
       if (!userId || !query) {
         return Promise.resolve({ data: [], error: null });
       }
-      const terms = query.split(/\s+/).filter(Boolean);
+      // Mirror the live parser: a double quote switches to websearch semantics
+      // where "quoted text" is an exact (adjacent-word) phrase.
+      const phrases: string[] = [];
+      const loose = query.includes('"')
+        ? query.replace(/"([^"]*)"/g, (_m, phrase: string) => {
+            const normalized = phrase.trim().replace(/\s+/g, " ");
+            if (normalized) phrases.push(normalized);
+            return " ";
+          }).replace(/"/g, " ")
+        : query;
+      const terms = loose.split(/\s+/).filter(Boolean);
+      const hasPhrases = phrases.length > 0;
       const scored: Array<{
         entity_type: "note" | "paper" | "idea" | "task" | "topic";
         entity_id: string;
@@ -1047,20 +1058,30 @@ export const demoSupabase = {
         rank: number;
         updated_at: string;
       }> = [];
-      const rankOf = (haystack: string): number =>
-        terms.reduce((score, term) => {
+      const rankOf = (haystack: string): number => {
+        if (hasPhrases) {
+          const flat = haystack.replace(/\s+/g, " ");
+          if (!phrases.every((phrase) => flat.includes(phrase))) return 0;
+          if (!terms.every((term) => flat.includes(term))) return 0;
+        }
+        const flat = haystack.replace(/\s+/g, " ");
+        return [...phrases, ...terms].reduce((score, term) => {
           let count = 0;
-          let index = haystack.indexOf(term);
+          let index = flat.indexOf(term);
           while (index !== -1) {
             count++;
-            index = haystack.indexOf(term, index + term.length);
+            index = flat.indexOf(term, index + term.length);
           }
           return score + count;
         }, 0);
+      };
       for (const row of tables.notes ?? []) {
         if (row.user_id !== userId) continue;
+        const tags = Array.isArray(row.tags)
+          ? (row.tags as unknown[]).map(String).join(" ")
+          : "";
         const haystack =
-          `${String(row.title ?? "")} ${String(row.markdown_body ?? "")}`.toLowerCase();
+          `${String(row.markdown_body ?? "")} ${String(row.title ?? "")} ${tags}`.toLowerCase();
         const rank = rankOf(haystack);
         if (rank > 0) {
           scored.push({
