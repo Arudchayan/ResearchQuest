@@ -80,7 +80,19 @@ function rankLabel(label: string, query: string): number {
   if (haystack === needle) return 100;
   if (haystack.startsWith(needle)) return 75;
   const index = haystack.indexOf(needle);
-  return index >= 0 ? 50 - Math.min(index, 40) : -1;
+  if (index >= 0) return 50 - Math.min(index, 40);
+  return matchesAllTokens(haystack, needle) ? TOKEN_MATCH_SCORE : -1;
+}
+
+/** Below every exact, prefix and substring score. */
+const TOKEN_MATCH_SCORE = 5;
+const MAX_QUERY_TOKENS = 8;
+
+/** Every whitespace-separated query token occurs somewhere, in any order. */
+function matchesAllTokens(haystack: string, query: string): boolean {
+  const tokens = query.split(/\s+/).filter(Boolean);
+  if (tokens.length < 2 || tokens.length > MAX_QUERY_TOKENS) return false;
+  return tokens.every((token) => haystack.includes(token));
 }
 
 function searchEntryValue({ type, item }: SearchEntry): string {

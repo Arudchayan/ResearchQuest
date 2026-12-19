@@ -1,0 +1,146 @@
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  vi,
+  describe,
+  it,
+  expect,
+  beforeEach,
+  beforeAll,
+  afterAll,
+} from "vitest";
+import { CommandPalette } from "../../components/layout/CommandPalette";
+import { useAppStore } from "../../store/appStore";
+
+// Workspace search behaviour: degraded/limited mode, phrase and token matching,
+// tag/author indicators, local merges and the searching state.
+let mockNotes: Record<string, unknown>[] = [{ id: "1", title: "Test Note", markdown_body: "" }];
+let mockPapers: Record<string, unknown>[] = [{ id: "1", title: "Test Paper" }];
+let mockIdeas = [{ id: "1", title: "Test Idea" }];
+let mockTasks = [{ id: "task-1", title: "Test Task" }];
+
+const mocks = vi.hoisted(() => ({
+  createNote: vi.fn(),
+  createIdea: vi.fn(),
+  createTask: vi.fn(),
+  rpc: vi.fn(),
+  from: vi.fn(),
+  eq: vi.fn(),
+  regexIMatch: vi.fn(),
+  maybeSingle: vi.fn(),
+  exportData: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}));
+
+vi.mock("../../hooks/useNotes", () => ({
+  useNotes: () => ({
+    notes: mockNotes,
+    createNote: mocks.createNote,
+  }),
+}));
+
+vi.mock("../../hooks/usePapers", () => ({
+  usePapers: () => ({
+    papers: mockPapers,
+  }),
+}));
+
+vi.mock("../../hooks/useIdeas", () => ({
+  useIdeas: () => ({ ideas: mockIdeas, createIdea: mocks.createIdea }),
+}));
+
+vi.mock("../../hooks/useTasks", () => ({
+  useTasks: () => ({ tasks: mockTasks, createTask: mocks.createTask }),
+}));
+
+vi.mock("../../lib/supabase", () => ({
+  supabase: { rpc: mocks.rpc, from: mocks.from },
+  isDemoMode: true,
+}));
+
+vi.mock("../../utils/export", () => ({
+  exportData: mocks.exportData,
+}));
+
+vi.mock("sonner", () => ({
+  toast: { success: mocks.toastSuccess, error: mocks.toastError },
+}));
+
+async function openPalette() {
+  fireEvent.keyDown(document, { key: "k", metaKey: true });
+  await waitFor(() => {
+    expect(
+      screen.getByPlaceholderText("Type a command or search..."),
+    ).toBeInTheDocument();
+  });
+}
+
+function searchFor(value: string) {
+  fireEvent.change(
+    screen.getByPlaceholderText("Type a command or search..."),
+    { target: { value } },
+  );
+}
+
+describe("CommandPalette workspace search", () => {
+  const originalScrollIntoView = window.HTMLElement.prototype.scrollIntoView;
+
+  beforeAll(async () => {
+    await import("../../components/layout/CommandPaletteIndex");
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+  });
+
+  afterAll(() => {
+    window.HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockNotes = [];
+    mockPapers = [];
+    mockIdeas = [];
+    mockTasks = [];
+    const paperQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: mocks.eq.mockReturnThis(),
+      regexIMatch: mocks.regexIMatch.mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      maybeSingle: mocks.maybeSingle,
+    };
+    mocks.from.mockReturnValue(paperQuery);
+    mocks.maybeSingle.mockResolvedValue({ data: null, error: null });
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: "rpc down" } });
+    mocks.createNote.mockResolvedValue({ id: "note-new", title: "Untitled Note" });
+    useAppStore.setState({
+      effectiveTheme: "light",
+      setTheme: vi.fn(),
+      setCurrentView: vi.fn(),
+      setSelectedNote: vi.fn(),
+      setSelectedPaper: vi.fn(),
+      setSelectedIdea: vi.fn(),
+      user: { id: "test-user" } as never,
+      tasks: [],
+      topics: {},
+    });
+  });
+
+  it("matches reordered title tokens below exact matches without unrelated single-token rows", async () => {
+    mockPapers = [
+      { id: "p1", title: "Survey of Bayesian Methods" },
+      { id: "p2", title: "Methods for Cooking" },
+      { id: "p3", title: "A Survey of Lakes" },
+    ];
+    mockNotes = [{ id: "n1", title: "methods survey", markdown_body: "" }];
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("methods survey");
+
+    const options = await screen.findAllByRole("option", { name: /Survey|methods survey/i });
+    const names = options.map((option) => option.textContent ?? "");
+    expect(names[0]).toMatch(/^methods survey/);
+    expect(names[1]).toMatch(/^Survey of Bayesian Methods/);
+    expect(screen.queryByText("Methods for Cooking")).not.toBeInTheDocument();
+    expect(screen.queryByText("A Survey of Lakes")).not.toBeInTheDocument();
+  });
+});
