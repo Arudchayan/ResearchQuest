@@ -122,4 +122,24 @@ describe("MarkdownEditor autosave dirty-check", () => {
     expect(screen.getByText("Saved")).toBeInTheDocument();
     expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
   });
+
+  it("Save now writes the latest draft once and the shortcut prevents the browser default", async () => {
+    render(<MarkdownEditor />);
+    const area = screen.getByTestId("codemirror-mock");
+    fireEvent.change(area, { target: { value: "Edited body" } });
+
+    const saveNow = screen.getByRole("button", { name: "Save now" });
+    expect(saveNow).toBeEnabled();
+    const notAllowed = fireEvent.keyDown(area, { key: "s", ctrlKey: true });
+    expect(notAllowed).toBe(false); // defaultPrevented
+    await act(async () => { await Promise.resolve(); });
+    expect(useAppStore.getState().notes[0]?.markdown_body).toBe("Edited body");
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(saveNow).toBeDisabled();
+
+    // The pending debounce must not write the same revision a second time.
+    const before = useAppStore.getState().notes[0];
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(useAppStore.getState().notes[0]).toBe(before);
+  });
 });

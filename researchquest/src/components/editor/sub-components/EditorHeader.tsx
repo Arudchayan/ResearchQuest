@@ -6,10 +6,11 @@ interface EditorHeaderProps {
   title: string;
   setTitle: (title: string) => void;
   saveState: DisplaySaveState;
+  onSaveNow: () => void;
   onBackToList?: () => void;
 }
 
-export function EditorHeader({ title, setTitle, saveState, onBackToList }: EditorHeaderProps) {
+export function EditorHeader({ title, setTitle, saveState, onSaveNow, onBackToList }: EditorHeaderProps) {
   const [isTitleFocused, setIsTitleFocused] = useState(false);
 
   return (
@@ -33,6 +34,7 @@ export function EditorHeader({ title, setTitle, saveState, onBackToList }: Edito
           </span>
         )}
         <SaveStatus saveState={saveState} />
+        <button type="button" onClick={onSaveNow} disabled={saveState === "saved" || saveState === "saving"} title="Save now (Ctrl/⌘+S)" aria-keyshortcuts="Control+S Meta+S" className="inline-flex min-h-11 items-center rounded-control border border-border-moderate px-3 text-caption font-medium text-text-secondary transition-colors hover:bg-bg-elevated hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50 md:min-h-0 md:py-1">Save now</button>
       </div>
     </div>
   );

@@ -96,7 +96,8 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   // remounts this component per note id via key).
   useEffect(() => {
     if (!selectedNote?.id || !userId || !dirtyRef.current) return;
-    const timer = setTimeout(() => { void saveNoteRef.current(); }, 1000);
+    // Re-check at fire time: Save now may already have written this revision.
+    const timer = setTimeout(() => { if (dirtyRef.current) void saveNoteRef.current(); }, 1000);
     return () => clearTimeout(timer);
   }, [content, title, selectedNote?.id, userId]);
 
@@ -113,6 +114,18 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
       flushIfDirty();
     };
   }, []);
+
+  const handleSaveNow = useCallback(() => {
+    if (dirtyRef.current) void saveNoteRef.current();
+  }, []);
+
+  // Scoped to the editor: Ctrl/Cmd+S saves immediately instead of the
+  // browser's Save Page dialog. Formatting/view shortcuts all use Shift.
+  const handleEditorKeyDown = useCallback((event: React.KeyboardEvent) => {
+    if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "s") return;
+    event.preventDefault();
+    handleSaveNow();
+  }, [handleSaveNow]);
 
   const handleGlobalKeyDown = useCallback((event: KeyboardEvent) => {
     if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || linkDialogOpen) return;
@@ -142,8 +155,8 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-bg-base">
-       <EditorHeader title={title} setTitle={setTitle} saveState={displayedSaveState} {...(onBackToList ? { onBackToList } : {})} />
+    <div className="flex h-full min-h-0 flex-col bg-bg-base" onKeyDown={handleEditorKeyDown}>
+       <EditorHeader title={title} setTitle={setTitle} saveState={displayedSaveState} onSaveNow={handleSaveNow} {...(onBackToList ? { onBackToList } : {})} />
 
       <EditorToolbar
         applyFormatting={applyFormatting}
