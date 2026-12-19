@@ -11,7 +11,13 @@ import { dedupeById } from "../utils/collections";
 import { isValidUrl } from "../utils/security";
 import { toast } from "sonner";
 import type { Paper, CrossrefPaper, PaperDraft } from "../types/database";
-import { DOI_PATTERN, doisMatch, normalizeDoi } from "../utils/paperUtils";
+import {
+  DOI_PATTERN,
+  doisMatch,
+  findLibraryPaperByDoi,
+  normalizeDoi,
+  PAPER_DOI_ALREADY_IN_LIBRARY,
+} from "../utils/paperUtils";
 import { normalizePaperWorkType } from "../utils/paperWorkType";
 import { extractFunctionErrorMessage } from "../utils/errors";
 import { logger } from "../utils/logger";
@@ -155,6 +161,21 @@ const paperErrorMessage = (error: CrudError | null): string =>
   error?.message ||
   (error?.code ? `Error ${error.code}` : "Unknown error occurred");
 
+function applyBibliographicFields(
+  paperData: PaperDraft,
+  cleanData: PaperInsertPayload,
+): void {
+  const venue = cleanBibliographicText(paperData.venue, PAPER_VENUE_MAX_LENGTH);
+  if (venue) cleanData.venue = venue;
+  const publisher = cleanBibliographicText(
+    paperData.publisher,
+    PAPER_PUBLISHER_MAX_LENGTH,
+  );
+  if (publisher) cleanData.publisher = publisher;
+  const workType = normalizePaperWorkType(paperData.work_type);
+  if (workType) cleanData.work_type = workType;
+}
+
 function cleanPaperDraft(
   paperData: PaperDraft,
   userId: string,
@@ -221,15 +242,7 @@ function cleanPaperDraft(
     }
   }
 
-  const venue = cleanBibliographicText(paperData.venue, PAPER_VENUE_MAX_LENGTH);
-  if (venue) cleanData.venue = venue;
-  const publisher = cleanBibliographicText(
-    paperData.publisher,
-    PAPER_PUBLISHER_MAX_LENGTH,
-  );
-  if (publisher) cleanData.publisher = publisher;
-  const workType = normalizePaperWorkType(paperData.work_type);
-  if (workType) cleanData.work_type = workType;
+  applyBibliographicFields(paperData, cleanData);
 
   if (
     paperData.topic_ids &&
@@ -278,6 +291,31 @@ async function fetchExistingDois(
   return existing;
 }
 
+// Another saved paper (not `paperId`) that already uses this normalized DOI.
+// Fails open like fetchExistingDois: a transient query failure never blocks an edit.
+async function hasOtherPaperWithDoi(
+  doi: string,
+  paperId: string,
+  userId: string,
+): Promise<boolean> {
+  try {
+    const { data, error } = await supabase
+      .from("papers")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("doi", doi)
+      .neq("id", paperId);
+    if (error) {
+      logger.error("DOI duplicate check failed", error);
+      return false;
+    }
+    return (data ?? []).length > 0;
+  } catch (error) {
+    logger.error("DOI duplicate check failed", error);
+    return false;
+  }
+}
+
 const CREATE_FAIL_REASON_MESSAGE: Record<
   "title-required" | "title-too-long" | "abstract-too-long" | "doi-invalid",
   string
@@ -318,7 +356,11 @@ export function usePapers(userId: string | undefined) {
         toast.error(`Failed to add paper: ${message}`, { duration: 5000 });
       } else if (op === "update") {
         setError(err?.message ?? null);
-        toast.error("Failed to update paper");
+        if (err?.message === PAPER_DOI_ALREADY_IN_LIBRARY) {
+          toast.warning(err.message);
+        } else {
+          toast.error("Failed to update paper");
+        }
       } else if (op === "delete") {
         setError(err?.message ?? null);
         toast.error("Failed to delete paper");
@@ -359,7 +401,22 @@ export function usePapers(userId: string | undefined) {
         .single();
       return { data: res.data ?? null, error: res.error };
     },
-    prepareUpdate: (_current, updates, fail) => {
+    update: async (id, payload) => {
+      if (typeof payload.doi === "string" && userId) {
+        if (await hasOtherPaperWithDoi(normalizeDoi(payload.doi), id, userId)) {
+          return { data: null, error: { message: PAPER_DOI_ALREADY_IN_LIBRARY } };
+        }
+      }
+      const res = await supabase
+        .from("papers")
+        .update(payload as Paper)
+        .eq("id", id)
+        .eq("user_id", userId)
+        .select()
+        .single();
+      return { data: res.data ?? null, error: res.error };
+    },
+    prepareUpdate: (current, updates, fail) => {
       if (updates.title && updates.title.length > PAPER_TITLE_MAX_LENGTH) {
         fail(`Paper title exceeds ${PAPER_TITLE_MAX_LENGTH} characters`);
         return null;
@@ -374,6 +431,27 @@ export function usePapers(userId: string | undefined) {
       }
 
       const sanitized: Partial<Paper> = { ...updates };
+      if (sanitized.doi !== undefined) {
+        const raw = (sanitized.doi ?? "").trim();
+        if (!raw) {
+          // Clear intent: an empty DOI removes the stored one.
+          sanitized.doi = null;
+        } else {
+          const normalized = sanitizeDoiInput(raw);
+          if (!DOI_PATTERN.test(normalized)) {
+            fail(CREATE_FAIL_REASON_MESSAGE["doi-invalid"]);
+            return null;
+          }
+          const others = useAppStore
+            .getState()
+            .papers.filter((paper) => paper.id !== current?.id);
+          if (findLibraryPaperByDoi(others, normalized)) {
+            fail(PAPER_DOI_ALREADY_IN_LIBRARY);
+            return null;
+          }
+          sanitized.doi = normalized;
+        }
+      }
       if (sanitized.source_url !== undefined) {
         const raw = (sanitized.source_url ?? "").trim();
         if (!raw) {

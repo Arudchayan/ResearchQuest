@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { usePapers } from "../../hooks/usePapers";
+import { toast } from "sonner";
 import { mockSupabaseClient, mockPaper } from "../mocks/supabase";
 import { useAppStore } from "../../store/appStore";
 import type { Paper } from "../../types/database";
@@ -23,7 +24,7 @@ function buildPapersMock(singleResult: { data: unknown; error: unknown }) {
   const builder: MockBuilder = {};
   builder.select = vi.fn().mockReturnValue(builder);
   builder.eq = vi.fn().mockReturnValue(builder);
-  builder.neq = vi.fn().mockReturnValue(builder);
+  builder.neq = vi.fn().mockResolvedValue({ data: [], error: null });
   builder.in = vi.fn().mockResolvedValue({ data: [], error: null });
   builder.insert = vi.fn().mockImplementation((payload: Record<string, unknown>) => {
     inserts.push(payload);
@@ -44,7 +45,7 @@ function buildPapersMock(singleResult: { data: unknown; error: unknown }) {
   mockSupabaseClient.from.mockImplementation((table: string) =>
     table === "user_profiles" ? profile : builder,
   );
-  return { inserts, updates };
+  return { inserts, updates, neq: builder.neq! };
 }
 
 describe("usePapers bibliographic metadata", () => {
@@ -68,5 +69,63 @@ describe("usePapers bibliographic metadata", () => {
     expect(inserts).toHaveLength(1);
     expect(inserts[0]).toMatchObject({ venue: "Proc. Example Symposium" });
     expect(inserts[0]).not.toHaveProperty("publisher");
+  });
+});
+
+describe("usePapers DOI edits", () => {
+  const mine = { ...mockPaper, id: "mine", doi: undefined } as Paper;
+  const theirs = { ...mockPaper, id: "theirs", doi: "10.5555/taken" } as Paper;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useAppStore.setState({ papers: [mine, theirs], papersLoading: false });
+  });
+
+  it("refuses a DOI already on another loaded paper without writing", async () => {
+    const { updates } = buildPapersMock({ data: mine, error: null });
+    const { result } = renderHook(() => usePapers("test-user-id"));
+    let ok = true;
+    await act(async () => {
+      ok = await result.current.updatePaper("mine", { doi: "https://doi.org/10.5555/TAKEN" });
+    });
+    expect(ok).toBe(false);
+    expect(updates).toHaveLength(0);
+    expect(toast.error).toHaveBeenCalledWith("This paper (DOI) is already in your library");
+    expect(useAppStore.getState().papers.find((p) => p.id === "mine")?.doi).toBeUndefined();
+    expect(useAppStore.getState().papers.find((p) => p.id === "theirs")?.doi).toBe("10.5555/taken");
+  });
+
+  it("rejects a malformed DOI", async () => {
+    const { updates } = buildPapersMock({ data: mine, error: null });
+    const { result } = renderHook(() => usePapers("test-user-id"));
+    let ok = true;
+    await act(async () => {
+      ok = await result.current.updatePaper("mine", { doi: "nope" });
+    });
+    expect(ok).toBe(false);
+    expect(updates).toHaveLength(0);
+  });
+
+  it("stores the normalized DOI and rolls back when the server finds a clash", async () => {
+    const saved = { ...mine, doi: "10.1234/new" } as Paper;
+    const { updates } = buildPapersMock({ data: saved, error: null });
+    const { result } = renderHook(() => usePapers("test-user-id"));
+    await act(async () => {
+      await result.current.updatePaper("mine", { doi: "DOI: 10.1234/NEW." });
+    });
+    expect(updates[0]).toMatchObject({ doi: "10.1234/new" });
+
+    // A row outside the loaded page already owns the DOI.
+    useAppStore.setState({ papers: [mine] });
+    const clash = buildPapersMock({ data: saved, error: null });
+    clash.neq.mockResolvedValue({ data: [{ id: "elsewhere" }], error: null });
+    let ok = true;
+    await act(async () => {
+      ok = await result.current.updatePaper("mine", { doi: "10.9999/elsewhere" });
+    });
+    expect(ok).toBe(false);
+    expect(clash.updates).toHaveLength(0);
+    expect(toast.warning).toHaveBeenCalledWith("This paper (DOI) is already in your library");
+    expect(useAppStore.getState().papers[0]?.doi).toBeUndefined();
   });
 });

@@ -70,3 +70,51 @@ test("a two-paragraph abstract entered at capture time shows in detail and expor
   const exported = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   expect(exported[0].abstract).toBe("First paragraph.\n\nSecond paragraph.");
 });
+
+test("adds a DOI and corrects the source link, and a conflicting DOI changes nothing", async ({
+  page,
+}) => {
+  const add = await openManualEntry(page);
+  await add.getByLabel("Title", { exact: false }).first().fill("Identifier edits");
+  await add.getByLabel("URL").fill("https://old.example.com/paper");
+  await add.getByRole("button", { name: "Add Paper" }).click();
+
+  const details = page.getByRole("dialog", { name: "Paper Details" });
+  await expect(details.getByRole("heading", { name: "Identifier edits" })).toBeVisible();
+  await expect(details.getByRole("link", { name: "View DOI" })).toHaveCount(0);
+
+  await details.getByRole("button", { name: "Edit paper" }).click();
+  await details.getByLabel("DOI").fill("10.4242/added.later");
+  await details.getByLabel("Source URL").fill("https://new.example.com/paper");
+  await details.getByRole("button", { name: "Save changes" }).click();
+  await expect(details.getByRole("link", { name: "View DOI" })).toHaveAttribute(
+    "href",
+    "https://doi.org/10.4242/added.later",
+  );
+
+  await page.reload();
+  await expect(details.getByRole("link", { name: "View DOI" })).toHaveAttribute(
+    "href",
+    "https://doi.org/10.4242/added.later",
+  );
+  await expect(details.getByRole("link", { name: "View Source" })).toHaveAttribute(
+    "href",
+    "https://new.example.com/paper",
+  );
+
+  // paper-0001 already owns this DOI: the edit is refused and both stay as they were.
+  await details.getByRole("button", { name: "Edit paper" }).click();
+  await details.getByLabel("DOI").fill("https://doi.org/10.48550/arXiv.2005.11401");
+  await details.getByRole("button", { name: "Save changes" }).click();
+  await expect(details.getByRole("alert")).toContainText("already in your library");
+  await details.getByRole("button", { name: "Cancel" }).click();
+  await expect(details.getByRole("link", { name: "View DOI" })).toHaveAttribute(
+    "href",
+    "https://doi.org/10.4242/added.later",
+  );
+  await page.goto("/papers/paper-0001");
+  await expect(details.getByRole("link", { name: "View DOI" })).toHaveAttribute(
+    "href",
+    "https://doi.org/10.48550/arXiv.2005.11401",
+  );
+});

@@ -70,7 +70,7 @@ export interface Paper {
   user_id: string;
   title: string;
   authors: string[];
-  doi?: string;
+  doi?: string | null;
   source_url?: string | null;
   status: ReadingStatus;
   topic_ids?: string[];
