@@ -261,6 +261,13 @@ describe("IdeasBoard interactions", () => {
       name: "Change stage for Zeta observation",
     });
     await user.selectOptions(stage, "Mature");
+    // Moving into an evidence-backed stage is reviewed first, never blocked.
+    expect(mocks.updateIdea).not.toHaveBeenCalled();
+    await user.click(
+      within(
+        screen.getByRole("dialog", { name: "Review before moving to Mature" }),
+      ).getByRole("button", { name: "Move to Mature anyway" }),
+    );
     expect(mocks.updateIdea).toHaveBeenCalledWith(
       "zeta",
       { stage: "Mature" },

@@ -151,6 +151,8 @@ describe("demo parity harness (item 49)", () => {
       "p_stage",
       "p_linked_note_ids",
       "p_linked_paper_ids",
+      "p_stage_reason",
+      "p_details",
     ]);
 
     const { data, error } = await demoSupabase.rpc("save_idea_with_links", {

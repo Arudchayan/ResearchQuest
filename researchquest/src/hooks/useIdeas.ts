@@ -10,11 +10,36 @@ import {
   awardXPAndNotify,
   type AppStoreState,
 } from "./useEntityCrud";
-import type { Idea, IdeaStage } from "../types/database";
+import type { Idea, IdeaStage, IdeaStageEvent } from "../types/database";
 
 const IDEA_TRANSACTION_RPC = "save_idea_with_links" as const;
 const IDEA_TITLE_MAX_LENGTH = 255;
 const IDEA_DESCRIPTION_MAX_LENGTH = 5000;
+const IDEA_CRITERIA_MAX_LENGTH = 2000;
+const IDEA_RATIONALE_MAX_LENGTH = 500;
+const IDEA_STAGE_HISTORY_LIMIT = 100;
+const REVIEW_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Columns written through `p_details`; absent keys keep the stored value. */
+const IDEA_DETAIL_KEYS = [
+  "success_criteria",
+  "falsification_criteria",
+  "evidence_annotations",
+  "next_review_date",
+  "archived_at",
+] as const;
+
+/** Only send the details the loaded row actually has (older databases lack them). */
+function buildDetailsPayload(idea: Partial<Idea>): Record<string, unknown> | undefined {
+  const details: Record<string, unknown> = {};
+  for (const key of IDEA_DETAIL_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(idea, key)) continue;
+    const value = idea[key];
+    if (value === undefined) continue;
+    details[key] = key === "evidence_annotations" ? (value ?? {}) : (value ?? null);
+  }
+  return Object.keys(details).length > 0 ? details : undefined;
+}
 
 const selectIdeas = (state: AppStoreState) => state.ideas;
 const selectSetIdeas = (state: AppStoreState) => state.setIdeas;
@@ -43,15 +68,10 @@ export function useIdeas(userId: string | undefined) {
       return { data: res.data ?? null, error: res.error };
     },
     update: async (id, payload) => {
-      const res = await supabase.rpc(IDEA_TRANSACTION_RPC, {
-        p_user_id: userId,
-        p_idea_id: id,
-        p_title: payload.title,
-        p_description: payload.description ?? null,
-        p_stage: payload.stage,
-        p_linked_note_ids: payload.linked_note_ids ?? [],
-        p_linked_paper_ids: payload.linked_paper_ids ?? [],
-      });
+      const res = await supabase.rpc(
+        IDEA_TRANSACTION_RPC,
+        buildUpdateRpcArgs(userId, id, payload),
+      );
       return { data: res.data ?? null, error: res.error };
     },
     prepareCreate: (ideaData, uid, fail) => {
@@ -103,6 +123,7 @@ export function useIdeas(userId: string | undefined) {
         return null;
       }
 
+      const details = buildDetailsPayload(ideaData);
       return {
         p_user_id: uid,
         p_idea_id: null,
@@ -117,6 +138,7 @@ export function useIdeas(userId: string | undefined) {
           ideaData.linked_paper_ids && Array.isArray(ideaData.linked_paper_ids)
             ? ideaData.linked_paper_ids
             : null,
+        ...(details ? { p_details: details } : {}),
       };
     },
     prepareUpdate: (current, updates, fail) => {
@@ -138,13 +160,24 @@ export function useIdeas(userId: string | undefined) {
         return null;
       }
 
+      const detailError = validateIdeaDetails(mergedForRPC);
+      if (detailError) {
+        fail(detailError);
+        return null;
+      }
+
       return mergedForRPC;
     },
     buildOptimisticEntity: (current, _payload, updates) => {
       const rawDescription = mergedDescription(current, updates);
+      const { stage_change_reason: reason, ...visibleUpdates } = updates;
+      const nextStage = updates.stage ?? current.stage;
       const merged: Idea = {
         ...current,
-        ...updates,
+        ...visibleUpdates,
+        ...(nextStage !== current.stage
+          ? { stage_history: appendStageEvent(current, nextStage, reason) }
+          : {}),
         title: (updates.title ?? current.title).trim(),
         ...(rawDescription !== undefined
           ? { description: rawDescription }
@@ -236,4 +269,63 @@ function mergeIdea(current: Idea, updates: Partial<Idea>): Idea {
     linked_note_ids: updates.linked_note_ids ?? current.linked_note_ids ?? [],
     linked_paper_ids: updates.linked_paper_ids ?? current.linked_paper_ids ?? [],
   };
+}
+
+function buildUpdateRpcArgs(
+  userId: string | undefined,
+  id: string,
+  payload: Partial<Idea>,
+) {
+  const details = buildDetailsPayload(payload);
+  const stageReason = payload.stage_change_reason?.trim();
+  return {
+    p_user_id: userId,
+    p_idea_id: id,
+    p_title: payload.title,
+    p_description: payload.description ?? null,
+    p_stage: payload.stage,
+    p_linked_note_ids: payload.linked_note_ids ?? [],
+    p_linked_paper_ids: payload.linked_paper_ids ?? [],
+    ...(stageReason ? { p_stage_reason: stageReason } : {}),
+    ...(details ? { p_details: details } : {}),
+  };
+}
+
+function appendStageEvent(
+  current: Idea,
+  nextStage: IdeaStage,
+  reason: string | undefined,
+): IdeaStageEvent[] {
+  const trimmed = reason?.trim().slice(0, IDEA_RATIONALE_MAX_LENGTH);
+  const history = Array.isArray(current.stage_history) ? current.stage_history : [];
+  return [
+    ...history,
+    {
+      from: current.stage,
+      to: nextStage,
+      at: new Date().toISOString(),
+      ...(trimmed ? { reason: trimmed } : {}),
+    },
+  ].slice(-IDEA_STAGE_HISTORY_LIMIT);
+}
+
+/** Client-side mirror of the limits enforced by save_idea_with_links. */
+function validateIdeaDetails(idea: Partial<Idea>): string | null {
+  for (const [field, label] of [
+    ["success_criteria", "Success criterion"],
+    ["falsification_criteria", "Falsification criterion"],
+  ] as const) {
+    if ((idea[field]?.length ?? 0) > IDEA_CRITERIA_MAX_LENGTH) {
+      return `${label} exceeds ${IDEA_CRITERIA_MAX_LENGTH} characters`;
+    }
+  }
+  for (const annotation of Object.values(idea.evidence_annotations ?? {})) {
+    if ((annotation.rationale?.length ?? 0) > IDEA_RATIONALE_MAX_LENGTH) {
+      return `Evidence rationale exceeds ${IDEA_RATIONALE_MAX_LENGTH} characters`;
+    }
+  }
+  if (idea.next_review_date && !REVIEW_DATE_PATTERN.test(idea.next_review_date)) {
+    return "Review date must be a valid date";
+  }
+  return null;
 }
