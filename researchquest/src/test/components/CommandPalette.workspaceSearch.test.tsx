@@ -187,4 +187,39 @@ describe("CommandPalette workspace search", () => {
     expect(hit).toHaveTextContent("Author matched");
     expect(screen.queryByRole("option", { name: /Unrelated Work/ })).not.toBeInTheDocument();
   });
+
+  it("keeps a locally cached note the delayed remote snapshot lacks, exactly once", async () => {
+    mockNotes = [
+      { id: "n-local", title: "Fresh lagoon sketch", markdown_body: "" },
+      { id: "n-both", title: "Lagoon survey", markdown_body: "" },
+    ];
+    mockIdeas = [{ id: "i-local", title: "Lagoon idea" }];
+    mockPapers = [{ id: "p-local", title: "Lagoon paper" }];
+    let resolve!: (result: unknown) => void;
+    mocks.rpc.mockImplementationOnce(() => new Promise((done) => {
+      resolve = done;
+    }));
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("lagoon");
+    expect(screen.getByRole("option", { name: /Fresh lagoon sketch/ })).toBeVisible();
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalled());
+
+    resolve({
+      data: [{
+        entity_type: "note",
+        entity_id: "n-both",
+        title: "Lagoon survey",
+        snippet: "server snippet",
+        rank: 1,
+        updated_at: new Date().toISOString(),
+      }],
+      error: null,
+    });
+    expect(await screen.findByText("server snippet")).toBeVisible();
+    expect(screen.getAllByRole("option", { name: /Fresh lagoon sketch/ })).toHaveLength(1);
+    expect(screen.getAllByRole("option", { name: /Lagoon survey/ })).toHaveLength(1);
+    expect(screen.getByRole("option", { name: /Lagoon idea/ })).toBeVisible();
+    expect(screen.getByRole("option", { name: /Lagoon paper/ })).toBeVisible();
+  });
 });

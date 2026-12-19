@@ -216,9 +216,9 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
       expect(screen.getByText("task excerpt")).toBeInTheDocument();
       expect(screen.getByText("Test Topic")).toBeInTheDocument();
       expect(screen.getByText("topic excerpt")).toBeInTheDocument();
-      // Server rows replace the client list for covered types.
-      expect(screen.queryByText("Test Paper")).not.toBeInTheDocument();
-      expect(screen.queryByText("Test Note")).not.toBeInTheDocument();
+      // Locally cached matches the response lacks stay searchable, once each.
+      expect(screen.getAllByText("Test Paper")).toHaveLength(1);
+      expect(screen.getAllByText("Test Note")).toHaveLength(1);
     });
     // task-1 exists in both server rows and the client index: deduped to one.
     expect(screen.getAllByText("Test Task")).toHaveLength(1);

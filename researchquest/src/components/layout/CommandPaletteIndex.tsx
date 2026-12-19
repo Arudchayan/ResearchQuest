@@ -554,16 +554,24 @@ export function CommandPaletteIndex({
         snippet: row.snippet,
       };
     });
-    // Text-search RPC rows do not cover exact DOI, and task/topic rows can lag.
-    const seen = new Set(
-      serverEntries.map((entry) => `${entry.type}:${entry.item.id}`),
+    // Locally cached edits (any entity type) can be newer than the server
+    // snapshot, and RPC rows do not cover exact DOI; keep every local match
+    // the response lacks, deduplicated by typed identity.
+    const localByKey = new Map(
+      clientEntries.map((entry) => [`${entry.type}:${entry.item.id}`, entry]),
     );
+    const annotated = serverEntries.map((entry) => {
+      const matched = localByKey.get(`${entry.type}:${entry.item.id}`)?.matched;
+      return matched ? { ...entry, matched } : entry;
+    });
+    const seen = new Set(annotated.map((entry) => `${entry.type}:${entry.item.id}`));
+    // A DOI query is an identifier lookup: only the exact saved paper joins.
     const extras = clientEntries.filter(
       (entry) =>
-        (entry.type === "task" || entry.type === "topic" || isExactDoi(entry)) &&
-        !seen.has(`${entry.type}:${entry.item.id}`),
+        !seen.has(`${entry.type}:${entry.item.id}`) &&
+        (!doiQuery || entry.type === "task" || entry.type === "topic" || isExactDoi(entry)),
     );
-    const merged = [...serverEntries, ...extras];
+    const merged = [...annotated, ...extras];
     if (doiQuery) {
       // An exact identifier outranks generic text hits, even when they arrive later.
       const paperIds = new Set(clientEntries.filter(isExactDoi).map(({ item }) => item.id));
