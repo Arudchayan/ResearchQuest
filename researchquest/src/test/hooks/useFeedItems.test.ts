@@ -900,6 +900,102 @@ describe("useFeedItems paged inbox", () => {
     confirmSpy.mockRestore();
   });
 
+  it("previews with the lead's previous destination and promotes edited fields without a prompt", async () => {
+    const item = createFeedItem({
+      type: "custom",
+      url: "https://example.org/post",
+      payload: { promotion: { target: "task", entity_id: "task-old", promoted_at: "2026-12-01T00:00:00Z" } },
+    });
+    // The lookup of the earlier destination resolves through maybeSingle().
+    mockSupabaseClient.from.mockImplementation((table?: string) => {
+      const builder = createBuilder({ data: [item], count: 1 }) as Record<string, unknown>;
+      builder.maybeSingle = vi.fn(async () => ({
+        data: table === "tasks" ? { id: "task-old", title: "Earlier task" } : null,
+        error: null,
+      }));
+      return builder;
+    });
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        target: "task",
+        entity: { id: "task-new" },
+        item: { ...item, status: "promoted" },
+      }),
+    });
+    const confirmSpy = vi.spyOn(window, "confirm");
+    try {
+      const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "new" }));
+      await waitFor(() => expect(result.current.items).toHaveLength(1));
+
+      let preview: Awaited<ReturnType<typeof result.current.previewFeedPromotion>> = null;
+      await act(async () => { preview = await result.current.previewFeedPromotion("item-1", "task"); });
+      expect(preview).toMatchObject({
+        target: "task",
+        reusable: { id: "task-old", title: "Earlier task", reason: "previous" },
+      });
+      // A different destination type never offers the earlier task.
+      await act(async () => { preview = await result.current.previewFeedPromotion("item-1", "note"); });
+      expect(preview).toMatchObject({ reusable: null });
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await result.current.promoteFeedItem("item-1", "task", {
+          confirmed: true,
+          fields: { title: "Edited task title", priority: "high" },
+        });
+      });
+      expect(confirmSpy).not.toHaveBeenCalled();
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body))).toEqual({
+        target: "task",
+        title: "Edited task title",
+        priority: "high",
+      });
+    } finally {
+      confirmSpy.mockRestore();
+    }
+  });
+
+  it("reuses an existing destination by linking the lead without calling the create API", async () => {
+    const item = createFeedItem({
+      type: "custom",
+      payload: { promotion: { target: "note", entity_id: "note-1" } },
+    });
+    const writes: Array<Record<string, unknown>> = [];
+    mockSupabaseClient.from.mockImplementation(() => {
+      const builder = createBuilder({ data: [item], count: 1 });
+      const update = builder.update as ReturnType<typeof vi.fn>;
+      update.mockImplementation((patch: Record<string, unknown>) => {
+        writes.push(patch);
+        return builder;
+      });
+      builder.single = vi.fn(async () => ({
+        data: { ...item, status: "promoted", payload: (writes[0] as { payload: unknown }).payload },
+        error: null,
+      }));
+      return builder;
+    });
+    const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "new" }));
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+
+    let promoted: Awaited<ReturnType<typeof result.current.promoteFeedItem>> = null;
+    await act(async () => {
+      promoted = await result.current.promoteFeedItem("item-1", "note", {
+        confirmed: true,
+        reuseEntityId: "note-1",
+      });
+    });
+    expect(promoted).toMatchObject({ target: "note", entity: { id: "note-1" } });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      status: "promoted",
+      payload: { promotion: { target: "note", entity_id: "note-1" } },
+    });
+  });
+
   it("pins Load older to the last server page after an off-window realtime insert", async () => {
     const newest = createFeedItem({
       id: "item-1",

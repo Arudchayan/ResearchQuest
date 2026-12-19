@@ -212,3 +212,128 @@ test("Feeds shows a distinct connection check per source and retries without add
   await expect(reloaded.locator("li", { hasText: "Healthy source" })).toContainText("Connection: healthy");
   await expect(reloaded.locator("li", { hasText: "Unavailable source" })).toContainText("Connection: unavailable");
 });
+
+const PROMOTE_LEADS = [
+  { id: "p-paper", title: "Paper lead", source_id: null },
+  { id: "p-task", title: "Task lead", source_id: null },
+  { id: "p-note", title: "Note lead", source_id: null },
+];
+
+const countRows = (page: Page, table: string) => page.evaluate(async ({ path, table }) => {
+  const { demoSupabase } = await import(path);
+  const { count } = await demoSupabase.from(table).select("id", { count: "exact", head: true });
+  return count as number;
+}, { path: MODULE_PATH, table });
+
+test("Feeds previews a Task, edits its title, and cancel creates nothing", async ({ page, context }) => {
+  const inbox = await openFeeds(page, context, { leads: PROMOTE_LEADS });
+  const tasksBefore = await countRows(page, "tasks");
+
+  await inbox.getByRole("button", { name: "Promote Task lead to Task" }).click();
+  let dialog = page.getByRole("dialog", { name: "Promote to Task" });
+  await expect(dialog.getByLabel("Task title")).toHaveValue("Task lead");
+  await dialog.getByLabel("Task title").fill("Cancelled title");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await countRows(page, "tasks")).toBe(tasksBefore);
+  await expect(inbox.getByRole("heading", { name: "Task lead" })).toBeVisible();
+  await expect(inbox.locator("article", { has: page.getByRole("heading", { name: "Task lead" }) })).toContainText("new");
+
+  await inbox.getByRole("button", { name: "Promote Task lead to Task" }).click();
+  dialog = page.getByRole("dialog", { name: "Promote to Task" });
+  await dialog.getByLabel("Task title").fill("Edited task title");
+  await dialog.getByRole("button", { name: "Create task" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await countRows(page, "tasks")).toBe(tasksBefore + 1);
+  expect(await page.evaluate(async (path) => {
+    const { demoSupabase } = await import(path);
+    const { data } = await demoSupabase.from("tasks").select("title").eq("title", "Edited task title");
+    return data.length;
+  }, MODULE_PATH)).toBe(1);
+  await expect(inbox.getByRole("heading", { name: "Task lead" })).toHaveCount(0);
+});
+
+test("Feeds opens each promoted destination after a reload and labels a removed one unavailable", async ({ page, context }) => {
+  const inbox = await openFeeds(page, context, { leads: PROMOTE_LEADS });
+  const promote = async (title: string, target: "Paper" | "Task" | "Note", commit: string) => {
+    await inbox.getByRole("button", { name: `Promote ${title} to ${target}` }).click();
+    await page.getByRole("dialog", { name: `Promote to ${target}` }).getByRole("button", { name: commit }).click();
+    await expect(inbox.getByRole("heading", { name: title })).toHaveCount(0);
+  };
+  await promote("Paper lead", "Paper", "Add paper");
+  await promote("Task lead", "Task", "Create task");
+  await promote("Note lead", "Note", "Create note");
+
+  await page.reload();
+  await page.getByRole("button", { name: "Promoted", exact: true }).click();
+  const reloaded = page.getByRole("region", { name: "Feed items", exact: true });
+  const card = (title: string) => reloaded.locator("article", { has: page.getByRole("heading", { name: title }) });
+  const ids = await page.evaluate(async (path) => {
+    const { demoSupabase } = await import(path);
+    const { data } = await demoSupabase.from("feed_items").select("title,payload").eq("status", "promoted");
+    return Object.fromEntries(data.map((row: { title: string; payload: { promotion: { entity_id: string } } }) => [row.title, row.payload.promotion.entity_id]));
+  }, MODULE_PATH);
+
+  for (const [title, target, view] of [
+    ["Paper lead", "Paper", "papers"],
+    ["Task lead", "Task", "tasks"],
+    ["Note lead", "Note", "notes"],
+  ] as const) {
+    await expect(card(title).getByRole("link", { name: `Open saved ${target} for ${title}` }))
+      .toHaveAttribute("href", `/${view}/${ids[title]}`);
+  }
+
+  await card("Task lead").getByRole("link", { name: /open saved task/i }).click();
+  await expect(page).toHaveURL(new RegExp(`/tasks/${ids["Task lead"]}$`));
+
+  // Remove the note, then come back: its card must say so instead of linking.
+  await page.evaluate(async ({ path, id }) => {
+    const { demoSupabase } = await import(path);
+    await demoSupabase.from("notes").delete().eq("id", id);
+  }, { path: MODULE_PATH, id: ids["Note lead"] });
+  await page.goto("/feeds");
+  await page.getByRole("button", { name: "Promoted", exact: true }).click();
+  await expect(card("Note lead")).toContainText("Saved Note is no longer available");
+  await expect(card("Note lead").getByRole("link", { name: /open saved/i })).toHaveCount(0);
+  await expect(card("Paper lead").getByRole("link", { name: /open saved paper/i })).toBeVisible();
+});
+
+test("Feeds repromotes an undone lead by reusing the same note, or creating another on request", async ({ page, context }) => {
+  const inbox = await openFeeds(page, context, { leads: PROMOTE_LEADS });
+  const notesBefore = await countRows(page, "notes");
+  const notePayload = () => page.evaluate(async (path) => {
+    const { demoSupabase } = await import(path);
+    const { data } = await demoSupabase.from("feed_items").select("status,payload").eq("id", "p-note").single();
+    return { status: data.status, noteId: data.payload.promotion?.entity_id as string | undefined };
+  }, MODULE_PATH);
+
+  await inbox.getByRole("button", { name: "Promote Note lead to Note" }).click();
+  const firstDialog = page.getByRole("dialog", { name: "Promote to Note" });
+  await expect(firstDialog.getByRole("radio")).toHaveCount(0);
+  await firstDialog.getByRole("button", { name: "Create note" }).click();
+  await expect(inbox.getByRole("heading", { name: "Note lead" })).toHaveCount(0);
+  const first = await notePayload();
+  expect(first.status).toBe("promoted");
+  expect(await countRows(page, "notes")).toBe(notesBefore + 1);
+
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(inbox.getByRole("heading", { name: "Note lead" })).toBeVisible();
+  expect(await countRows(page, "notes")).toBe(notesBefore + 1);
+
+  await inbox.getByRole("button", { name: "Promote Note lead to Note" }).click();
+  const again = page.getByRole("dialog", { name: "Promote to Note" });
+  await expect(again.getByRole("radio", { name: /reuse existing note/i })).toBeChecked();
+  await again.getByRole("button", { name: "Link existing Note" }).click();
+  await expect(inbox.getByRole("heading", { name: "Note lead" })).toHaveCount(0);
+  expect(await notePayload()).toEqual({ status: "promoted", noteId: first.noteId });
+  expect(await countRows(page, "notes")).toBe(notesBefore + 1);
+
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await inbox.getByRole("button", { name: "Promote Note lead to Note" }).click();
+  const another = page.getByRole("dialog", { name: "Promote to Note" });
+  await another.getByRole("radio", { name: /create another note/i }).check();
+  await another.getByRole("button", { name: "Create note" }).click();
+  await expect(inbox.getByRole("heading", { name: "Note lead" })).toHaveCount(0);
+  expect(await countRows(page, "notes")).toBe(notesBefore + 2);
+  expect((await notePayload()).noteId).not.toBe(first.noteId);
+});

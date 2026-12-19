@@ -87,3 +87,21 @@ export function useManualFeedLead(userId: string | undefined) {
 
   return { saving, createLead };
 }
+
+/** Form visibility plus save-and-close, for the Feeds "Add lead" flow. */
+export function useFeedLeadCapture(
+  userId: string | undefined,
+  sourceIds: readonly string[],
+  onCreated: () => void,
+) {
+  const [open, setOpen] = useState(false);
+  const { saving, createLead } = useManualFeedLead(userId);
+  const save = async (draft: ManualLeadDraft) => {
+    const created = await createLead(draft, sourceIds);
+    if (!created) return false;
+    setOpen(false);
+    onCreated();
+    return true;
+  };
+  return { open, setOpen, saving, save };
+}

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FeedsView } from "../../../components/feeds/FeedsView";
@@ -35,6 +35,7 @@ const hookState = {
   archiveFeedItem: vi.fn(),
   markFeedItemTriaged: vi.fn(),
   promoteFeedItem: vi.fn(),
+  previewFeedPromotion: vi.fn(),
   loadOlderFeedItems: vi.fn(),
   archiveMatchingFeedItems: vi.fn(),
 };
@@ -98,6 +99,7 @@ describe("FeedsView", () => {
     hookState.archiveFeedItem.mockReset();
     hookState.markFeedItemTriaged.mockReset();
     hookState.promoteFeedItem.mockReset();
+    hookState.previewFeedPromotion.mockReset();
     hookState.loadOlderFeedItems.mockReset();
     hookState.archiveMatchingFeedItems.mockReset();
     navigateToViewMock.mockReset();
@@ -210,6 +212,35 @@ describe("FeedsView", () => {
     await user.click(within(form).getByRole("button", { name: "Save lead" }));
     expect(await within(form).findByRole("alert")).toHaveTextContent(/url/i);
     expect(hookState.refreshFeedItems).not.toHaveBeenCalled();
+  });
+
+  it("previews a promotion first and writes nothing until the final action", async () => {
+    hookState.previewFeedPromotion.mockResolvedValue({ item: orphanItem, target: "task", reusable: null });
+    hookState.promoteFeedItem.mockResolvedValue({ target: "task" });
+    const user = userEvent.setup();
+    render(<FeedsView />);
+
+    await user.click(screen.getByRole("button", { name: /promote orphan paper lead to task/i }));
+    expect(hookState.previewFeedPromotion).toHaveBeenCalledWith("feed-item-orphan", "task");
+    expect(hookState.promoteFeedItem).not.toHaveBeenCalled();
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(hookState.promoteFeedItem).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /promote orphan paper lead to task/i }));
+    const reopened = await screen.findByRole("dialog");
+    const title = within(reopened).getByLabelText("Task title");
+    await user.clear(title);
+    await user.type(title, "Edited title");
+    await user.click(within(reopened).getByRole("button", { name: "Create task" }));
+    expect(hookState.promoteFeedItem).toHaveBeenCalledWith(
+      "feed-item-orphan",
+      "task",
+      { confirmed: true, fields: expect.objectContaining({ title: "Edited title" }) },
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("shows the exact filtered count, not the loaded page length", () => {

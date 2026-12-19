@@ -13,7 +13,28 @@ import {
   readListCache,
   writeListCache,
 } from "../lib/idbCache";
-import { normalizeDoi } from "../utils/paperUtils";
+import {
+  findExistingPaperDestination,
+  findPreviousDestination,
+  promotionBlock,
+  promoteLead,
+  type PromoteOptions,
+  type ReusableDestination,
+} from "../lib/feedPromotions";
+
+export {
+  arxivIdFromFeedItem,
+  buildPromotePaperFields,
+  getApiBaseUrl,
+  paperMatchesFeedItem,
+} from "../lib/feedPromotions";
+export type { PromoteOptions } from "../lib/feedPromotions";
+
+export interface FeedPromotionPreview {
+  item: FeedItem;
+  target: FeedPromoteTarget;
+  reusable: ReusableDestination | null;
+}
 
 export const FEED_ITEM_TYPES = ["paper", "job", "news", "custom"] as const;
 export const FEED_ITEM_STATUSES = [
@@ -37,12 +58,6 @@ export interface FeedListCursor {
   published_at: string | null;
   created_at: string;
   id: string;
-}
-
-interface PromoteResponse {
-  target: FeedPromoteTarget;
-  entity: unknown;
-  item: FeedItem;
 }
 
 interface RealtimePayload {
@@ -71,10 +86,6 @@ export interface RealtimeMergeResult {
   countDelta: number;
   refetch: boolean;
   refetchCount: boolean;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }
 
 export function quotePostgrestValue(value: string): string {
@@ -340,138 +351,6 @@ export function mergeRealtimeFeedItem(
   };
 }
 
-const ARXIV_ID_RE = /^(?:\d{4}\.\d{4,5}|[a-z-]+\/\d{7})(?:v\d+)?$/i;
-const ARXIV_HOSTS = new Set(["arxiv.org", "www.arxiv.org", "export.arxiv.org"]);
-
-function arxivIdFromUrl(value: string): string | null {
-  try {
-    const url = new URL(value);
-    if (!["http:", "https:"].includes(url.protocol) || !ARXIV_HOSTS.has(url.hostname)) return null;
-    const [, kind, path] = /^\/(abs|pdf)\/(.+?)\/?$/i.exec(url.pathname) ?? [];
-    if (!path) return null;
-    const id = kind.toLowerCase() === "pdf" ? path.replace(/\.pdf$/i, "") : path;
-    return ARXIV_ID_RE.test(id) ? id : null;
-  } catch {
-    return null;
-  }
-}
-
-function explicitArxivId(value: unknown, allowBare = false): string | null {
-  if (typeof value !== "string") return null;
-  const text = value.trim();
-  const prefix = /^arxiv:\s*/i.exec(text);
-  const id = prefix ? text.slice(prefix[0].length) : allowBare ? text : "";
-  return ARXIV_ID_RE.test(id) ? id : arxivIdFromUrl(text);
-}
-
-export function arxivIdFromFeedItem(item: FeedItem): string | null {
-  const payload = isRecord(item.payload) ? item.payload : {};
-  // Bare IDs only carry arXiv meaning in a dedicated field. Generic feed IDs
-  // and publisher URLs can contain identical-looking version or article numbers.
-  return explicitArxivId(payload.arxiv_id, true) ??
-    explicitArxivId(payload.arxivId, true) ??
-    explicitArxivId(payload.id) ??
-    explicitArxivId(item.external_id) ??
-    (item.url ? arxivIdFromUrl(item.url.trim()) : null);
-}
-
-function authorsFromPayload(payload: Record<string, unknown>): string[] {
-  const authors = payload.authors ?? payload.author;
-  if (Array.isArray(authors)) {
-    return authors.filter(
-      (value): value is string => typeof value === "string" && value.trim().length > 0,
-    );
-  }
-  if (typeof authors === "string" && authors.trim()) {
-    return authors
-      .split(/,|;/)
-      .map((part) => part.trim())
-      .filter(Boolean);
-  }
-  return [];
-}
-
-function normalizeArxivId(id: string): string {
-  return id.replace(/v\d+$/i, "").toLowerCase();
-}
-
-function normalizeIdentityUrl(url: string): string {
-  return url.trim().replace(/\/+$/, "").toLowerCase();
-}
-
-type PaperIdentity = { doi?: string | null; source_url?: string | null };
-
-function feedPaperSourceUrl(item: FeedItem, arxivId: string | null): string {
-  return (typeof item.url === "string" && item.url.trim()) ||
-    (arxivId ? `https://arxiv.org/abs/${arxivId}` : "");
-}
-
-function feedPaperIdentity(item: FeedItem) {
-  const payload = isRecord(item.payload) ? item.payload : {};
-  const arxivId = arxivIdFromFeedItem(item);
-  return {
-    doi: typeof payload.doi === "string" ? normalizeDoi(payload.doi) : "",
-    arxiv: arxivId ? normalizeArxivId(arxivId) : null,
-    url: normalizeIdentityUrl(feedPaperSourceUrl(item, arxivId)),
-  };
-}
-
-function paperMatchKind(
-  paper: PaperIdentity,
-  lead: ReturnType<typeof feedPaperIdentity>,
-): "doi" | "fallback" | null {
-  const paperDoi = paper.doi ? normalizeDoi(paper.doi) : "";
-  if (paperDoi && lead.doi) return paperDoi === lead.doi ? "doi" : null;
-
-  const paperUrl = paper.source_url;
-  if (!paperUrl) return null;
-  const paperArxiv = lead.arxiv ? arxivIdFromUrl(paperUrl.trim()) : null;
-  if (paperArxiv && normalizeArxivId(paperArxiv) === lead.arxiv) return "fallback";
-  return lead.url && normalizeIdentityUrl(paperUrl) === lead.url ? "fallback" : null;
-}
-
-export function paperMatchesFeedItem(paper: PaperIdentity, item: FeedItem): boolean {
-  return paperMatchKind(paper, feedPaperIdentity(item)) !== null;
-}
-
-export function buildPromotePaperFields(item: FeedItem): Record<string, unknown> {
-  const payload = isRecord(item.payload) ? item.payload : {};
-  const sourceUrl = feedPaperSourceUrl(item, arxivIdFromFeedItem(item));
-  const abstractFromPayload =
-    typeof payload.abstract === "string" ? payload.abstract.trim() : "";
-  const abstract = abstractFromPayload || item.summary || undefined;
-  const authors = authorsFromPayload(payload);
-  const fields: Record<string, unknown> = {
-    title: item.title,
-    authors,
-  };
-  if (abstract) fields.abstract = abstract;
-  if (sourceUrl) fields.source_url = sourceUrl;
-  if (typeof payload.doi === "string" && payload.doi.trim()) {
-    fields.doi = payload.doi.trim();
-  }
-  return fields;
-}
-
-export function getApiBaseUrl() {
-  const baseUrl = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, "");
-  if (!baseUrl) {
-    throw new Error("Supabase URL is not configured.");
-  }
-  return `${baseUrl}/functions/v1/api/v1`;
-}
-
-function extractApiErrorMessage(body: unknown, fallback: string) {
-  if (
-    isRecord(body) &&
-    isRecord(body.error) &&
-    typeof body.error.message === "string"
-  ) {
-    return body.error.message;
-  }
-  return fallback;
-}
-
 export const FEED_LIST_ERROR_MESSAGE = "Couldn't load feeds. Retry?";
 export const FEED_MUTATION_ERROR_MESSAGE = "Feed update failed. Retry?";
 
@@ -699,66 +578,6 @@ function mountInbox(scope: FeedScope, publish: (inbox: FeedInbox) => void) {
   };
 }
 
-type ExistingPaper = {
-  id: string;
-  doi?: string | null;
-  source_url?: string | null;
-  title: string;
-  authors: string[];
-};
-
-const EXISTING_PAPER_PAGE = 500;
-
-/**
- * Search every one of the user's papers, not just the first page the API
- * returns (it caps a single read), so a match past that cap is still linked
- * instead of offered as a new paper. Pages by id so concurrent inserts or
- * deletes cannot skip or repeat rows. With a lead DOI, hold the first
- * fallback until all pages have been checked for an exact DOI.
- */
-async function findExistingPaper(current: FeedItem, userId: string): Promise<ExistingPaper | null> {
-  const lead = feedPaperIdentity(current);
-  let fallback: ExistingPaper | null = null;
-  let afterId: string | null = null;
-  for (;;) {
-    let query = supabase.from("papers")
-      .select("id, doi, source_url, title, authors")
-      .eq("user_id", userId);
-    if (afterId !== null) query = query.gt("id", afterId);
-    const { data, error } = await query
-      .order("id", { ascending: true })
-      .limit(EXISTING_PAPER_PAGE);
-    if (error) throw error;
-    const page = (data ?? []) as ExistingPaper[];
-    for (const paper of page) {
-      const match = paperMatchKind(paper, lead);
-      if (match === "doi" || (match === "fallback" && !lead.doi)) return paper;
-      if (match === "fallback") fallback ??= paper;
-    }
-    if (page.length === 0) return fallback;
-    afterId = page[page.length - 1].id;
-  }
-}
-
-async function linkExistingPaper(
-  current: FeedItem,
-  userId: string,
-  existing: ExistingPaper,
-): Promise<PromoteResponse> {
-  const payload = {
-    ...current.payload,
-    promotion: { target: "paper", entity_id: existing.id, promoted_at: new Date().toISOString() },
-  };
-  const { data: item, error: linkError } = await supabase.from("feed_items")
-    .update({ status: "promoted", payload })
-    .eq("id", current.id)
-    .eq("user_id", userId)
-    .select("*")
-    .single();
-  if (linkError || !item) throw linkError ?? new Error("Failed to promote feed item");
-  return { target: "paper", entity: existing, item };
-}
-
 export function useFeedItems(
   userId: string | undefined,
   filters: { type: FeedTypeFilter; status: FeedStatusFilter; source?: FeedSourceFilter },
@@ -871,65 +690,57 @@ export function useFeedItems(
     }
   };
 
-  const promoteFeedItem = async (itemId: string, target: FeedPromoteTarget) => {
+  /** Look up what a promotion could reuse, so the preview can offer it. */
+  const previewFeedPromotion = async (itemId: string, target: FeedPromoteTarget) => {
     if (!userId) return null;
     return runItemAction(itemId, async () => {
       const current = forUser()?.find(itemId);
-      if (!current) {
-        toast.error("Feed item not found. Refresh and try again.");
-        return null;
-      }
-      if (current.status === "promoted") {
-        toast.info("Already promoted — no duplicate created.");
-        return null;
-      }
-      if (current.status === "archived") {
-        toast.error("Archived items can't be promoted. Mark it new first.");
+      const block = promotionBlock(current);
+      if (block || !current) {
+        toast[block?.level ?? "error"](block?.message ?? "Feed item not found.");
         return null;
       }
       try {
-        const existingPaper = target === "paper" ? await findExistingPaper(current, userId) : null;
-        const confirmation = existingPaper
-          ? `Link "${current.title}" to the existing paper "${existingPaper.title}"?`
-          : `Promote "${current.title}" to ${target}? This creates a new ${target}.`;
-        if (!window.confirm(confirmation)) return null;
+        const reusable = (await findPreviousDestination(current, userId, target)) ??
+          (target === "paper" ? await findExistingPaperDestination(current, userId) : null);
+        return { item: current, target, reusable } satisfies FeedPromotionPreview;
+      } catch (error) {
+        reportError(error, "Failed to promote feed item");
+        return null;
+      }
+    });
+  };
 
-        const linked = existingPaper ? await linkExistingPaper(current, userId, existingPaper) : null;
-        let promoted = linked;
-        if (!promoted) {
-          const { data: { session } } = await supabase.auth.getSession();
-          if (!session?.access_token) {
-            toast.error("Your session expired. Please sign in again.");
-            return null;
-          }
-          const response = await fetch(
-            `${getApiBaseUrl()}/feed-items/${encodeURIComponent(itemId)}/promote`,
-            {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${session.access_token}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                target,
-                ...(target === "paper" ? buildPromotePaperFields(current) : {}),
-              }),
-            },
-          );
-          if (response.status === 409) {
-            toast.info("Already promoted — no duplicate created.");
-            forUser()?.applyRow({ ...current, status: "promoted" });
-            return null;
-          }
-          const body = await response.json();
-          if (!response.ok) throw new Error(extractApiErrorMessage(body, "Failed to promote feed item"));
-          promoted = body as PromoteResponse;
+  const promoteFeedItem = async (
+    itemId: string,
+    target: FeedPromoteTarget,
+    options: PromoteOptions = {},
+  ) => {
+    if (!userId) return null;
+    return runItemAction(itemId, async () => {
+      const current = forUser()?.find(itemId);
+      const block = promotionBlock(current);
+      if (block || !current) {
+        toast[block?.level ?? "error"](block?.message ?? "Feed item not found.");
+        return null;
+      }
+      try {
+        const outcome = await promoteLead(current, userId, target, options);
+        if (outcome.kind === "cancelled") return null;
+        if (outcome.kind === "signed-out") {
+          toast.error("Your session expired. Please sign in again.");
+          return null;
         }
-
+        if (outcome.kind === "conflict") {
+          toast.info("Already promoted — no duplicate created.");
+          forUser()?.applyRow({ ...current, status: "promoted" });
+          return null;
+        }
+        const { promoted, linked } = outcome;
         forUser()?.applyRow(promoted.item);
         toast.success(`Promoted to ${target}`, {
           description: linked
-            ? "Linked an existing paper. Undo reverts the feed status; the paper is kept."
+            ? `Linked an existing ${target}. Undo reverts the feed status; the ${target} is kept.`
             : "Undo reverts the feed status; the new copy is kept.",
           action: {
             label: "Undo",
@@ -954,6 +765,7 @@ export function useFeedItems(
     archiveFeedItem: (itemId: string) => updateStatus(itemId, "archived"),
     markFeedItemTriaged: (itemId: string) => updateStatus(itemId, "triaged"),
     promoteFeedItem,
+    previewFeedPromotion,
     archiveMatchingFeedItems,
   };
 }

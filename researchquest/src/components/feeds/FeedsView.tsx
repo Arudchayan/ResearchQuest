@@ -10,10 +10,13 @@ import {
   type FeedTypeFilter,
   useFeedItems,
 } from "../../hooks/useFeedItems";
-import { useManualFeedLead, type ManualLeadDraft } from "../../hooks/useManualFeedLead";
+import { useFeedPromotionFlow } from "../../hooks/useFeedPromotionFlow";
+import { useFeedPromotionDestinations } from "../../hooks/useFeedPromotionDestinations";
+import { feedDestinationOf } from "../../lib/feedPromotions";
+import { useFeedLeadCapture } from "../../hooks/useManualFeedLead";
 import { useFeedSources } from "../../hooks/useFeedSources";
 import { useAppStore } from "../../store/appStore";
-import type { FeedPromoteTarget, FeedSource } from "../../types/database";
+import type { FeedSource } from "../../types/database";
 import { cn } from "../../lib/utils";
 import { navigateToView } from "../../lib/softNavigation";
 import { feedSourceAttribution } from "../../utils/feedSources";
@@ -22,6 +25,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
 import { FeedItemCard } from "./FeedItemCard";
 import { FeedLeadForm } from "./FeedLeadForm";
+import { FeedPromotionDialog } from "./FeedPromotionDialog";
 import { FeedSourcesPanel } from "./FeedSourcesPanel";
 
 const TYPE_LABELS: Record<FeedTypeFilter, string> = {
@@ -271,11 +275,61 @@ function FeedArchiveMatching({
   );
 }
 
+function FeedItemsFooter({
+  error,
+  hasMore,
+  loadingOlder,
+  remaining,
+  onRetry,
+  onLoadOlder,
+}: {
+  error: string | null;
+  hasMore: boolean;
+  loadingOlder: boolean;
+  remaining: number;
+  onRetry: () => void;
+  onLoadOlder: () => void;
+}) {
+  return (
+    <>
+      {error && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-border-moderate bg-bg-surface px-3 py-2">
+          <p className="text-small text-text-secondary" role="alert">
+            {error}
+          </p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Retry
+          </button>
+        </div>
+      )}
+      {hasMore && !error && (
+        <button
+          type="button"
+          onClick={onLoadOlder}
+          disabled={loadingOlder}
+          className="w-full rounded-xl border border-border-moderate bg-bg-surface px-3 py-2.5 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          {loadingOlder ? "Loading older…" : `Load older (${remaining} remaining)`}
+        </button>
+      )}
+    </>
+  );
+}
+
+function parseOlderThanDays(text: string): number | null {
+  const parsed = text.trim() === "" ? null : Number(text);
+  return parsed != null && Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
 export function FeedsView() {
   const [type, setType] = useState<FeedTypeFilter>("all");
   const [status, setStatus] = useState<FeedStatusFilter>("new");
   const [source, setSource] = useState<FeedSourceFilter>(FEED_SOURCE_ALL);
-  const [addingLead, setAddingLead] = useState(false);
   const [olderThanDays, setOlderThanDays] = useState("");
   const userId = useAppStore((state) => state.user?.id);
   const feedSources = useFeedSources(userId);
@@ -294,31 +348,23 @@ export function FeedsView() {
     archiveFeedItem,
     markFeedItemTriaged,
     promoteFeedItem,
+    previewFeedPromotion,
     loadOlderFeedItems,
     archiveMatchingFeedItems,
   } = useFeedItems(userId, { type, status, source });
 
-  const manualLead = useManualFeedLead(userId);
-  const handleSaveLead = async (draft: ManualLeadDraft) => {
-    const created = await manualLead.createLead(
-      draft,
-      feedSources.sources.map((source) => source.id),
-    );
-    if (!created) return false;
-    setAddingLead(false);
-    void refreshFeedItems();
-    return true;
-  };
+  const leadCapture = useFeedLeadCapture(
+    userId,
+    feedSources.sources.map((candidate) => candidate.id),
+    () => void refreshFeedItems(),
+  );
 
-  const handlePromote = (itemId: string, target: FeedPromoteTarget) => {
-    void promoteFeedItem(itemId, target);
-  };
+  const { promotion, requestPromotion, confirmPromotion, cancelPromotion } =
+    useFeedPromotionFlow({ previewFeedPromotion, promoteFeedItem });
+  const missingDestinations = useFeedPromotionDestinations(userId, items);
 
   const handleArchiveAllMatching = () => {
-    const parsed = olderThanDays.trim() === "" ? null : Number(olderThanDays);
-    const days =
-      parsed != null && Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-    void archiveMatchingFeedItems(days);
+    void archiveMatchingFeedItems(parseOlderThanDays(olderThanDays));
   };
 
   const canArchiveMatching =
@@ -337,8 +383,8 @@ export function FeedsView() {
           description="Triage incoming leads and turn them into papers, tasks, or notes."
           actions={
             <FeedHeaderActions
-              addingLead={addingLead}
-              onToggleAddLead={() => setAddingLead((open) => !open)}
+              addingLead={leadCapture.open}
+              onToggleAddLead={() => leadCapture.setOpen((open) => !open)}
               onRefresh={() => void refreshFeedItems()}
             />
           }
@@ -355,12 +401,12 @@ export function FeedsView() {
           Adding a source does not start automatic RSS ingestion.
         </div>
 
-        {addingLead && (
+        {leadCapture.open && (
           <FeedLeadForm
             sources={feedSources.sources}
-            saving={manualLead.saving}
-            onSave={handleSaveLead}
-            onCancel={() => setAddingLead(false)}
+            saving={leadCapture.saving}
+            onSave={leadCapture.save}
+            onCancel={() => leadCapture.setOpen(false)}
           />
         )}
 
@@ -429,40 +475,31 @@ export function FeedsView() {
                   )}
                   onArchive={archiveFeedItem}
                   onMarkTriaged={markFeedItemTriaged}
-                  onPromote={handlePromote}
+                  destination={feedDestinationOf(item, missingDestinations)}
+                  onPromote={(itemId, target) => void requestPromotion({ id: itemId }, target)}
                 />
               ))}
-              {error && (
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-border-moderate bg-bg-surface px-3 py-2">
-                  <p className="text-small text-text-secondary" role="alert">
-                    {error}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void retryFeedItems()}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
-                  >
-                    <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                    Retry
-                  </button>
-                </div>
-              )}
-              {hasMore && !error && (
-                <button
-                  type="button"
-                  onClick={() => void loadOlderFeedItems()}
-                  disabled={loadingOlder}
-                  className="w-full rounded-xl border border-border-moderate bg-bg-surface px-3 py-2.5 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
-                >
-                  {loadingOlder
-                    ? "Loading older…"
-                    : `Load older (${totalCount - items.length} remaining)`}
-                </button>
-              )}
+              <FeedItemsFooter
+                error={error}
+                hasMore={hasMore}
+                loadingOlder={loadingOlder}
+                remaining={totalCount - items.length}
+                onRetry={() => void retryFeedItems()}
+                onLoadOlder={() => void loadOlderFeedItems()}
+              />
             </div>
           )}
         </section>
       </div>
+      {promotion && (
+        <FeedPromotionDialog
+          key={`${promotion.item.id}:${promotion.target}`}
+          preview={promotion}
+          busy={isItemBusy(promotion.item.id)}
+          onConfirm={confirmPromotion}
+          onClose={cancelPromotion}
+        />
+      )}
     </div>
   );
 }
