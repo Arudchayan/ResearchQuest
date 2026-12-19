@@ -62,3 +62,23 @@ test("settled Escape closes only Cite, returns to its header button, then closes
   await expect(details).toBeHidden();
   await expect(card).toBeFocused();
 });
+
+test("dismissing a paper opened from a topic puts keyboard focus in the Library", async ({ page }) => {
+  const paperTitle = "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks";
+  await gotoDemoView(page, "/topics/topic-ai-agents");
+  await page.getByRole("button", { name: paperTitle, exact: true }).press("Enter");
+  await expect(page).toHaveURL(/\/papers\/paper-0001\?fromTopic=topic-ai-agents$/);
+
+  const details = page.getByRole("dialog", { name: "Paper Details", exact: true });
+  const card = page.getByRole("button", { name: `Open paper: ${paperTitle}`, exact: true });
+  await expect(details).toBeVisible();
+  await expect.poll(() => details.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+  await page.keyboard.press("Escape");
+  await expect(details).toBeHidden();
+  await expect(card).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect.poll(() => card.evaluate((el) =>
+    document.activeElement !== el && Boolean(el.closest("main")?.contains(document.activeElement)),
+  )).toBe(true);
+});
