@@ -17,7 +17,7 @@ import {
   FileJson,
 } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import type { Paper, ReadingStatus } from "../../types/database";
+import type { CrossrefPaper, Paper, ReadingStatus } from "../../types/database";
 import { toast } from "sonner";
 import { isValidUrl } from "../../utils/security";
 import { useAppStore } from "../../store/appStore";
@@ -29,6 +29,8 @@ import { PaperIdentifierFields } from "./PaperIdentifierFields";
 import { TopicSelector } from "../topics/TopicSelector";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { CitationDialog } from "../papers/CitationDialog";
+import { PaperBibliographicDetails } from "../papers/PaperBibliographicDetails";
+import { PaperRefreshButton } from "../papers/PaperRefreshButton";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../ui/tooltip";
 import { usePaperLinkedNote } from "../../hooks/usePaperLinkedNote";
 import {
@@ -44,12 +46,15 @@ interface PaperDetailViewProps {
   paper: Paper;
   onUpdate: (paperId: string, updates: Partial<Paper>) => Promise<boolean>;
   onDelete?: (paperId: string) => Promise<boolean>;
+  /** Looks a DOI up at the provider; enables "Refresh from DOI" when given. */
+  onLookupDoi?: (doi: string) => Promise<CrossrefPaper | null>;
 }
 
 export function PaperDetailView({
   paper,
   onUpdate,
   onDelete,
+  onLookupDoi,
 }: PaperDetailViewProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editedTitle, setEditedTitle] = useState(paper.title);
@@ -536,6 +541,8 @@ export function PaperDetailView({
                 </div>
               )}
 
+              <PaperBibliographicDetails paper={paper} />
+
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-text-tertiary">
                   <Calendar className="w-4 h-4" />
@@ -583,6 +590,12 @@ export function PaperDetailView({
                   <Quote className="w-4 h-4" aria-hidden="true" />
                   Cite paper
                 </button>
+                <PaperRefreshButton
+                  paper={paper}
+                  lookupDoi={onLookupDoi}
+                  onUpdate={onUpdate}
+                  className="inline-flex items-center gap-2 rounded-control border border-border-subtle bg-bg-elevated px-4 py-2 text-text-primary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:opacity-60"
+                />
               </div>
             </div>
           </div>

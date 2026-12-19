@@ -118,3 +118,26 @@ test("adds a DOI and corrects the source link, and a conflicting DOI changes not
     "https://doi.org/10.48550/arXiv.2005.11401",
   );
 });
+
+test("a DOI refresh applies the accepted venue and keeps the locally corrected title", async ({
+  page,
+}) => {
+  await gotoDemoView(page, "/papers/paper-0001");
+  const details = page.getByRole("dialog", { name: "Paper Details" });
+  await details.getByRole("button", { name: "Edit paper" }).click();
+  await details.getByRole("textbox", { name: "Paper title" }).fill("RAG (my corrected title)");
+  await details.getByRole("button", { name: "Save changes" }).click();
+  await expect(details.getByRole("heading", { name: "RAG (my corrected title)" })).toBeVisible();
+
+  await details.getByRole("button", { name: "Refresh from DOI" }).click();
+  const refresh = page.getByRole("dialog", { name: "Refresh from DOI" });
+  await expect(refresh.getByRole("checkbox", { name: /Title/ })).not.toBeChecked();
+  await expect(refresh.getByRole("checkbox", { name: /Venue/ })).toBeChecked();
+  await refresh.getByRole("button", { name: "Apply selected" }).click();
+  await expect(refresh).toBeHidden();
+
+  await page.reload();
+  await expect(details.getByRole("heading", { name: "RAG (my corrected title)" })).toBeVisible();
+  await expect(details.getByText("Venue", { exact: true })).toBeVisible();
+  await expect(details.getByText("arXiv", { exact: true }).first()).toBeVisible();
+});

@@ -531,6 +531,7 @@ export function PapersView() {
                 paper={selectedPaper}
                 onUpdate={updatePaper}
                 onDelete={handlePaperDelete}
+                onLookupDoi={searchPaperByDOI}
               />
             </div>
           </Dialog.Content>
