@@ -651,6 +651,13 @@ class DemoQuery {
         row.subtasks !== undefined && !validTaskSubtasks(row.subtasks))) {
         return { data: null, count: 0, error: { code: "23514", message: "Invalid task checklist" } };
       }
+      // Mirror research_milestones_project_owner_fkey: a milestone's project
+      // must exist and belong to the same owner.
+      if (this.tableName === "research_milestones" && this.insertRows.some(row =>
+        row.project_id != null && !(tables.research_projects ?? []).some(project =>
+          project.id === row.project_id && project.user_id === row.user_id))) {
+        return { data: null, count: 0, error: { code: "23503", message: "Milestone project not found" } };
+      }
       const tableRows = (tables[this.tableName] ??= []);
       const inserted: Row[] = [];
       const conflictColumns = (this.onConflict ?? "id")
@@ -748,6 +755,15 @@ class DemoQuery {
       emitTable(this.tableName, { eventType: "DELETE", old: row }),
     );
     tables[this.tableName] = remaining;
+    if (this.tableName === "research_projects" && matching.length) {
+      // Mirror ON DELETE CASCADE from research_milestones_project_owner_fkey.
+      const gone = (row: Row) => matching.some(project =>
+        project.id === row.project_id && project.user_id === row.user_id);
+      const milestones = tables.research_milestones ?? [];
+      milestones.filter(gone).forEach((row) =>
+        emitTable("research_milestones", { eventType: "DELETE", old: row }));
+      tables.research_milestones = milestones.filter((row) => !gone(row));
+    }
     const data = this.returnSelected
       ? matching.map((row) => projectRow(row, this.selectColumns))
       : null;
