@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import type { FeedItem, FeedItemType, FeedPromoteTarget } from "../../types/database";
+import type { FeedSourceAttribution } from "../../utils/feedSources";
 import { isValidUrl } from "../../utils/security";
 
 const TYPE_LABELS: Record<FeedItemType, string> = {
@@ -80,6 +81,30 @@ function formatFeedDate(value?: string | null) {
   });
 }
 
+function FeedSourceAttributionLine({
+  attribution,
+}: {
+  attribution?: FeedSourceAttribution;
+}) {
+  if (!attribution) return null;
+  return (
+    <p
+      className="text-caption text-text-tertiary"
+      data-source-state={attribution.state}
+    >
+      Source:{" "}
+      <span
+        className={cn(
+          "font-medium",
+          attribution.state === "known" ? "text-text-secondary" : "italic",
+        )}
+      >
+        {attribution.label}
+      </span>
+    </p>
+  );
+}
+
 function FeedSourceLink({
   compact,
   url,
@@ -116,6 +141,7 @@ interface FeedItemCardProps {
   item: FeedItem;
   compact?: boolean;
   actionItemId?: string | null;
+  sourceAttribution?: FeedSourceAttribution;
   onArchive?: (itemId: string) => void | Promise<unknown>;
   onMarkTriaged?: (itemId: string) => void | Promise<unknown>;
   onPromote?: (
@@ -129,6 +155,7 @@ export function FeedItemCard({
   item,
   compact = false,
   actionItemId,
+  sourceAttribution,
   onArchive,
   onMarkTriaged,
   onPromote,
@@ -191,6 +218,8 @@ export function FeedItemCard({
               {item.summary}
             </p>
           )}
+
+          <FeedSourceAttributionLine attribution={sourceAttribution} />
 
           <FeedSourceLink compact={compact} url={item.url} />
         </div>

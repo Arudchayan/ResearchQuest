@@ -7,10 +7,12 @@ import {
   type FeedTypeFilter,
   useFeedItems,
 } from "../../hooks/useFeedItems";
+import { useFeedSources } from "../../hooks/useFeedSources";
 import { useAppStore } from "../../store/appStore";
 import type { FeedPromoteTarget } from "../../types/database";
 import { cn } from "../../lib/utils";
 import { navigateToView } from "../../lib/softNavigation";
+import { feedSourceAttribution } from "../../utils/feedSources";
 import { Button } from "../ui/button";
 import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
@@ -145,6 +147,8 @@ export function FeedsView() {
   const [status, setStatus] = useState<FeedStatusFilter>("new");
   const [olderThanDays, setOlderThanDays] = useState("");
   const userId = useAppStore((state) => state.user?.id);
+  const feedSources = useFeedSources(userId);
+  const sourcesLoaded = !feedSources.loading && feedSources.error === null;
   const {
     items,
     totalCount,
@@ -210,7 +214,7 @@ export function FeedsView() {
           Adding a source does not start automatic RSS ingestion.
         </div>
 
-        <FeedSourcesPanel userId={userId} />
+        <FeedSourcesPanel feedSources={feedSources} />
 
         <section
           className="surface-card p-4 sm:p-5"
@@ -282,6 +286,11 @@ export function FeedsView() {
                   key={item.id}
                   item={item}
                   actionItemId={isItemBusy(item.id) ? item.id : null}
+                  sourceAttribution={feedSourceAttribution(
+                    item.source_id,
+                    feedSources.sources,
+                    sourcesLoaded,
+                  )}
                   onArchive={archiveFeedItem}
                   onMarkTriaged={markFeedItemTriaged}
                   onPromote={handlePromote}

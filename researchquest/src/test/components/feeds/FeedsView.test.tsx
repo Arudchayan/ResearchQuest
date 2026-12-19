@@ -1,9 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FeedsView } from "../../../components/feeds/FeedsView";
 import { useAppStore } from "../../../store/appStore";
-import type { FeedItem } from "../../../types/database";
+import type { FeedItem, FeedSource } from "../../../types/database";
 
 const orphanItem: FeedItem = {
   id: "feed-item-orphan",
@@ -56,12 +56,32 @@ vi.mock("../../../lib/softNavigation", () => ({
   navigateToView: navigateToViewMock,
 }));
 
+const sourcesState = {
+  sources: [] as FeedSource[],
+  loading: false,
+  error: null as string | null,
+  busyId: null as string | null,
+  refreshSources: vi.fn(),
+  addSource: vi.fn(),
+  removeSource: vi.fn(),
+  setSourceEnabled: vi.fn(),
+};
+
+vi.mock("../../../hooks/useFeedSources", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../hooks/useFeedSources")>();
+  return { ...actual, useFeedSources: () => sourcesState };
+});
+
 vi.mock("../../../components/feeds/FeedSourcesPanel", () => ({
   FeedSourcesPanel: () => null,
 }));
 
 describe("FeedsView", () => {
   beforeEach(() => {
+    sourcesState.sources = [];
+    sourcesState.loading = false;
+    sourcesState.error = null;
     hookState.items = [orphanItem];
     hookState.totalCount = 1;
     hookState.loading = false;
@@ -100,6 +120,49 @@ describe("FeedsView", () => {
     expect(
       screen.queryByText(/orphan items without a source are not shown/i),
     ).not.toBeInTheDocument();
+  });
+
+  it("labels known, removed and null sources and keeps original links usable", () => {
+    const base = { ...orphanItem, url: "https://example.com/paper" };
+    sourcesState.sources = [
+      {
+        id: "source-known",
+        user_id: "test-user",
+        name: "arXiv cs.CL",
+        kind: "arxiv",
+        config: {},
+        enabled: true,
+        created_at: "2026-09-24T12:00:00Z",
+        updated_at: "2026-09-24T12:00:00Z",
+      },
+    ];
+    hookState.items = [
+      { ...base, id: "a", title: "Known lead", source_id: "source-known" },
+      { ...base, id: "b", title: "Removed lead", source_id: "source-gone" },
+      { ...base, id: "c", title: "Null lead", source_id: null },
+    ];
+    hookState.totalCount = 3;
+    render(<FeedsView />);
+
+    const card = (title: string) =>
+      screen.getByRole("heading", { name: title }).closest("article")!;
+    expect(within(card("Known lead")).getByText("arXiv cs.CL")).toBeInTheDocument();
+    expect(within(card("Removed lead")).getByText("Removed source")).toBeInTheDocument();
+    expect(within(card("Null lead")).getByText("Unattributed")).toBeInTheDocument();
+    for (const title of ["Known lead", "Removed lead", "Null lead"]) {
+      expect(within(card(title)).getByRole("link", { name: /open source/i })).toHaveAttribute(
+        "href",
+        "https://example.com/paper",
+      );
+    }
+  });
+
+  it("does not call a source removed while the source list is unavailable", () => {
+    sourcesState.error = "Couldn't load feed sources. Retry?";
+    hookState.items = [{ ...orphanItem, source_id: "source-x" }];
+    render(<FeedsView />);
+    expect(screen.getByText("Source unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("Removed source")).not.toBeInTheDocument();
   });
 
   it("shows the exact filtered count, not the loaded page length", () => {

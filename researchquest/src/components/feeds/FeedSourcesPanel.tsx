@@ -2,24 +2,17 @@ import { useState } from "react";
 import { PlugZap, Plus, RefreshCw, Trash2 } from "lucide-react";
 import {
   FEED_SOURCE_KINDS,
-  useFeedSources,
   type FeedSourceKind,
+  type useFeedSources,
 } from "../../hooks/useFeedSources";
 import { cn } from "../../lib/utils";
+import { feedSourceUrl as sourceUrlOf } from "../../utils/feedSources";
 
-function sourceUrlOf(config: unknown): string | null {
-  if (
-    typeof config === "object" &&
-    config !== null &&
-    "url" in config &&
-    typeof (config as { url?: unknown }).url === "string"
-  ) {
-    return (config as { url: string }).url;
-  }
-  return null;
-}
-
-export function FeedSourcesPanel({ userId }: { userId: string | undefined }) {
+export function FeedSourcesPanel({
+  feedSources,
+}: {
+  feedSources: ReturnType<typeof useFeedSources>;
+}) {
   const {
     sources,
     loading,
@@ -29,7 +22,7 @@ export function FeedSourcesPanel({ userId }: { userId: string | undefined }) {
     addSource,
     removeSource,
     setSourceEnabled,
-  } = useFeedSources(userId);
+  } = feedSources;
   const [name, setName] = useState("");
   const [kind, setKind] = useState<FeedSourceKind>("rss");
   const [url, setUrl] = useState("");
