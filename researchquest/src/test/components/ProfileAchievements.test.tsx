@@ -2,8 +2,9 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProfileAchievements } from "../../components/layout/ProfileAchievements";
 
-const { from, select, eq } = vi.hoisted(() => ({ from: vi.fn(), select: vi.fn(), eq: vi.fn() }));
-vi.mock("../../lib/supabase", () => ({ supabase: { from } }));
+const { from, select, eq, mode, readDemoBadges } = vi.hoisted(() => ({ from: vi.fn(), select: vi.fn(), eq: vi.fn(), mode: { demo: false }, readDemoBadges: vi.fn() }));
+vi.mock("../../lib/supabase", () => ({ get isDemoMode() { return mode.demo; }, supabase: { from } }));
+vi.mock("../../lib/demoSupabase", () => ({ readDemoBadges }));
 vi.mock("../../utils/gamification", () => ({
   ACHIEVEMENTS: {
     FIRST: { type: "first_paper", title: "First Paper", description: "Add a paper", xp: 50 },
@@ -13,6 +14,7 @@ vi.mock("../../utils/gamification", () => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mode.demo = false;
   from.mockReturnValue({ select });
   select.mockReturnValue({ eq });
 });
@@ -54,4 +56,15 @@ describe("read-only profile achievements", () => {
     await Promise.resolve();
     expect(screen.getByRole("article", { name: "First Paper - Locked" })).toBeVisible();
   });
+});
+
+
+it("does not use Supabase or claim XP when computing demo badges", async () => {
+  mode.demo = true;
+  readDemoBadges.mockReturnValue(["first_paper"]);
+  render(<ProfileAchievements owner="demo-a" />);
+  const badge = await screen.findByRole("article", { name: "First Paper - Unlocked" });
+  expect(within(badge).queryByText(/XP/)).not.toBeInTheDocument();
+  expect(readDemoBadges).toHaveBeenCalledExactlyOnceWith("demo-a");
+  expect(from).not.toHaveBeenCalled();
 });
