@@ -6,6 +6,7 @@ import { DEMO_USER_ID } from "../lib/demoData";
 import { taskSubtasks } from "./taskSubtasks";
 import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest, ResearchGoal } from "../types/database";
 import { generateBibTeX } from "./citation";
+import { PAPER_WORK_TYPE_LABELS, normalizePaperWorkType } from "./paperWorkType";
 import { supabase } from "../lib/supabase";
 import { logger } from "./logger";
 import { deriveTitleFromMarkdown } from "./text";
@@ -191,12 +192,13 @@ export function convertPapersToMarkdown(papers: Paper[]): string {
       const status = p.status ? `\nStatus: ${p.status}` : "";
       const authors = p.authors?.length ? `\nAuthors: ${p.authors.join(", ")}` : "";
       const publicationDate = p.publication_date ? `\nPublication Date: ${p.publication_date}` : "";
+      const type = p.work_type ? `\nType: ${PAPER_WORK_TYPE_LABELS[normalizePaperWorkType(p.work_type) ?? "other"]}` : "";
       const venue = p.venue ? `\nVenue: ${p.venue}` : "";
       const publisher = p.publisher ? `\nPublisher: ${p.publisher}` : "";
       const doi = p.doi ? `\nDOI: ${p.doi}` : "";
       const sourceUrl = p.source_url ? `\nSource URL: ${p.source_url}` : "";
 
-      return `# ${title}\n*Added: ${date}*${status}${authors}${publicationDate}${venue}${publisher}${doi}${sourceUrl}\n\n${p.abstract || "No abstract provided."}`;
+      return `# ${title}\n*Added: ${date}*${status}${authors}${publicationDate}${type}${venue}${publisher}${doi}${sourceUrl}\n\n${p.abstract || "No abstract provided."}`;
     })
     .join("\n\n---\n\n");
 }
@@ -230,6 +232,7 @@ export function convertPapersToCSV(papers: Paper[]): string {
     "Created At",
     "Venue",
     "Publisher",
+    "Type",
   ];
 
   const rows = papers.map((p) => {
@@ -249,6 +252,7 @@ export function convertPapersToCSV(papers: Paper[]): string {
       p.created_at,
       p.venue,
       p.publisher,
+      p.work_type,
     ];
   });
 

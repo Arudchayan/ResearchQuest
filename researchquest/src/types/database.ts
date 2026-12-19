@@ -79,6 +79,8 @@ export interface Paper {
   /** Journal, proceedings or other container the work appeared in. */
   venue?: string | null;
   publisher?: string | null;
+  /** Supported work type (see `utils/paperWorkType`); absent on older records. */
+  work_type?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -87,7 +89,7 @@ export type PaperDraft = Pick<Paper, "title" | "authors"> &
   Partial<
     Pick<
       Paper,
-      "doi" | "source_url" | "status" | "topic_ids" | "abstract" | "publication_date" | "venue" | "publisher"
+      "doi" | "source_url" | "status" | "topic_ids" | "abstract" | "publication_date" | "venue" | "publisher" | "work_type"
     >
   >;
 

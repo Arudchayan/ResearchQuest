@@ -99,7 +99,7 @@ describe("Export Utils", () => {
 
       // Check header
       expect(lines[0]).toBe(
-        "Title,Authors,Publication Year,DOI,Source URL,Abstract,Created At,Venue,Publisher",
+        "Title,Authors,Publication Year,DOI,Source URL,Abstract,Created At,Venue,Publisher,Type",
       );
 
       // Check first row (escaping)

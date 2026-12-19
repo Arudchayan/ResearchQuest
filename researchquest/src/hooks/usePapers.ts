@@ -12,6 +12,7 @@ import { isValidUrl } from "../utils/security";
 import { toast } from "sonner";
 import type { Paper, CrossrefPaper, PaperDraft } from "../types/database";
 import { DOI_PATTERN, doisMatch, normalizeDoi } from "../utils/paperUtils";
+import { normalizePaperWorkType } from "../utils/paperWorkType";
 import { extractFunctionErrorMessage } from "../utils/errors";
 import { logger } from "../utils/logger";
 import { useAppStore } from "../store/appStore";
@@ -51,6 +52,7 @@ type PaperInsertPayload = Pick<Paper, "user_id" | "title" | "authors" | "status"
       | "topic_ids"
       | "venue"
       | "publisher"
+      | "work_type"
     >
   >;
 
@@ -226,6 +228,8 @@ function cleanPaperDraft(
     PAPER_PUBLISHER_MAX_LENGTH,
   );
   if (publisher) cleanData.publisher = publisher;
+  const workType = normalizePaperWorkType(paperData.work_type);
+  if (workType) cleanData.work_type = workType;
 
   if (
     paperData.topic_ids &&

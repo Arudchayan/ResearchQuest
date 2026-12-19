@@ -1,6 +1,7 @@
 import type { CrossrefPaper, Paper, PaperDraft } from "../types/database";
 import { isValidUrl } from "../utils/security";
 import type { BibTeXEntry } from "../utils/bibtexParser";
+import { normalizePaperWorkType } from "./paperWorkType";
 
 /** Shared DOI shape: `10.<registrant>/<suffix>`, tested after normalization. */
 export const DOI_PATTERN = /^10\.\d{4,}\/\S+$/;
@@ -54,6 +55,8 @@ export const buildPaperPayload = (paper: CrossrefPaper) => {
     paperData.venue = paper.containerTitle.trim();
   if (paper.publisher && paper.publisher.trim())
     paperData.publisher = paper.publisher.trim();
+  const workType = normalizePaperWorkType(paper.type);
+  if (workType) paperData.work_type = workType;
 
   return paperData;
 };
@@ -82,6 +85,8 @@ export const buildPaperPayloadFromBibTeX = (entry: BibTeXEntry) => {
   if (venue) paperData.venue = venue;
   if (entry.publisher && entry.publisher.trim())
     paperData.publisher = entry.publisher.trim();
+  const workType = normalizePaperWorkType(entry.type);
+  if (workType) paperData.work_type = workType;
 
   return paperData;
 };

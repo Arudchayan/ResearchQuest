@@ -1,4 +1,5 @@
 import type { Paper } from "../types/database";
+import { bibtexShapeForWorkType } from "./paperWorkType";
 
 /**
  * Extracts the year from a date string or year string.
@@ -247,11 +248,14 @@ export function generateBibTeX(paper: Paper, used?: Set<string>): string {
     fields.push(`  author = {${bibAuthors}}`);
   }
   if (year !== "nd") fields.push(`  year = {${year}}`);
+  const shape = bibtexShapeForWorkType(paper.work_type);
   if (paper.venue?.trim()) {
-    fields.push(`  journal = {${escapeBibTeX(paper.venue.trim())}}`);
+    fields.push(`  ${shape.venueField} = {${escapeBibTeX(paper.venue.trim())}}`);
   }
   if (paper.publisher?.trim()) {
-    fields.push(`  publisher = {${escapeBibTeX(paper.publisher.trim())}}`);
+    fields.push(
+      `  ${shape.publisherField} = {${escapeBibTeX(paper.publisher.trim())}}`,
+    );
   }
   if (doi) fields.push(`  doi = {${escapeBibTeX(doi)}}`);
   if (source_url) fields.push(`  url = {${escapeBibTeX(source_url)}}`);
@@ -263,7 +267,7 @@ export function generateBibTeX(paper: Paper, used?: Set<string>): string {
     fields.push(`  abstract = {${escapeBibTeX(cleanAbstract)}}`);
   }
 
-  return `@article{${citationKey},
+  return `@${shape.entryType}{${citationKey},
 ${fields.join(",\n")}
 }`;
 }

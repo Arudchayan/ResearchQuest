@@ -100,3 +100,60 @@ describe("venue and publisher from paper lookups", () => {
     expect(generateAPA(paper)).toBe("Lovelace, A. (2020). Plain.");
   });
 });
+
+describe("paper work types in bibliography output", () => {
+  const lookup = (type: string, container: string) =>
+    toPaper(
+      buildPaperPayload(
+        formatCrossrefWork({
+          DOI: `10.1000/${type}`,
+          title: ["Typed work"],
+          author: [{ given: "Ada", family: "Lovelace" }],
+          issued: { "date-parts": [[2019]] },
+          "container-title": [container],
+          publisher: "Example Press",
+          type,
+        })!,
+      ),
+    );
+
+  it("emits article for a journal article and inproceedings for a conference paper", () => {
+    const article = generateBibTeX(lookup("journal-article", "Journal of Examples"));
+    expect(article).toMatch(/^@article\{/);
+    expect(article).toContain("journal = {Journal of Examples}");
+
+    const conference = generateBibTeX(lookup("proceedings-article", "Proc. Example"));
+    expect(conference).toMatch(/^@inproceedings\{/);
+    expect(conference).toContain("booktitle = {Proc. Example}");
+    expect(conference).not.toContain("journal =");
+  });
+
+  it("maps the other supported types", () => {
+    const entry = (type: string) =>
+      generateBibTeX(lookup(type, "Container")).match(/^@(\w+)\{/)?.[1];
+    expect(entry("book-chapter")).toBe("incollection");
+    expect(entry("monograph")).toBe("book");
+    expect(entry("posted-content")).toBe("misc");
+    expect(entry("dissertation")).toBe("phdthesis");
+    expect(entry("report")).toBe("techreport");
+  });
+
+  it("falls back to misc for unknown provider types and article for legacy rows", () => {
+    expect(generateBibTeX(lookup("peer-review", "X"))).toMatch(/^@misc\{/);
+    const legacy: Paper = { ...lookup("journal-article", "X"), work_type: undefined };
+    expect(generateBibTeX(legacy)).toMatch(/^@article\{/);
+  });
+
+  it("maps BibTeX entry types when importing", () => {
+    const [entry] = parseBibTeX("@inproceedings{k, title={T}, booktitle={Proc.}}");
+    expect(buildPaperPayloadFromBibTeX(entry!).work_type).toBe("proceedings-article");
+  });
+
+  it("round-trips through the BibTeX parser", () => {
+    const paper = lookup("proceedings-article", "Proc. Example");
+    const [parsed] = parseBibTeX(generateBibTeX(paper));
+    expect(parsed?.type).toBe("inproceedings");
+    expect(buildPaperPayloadFromBibTeX(parsed!).work_type).toBe("proceedings-article");
+    expect(buildPaperPayloadFromBibTeX(parsed!).venue).toBe("Proc. Example");
+  });
+});
