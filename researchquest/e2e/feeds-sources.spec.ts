@@ -143,3 +143,72 @@ test("Feeds saves a manual lead, then triages it; cancel and an invalid URL crea
   await card.getByRole("button", { name: "Mark Manual survey lead as triaged" }).click();
   await expect(inbox.getByRole("heading", { name: "Manual survey lead" })).toHaveCount(0);
 });
+
+test("Feeds edits a source in place and keeps its leads attached", async ({ page, context }) => {
+  const inbox = await openFeeds(page, context, {
+    sources: [{ id: "src-alpha", name: "Alpha feed", url: "https://typo.example/feed.xml" }],
+    leads: [{ id: "a1", title: "Alpha one", source_id: "src-alpha" }],
+  });
+  const card = inbox.locator("article", { has: page.getByRole("heading", { name: "Alpha one" }) });
+  await expect(card).toContainText("Source: Alpha feed");
+
+  await page.getByRole("button", { name: "Edit Alpha feed" }).click();
+  const form = page.getByRole("form", { name: "Edit Alpha feed" });
+  await form.getByLabel("Source name").fill("Alpha renamed");
+  await form.getByLabel("Source URL (optional)").fill("https://alpha.example/feed.xml");
+  await form.getByRole("button", { name: "Save" }).click();
+
+  const sources = page.getByRole("region", { name: "Feed sources" });
+  await expect(sources.getByText("Alpha renamed", { exact: true })).toBeVisible();
+  await expect(sources.getByText("rss · https://alpha.example/feed.xml")).toBeVisible();
+  await expect(card).toContainText("Source: Alpha renamed");
+
+  await page.reload();
+  const reloaded = page.getByRole("region", { name: "Feed items", exact: true });
+  await expect(reloaded.locator("article", { has: page.getByRole("heading", { name: "Alpha one" }) }))
+    .toContainText("Source: Alpha renamed");
+  expect(await page.evaluate(async (path) => {
+    const { demoSupabase } = await import(path);
+    const { data } = await demoSupabase.from("feed_sources").select("id,name,config");
+    return data;
+  }, MODULE_PATH)).toEqual([
+    expect.objectContaining({ id: "src-alpha", name: "Alpha renamed", config: { url: "https://alpha.example/feed.xml" } }),
+  ]);
+});
+
+test("Feeds shows a distinct connection check per source and retries without adding a source", async ({ page, context }) => {
+  let downAttempts = 0;
+  await page.route("https://healthy.example.test/**", (route) => route.fulfill({ status: 200, body: "<rss/>", contentType: "application/xml" }));
+  await page.route("https://down.example.test/**", (route) => {
+    downAttempts += 1;
+    return route.abort("connectionrefused");
+  });
+  await openFeeds(page, context, {
+    sources: [
+      { id: "src-ok", name: "Healthy source", url: "https://healthy.example.test/feed.xml" },
+      { id: "src-down", name: "Unavailable source", url: "https://down.example.test/feed.xml" },
+    ],
+  });
+  const sources = page.getByRole("region", { name: "Feed sources" });
+  const healthy = sources.locator("li", { hasText: "Healthy source" });
+  const down = sources.locator("li", { hasText: "Unavailable source" });
+  await expect(healthy).toContainText("not checked yet");
+  await expect(down).toContainText("not checked yet");
+
+  await healthy.getByRole("button", { name: "Check connection for Healthy source" }).click();
+  await expect(healthy).toContainText("Connection: healthy");
+  await down.getByRole("button", { name: "Check connection for Unavailable source" }).click();
+  await expect(down).toContainText("Connection: unavailable");
+  await expect(down).not.toContainText("Connection: healthy");
+  await expect(sources).toContainText("never starts ingestion");
+
+  await down.getByRole("button", { name: "Retry connection check for Unavailable source" }).click();
+  await expect.poll(() => downAttempts).toBe(2);
+  await expect(down).toContainText("Connection: unavailable");
+  await expect(sources.locator("li")).toHaveCount(2);
+
+  await page.reload();
+  const reloaded = page.getByRole("region", { name: "Feed sources" });
+  await expect(reloaded.locator("li", { hasText: "Healthy source" })).toContainText("Connection: healthy");
+  await expect(reloaded.locator("li", { hasText: "Unavailable source" })).toContainText("Connection: unavailable");
+});
