@@ -1,3 +1,4 @@
+import { demoBadgeEligibility } from "../utils/demoBadgeEligibility";
 import { backupTables as clearBackupTables } from "../utils/backupCollections";
 import { validTaskSubtasks } from "../utils/taskSubtasks";
 /**
@@ -123,6 +124,11 @@ export function reloadDemoTablesFromStorage(): boolean {
 }
 
 Object.assign(tables, readPersistedTables() ?? buildDemoTables());
+
+/** A read of the same local rows the demo workspace edits. */
+export function readDemoBadges(owner: string): string[] {
+  return demoBadgeEligibility(tables, owner);
+}
 
 function makeSession(email: string): Session {
   return {
