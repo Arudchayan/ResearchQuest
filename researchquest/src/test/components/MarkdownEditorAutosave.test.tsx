@@ -97,4 +97,14 @@ describe("MarkdownEditor autosave dirty-check", () => {
 
     expect(useAppStore.getState().notes[0]?.title).toBe("Flushed title");
   });
+
+  it("stores only real tags from eligible Markdown text", () => {
+    render(<MarkdownEditor />);
+    const body = "#real-tag\n```\n#example\n```\nhttps://example.com/p#frag";
+    fireEvent.change(screen.getByTestId("codemirror-mock"), { target: { value: body } });
+    act(() => {
+      vi.advanceTimersByTime(1200);
+    });
+    expect(useAppStore.getState().notes[0]?.tags).toEqual(["real-tag"]);
+  });
 });

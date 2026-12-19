@@ -5,6 +5,7 @@ import DOMPurify from "dompurify";
 import { NOTE_BODY_MAX_LENGTH } from "../../../hooks/useNotes";
 import { useAppStore } from "../../../store/appStore";
 import { downloadFile } from "../../../utils/export";
+import { extractNoteTags } from "../../../utils/noteTags";
 import { persistedNoteTitle } from "../../../utils/text";
 import type { Note } from "../../../types/database";
 import type { SaveState } from "./useMarkdownEditor";
@@ -138,11 +139,8 @@ export function useEditorActions({ content, title, previewRef, selectedNote, use
     const noteId = selectedNoteId;
     setSaveState("saving");
     try {
-      // Clip source fragments are link destinations, not note tags.
-      const tagMatches = draftContent.replace(/<https?:\/\/[^>\s]+>/g, "").match(/(?<!\\)#(\w+)/g);
-      const tags = tagMatches
-        ? [...new Set(tagMatches.map((tag) => tag.slice(1)))]
-        : [];
+      // Clip source fragments, code and URL fragments are not note tags.
+      const tags = extractNoteTags(draftContent);
 
       const updates: Partial<Note> = {
         markdown_body: draftContent,
