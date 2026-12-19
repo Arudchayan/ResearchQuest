@@ -332,6 +332,8 @@ export function CommandPaletteIndex({
     : null;
   const serverRows = currentRemote?.rows ?? null;
   const remotePaper = currentRemote?.paper ?? null;
+  // The latest query has not settled yet: local matches are usable meanwhile.
+  const searching = !!trimmedQuery && !!userId && !currentRemote;
 
   useEffect(() => {
     if (!trimmedQuery || !userId) return;
@@ -612,9 +614,19 @@ export function CommandPaletteIndex({
           />
         </div>
 
+        {searching && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="command-palette-snippet px-3 py-2"
+          >
+            Searching your workspace…
+          </div>
+        )}
+
         <Command.List>
           {trimmedQuery ? resultGroup : null}
-          {searchEntries.length === 0 && (
+          {searchEntries.length === 0 && !searching && (
             <Command.Empty role="status" aria-live="polite">
               No results found.
             </Command.Empty>

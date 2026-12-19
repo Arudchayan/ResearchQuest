@@ -222,4 +222,45 @@ describe("CommandPalette workspace search", () => {
     expect(screen.getByRole("option", { name: /Lagoon idea/ })).toBeVisible();
     expect(screen.getByRole("option", { name: /Lagoon paper/ })).toBeVisible();
   });
+
+  it("announces searching, not No results, until a delayed body-only search settles", async () => {
+    let resolve!: (result: unknown) => void;
+    mocks.rpc.mockImplementationOnce(() => new Promise((done) => {
+      resolve = done;
+    }));
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("zebrafinch");
+
+    expect(screen.getByRole("status")).toHaveTextContent("Searching your workspace");
+    expect(screen.queryByText("No results found.")).not.toBeInTheDocument();
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalled());
+    expect(screen.queryByText("No results found.")).not.toBeInTheDocument();
+
+    resolve({
+      data: [{
+        entity_type: "note",
+        entity_id: "body-only",
+        title: "Field log",
+        snippet: "saw a zebrafinch",
+        rank: 1,
+        updated_at: new Date().toISOString(),
+      }],
+      error: null,
+    });
+    expect(await screen.findByRole("option", { name: /Field log/ })).toBeVisible();
+    expect(screen.queryByText("Searching your workspace…")).not.toBeInTheDocument();
+  });
+
+  it("clears the searching state once an empty search settles", async () => {
+    mocks.rpc.mockResolvedValue({ data: [], error: null });
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("zebrafinch");
+    expect(screen.getByText("Searching your workspace…")).toBeVisible();
+    await waitFor(() =>
+      expect(screen.queryByText("Searching your workspace…")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
 });
