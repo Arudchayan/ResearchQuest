@@ -127,7 +127,7 @@ test("restore receipt counts only goals actually inserted", async ({ context, pa
     })),
   });
   await data.getByRole("button", { name: "Import 2 new records" }).click();
-  await expect(data.getByText("Added 1 record. Preserved 0 matching existing records.")).toBeVisible();
+  await expect(data.getByText("Added 1 record. Skipped 0 records with IDs already in use.")).toBeVisible();
   await expect(data.getByText("1 research goal was not restored.")).toBeVisible();
   await data.getByRole("button", { name: "Done" }).click();
   const goals = page.getByRole("region", { name: "Research Goals" });

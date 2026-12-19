@@ -3,7 +3,7 @@ import { exportData } from "../../utils/export";
 
 const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock("../../lib/supabase", () => ({ supabase: { from, rpc } }));
-const input = { userId: "owner", user: null, notes: [], ideas: [], papers: [], tasks: [], topics: [] };
+const input = { userId: "1cf0cefe-ab7f-4a37-a708-570bf0b53726", user: null, notes: [], ideas: [], papers: [], tasks: [], topics: [] };
 
 afterEach(() => { vi.restoreAllMocks(); from.mockReset(); rpc.mockReset(); });
 
@@ -36,6 +36,7 @@ it("does not read goals for an explicitly excluded collection", async () => {
 const fullBackup = {
   user: { id: input.userId }, notes: [], papers: [], ideas: [], tasks: [], topics: [],
   topicNotes: [], topicPapers: [], topicIdeas: [], topicQuests: [],
+  researchProjects: [], researchMilestones: [],
 };
 const exampleGoal = {
   id: "8269ac33-87c9-4b0a-8e5d-4b4110f3384e", user_id: input.userId, title: "Owner goal",

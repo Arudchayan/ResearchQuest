@@ -32,13 +32,18 @@ beforeEach(() => {
     select: () => ({
       in: (_column: string, ids: string[]) => ({ count: ids.filter(id => destination.get(table)?.has(id)).length, error: null }),
     }),
-    upsert: (records: { id: string }[], options: { ignoreDuplicates: boolean }) => {
+    upsert: (records: { id: string }[], options: { ignoreDuplicates: boolean; count?: "exact" }) => {
       writes.push(table);
       const target = destination.get(table) ?? new Map();
       if (table === "topic_quests" && !destination.get("topics")?.has("topic")) throw new Error("missing parent");
-      for (const record of records) if (!options.ignoreDuplicates || !target.has(record.id)) target.set(record.id, record);
+      let affected = 0;
+      for (const record of records) {
+        if (options.ignoreDuplicates && target.has(record.id)) continue;
+        target.set(record.id, record);
+        affected++;
+      }
       destination.set(table, target);
-      return { error: null };
+      return { count: options.count === "exact" ? affected : null, error: null };
     },
   }));
 });
