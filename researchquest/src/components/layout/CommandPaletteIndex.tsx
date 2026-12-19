@@ -177,23 +177,36 @@ function createNoteOptionValue(query: string) {
   return `Create note "${query}"`;
 }
 
+/** Matches no option, so Enter does nothing until the user navigates. */
+const INERT_SELECTION = "palette:inert";
+
 function usePaletteSelection(entries: SearchEntry[], query: string) {
   const [selectedValue, setSelectedValue] = useState("");
   const [selectionMoved, setSelectionMoved] = useState(false);
+  // cmdk overwrites its own selection when it re-selects the first item, even
+  // when controlled, so the inert value changes to make it re-apply.
+  const [inertTick, setInertTick] = useState(0);
   const selectedHitMissing = selectedValue.startsWith("entity:") &&
     !entries.some((entry) => searchEntryValue(entry) === selectedValue);
   // Keep deliberate choices unless an updated result set removed the selected hit.
   const preferred = query && (!selectionMoved || selectedHitMissing)
     ? entries[0]
     : undefined;
+  // A vanished hit never turns into "Create note": fall back to a remaining
+  // result, or to an inert state until the user explicitly moves.
   const fallback = query && selectedHitMissing
-    ? createNoteOptionValue(query)
+    ? `${INERT_SELECTION}:${inertTick}`
     : selectedValue;
   const value = preferred ? searchEntryValue(preferred) : fallback;
 
   return {
     value,
-    onValueChange: setSelectedValue,
+    // While the choice is invalidated, ignore cmdk's own re-selection so only
+    // deliberate navigation can pick another option.
+    onValueChange: (next: string) => {
+      if (!selectedHitMissing) setSelectedValue(next);
+      else if (next !== value) setInertTick((tick) => tick + 1);
+    },
     reset: () => setSelectionMoved(false),
     onKeyDownCapture: (event: KeyboardEvent) => {
       if (!query || !isSelectionKey(event)) return;

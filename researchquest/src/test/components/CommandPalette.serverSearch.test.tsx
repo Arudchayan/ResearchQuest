@@ -355,31 +355,47 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
   });
 
 
-  it("keeps Enter usable when the selected local note disappears from the server results", async () => {
+  it("does not create a note when the highlighted result disappears", async () => {
+    const row = (id: string, title: string) => ({
+      entity_type: "note",
+      entity_id: id,
+      title,
+      snippet: "",
+      rank: 1,
+      updated_at: new Date().toISOString(),
+    });
+    mocks.rpc.mockResolvedValueOnce({
+      data: [row("r1", "Remote one"), row("r2", "Remote two")],
+      error: null,
+    });
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("remote");
+    const input = screen.getByRole("combobox");
+    await screen.findByRole("option", { name: /Remote two/ });
+    // Deliberately highlight the second result.
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: /Remote two/ })).toHaveAttribute("aria-selected", "true"),
+    );
+
     let resolve!: (result: unknown) => void;
     mocks.rpc.mockImplementationOnce(() => new Promise((done) => {
       resolve = done;
     }));
-    render(<CommandPalette />);
-    await openPalette();
-    searchFor("Test Note");
-    const input = screen.getByRole("combobox");
-    const note = screen.getByRole("option", { name: /^Test Note\s*note$/i });
-    await waitFor(() => expect(note).toHaveAttribute("aria-selected", "true"));
-    // Explicitly choose the note with the keyboard before the server replies.
-    fireEvent.keyDown(input, { key: "End" });
-    fireEvent.keyDown(input, { key: "Home" });
-    expect(note).toHaveAttribute("aria-selected", "true");
-    await waitFor(() => expect(mocks.rpc).toHaveBeenCalled());
-
+    searchFor("zzzz");
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(2));
     resolve({ data: [], error: null });
-    await waitFor(() => expect(note).not.toBeInTheDocument());
-    const create = screen.getByRole("option", { name: /Create note/ });
-    expect(create).toHaveAttribute("aria-selected", "true");
+    const create = await screen.findByRole("option", { name: /Create note/ });
+    expect(create).toHaveAttribute("aria-selected", "false");
     fireEvent.keyDown(input, { key: "Enter" });
+    expect(mocks.createNote).not.toHaveBeenCalled();
+
+    // Creation still works once the user deliberately moves to it.
+    fireEvent.click(create);
     await waitFor(() => expect(mocks.createNote).toHaveBeenCalledExactlyOnceWith({
-      title: "Test Note",
-      markdown_body: "Test Note",
+      title: "zzzz",
+      markdown_body: "zzzz",
     }));
   });
 
