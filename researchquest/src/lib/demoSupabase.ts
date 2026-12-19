@@ -1165,11 +1165,45 @@ export const demoSupabase = {
       }
       const ideas = (tables.ideas ??= []);
       const now = new Date().toISOString();
+      // Mirror p_details: an absent key keeps the stored value, null clears it.
+      const details = (args.p_details ?? {}) as Row;
+      const has = (key: string) => Object.prototype.hasOwnProperty.call(details, key);
+      const text = (value: unknown) => {
+        const trimmed = typeof value === "string" ? value.trim() : "";
+        return trimmed ? trimmed : null;
+      };
+      const noteIds = (args.p_linked_note_ids ?? []) as string[];
+      const paperIds = (args.p_linked_paper_ids ?? []) as string[];
+      const annotationsFor = (raw: unknown): Row => {
+        const linked = new Set([...noteIds, ...paperIds]);
+        const next: Row = {};
+        for (const [id, value] of Object.entries((raw ?? {}) as Row)) {
+          if (!linked.has(id) || !value || typeof value !== "object") continue;
+          const entry = value as Row;
+          const stance =
+            entry.stance === "supports" || entry.stance === "challenges" ? entry.stance : undefined;
+          const rationale = text(entry.rationale)?.slice(0, 500) ?? undefined;
+          if (stance || rationale) next[id] = { ...(stance ? { stance } : {}), ...(rationale ? { rationale } : {}) };
+        }
+        return next;
+      };
       if (args.p_idea_id) {
         const existing = ideas.find((idea) => idea.id === args.p_idea_id);
         if (existing) {
           if (String(existing.user_id) !== DEMO_USER_ID) {
             return Promise.resolve(permissionDenied);
+          }
+          const stageHistory = Array.isArray(existing.stage_history)
+            ? [...(existing.stage_history as Row[])]
+            : [];
+          if (existing.stage !== args.p_stage) {
+            const reason = text(args.p_stage_reason)?.slice(0, 500);
+            stageHistory.push({
+              from: existing.stage,
+              to: args.p_stage,
+              at: now,
+              ...(reason ? { reason } : {}),
+            });
           }
           Object.assign(existing, {
             title: args.p_title,
@@ -1177,6 +1211,14 @@ export const demoSupabase = {
             stage: args.p_stage,
             linked_note_ids: args.p_linked_note_ids ?? [],
             linked_paper_ids: args.p_linked_paper_ids ?? [],
+            success_criteria: has("success_criteria") ? text(details.success_criteria) : (existing.success_criteria ?? null),
+            falsification_criteria: has("falsification_criteria")
+              ? text(details.falsification_criteria)
+              : (existing.falsification_criteria ?? null),
+            next_review_date: has("next_review_date") ? (details.next_review_date || null) : (existing.next_review_date ?? null),
+            archived_at: has("archived_at") ? (details.archived_at || null) : (existing.archived_at ?? null),
+            evidence_annotations: annotationsFor(has("evidence_annotations") ? details.evidence_annotations : existing.evidence_annotations),
+            stage_history: stageHistory.slice(-100),
             updated_at: now,
           });
           emitTable("ideas", { eventType: "UPDATE", new: existing, old: { ...existing } });
@@ -1198,6 +1240,12 @@ export const demoSupabase = {
         stage: args.p_stage ?? "Seed",
         linked_note_ids: args.p_linked_note_ids ?? [],
         linked_paper_ids: args.p_linked_paper_ids ?? [],
+        success_criteria: text(details.success_criteria),
+        falsification_criteria: text(details.falsification_criteria),
+        evidence_annotations: annotationsFor(details.evidence_annotations),
+        stage_history: [],
+        next_review_date: details.next_review_date || null,
+        archived_at: details.archived_at || null,
         created_at: now,
         updated_at: now,
       };

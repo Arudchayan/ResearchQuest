@@ -102,6 +102,13 @@ vi.mock("lucide-react", () => {
     "PenLine",
     "AlertTriangle",
     "Database",
+    "Archive",
+    "ArchiveRestore",
+    "CalendarClock",
+    "BookOpen",
+    "Link2Off",
+    "Pencil",
+    "CheckCircle2",
   ];
   return Object.fromEntries(icons.map((name) => [name, iconStub]));
 });
@@ -167,6 +174,7 @@ const defaultStore = {
   },
   tasks: [] as Task[],
   notes: [],
+  papers: [],
   setSelectedNote: setSelectedNoteMock,
   setSelectedTask: setSelectedTaskMock,
   setCurrentView: setCurrentViewMock,
