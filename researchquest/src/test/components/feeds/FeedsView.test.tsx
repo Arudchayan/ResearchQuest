@@ -39,8 +39,9 @@ const hookState = {
   archiveMatchingFeedItems: vi.fn(),
 };
 
-const { navigateToViewMock } = vi.hoisted(() => ({
+const { navigateToViewMock, feedItemsCalls } = vi.hoisted(() => ({
   navigateToViewMock: vi.fn(),
+  feedItemsCalls: [] as unknown[][],
 }));
 
 vi.mock("../../../hooks/useFeedItems", async (importOriginal) => {
@@ -48,7 +49,10 @@ vi.mock("../../../hooks/useFeedItems", async (importOriginal) => {
     await importOriginal<typeof import("../../../hooks/useFeedItems")>();
   return {
     ...actual,
-    useFeedItems: () => hookState,
+    useFeedItems: (...args: unknown[]) => {
+      feedItemsCalls.push(args);
+      return hookState;
+    },
   };
 });
 
@@ -163,6 +167,24 @@ describe("FeedsView", () => {
     render(<FeedsView />);
     expect(screen.getByText("Source unavailable")).toBeInTheDocument();
     expect(screen.queryByText("Removed source")).not.toBeInTheDocument();
+  });
+
+  it("scopes the inbox to a chosen source or to Unattributed", async () => {
+    sourcesState.sources = [
+      { id: "source-a", user_id: "test-user", name: "Alpha feed", kind: "rss", config: {}, enabled: true, created_at: "", updated_at: "" },
+      { id: "source-b", user_id: "test-user", name: "Beta feed", kind: "rss", config: {}, enabled: true, created_at: "", updated_at: "" },
+    ];
+    const user = userEvent.setup();
+    render(<FeedsView />);
+    const select = screen.getByRole("combobox", { name: "Filter by source" });
+    const lastScope = () =>
+      (feedItemsCalls[feedItemsCalls.length - 1][1] as { source: string }).source;
+    expect(lastScope()).toBe("all");
+
+    await user.selectOptions(select, "Beta feed");
+    expect(lastScope()).toBe("source-b");
+    await user.selectOptions(select, "Unattributed");
+    expect(lastScope()).toBe("unattributed");
   });
 
   it("shows the exact filtered count, not the loaded page length", () => {

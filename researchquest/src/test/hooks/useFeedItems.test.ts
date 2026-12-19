@@ -8,6 +8,7 @@ import {
   applyFeedItemListFilters,
   applyFeedItemOlderThanFilter,
   buildPromotePaperFields,
+  feedItemMatchesFilters,
   feedItemsKeysetOrFilter,
   getApiBaseUrl,
   mergeRealtimeFeedItem,
@@ -55,6 +56,7 @@ function createRecorder() {
     calls: Array<[string, ...unknown[]]>;
     eq: (column: string, value: unknown) => typeof builder;
     neq: (column: string, value: unknown) => typeof builder;
+    is: (column: string, value: unknown) => typeof builder;
     or: (filters: string) => typeof builder;
     order: (
       column: string,
@@ -69,6 +71,10 @@ function createRecorder() {
     },
     neq: (column, value) => {
       calls.push(["neq", column, value]);
+      return builder;
+    },
+    is: (column, value) => {
+      calls.push(["is", column, value]);
       return builder;
     },
     or: (filters) => {
@@ -173,6 +179,54 @@ describe("feed inbox query builder", () => {
       ["eq", "type", "job"],
       ["eq", "status", "new"],
     ]);
+  });
+
+  it("scopes the query to one source or to unattributed leads", () => {
+    const named = createRecorder();
+    applyFeedItemListFilters(named, {
+      userId: "user-1",
+      type: "all",
+      status: "all",
+      source: "source-a",
+    });
+    expect(named.calls).toEqual([
+      ["eq", "user_id", "user-1"],
+      ["eq", "source_id", "source-a"],
+    ]);
+
+    const none = createRecorder();
+    applyFeedItemListFilters(none, {
+      userId: "user-1",
+      type: "all",
+      status: "all",
+      source: "unattributed",
+    });
+    expect(none.calls).toEqual([
+      ["eq", "user_id", "user-1"],
+      ["is", "source_id", null],
+    ]);
+  });
+
+  it("matches leads against the source filter, including unattributed rows", () => {
+    const known = createFeedItem({ source_id: "source-a" });
+    const orphan = createFeedItem({ source_id: null });
+    expect(feedItemMatchesFilters(known, "all", "all", "source-a")).toBe(true);
+    expect(feedItemMatchesFilters(known, "all", "all", "source-b")).toBe(false);
+    expect(feedItemMatchesFilters(known, "all", "all", "unattributed")).toBe(false);
+    expect(feedItemMatchesFilters(orphan, "all", "all", "unattributed")).toBe(true);
+    expect(feedItemMatchesFilters(orphan, "all", "all", "source-a")).toBe(false);
+    expect(feedItemMatchesFilters(orphan, "all", "all")).toBe(true);
+  });
+
+  it("recounts instead of guessing when an update lacks the old source", () => {
+    const row = createFeedItem({ source_id: "source-a" });
+    const result = mergeRealtimeFeedItem([], {
+      eventType: "UPDATE",
+      new: row,
+      old: { id: row.id, type: row.type, status: row.status },
+    }, { type: "all", status: "all", source: "source-a", userId: "user-1" });
+    expect(result.refetchCount).toBe(true);
+    expect(result.items).toEqual([row]);
   });
 
   it("omits type and status equality when the filter is all", () => {
@@ -757,6 +811,34 @@ describe("useFeedItems paged inbox", () => {
     );
     expect(updateBuilder?.update).toHaveBeenCalledTimes(1);
     confirmSpy.mockRestore();
+  });
+
+  it("counts, pages and archives only the selected source", async () => {
+    const item = createFeedItem({ source_id: "source-a" });
+    const builders: ReturnType<typeof createBuilder>[] = [];
+    mockSupabaseClient.from.mockImplementation(() => {
+      const next = builders.length === 0
+        ? createBuilder({ data: [item], count: 1 })
+        : createBuilder({ data: [{ id: item.id }], count: 1 });
+      builders.push(next);
+      return next;
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      const { result } = renderHook(() =>
+        useFeedItems("user-1", { type: "all", status: "new", source: "source-a" }),
+      );
+      await waitFor(() => expect(result.current.items).toHaveLength(1));
+      await act(async () => { await result.current.archiveMatchingFeedItems(); });
+      const touched = builders.filter((builder) =>
+        builder.calls.some((call) => call[0] === "eq" && call[1] === "user_id"));
+      expect(touched.length).toBeGreaterThanOrEqual(3);
+      for (const builder of touched) {
+        expect(builder.calls).toContainEqual(["eq", "source_id", "source-a"]);
+      }
+    } finally {
+      confirmSpy.mockRestore();
+    }
   });
 
   it("promoteFeedItem posts arXiv fields and ignores a second in-flight click", async () => {

@@ -2,6 +2,9 @@ import { Archive, Inbox, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import {
   FEED_ITEM_STATUSES,
+  FEED_SOURCE_ALL,
+  FEED_SOURCE_UNATTRIBUTED,
+  type FeedSourceFilter,
   FEED_ITEM_TYPES,
   type FeedStatusFilter,
   type FeedTypeFilter,
@@ -9,7 +12,7 @@ import {
 } from "../../hooks/useFeedItems";
 import { useFeedSources } from "../../hooks/useFeedSources";
 import { useAppStore } from "../../store/appStore";
-import type { FeedPromoteTarget } from "../../types/database";
+import type { FeedPromoteTarget, FeedSource } from "../../types/database";
 import { cn } from "../../lib/utils";
 import { navigateToView } from "../../lib/softNavigation";
 import { feedSourceAttribution } from "../../utils/feedSources";
@@ -35,16 +38,62 @@ const STATUS_LABELS: Record<FeedStatusFilter, string> = {
   promoted: "Promoted",
 };
 
+function FeedSourceFilterSelect({
+  source,
+  sources,
+  onChange,
+}: {
+  source: FeedSourceFilter;
+  sources: readonly Pick<FeedSource, "id" | "name">[];
+  onChange: (next: FeedSourceFilter) => void;
+}) {
+  // A selected source that was just removed stays selectable so the view never
+  // silently widens to another scope.
+  const known =
+    source === FEED_SOURCE_ALL ||
+    source === FEED_SOURCE_UNATTRIBUTED ||
+    sources.some((candidate) => candidate.id === source);
+  return (
+    <div>
+      <h2 className="section-kicker">
+        <label htmlFor="feed-source-filter">Source</label>
+      </h2>
+      <select
+        id="feed-source-filter"
+        aria-label="Filter by source"
+        value={source}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-2 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
+      >
+        <option value={FEED_SOURCE_ALL}>All sources</option>
+        {sources.map((candidate) => (
+          <option key={candidate.id} value={candidate.id}>
+            {candidate.name}
+          </option>
+        ))}
+        <option value={FEED_SOURCE_UNATTRIBUTED}>Unattributed</option>
+        {!known && <option value={source}>Removed source</option>}
+      </select>
+    </div>
+  );
+}
+
 function FeedFilterBar({
   type,
   status,
+  source,
+  sources,
   onTypeChange,
   onStatusChange,
+  onSourceChange,
 }: {
   type: FeedTypeFilter;
   status: FeedStatusFilter;
+  source: FeedSourceFilter;
+  sources: readonly Pick<FeedSource, "id" | "name">[];
   onTypeChange: (next: FeedTypeFilter) => void;
   onStatusChange: (next: FeedStatusFilter) => void;
+  onSourceChange: (next: FeedSourceFilter) => void;
 }) {
   return (
     <div className="space-y-4">
@@ -97,6 +146,12 @@ function FeedFilterBar({
           )}
         </div>
       </div>
+
+      <FeedSourceFilterSelect
+        source={source}
+        sources={sources}
+        onChange={onSourceChange}
+      />
     </div>
   );
 }
@@ -145,6 +200,7 @@ function FeedsInboxEmpty({
 export function FeedsView() {
   const [type, setType] = useState<FeedTypeFilter>("all");
   const [status, setStatus] = useState<FeedStatusFilter>("new");
+  const [source, setSource] = useState<FeedSourceFilter>(FEED_SOURCE_ALL);
   const [olderThanDays, setOlderThanDays] = useState("");
   const userId = useAppStore((state) => state.user?.id);
   const feedSources = useFeedSources(userId);
@@ -165,7 +221,7 @@ export function FeedsView() {
     promoteFeedItem,
     loadOlderFeedItems,
     archiveMatchingFeedItems,
-  } = useFeedItems(userId, { type, status });
+  } = useFeedItems(userId, { type, status, source });
 
   const handlePromote = (itemId: string, target: FeedPromoteTarget) => {
     void promoteFeedItem(itemId, target);
@@ -223,8 +279,11 @@ export function FeedsView() {
           <FeedFilterBar
             type={type}
             status={status}
+            source={source}
+            sources={feedSources.sources}
             onTypeChange={setType}
             onStatusChange={setStatus}
+            onSourceChange={setSource}
           />
         </section>
 
@@ -273,10 +332,11 @@ export function FeedsView() {
             </div>
           ) : items.length === 0 && !error ? (
             <FeedsInboxEmpty
-              filtersNarrowed={type !== "all" || status !== "all"}
+              filtersNarrowed={type !== "all" || status !== "all" || source !== FEED_SOURCE_ALL}
               onShowAll={() => {
                 setType("all");
                 setStatus("all");
+                setSource(FEED_SOURCE_ALL);
               }}
             />
           ) : (

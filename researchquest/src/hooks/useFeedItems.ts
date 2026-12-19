@@ -28,6 +28,10 @@ export const FEED_ITEMS_PAGE_SIZE = 100;
 
 export type FeedTypeFilter = FeedItemType | "all";
 export type FeedStatusFilter = FeedItemStatus | "all";
+/** "all", leads without a source, or one source id. */
+export type FeedSourceFilter = string;
+export const FEED_SOURCE_ALL = "all";
+export const FEED_SOURCE_UNATTRIBUTED = "unattributed";
 
 export interface FeedListCursor {
   published_at: string | null;
@@ -49,12 +53,14 @@ interface RealtimePayload {
     type?: unknown;
     status?: unknown;
     user_id?: unknown;
+    source_id?: unknown;
   } | null;
 }
 
 export interface RealtimeMergeOptions {
   type: FeedTypeFilter;
   status: FeedStatusFilter;
+  source?: FeedSourceFilter;
   userId?: string;
   hasMore?: boolean;
   windowTail?: FeedListCursor | null;
@@ -75,13 +81,24 @@ export function quotePostgrestValue(value: string): string {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
+export function feedItemMatchesSource(
+  item: FeedItem,
+  source: FeedSourceFilter = FEED_SOURCE_ALL,
+) {
+  if (source === FEED_SOURCE_ALL) return true;
+  if (source === FEED_SOURCE_UNATTRIBUTED) return !item.source_id;
+  return item.source_id === source;
+}
+
 export function feedItemMatchesFilters(
   item: FeedItem,
   type: FeedTypeFilter,
   status: FeedStatusFilter,
+  source: FeedSourceFilter = FEED_SOURCE_ALL,
 ) {
   return (type === "all" || item.type === type) &&
-    (status === "all" || item.status === status);
+    (status === "all" || item.status === status) &&
+    feedItemMatchesSource(item, source);
 }
 
 export function compareFeedItems(a: FeedItem, b: FeedItem) {
@@ -126,10 +143,12 @@ function shouldMergeIntoLoadedWindow(
 
 function oldPayloadHasFilterColumns(
   old: RealtimePayload["old"],
+  needsSource: boolean,
 ): old is RealtimePayload["old"] & { type: FeedItemType; status: FeedItemStatus } {
   return !!old &&
     typeof old.type === "string" &&
-    typeof old.status === "string";
+    typeof old.status === "string" &&
+    (!needsSource || old.source_id === null || typeof old.source_id === "string");
 }
 
 function oldItemFromPayload(
@@ -140,6 +159,7 @@ function oldItemFromPayload(
     user_id: typeof old.user_id === "string" ? old.user_id : "",
     type: old.type,
     status: old.status,
+    source_id: typeof old.source_id === "string" ? old.source_id : null,
     title: "",
     payload: {},
     created_at: "",
@@ -147,7 +167,10 @@ function oldItemFromPayload(
   };
 }
 
-type EqChain = { eq: (column: string, value: string) => EqChain };
+type EqChain = {
+  eq: (column: string, value: string) => EqChain;
+  is: (column: string, value: null) => EqChain;
+};
 
 export function applyFeedItemListFilters<Q extends EqChain>(
   query: Q,
@@ -155,11 +178,17 @@ export function applyFeedItemListFilters<Q extends EqChain>(
     userId: string;
     type: FeedTypeFilter;
     status: FeedStatusFilter;
+    source?: FeedSourceFilter;
   },
 ): Q {
   let next: EqChain = query.eq("user_id", params.userId);
   if (params.type !== "all") next = next.eq("type", params.type);
   if (params.status !== "all") next = next.eq("status", params.status);
+  if (params.source === FEED_SOURCE_UNATTRIBUTED) {
+    next = next.is("source_id", null);
+  } else if (params.source && params.source !== FEED_SOURCE_ALL) {
+    next = next.eq("source_id", params.source);
+  }
   return next as Q;
 }
 
@@ -247,7 +276,8 @@ export function mergeRealtimeFeedItem(
     return { items: current, countDelta: 0, refetch: true, refetchCount: false };
   }
 
-  const newMatches = feedItemMatchesFilters(row, options.type, options.status);
+  const source = options.source ?? FEED_SOURCE_ALL;
+  const newMatches = feedItemMatchesFilters(row, options.type, options.status, source);
   const existingIndex = current.findIndex((item) => item.id === row.id);
   const mergeIntoList = newMatches && (
     existingIndex !== -1 || shouldMergeIntoLoadedWindow(row, options)
@@ -286,7 +316,7 @@ export function mergeRealtimeFeedItem(
     };
   }
 
-  if (!oldPayloadHasFilterColumns(payload.old)) {
+  if (!oldPayloadHasFilterColumns(payload.old, source !== FEED_SOURCE_ALL)) {
     return {
       items: nextItems(),
       countDelta: 0,
@@ -299,6 +329,7 @@ export function mergeRealtimeFeedItem(
     oldItemFromPayload(payload.old),
     options.type,
     options.status,
+    source,
   );
   const countDelta = (newMatches ? 1 : 0) - (oldMatches ? 1 : 0);
   return {
@@ -460,11 +491,7 @@ function applyArchiveExclusions<Q extends NeqChain>(query: Q): Q {
 
 function scopedFeedQuery<T>(
   query: T,
-  params: {
-    userId: string;
-    type: FeedTypeFilter;
-    status: FeedStatusFilter;
-  },
+  params: FeedScope,
   extras?: {
     cursor?: FeedListCursor | null;
     olderThanDays?: number | null;
@@ -498,6 +525,7 @@ interface FeedScope {
   userId: string;
   type: FeedTypeFilter;
   status: FeedStatusFilter;
+  source?: FeedSourceFilter;
 }
 
 const emptyInbox = {
@@ -513,7 +541,9 @@ type TriageStatus = Extract<FeedItemStatus, "new" | "triaged" | "archived">;
 
 function mountInbox(scope: FeedScope, publish: (inbox: FeedInbox) => void) {
   const { userId, type, status } = scope;
-  const cacheKey = cacheKeyForList("feed_items", `${userId}:${type}:${status}`);
+  const source = scope.source ?? FEED_SOURCE_ALL;
+  const scopeSuffix = source === FEED_SOURCE_ALL ? "" : `:${source}`;
+  const cacheKey = cacheKeyForList("feed_items", `${userId}:${type}:${status}${scopeSuffix}`);
   let inbox = emptyInbox;
   let active = true;
   let serverCursor: FeedListCursor | null = null;
@@ -632,7 +662,7 @@ function mountInbox(scope: FeedScope, publish: (inbox: FeedInbox) => void) {
   };
 
   const subscription = supabase
-    .channel(`feed_items_inbox_${userId}_${type}_${status}`)
+    .channel(`feed_items_inbox_${userId}_${type}_${status}${scopeSuffix.replace(":", "_")}`)
     .on("postgres_changes", {
       event: "*",
       schema: "public",
@@ -731,9 +761,10 @@ async function linkExistingPaper(
 
 export function useFeedItems(
   userId: string | undefined,
-  { type, status }: { type: FeedTypeFilter; status: FeedStatusFilter },
+  filters: { type: FeedTypeFilter; status: FeedStatusFilter; source?: FeedSourceFilter },
 ) {
-  const scopeKey = userId ? `${userId}:${type}:${status}` : "";
+  const { type, status, source = FEED_SOURCE_ALL } = filters;
+  const scopeKey = userId ? `${userId}:${type}:${status}:${source}` : "";
   const [state, setState] = useState({ scopeKey: "", inbox: emptyInbox });
   const inbox = state.scopeKey === scopeKey ? state.inbox : { ...emptyInbox, loading: !!userId };
   const activeInbox = useRef<ReturnType<typeof mountInbox> | null>(null);
@@ -744,13 +775,13 @@ export function useFeedItems(
 
   useEffect(() => {
     if (!userId) return;
-    const mounted = mountInbox({ userId, type, status }, (inbox) => setState({ scopeKey, inbox }));
+    const mounted = mountInbox({ userId, type, status, source }, (inbox) => setState({ scopeKey, inbox }));
     activeInbox.current = mounted;
     return () => {
       activeInbox.current = null;
       mounted.dispose();
     };
-  }, [scopeKey, status, type, userId]);
+  }, [scopeKey, source, status, type, userId]);
 
   const forUser = () => activeInbox.current?.userId === userId ? activeInbox.current : null;
   const reportError = (error: unknown, fallback: string) => {
@@ -796,7 +827,7 @@ export function useFeedItems(
 
   const archiveMatchingFeedItems = async (olderThanDays?: number | null) => {
     if (!userId || archiveRunning.current) return false;
-    const scope = { userId, type, status };
+    const scope = { userId, type, status, source };
     const cutoffDays = olderThanDays && Number.isFinite(olderThanDays) && olderThanDays > 0
       ? olderThanDays
       : null;
