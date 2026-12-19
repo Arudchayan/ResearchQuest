@@ -1,4 +1,4 @@
-import { Archive, Inbox, RefreshCw } from "lucide-react";
+import { Archive, Inbox, Plus, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import {
   FEED_ITEM_STATUSES,
@@ -10,6 +10,7 @@ import {
   type FeedTypeFilter,
   useFeedItems,
 } from "../../hooks/useFeedItems";
+import { useManualFeedLead, type ManualLeadDraft } from "../../hooks/useManualFeedLead";
 import { useFeedSources } from "../../hooks/useFeedSources";
 import { useAppStore } from "../../store/appStore";
 import type { FeedPromoteTarget, FeedSource } from "../../types/database";
@@ -20,6 +21,7 @@ import { Button } from "../ui/button";
 import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
 import { FeedItemCard } from "./FeedItemCard";
+import { FeedLeadForm } from "./FeedLeadForm";
 import { FeedSourcesPanel } from "./FeedSourcesPanel";
 
 const TYPE_LABELS: Record<FeedTypeFilter, string> = {
@@ -197,10 +199,83 @@ function FeedsInboxEmpty({
   );
 }
 
+function FeedHeaderActions({
+  addingLead,
+  onToggleAddLead,
+  onRefresh,
+}: {
+  addingLead: boolean;
+  onToggleAddLead: () => void;
+  onRefresh: () => void;
+}) {
+  const buttonClass =
+    "inline-flex items-center justify-center gap-2 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2";
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        onClick={onToggleAddLead}
+        aria-expanded={addingLead}
+        className={buttonClass}
+      >
+        <Plus className="h-4 w-4" aria-hidden="true" />
+        Add lead
+      </button>
+      <button type="button" onClick={onRefresh} className={buttonClass}>
+        <RefreshCw className="h-4 w-4" aria-hidden="true" />
+        Refresh
+      </button>
+    </div>
+  );
+}
+
+function FeedArchiveMatching({
+  olderThanDays,
+  onOlderThanDaysChange,
+  onArchive,
+  disabled,
+  archiving,
+}: {
+  olderThanDays: string;
+  onOlderThanDaysChange: (next: string) => void;
+  onArchive: () => void;
+  disabled: boolean;
+  archiving: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <label className="flex items-center gap-1.5 text-caption text-text-secondary">
+        Older than
+        <input
+          type="number"
+          min={1}
+          inputMode="numeric"
+          value={olderThanDays}
+          onChange={(event) => onOlderThanDaysChange(event.target.value)}
+          placeholder="days"
+          aria-label="Archive items older than N days"
+          className="w-16 rounded-lg border border-border-moderate bg-bg-surface px-2 py-1 text-caption text-text-primary shadow-sm"
+        />
+        days
+      </label>
+      <button
+        type="button"
+        onClick={onArchive}
+        disabled={disabled}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1.5 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
+      >
+        <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+        {archiving ? "Archiving…" : "Archive all matching"}
+      </button>
+    </div>
+  );
+}
+
 export function FeedsView() {
   const [type, setType] = useState<FeedTypeFilter>("all");
   const [status, setStatus] = useState<FeedStatusFilter>("new");
   const [source, setSource] = useState<FeedSourceFilter>(FEED_SOURCE_ALL);
+  const [addingLead, setAddingLead] = useState(false);
   const [olderThanDays, setOlderThanDays] = useState("");
   const userId = useAppStore((state) => state.user?.id);
   const feedSources = useFeedSources(userId);
@@ -222,6 +297,18 @@ export function FeedsView() {
     loadOlderFeedItems,
     archiveMatchingFeedItems,
   } = useFeedItems(userId, { type, status, source });
+
+  const manualLead = useManualFeedLead(userId);
+  const handleSaveLead = async (draft: ManualLeadDraft) => {
+    const created = await manualLead.createLead(
+      draft,
+      feedSources.sources.map((source) => source.id),
+    );
+    if (!created) return false;
+    setAddingLead(false);
+    void refreshFeedItems();
+    return true;
+  };
 
   const handlePromote = (itemId: string, target: FeedPromoteTarget) => {
     void promoteFeedItem(itemId, target);
@@ -249,14 +336,11 @@ export function FeedsView() {
           }
           description="Triage incoming leads and turn them into papers, tasks, or notes."
           actions={
-            <button
-              type="button"
-              onClick={() => void refreshFeedItems()}
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
-            >
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              Refresh
-            </button>
+            <FeedHeaderActions
+              addingLead={addingLead}
+              onToggleAddLead={() => setAddingLead((open) => !open)}
+              onRefresh={() => void refreshFeedItems()}
+            />
           }
         />
 
@@ -266,9 +350,19 @@ export function FeedsView() {
           className="rounded-xl border border-gold-strong/30 bg-gold-soft px-4 py-3 text-small text-text-secondary"
         >
           <strong className="font-semibold text-text-primary">Alpha:</strong>{" "}
-          Items arrive from a connected agent or API key, even without a linked source.
+          Items arrive from a connected agent or API key, or you can add a lead
+          by hand, even without a linked source.
           Adding a source does not start automatic RSS ingestion.
         </div>
+
+        {addingLead && (
+          <FeedLeadForm
+            sources={feedSources.sources}
+            saving={manualLead.saving}
+            onSave={handleSaveLead}
+            onCancel={() => setAddingLead(false)}
+          />
+        )}
 
         <FeedSourcesPanel feedSources={feedSources} />
 
@@ -295,31 +389,13 @@ export function FeedsView() {
                 : `${items.length} of ${totalCount} item${totalCount === 1 ? "" : "s"}`}
             </p>
             {canArchiveMatching && (
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-1.5 text-caption text-text-secondary">
-                  Older than
-                  <input
-                    type="number"
-                    min={1}
-                    inputMode="numeric"
-                    value={olderThanDays}
-                    onChange={(event) => setOlderThanDays(event.target.value)}
-                    placeholder="days"
-                    aria-label="Archive items older than N days"
-                    className="w-16 rounded-lg border border-border-moderate bg-bg-surface px-2 py-1 text-caption text-text-primary shadow-sm"
-                  />
-                  days
-                </label>
-                <button
-                  type="button"
-                  onClick={handleArchiveAllMatching}
-                  disabled={archiving || loading}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1.5 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
-                >
-                  <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                  {archiving ? "Archiving…" : "Archive all matching"}
-                </button>
-              </div>
+              <FeedArchiveMatching
+                olderThanDays={olderThanDays}
+                onOlderThanDaysChange={setOlderThanDays}
+                onArchive={handleArchiveAllMatching}
+                disabled={archiving || loading}
+                archiving={archiving}
+              />
             )}
           </div>
 

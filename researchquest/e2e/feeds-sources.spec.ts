@@ -101,3 +101,45 @@ test("Feeds labels each lead's source and filters counts and bulk archive by sou
   await expect(count).toHaveText("4 of 4 items");
   await expect(inbox.getByRole("heading", { name: "Alpha one" })).toBeVisible();
 });
+
+test("Feeds saves a manual lead, then triages it; cancel and an invalid URL create nothing", async ({ page, context }) => {
+  const inbox = await openFeeds(page, context, {
+    sources: [{ id: "src-alpha", name: "Alpha feed" }],
+  });
+  const count = inbox.getByRole("status").filter({ hasText: /of \d+ items?|Loading/ });
+  const leadCount = () => page.evaluate(async (path) => {
+    const { demoSupabase } = await import(path);
+    const { count } = await demoSupabase.from("feed_items").select("id", { count: "exact", head: true });
+    return count;
+  }, MODULE_PATH);
+  await expect(inbox.getByText("Nothing matches these filters")).toBeVisible();
+
+  const form = page.getByRole("form", { name: "Add a lead manually" });
+  await page.getByRole("button", { name: "Add lead" }).click();
+  await form.getByLabel("Lead title").fill("Abandoned lead");
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(form).toHaveCount(0);
+  expect(await leadCount()).toBe(0);
+
+  await page.getByRole("button", { name: "Add lead" }).click();
+  await form.getByLabel("Lead title").fill("Bad link lead");
+  await form.getByLabel("Lead URL (optional)").fill("javascript:alert(1)");
+  await form.getByRole("button", { name: "Save lead" }).click();
+  await expect(form.getByRole("alert")).toContainText(/url/i);
+  expect(await leadCount()).toBe(0);
+
+  await form.getByLabel("Lead title").fill("Manual survey lead");
+  await form.getByLabel("Lead type").selectOption("news");
+  await form.getByLabel("Source").selectOption({ label: "Alpha feed" });
+  await form.getByLabel("Lead URL (optional)").fill("https://example.org/survey");
+  await form.getByRole("button", { name: "Save lead" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(count).toHaveText("1 of 1 item");
+  const card = inbox.locator("article", { has: page.getByRole("heading", { name: "Manual survey lead" }) });
+  await expect(card).toContainText("Source: Alpha feed");
+  await expect(card.getByRole("link", { name: /open source/i })).toHaveAttribute("href", "https://example.org/survey");
+  expect(await leadCount()).toBe(1);
+
+  await card.getByRole("button", { name: "Mark Manual survey lead as triaged" }).click();
+  await expect(inbox.getByRole("heading", { name: "Manual survey lead" })).toHaveCount(0);
+});

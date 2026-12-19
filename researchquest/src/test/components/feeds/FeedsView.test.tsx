@@ -187,6 +187,31 @@ describe("FeedsView", () => {
     expect(lastScope()).toBe("unattributed");
   });
 
+  it("keeps the manual lead form closed until asked and cancels without saving", async () => {
+    const user = userEvent.setup();
+    render(<FeedsView />);
+    expect(screen.queryByRole("form", { name: "Add a lead manually" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Add lead" }));
+    const form = screen.getByRole("form", { name: "Add a lead manually" });
+    await user.type(within(form).getByLabelText("Lead title"), "Half typed");
+    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("form", { name: "Add a lead manually" })).not.toBeInTheDocument();
+    expect(hookState.refreshFeedItems).not.toHaveBeenCalled();
+  });
+
+  it("blocks an invalid lead URL with an inline error", async () => {
+    const user = userEvent.setup();
+    render(<FeedsView />);
+    await user.click(screen.getByRole("button", { name: "Add lead" }));
+    const form = screen.getByRole("form", { name: "Add a lead manually" });
+    await user.type(within(form).getByLabelText("Lead title"), "Bad link");
+    await user.type(within(form).getByLabelText("Lead URL (optional)"), "javascript:alert(1)");
+    await user.click(within(form).getByRole("button", { name: "Save lead" }));
+    expect(await within(form).findByRole("alert")).toHaveTextContent(/url/i);
+    expect(hookState.refreshFeedItems).not.toHaveBeenCalled();
+  });
+
   it("shows the exact filtered count, not the loaded page length", () => {
     hookState.totalCount = 859;
     hookState.hasMore = true;
