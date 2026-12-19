@@ -1,6 +1,6 @@
 /**
  * Static audit for the effective save_idea_with_links definition
- * (1796912606_idea_research_details, which extends 1765500000's invoker form).
+ * (1796912607_idea_research_details, which extends 1765500000's invoker form).
  *
  * Advisor 0029 flagged public.save_idea_with_links as a SECURITY DEFINER RPC
  * executable by `authenticated`. The last CREATE FUNCTION in migration order
@@ -54,13 +54,13 @@ async function effectiveDefinition(): Promise<{ file: string; sql: string }> {
 describe("save_idea_with_links (effective definition)", () => {
   it("is defined last by the idea research details migration", async () => {
     const def = await effectiveDefinition();
-    expect(def.file).toBe("1796912606_idea_research_details.sql");
+    expect(def.file).toBe("1796912607_idea_research_details.sql");
   });
 
   it("drops the previous 7-argument overload so named RPC calls stay unambiguous", async () => {
     const migrations = await loadMigrations();
     const migration = migrations.find(
-      (file) => file.name === "1796912606_idea_research_details.sql",
+      (file) => file.name === "1796912607_idea_research_details.sql",
     );
     expect(migration?.sql).toMatch(
       /DROP\s+FUNCTION\s+IF\s+EXISTS\s+public\.save_idea_with_links\s*\(\s*uuid\s*,\s*uuid\s*,\s*text\s*,\s*text\s*,\s*text\s*,\s*text\[\]\s*,\s*text\[\]\s*\)/i,
@@ -146,7 +146,7 @@ describe("save_idea_with_links (effective definition)", () => {
   it("revokes EXECUTE from PUBLIC and anon and grants authenticated", async () => {
     const migrations = await loadMigrations();
     const migration = migrations.find(
-      (file) => file.name === "1796912606_idea_research_details.sql",
+      (file) => file.name === "1796912607_idea_research_details.sql",
     );
     expect(migration).toBeDefined();
     const statements = migration!.sql.split(";");
