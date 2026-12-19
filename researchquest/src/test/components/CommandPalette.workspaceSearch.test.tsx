@@ -173,4 +173,18 @@ describe("CommandPalette workspace search", () => {
     expect(screen.getAllByText("Tag matched")).toHaveLength(2);
     expect(screen.queryByRole("option", { name: /Reading C/ })).not.toBeInTheDocument();
   });
+
+  it("matches a loaded paper's author when the RPC is unavailable", async () => {
+    mockPapers = [
+      { id: "p1", title: "Deep Residual Learning", authors: ["Kaiming He", "Xiangyu Zhang"] },
+      { id: "p2", title: "Unrelated Work", authors: ["Someone Else"] },
+    ];
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("Zhang");
+
+    const hit = await screen.findByRole("option", { name: /Deep Residual Learning/ });
+    expect(hit).toHaveTextContent("Author matched");
+    expect(screen.queryByRole("option", { name: /Unrelated Work/ })).not.toBeInTheDocument();
+  });
 });

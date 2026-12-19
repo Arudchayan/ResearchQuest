@@ -48,9 +48,11 @@ interface SearchEntry {
   /** Long-form text, searched only for quoted exact-phrase queries. */
   body?: string | null;
   /** Why the entry matched when it was not the title. */
-  matched?: "phrase" | "tag";
+  matched?: "phrase" | "tag" | "author";
   /** Saved note tags, matched exactly (case-insensitive). */
   tags?: string[];
+  /** Paper authors, indexed for the local fallback. */
+  authors?: string[];
 }
 
 function paperEntry(paper: Paper): SearchEntry {
@@ -60,6 +62,7 @@ function paperEntry(paper: Paper): SearchEntry {
     label: paper.title || "Untitled Paper",
     doi: paper.doi,
     body: paper.abstract,
+    authors: paper.authors,
   };
 }
 
@@ -80,6 +83,8 @@ const TOKEN_MATCH_SCORE = 5;
 const MAX_QUERY_TOKENS = 8;
 /** An exact tag hit ranks under a title substring but above token matches. */
 const TAG_MATCH_SCORE = 8;
+/** An author hit ranks under title hits and exact tags. */
+const AUTHOR_MATCH_SCORE = 6;
 
 /**
  * Rank a client-side label against the query (higher is better, < 0 is no
@@ -137,6 +142,10 @@ function rankEntry(
     if (titleScore >= 0) return { score: titleScore };
     if (entry.tags?.some((tag) => tag.trim().toLowerCase() === needle)) {
       return { score: TAG_MATCH_SCORE, matched: "tag" };
+    }
+    const authors = entry.authors?.join(" ").toLowerCase();
+    if (authors && (authors.includes(needle) || matchesAllTokens(authors, needle))) {
+      return { score: AUTHOR_MATCH_SCORE, matched: "author" };
     }
     return { score: -1 };
   }
@@ -228,6 +237,9 @@ function SearchResultsGroup({ entries, onSelect }: {
               )}
               {entry.matched === "tag" && (
                 <span className="command-palette-snippet">Tag matched</span>
+              )}
+              {entry.matched === "author" && (
+                <span className="command-palette-snippet">Author matched</span>
               )}
               {entry.matched === "phrase" && (
                 <span className="command-palette-snippet">Exact phrase matched in text</span>
