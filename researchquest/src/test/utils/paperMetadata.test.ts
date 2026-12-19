@@ -11,7 +11,11 @@ import {
   generateHarvard,
   generateMLA,
 } from "../../utils/citation";
-import { convertPapersToCSV, convertPapersToMarkdown } from "../../utils/export";
+import {
+  convertPapersToCSV,
+  convertPapersToJSON,
+  convertPapersToMarkdown,
+} from "../../utils/export";
 import { parseBibTeX } from "../../utils/bibtexParser";
 import type { Paper } from "../../types/database";
 
@@ -155,5 +159,16 @@ describe("paper work types in bibliography output", () => {
     expect(parsed?.type).toBe("inproceedings");
     expect(buildPaperPayloadFromBibTeX(parsed!).work_type).toBe("proceedings-article");
     expect(buildPaperPayloadFromBibTeX(parsed!).venue).toBe("Proc. Example");
+  });
+});
+
+describe("multi-paragraph abstracts in structured exports", () => {
+  const abstract = "First paragraph.\n\nSecond paragraph.";
+  const paper = toPaper({ title: "Two paragraphs", authors: ["Ada Lovelace"], abstract });
+
+  it("keeps both paragraphs in JSON, Markdown and CSV", () => {
+    expect(JSON.parse(convertPapersToJSON([paper]))[0].abstract).toBe(abstract);
+    expect(convertPapersToMarkdown([paper])).toContain(`\n\n${abstract}`);
+    expect(convertPapersToCSV([paper])).toContain(`"${abstract}"`);
   });
 });

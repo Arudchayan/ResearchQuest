@@ -672,6 +672,23 @@ describe("AddPaperView Component", () => {
       });
     });
 
+    it("sends a multiline abstract with its paragraph break intact", async () => {
+      await openManual();
+      await userEvent.type(
+        screen.getByLabelText("Abstract"),
+        "First paragraph.{Enter}{Enter}Second paragraph.",
+      );
+      await userEvent.click(screen.getByRole("button", { name: /add paper/i }));
+
+      await waitFor(() => {
+        expect(mockOnAdd).toHaveBeenCalledWith({
+          title: "Workshop paper",
+          authors: [],
+          abstract: "First paragraph.\n\nSecond paragraph.",
+        });
+      });
+    });
+
     it("rejects a malformed year without saving", async () => {
       await openManual();
       await userEvent.type(screen.getByLabelText("Publication year"), "19x9");

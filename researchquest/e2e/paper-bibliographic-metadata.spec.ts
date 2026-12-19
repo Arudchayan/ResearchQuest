@@ -47,3 +47,26 @@ test("a manually captured 2019 proceedings paper keeps its year and venue after 
   await expect(citation.locator("pre")).toContainText("(2019)");
   await expect(citation.locator("pre")).toContainText("Proceedings of the Example Symposium.");
 });
+
+test("a two-paragraph abstract entered at capture time shows in detail and exports", async ({
+  page,
+}) => {
+  const add = await openManualEntry(page);
+  await add.getByLabel("Title", { exact: false }).first().fill("Two-paragraph capture");
+  await add.getByLabel("Abstract").fill("First paragraph.\n\nSecond paragraph.");
+  await add.getByRole("button", { name: "Add Paper" }).click();
+
+  const details = page.getByRole("dialog", { name: "Paper Details" });
+  await expect(details.getByRole("heading", { name: "Abstract", exact: true })).toBeVisible();
+  const body = details.locator("p", { hasText: "First paragraph." });
+  await expect(body).toHaveText("First paragraph.\n\nSecond paragraph.");
+
+  await details.getByRole("button", { name: "Export paper" }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "JSON" }).click();
+  const file = await (await download).createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of file) chunks.push(Buffer.from(chunk));
+  const exported = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  expect(exported[0].abstract).toBe("First paragraph.\n\nSecond paragraph.");
+});

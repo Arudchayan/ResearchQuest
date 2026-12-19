@@ -18,6 +18,7 @@ export const MANUAL_AUTHORS_MAX_LENGTH = 255;
 export const MANUAL_DOI_MAX_LENGTH = 500;
 export const MANUAL_URL_MAX_LENGTH = 500;
 export const MANUAL_VENUE_MAX_LENGTH = 500;
+export const MANUAL_ABSTRACT_MAX_LENGTH = 5000;
 
 interface ManualEntryTabProps {
   manualTitle: string;
@@ -34,10 +35,117 @@ interface ManualEntryTabProps {
   setManualVenue: (val: string) => void;
   manualType: string;
   setManualType: (val: string) => void;
+  manualAbstract: string;
+  setManualAbstract: (val: string) => void;
   onAdd: () => Promise<void>;
   loading: boolean;
   errors: ManualEntryErrors;
   clearFieldError: (field: keyof ManualEntryErrors) => void;
+}
+
+interface ManualBibliographicFieldsProps {
+  year: string;
+  setYear: (val: string) => void;
+  venue: string;
+  setVenue: (val: string) => void;
+  type: string;
+  setType: (val: string) => void;
+  abstract: string;
+  setAbstract: (val: string) => void;
+  yearError?: string;
+  yearRef: React.RefObject<HTMLInputElement | null>;
+  clearFieldError: (field: keyof ManualEntryErrors) => void;
+}
+
+function ManualBibliographicFields({
+  year,
+  setYear,
+  venue,
+  setVenue,
+  type,
+  setType,
+  abstract,
+  setAbstract,
+  yearError,
+  yearRef,
+  clearFieldError,
+}: ManualBibliographicFieldsProps) {
+  return (
+    <>
+      <div>
+        <label htmlFor="manual-type" className="block text-sm font-medium mb-1">Type</label>
+        <select
+          id="manual-type"
+          value={type}
+          onChange={(e) => setType(e.target.value)}
+          className="w-full px-3 py-2 border rounded-lg bg-bg-base"
+        >
+          <option value="">Not specified</option>
+          {PAPER_WORK_TYPES.map((workType) => (
+            <option key={workType} value={workType}>
+              {PAPER_WORK_TYPE_LABELS[workType]}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-[8rem_1fr]">
+        <div>
+          <label htmlFor="manual-year" className="block text-sm font-medium mb-1">Publication year</label>
+          <input
+            id="manual-year"
+            ref={yearRef}
+            type="text"
+            inputMode="numeric"
+            value={year}
+            onChange={(e) => {
+              setYear(e.target.value);
+              clearFieldError("year");
+            }}
+            maxLength={4}
+            aria-invalid={!!yearError}
+            aria-describedby={yearError ? "manual-year-error" : undefined}
+            placeholder="e.g., 2019"
+            className="w-full px-3 py-2 border rounded-lg bg-bg-base"
+          />
+          {yearError && (
+            <p id="manual-year-error" role="alert" className="mt-1 text-sm text-destructive">
+              {yearError}
+            </p>
+          )}
+        </div>
+        <div>
+          <label htmlFor="manual-venue" className="block text-sm font-medium mb-1">Venue</label>
+          <input
+            id="manual-venue"
+            type="text"
+            value={venue}
+            onChange={(e) => setVenue(e.target.value)}
+            maxLength={MANUAL_VENUE_MAX_LENGTH}
+            placeholder="Journal, proceedings or other venue"
+            className="w-full px-3 py-2 border rounded-lg bg-bg-base"
+          />
+        </div>
+      </div>
+
+      <div>
+        <label htmlFor="manual-abstract" className="block text-sm font-medium mb-1">Abstract</label>
+        <textarea
+          id="manual-abstract"
+          value={abstract}
+          onChange={(e) => setAbstract(e.target.value)}
+          rows={6}
+          maxLength={MANUAL_ABSTRACT_MAX_LENGTH}
+          aria-describedby="manual-abstract-count"
+          placeholder="Paste or type the abstract. Paragraph breaks are kept."
+          className="w-full px-3 py-2 border rounded-lg bg-bg-base resize-y"
+        />
+        <p id="manual-abstract-count" aria-live="polite" className="mt-1 text-xs text-text-secondary">
+          {abstract.length}/{MANUAL_ABSTRACT_MAX_LENGTH}
+        </p>
+      </div>
+    </>
+  );
 }
 
 export function ManualEntryTab({
@@ -55,6 +163,8 @@ export function ManualEntryTab({
   setManualVenue,
   manualType,
   setManualType,
+  manualAbstract,
+  setManualAbstract,
   onAdd,
   loading,
   errors,
@@ -191,61 +301,19 @@ export function ManualEntryTab({
         )}
       </div>
 
-      <div>
-        <label htmlFor="manual-type" className="block text-sm font-medium mb-1">Type</label>
-        <select
-          id="manual-type"
-          value={manualType}
-          onChange={(e) => setManualType(e.target.value)}
-          className="w-full px-3 py-2 border rounded-lg bg-bg-base"
-        >
-          <option value="">Not specified</option>
-          {PAPER_WORK_TYPES.map((type) => (
-            <option key={type} value={type}>
-              {PAPER_WORK_TYPE_LABELS[type]}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-[8rem_1fr]">
-        <div>
-          <label htmlFor="manual-year" className="block text-sm font-medium mb-1">Publication year</label>
-          <input
-            id="manual-year"
-            ref={yearRef}
-            type="text"
-            inputMode="numeric"
-            value={manualYear}
-            onChange={(e) => {
-              setManualYear(e.target.value);
-              clearFieldError("year");
-            }}
-            maxLength={4}
-            aria-invalid={!!errors.year}
-            aria-describedby={errors.year ? "manual-year-error" : undefined}
-            placeholder="e.g., 2019"
-            className="w-full px-3 py-2 border rounded-lg bg-bg-base"
-          />
-          {errors.year && (
-            <p id="manual-year-error" role="alert" className="mt-1 text-sm text-destructive">
-              {errors.year}
-            </p>
-          )}
-        </div>
-        <div>
-          <label htmlFor="manual-venue" className="block text-sm font-medium mb-1">Venue</label>
-          <input
-            id="manual-venue"
-            type="text"
-            value={manualVenue}
-            onChange={(e) => setManualVenue(e.target.value)}
-            maxLength={MANUAL_VENUE_MAX_LENGTH}
-            placeholder="Journal, proceedings or other venue"
-            className="w-full px-3 py-2 border rounded-lg bg-bg-base"
-          />
-        </div>
-      </div>
+      <ManualBibliographicFields
+        year={manualYear}
+        setYear={setManualYear}
+        venue={manualVenue}
+        setVenue={setManualVenue}
+        type={manualType}
+        setType={setManualType}
+        abstract={manualAbstract}
+        setAbstract={setManualAbstract}
+        yearError={errors.year}
+        yearRef={yearRef}
+        clearFieldError={clearFieldError}
+      />
 
       {errors.submit && (
         <div role="alert" className="p-4 bg-destructive-bg border border-destructive/20 text-destructive rounded-lg">

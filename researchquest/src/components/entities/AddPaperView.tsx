@@ -136,6 +136,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
   const [manualYear, setManualYear] = useState("");
   const [manualVenue, setManualVenue] = useState("");
   const [manualType, setManualType] = useState("");
+  const [manualAbstract, setManualAbstract] = useState("");
   const [manualLoading, setManualLoading] = useState(false);
   const [manualErrors, setManualErrors] = useState<ManualEntryErrors>({});
   const [hasSearchedDOI, setHasSearchedDOI] = useState(false);
@@ -303,6 +304,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
       }
     }
     const trimmedVenue = manualVenue.trim();
+    const trimmedAbstract = manualAbstract.trim();
     setManualErrors({});
     setManualLoading(true);
     try {
@@ -314,12 +316,13 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
         ...(trimmedYear ? { publication_date: trimmedYear } : {}),
         ...(trimmedVenue ? { venue: trimmedVenue } : {}),
         ...(manualType ? { work_type: manualType } : {}),
+        ...(trimmedAbstract ? { abstract: trimmedAbstract } : {}),
       };
       const created = await onAdd(paperData);
       if (created) {
         showSuccess("Paper added successfully", created);
         setManualTitle(""); setManualAuthors(""); setManualDoi(""); setManualUrl("");
-        setManualYear(""); setManualVenue(""); setManualType("");
+        setManualYear(""); setManualVenue(""); setManualType(""); setManualAbstract("");
       }
     } catch (err) {
       setManualErrors({ submit: "Failed to add paper." });
@@ -362,7 +365,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
               !manualLoading &&
               Object.values(manualErrors).every((value) => !value) &&
               !manualTitle.trim()
-            ? "Add a title first; authors, DOI, source URL, year, and venue are optional but help keep the record traceable."
+            ? "Add a title first; authors, DOI, source URL, year, venue, and abstract are optional but help keep the record traceable."
             : null;
 
   return (
@@ -555,6 +558,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
               manualYear={manualYear} setManualYear={setManualYear}
               manualVenue={manualVenue} setManualVenue={setManualVenue}
               manualType={manualType} setManualType={setManualType}
+              manualAbstract={manualAbstract} setManualAbstract={setManualAbstract}
               onAdd={handleManualAdd}
               loading={manualLoading}
               errors={manualErrors}
