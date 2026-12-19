@@ -89,13 +89,16 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   dirtyRef.current = isDirty;
   // A changed draft is pending until an acknowledged write matches it; a
   // failed write stays an error until the next attempt starts.
-  const displayedSaveState: DisplaySaveState = saveState === "error" ? "error" : isDirty ? "pending" : saveState;
+  const isOverLimit = content.length > NOTE_BODY_MAX_LENGTH;
+  const displayedSaveState: DisplaySaveState = isOverLimit ? "too-long" : saveState === "error" ? "error" : isDirty ? "pending" : saveState;
 
   // Auto-save on a note-id key, not selectedNote object identity. Skips clean
   // drafts; the unmount flush below covers in-app note switches (the view
   // remounts this component per note id via key).
   useEffect(() => {
-    if (!selectedNote?.id || !userId || !dirtyRef.current) return;
+    // An over-limit draft is kept in the editor; the footer explains the cap
+    // and autosave resumes once the body is short enough.
+    if (!selectedNote?.id || !userId || !dirtyRef.current || content.length > NOTE_BODY_MAX_LENGTH) return;
     // Re-check at fire time: Save now may already have written this revision.
     const timer = setTimeout(() => { if (dirtyRef.current) void saveNoteRef.current(); }, 1000);
     return () => clearTimeout(timer);
@@ -191,7 +194,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
           toggleZenMode={toggleZenMode}
        />
 
-      <EditorFooter wordCount={wordCount} readingTime={readingTime} />
+      <EditorFooter wordCount={wordCount} readingTime={readingTime} characterCount={content.length} />
 
       <LinkDialog
         isOpen={linkDialogOpen}

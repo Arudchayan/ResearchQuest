@@ -142,4 +142,23 @@ describe("MarkdownEditor autosave dirty-check", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
     expect(useAppStore.getState().notes[0]).toBe(before);
   });
+
+  it("names the 100,000 character cap for an over-limit draft, keeps it, and saves once reduced", async () => {
+    render(<MarkdownEditor />);
+    const area = screen.getByTestId("codemirror-mock");
+    fireEvent.change(area, { target: { value: "x".repeat(101000) } });
+
+    expect(screen.getByTestId("note-size-notice")).toHaveTextContent("1,000 characters over the 100,000 character limit");
+    expect(screen.getByText("Too long to save")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save now" })).toBeDisabled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(useAppStore.getState().notes[0]?.markdown_body).toBe("Kept body");
+    expect((area as HTMLTextAreaElement).value).toHaveLength(101000);
+
+    fireEvent.change(area, { target: { value: "y".repeat(99000) } });
+    expect(screen.getByTestId("note-size-notice")).toHaveTextContent("1,000 of 100,000 characters remaining");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(useAppStore.getState().notes[0]?.markdown_body).toHaveLength(99000);
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+  });
 });
