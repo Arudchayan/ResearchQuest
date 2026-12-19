@@ -24,7 +24,6 @@ describe("local demo badge storage", () => {
       research_achievements: [{ user_id: ownerA, achievement_type: "task_warrior", xp_awarded: 500 }],
       xp_activities: [],
     }));
-    expect(reloadDemoTablesFromStorage()).toBe(true);
   });
   afterEach(() => {
     localStorage.removeItem(DEMO_TABLES_STORAGE_KEY);
@@ -35,6 +34,7 @@ describe("local demo badge storage", () => {
   it("derives the threshold from a real local task update and survives reload without an award write", async () => {
     const fetch = vi.fn().mockRejectedValue(new Error("Unexpected network call"));
     vi.stubGlobal("fetch", fetch);
+    expect(reloadDemoTablesFromStorage()).toBe(true);
     expect(readDemoBadges(ownerA)).not.toContain("task_warrior");
     const { error } = await demoSupabase.from("tasks").update({ completed: true }).eq("id", `${ownerA}-task-24`);
     expect(error).toBeNull();
