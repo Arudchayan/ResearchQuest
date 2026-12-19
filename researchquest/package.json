@@ -52,7 +52,7 @@
     "@radix-ui/react-slot": "^1.1.1",
     "@radix-ui/react-tabs": "^1.2.1",
     "@radix-ui/react-tooltip": "^1.4.1",
-    "@supabase/supabase-js": "^2.117.2",
+    "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/typography": "^0.5.20",
     "@tanstack/react-virtual": "^3.14.32",
     "@uiw/codemirror-theme-github": "^4.25.11",
