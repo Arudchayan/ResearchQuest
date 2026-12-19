@@ -263,4 +263,33 @@ describe("CommandPalette workspace search", () => {
     );
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
+
+  it("labels degraded results as limited and retries a failed search", async () => {
+    mockNotes = [{ id: "n1", title: "Marsh notes", markdown_body: "" }];
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("marsh");
+
+    expect(await screen.findByText(/Limited results/)).toBeVisible();
+    expect(screen.getByRole("option", { name: /Marsh notes/ })).toBeVisible();
+
+    mocks.rpc.mockResolvedValueOnce({ data: [], error: null });
+    fireEvent.click(screen.getByRole("button", { name: "Retry search" }));
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(/Limited results/)).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Retry search" })).not.toBeInTheDocument();
+  });
+
+  it("does not show the limited label when the search succeeds with no account matches", async () => {
+    mocks.rpc.mockResolvedValue({ data: [], error: null });
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("marsh");
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.queryByText("Searching your workspace…")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/Limited results/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry search" })).not.toBeInTheDocument();
+  });
 });

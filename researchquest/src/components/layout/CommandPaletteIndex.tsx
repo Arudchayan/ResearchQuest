@@ -281,6 +281,7 @@ export function CommandPaletteIndex({
   onOpenDataManagement: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
   const [remote, setRemote] = useState<{
     userId: string;
     query: string;
@@ -334,6 +335,12 @@ export function CommandPaletteIndex({
   const remotePaper = currentRemote?.paper ?? null;
   // The latest query has not settled yet: local matches are usable meanwhile.
   const searching = !!trimmedQuery && !!userId && !currentRemote;
+  // A settled request failure (null rows) is not the same as zero matches.
+  const limited = !!currentRemote && currentRemote.rows === null;
+  const retrySearch = () => {
+    setRemote(null);
+    setRetryCount((count) => count + 1);
+  };
 
   useEffect(() => {
     if (!trimmedQuery || !userId) return;
@@ -349,7 +356,7 @@ export function CommandPaletteIndex({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [trimmedQuery, userId, doiQuery]);
+  }, [trimmedQuery, userId, doiQuery, retryCount]);
 
   // Navigation handlers using App's custom routing
   const handleNavigate = (view: AppView) => {
@@ -621,6 +628,23 @@ export function CommandPaletteIndex({
             className="command-palette-snippet px-3 py-2"
           >
             Searching your workspace…
+          </div>
+        )}
+
+        {limited && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="command-palette-snippet flex items-center justify-between gap-2 px-3 py-2"
+          >
+            <span>Limited results: workspace content search is unavailable, showing local title matches only.</span>
+            <button
+              type="button"
+              className="shrink-0 underline"
+              onClick={retrySearch}
+            >
+              Retry search
+            </button>
           </div>
         )}
 
