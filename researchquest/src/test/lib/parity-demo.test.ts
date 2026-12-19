@@ -53,6 +53,50 @@ describe("demo parity harness (item 49)", () => {
     }
   });
 
+  it("global_search treats quoted text as an exact phrase", async () => {
+    const { data: notes } = await demoSupabase
+      .from("notes")
+      .select("*")
+      .eq("user_id", DEMO_USER_ID);
+    const note = (notes as Array<Record<string, unknown>>).find((row) =>
+      /\w+\s+\w+/.test(String(row.markdown_body ?? "")),
+    );
+    expect(note).toBeTruthy();
+    const [first, second] = String(note?.markdown_body)
+      .toLowerCase()
+      .match(/[a-z]{4,}\s+[a-z]{4,}/)![0]
+      .split(/\s+/);
+    const search = async (query: string) =>
+      ((await demoSupabase.rpc("global_search", {
+        search_user_id: DEMO_USER_ID,
+        search_query: query,
+        limit_count: 50,
+      })).data as Array<Record<string, unknown>>).map((row) => row.entity_id);
+
+    expect(await search(`"${first} ${second}"`)).toContain(note?.id);
+    expect(await search(`"${second} ${first}"`)).not.toContain(note?.id);
+    // Unquoted words stay order-insensitive.
+    expect(await search(`${second} ${first}`)).toContain(note?.id);
+  });
+
+  it("global_search matches note tags", async () => {
+    const { data: notes } = await demoSupabase
+      .from("notes")
+      .select("*")
+      .eq("user_id", DEMO_USER_ID);
+    const tagged = (notes as Array<Record<string, unknown>>).find(
+      (row) => Array.isArray(row.tags) && row.tags.length > 0,
+    );
+    if (!tagged) return;
+    const tag = String((tagged.tags as unknown[])[0]);
+    const { data } = await demoSupabase.rpc("global_search", {
+      search_user_id: DEMO_USER_ID,
+      search_query: tag,
+      limit_count: 50,
+    });
+    expect((data as Array<Record<string, unknown>>).map((row) => row.entity_id)).toContain(tagged.id);
+  });
+
   it("exposes global_search with the exact server RPC signature", async () => {
     const spec = GATEWAY_SURFACE.rpc.find((entry) => entry.name === "global_search");
     parityAssert(
