@@ -1,11 +1,11 @@
-import { AlertCircle, ArrowLeft, Check, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, Loader2, Pencil } from "lucide-react";
 import { useState } from "react";
-import type { SaveState } from "../hooks/useMarkdownEditor";
+import type { DisplaySaveState } from "../hooks/useMarkdownEditor";
 
 interface EditorHeaderProps {
   title: string;
   setTitle: (title: string) => void;
-  saveState: SaveState;
+  saveState: DisplaySaveState;
   onBackToList?: () => void;
 }
 
@@ -38,8 +38,9 @@ export function EditorHeader({ title, setTitle, saveState, onBackToList }: Edito
   );
 }
 
-function SaveStatus({ saveState }: { readonly saveState: SaveState }) {
+function SaveStatus({ saveState }: { readonly saveState: DisplaySaveState }) {
   switch (saveState) {
+    case "pending": return <div className="flex items-center gap-2 text-caption text-text-tertiary" role="status" aria-live="polite"><Pencil className="h-4 w-4" aria-hidden="true" /><span>Unsaved changes</span></div>;
     case "saving": return <div className="flex items-center gap-2 text-caption text-text-tertiary" role="status" aria-live="polite"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /><span>Saving</span></div>;
     case "saved": return <div className="flex items-center gap-2 text-caption text-success" role="status" aria-live="polite"><Check className="h-4 w-4" aria-hidden="true" /><span>Saved</span></div>;
     case "error": return <div className="flex items-center gap-2 text-caption text-destructive" role="alert"><AlertCircle className="h-4 w-4" aria-hidden="true" /><span>Couldn’t save</span></div>;

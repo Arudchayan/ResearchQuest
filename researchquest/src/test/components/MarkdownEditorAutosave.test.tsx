@@ -107,4 +107,19 @@ describe("MarkdownEditor autosave dirty-check", () => {
     });
     expect(useAppStore.getState().notes[0]?.tags).toEqual(["real-tag"]);
   });
+
+  it("shows unsaved changes immediately and Saved only after the write is acknowledged", async () => {
+    render(<MarkdownEditor />);
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId("codemirror-mock"), { target: { value: "Edited body" } });
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1200);
+    });
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+  });
 });

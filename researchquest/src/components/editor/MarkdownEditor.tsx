@@ -9,7 +9,7 @@ import { useAppStore } from "../../store/appStore";
 import type { Paper } from "../../types/database";
 
 // Hooks
-import { useMarkdownEditor } from "./hooks/useMarkdownEditor";
+import { useMarkdownEditor, type DisplaySaveState } from "./hooks/useMarkdownEditor";
 import { useFormatting } from "./hooks/useFormatting";
 import { useEditorActions } from "./hooks/useEditorActions";
 import { useLinkDialog } from "./hooks/useLinkDialog";
@@ -87,6 +87,9 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
       persistedNoteTitle(title, content) !== (selectedNote.title ?? ""));
   const dirtyRef = useRef(false);
   dirtyRef.current = isDirty;
+  // A changed draft is pending until an acknowledged write matches it; a
+  // failed write stays an error until the next attempt starts.
+  const displayedSaveState: DisplaySaveState = saveState === "error" ? "error" : isDirty ? "pending" : saveState;
 
   // Auto-save on a note-id key, not selectedNote object identity. Skips clean
   // drafts; the unmount flush below covers in-app note switches (the view
@@ -140,7 +143,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg-base">
-       <EditorHeader title={title} setTitle={setTitle} saveState={saveState} {...(onBackToList ? { onBackToList } : {})} />
+       <EditorHeader title={title} setTitle={setTitle} saveState={displayedSaveState} {...(onBackToList ? { onBackToList } : {})} />
 
       <EditorToolbar
         applyFormatting={applyFormatting}
