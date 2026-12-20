@@ -10,7 +10,7 @@ import type { PendingStageMove } from "./IdeaStageReviewDialog";
 
 const UNDO_WINDOW_MS = 6000;
 
-export function useIdeaBoardActions(ideas: Idea[], userId: string | undefined) {
+export function useIdeaBoardActions(userId: string | undefined) {
   const { createIdea, updateIdea, deleteIdea, restoreIdea } = useIdeas(userId);
   const { createTask } = useTasks(userId, { owner: false });
   const promotion = useIdeaTaskPromotion(createTask, updateIdea);
@@ -71,12 +71,11 @@ export function useIdeaBoardActions(ideas: Idea[], userId: string | undefined) {
 
   const handleDeleteWithUndo = useCallback(
     async (ideaId: string) => {
-      const idea = ideas.find((i) => i.id === ideaId);
-      const success = await deleteIdea(ideaId);
-      if (success && idea) showUndoToast(idea, Date.now() + UNDO_WINDOW_MS);
-      return success;
+      const deleted = await deleteIdea(ideaId);
+      if (deleted) showUndoToast(deleted, Date.now() + UNDO_WINDOW_MS);
+      return deleted !== null;
     },
-    [deleteIdea, showUndoToast, ideas],
+    [deleteIdea, showUndoToast],
   );
 
   const commitIdeaStage = async (

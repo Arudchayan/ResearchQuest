@@ -708,6 +708,11 @@ class DemoQuery {
   }
 
   private execute(): QueryResult {
+    if (this.tableName === "ideas") {
+      // Returning deletes and revision-guarded writes use the latest saved row.
+      const newerTables = readPersistedTables(true);
+      if (newerTables) assignTables(newerTables);
+    }
     if (this.operation === "read") {
       const allRows = this.filteredRows();
       const ordered = this.sortedRows(allRows);
@@ -796,11 +801,6 @@ class DemoQuery {
     }
 
     if (this.operation === "update") {
-      if (this.tableName === "ideas") {
-        // Match the idea RPC: use the latest persisted row before applying a patch.
-        const newerTables = readPersistedTables(true);
-        if (newerTables) assignTables(newerTables);
-      }
       if (this.tableName === "tasks" && this.updatePatch.subtasks !== undefined &&
         !validTaskSubtasks(this.updatePatch.subtasks)) {
         return { data: null, count: 0, error: { code: "23514", message: "Invalid task checklist" } };
@@ -810,7 +810,7 @@ class DemoQuery {
       for (const row of matching) {
         const previous = { ...row };
         const last = typeof row.updated_at === "string" ? Date.parse(row.updated_at) : NaN;
-        const now = new Date(this.tableName === "tasks" && Number.isFinite(last)
+        const now = new Date((this.tableName === "tasks" || this.tableName === "ideas") && Number.isFinite(last)
           ? Math.max(Date.now(), last + 1) : Date.now()).toISOString();
         Object.entries(this.updatePatch).forEach(([column, value]) => {
           if (value !== undefined) row[column] = value;
@@ -1312,7 +1312,7 @@ export const demoSupabase = {
             archived_at: has("archived_at") ? (details.archived_at || null) : (existing.archived_at ?? null),
             evidence_annotations: annotationsFor(has("evidence_annotations") ? details.evidence_annotations : existing.evidence_annotations),
             stage_history: stageHistory.slice(-100),
-            updated_at: now,
+            updated_at: new Date(Math.max(Date.now(), (Date.parse(String(existing.updated_at)) || 0) + 1)).toISOString(),
           });
           emitTable("ideas", { eventType: "UPDATE", new: existing, old: { ...existing } });
           persistDemoTables();
