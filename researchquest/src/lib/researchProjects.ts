@@ -148,6 +148,17 @@ export async function setMilestoneCompleted(owner: string, milestone: ProjectMil
   return data as ProjectMilestone;
 }
 
+export async function renameProjectMilestone(owner: string, row: ProjectMilestone, draft: string) {
+  const title = draft.trim();
+  if (!isDemoMode || !owner || row.user_id !== owner) throw new Error("Milestone editing isn’t available.");
+  if (!title || title.length > TITLE_LIMIT) throw new Error("Enter a milestone of 1 to 200 characters.");
+  const { data, error } = await supabase.from("research_milestones").update({ title })
+    .eq("id", row.id).eq("user_id", owner).eq("project_id", row.project_id).eq("title", row.title)
+    .select(MILESTONE_COLUMNS).maybeSingle();
+  if (error || !data) throw new Error("Could not rename the milestone. Reload before trying again.");
+  return data as ProjectMilestone;
+}
+
 export async function deleteProjectMilestone(owner: string, milestone: ProjectMilestone) {
   requireEditing(owner);
   if (milestone.user_id !== owner) throw new Error("Project editing isn’t available in this workspace.");

@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Button } from "../ui/button";
+import { isDemoMode } from "../../lib/supabase";
 import {
   canEditResearchProjects, createProjectMilestone, createResearchProject, deleteProjectMilestone,
   deleteResearchProject, readProjectMilestones, readResearchProjects, restoreProjectMilestone,
-  restoreResearchProject, setMilestoneCompleted, type DeletedResearchProject, type ProjectMilestone,
+  restoreResearchProject, renameResearchProject, renameProjectMilestone, setMilestoneCompleted, type DeletedResearchProject, type ProjectMilestone,
   type ResearchProject,
 } from "../../lib/researchProjects";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
@@ -104,9 +105,9 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
     setRows((current) => current.map((item) => item.id === row.id ? { ...item, completed } : item));
     try {
       const saved = await setMilestoneCompleted(owner, row, completed);
-      setRows((current) => current.map((item) => item.id === row.id ? saved : item));
+      setRows((current) => current.map((item) => item.id === row.id ? { ...item, completed: saved.completed, completed_at: saved.completed_at } : item));
     } catch (error) {
-      setRows((current) => current.map((item) => item.id === row.id ? row : item));
+      setRows((current) => current.map((item) => item.id === row.id ? { ...item, completed: row.completed } : item));
       setProblem(failure(error, "Could not update the milestone. Try again."));
     } finally {
       mark(row.id, false);
@@ -142,12 +143,17 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
     {rows.length ? <>
       <p>{more ? `${done} of the first ${rows.length} milestones complete` : `${done} of ${rows.length} milestones complete`}</p>
       <ul aria-label="Milestones" className="space-y-1">
-        {rows.map((row) => <li className="flex items-center gap-2 break-words" key={row.id}>
+        {rows.map((row) => <li className="flex flex-wrap items-center gap-2 break-words" key={row.id}>
           {editable ? <>
             <input type="checkbox" id={`${listId}-${row.id}`} className="h-4 w-4 shrink-0"
               checked={row.completed === true} disabled={busy.has(row.id)}
               onChange={(event) => { void toggle(row, event.target.checked); }} />
             <label className="min-w-0 flex-1 font-medium" htmlFor={`${listId}-${row.id}`}>{row.title}</label>
+            {isDemoMode && <RenameProject name={row.title} label="Milestone name" kind="milestone" maxLength={200}
+              onSave={async (draft) => {
+                const saved = await renameProjectMilestone(owner, row, draft);
+                setRows((current) => current.map((item) => item.id === row.id ? { ...item, title: saved.title } : item));
+              }} />}
             <Button type="button" size="sm" variant="ghost" aria-label={`Delete milestone ${row.title}`}
               disabled={isDeleting || busy.has(row.id)} onClick={() => { void handleDeleteWithUndo(row); }}>Delete</Button>
           </> : <span><span className="font-medium">{row.title}</span> · {row.completed ? "Complete" : "Pending"}</span>}
@@ -195,7 +201,8 @@ function ProjectDetails({ owner, project, reload, onDelete, deleting }: {
     {project.start_date && <p>Start: {formatDate(project.start_date)}</p>}
     {project.target_date && <p>Target: {formatDate(project.target_date)}</p>}
     {editable && <div className="flex flex-wrap gap-2">
-      <RenameProject owner={owner} project={project} onSaved={reload} />
+      <RenameProject name={project.name} label="Project name" kind="project" maxLength={160}
+        onSave={async (draft) => { await renameResearchProject(owner, project, draft); reload(); }} />
       <Button type="button" size="sm" variant="outline" disabled={deleting} onClick={onDelete}>Delete project</Button>
     </div>}
     <Milestones key={project.id} owner={owner} project={project.id} editable={editable} />
