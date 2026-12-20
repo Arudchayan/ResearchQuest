@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { useAppStore } from "../store/appStore";
 import { useGamificationStore } from "../store/gamificationStore";
 import { todayKey } from "./time";
+import { requestAchievementGrant } from "./achievementGrant";
 import type { UserProfile } from "../types/database";
 
 // XP rewards for different actions
@@ -357,6 +358,9 @@ export async function awardXP(
   };
   useAppStore.getState().setUser(updatedProfile);
   useGamificationStore.getState().hydrateFromProfile(updatedProfile);
+  // Let the server grant any catalogue badge this action (or a burst of
+  // actions) unlocked; debounced into one grant_achievements call.
+  void requestAchievementGrant(userId);
   return {
     xpEarned: rpcRow.xp_credited,
     level: finalLevel,
