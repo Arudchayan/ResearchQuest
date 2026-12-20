@@ -35,6 +35,7 @@ import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
 import { navigateToView } from "../../lib/softNavigation";
 import type { AppView } from "../../lib/router";
 import { libraryItems, planItems } from "./v2/navigation";
+import { normalizePhraseText, parseSearchQuery } from "../../lib/searchPhrases";
 import "./CommandPalette.css";
 
 type SearchEntryType = GlobalSearchRow["entity_type"];
@@ -109,32 +110,11 @@ function matchesAllTokens(haystack: string, query: string): boolean {
   return tokens.every((token) => haystack.includes(token));
 }
 
-interface ParsedQuery {
-  /** Double-quoted segments that must appear verbatim (whitespace-normalized). */
-  phrases: string[];
-  /** Everything outside the quotes, with stray quote characters removed. */
-  rest: string;
-}
-
-function parseQuery(query: string): ParsedQuery {
-  if (!query.includes('"')) return { phrases: [], rest: query };
-  const phrases: string[] = [];
-  const rest = query
-    .replace(/"([^"]*)"/g, (_match, phrase: string) => {
-      const normalized = phrase.trim().replace(/\s+/g, " ").toLowerCase();
-      if (normalized) phrases.push(normalized);
-      return " ";
-    })
-    .replace(/"/g, " ")
-    .trim();
-  return { phrases, rest };
-}
-
 /** Score an entry; < 0 means no match. */
 function rankEntry(
   entry: SearchEntry,
   query: string,
-  parsed: ParsedQuery,
+  parsed: ReturnType<typeof parseSearchQuery>,
 ): { score: number; matched?: SearchEntry["matched"] } {
   if (!parsed.phrases.length) {
     const needle = (parsed.rest || query).toLowerCase();
@@ -149,16 +129,17 @@ function rankEntry(
     }
     return { score: -1 };
   }
-  const label = entry.label.toLowerCase().replace(/\s+/g, " ");
-  const text = `${label} ${(entry.body ?? "").toLowerCase().replace(/\s+/g, " ")}`;
+  const label = normalizePhraseText(entry.label);
+  const body = normalizePhraseText(entry.body ?? "");
+  const text = label + " " + body;
   const restTokens = parsed.rest.toLowerCase().split(/\s+/).filter(Boolean);
   if (
-    !parsed.phrases.every((phrase) => text.includes(phrase)) ||
+    !parsed.phrases.every((phrase) => phrase.test(label) || phrase.test(body)) ||
     !restTokens.every((token) => text.includes(token))
   ) {
     return { score: -1 };
   }
-  return parsed.phrases.every((phrase) => label.includes(phrase))
+  return parsed.phrases.every((phrase) => phrase.test(label))
     ? { score: 60 }
     : { score: 40, matched: "phrase" };
 }
@@ -325,6 +306,8 @@ export function CommandPaletteIndex({
   const { tasks, createTask } = useTasks(user?.id, { owner: false });
 
   const trimmedQuery = query.trim();
+  const parsedQuery = useMemo(() => parseSearchQuery(trimmedQuery), [trimmedQuery]);
+  const { unclosedQuote } = parsedQuery;
   const userId = user?.id;
   const normalizedDoi = normalizeDoi(trimmedQuery);
   const doiQuery = DOI_PATTERN.test(normalizedDoi) ? normalizedDoi : null;
@@ -334,7 +317,7 @@ export function CommandPaletteIndex({
   const serverRows = currentRemote?.rows ?? null;
   const remotePaper = currentRemote?.paper ?? null;
   // The latest query has not settled yet: local matches are usable meanwhile.
-  const searching = !!trimmedQuery && !!userId && !currentRemote;
+  const searching = !unclosedQuote && !!trimmedQuery && !!userId && !currentRemote;
   // A settled request failure (null rows) is not the same as zero matches.
   const limited = !!currentRemote && currentRemote.rows === null;
   const retrySearch = () => {
@@ -343,7 +326,7 @@ export function CommandPaletteIndex({
   };
 
   useEffect(() => {
-    if (!trimmedQuery || !userId) return;
+    if (!trimmedQuery || !userId || unclosedQuote) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
       const [rows, paper] = await Promise.all([
@@ -356,7 +339,7 @@ export function CommandPaletteIndex({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [trimmedQuery, userId, doiQuery, retryCount]);
+  }, [trimmedQuery, userId, doiQuery, retryCount, unclosedQuote]);
 
   // Navigation handlers using App's custom routing
   const handleNavigate = (view: AppView) => {
@@ -538,11 +521,11 @@ export function CommandPaletteIndex({
     if (!trimmedQuery) return index.slice(0, SEARCH_PAGE_SIZE);
     const isExactDoi = (entry: SearchEntry) =>
       !!(doiQuery && entry.doi && normalizeDoi(entry.doi) === doiQuery);
-    const parsed = parseQuery(trimmedQuery);
+    if (parsedQuery.unclosedQuote) return [];
     const clientEntries = index
       .map((entry) => {
         if (isExactDoi(entry)) return { entry, score: 101 };
-        const { score, matched } = rankEntry(entry, trimmedQuery, parsed);
+        const { score, matched } = rankEntry(entry, trimmedQuery, parsedQuery);
         return { entry: matched ? { ...entry, matched } : entry, score };
       })
       .filter(({ score }) => score >= 0)
@@ -590,7 +573,7 @@ export function CommandPaletteIndex({
         .slice(0, SEARCH_PAGE_SIZE);
     }
     return merged.slice(0, SEARCH_PAGE_SIZE);
-  }, [index, serverRows, trimmedQuery, doiQuery]);
+  }, [index, serverRows, trimmedQuery, doiQuery, parsedQuery]);
 
   const selection = usePaletteSelection(searchEntries, trimmedQuery);
   const resultGroup = (
@@ -617,9 +600,16 @@ export function CommandPaletteIndex({
             className="focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             placeholder="Type a command or search..."
             value={query}
+            aria-invalid={unclosedQuote || undefined}
             onValueChange={updateQuery}
           />
         </div>
+
+        {unclosedQuote && (
+          <div role="status" aria-live="polite" className="command-palette-snippet px-3 py-2">
+            Close the quotation mark to search for an exact phrase.
+          </div>
+        )}
 
         {searching && (
           <div
@@ -650,7 +640,7 @@ export function CommandPaletteIndex({
 
         <Command.List>
           {trimmedQuery ? resultGroup : null}
-          {searchEntries.length === 0 && !searching && (
+          {searchEntries.length === 0 && !searching && !unclosedQuote && (
             <Command.Empty role="status" aria-live="polite">
               No results found.
             </Command.Empty>
