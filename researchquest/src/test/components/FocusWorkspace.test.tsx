@@ -1407,4 +1407,56 @@ describe("FocusWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     expect(useFocusTimerStore.getState().status).toBe("idle");
   });
+
+  for (const live of ["running", "paused"] as const) {
+    it(`queues a new duration preset for the next run while ${live} without touching the current run`, async () => {
+      render(<FocusWorkspace userId={userId} />);
+      fireEvent.click(screen.getByText("My Note"));
+      fireEvent.click(screen.getByText("Start focus"));
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+      });
+      if (live === "paused") fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+      const before = useFocusTimerStore.getState();
+
+      fireEvent.click(screen.getByRole("button", { name: /45 min/ }));
+
+      const after = useFocusTimerStore.getState();
+      expect(after.status).toBe(live);
+      expect(after.runId).toBe(before.runId);
+      expect(after.deadlineMs).toBe(before.deadlineMs);
+      expect(after.remainingSec).toBe(before.remainingSec);
+      expect(after.sessionLength).toBe(25 * 60);
+      expect(after.nextSessionLength).toBe(45 * 60);
+      expect(screen.getByText(/Next run: 45 min/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /45 min/ })).toHaveAttribute("aria-pressed", "true");
+
+      // Reset arms the queued length; the next start uses it.
+      fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+      expect(useFocusTimerStore.getState()).toMatchObject({
+        status: "idle",
+        sessionLength: 45 * 60,
+        nextSessionLength: null,
+        remainingSec: 45 * 60,
+      });
+    });
+  }
+
+  it("starts the next run at the queued length after the current run completes", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByText("Start focus"));
+    fireEvent.click(screen.getByRole("button", { name: /45 min/ }));
+    await act(async () => {
+      vi.advanceTimersByTime(25 * 60 * 1000 + 500);
+    });
+    expect(supabaseInsert.mock.calls[0][0]).toMatchObject({ duration_seconds: 1500 });
+    fireEvent.click(screen.getByText("Start focus"));
+    expect(useFocusTimerStore.getState()).toMatchObject({
+      status: "running",
+      sessionLength: 45 * 60,
+      remainingSec: 45 * 60,
+      nextSessionLength: null,
+    });
+  });
 });

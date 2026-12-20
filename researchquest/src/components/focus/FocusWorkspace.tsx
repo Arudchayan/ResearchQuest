@@ -110,6 +110,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const storeSessionCount = useFocusTimerStore((state) => state.sessionCount);
   const selectedTarget = useFocusTimerStore((state) => state.selectedTarget);
   const sessionLength = useFocusTimerStore((state) => state.sessionLength);
+  const nextSessionLength = useFocusTimerStore((state) => state.nextSessionLength);
   const isRunning = timerStatus === "running";
   const hasCompletedSession = timerStatus === "complete";
 
@@ -552,14 +553,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const handleTargetSelection = applyTargetSelection;
 
   const applySessionLength = (seconds: number) => {
-    const timerState = useFocusTimerStore.getState();
-    if (timerState.status === "running" || timerState.status === "paused") {
-      // A live run keeps its frozen length; retargeting the length stops it
-      // (same observable behavior as before) and arms the next session.
-      timerState.resetRun();
-      setAwardedXp(null);
-    }
-    timerState.setSessionLength(seconds);
+    // A live run keeps its frozen length and deadline; the store queues the
+    // choice for the next run. Reset applies it immediately.
+    useFocusTimerStore.getState().setSessionLength(seconds);
   };
 
   const toggleTimer = () => {
@@ -584,14 +580,17 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       return;
     }
     if (hasCompletedSession || timeLeft <= 0) {
-      setTimeLeft(sessionLength);
+      setTimeLeft(timerState.nextSessionLength ?? sessionLength);
     }
     setAwardedXp(null);
     warmupAudio();
     if (isNotificationEnabled) {
       requestNotificationPermission();
     }
-    timerState.start({ selectedTarget, sessionLength });
+    timerState.start({
+      selectedTarget,
+      sessionLength: timerState.nextSessionLength ?? sessionLength,
+    });
     dismissOnboarding();
   };
 
@@ -629,6 +628,10 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const canStartFocus =
     sessionLength !== 0 &&
     (Boolean(selectedItem) || selectedTarget?.type === "freeform");
+
+  // What the presets show as selected: the queued next-run length while a run
+  // is live, otherwise the active one.
+  const chosenLength = nextSessionLength ?? sessionLength;
 
   const presets = [
     { label: "warm-up", minutes: 15, value: 15 * 60 },
@@ -805,11 +808,11 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                       key={preset.value}
                       type="button"
                       variant={
-                        sessionLength === preset.value ? "default" : "outline"
+                        chosenLength === preset.value ? "default" : "outline"
                       }
                       size="sm"
                       onClick={() => applySessionLength(preset.value)}
-                      aria-pressed={sessionLength === preset.value}
+                      aria-pressed={chosenLength === preset.value}
                       className="h-auto min-h-11 justify-start"
                     >
                       <span className="font-mono tabular-nums">
@@ -819,6 +822,13 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     </Button>
                   ))}
                 </div>
+
+                {nextSessionLength !== null && (
+                  <p role="status" className="w-full text-center text-small text-text-secondary">
+                    Next run: {Math.floor(nextSessionLength / 60)} min. The current{" "}
+                    {durationMinutes}-minute run is unchanged; Reset applies the new length now.
+                  </p>
+                )}
 
                 <form
                   className="flex w-full flex-col gap-3 rounded-control border border-border-moderate bg-bg-elevated p-4 sm:flex-row sm:items-end"
