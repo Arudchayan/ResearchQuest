@@ -45,3 +45,46 @@ test("project status saves explicitly and preserves a completed milestone on rel
   await expect(checked).toBeChecked();
   await expect(page.getByText("1 of 1 milestones complete")).toBeVisible();
 });
+
+test("an already-open demo tab cannot overwrite a newer project status", async ({ page, context }) => {
+  await enableDemoMode(context);
+  await context.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1"
+    ? route.continue() : route.abort());
+  await gotoDemoView(page, "/topics");
+  await page.getByText("Projects", { exact: true }).click();
+  await page.getByRole("textbox", { name: "New project" }).fill("Shared status project");
+  await page.getByRole("button", { name: "Add project" }).click();
+  const statusA = page.getByLabel("Project status");
+  await expect(statusA).toHaveValue("");
+
+  const stale = await context.newPage();
+  await gotoDemoView(stale, "/topics");
+  const projectsB = stale.getByText("Projects", { exact: true });
+  const selectProjectB = stale.getByLabel("Research project");
+  const statusB = stale.getByLabel("Project status");
+  await projectsB.click();
+  await selectProjectB.selectOption({ label: "Shared status project" });
+  await expect(statusB).toHaveValue("");
+  await statusB.selectOption("archived");
+
+  await statusA.selectOption("completed");
+  await page.getByRole("button", { name: "Save status" }).click();
+  await expect(page.getByText("Project status saved.")).toBeVisible();
+  await stale.getByRole("button", { name: "Save status" }).press("Enter");
+  await expect(stale.getByRole("alert")).toHaveText(/The project changed.*Reload/);
+  await expect(stale.getByText("Project status saved.")).toHaveCount(0);
+  await expect(statusB).toBeFocused();
+
+  await stale.reload();
+  await projectsB.click();
+  await selectProjectB.selectOption({ label: "Shared status project" });
+  await expect(statusB).toHaveValue("completed");
+  // A deliberate choice after a fresh read still works.
+  await statusB.selectOption("archived");
+  await stale.getByRole("button", { name: "Save status" }).click();
+  await expect(stale.getByText("Project status saved.")).toBeVisible();
+  await stale.reload();
+  await projectsB.click();
+  await selectProjectB.selectOption({ label: "Shared status project" });
+  await expect(statusB).toHaveValue("archived");
+});

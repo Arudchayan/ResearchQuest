@@ -708,8 +708,9 @@ class DemoQuery {
   }
 
   private execute(): QueryResult {
-    if (this.tableName === "ideas") {
-      // Returning deletes and revision-guarded writes use the latest saved row.
+    if (this.tableName === "ideas" ||
+      (this.tableName === "research_projects" && this.operation === "update")) {
+      // Evaluate guarded writes against the saved row, not a stale tab's copy.
       const newerTables = readPersistedTables(true);
       if (newerTables) assignTables(newerTables);
     }
