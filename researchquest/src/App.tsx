@@ -593,7 +593,7 @@ function AppDataOwners({
         coldLinkRead.current = null;
         useShellStore.getState().setDataSyncError(
           resource,
-          `Couldn't open the linked ${resource.slice(0, -1)}. Check your connection and try again.`,
+          `Couldn't open the linked ${resource.slice(0, -1)}.`,
         );
       };
       void lookup.request.then(async ({ data: row, error, status }) => {
