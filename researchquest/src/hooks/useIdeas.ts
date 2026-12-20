@@ -29,7 +29,7 @@ const IDEA_DETAIL_KEYS = [
   "archived_at",
 ] as const;
 
-/** Only send the details the loaded row actually has (older databases lack them). */
+/** Serialize only explicitly supplied research details. */
 function buildDetailsPayload(idea: Partial<Idea>): Record<string, unknown> | undefined {
   const details: Record<string, unknown> = {};
   for (const key of IDEA_DETAIL_KEYS) {
@@ -166,6 +166,11 @@ export function useIdeas(userId: string | undefined) {
         return null;
       }
 
+      // The RPC preserves stored research details whose keys are absent. Do not
+      // send stale values from the cached row with an unrelated edit.
+      for (const key of IDEA_DETAIL_KEYS) {
+        if (updates[key] === undefined) delete mergedForRPC[key];
+      }
       return mergedForRPC;
     },
     buildOptimisticEntity: (current, _payload, updates) => {

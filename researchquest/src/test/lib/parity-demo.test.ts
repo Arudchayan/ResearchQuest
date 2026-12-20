@@ -79,6 +79,38 @@ describe("demo parity harness (item 49)", () => {
     expect(await search(`${second} ${first}`)).toContain(note?.id);
   });
 
+  it("global_search rejects embedded or cross-field phrases and unclosed quotes", async () => {
+    const fixtures = [
+      { id: "quoted-exact", title: "Observation log", markdown_body: "A (field note)." },
+      { id: "quoted-embedded", title: "battlefield notebook", markdown_body: "" },
+      { id: "quoted-split", title: "note arrived", markdown_body: "field" },
+      { id: "quoted-hyphen", title: "Follow-up", markdown_body: "A field-note." },
+    ];
+    const ids = fixtures.map(({ id }) => id);
+    try {
+      const { error } = await demoSupabase.from("notes").insert(
+        fixtures.map((fixture) => ({ ...fixture, user_id: DEMO_USER_ID })),
+      );
+      expect(error).toBeNull();
+      const fixtureHits = async (search_query: string) => {
+        const { data, error: searchError } = await demoSupabase.rpc("global_search", {
+          search_user_id: DEMO_USER_ID,
+          search_query,
+          limit_count: 50,
+        });
+        expect(searchError).toBeNull();
+        return (data as Array<{ entity_id: string }>)
+          .map(({ entity_id }) => entity_id)
+          .filter((id) => ids.includes(id));
+      };
+      expect(await fixtureHits('"field note"')).toEqual(["quoted-exact"]);
+      expect(await fixtureHits('"field-note"')).toEqual(["quoted-hyphen"]);
+      expect(await fixtureHits('"field note')).toEqual([]);
+    } finally {
+      await demoSupabase.from("notes").delete().in("id", ids);
+    }
+  });
+
   it("global_search matches note tags", async () => {
     const { data: notes } = await demoSupabase
       .from("notes")
