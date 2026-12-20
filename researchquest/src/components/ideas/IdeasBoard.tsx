@@ -58,7 +58,7 @@ export function IdeasBoard() {
     })),
   );
 
-  const actions = useIdeaBoardActions(ideas, userId);
+  const actions = useIdeaBoardActions(userId);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const createFocus = useDialogFocusReturn();
   const { remember: rememberCreateOpener } = createFocus;

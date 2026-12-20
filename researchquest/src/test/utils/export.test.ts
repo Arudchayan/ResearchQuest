@@ -91,7 +91,8 @@ describe("Export Utils", () => {
       expect(secondPaperMd).not.toContain("Publication Date: ");
       expect(secondPaperMd).not.toContain("DOI: ");
       expect(secondPaperMd).not.toContain("Source URL: ");
-      expect(secondPaperMd).toContain("No abstract provided.");
+      expect(secondPaperMd).toContain("Abstract: not available");
+      expect(secondPaperMd).not.toContain("No abstract provided.");
     });
 
     it("converts papers to CSV correctly", () => {
@@ -101,7 +102,7 @@ describe("Export Utils", () => {
 
       // Check header
       expect(lines[0]).toBe(
-        "Title,Authors,Publication Year,DOI,Source URL,Abstract,Created At",
+        "Title,Authors,Publication Year,DOI,Source URL,Abstract,Created At,Venue,Publisher,Type,Abstract Status",
       );
 
       // Check first row (escaping)

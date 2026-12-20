@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Button } from "../ui/button";
+import { isDemoMode } from "../../lib/supabase";
 import {
   canEditResearchProjects, createProjectMilestone, createResearchProject, deleteProjectMilestone,
   deleteResearchProject, readProjectMilestones, readResearchProjects, restoreProjectMilestone,
-  restoreResearchProject, setMilestoneCompleted, type DeletedResearchProject, type ProjectMilestone,
+  restoreResearchProject, renameResearchProject, renameProjectMilestone, setMilestoneCompleted,
+  isProjectStatus, projectStatusLabels, PROJECT_BRIEF_LIMIT, setDemoProjectBrief, setDemoMilestoneNote, setDemoProjectDates, setDemoProjectStatus, type ProjectDates, type DeletedResearchProject, type ProjectMilestone,
   type ResearchProject,
 } from "../../lib/researchProjects";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
@@ -89,6 +91,8 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
   const listId = useId();
   const addInput = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState(initial);
+  const [openOnly, setOpenOnly] = useState(false);
+  const openFilter = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState("");
   const mark = (id: string, on: boolean) => setBusy((current) => {
@@ -101,12 +105,13 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
     if (busy.has(row.id)) return;
     mark(row.id, true);
     setProblem("");
+    if (openOnly && completed) openFilter.current?.focus();
     setRows((current) => current.map((item) => item.id === row.id ? { ...item, completed } : item));
     try {
       const saved = await setMilestoneCompleted(owner, row, completed);
-      setRows((current) => current.map((item) => item.id === row.id ? saved : item));
+      setRows((current) => current.map((item) => item.id === row.id ? { ...item, completed: saved.completed, completed_at: saved.completed_at } : item));
     } catch (error) {
-      setRows((current) => current.map((item) => item.id === row.id ? row : item));
+      setRows((current) => current.map((item) => item.id === row.id ? { ...item, completed: row.completed } : item));
       setProblem(failure(error, "Could not update the milestone. Try again."));
     } finally {
       mark(row.id, false);
@@ -138,21 +143,46 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
   );
 
   const done = rows.filter((row) => row.completed === true).length;
+  const noOpenRows = openOnly && done === rows.length;
   return <>
     {rows.length ? <>
       <p>{more ? `${done} of the first ${rows.length} milestones complete` : `${done} of ${rows.length} milestones complete`}</p>
-      <ul aria-label="Milestones" className="space-y-1">
-        {rows.map((row) => <li className="flex items-center gap-2 break-words" key={row.id}>
+      {isDemoMode && <label className="flex w-fit items-center gap-2">
+        <input ref={openFilter} type="checkbox" checked={openOnly}
+          onChange={(event) => setOpenOnly(event.target.checked)} />
+        Hide completed milestones
+      </label>}
+      <ul aria-label="Milestones" className="space-y-1" hidden={noOpenRows}>
+        {rows.map((row) => <li className={openOnly && row.completed ? "hidden" : "flex flex-wrap items-center gap-2 break-words"} key={row.id}>
           {editable ? <>
             <input type="checkbox" id={`${listId}-${row.id}`} className="h-4 w-4 shrink-0"
               checked={row.completed === true} disabled={busy.has(row.id)}
               onChange={(event) => { void toggle(row, event.target.checked); }} />
             <label className="min-w-0 flex-1 font-medium" htmlFor={`${listId}-${row.id}`}>{row.title}</label>
+            {isDemoMode && <RenameProject name={row.title} label="Milestone name" kind="milestone" maxLength={200}
+              onSave={async (draft) => {
+                const saved = await renameProjectMilestone(owner, row, draft);
+                setRows((current) => current.map((item) => item.id === row.id ? { ...item, title: saved.title } : item));
+              }} />}
             <Button type="button" size="sm" variant="ghost" aria-label={`Delete milestone ${row.title}`}
               disabled={isDeleting || busy.has(row.id)} onClick={() => { void handleDeleteWithUndo(row); }}>Delete</Button>
           </> : <span><span className="font-medium">{row.title}</span> · {row.completed ? "Complete" : "Pending"}</span>}
+          {isDemoMode && row.completed && row.completed_at && Number.isFinite(Date.parse(row.completed_at)) &&
+            <time dateTime={row.completed_at} className="text-text-secondary">
+              Completed {new Date(row.completed_at).toLocaleDateString(undefined, { dateStyle: "medium" })}
+            </time>}
+          {editable && isDemoMode && <details className="w-full">
+            <summary aria-label={`Milestone note for ${row.title}`} className="w-fit cursor-pointer">Milestone note</summary>
+            <OptionalNote initial={row.description} label="Milestone note (optional)" action="Save note"
+              notice="Milestone note saved." onSave={async (previous, draft) => {
+                const note = await setDemoMilestoneNote(owner, { ...row, description: previous }, draft);
+                setRows(current => current.map(item => item.id === row.id ? { ...item, description: note || null } : item));
+                return note;
+              }} />
+          </details>}
         </li>)}
       </ul>
+      {noOpenRows && <p>{more ? "No open milestones in the displayed list." : "No open milestones."}</p>}
     </> : <p>No milestones yet.</p>}
     {problem && <p role="alert">{problem}</p>}
     {editable && <AddForm label="New milestone" action="Add milestone" maxLength={200} inputRef={addInput}
@@ -172,13 +202,145 @@ function Milestones({ owner, project, editable }: { owner: string; project: stri
     editable={editable} />;
 }
 
-const statusText: Record<string, string> = { active: "Active", completed: "Completed", archived: "Archived" };
+function ProjectStatusEditor({ owner, project }: { owner: string; project: ResearchProject }) {
+  const id = useId();
+  const field = useRef<HTMLSelectElement>(null);
+  const [saved, setSaved] = useState(project.status ?? null);
+  const [draft, setDraft] = useState(isProjectStatus(saved) ? saved : "");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [problem, setProblem] = useState("");
+  async function save() {
+    if (saving || !draft || draft === saved) return;
+    setSaving(true);
+    setMessage("");
+    setProblem("");
+    try {
+      await setDemoProjectStatus(owner, { ...project, status: saved }, draft);
+      setSaved(draft);
+      setMessage("Project status saved.");
+    } catch (error) {
+      setProblem(failure(error, "Could not save the project status. Try again."));
+    } finally {
+      setSaving(false);
+      requestAnimationFrame(() => field.current?.focus());
+    }
+  }
+  return <form className="space-y-1" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <label htmlFor={id} className="block font-medium">Project status</label>
+    <div className="flex flex-wrap gap-2">
+      <select id={id} ref={field} value={draft} disabled={saving}
+        onChange={(event) => { setDraft(event.target.value); setProblem(""); setMessage(""); }}
+        className="rounded-control border border-border-moderate bg-bg-surface px-2 py-1">
+        <option value="" disabled>Status unavailable</option>
+        {Object.entries(projectStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+      <Button type="submit" size="sm" disabled={saving || !draft || draft === saved}>Save status</Button>
+    </div>
+    {problem && <p role="alert">{problem}</p>}
+    <p role="status">{message}</p>
+  </form>;
+}
 
 function formatDate(date: string) {
   const parsed = new Date(`${date}T00:00:00Z`);
   return Number.isFinite(parsed.valueOf())
     ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).format(parsed)
     : date;
+}
+
+function ProjectDateEditor({ owner, project }: { owner: string; project: ResearchProject }) {
+  const id = useId();
+  const startInput = useRef<HTMLInputElement>(null);
+  const [saved, setSaved] = useState<ProjectDates>({
+    start_date: project.start_date ?? null, target_date: project.target_date ?? null,
+  });
+  const [draft, setDraft] = useState(saved);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [notice, setNotice] = useState("");
+  const changed = saved.start_date !== draft.start_date || saved.target_date !== draft.target_date;
+  async function submit() {
+    if (saving || !changed) return;
+    setSaving(true);
+    setProblem("");
+    setNotice("");
+    try {
+      await setDemoProjectDates(owner, { ...project, ...saved }, draft);
+      setSaved(draft);
+      setNotice("Project dates saved.");
+    } catch (error) {
+      setProblem(failure(error, "Could not save the project dates. Try again."));
+    } finally {
+      setSaving(false);
+      requestAnimationFrame(() => startInput.current?.focus());
+    }
+  }
+  return <form className="space-y-1" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <fieldset disabled={saving} className="flex flex-wrap items-end gap-2">
+      <legend className="font-medium">Project dates (optional)</legend>
+      {(["start_date", "target_date"] as const).map((field) =>
+        <label key={field} className="grid gap-1" htmlFor={`${id}-${field}`}>
+          {field === "start_date" ? "Start date" : "Target date"}
+          <input id={`${id}-${field}`} ref={field === "start_date" ? startInput : undefined}
+            type="date" value={draft[field] ?? ""} className="rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
+            onChange={(event) => {
+              setDraft({ ...draft, [field]: event.target.value || null });
+              setProblem("");
+              setNotice("");
+            }} />
+        </label>
+      )}
+      <Button type="submit" size="sm" disabled={!changed}>Save dates</Button>
+    </fieldset>
+    {problem && <p role="alert">{problem}</p>}
+    <p role="status">{notice}</p>
+  </form>;
+}
+
+function OptionalNote({ initial, label, action, notice, onSave }: {
+  initial?: string | null;
+  label: string;
+  action: string;
+  notice: string;
+  onSave: (previous: string | null, draft: string) => Promise<string>;
+}) {
+  const id = useId();
+  const input = useRef<HTMLTextAreaElement>(null);
+  const pending = useRef(false);
+  const [saved, setSaved] = useState(initial ?? null);
+  const [draft, setDraft] = useState(saved ?? "");
+  const [feedback, setFeedback] = useState<{ problem?: string; notice?: string }>({});
+  const [saving, setSaving] = useState(false);
+  const changed = draft.trim() !== (saved ?? "");
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (pending.current || !changed) return;
+    pending.current = true;
+    setSaving(true);
+    setFeedback({});
+    try {
+      const brief = await onSave(saved, draft);
+      setSaved(brief || null);
+      setDraft(brief);
+      setFeedback({ notice });
+    } catch (error) {
+      setFeedback({ problem: failure(error, "Could not save the note. Try again.") });
+    } finally {
+      pending.current = false;
+      setSaving(false);
+      input.current?.focus();
+    }
+  }
+  return <form className="space-y-1" onSubmit={(event) => { void submit(event); }}>
+    <label htmlFor={id} className="block font-medium">{label}</label>
+    <textarea id={id} ref={input} rows={2} maxLength={PROJECT_BRIEF_LIMIT} readOnly={saving}
+      className="w-full rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
+      value={draft} onChange={(event) => { setDraft(event.target.value); setFeedback({}); }} />
+    <Button type="submit" size="sm" disabled={saving || !changed}>{action}</Button>
+    {feedback.problem && <p role="alert">{feedback.problem}</p>}
+    <p role="status">{feedback.notice}</p>
+  </form>;
 }
 
 function ProjectDetails({ owner, project, reload, onDelete, deleting }: {
@@ -191,11 +353,19 @@ function ProjectDetails({ owner, project, reload, onDelete, deleting }: {
   const editable = canEditResearchProjects();
   return <div className="space-y-2 rounded-control border border-border-subtle p-2">
     <h3 className="break-words font-semibold">{project.name}</h3>
-    <p>{project.status ? statusText[project.status] ?? "Status unavailable" : "Status unavailable"}</p>
-    {project.start_date && <p>Start: {formatDate(project.start_date)}</p>}
-    {project.target_date && <p>Target: {formatDate(project.target_date)}</p>}
+    {isDemoMode && editable
+      ? <ProjectStatusEditor key={project.id} owner={owner} project={project} />
+      : <p>{isProjectStatus(project.status)
+        ? projectStatusLabels[project.status] : "Status unavailable"}</p>}
+    {isDemoMode && editable ? <ProjectDateEditor key={project.id} owner={owner} project={project} /> : <>
+      {project.start_date && <p>Start: {formatDate(project.start_date)}</p>}
+      {project.target_date && <p>Target: {formatDate(project.target_date)}</p>}
+    </>}
+    {isDemoMode && <OptionalNote initial={project.description} label="Project brief (optional)" action="Save brief"
+      notice="Project brief saved." onSave={(previous, draft) => setDemoProjectBrief(owner, { ...project, description: previous }, draft)} />}
     {editable && <div className="flex flex-wrap gap-2">
-      <RenameProject owner={owner} project={project} onSaved={reload} />
+      <RenameProject name={project.name} label="Project name" kind="project" maxLength={160}
+        onSave={async (draft) => { await renameResearchProject(owner, project, draft); reload(); }} />
       <Button type="button" size="sm" variant="outline" disabled={deleting} onClick={onDelete}>Delete project</Button>
     </div>}
     <Milestones key={project.id} owner={owner} project={project.id} editable={editable} />

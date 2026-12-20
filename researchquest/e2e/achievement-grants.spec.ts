@@ -58,7 +58,15 @@ test("opening the profile grants earned badges on the server and announces them 
   await page.goto("/");
   await page.getByLabel(/^Email$/).fill(user.email);
   await page.getByLabel(/^Password$/).fill("Synthetic-only-1!");
+  // The seeded active quest makes login read-only after quest readiness
+  // settles. Wait for that read, not for an unrelated bootstrap insert.
+  expect(ownerRows("topic_quests")).toContainEqual(expect.objectContaining({ user_id: owner, status: "active" }));
+  const questRead = page.waitForResponse((response) =>
+    response.request().method() === "GET" && response.ok() && new URL(response.url()).pathname === "/rest/v1/topic_quests",
+  );
   await page.getByRole("button", { name: /^Sign In$/i }).click();
+  await questRead;
+  expect(writes).toEqual([]);
   const opener = page.getByRole("button", { name: "User profile", exact: true }).first();
   await expect(opener).toBeVisible();
   expect(grants).toEqual([]);

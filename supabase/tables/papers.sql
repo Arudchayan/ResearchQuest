@@ -9,6 +9,9 @@ CREATE TABLE papers (
     topic_ids TEXT[] DEFAULT '{}',
     abstract TEXT,
     publication_date TEXT,
+    venue TEXT,
+    work_type TEXT,
+    publisher TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );

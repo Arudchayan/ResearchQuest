@@ -2,12 +2,10 @@ import { useDialogFocusReturn } from "../../../hooks/useDialogFocusReturn";
 import { roundLevelProgress } from "../../../utils/levelProgress";
 import { Suspense, useId, useState, useEffect, useLayoutEffect, type MouseEvent } from "react";
 import {
-  MagnifyingGlassIcon,
-  ExitIcon,
-  ViewVerticalIcon,
-  ActivityLogIcon,
-} from "@radix-ui/react-icons";
-import {
+  Search,
+  LogOut,
+  PanelRight,
+  Activity,
   Sun,
   Moon,
   Flame,
@@ -151,7 +149,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           aria-keyshortcuts="Control+K Meta+K"
         >
           <div className="flex items-center gap-2">
-            <MagnifyingGlassIcon className="w-4 h-4" />
+            <Search aria-hidden="true" className="w-4 h-4" />
             {/* Name from content ("Search or type a command") so it includes the visible text. */}
             <span>Search<span aria-hidden="true">...</span><span className="sr-only"> or type a command</span></span>
           </div>
@@ -217,7 +215,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                 className="text-text-tertiary hover:text-primary-500 rounded-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 aria-label="Learn about XP and Levels"
               >
-                <ActivityLogIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                <Activity className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
             <div
@@ -291,7 +289,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                       : "Open context panel"
                   }
                 >
-                  <ViewVerticalIcon className="w-4 h-4" aria-hidden="true" />
+                  <PanelRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </TooltipTrigger>
               <TooltipContent>
@@ -354,7 +352,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           onClick={handleLogout}
           className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-small font-medium text-warning hover:bg-warning-bg hover:text-warning transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
         >
-          <ExitIcon className="w-4 h-4" aria-hidden="true" />
+          <LogOut className="w-4 h-4" aria-hidden="true" />
           Sign Out
         </button>
       </div>

@@ -45,8 +45,8 @@ test("Feeds pages older leads, reconciles realtime counts, and undoes a promotio
   await expect(count).toHaveText("102 of 102 items");
   await expect(inbox.getByRole("heading", { name: "Realtime demo lead" })).toBeVisible();
 
-  page.once("dialog", (dialog) => dialog.accept());
   await inbox.getByRole("button", { name: `Promote ${oldest} to Paper` }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Link existing Paper" }).click();
   await expect(count).toHaveText("101 of 101 items");
   await expect(inbox.getByRole("heading", { name: oldest })).toHaveCount(0);
   await expect(page.getByText(/linked an existing paper/i)).toBeVisible();
@@ -114,14 +114,11 @@ test(`Feeds links a later exact ${source} and Undo keeps both papers`, async ({ 
   }, modulePath);
   const before = await readState();
   expect(before.count).toBeGreaterThanOrEqual(501);
-  let prompt = "";
-  page.once("dialog", (dialog) => {
-    prompt = dialog.message();
-    return dialog.accept();
-  });
   await inbox.getByRole("button", { name: `Promote ${title} to Paper` }).click();
+  const preview = page.getByRole("dialog");
+  await expect(preview.getByRole("radio", { name: /reuse existing paper: exact edition/i })).toBeChecked();
+  await preview.getByRole("button", { name: "Link existing Paper" }).click();
   await expect(page.getByText(/linked an existing paper/i)).toBeVisible();
-  expect(prompt).toBe(`Link "${title}" to the existing paper "Exact edition"?`);
   const linked = await readState();
   expect(linked).toMatchObject({ status: "promoted", paperId: "doi-fixture-500" });
   expect(before.papers).toHaveLength(2);
