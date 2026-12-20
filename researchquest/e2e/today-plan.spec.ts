@@ -38,11 +38,16 @@ test.describe("Today plan smoke", () => {
     await page.reload();
     await expect(addedTasks).toHaveText([secondTitle, title]);
 
-    await today.getByRole("button", { name: `Start focus: ${title}` }).click();
+    const openInFocus = today.getByRole("button", { name: `Open in Focus: ${title}` });
+    await expect(openInFocus).toHaveText("Open in Focus");
+    await openInFocus.click();
     await expect(page).toHaveURL(/\/focus/);
     await expect(page.getByRole("heading", { name: title })).toBeVisible({
       timeout: 15_000,
     });
+    // Opening only selects the task; the timer waits for Studio's Start focus.
+    await expect(page.getByRole("button", { name: "Start focus", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Pause", exact: true })).toHaveCount(0);
     const focusTargets = page.getByTitle(/^Focus on (Gym session|Review field notes)$/);
     await expect(focusTargets).toHaveCount(2);
     await expect(focusTargets.first()).toHaveAttribute("title", `Focus on ${secondTitle}`);
@@ -55,7 +60,10 @@ test.describe("Today plan smoke", () => {
     const nav = page.getByRole("navigation", { name: "Primary" });
     await nav.getByRole("link", { name: "Today", exact: true }).click();
     const today = page.getByRole("region", { name: "Today" });
-    await today.getByRole("button", { name: "Start focus: Read RAG paper and capture three takeaways" }).click();
+    await today.getByRole("button", { name: "Open in Focus: Read RAG paper and capture three takeaways" }).press("Enter");
+    await expect(page).toHaveURL(/\/focus/);
+    await expect(page.getByRole("heading", { name: "Read RAG paper and capture three takeaways" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Pause", exact: true })).toHaveCount(0);
 
     const start = page.getByRole("button", { name: "Start focus", exact: true });
     await expect(start).toBeEnabled();
@@ -86,7 +94,7 @@ test.describe("Today plan smoke", () => {
     const countdown = page.getByText(/^\d+:\d{2}$/).first();
 
     await page.getByRole("link", { name: "Today", exact: true }).click();
-    await page.getByRole("button", { name: `Start focus: ${title}` }).click();
+    await page.getByRole("button", { name: `Open in Focus: ${title}` }).click();
     await page.getByRole("button", { name: "Start focus", exact: true }).click();
     await expect(pause).toBeVisible();
     await expect(countdown).not.toHaveText("25:00");
