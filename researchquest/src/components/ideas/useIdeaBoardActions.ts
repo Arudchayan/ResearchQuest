@@ -20,56 +20,63 @@ export function useIdeaBoardActions(ideas: Idea[], userId: string | undefined) {
   const [pendingStageMove, setPendingStageMove] =
     useState<PendingStageMove | null>(null);
 
-  const undoTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastDeletedRef = useRef<Idea | null>(null);
+  // One entry per deleted idea so each Undo toast restores its own idea.
+  const undoTimeoutsRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   useEffect(() => {
+    const timeouts = undoTimeoutsRef.current;
     return () => {
-      if (undoTimeoutRef.current) {
-        clearTimeout(undoTimeoutRef.current);
-      }
+      timeouts.forEach((timeout) => clearTimeout(timeout));
+      timeouts.clear();
     };
   }, []);
+
+  const showUndoToast = useCallback(
+    (idea: Idea, deadline: number) => {
+      const remaining = Math.max(deadline - Date.now(), 0);
+      if (remaining <= 0) return;
+      const timeouts = undoTimeoutsRef.current;
+      const expire = (toastId: string | number) => {
+        toast.dismiss(toastId);
+        timeouts.delete(idea.id);
+      };
+
+      const toastId = toast.success("Idea deleted", {
+        description: "Undo within 6 seconds to restore it.",
+        duration: remaining,
+        action: {
+          label: "Undo",
+          onClick: async () => {
+            const existing = timeouts.get(idea.id);
+            if (existing) clearTimeout(existing);
+            timeouts.delete(idea.id);
+            const restored = await restoreIdea(idea);
+            // A failed restore is already reported; offer Undo again until
+            // the original window closes.
+            if (restored) toast.dismiss(toastId);
+            else showUndoToast(idea, deadline);
+          },
+        },
+      });
+
+      const previous = timeouts.get(idea.id);
+      if (previous) clearTimeout(previous);
+      timeouts.set(
+        idea.id,
+        setTimeout(() => expire(toastId), remaining),
+      );
+    },
+    [restoreIdea],
+  );
 
   const handleDeleteWithUndo = useCallback(
     async (ideaId: string) => {
       const idea = ideas.find((i) => i.id === ideaId);
       const success = await deleteIdea(ideaId);
-
-      if (success && idea) {
-        lastDeletedRef.current = idea;
-        if (undoTimeoutRef.current) {
-          clearTimeout(undoTimeoutRef.current);
-        }
-
-        const toastId = toast.success("Idea deleted", {
-          description: "Undo within 6 seconds to restore it.",
-          duration: UNDO_WINDOW_MS,
-          action: {
-            label: "Undo",
-            onClick: async () => {
-              if (lastDeletedRef.current) {
-                await restoreIdea(lastDeletedRef.current);
-                lastDeletedRef.current = null;
-                if (undoTimeoutRef.current) {
-                  clearTimeout(undoTimeoutRef.current);
-                  undoTimeoutRef.current = null;
-                }
-                toast.dismiss(toastId);
-              }
-            },
-          },
-        });
-
-        undoTimeoutRef.current = setTimeout(() => {
-          lastDeletedRef.current = null;
-          toast.dismiss(toastId);
-          undoTimeoutRef.current = null;
-        }, UNDO_WINDOW_MS);
-      }
+      if (success && idea) showUndoToast(idea, Date.now() + UNDO_WINDOW_MS);
       return success;
     },
-    [deleteIdea, restoreIdea, ideas],
+    [deleteIdea, showUndoToast, ideas],
   );
 
   const commitIdeaStage = async (

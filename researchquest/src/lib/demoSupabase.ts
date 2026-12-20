@@ -235,6 +235,18 @@ function matchesFilter(
         return wanted.every((value) => actual.includes(value));
       }
       return false;
+    case "ilike": {
+      if (typeof actual !== "string" || typeof filter.value !== "string") return false;
+      const pattern = filter.value
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        .replace(/%/g, ".*")
+        .replace(/_/g, ".");
+      return new RegExp(`^${pattern}$`, "is").test(actual);
+    }
+    case "overlaps": {
+      if (!Array.isArray(actual) || !Array.isArray(filter.value)) return false;
+      return filter.value.some((value) => actual.includes(value));
+    }
     case "is-not-null":
       return actual != null;
     case "not":
@@ -395,7 +407,7 @@ function parseScalarCondition(raw: string): {
   value: unknown;
 } {
   const match = raw.match(
-    /^([a-zA-Z0-9_]+)\.(eq|neq|lt|lte|gt|gte|is)\.(.*)$/,
+    /^([a-zA-Z0-9_]+)\.(eq|neq|lt|lte|gt|gte|is|ilike)\.(.*)$/,
   );
   if (!match) {
     return { column: raw, operator: "eq", value: raw };
@@ -500,6 +512,16 @@ class DemoQuery {
 
   lte(column: string, value: unknown): this {
     this.filters.push({ column, operator: "lte", value });
+    return this;
+  }
+
+  ilike(column: string, pattern: string): this {
+    this.filters.push({ column, operator: "ilike", value: pattern });
+    return this;
+  }
+
+  overlaps(column: string, values: unknown[]): this {
+    this.filters.push({ column, operator: "overlaps", value: values });
     return this;
   }
 
@@ -722,6 +744,11 @@ class DemoQuery {
     }
 
     if (this.operation === "update") {
+      if (this.tableName === "ideas") {
+        // Match the idea RPC: use the latest persisted row before applying a patch.
+        const newerTables = readPersistedTables(true);
+        if (newerTables) assignTables(newerTables);
+      }
       if (this.tableName === "tasks" && this.updatePatch.subtasks !== undefined &&
         !validTaskSubtasks(this.updatePatch.subtasks)) {
         return { data: null, count: 0, error: { code: "23514", message: "Invalid task checklist" } };

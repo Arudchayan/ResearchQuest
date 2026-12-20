@@ -271,3 +271,40 @@ test("a stale-tab rename keeps the saved review date and an explicit clear remov
   await details.getByRole("button", { name: "Edit idea" }).click();
   await expect(details.getByLabel("Next review date")).toHaveValue("");
 });
+
+test("a stale title-only save keeps newer stage, links and stage history", async ({
+  page, context,
+}) => {
+  const title = "Two-tab idea rename";
+  const renamed = title + " renamed";
+  await gotoDemoView(page, "/ideas");
+  await createIdea(page, title);
+
+  const stale = await context.newPage();
+  await gotoDemoView(stale, "/ideas");
+  const staleDetails = await openIdea(stale, title);
+  await staleDetails.getByRole("button", { name: "Edit idea" }).click();
+
+  await card(page, title).getByRole("button", { name: "Advance idea to next stage" }).click();
+  await expect(card(page, title).getByRole("combobox")).toHaveValue("Developing");
+  const currentDetails = await openIdea(page, title);
+  await currentDetails.getByRole("combobox", { name: "Link an existing note" })
+    .selectOption({ label: "RAG design notes" });
+  await currentDetails.getByRole("combobox", { name: "Link an existing paper" })
+    .selectOption({ label: "Attention Is All You Need" });
+  await expect(currentDetails.getByRole("link", { name: "RAG design notes" })).toBeVisible();
+  await expect(currentDetails.getByRole("link", { name: "Attention Is All You Need" })).toBeVisible();
+
+  await staleDetails.getByLabel("Idea title", { exact: true }).fill(renamed);
+  await staleDetails.getByRole("button", { name: "Save changes" }).click();
+  await expect(staleDetails.getByRole("heading", { name: renamed })).toBeVisible();
+  await stale.reload();
+
+  const details = await openIdea(stale, renamed);
+  await expect(card(stale, renamed).getByRole("combobox")).toHaveValue("Developing");
+  await expect(details.getByRole("link", { name: "RAG design notes" })).toBeVisible();
+  await expect(details.getByRole("link", { name: "Attention Is All You Need" })).toBeVisible();
+  const events = details.getByRole("list", { name: "Stage changes" }).getByRole("listitem");
+  await expect(events).toHaveCount(1);
+  await expect(events.first()).toContainText("Seed → Developing");
+});

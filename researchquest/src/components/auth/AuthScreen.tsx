@@ -3,7 +3,12 @@ import { EyeOpenIcon, EyeClosedIcon } from "@radix-ui/react-icons";
 import { FlaskConical } from "lucide-react";
 import { DEMO_DATA_BADGE_LABEL, demoEntryPath } from "../../lib/demoEntry";
 import { enableDemoModeAndReload, supabase } from "../../lib/supabase";
-import { toFriendlyAuthError } from "../../utils/errors";
+import { recoveryReturnLabel } from "../../lib/recoveryReturn";
+import {
+  classifyAuthError,
+  toFriendlyAuthError,
+  type AuthErrorKind,
+} from "../../utils/errors";
 
 type AuthMessage = {
   readonly type: "success" | "error";
@@ -15,6 +20,8 @@ const EMAIL_REQUIRED_MESSAGE = "Enter your email address.";
 const EMAIL_INVALID_MESSAGE = "Enter a valid email address.";
 const PASSWORD_REQUIRED_MESSAGE = "Enter your password.";
 const SIGN_IN_ERROR_FALLBACK = "Unable to sign in. Please try again.";
+/** Seconds the form stays locked after the provider throttles sign-in. */
+const THROTTLE_WAIT_SECONDS = 30;
 
 type AuthFieldErrors = {
   emailError: string | null;
@@ -47,6 +54,8 @@ export function AuthScreen() {
   const [message, setMessage] = useState<AuthMessage>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<AuthErrorKind | null>(null);
+  const [waitSeconds, setWaitSeconds] = useState(0);
 
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -57,6 +66,12 @@ export function AuthScreen() {
   useEffect(() => {
     emailRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    if (waitSeconds <= 0) return;
+    const timer = window.setTimeout(() => setWaitSeconds((n) => n - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [waitSeconds]);
 
   const validateEmail = useCallback((value: string): boolean => {
     const requireValue = emailError === EMAIL_REQUIRED_MESSAGE;
@@ -97,6 +112,7 @@ export function AuthScreen() {
     async (e: React.FormEvent) => {
       e.preventDefault();
       setMessage(null);
+      setErrorKind(null);
 
       const nextErrors = getAuthFieldErrors(email, password);
       setEmailError(nextErrors.emailError);
@@ -120,6 +136,9 @@ export function AuthScreen() {
         });
         if (error) throw error;
       } catch (error: unknown) {
+        const kind = classifyAuthError(error);
+        setErrorKind(kind);
+        if (kind === "throttled") setWaitSeconds(THROTTLE_WAIT_SECONDS);
         setMessage({
           type: "error",
           text: toFriendlyAuthError(error, SIGN_IN_ERROR_FALLBACK),
@@ -132,6 +151,8 @@ export function AuthScreen() {
   );
 
   const isBusy = loading;
+  const isWaiting = waitSeconds > 0;
+  const returnLabel = recoveryReturnLabel(window.location.pathname);
   const demoPath = demoEntryPath(new URL(window.location.href));
 
   return (
@@ -279,7 +300,13 @@ export function AuthScreen() {
             )}
             <a
               href="https://lp.arudchayan.com/login/?mode=recover"
-              aria-describedby="shared-account-recovery"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-describedby={
+                returnLabel
+                  ? "shared-account-recovery recovery-return"
+                  : "shared-account-recovery"
+              }
               className="mt-2 inline-block text-caption text-text-secondary hover:text-text-primary underline decoration-border-strong underline-offset-2 font-medium"
             >
               Recover access
@@ -288,6 +315,12 @@ export function AuthScreen() {
               Reset your password on Learning Atlas, then return here. Your email
               and password work on both sites.
             </p>
+            {returnLabel && (
+              <p id="recovery-return" className="mt-1 text-caption text-text-tertiary">
+                Recovery opens in a new tab. Keep this tab open, then sign in
+                here to continue to {returnLabel}.
+              </p>
+            )}
           </div>
 
           {message && (
@@ -302,12 +335,26 @@ export function AuthScreen() {
               }`}
             >
               {message.text}
+              {errorKind === "offline" && (
+                <button
+                  type="submit"
+                  disabled={isBusy}
+                  className="mt-2 block underline underline-offset-2 font-medium disabled:opacity-50"
+                >
+                  Retry connection
+                </button>
+              )}
+              {isWaiting && (
+                <span className="mt-1 block font-normal">
+                  You can try again in {waitSeconds}s.
+                </span>
+              )}
             </div>
           )}
 
           <button
             type="submit"
-            disabled={isBusy}
+            disabled={isBusy || isWaiting}
             className="w-full px-4 py-2 border border-border-moderate bg-transparent text-text-secondary rounded-sm hover:bg-bg-elevated hover:text-text-primary transition-colors font-medium disabled:opacity-50 flex items-center justify-center gap-2"
           >
             {loading ? (
