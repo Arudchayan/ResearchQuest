@@ -614,7 +614,7 @@ export function TaskManager() {
                 aria-pressed={compactView}
                 className="shrink-0 text-small"
               >
-                {compactView ? "Comfortable view" : "Compact view"}
+                Compact layout
               </Button>
             </div>
           </div>
