@@ -33,6 +33,7 @@ const mockReadOwnedRows = vi.fn();
 vi.mock("../../utils/backupRows", () => ({
   readOwnedRows: (table: string, userId: string) => mockReadOwnedRows(table, userId),
 }));
+const missingEndpoints = new Set<string>();
 const mockHeadCount = vi.fn<(table: string) => Promise<{ count: number | null; error: Error | null }>>();
 
 // Mock Supabase
@@ -47,7 +48,10 @@ vi.mock("../../lib/supabase", () => ({
     from: (table: string) => ({
       select: () => ({
         in: (_column: string, ids: string[]) => mockCount(table, ids),
-        eq: () => mockHeadCount(table),
+        // Head-count reads end at eq(); endpoint lookups continue with in().
+        eq: () => Object.assign(mockHeadCount(table), {
+          in: (_column: string, ids: string[]) => Promise.resolve({ data: ids.filter((id) => !missingEndpoints.has(id)).map((id) => ({ id })), error: null }),
+        }),
       }),
       upsert: mockUpsert,
       delete: mockDelete,
@@ -70,6 +74,7 @@ describe("DataManagementDialog", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    missingEndpoints.clear();
     modes.demo = false;
     modes.deletionEnabled = false;
     mockClearBackup.mockReset();
@@ -286,12 +291,25 @@ describe("DataManagementDialog", () => {
   it("allows a new topic connection when the selected topic already exists", async () => {
     const user = await uploadBackup({
       topics: [{ id: "existing-topic" }],
-      topicNotes: [{ id: "existing-link" }, { id: "new-link" }],
+      topicNotes: [{ id: "existing-link", topic_id: "existing-topic", note_id: "kept-note" }, { id: "new-link", topic_id: "existing-topic", note_id: "kept-note" }],
     });
     expect(await screen.findByRole("button", { name: "Import 1 new topic connection" })).toBeEnabled();
     expect(screen.getByText(/1 matching topic connection will also be skipped/)).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /Topics/ }));
     expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument();
+  });
+
+  it("does not offer a topic connection whose related note is excluded and not already saved", async () => {
+    missingEndpoints.add("left-out-note");
+    const user = await uploadBackup({
+      topics: [{ id: "topic" }],
+      notes: [{ id: "other-note" }],
+      topicNotes: [{ id: "orphan", topic_id: "topic", note_id: "left-out-note" }],
+    });
+    await user.click(await screen.findByRole("checkbox", { name: /Notes/ }));
+    expect(await screen.findByRole("button", { name: "Import 1 new record" })).toBeEnabled();
+    expect(screen.getByText(/1 topic connection will be skipped because a related note, paper, or idea/)).toBeVisible();
+    expect(screen.queryByText(/topic connections? will be added with Topics/)).not.toBeInTheDocument();
   });
 
   it("blocks a selected topic group until its failed connection count is verified", async () => {
@@ -300,8 +318,8 @@ describe("DataManagementDialog", () => {
     }));
     const user = await uploadBackup({
       topics: [{ id: "topic" }],
-      topicNotes: [{ id: "note-link" }],
-      topicPapers: [{ id: "paper-link" }],
+      topicNotes: [{ id: "note-link", topic_id: "topic", note_id: "kept-note" }],
+      topicPapers: [{ id: "paper-link", topic_id: "topic", paper_id: "kept-paper" }],
     });
     const retry = await screen.findByRole("button", { name: "Retry Topics check" });
     expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument();

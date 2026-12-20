@@ -5,13 +5,14 @@ import { supabase } from "../lib/supabase";
 import { validBackupGoals } from "./backupGoal";
 import { restoreBackupGoals } from "./restoreBackupGoals";
 import { isBackupQuest } from "./backupQuest";
+import { findEligibleTopicLinks } from "./backupTopicLinks";
 import type { ExportData } from "./export";
 import { toast } from "sonner";
 import { logger } from "./logger";
 import { validateFileSize } from "./security";
 
 export type ImportDataResult =
-  | { success: true; imported: number; skipped: number; notRestored?: number }
+  | { success: true; imported: number; skipped: number; notRestored?: number; connections?: number; skippedConnections?: number }
   | { success: false; error: string };
 
 const REQUIRED_ARRAY_KEYS = [
@@ -172,6 +173,8 @@ export async function importData(
   let imported = 0;
   let skipped = 0;
   let notRestored = 0;
+  let connections = 0;
+  let skippedConnections = 0;
   let projectFailure: string | undefined;
   let couldNotVerifyCount = false;
 
@@ -281,22 +284,18 @@ export async function importData(
       await upsertOnId("topic_quests", rows);
     }
 
-    const topicNotes = Array.isArray(data.topicNotes) ? data.topicNotes : [];
-    if (topicNotes.length > 0) {
-      const rows = topicNotes.map((r) => ({ ...r, user_id: userId }));
-      await upsertOnId("topic_notes", rows);
-    }
-
-    const topicPapers = Array.isArray(data.topicPapers) ? data.topicPapers : [];
-    if (topicPapers.length > 0) {
-      const rows = topicPapers.map((r) => ({ ...r, user_id: userId }));
-      await upsertOnId("topic_papers", rows);
-    }
-
-    const topicIdeas = Array.isArray(data.topicIdeas) ? data.topicIdeas : [];
-    if (topicIdeas.length > 0) {
-      const rows = topicIdeas.map((r) => ({ ...r, user_id: userId }));
-      await upsertOnId("topic_ideas", rows);
+    // Connect only records that are imported now or already stored, so a
+    // partial restore never saves a link to a record it left out.
+    const eligible = await findEligibleTopicLinks(data, userId);
+    skippedConnections = eligible.skipped;
+    for (const [table, links] of [
+      ["topic_notes", eligible.topicNotes],
+      ["topic_papers", eligible.topicPapers],
+      ["topic_ideas", eligible.topicIdeas],
+    ] as const) {
+      if (links.length === 0) continue;
+      const result = await upsertOnId(table, links.map((r) => ({ ...r, user_id: userId })));
+      connections += result.imported;
     }
 
     const summary = `Imported ${imported} ${imported === 1 ? "record" : "records"}${skipped > 0 ? ` (${skipped} skipped: IDs already in use)` : ""}`;
@@ -305,7 +304,12 @@ export async function importData(
     } else {
       toast.success(summary, { id: toastId });
     }
-    return { success: true, imported, skipped, ...(notRestored ? { notRestored } : {}) };
+    return {
+      success: true, imported, skipped,
+      ...(notRestored ? { notRestored } : {}),
+      ...(connections ? { connections } : {}),
+      ...(skippedConnections ? { skippedConnections } : {}),
+    };
   } catch (error) {
     logger.error("Import failed", error);
     const message = projectFailure ?? (couldNotVerifyCount
