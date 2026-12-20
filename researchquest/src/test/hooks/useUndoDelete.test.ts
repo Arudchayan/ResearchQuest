@@ -39,3 +39,25 @@ it("does not restore an expired deletion", async () => {
   await action.onClick();
   expect(restore).not.toHaveBeenCalled();
 });
+
+it("keeps a Retry Undo action when a restore is not confirmed, then restores once", async () => {
+  const restore = vi
+    .fn<(item: { id: string }) => Promise<{ id: string } | null>>()
+    .mockResolvedValueOnce(null)
+    .mockImplementation(async (item) => item);
+  const { result } = renderHook(() => useUndoDelete(async () => true, restore));
+  const a = { id: "a" };
+  await act(() => result.current.handleDeleteWithUndo(a));
+
+  const first = vi.mocked(toast.success).mock.calls[0]?.[1]?.action as { label: string; onClick: () => Promise<void> };
+  expect(first.label).toBe("Undo");
+  await first.onClick();
+  expect(toast.dismiss).not.toHaveBeenCalled();
+
+  const retry = vi.mocked(toast.success).mock.calls[1]?.[1]?.action as { label: string; onClick: () => Promise<void> };
+  expect(retry.label).toBe("Retry Undo");
+  await retry.onClick();
+  await retry.onClick();
+  expect(restore).toHaveBeenCalledTimes(2);
+  expect(toast.dismiss).toHaveBeenCalledTimes(1);
+});
