@@ -4,6 +4,7 @@ export type ResearchProject = {
   id: string;
   user_id: string;
   name: string;
+  description?: string | null;
   status: string | null;
   start_date: string | null;
   target_date: string | null;
@@ -37,7 +38,7 @@ const MILESTONE_LIMIT = 50;
 
 export async function readResearchProjects(owner: string) {
   const { data, error } = await supabase.from("research_projects")
-    .select("id,user_id,name,status,start_date,target_date").eq("user_id", owner)
+    .select("id,user_id,name,description,status,start_date,target_date").eq("user_id", owner)
     .order("name").order("id").limit(PROJECT_LIMIT + 1);
   if (error) throw error;
   const rows = ((data ?? []) as ResearchProject[]).filter((row) => row.user_id === owner);
@@ -86,18 +87,32 @@ export function isProjectStatus(value: unknown): value is keyof typeof projectSt
   return value === "active" || value === "completed" || value === "archived";
 }
 
-export async function setDemoProjectStatus(owner: string, project: ResearchProject, next: string) {
+async function updateDemoProjectText(owner: string, project: ResearchProject, field: "status" | "description", next: string | null) {
   if (!isDemoMode || !owner || project.user_id !== owner) throw new Error("Project editing isn’t available in this workspace.");
-  if (!isProjectStatus(next)) throw new Error("Choose a project status.");
-  if (next === project.status) return;
-  const query = supabase.from("research_projects").update({ status: next })
+  const previous = project[field] ?? null;
+  if (next === previous) return;
+  const query = supabase.from("research_projects").update({ [field]: next })
     .eq("id", project.id).eq("user_id", owner);
-  const { data, error } = await (project.status == null
-    ? query.is("status", null) : query.eq("status", project.status)).select("id").maybeSingle();
-  if (error) throw new Error("Could not save the project status. Try again.");
+  const { data, error } = await (previous === null
+    ? query.is(field, null) : query.eq(field, previous)).select("id").maybeSingle();
+  if (error) throw new Error(`Could not save the project ${field === "status" ? "status" : "brief"}. Try again.`);
   if (data?.id !== project.id) {
     throw new Error("The project changed or is no longer available. Reload before trying again.");
   }
+}
+
+export async function setDemoProjectStatus(owner: string, project: ResearchProject, next: string) {
+  if (!isProjectStatus(next)) throw new Error("Choose a project status.");
+  await updateDemoProjectText(owner, project, "status", next);
+}
+
+export const PROJECT_BRIEF_LIMIT = 1000;
+
+export async function setDemoProjectBrief(owner: string, project: ResearchProject, draft: string) {
+  const description = draft.trim();
+  if (description.length > PROJECT_BRIEF_LIMIT) throw new Error("Keep the project brief to 1,000 characters or fewer.");
+  await updateDemoProjectText(owner, project, "description", description || null);
+  return description;
 }
 
 export type ProjectDates = Pick<ResearchProject, "start_date" | "target_date">;
@@ -134,7 +149,7 @@ export async function createResearchProject(owner: string, draft: string) {
   requireEditing(owner);
   if (!name || name.length > NAME_LIMIT) throw new Error("Enter a project name of 1 to 160 characters.");
   const { data, error } = await supabase.from("research_projects").insert({ user_id: owner, name })
-    .select("id,user_id,name,status,start_date,target_date").single();
+    .select("id,user_id,name,description,status,start_date,target_date").single();
   if (error || !data) throw new Error("Could not add the project. Try again.");
   return data as ResearchProject;
 }

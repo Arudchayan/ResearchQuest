@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  createResearchProject, deleteResearchProject, renameResearchProject, restoreResearchProject, setMilestoneCompleted, setDemoProjectStatus, setDemoProjectDates,
+  createResearchProject, deleteResearchProject, renameResearchProject, restoreResearchProject, setMilestoneCompleted, setDemoProjectStatus, setDemoProjectDates, setDemoProjectBrief,
 } from "../../lib/researchProjects";
 
 const { from, update, eq, is, select, maybeSingle, workspace } = vi.hoisted(() => ({
@@ -152,5 +152,33 @@ describe("project and milestone writes", () => {
 
     results.push({ data: [], error: null }, { data: null, error: null });
     await expect(deleteResearchProject("owner", project)).rejects.toThrow("changed");
+  });
+});
+
+describe("setDemoProjectBrief", () => {
+  it("writes only the brief, scopes the update, and clears to null", async () => {
+    workspace.demo = true;
+    expect(await setDemoProjectBrief("owner", project, " Read the sources ")).toBe("Read the sources");
+    expect(update).toHaveBeenCalledExactlyOnceWith({ description: "Read the sources" });
+    expect(eq.mock.calls).toEqual([["id", "project"], ["user_id", "owner"]]);
+    expect(is).toHaveBeenCalledExactlyOnceWith("description", null);
+    await setDemoProjectBrief("owner", { ...project, description: "Read the sources" }, "  ");
+    expect(update).toHaveBeenLastCalledWith({ description: null });
+    expect(eq).toHaveBeenLastCalledWith("description", "Read the sources");
+  });
+
+  it("never writes a no-op, oversized brief, foreign owner or signed-in project", async () => {
+    await expect(setDemoProjectBrief("owner", project, "New brief")).rejects.toThrow("isn’t available");
+    workspace.demo = true;
+    await expect(setDemoProjectBrief("other", project, "New brief")).rejects.toThrow("isn’t available");
+    await expect(setDemoProjectBrief("owner", project, "x".repeat(1001))).rejects.toThrow("1,000");
+    await setDemoProjectBrief("owner", project, "  ");
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("does not report success if the description changed", async () => {
+    workspace.demo = true;
+    maybeSingle.mockResolvedValue({ data: null, error: null });
+    await expect(setDemoProjectBrief("owner", project, "New brief")).rejects.toThrow("changed");
   });
 });
