@@ -7,7 +7,8 @@ import { taskSubtasks } from "./taskSubtasks";
 import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest, ResearchGoal } from "../types/database";
 import { generateBibTeX } from "./citation";
 import { PAPER_WORK_TYPE_LABELS, normalizePaperWorkType } from "./paperWorkType";
-import { supabase } from "../lib/supabase";
+import { isDemoMode, supabase } from "../lib/supabase";
+import { readDemoProjectBackupPair } from "../lib/demoSupabase";
 import { logger } from "./logger";
 import { deriveTitleFromMarkdown } from "./text";
 import { MAX_FILE_SIZE_BYTES } from "./security";
@@ -136,8 +137,11 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
 
   const topicIds = new Set(input.topics.map(({ id }) => id));
   const unverified = includeResearchGoals && researchGoals === null;
+  const demoPair = completeWorkspace && userId === DEMO_USER_ID && isDemoMode
+    ? readDemoProjectBackupPair() : null;
   const health = downloadBackup({
     ...entityPayload,
+    ...(demoPair ? { researchProjects: demoPair.researchProjects, researchMilestones: demoPair.researchMilestones } : {}),
     ...(researchGoals === null ? {} : { researchGoals }),
     topicNotes: (topicNotesRes.data ?? []) as TopicNoteLink[],
     topicPapers: (topicPapersRes.data ?? []) as TopicPaperLink[],
