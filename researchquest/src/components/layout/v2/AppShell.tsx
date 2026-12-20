@@ -6,6 +6,7 @@ import { MobileTabBar } from "./MobileTabBar";
 import { RightSidebar } from "../RightSidebar";
 import { useAppStore } from "../../../store/appStore";
 import { cn } from "../../../lib/utils";
+import { installHistoryScroll } from "../../../lib/historyScroll";
 import { useShallow } from "zustand/react/shallow";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../../ui/tooltip";
 import { OnboardingGuide } from "../OnboardingGuide";
@@ -16,6 +17,10 @@ interface AppShellProps {
 }
 
 export function AppShell({ children }: AppShellProps) {
+  const mainRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (mainRef.current) return installHistoryScroll(mainRef.current);
+  }, []);
   const mobileSidebarTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileDrawerRef = useRef<HTMLDivElement>(null);
   const mobileSidebarWasOpenRef = useRef(false);
@@ -213,6 +218,7 @@ export function AppShell({ children }: AppShellProps) {
 
         {/* Content Area */}
           <main
+            ref={mainRef}
             id="main-content"
             className="min-w-0 flex-1 overflow-auto pb-20 lg:min-h-0 lg:pb-0"
             tabIndex={-1}
