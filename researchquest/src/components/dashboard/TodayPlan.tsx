@@ -1,22 +1,50 @@
-import { useCallback, useMemo, useState, type FormEvent } from "react";
-import { CheckSquare, ChevronDown, ChevronUp, Plus, Target, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { CheckSquare, ChevronDown, ChevronUp, GripVertical, Plus, Target, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useTasks } from "../../hooks/useTasks";
 import { navigateToView } from "../../lib/softNavigation";
 import { useTasksStore } from "../../store/tasksStore";
 import { useShellStore } from "../../store/shellStore";
 import {
+  isLocalDueToday,
   resolveTodayTasks,
   useTodayPlanStore,
 } from "../../store/todayPlanStore";
 import { todayKey } from "../../utils/time";
+import type { Task } from "../../types/database";
 import { isOverdue } from "../tasks/TaskCard";
+import { useLocalDayKey } from "../../hooks/useLocalDayKey";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { ListSkeleton } from "../ui/Skeleton";
 import { OnboardingGuide } from "../layout/OnboardingGuide";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
+
+const OVERDUE_PREVIEW_LIMIT = 5;
+
+function todayDraftKey(userId: string): string {
+  return `researchquest-today-draft:${encodeURIComponent(userId)}`;
+}
+
+function readTodayDraft(userId: string | undefined): string {
+  try {
+    return (userId && localStorage.getItem(todayDraftKey(userId))) || "";
+  } catch {
+    return "";
+  }
+}
+
+function writeTodayDraft(userId: string | undefined, value: string) {
+  try {
+    if (userId) {
+      if (value) localStorage.setItem(todayDraftKey(userId), value);
+      else localStorage.removeItem(todayDraftKey(userId));
+    }
+  } catch {
+    // Storage may be unavailable; the draft is disposable.
+  }
+}
 
 export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
   const userId = useShellStore((state) => state.user?.id);
@@ -35,12 +63,31 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
       setPendingFocusTaskId: state.setPendingFocusTaskId,
     })),
   );
-  const [draft, setDraft] = useState("");
+  // Account-scoped disposable draft, restored after reload or navigation.
+  const [draftState, setDraftState] = useState(() => ({
+    userId,
+    value: readTodayDraft(userId),
+  }));
+  const draft =
+    draftState.userId === userId ? draftState.value : readTodayDraft(userId);
   const [submitting, setSubmitting] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const pendingMoveFocus = useRef<{ id: string; direction: "up" | "down" } | null>(null);
+  const moveButtons = useRef(new Map<string, HTMLButtonElement>());
+  // Re-evaluate date-driven eligibility when the local calendar day changes.
+  const localDay = useLocalDayKey();
+
+  const updateDraft = useCallback(
+    (value: string) => {
+      setDraftState({ userId, value });
+      writeTodayDraft(userId, value);
+    },
+    [userId],
+  );
 
   const todayTasks = useMemo(
     () => resolveTodayTasks(tasks, { dayKey, orderedIds, displayOrder }),
-    [tasks, dayKey, orderedIds, displayOrder],
+    [tasks, dayKey, orderedIds, displayOrder, localDay],
   );
   const pinnedIds = useMemo(() => new Set(orderedIds), [orderedIds]);
 
@@ -49,7 +96,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
       tasks.filter(
         (task) => !task.completed && isOverdue(task.due_date),
       ),
-    [tasks],
+    [tasks, localDay],
   );
 
   const handleAdd = useCallback(
@@ -66,13 +113,18 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
         });
         if (created) {
           pin(created.id);
-          setDraft("");
+          // Keep any newer text typed while this save was pending.
+          setDraftState((current) => {
+            if (current.userId !== userId || current.value !== draft) return current;
+            writeTodayDraft(userId, "");
+            return { userId, value: "" };
+          });
         }
       } finally {
         setSubmitting(false);
       }
     },
-    [createTask, draft, pin, submitting],
+    [createTask, draft, pin, submitting, userId],
   );
 
   const moveTask = (from: number, to: number) => {
@@ -82,6 +134,29 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
     ids.splice(from, 1);
     ids.splice(to, 0, task.id);
     setDisplayOrder(ids);
+    pendingMoveFocus.current = { id: task.id, direction: to < from ? "up" : "down" };
+    setAnnouncement(`Moved ${task.title} to position ${to + 1} of ${todayTasks.length}`);
+  };
+
+  // Keep keyboard focus on an enabled move control for the moved task.
+  useEffect(() => {
+    const pending = pendingMoveFocus.current;
+    if (!pending) return;
+    pendingMoveFocus.current = null;
+    const preferred = moveButtons.current.get(`${pending.id}:${pending.direction}`);
+    const other = moveButtons.current.get(
+      `${pending.id}:${pending.direction === "up" ? "down" : "up"}`,
+    );
+    (preferred && !preferred.disabled ? preferred : other)?.focus();
+  }, [todayTasks]);
+
+  const handleUnpin = (task: Task) => {
+    unpin(task.id);
+    setAnnouncement(
+      isLocalDueToday(task.due_date)
+        ? `Unpinned ${task.title}. It stays on Today because it is due today.`
+        : `Unpinned ${task.title}. Removed from Today.`,
+    );
   };
 
   const handleToggleComplete = useCallback(
@@ -147,7 +222,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
           <input
             id="today-add-title"
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => updateDraft(event.target.value)}
             placeholder="Gym, CS homework, read a paper…"
             className="min-h-11 min-w-0 flex-1 rounded-sm border border-border-moderate bg-bg-base px-3 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
           />
@@ -156,6 +231,10 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
             Add
           </Button>
         </form>
+
+        <p className="sr-only" aria-live="polite">
+          {announcement}
+        </p>
 
         {todayTasks.length === 0 ? (
           tasksLoading ? (
@@ -171,11 +250,6 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
             {todayTasks.map((task, index) => (
               <li
                 key={task.id}
-                draggable
-                onDragStart={(event) => {
-                  event.dataTransfer.setData("text/plain", task.id);
-                  event.dataTransfer.effectAllowed = "move";
-                }}
                 onDragOver={(event) => {
                   event.preventDefault();
                   event.dataTransfer.dropEffect = "move";
@@ -187,6 +261,21 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                 }}
                 className="flex items-center gap-2 p-2 hover:bg-bg-elevated"
               >
+                <span
+                  role="img"
+                  aria-label={`Drag to reorder: ${task.title}`}
+                  title="Drag to reorder"
+                  draggable
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData("text/plain", task.id);
+                    event.dataTransfer.effectAllowed = "move";
+                    const row = event.currentTarget.closest("li");
+                    if (row) event.dataTransfer.setDragImage(row, 0, 0);
+                  }}
+                  className="inline-flex shrink-0 cursor-grab touch-none items-center text-text-tertiary hover:text-text-primary"
+                >
+                  <GripVertical className="h-4 w-4" aria-hidden="true" />
+                </span>
                 <input
                   type="checkbox"
                   checked={task.completed}
@@ -221,9 +310,13 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => unpin(task.id)}
-                    aria-label={`Remove ${task.title} from Today`}
-                    title="Remove from Today"
+                    onClick={() => handleUnpin(task)}
+                    aria-label={`Unpin ${task.title}`}
+                    title={
+                      isLocalDueToday(task.due_date)
+                        ? "Unpin. This task is due today, so it stays on Today until it is done or rescheduled."
+                        : "Unpin from Today. The task itself is kept."
+                    }
                     className="shrink-0"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
@@ -233,6 +326,11 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                 <div className="flex shrink-0 flex-col">
                   <button
                     type="button"
+                    ref={(node) => {
+                      const key = `${task.id}:up`;
+                      if (node) moveButtons.current.set(key, node);
+                      else moveButtons.current.delete(key);
+                    }}
                     aria-label={`Move ${task.title} up`}
                     disabled={index === 0}
                     onClick={() => moveTask(index, index - 1)}
@@ -242,6 +340,11 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                   </button>
                   <button
                     type="button"
+                    ref={(node) => {
+                      const key = `${task.id}:down`;
+                      if (node) moveButtons.current.set(key, node);
+                      else moveButtons.current.delete(key);
+                    }}
                     aria-label={`Move ${task.title} down`}
                     disabled={index === todayTasks.length - 1}
                     onClick={() => moveTask(index, index + 1)}
@@ -258,10 +361,10 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
         {overdueTasks.length > 0 && (
           <div className="mt-6 border-t border-border-subtle pt-4">
             <h3 className="mb-2 font-mono text-caption uppercase tracking-wider text-text-tertiary">
-              Needs attention
+              Needs attention ({overdueTasks.length})
             </h3>
             <ul className="space-y-1">
-              {overdueTasks.slice(0, 5).map((task) => (
+              {overdueTasks.slice(0, OVERDUE_PREVIEW_LIMIT).map((task) => (
                 <li key={task.id}>
                   <button
                     type="button"
@@ -285,6 +388,15 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                 </li>
               ))}
             </ul>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => navigateToView("tasks", "/tasks?filter=overdue")}
+              className="mt-2"
+            >
+              View all {overdueTasks.length} overdue tasks
+            </Button>
           </div>
         )}
       </Card>

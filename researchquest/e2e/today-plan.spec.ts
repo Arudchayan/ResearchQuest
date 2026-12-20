@@ -26,10 +26,8 @@ test.describe("Today plan smoke", () => {
 
     const addedTasks = today.getByRole("button", { name: /^Open task: (Gym session|Review field notes)$/ });
     await expect(addedTasks).toHaveText([title, secondTitle]);
-    const rows = today.locator("li[draggable]");
-    const firstRow = rows.filter({ hasText: title });
-    const secondRow = rows.filter({ hasText: secondTitle });
-    await secondRow.dragTo(firstRow);
+    const firstRow = today.locator("li").filter({ hasText: title });
+    await today.getByRole("img", { name: `Drag to reorder: ${secondTitle}` }).dragTo(firstRow);
     await expect(addedTasks).toHaveText([secondTitle, title]);
     await today.getByRole("button", { name: `Move ${title} up` }).press("Enter");
     await expect(addedTasks).toHaveText([title, secondTitle]);
