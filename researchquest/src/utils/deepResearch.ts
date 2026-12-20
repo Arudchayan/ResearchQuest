@@ -1,5 +1,3 @@
-import type { ReactNode } from "react";
-
 export interface DeepResearchPaper {
   id?: string;
   title: string;
@@ -141,34 +139,6 @@ export function readResearchProvenance(
     entries.push({ kind, label });
   }
   return entries;
-}
-
-const LINK_PATTERN =
-  /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s)]+)/g;
-
-/** Render text with `[label](https://…)` and bare http(s) URLs as safe external links. */
-export function linkifyText(text: string): ReactNode[] {
-  const nodes: ReactNode[] = [];
-  let last = 0;
-  for (const match of text.matchAll(LINK_PATTERN)) {
-    const index = match.index ?? 0;
-    if (index > last) nodes.push(text.slice(last, index));
-    const href = match[2] ?? match[3] ?? "";
-    nodes.push(
-      <a
-        key={index}
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-primary-600 underline dark:text-primary-400"
-      >
-        {match[1] ?? href}
-      </a>,
-    );
-    last = index + match[0].length;
-  }
-  if (last < text.length) nodes.push(text.slice(last));
-  return nodes;
 }
 
 /** True when a functions.invoke error carries the typed PROVIDER_UNAVAILABLE outcome. */

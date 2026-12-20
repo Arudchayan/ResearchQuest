@@ -641,6 +641,64 @@ describe("AddPaperView Component", () => {
     });
   });
 
+  describe("Manual bibliographic capture", () => {
+    const openManual = async () => {
+      render(
+        <TooltipProvider delayDuration={0}><AddPaperView
+          onAdd={mockOnAdd}
+          searchByDOI={mockSearchByDOI}
+          searchByQuery={mockSearchByQuery}
+        /></TooltipProvider>,
+      );
+      await userEvent.click(screen.getByRole("tab", { name: TAB_NAMES.manual }));
+      await userEvent.type(screen.getByLabelText(/^title/i), "Workshop paper");
+    };
+
+    it("sends the publication year, venue and work type", async () => {
+      await openManual();
+      await userEvent.type(screen.getByLabelText("Publication year"), "2019");
+      await userEvent.type(screen.getByLabelText("Venue"), " Proc. Example Symposium ");
+      await userEvent.selectOptions(screen.getByLabelText("Type"), "proceedings-article");
+      await userEvent.click(screen.getByRole("button", { name: /add paper/i }));
+
+      await waitFor(() => {
+        expect(mockOnAdd).toHaveBeenCalledWith({
+          title: "Workshop paper",
+          authors: [],
+          publication_date: "2019",
+          venue: "Proc. Example Symposium",
+          work_type: "proceedings-article",
+        });
+      });
+    });
+
+    it("sends a multiline abstract with its paragraph break intact", async () => {
+      await openManual();
+      await userEvent.type(
+        screen.getByLabelText("Abstract"),
+        "First paragraph.{Enter}{Enter}Second paragraph.",
+      );
+      await userEvent.click(screen.getByRole("button", { name: /add paper/i }));
+
+      await waitFor(() => {
+        expect(mockOnAdd).toHaveBeenCalledWith({
+          title: "Workshop paper",
+          authors: [],
+          abstract: "First paragraph.\n\nSecond paragraph.",
+        });
+      });
+    });
+
+    it("rejects a malformed year without saving", async () => {
+      await openManual();
+      await userEvent.type(screen.getByLabelText("Publication year"), "19x9");
+      await userEvent.click(screen.getByRole("button", { name: /add paper/i }));
+
+      expect(await screen.findByText(/four-digit publication year/i)).toBeInTheDocument();
+      expect(mockOnAdd).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Loading States", () => {
     it("should show loading indicator during DOI search", async () => {
       let resolveSearch: (value: any) => void;

@@ -271,3 +271,106 @@ test("a stale-tab rename keeps the saved review date and an explicit clear remov
   await details.getByRole("button", { name: "Edit idea" }).click();
   await expect(details.getByLabel("Next review date")).toHaveValue("");
 });
+
+test("a stale title-only save keeps newer stage, links and stage history", async ({
+  page, context,
+}) => {
+  const title = "Two-tab idea rename";
+  const renamed = title + " renamed";
+  await gotoDemoView(page, "/ideas");
+  await createIdea(page, title);
+
+  const stale = await context.newPage();
+  await gotoDemoView(stale, "/ideas");
+  const staleDetails = await openIdea(stale, title);
+  await staleDetails.getByRole("button", { name: "Edit idea" }).click();
+  // The board remains mounted behind Details; verify this is the dialog's control.
+  await expect(staleDetails.getByRole("combobox", { name: "Development Stage" })).toHaveValue("Seed");
+
+  await card(page, title).getByRole("button", { name: "Advance idea to next stage" }).click();
+  await expect(card(page, title).getByRole("combobox")).toHaveValue("Developing");
+  const currentDetails = await openIdea(page, title);
+  await currentDetails.getByRole("combobox", { name: "Link an existing note" })
+    .selectOption({ label: "RAG design notes" });
+  await currentDetails.getByRole("combobox", { name: "Link an existing paper" })
+    .selectOption({ label: "Attention Is All You Need" });
+  await expect(currentDetails.getByRole("link", { name: "RAG design notes" })).toBeVisible();
+  await expect(currentDetails.getByRole("link", { name: "Attention Is All You Need" })).toBeVisible();
+
+  await staleDetails.getByLabel("Idea title", { exact: true }).fill(renamed);
+  await staleDetails.getByRole("button", { name: "Save changes" }).click();
+  await expect(staleDetails.getByRole("heading", { name: renamed })).toBeVisible();
+  await stale.reload();
+
+  const details = await openIdea(stale, renamed);
+  await expect(card(stale, renamed).getByRole("combobox")).toHaveValue("Developing");
+  await expect(details.getByRole("link", { name: "RAG design notes" })).toBeVisible();
+  await expect(details.getByRole("link", { name: "Attention Is All You Need" })).toBeVisible();
+  const events = details.getByRole("list", { name: "Stage changes" }).getByRole("listitem");
+  await expect(events).toHaveCount(1);
+  await expect(events.first()).toContainText("Seed → Developing");
+});
+
+test("Undo restores the version actually removed by a stale tab", async ({ page, context }) => {
+  const title = "Two-tab idea deletion";
+  const renamed = title + " updated";
+  const date = localDate(10);
+  await gotoDemoView(page, "/ideas");
+  await createIdea(page, title);
+
+  const stale = await context.newPage();
+  await gotoDemoView(stale, "/ideas");
+  const staleDelete = stale.getByRole("button", { name: `Delete ${title}`, exact: true });
+  await expect(staleDelete).toBeVisible();
+
+  await card(page, title).getByRole("button", { name: "Advance idea to next stage" }).click();
+  const details = await openIdea(page, title);
+  await details.getByRole("combobox", { name: "Link an existing note" })
+    .selectOption({ label: "RAG design notes" });
+  await details.getByRole("combobox", { name: "Link an existing paper" })
+    .selectOption({ label: "Attention Is All You Need" });
+  await details.getByRole("button", { name: "Edit idea" }).click();
+  await details.getByLabel("Idea title", { exact: true }).fill(renamed);
+  await details.getByLabel("Next review date").fill(date);
+  await details.getByRole("button", { name: "Save changes" }).click();
+  await expect(details.getByRole("heading", { name: renamed })).toBeVisible();
+
+  await staleDelete.click();
+  await stale.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await stale.getByRole("button", { name: "Undo", exact: true }).click();
+  await stale.reload();
+
+  const restored = await openIdea(stale, renamed);
+  await expect(restored.getByRole("link", { name: "RAG design notes" })).toBeVisible();
+  await expect(restored.getByRole("link", { name: "Attention Is All You Need" })).toBeVisible();
+  await restored.getByRole("button", { name: "Edit idea" }).click();
+  await expect(restored.getByRole("combobox", { name: "Development Stage" })).toHaveValue("Developing");
+  await expect(restored.getByLabel("Next review date")).toHaveValue(date);
+});
+
+test("Deep Research appends to the stored description when the open details are stale", async ({
+  page, context,
+}) => {
+  const title = "Two-tab research append";
+  const text = "Authored in the other tab.";
+  await gotoDemoView(page, "/ideas");
+  await createIdea(page, title);
+
+  const stale = await context.newPage();
+  await gotoDemoView(stale, "/ideas");
+  const staleDetails = await openIdea(stale, title);
+  const current = await openIdea(page, title);
+  await current.getByRole("button", { name: "Edit idea" }).click();
+  await current.getByRole("textbox", { name: "Idea description" }).fill(text);
+  await current.getByRole("button", { name: "Save changes" }).click();
+  await expect(current.getByText(text)).toBeVisible();
+  await expect(staleDetails.getByText(text)).toHaveCount(0);
+
+  // Demo Deep Research is local and synthetic, with no provider credentials.
+  await staleDetails.getByRole("button", { name: "Deep Research AI Reasoning" }).click();
+  await expect(staleDetails.getByRole("heading", { name: "Deep Research Insights" })).toBeVisible();
+  await stale.reload();
+  const saved = await openIdea(stale, title);
+  await expect(saved.getByText(text)).toBeVisible();
+  await expect(saved.getByRole("heading", { name: "Deep Research Insights" })).toHaveCount(1);
+});

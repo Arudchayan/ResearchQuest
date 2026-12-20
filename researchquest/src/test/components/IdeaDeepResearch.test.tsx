@@ -5,7 +5,8 @@ import { IdeaDetailView } from "../../components/entities/IdeaDetailView";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import type { Idea } from "../../types/database";
 
-const { invoke, toastError, toastSuccess } = vi.hoisted(() => ({
+const { invoke, toastError, toastSuccess, appendResearch } = vi.hoisted(() => ({
+  appendResearch: vi.fn(),
   invoke: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
@@ -14,6 +15,9 @@ const { invoke, toastError, toastSuccess } = vi.hoisted(() => ({
 vi.mock("../../lib/supabase", () => ({
   supabase: { from: vi.fn(), functions: { invoke } },
   isDemoMode: false,
+}));
+vi.mock("../../hooks/useIdeas", () => ({
+  useIdeas: () => ({ updateIdea: vi.fn(), appendResearch }),
 }));
 vi.mock("sonner", () => ({
   toast: { error: toastError, success: toastSuccess, info: vi.fn() },
@@ -101,8 +105,8 @@ describe("IdeaDetailView deep research", () => {
       screen.getByRole("button", { name: /deep research/i }),
     );
 
-    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
-    const saved = onUpdate.mock.calls[0][1].description as string;
+    await waitFor(() => expect(appendResearch).toHaveBeenCalled());
+    const saved = appendResearch.mock.calls[0][1] as string;
     expect(saved).toContain("**Provenance:** AI synthesis (openai)");
     expect(saved).toContain(retrievedAt);
     expect(saved).toContain(
@@ -163,7 +167,7 @@ describe("IdeaDetailView deep research", () => {
 
     await waitFor(() => expect(toastError).toHaveBeenCalled());
     expect(toastError.mock.calls[0][0]).toMatch(/unavailable.*try again/i);
-    expect(onUpdate).not.toHaveBeenCalled();
+    expect(appendResearch).not.toHaveBeenCalled();
   });
 
   it("saves a zero-result search with query guidance", async () => {
@@ -186,7 +190,7 @@ describe("IdeaDetailView deep research", () => {
     await userEvent.click(
       screen.getByRole("button", { name: /deep research/i }),
     );
-    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(appendResearch).toHaveBeenCalledTimes(1));
     expect(toastSuccess.mock.calls[0][0]).toMatch(/rephras/i);
   });
 });

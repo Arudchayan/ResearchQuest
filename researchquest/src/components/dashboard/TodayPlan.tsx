@@ -15,6 +15,7 @@ import { Badge } from "../ui/Badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { ListSkeleton } from "../ui/Skeleton";
+import { OnboardingGuide } from "../layout/OnboardingGuide";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 
 export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
@@ -123,6 +124,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border-subtle pb-2">
           <h2
             id="today-heading"
+            tabIndex={-1}
             className="font-serif text-body-lg font-bold text-text-primary"
           >
             Today
@@ -133,6 +135,10 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
         </div>
 
         <SyncErrorNotice error={tasksSyncError} className="mb-4" />
+
+        <div className="mb-4 empty:hidden">
+          <OnboardingGuide variant="contextual" view="dashboard" placement="inline" />
+        </div>
 
         <form onSubmit={handleAdd} className="mb-4 flex gap-2">
           <label htmlFor="today-add-title" className="sr-only">
@@ -203,11 +209,12 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                   variant="ghost"
                   size="sm"
                   onClick={() => handleStartFocus(task.id)}
-                  aria-label={`Start focus: ${task.title}`}
+                  aria-label={`Open in Focus: ${task.title}`}
+                  title="Open in Focus Studio. The timer starts when you press Start focus there."
                   className="shrink-0"
                 >
                   <Target className="h-4 w-4" aria-hidden="true" />
-                  Focus
+                  Open in Focus
                 </Button>
                 {pinnedIds.has(task.id) && (
                   <Button

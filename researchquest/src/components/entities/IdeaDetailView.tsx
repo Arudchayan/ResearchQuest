@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useId, useMemo } from "react";
 import {
   Lightbulb,
   Calendar,
@@ -46,19 +46,14 @@ import { useAppStore } from "../../store/appStore";
 import { navigateToView } from "../../lib/softNavigation";
 import { supabase } from "../../lib/supabase";
 import { logger } from "../../utils/logger";
+import { IdeaDescription } from "../ideas/IdeaDescription";
+import { downloadIdeasExport, type IdeaExportFormat } from "../ideas/ideaBoardData";
 import {
   type DeepResearchData,
   formatDeepResearchBlock,
   isProviderUnavailable,
-  linkifyText,
   readResearchProvenance,
 } from "../../utils/deepResearch";
-import {
-  convertIdeasToMarkdown,
-  convertIdeasToCSV,
-  convertIdeasToJSON,
-  downloadFile,
-} from "../../utils/export";
 
 interface IdeaDetailViewProps {
   idea: Idea;
@@ -97,6 +92,7 @@ export function IdeaDetailView({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const isMounted = useRef(true);
+  const stageSelectId = useId();
 
   // Deep research state
   const [isDeepResearching, setIsDeepResearching] = useState(false);
@@ -104,7 +100,7 @@ export function IdeaDetailView({
   const userId = useAppStore((state) => state.user?.id);
   const { createNote } = useNotes(userId);
   const { createTask } = useTasks(userId, { owner: false });
-  const { updateIdea } = useIdeas(userId);
+  const { updateIdea, appendResearch } = useIdeas(userId);
   const promotion = useIdeaTaskPromotion(createTask, updateIdea);
 
   const [pipelineBusy, setPipelineBusy] = useState(false);
@@ -276,6 +272,7 @@ export function IdeaDetailView({
         title: idea.title,
         markdown_body: `# ${idea.title}${descriptionQuote}\n`,
         tags: ["draft"],
+        linked_entity_ids: [idea.id],
       });
 
       if (!newNote) {
@@ -310,6 +307,7 @@ export function IdeaDetailView({
   );
 
   const handleDeepResearch = async () => {
+    const researchedIdeaId = idea.id;
     setIsDeepResearching(true);
     try {
       const { data, error } = await supabase.functions.invoke("deep-research", {
@@ -329,18 +327,12 @@ export function IdeaDetailView({
       const result: DeepResearchData = data.data;
       const researchText = formatDeepResearchBlock(result);
 
-      const newDescription = (idea.description || "") + researchText;
-      const success = await onUpdate(idea.id, { description: newDescription }, idea.stage);
-
-      if (success) {
-        toast.success(
-          result.outcome === "no_results"
-            ? "No papers matched. Try rephrasing the idea title for a better search."
-            : "Deep research insights added to description",
-        );
-      } else {
-        toast.error("Failed to save research insights");
-      }
+      await appendResearch(researchedIdeaId, researchText);
+      toast.success(
+        result.outcome === "no_results"
+          ? "No papers matched. Try rephrasing the idea title for a better search."
+          : "Deep research insights added to description",
+      );
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Deep research failed";
       logger.error("Deep research failed", err);
@@ -350,28 +342,10 @@ export function IdeaDetailView({
     }
   };
 
-  const handleExport = (format: "markdown" | "csv" | "json") => {
+  const handleExport = (format: IdeaExportFormat) => {
     try {
-      let content = "";
-      let filename = "";
-      const timestamp = new Date().toISOString().split("T")[0];
-
-      switch (format) {
-        case "markdown":
-          content = convertIdeasToMarkdown([idea]);
-          filename = `idea-${idea.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${timestamp}.md`;
-          break;
-        case "csv":
-          content = convertIdeasToCSV([idea]);
-          filename = `idea-${idea.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${timestamp}.csv`;
-          break;
-        case "json":
-          content = convertIdeasToJSON([idea]);
-          filename = `idea-${idea.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${timestamp}.json`;
-          break;
-      }
-
-      downloadFile(content, filename, format);
+      const slug = idea.title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      downloadIdeasExport([idea], format, `idea-${slug}`);
       toast.success(`Exported idea as ${format.toUpperCase()}`);
     } catch (err: any) {
       logger.error("Export failed", err);
@@ -596,11 +570,15 @@ export function IdeaDetailView({
 
             {/* Stage Selector */}
             <div className="space-y-2">
-              <label className="block text-sm font-medium text-text-secondary">
+              <label
+                htmlFor={stageSelectId}
+                className="block text-sm font-medium text-text-secondary"
+              >
                 Development Stage
               </label>
               {isEditing ? (
                 <select
+                  id={stageSelectId}
                   value={editedStage}
                   onChange={(e) => setEditedStage(e.target.value as IdeaStage)}
                   className={cn(
@@ -658,9 +636,7 @@ export function IdeaDetailView({
             ) : (
               <div className="prose prose-sm max-w-none dark:prose-invert">
                 {idea.description ? (
-                  <p className="text-body text-text-secondary whitespace-pre-wrap">
-                    {linkifyText(idea.description)}
-                  </p>
+                  <IdeaDescription markdown={idea.description} />
                 ) : (
                   <p className="text-body text-text-tertiary italic">
                     No description yet. Click edit to add one.

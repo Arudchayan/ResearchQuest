@@ -14,6 +14,8 @@ export interface ContextualTip {
   view: AppView;
   title: string;
   description: string;
+  /** Inline tips render inside their screen instead of the floating shell overlay. */
+  placement?: "inline";
 }
 
 export const CONTEXTUAL_TIPS: readonly ContextualTip[] = [
@@ -22,6 +24,8 @@ export const CONTEXTUAL_TIPS: readonly ContextualTip[] = [
     view: "dashboard",
     title: "Plan Today",
     description: "Pin one task you will actually do.",
+    // A floating card covered Today's Add button on narrow screens (#880).
+    placement: "inline",
   },
   {
     id: "capture-note",

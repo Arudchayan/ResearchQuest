@@ -1,7 +1,9 @@
 import { PROJECT_BACKUP_APP, readProjectBackupFile, type ResearchProjectBackupPair } from "./projectBackup";
 import { taskChecklistAvailable } from "../lib/taskChecklistAvailability";
 import { validTaskSubtasks } from "./taskSubtasks";
-import { supabase } from "../lib/supabase";
+import { isDemoMode, supabase } from "../lib/supabase";
+import { DEMO_USER_ID } from "../lib/demoData";
+import { restoreDemoProjectBackupPair } from "../lib/demoSupabase";
 import { validBackupGoals } from "./backupGoal";
 import { restoreBackupGoals } from "./restoreBackupGoals";
 import { isBackupQuest } from "./backupQuest";
@@ -209,32 +211,45 @@ export async function importData(
     // transaction. Reject a missing schema or conflicting pair before any
     // legacy collection is written.
     if (projectPair && projectPair.researchProjects.length + projectPair.researchMilestones.length > 0) {
-      const { data: auth, error: authError } = await supabase.auth.getSession();
-      if (authError || !auth.session || auth.session.user.id !== userId) {
-        throw new Error(projectFailure = "The signed-in account changed. Nothing was imported.");
+      if (userId === DEMO_USER_ID && isDemoMode) {
+        try {
+          const receipt = restoreDemoProjectBackupPair(projectPair);
+          imported += receipt.imported;
+          skipped += receipt.skipped;
+        } catch {
+          throw new Error(projectFailure = "Could not restore demo Projects and Milestones. No other collections were imported.");
+        }
+      } else {
+        if (projectPair.sourceOwner === DEMO_USER_ID) {
+          throw new Error(projectFailure = "Demo Projects and Milestones can only be restored to a demo workspace.");
+        }
+        const { data: auth, error: authError } = await supabase.auth.getSession();
+        if (authError || !auth.session || auth.session.user.id !== userId) {
+          throw new Error(projectFailure = "The signed-in account changed. Nothing was imported.");
+        }
+        // Bind the write to the account that opened the preview, even if the
+        // active session changes while the request is being sent.
+        const { data: receipt, error } = await supabase.rpc("restore_project_backup_pair", {
+          p_source_owner: projectPair.sourceOwner,
+          p_projects: projectPair.researchProjects,
+          p_milestones: projectPair.researchMilestones,
+        }).setHeader("Authorization", `Bearer ${auth.session.access_token}`);
+        if (error || !receipt || typeof receipt !== "object") {
+          throw new Error(projectFailure = "Could not restore Projects and Milestones. No other collections were imported.");
+        }
+        const values: unknown[] = [
+          receipt.projectsImported, receipt.milestonesImported, receipt.projectsSkipped, receipt.milestonesSkipped,
+        ];
+        const pairImported = Number(values[0]) + Number(values[1]);
+        const pairSkipped = Number(values[2]) + Number(values[3]);
+        if (!values.every((value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
+          || Number(values[0]) + Number(values[2]) !== projectPair.researchProjects.length
+          || Number(values[1]) + Number(values[3]) !== projectPair.researchMilestones.length) {
+          throw new Error(projectFailure = "Could not verify the Projects and Milestones restore. No other collections were imported.");
+        }
+        imported += pairImported;
+        skipped += pairSkipped;
       }
-      // Bind the write to the account that opened the preview, even if the
-      // active session changes while the request is being sent.
-      const { data: receipt, error } = await supabase.rpc("restore_project_backup_pair", {
-        p_source_owner: projectPair.sourceOwner,
-        p_projects: projectPair.researchProjects,
-        p_milestones: projectPair.researchMilestones,
-      }).setHeader("Authorization", `Bearer ${auth.session.access_token}`);
-      if (error || !receipt || typeof receipt !== "object") {
-        throw new Error(projectFailure = "Could not restore Projects and Milestones. No other collections were imported.");
-      }
-      const values: unknown[] = [
-        receipt.projectsImported, receipt.milestonesImported, receipt.projectsSkipped, receipt.milestonesSkipped,
-      ];
-      const pairImported = Number(values[0]) + Number(values[1]);
-      const pairSkipped = Number(values[2]) + Number(values[3]);
-      if (!values.every((value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
-        || Number(values[0]) + Number(values[2]) !== projectPair.researchProjects.length
-        || Number(values[1]) + Number(values[3]) !== projectPair.researchMilestones.length) {
-        throw new Error(projectFailure = "Could not verify the Projects and Milestones restore. No other collections were imported.");
-      }
-      imported += pairImported;
-      skipped += pairSkipped;
     }
 
     if (data.topics.length > 0) {

@@ -19,6 +19,13 @@ import { takePaperShare, type PaperShareDraft } from "../../lib/paperShareTarget
 import { AddPaperView } from "../entities/AddPaperView";
 import { PaperDetailView } from "../entities/PaperDetailView";
 import { PaperCard } from "./PaperCard";
+import { PaperYearFilterControls } from "./PaperYearFilterControls";
+import {
+  EMPTY_YEAR_FILTER,
+  isYearFilterActive,
+  matchesYearFilter,
+  type PaperYearFilter,
+} from "../../utils/paperYearFilter";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { PaperCardSkeleton } from "../ui/Skeleton";
@@ -82,6 +89,8 @@ export function PapersView() {
   } = usePapers(userId);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  const [yearFilter, setYearFilter] = useState<PaperYearFilter>(EMPTY_YEAR_FILTER);
+  const yearFilterActive = isYearFilterActive(yearFilter);
   const [sortOption, setSortOption] = useState<SortOption>("updated_desc");
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [shareDraft, setShareDraft] = useState<PaperShareDraft>();
@@ -217,6 +226,10 @@ export function PapersView() {
           return 0;
       }
     }, [sortOption]),
+    useCallback(
+      (paper: Paper) => matchesYearFilter(paper, yearFilter),
+      [yearFilter],
+    ),
   );
 
   const rowCount = Math.ceil(filteredPapers.length / columnCount);
@@ -241,7 +254,7 @@ export function PapersView() {
     }
 
     const timestamp = new Date().toISOString().split("T")[0];
-    const exportScope = searchQuery.trim() ? "filtered" : "all";
+    const exportScope = searchQuery.trim() || yearFilterActive ? "filtered" : "all";
     let content = "";
     let filename = "";
     let type = "";
@@ -296,7 +309,7 @@ export function PapersView() {
           actions={
             <>
               <CollectionExportMenu
-                paperScope={searchQuery.trim() ? "filtered" : "all"}
+                paperScope={searchQuery.trim() || yearFilterActive ? "filtered" : "all"}
                 onExport={handleExport}
               />
 
@@ -361,6 +374,7 @@ export function PapersView() {
               <option value="year_asc">Publication Year (Oldest)</option>
             </select>
           </div>
+          <PaperYearFilterControls value={yearFilter} onChange={setYearFilter} />
         </div>
 
         <SyncErrorNotice error={papersSyncError} className="mx-4 mt-4 shrink-0 sm:mx-6" />
@@ -379,23 +393,24 @@ export function PapersView() {
             <EmptyState
               className="py-20"
               icon={<BookOpen className="h-6 w-6" />}
-              title={searchQuery.trim() ? "No matches found" : "No papers found"}
+              title={searchQuery.trim() || yearFilterActive ? "No matches found" : "No papers found"}
               description={
-                searchQuery.trim()
-                  ? "Try a different keyword or clear your search."
+                searchQuery.trim() || yearFilterActive
+                  ? "Try a different keyword, widen the year range, or clear your filters."
                   : "Start building your library by adding your first research paper."
               }
               action={
-                searchQuery.trim() ? (
+                searchQuery.trim() || yearFilterActive ? (
                   <Button
                     type="button"
                     variant="outline"
                     onClick={() => {
+                      setYearFilter(EMPTY_YEAR_FILTER);
                       setSearchInput("");
                       searchInputRef.current?.focus();
                     }}
                   >
-                    Clear search
+                    Clear filters
                   </Button>
                 ) : (
                   <Button type="button" onClick={() => setIsAddDialogOpen(true)}>
@@ -543,6 +558,7 @@ export function PapersView() {
                 paper={selectedPaper}
                 onUpdate={updatePaper}
                 onDelete={handlePaperDelete}
+                onLookupDoi={searchPaperByDOI}
               />
             </div>
           </Dialog.Content>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FeedPromoteTarget } from "../types/database";
 import type { FeedItem } from "../types/database";
 import type { FeedPromotionPreview, PromoteOptions } from "./useFeedItems";
@@ -20,22 +20,31 @@ export function useFeedPromotionFlow(actions: {
   ) => Promise<unknown>;
 }) {
   const [promotion, setPromotion] = useState<FeedPromotionPreview | null>(null);
+  const previewRequest = useRef(0);
 
   const requestPromotion = async (item: Pick<FeedItem, "id">, target: FeedPromoteTarget) => {
+    const request = ++previewRequest.current;
     const preview = await actions.previewFeedPromotion(item.id, target);
-    if (preview) setPromotion(preview);
+    if (preview && request === previewRequest.current) setPromotion(preview);
+  };
+
+  const cancelPromotion = () => {
+    // A request that resolves after dismissal must not reopen the preview.
+    previewRequest.current += 1;
+    setPromotion(null);
   };
 
   const confirmPromotion = async (options: PromoteOptions) => {
     if (!promotion) return;
+    const request = previewRequest.current;
     const promoted = await actions.promoteFeedItem(promotion.item.id, promotion.target, options);
-    if (promoted) setPromotion(null);
+    if (promoted && request === previewRequest.current) cancelPromotion();
   };
 
   return {
     promotion,
     requestPromotion,
     confirmPromotion,
-    cancelPromotion: () => setPromotion(null),
+    cancelPromotion,
   };
 }

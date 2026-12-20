@@ -17,12 +17,20 @@ import {
   FileJson,
 } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import type { Paper, ReadingStatus } from "../../types/database";
+import type { CrossrefPaper, Paper, ReadingStatus } from "../../types/database";
 import { toast } from "sonner";
 import { isValidUrl } from "../../utils/security";
+import { useAppStore } from "../../store/appStore";
+import {
+  checkPaperIdentifierEdit,
+  type PaperIdentifierErrors,
+} from "../../utils/paperIdentifierEdit";
+import { PaperIdentifierFields } from "./PaperIdentifierFields";
 import { TopicSelector } from "../topics/TopicSelector";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { CitationDialog } from "../papers/CitationDialog";
+import { PaperBibliographicDetails } from "../papers/PaperBibliographicDetails";
+import { PaperRefreshButton } from "../papers/PaperRefreshButton";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../ui/tooltip";
 import { usePaperLinkedNote } from "../../hooks/usePaperLinkedNote";
 import {
@@ -38,18 +46,24 @@ interface PaperDetailViewProps {
   paper: Paper;
   onUpdate: (paperId: string, updates: Partial<Paper>) => Promise<boolean>;
   onDelete?: (paperId: string) => Promise<boolean>;
+  /** Looks a DOI up at the provider; enables "Refresh from DOI" when given. */
+  onLookupDoi?: (doi: string) => Promise<CrossrefPaper | null>;
 }
 
 export function PaperDetailView({
   paper,
   onUpdate,
   onDelete,
+  onLookupDoi,
 }: PaperDetailViewProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editedTitle, setEditedTitle] = useState(paper.title);
   const [editedAuthors, setEditedAuthors] = useState(paper.authors.join(", "));
   const [editedAbstract, setEditedAbstract] = useState(paper.abstract || "");
   const [editedStatus, setEditedStatus] = useState(paper.status);
+  const [editedDoi, setEditedDoi] = useState(paper.doi ?? "");
+  const [editedUrl, setEditedUrl] = useState(paper.source_url ?? "");
+  const [identifierErrors, setIdentifierErrors] = useState<PaperIdentifierErrors>({});
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const citationFocus = useDialogFocusReturn();
   const detailContainerRef = useRef<HTMLDivElement>(null);
@@ -70,10 +84,30 @@ export function PaperDetailView({
     setEditedAuthors(paper.authors.join(", "));
     setEditedAbstract(paper.abstract || "");
     setEditedStatus(paper.status);
+    setEditedDoi(paper.doi ?? "");
+    setEditedUrl(paper.source_url ?? "");
+    setIdentifierErrors({});
     setIsEditing(false);
-  }, [paper.id, paper.title, paper.authors, paper.abstract, paper.status]);
+  }, [
+    paper.id,
+    paper.title,
+    paper.authors,
+    paper.abstract,
+    paper.status,
+    paper.doi,
+    paper.source_url,
+  ]);
 
   const handleSave = async () => {
+    const identifiers = checkPaperIdentifierEdit(
+      paper,
+      editedDoi,
+      editedUrl,
+      useAppStore.getState().papers,
+    );
+    setIdentifierErrors(identifiers.errors);
+    if (identifiers.errors.doi || identifiers.errors.url) return;
+
     const updates: Partial<Paper> = {
       title: editedTitle,
       authors: editedAuthors
@@ -84,6 +118,7 @@ export function PaperDetailView({
         ? { abstract: editedAbstract || null }
         : {}),
       status: editedStatus,
+      ...identifiers.updates,
     };
 
     const success = await onUpdate(paper.id, updates);
@@ -98,6 +133,9 @@ export function PaperDetailView({
     setEditedAuthors(paper.authors.join(", "));
     setEditedAbstract(paper.abstract || "");
     setEditedStatus(paper.status);
+    setEditedDoi(paper.doi ?? "");
+    setEditedUrl(paper.source_url ?? "");
+    setIdentifierErrors({});
     setIsEditing(false);
   };
 
@@ -387,6 +425,22 @@ export function PaperDetailView({
               )}
             </div>
 
+            {isEditing && (
+              <PaperIdentifierFields
+                doi={editedDoi}
+                url={editedUrl}
+                errors={identifierErrors}
+                onDoiChange={(value) => {
+                  setEditedDoi(value);
+                  setIdentifierErrors((prev) => ({ ...prev, doi: undefined }));
+                }}
+                onUrlChange={(value) => {
+                  setEditedUrl(value);
+                  setIdentifierErrors((prev) => ({ ...prev, url: undefined }));
+                }}
+              />
+            )}
+
             {/* Status Selector */}
             <div className="space-y-2">
               <label className="block text-sm font-medium text-text-secondary">
@@ -487,6 +541,8 @@ export function PaperDetailView({
                 </div>
               )}
 
+              <PaperBibliographicDetails paper={paper} />
+
               <div className="space-y-1">
                 <div className="flex items-center gap-2 text-text-tertiary">
                   <Calendar className="w-4 h-4" />
@@ -534,6 +590,12 @@ export function PaperDetailView({
                   <Quote className="w-4 h-4" aria-hidden="true" />
                   Cite paper
                 </button>
+                <PaperRefreshButton
+                  paper={paper}
+                  lookupDoi={onLookupDoi}
+                  onUpdate={onUpdate}
+                  className="inline-flex items-center gap-2 rounded-control border border-border-subtle bg-bg-elevated px-4 py-2 text-text-primary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:opacity-60"
+                />
               </div>
             </div>
           </div>

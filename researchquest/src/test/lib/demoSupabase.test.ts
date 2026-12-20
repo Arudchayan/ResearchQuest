@@ -4,6 +4,8 @@ import {
   reloadDemoTablesFromStorage,
   resetDemoTablesToSeed,
   clearPersistedDemoTables,
+  DEMO_TABLES_STORAGE_KEY,
+  persistDemoTables,
 } from "../../lib/demoSupabase";
 import { DEMO_FIRST_RUN_NOTE_ID, DEMO_USER_ID } from "../../lib/demoData";
 
@@ -526,6 +528,54 @@ describe("demoSupabase", () => {
     resetDemoTablesToSeed();
     clearPersistedDemoTables();
   });
+
+  it.each(["insert", "update", "delete"] as const)(
+    "preserves another tab's project edits during a demo milestone %s",
+    async (operation) => {
+      clearPersistedDemoTables();
+      resetDemoTablesToSeed();
+      try {
+        const project = await demoSupabase.from("research_projects")
+          .select("id").eq("user_id", DEMO_USER_ID).single();
+        const projectId = (project.data as { id: string }).id;
+        const milestones = await demoSupabase.from("research_milestones")
+          .select("id").eq("project_id", projectId);
+        const [{ id: milestoneId }] = milestones.data as Array<{ id: string }>;
+
+        persistDemoTables();
+        const snapshot = JSON.parse(localStorage.getItem(DEMO_TABLES_STORAGE_KEY)!);
+        const newer = { status: "completed", start_date: "2027-02-22", target_date: "2027-03-08" };
+        snapshot.research_projects = snapshot.research_projects.map((row: { id: string }) =>
+          row.id === projectId ? { ...row, ...newer } : row);
+        localStorage.setItem(DEMO_TABLES_STORAGE_KEY, JSON.stringify(snapshot));
+
+        const table = demoSupabase.from("research_milestones");
+        const result = await (operation === "insert"
+          ? table.insert({ user_id: DEMO_USER_ID, project_id: projectId, title: "New milestone" }).select("title").single()
+          : operation === "update"
+            ? table.update({ completed: true }).eq("id", milestoneId).select("completed").single()
+            : table.delete().eq("id", milestoneId));
+        expect(result.error).toBeNull();
+        expect(reloadDemoTablesFromStorage()).toBe(true);
+        const saved = await demoSupabase.from("research_projects").select("*").eq("id", projectId).single();
+        expect(saved.data).toMatchObject(newer);
+
+        const savedMilestones = await demoSupabase.from("research_milestones")
+          .select("*").eq("project_id", projectId);
+        const expectedRow = {
+          insert: { title: "New milestone" },
+          update: { id: milestoneId, completed: true },
+          delete: { id: milestoneId },
+        }[operation];
+        const matches = (savedMilestones.data as Array<Record<string, unknown>>).some((row) =>
+          Object.entries(expectedRow).every(([key, value]) => row[key] === value));
+        expect(matches).toBe(operation !== "delete");
+      } finally {
+        clearPersistedDemoTables();
+        resetDemoTablesToSeed();
+      }
+    },
+  );
 
   it("mirrors the milestone project FK: same-owner parent required, cascade on project delete", async () => {
     resetDemoTablesToSeed();
