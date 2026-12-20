@@ -44,6 +44,7 @@ import { formatDueCaption, formatDueDate } from "../../utils/time";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/button";
 import { Card, CardContent, CardHeader } from "../ui/card";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Input } from "../ui/input";
 import { PageHeader } from "../ui/PageHeader";
 import {
@@ -96,7 +97,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const pendingFocusTaskId = useTodayPlanStore(
     (state) => state.pendingFocusTaskId,
   );
-  const selectedTaskId = useAppStore((state) => state.selectedTask?.id ?? null);
 
   const setSelectedNote = useAppStore((state) => state.setSelectedNote);
   const setSelectedPaper = useAppStore((state) => state.setSelectedPaper);
@@ -119,9 +119,30 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     useFocusTimerStore.getState().selectTarget(target);
   }, []);
 
+  // A target switch while a run is live would discard its elapsed work, so it
+  // is held until the user confirms. Idle/complete runs switch immediately.
+  const [pendingSwitch, setPendingSwitch] = useState<SelectedTarget | null>(null);
+  const requestTargetSelection = useCallback(
+    (target: SelectedTarget) => {
+      const { selectedTarget: current, status } = useFocusTimerStore.getState();
+      if (current?.type === target.type && current.id === target.id &&
+          (target.type !== "freeform" || current.title === target.title)) {
+        return;
+      }
+      if (status === "running" || status === "paused") {
+        setPendingSwitch(target);
+        return;
+      }
+      applyTargetSelection(target);
+    },
+    [applyTargetSelection],
+  );
+
   // Consumed on every change (not just mount) so KeepAlive-hidden panes
   // still pick up Today → Focus navigations, including soft-navigation
-  // no-ops where the component never remounts.
+  // no-ops where the component never remounts. This explicit handoff is the
+  // only global path that retargets Focus; browsing tasks elsewhere
+  // (selectedTask) never does.
   useEffect(() => {
     if (typeof pendingFocusTaskId !== "string" || !pendingFocusTaskId) return;
     const pendingId =
@@ -132,25 +153,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     const task = tasks.find((t) => t.id === pendingId);
     if (!task) return;
 
-    const { selectedTarget: current, status } = useFocusTimerStore.getState();
-    if (
-      current?.type === "task" &&
-      current.id === pendingId &&
-      (status === "running" || status === "paused")
-    ) {
-      return;
-    }
-    applyTargetSelection({ type: "task", id: pendingId });
-  }, [pendingFocusTaskId, applyTargetSelection]);
-
-  // Today sets selectedTask alongside pendingFocus; force the workspace onto
-  // that task even if the pending id was already consumed elsewhere.
-  useEffect(() => {
-    if (typeof selectedTaskId !== "string" || !selectedTaskId) return;
-    const current = useFocusTimerStore.getState().selectedTarget;
-    if (current?.type === "task" && current.id === selectedTaskId) return;
-    applyTargetSelection({ type: "task", id: selectedTaskId });
-  }, [selectedTaskId, applyTargetSelection]);
+    requestTargetSelection({ type: "task", id: pendingId });
+  }, [pendingFocusTaskId, requestTargetSelection]);
   // Displayed countdown. While running it is re-derived from the deadline on
   // every tick; otherwise it mirrors the store's frozen remaining.
   const [timeLeft, setTimeLeft] = useState(() =>
@@ -550,7 +554,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     }
   };
 
-  const handleTargetSelection = applyTargetSelection;
+  const handleTargetSelection = requestTargetSelection;
 
   const applySessionLength = (seconds: number) => {
     // A live run keeps its frozen length and deadline; the store queues the
@@ -616,7 +620,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const handleFreeformSubmit = () => {
     const title = freeformDraft.trim();
     if (!title) return;
-    applyTargetSelection({ type: "freeform", id: "freeform", title });
+    requestTargetSelection({ type: "freeform", id: "freeform", title });
   };
 
   const targetUnavailable =
@@ -1016,6 +1020,24 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
             </CardContent>
           </Card>
         </div>
+
+        <ConfirmDialog
+          isOpen={pendingSwitch !== null}
+          onClose={() => setPendingSwitch(null)}
+          onConfirm={() => {
+            if (pendingSwitch) applyTargetSelection(pendingSwitch);
+            setPendingSwitch(null);
+          }}
+          title="Switch focus target?"
+          message={`Switching stops the current run${
+            effectiveTimeLeft < sessionLength
+              ? ` and discards ${formatTime(sessionLength - effectiveTimeLeft)} of elapsed work`
+              : ""
+          }. No session is recorded. The new target starts idle.`}
+          confirmText="Switch target"
+          cancelText="Keep working"
+          variant="warning"
+        />
 
         <FocusTargetAside
           isLoading={isLoading}

@@ -4,6 +4,7 @@ import { render, screen, act, fireEvent } from "@testing-library/react";
 import { StrictMode } from "react";
 import { FocusWorkspace } from "../../components/focus/FocusWorkspace";
 import { useAppStore } from "../../store/appStore";
+import { useTodayPlanStore } from "../../store/todayPlanStore";
 import {
   ensureFocusSessionGuardAttached,
   useFocusHydrateEpoch,
@@ -1457,6 +1458,80 @@ describe("FocusWorkspace", () => {
       sessionLength: 45 * 60,
       remainingSec: 45 * 60,
       nextSessionLength: null,
+    });
+  });
+
+  describe("switching targets during a live run", () => {
+    const startNoteRun = async () => {
+      render(<FocusWorkspace userId={userId} />);
+      fireEvent.click(screen.getByText("My Note"));
+      fireEvent.click(screen.getByText("Start focus"));
+      await act(async () => {
+        vi.advanceTimersByTime(5 * 60 * 1000);
+      });
+      return useFocusTimerStore.getState();
+    };
+
+    it("keeps the run and its clock when the switch is declined", async () => {
+      const before = await startNoteRun();
+      fireEvent.click(screen.getByText("Gym"));
+
+      const dialog = screen.getByRole("alertdialog");
+      expect(dialog).toHaveTextContent("05:00 of elapsed work");
+      // Nothing changes while the question is open.
+      expect(useFocusTimerStore.getState().runId).toBe(before.runId);
+
+      fireEvent.click(screen.getByRole("button", { name: "Keep working" }));
+      const after = useFocusTimerStore.getState();
+      expect(after).toMatchObject({
+        status: "running",
+        runId: before.runId,
+        deadlineMs: before.deadlineMs,
+        selectedTarget: { type: "note", id: "note-1" },
+      });
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("stops the run without recording a completion when the switch is confirmed", async () => {
+      await startNoteRun();
+      fireEvent.click(screen.getByText("Gym"));
+      fireEvent.click(screen.getByRole("button", { name: "Switch target" }));
+
+      expect(useFocusTimerStore.getState()).toMatchObject({
+        status: "idle",
+        runId: null,
+        deadlineMs: null,
+        selectedTarget: { type: "task", id: "task-1" },
+        remainingSec: 25 * 60,
+      });
+      expect(supabaseInsert).not.toHaveBeenCalled();
+      expect(awardXP).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("asks before an explicit Today handoff retargets a live run", async () => {
+      (useAppStore as any).getState = () => ({
+        tasks: [{ id: "task-1", title: "Gym" }],
+        setSelectedNote: vi.fn(),
+        setSelectedPaper: vi.fn(),
+      });
+      const before = await startNoteRun();
+      await act(async () => {
+        useTodayPlanStore.getState().setPendingFocusTaskId("task-1");
+      });
+
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      expect(useFocusTimerStore.getState().runId).toBe(before.runId);
+      fireEvent.click(screen.getByRole("button", { name: "Keep working" }));
+      expect(useFocusTimerStore.getState().selectedTarget).toEqual({ type: "note", id: "note-1" });
+    });
+
+    it("does not prompt when the run is idle", () => {
+      render(<FocusWorkspace userId={userId} />);
+      fireEvent.click(screen.getByText("My Note"));
+      fireEvent.click(screen.getByText("Gym"));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(useFocusTimerStore.getState().selectedTarget).toEqual({ type: "task", id: "task-1" });
     });
   });
 });
