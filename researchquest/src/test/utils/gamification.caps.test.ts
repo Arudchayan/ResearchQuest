@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mockSupabaseClient } from "../mocks/supabase";
 
 // Mock supabase module - MUST be before imports that use it
+// Badge grants are covered in achievementGrant.test.ts.
+vi.mock("../../utils/achievementGrant", () => ({ requestAchievementGrant: vi.fn() }));
 vi.mock("../../lib/supabase", () => ({
   supabase: mockSupabaseClient,
 }));
