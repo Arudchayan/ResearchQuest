@@ -1383,4 +1383,28 @@ describe("FocusWorkspace", () => {
       target_id: "note-1",
     });
   });
+
+  it("lets a running timer pause when its target is no longer available", async () => {
+    useFocusTimerStore.getState().start({
+      selectedTarget: { type: "note", id: "deleted-note" },
+      sessionLength: 25 * 60,
+    });
+    render(<FocusWorkspace userId={userId} />);
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+    });
+
+    expect(screen.getByText(/no longer available/)).toBeInTheDocument();
+    const pause = screen.getByRole("button", { name: "Pause" });
+    expect(pause).not.toBeDisabled();
+    fireEvent.click(pause);
+
+    const paused = useFocusTimerStore.getState();
+    expect(paused.status).toBe("paused");
+    expect(paused.remainingSec).toBe(25 * 60 - 10);
+    // Continue needs a target again, so it stays disabled until recovery.
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(useFocusTimerStore.getState().status).toBe("idle");
+  });
 });

@@ -620,6 +620,12 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     applyTargetSelection({ type: "freeform", id: "freeform", title });
   };
 
+  const targetUnavailable =
+    !isLoading &&
+    selectedTarget !== null &&
+    selectedTarget.type !== "freeform" &&
+    !selectedItem;
+
   const canStartFocus =
     sessionLength !== 0 &&
     (Boolean(selectedItem) || selectedTarget?.type === "freeform");
@@ -734,7 +740,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     type="button"
                     size="lg"
                     onClick={toggleTimer}
-                    disabled={!canStartFocus}
+                    // A live run must always be pausable, even if its target was
+                    // deleted or evicted; only starting/continuing needs a target.
+                    disabled={!isRunning && !canStartFocus}
                     aria-describedby={!selectedTarget ? "focus-start-hint" : undefined}
                   >
                     {isRunning ? (
@@ -766,6 +774,17 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     <Info className="h-4 w-4" aria-hidden="true" /> Tips
                   </Button>
                 </div>
+                {targetUnavailable && (
+                  <p
+                    role="status"
+                    className="w-full rounded-control border border-border-moderate bg-bg-elevated p-3 text-center text-small text-text-secondary"
+                  >
+                    This focus target is no longer available.
+                    {isRunning
+                      ? " You can still pause the timer; pick another target or reset to continue."
+                      : " Pick another target or reset to continue."}
+                  </p>
+                )}
                 {!selectedTarget && (
                   <p id="focus-start-hint" className="text-center text-small text-text-secondary">
                     Select a target from Today or the library, or enter a freeform intention.
