@@ -241,6 +241,14 @@ export function useEntityCrud<
 
   const [error, setError] = useState<string | null>(null);
 
+  // Per-record mutation ordering (#942, #1051): every update takes the next
+  // sequence number for its record and remembers which fields it last wrote.
+  // A failed or confirmed response only touches state its own sequence still
+  // owns, so a slow older save can neither roll back nor overwrite a newer edit.
+  const mutationSeqRef = useRef(
+    new Map<string, { latest: number; pending: number; fields: Map<string, number> }>(),
+  );
+
   const items = useAppStore(config.items);
   const loading = useAppStore(config.loading);
   const setItemsStore = useAppStore(config.setItems);
@@ -445,6 +453,38 @@ export function useEntityCrud<
         return Boolean(cfg.userId);
       }
 
+      const trackers = mutationSeqRef.current;
+      const tracker = trackers.get(id) ?? { latest: 0, pending: 0, fields: new Map() };
+      trackers.set(id, tracker);
+      const seq = ++tracker.latest;
+      tracker.pending += 1;
+      for (const key of Object.keys(payload)) tracker.fields.set(key, seq);
+      const settle = () => {
+        tracker.pending -= 1;
+        if (tracker.pending === 0 && trackers.get(id) === tracker) trackers.delete(id);
+      };
+      // Undo only what this save wrote and no newer save has since rewritten.
+      const rollback = () => {
+        if (!current) return;
+        const fresh = currentItems();
+        const target = fresh.find((item) => item.id === id);
+        if (!target) return;
+        let reverted: T = current;
+        if (seq !== tracker.latest) {
+          const next = { ...target } as Record<string, unknown>;
+          for (const key of Object.keys(payload)) {
+            if (tracker.fields.get(key) === seq) {
+              next[key] = (current as unknown as Record<string, unknown>)[key];
+            }
+          }
+          reverted = next as unknown as T;
+        }
+        setItemsStore(
+          applySort(fresh.map((item) => (item.id === id ? reverted : item))),
+        );
+        syncSelected(reverted);
+      };
+
       let merged: T | null = null;
       if (cfg.buildOptimisticEntity) {
         if (current) merged = cfg.buildOptimisticEntity(current, payload, updates);
@@ -466,22 +506,27 @@ export function useEntityCrud<
       if (merged) syncSelected(merged);
 
       if (cfg.updateGuard === "after" && !cfg.userId) {
+        settle();
         setItemsStore(itemsBefore);
         if (current) syncSelected(current);
         return false;
       }
 
-      if (!cfg.userId) return false;
+      if (!cfg.userId) {
+        settle();
+        return false;
+      }
 
-      const result = await (cfg.update ?? updatePrimitive)(id, payload);
+      let result: CrudResult<T>;
+      try {
+        result = await (cfg.update ?? updatePrimitive)(id, payload);
+      } finally {
+        settle();
+      }
       if (result.error) {
         handleError("update", result.error);
         if (current) {
-          const fresh = currentItems();
-          setItemsStore(
-            applySort(fresh.map((item) => (item.id === id ? current : item))),
-          );
-          syncSelected(current);
+          rollback();
         } else {
           cfg.onSnapshotMissing?.(setError);
         }
@@ -493,18 +538,16 @@ export function useEntityCrud<
         // did not save anything; treat it as the failure it is (#1515).
         handleError("update", missingRowError(cfg.entityLabel));
         if (current) {
-          const fresh = currentItems();
-          setItemsStore(
-            applySort(fresh.map((item) => (item.id === id ? current : item))),
-          );
-          syncSelected(current);
+          rollback();
         } else {
           cfg.onSnapshotMissing?.(setError);
         }
         return false;
       }
 
-      if (cfg.updateReturnsData && result.data) {
+      // Only the newest save for this record may replace the row; an older
+      // confirmation arriving late would flash stale content (#1051).
+      if (cfg.updateReturnsData && result.data && seq === tracker.latest) {
         const confirmed = result.data;
         const fresh = currentItems();
         setItemsStore(

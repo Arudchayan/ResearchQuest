@@ -1,0 +1,105 @@
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useNotes } from "../../hooks/useNotes";
+import { usePapers } from "../../hooks/usePapers";
+import { useAppStore } from "../../store/appStore";
+import { mockSupabaseClient } from "../mocks/supabase";
+import type { Note, Paper } from "../../types/database";
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), loading: vi.fn() },
+}));
+
+vi.mock("../../utils/gamification", () => ({
+  awardXP: vi.fn().mockResolvedValue(true),
+  notifyGamificationResult: vi.fn(),
+  XP_REWARDS: { CREATE_NOTE: 5, UPDATE_NOTE: 2, CREATE_PAPER: 5, UPDATE_PAPER_STATUS: 5 },
+}));
+
+const note: Note = {
+  id: "note-1", user_id: "user-1", title: "Draft", markdown_body: "Body", tags: [],
+  created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z",
+};
+const paper = {
+  id: "paper-1", user_id: "user-1", title: "Paper", authors: [], status: "To Read",
+  doi: null, source_url: null, topic_ids: [], abstract: null, publication_date: null,
+  created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z",
+} as unknown as Paper;
+
+type Result = { data: unknown; error: unknown };
+
+/** Each update call returns a promise the test settles by hand, in call order. */
+function heldUpdates() {
+  const resolvers: Array<(r: Result) => void> = [];
+  const update = vi.fn(() => {
+    const pending = new Promise<Result>((resolve) => resolvers.push(resolve));
+    const chain: Record<string, unknown> = {};
+    chain.eq = vi.fn(() => chain);
+    chain.select = vi.fn(() => chain);
+    chain.single = vi.fn(() => pending);
+    chain.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => pending.then(res, rej);
+    return chain;
+  });
+  mockSupabaseClient.from.mockImplementation(() => ({ update }) as never);
+  return resolvers;
+}
+
+describe("overlapping saves to one record", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useAppStore.setState({
+      notes: [note], notesLoading: false, selectedNote: note,
+      papers: [paper], papersLoading: false, selectedPaper: paper,
+    });
+  });
+
+  it("keeps newer edit B in list and selection when older save A is rejected afterwards (#942)", async () => {
+    const resolvers = heldUpdates();
+    const { result } = renderHook(() => useNotes("user-1"));
+    let a!: Promise<boolean>;
+    let b!: Promise<boolean>;
+    act(() => { a = result.current.updateNote("note-1", { title: "A" }); });
+    act(() => { b = result.current.updateNote("note-1", { title: "B" }); });
+    await act(async () => { resolvers[1]!({ data: [{ id: "note-1" }], error: null }); await b; });
+    await act(async () => { resolvers[0]!({ data: null, error: { message: "boom" } }); await a; });
+    expect(useAppStore.getState().notes[0]?.title).toBe("B");
+    expect(useAppStore.getState().selectedNote?.title).toBe("B");
+  });
+
+  it("reverts only the failed save's own fields when a newer save touched others", async () => {
+    const resolvers = heldUpdates();
+    const { result } = renderHook(() => useNotes("user-1"));
+    let a!: Promise<boolean>;
+    let b!: Promise<boolean>;
+    act(() => { a = result.current.updateNote("note-1", { title: "A" }); });
+    act(() => { b = result.current.updateNote("note-1", { markdown_body: "Body B" }); });
+    await act(async () => { resolvers[0]!({ data: null, error: { message: "boom" } }); await a; });
+    expect(useAppStore.getState().notes[0]).toMatchObject({ title: "Draft", markdown_body: "Body B" });
+    await act(async () => { resolvers[1]!({ data: [{ id: "note-1" }], error: null }); await b; });
+    expect(useAppStore.getState().selectedNote).toMatchObject({ title: "Draft", markdown_body: "Body B" });
+  });
+
+  it("still rolls back a lone failed save", async () => {
+    const resolvers = heldUpdates();
+    const { result } = renderHook(() => useNotes("user-1"));
+    let a!: Promise<boolean>;
+    act(() => { a = result.current.updateNote("note-1", { title: "A" }); });
+    await act(async () => { resolvers[0]!({ data: null, error: { message: "boom" } }); await a; });
+    expect(useAppStore.getState().notes[0]?.title).toBe("Draft");
+    expect(useAppStore.getState().selectedNote?.title).toBe("Draft");
+  });
+
+  it("ignores an older confirmed row that arrives after the newer one (#1051)", async () => {
+    const resolvers = heldUpdates();
+    const { result } = renderHook(() => usePapers("user-1"));
+    let a!: Promise<boolean>;
+    let b!: Promise<boolean>;
+    act(() => { a = result.current.updatePaper("paper-1", { title: "A" }); });
+    act(() => { b = result.current.updatePaper("paper-1", { title: "B" }); });
+    const row = (title: string, updated_at: string) => ({ data: { ...paper, title, updated_at }, error: null });
+    await act(async () => { resolvers[1]!(row("B", "2026-12-02T00:00:02Z")); await b; });
+    await act(async () => { resolvers[0]!(row("A", "2026-12-02T00:00:01Z")); await a; });
+    expect(useAppStore.getState().papers[0]?.title).toBe("B");
+    expect(useAppStore.getState().selectedPaper?.title).toBe("B");
+  });
+});
