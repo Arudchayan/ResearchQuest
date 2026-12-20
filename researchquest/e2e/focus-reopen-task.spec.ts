@@ -8,7 +8,7 @@ for (const status of ["running", "paused"]) {
     await gotoDemoView(page, "/tasks");
 
     const title = "Read RAG paper and capture three takeaways";
-    const openTaskFocus = page.getByRole("button", { name: `Start focus: ${title}`, exact: true });
+    const openTaskFocus = page.getByRole("button", { name: `Open in Focus: ${title}`, exact: true });
     const pause = page.getByRole("button", { name: "Pause", exact: true });
     const resume = page.getByRole("button", { name: "Continue", exact: true });
     const countdown = page.getByText(/^\d+:\d{2}$/).first();

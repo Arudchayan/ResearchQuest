@@ -43,6 +43,8 @@ const ENTITY_COLUMN: Record<TopicEntityType, string> = {
 // Global caches to persist across hook instances/remounts
 const globalLinkCache = new Map<string, string[]>();
 const fetchedUsers = new Set<string>();
+// Users with an auto review-quest insert currently awaiting the server.
+const questInsertsInFlight = new Set<string>();
 let importRefreshVersion = 0;
 
 export function resetTopicsCache() {
@@ -165,6 +167,9 @@ export function useTopics(
   const [error, setError] = useState<string | null>(null);
   const [quests, setQuests] = useState<TopicQuestWithTopic[]>([]);
   const [questsLoading, setQuestsLoading] = useState(false);
+  // Set only after a successful quest read for this user: the auto-created
+  // review quest must never be inserted from an unloaded (empty) list.
+  const [questsReadFor, setQuestsReadFor] = useState<string | null>(null);
 
   const previousRetryVersion = useRef(topicsRetryVersion);
   // Stale-response guards: every list fetch bumps the generation; only the
@@ -298,12 +303,16 @@ export function useTopics(
         mapQuestRow(row as TopicQuestRow),
       );
       setQuests(questRows);
+      setQuestsReadFor(userId);
     }
     setQuestsLoading(false);
   }, [userId]);
 
   const ensureActiveQuest = useCallback(async () => {
-    if (!userId || topics.length === 0) return;
+    if (!owner || !userId || topics.length === 0) return;
+    if (questsReadFor !== userId) return;
+    // One insertion at a time per user, across every mounted useTopics.
+    if (questInsertsInFlight.has(userId)) return;
     const existingActive = quests.find((quest) => quest.status === "active");
     if (existingActive) return;
 
@@ -314,17 +323,24 @@ export function useTopics(
     const targetTopic = sortedTopics[0];
     if (!targetTopic) return;
     const objective = `Review and enrich "${targetTopic.name}"`;
-    const { data, error: insertError } = await supabase
-      .from("topic_quests")
-      .insert({
-        user_id: userId,
-        topic_id: targetTopic.id,
-        objective,
-        target_count: 1,
-        due_date: getDueDate(3),
-      })
-      .select("*, topics(id, name, updated_at)")
-      .single();
+    questInsertsInFlight.add(userId);
+    let data;
+    let insertError;
+    try {
+      ({ data, error: insertError } = await supabase
+        .from("topic_quests")
+        .insert({
+          user_id: userId,
+          topic_id: targetTopic.id,
+          objective,
+          target_count: 1,
+          due_date: getDueDate(3),
+        })
+        .select("*, topics(id, name, updated_at)")
+        .single());
+    } finally {
+      questInsertsInFlight.delete(userId);
+    }
 
     if (insertError) {
       logger.error(
@@ -338,7 +354,7 @@ export function useTopics(
       const quest = mapQuestRow(data as TopicQuestRow);
       setQuests((prev) => [quest, ...prev]);
     }
-  }, [quests, topics, userId]);
+  }, [owner, quests, questsReadFor, topics, userId]);
 
   // Refs to track if we need a force-refresh after cache reset
   const prevImportVersion = useRef(importRefreshVersion);

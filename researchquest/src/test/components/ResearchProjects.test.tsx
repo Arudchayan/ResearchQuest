@@ -13,6 +13,8 @@ const { projects, milestones, canRename, rename, lib, toastSuccess } = vi.hoiste
 vi.mock("../../lib/researchProjects", () => ({
   readResearchProjects: projects, readProjectMilestones: milestones,
   canEditResearchProjects: canRename, renameResearchProject: rename, ...lib,
+  projectStatusLabels: { active: "Active", completed: "Completed", archived: "Archived" },
+  isProjectStatus: (value: unknown) => value === "active" || value === "completed" || value === "archived",
 }));
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, dismiss: vi.fn() } }));
 

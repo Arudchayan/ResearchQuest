@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   hasSupabaseConfig,
   isDemoMode,
@@ -15,6 +15,7 @@ import { useLibraryStore } from "./store/libraryStore";
 import { useShellStore } from "./store/shellStore";
 import { useTopicsStore } from "./store/topicsStore";
 import { useTasksStore } from "./store/tasksStore";
+import { useRouteLookupStore } from "./store/routeLookupStore";
 import { useGamificationStore } from "./store/gamificationStore";
 import { AppShell } from "./components/layout/v2/AppShell";
 import { CommandPalette } from "./components/layout/CommandPalette";
@@ -30,6 +31,10 @@ import { isDeletedAccount, isKnownDeletedAccount } from "./lib/idbCache";
 import { sortByUpdatedAt } from "./utils/sort";
 import { useDocumentTitle } from "./lib/documentTitle";
 import { AuthScreen } from "./components/auth/AuthScreen";
+import {
+  ProfileStartupScreen,
+  type ProfileStartupIssue,
+} from "./components/auth/ProfileStartupScreen";
 import { SupabaseConfigErrorScreen } from "./components/auth/SupabaseConfigErrorScreen";
 import { TooltipProvider } from "./components/ui/tooltip";
 import {
@@ -115,16 +120,22 @@ const ToasterLazy = lazyWithReload(() =>
 
 function RouteLoadingFallback() {
   return (
-    <div className="flex h-full min-h-[320px] items-center justify-center px-6 py-10 text-sm text-text-secondary">
+    <div data-route-loading className="flex h-full min-h-[320px] items-center justify-center px-6 py-10 text-sm text-text-secondary">
       Loading view…
     </div>
   );
+}
+
+function hasTestUser(): boolean {
+  return typeof window !== "undefined" && Boolean((window as any).__TEST_USER__);
 }
 
 function App() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [profileIssue, setProfileIssue] = useState<ProfileStartupIssue | null>(null);
+  const [profileAttempt, setProfileAttempt] = useState(0);
   const [userId, setUserId] = useState<string | undefined>(undefined);
   const [pendingPath, setPendingPath] = useState<string | null>(null);
   const [routePathname, setRoutePathname] = useState(() =>
@@ -149,6 +160,12 @@ function App() {
     prefetchPlanChunks();
   }, []);
 
+  // Latest identity announced by getSession() or an auth event. The bootstrap
+  // lookup and the subscription can finish in either order; the newest
+  // announcement is authoritative.
+  const userRef = useRef<User | null>(null);
+  const authEventSeenRef = useRef(false);
+
   useEffect(() => {
     if (typeof window !== 'undefined' && (window as any).__TEST_USER__) {
       setUser((window as any).__TEST_USER__)
@@ -163,63 +180,82 @@ function App() {
       return;
     }
 
+    let disposed = false;
+
+    // Apply an announced identity. Returns early for the same account so the
+    // mounted workspace (route, drafts, open editors) is left alone; only a
+    // real account change starts a fresh profile load and workspace.
+    const applyIdentity = (nextUser: User | null, blockShell: boolean) => {
+      const current = userRef.current;
+      if (isSameAuthIdentity(current, nextUser)) return;
+      userRef.current = nextUser;
+      setUser(nextUser);
+      setUserId(nextUser?.id);
+      if (current?.id === nextUser?.id) return; // same account, e.g. email change
+      if (blockShell) setProfileLoading(Boolean(nextUser));
+    };
+
     // Check active sessions
     supabase.auth
       .getSession()
       .then(({ data: { session } }) => {
-        setUser(session?.user ?? null);
-        setUserId(session?.user?.id);
-        if (session?.user) {
-          setProfileLoading(true);
-        }
+        // An auth event already reported newer state (including sign-out).
+        if (disposed || authEventSeenRef.current) return;
+        applyIdentity(session?.user ?? null, true);
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!disposed) setLoading(false);
+      });
 
     // Listen for auth changes
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
-      const nextUser = session?.user ?? null;
-      if (event === "TOKEN_REFRESHED") {
-        setUser((prev) => (isSameAuthIdentity(prev, nextUser) ? prev : nextUser));
-        setUserId(nextUser?.id);
-        return;
-      }
-      setUser(nextUser);
-      setUserId(nextUser?.id);
+      authEventSeenRef.current = true;
+      // The event is confirmed identity; no need to keep waiting on getSession().
+      setLoading(false);
       // TOKEN_REFRESHED (browser tab focus / token rotation) must not tear
       // down AppShell — that remount looks like a full page refresh.
-      if (!shouldBlockShellForAuthEvent(event)) {
-        return;
-      }
-      if (session?.user) {
-        setProfileLoading(true);
-      } else {
-        setProfileLoading(false);
-      }
+      applyIdentity(session?.user ?? null, shouldBlockShellForAuthEvent(event));
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      disposed = true;
+      subscription.unsubscribe();
+    };
   }, []);
 
+  const profileUserId = user?.id;
   useEffect(() => {
+    // `cancelled` ties every profile result to the account that requested it:
+    // a response that lands after sign-out or an account switch is ignored.
+    let cancelled = false;
     async function loadProfile() {
-      if (user) {
-        // Fetch user profile — profileLoading was already set to true
-        // in the auth effect, so the try/finally clears it.
+      if (profileUserId) {
+        setProfileIssue(null);
+        let issue: ProfileStartupIssue | null = null;
         try {
-          const { data } = await supabase
+          const { data, error } = await supabase
             .from("user_profiles")
             .select("*")
-            .eq("id", user.id)
+            .eq("id", profileUserId)
             .single();
+          if (cancelled) return;
           if (data) {
             setUserProfile(data);
             hydrateGamification(data);
+          } else if (!error || error.code === "PGRST116") {
+            issue = "missing";
+          } else {
+            issue = "error";
           }
-        } finally {
-          setProfileLoading(false);
+        } catch {
+          if (cancelled) return;
+          issue = "error";
         }
+        if (issue) setUserProfile(null);
+        setProfileIssue(issue);
+        setProfileLoading(false);
       } else {
         setUserProfile(null);
         hydrateGamification({
@@ -227,11 +263,21 @@ function App() {
           rest_days: 0,
           active_boost: null,
         });
+        setProfileIssue(null);
         setProfileLoading(false);
       }
     }
     void loadProfile();
-  }, [user, setUserProfile, hydrateGamification]);
+    return () => {
+      cancelled = true;
+    };
+  }, [profileUserId, profileAttempt, setUserProfile, hydrateGamification]);
+
+  const retryProfile = useCallback(() => {
+    setProfileIssue(null);
+    setProfileLoading(true);
+    setProfileAttempt((n) => n + 1);
+  }, []);
 
   // -- Route error recovery state --
 
@@ -356,6 +402,16 @@ function App() {
     return <AuthScreen />;
   }
 
+  if (profileIssue && !isDemoMode && !hasTestUser()) {
+    return (
+      <ProfileStartupScreen
+        issue={profileIssue}
+        onRetry={retryProfile}
+        onSignOut={() => void supabase.auth.signOut()}
+      />
+    );
+  }
+
   // Invalid-route recovery: show a deliberate error UI instead of silently
   // redirecting to the dashboard. The URL is preserved so the user can see
   // what they typed; recovery buttons allow them to navigate back.
@@ -469,16 +525,23 @@ function AppDataOwners({
   const ideasLoading = useLibraryStore((state) => state.ideasLoading);
   const topicsLoading = useTopicsStore((state) => state.topicsLoading);
   const tasksLoading = useTasksStore((state) => state.tasksLoading);
+  // A failed copied-link read surfaces as the collection's sync error; Retry
+  // or a later successful refresh clears it, which re-runs the lookup.
+  const librarySyncState = useShellStore(({ dataSyncErrors: errors, dataSyncRetryCounters: retries }) =>
+    `${!errors.notes}:${retries.notes}:${!errors.papers}:${retries.papers}:${!errors.ideas}:${retries.ideas}`);
 
   const coldLinkRead = useRef<{
     key: string;
-    request: Promise<{ data: unknown; error: unknown }>;
+    request: Promise<{ data: unknown; error: unknown; status?: number }>;
     applied: boolean;
   } | null>(null);
 
   useEffect(() => {
     const key = JSON.stringify([userId, pathname]);
-    if (coldLinkRead.current?.key !== key) coldLinkRead.current = null;
+    if (coldLinkRead.current?.key !== key) {
+      coldLinkRead.current = null;
+      useRouteLookupStore.getState().setUnavailable(null);
+    }
     if (!userId) return;
 
     const route = parseRoute(pathname);
@@ -517,22 +580,40 @@ function AppDataOwners({
       };
       coldLinkRead.current = lookup;
       if (lookup.applied) return true;
-      void lookup.request.then(async ({ data: row, error }) => {
+      const isCurrent = () => !cancelled && coldLinkRead.current === lookup &&
+        window.location.pathname === pathname && useAppStore.getState().user?.id === ownerId &&
+        !isKnownDeletedAccount(ownerId);
+      const unavailable = () => {
+        lookup.applied = true;
+        useRouteLookupStore.getState().setUnavailable({ resource, id });
+      };
+      // Do not cache a failed read under this route: surface it with Retry.
+      const fail = () => {
+        if (!isCurrent()) return;
+        coldLinkRead.current = null;
+        useShellStore.getState().setDataSyncError(
+          resource,
+          `Couldn't open the linked ${resource.slice(0, -1)}.`,
+        );
+      };
+      void lookup.request.then(async ({ data: row, error, status }) => {
+        if (!isCurrent() || lookup.applied) return;
+        if (error) {
+          // A denied or missing row is not a connection failure.
+          if (status === 401 || status === 403 || status === 404) return unavailable();
+          return fail();
+        }
         const data = row as T | null; // The key includes the path's resource and row ID.
-        if (error || !data || data.id !== id || data.user_id !== ownerId || cancelled) return;
+        if (!data || data.id !== id || data.user_id !== ownerId) return unavailable();
         if (await isDeletedAccount(ownerId)) return;
         const selectedNow = getSelected();
-        if (cancelled || lookup.applied || window.location.pathname !== pathname ||
-            useAppStore.getState().user?.id !== ownerId ||
-            (selectedNow && selectedNow.id !== id)) return;
+        if (!isCurrent() || lookup.applied || (selectedNow && selectedNow.id !== id)) return;
         lookup.applied = true;
         const items = getItems();
         const loaded = items.find((row) => row.id === id);
         if (!loaded) setItems(sortByUpdatedAt([...items, data]));
         setSelected(loaded ?? data);
-      }, () => {
-        // A missing or unavailable older row leaves the collection usable.
-      });
+      }, fail);
       return true;
     }
 
@@ -577,6 +658,7 @@ function AppDataOwners({
   }, [
     currentView,
     pathname,
+    librarySyncState,
     ideasLoading,
     notesLoading,
     papersLoading,

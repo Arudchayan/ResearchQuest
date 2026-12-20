@@ -1,3 +1,5 @@
+import { DEMO_USER_ID } from "../lib/demoData";
+
 // Older importers check appName, but ignore unknown fields and version bumps.
 // This distinct marker makes a project-bearing file fail closed in those builds.
 export const PROJECT_BACKUP_APP = "ResearchQuest Projects Backup";
@@ -16,6 +18,10 @@ function record(value: unknown): Record<string, unknown> | null {
     ? value as Record<string, unknown> : null;
 }
 
+function optionalStrings(row: Record<string, unknown>, keys: string[]) {
+  return keys.every((key) => row[key] == null || typeof row[key] === "string");
+}
+
 function uuid(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const compact = value.toLowerCase().replace(/^\{(.+)\}$/, "$1").replace(/-/g, "");
@@ -27,7 +33,12 @@ export function parseProjectBackupPair(
   value: Record<string, unknown>,
   sourceOwner: unknown,
 ): ResearchProjectBackupPair {
-  const owner = uuid(sourceOwner);
+  const demo = sourceOwner === DEMO_USER_ID;
+  const owner = demo ? DEMO_USER_ID : uuid(sourceOwner);
+  const ownerOf = (value: unknown) => demo ? value : uuid(value);
+  const idOf = (value: unknown, table: "research_projects" | "research_milestones") =>
+    uuid(value) ?? (demo && typeof value === "string" && value.startsWith(`${table}-`)
+      && /^[a-z0-9_-]{1,100}$/.test(value) ? value : null);
   const { researchProjects, researchMilestones } = value;
   if (!owner || !Array.isArray(researchProjects) || !Array.isArray(researchMilestones)) {
     throw new Error("The project backup must include both Projects and Milestones and a source account.");
@@ -43,8 +54,9 @@ export function parseProjectBackupPair(
   const projectRows: ProjectBackupRow[] = [];
   for (const item of researchProjects) {
     const row = record(item);
-    const id = uuid(row?.id);
-    if (!row || !id || ids.has(id) || uuid(row.user_id) !== owner || typeof row.name !== "string") {
+    const id = idOf(row?.id, "research_projects");
+    if (!row || !id || ids.has(id) || ownerOf(row.user_id) !== owner || typeof row.name !== "string"
+      || (demo && !optionalStrings(row, ["status", "description", "start_date", "target_date", "created_at", "updated_at"]))) {
       throw new Error("The backup contains an invalid, duplicate or mismatched project.");
     }
     ids.add(id);
@@ -54,10 +66,13 @@ export function parseProjectBackupPair(
   const milestoneRows: ResearchProjectBackupPair["researchMilestones"] = [];
   for (const item of researchMilestones) {
     const row = record(item);
-    const id = uuid(row?.id);
-    const parent = row?.project_id === null ? null : uuid(row?.project_id);
-    if (!row || !id || milestoneIds.has(id) || uuid(row.user_id) !== owner || typeof row.title !== "string"
-      || (row.project_id !== null && (!parent || !ids.has(parent)))) {
+    const id = idOf(row?.id, "research_milestones");
+    const parent = row?.project_id === null ? null : idOf(row?.project_id, "research_projects");
+    if (!row || !id || milestoneIds.has(id) || ownerOf(row.user_id) !== owner || typeof row.title !== "string"
+      || (row.project_id !== null && (!parent || !ids.has(parent)))
+      || (demo && (!optionalStrings(row, ["description", "completed_at", "created_at"])
+        || (row.completed != null && typeof row.completed !== "boolean")
+        || (row.xp_reward != null && !Number.isSafeInteger(row.xp_reward))))) {
       throw new Error("The backup contains an invalid, duplicate or mismatched milestone or project link.");
     }
     milestoneIds.add(id);

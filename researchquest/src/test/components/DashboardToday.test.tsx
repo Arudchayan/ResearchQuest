@@ -243,7 +243,7 @@ describe("Dashboard Today plan", () => {
     expect(within(deck).getByRole("status")).toBeInTheDocument();
   });
 
-  it("starts Focus from a Today row", () => {
+  it("opens a Today row in Focus without claiming to start the timer", () => {
     resetStore({
       tasks: [
         fakeTask({ id: "t-today", title: "Submit abstract", due_date: dateOffset(0) }),
@@ -251,7 +251,10 @@ describe("Dashboard Today plan", () => {
     });
 
     render(<Dashboard />);
-    fireEvent.click(screen.getByRole("button", { name: "Start focus: Submit abstract" }));
+    const open = screen.getByRole("button", { name: "Open in Focus: Submit abstract" });
+    expect(open).toHaveTextContent("Open in Focus");
+    expect(open).toHaveAttribute("title", expect.stringMatching(/timer starts when you press Start focus/));
+    fireEvent.click(open);
 
     expect(window.location.pathname).toBe("/focus");
     expect(useAppStore.getState().currentView).toBe("focus");

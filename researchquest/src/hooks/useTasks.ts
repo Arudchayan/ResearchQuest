@@ -28,6 +28,7 @@ import {
 import { useAppStore } from "../store/appStore";
 import { useEntityCrud, awardXPAndNotify, type AppStoreState } from "./useEntityCrud";
 import { validTaskSubtasks } from "../utils/taskSubtasks";
+import { isRateLimitError, retryOnRateLimit } from "../lib/rateLimitRetry";
 import type { Task } from "../types/database";
 
 export type { Task } from "../types/database";
@@ -309,16 +310,19 @@ export function useTasks(
 
       let rows: Task[];
       try {
-        const result = await listWithGatewayFallback<Task>(
-          "tasks",
-          { limit: 100 },
-          direct,
+        const result = await retryOnRateLimit(() =>
+          listWithGatewayFallback<Task>("tasks", { limit: 100 }, direct),
         );
         rows = result.data;
       } catch (fetchError) {
         logger.error("Failed to fetch tasks", fetchError);
-        setFetchError("Failed to fetch tasks");
-        setDataSyncError("tasks", "Failed to fetch tasks");
+        // Throttled while rows are already on screen: keep them and say so.
+        const message =
+          isRateLimitError(fetchError) && useAppStore.getState().tasks.length > 0
+            ? "Tasks may be out of date: the server is busy. Showing the last loaded tasks."
+            : "Failed to fetch tasks";
+        setFetchError(message);
+        setDataSyncError("tasks", message);
         return;
       }
       setGlobalTasks(sortTasksByDueDate(rows));

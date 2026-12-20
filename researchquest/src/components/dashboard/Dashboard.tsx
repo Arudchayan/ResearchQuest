@@ -2,6 +2,9 @@ import { roundLevelProgress } from "../../utils/levelProgress";
 import { Suspense, useCallback, useMemo, type ReactElement, type ReactNode } from "react";
 import { getTopN } from "../../utils/collections";
 import {
+  Activity,
+  ArrowRight,
+  Target,
   FileText,
   Plus,
   Flame,
@@ -13,11 +16,6 @@ import {
   Hash,
   type LucideIcon,
 } from "lucide-react";
-import {
-  ActivityLogIcon,
-  ArrowRightIcon,
-  TargetIcon,
-} from "@radix-ui/react-icons";
 import {
   useLibraryStore,
   useShellStore,
@@ -40,6 +38,7 @@ import type { Idea, Note, Paper, Task, TopicWithCounts } from "../../types/datab
 import { navigateToView } from "../../lib/softNavigation";
 import { isDemoMode } from "../../lib/supabase";
 import { formatDueDate } from "../../utils/time";
+import { selectDueSoonTasks } from "../../utils/dueSoon";
 import type { DataSyncResource } from "../../store/shellStore";
 
 type DashboardView = "notes" | "papers" | "focus" | "tasks" | "ideas" | "topics";
@@ -118,7 +117,7 @@ function DashboardSection({
           onClick={onOpen}
           className="shrink-0 px-0 text-small uppercase tracking-wider"
         >
-          {viewLabel} <ArrowRightIcon aria-hidden="true" />
+          {viewLabel} <ArrowRight aria-hidden="true" />
         </Button>
       </div>
       <SyncErrorNotice error={error} className="mb-4" />
@@ -289,18 +288,7 @@ export function Dashboard() {
     );
   }, [topics]);
 
-  const upcomingTasks = useMemo(() => {
-    return getTopN(
-      tasks,
-      3,
-      (a, b) => {
-        if (!a.due_date) return 1;
-        if (!b.due_date) return -1;
-        return a.due_date > b.due_date ? 1 : a.due_date < b.due_date ? -1 : 0;
-      },
-      (t) => !t.completed
-    );
-  }, [tasks]);
+  const upcomingTasks = useMemo(() => selectDueSoonTasks(tasks), [tasks]);
 
   const navigateTo = useCallback(
     (view: DashboardView, path = `/${view}`) => {
@@ -378,7 +366,7 @@ export function Dashboard() {
                   : `Review ${pendingTaskCount} ${pendingTaskCount === 1 ? "task" : "tasks"}`}
             </Button>
             <Button type="button" onClick={handleFocusNavigation}>
-              <TargetIcon aria-hidden="true" />
+              <Target aria-hidden="true" />
               Start Focus Session
             </Button>
           </>
@@ -543,7 +531,7 @@ export function Dashboard() {
             loading={tasksLoading}
             empty={{
               title: "No upcoming tasks",
-              description: "You're all caught up for now.",
+              description: "Nothing is due in the next 7 days. Overdue work stays in Needs Attention.",
               action: "Add task",
             }}
           >
@@ -575,7 +563,7 @@ export function Dashboard() {
         <section aria-labelledby="progress-heading">
           <SectionIndex number="07" label="Progress" />
           <div className="mb-4 flex items-center gap-3 border-b border-border-subtle pb-2">
-            <ActivityLogIcon className="h-5 w-5 text-text-tertiary" aria-hidden="true" />
+            <Activity className="h-5 w-5 text-text-tertiary" aria-hidden="true" />
             <h2 id="progress-heading" className="font-serif text-subtitle font-bold text-text-primary">
               Progress
             </h2>
@@ -617,7 +605,7 @@ export function Dashboard() {
             <Card className="p-5 transition-colors hover:border-purple">
               <div>
                 <div className="mb-2 flex items-center gap-2 font-semibold text-purple">
-                  <TargetIcon className="h-4 w-4" aria-hidden="true" />
+                  <Target className="h-4 w-4" aria-hidden="true" />
                   <span className="text-caption uppercase tracking-widest">Today&apos;s focus</span>
                 </div>
                 <p className="mb-1 font-mono text-subtitle font-bold text-text-primary">{focusMinutesToday} min</p>

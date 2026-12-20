@@ -70,6 +70,7 @@ test("manages goals by keyboard and round-trips both goal sources through Data &
   await data.getByLabel("Select a ResearchQuest JSON backup").setInputFiles({ name: "goals.json", mimeType: "application/json", buffer: json });
   await expect(data.getByRole("heading", { name: "Import preview" })).toBeVisible();
   await expect(data.getByRole("checkbox", { name: /Research goals.*2 found/ })).toBeChecked();
+  await data.getByRole("checkbox", { name: /Projects and Milestones/ }).uncheck();
   await data.getByRole("button", { name: /Import 1 new record/ }).press("Enter");
   await expect(data.getByText("Import complete")).toBeVisible();
   await data.getByRole("button", { name: "Done" }).click();

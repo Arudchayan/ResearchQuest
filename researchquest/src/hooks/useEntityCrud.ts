@@ -171,7 +171,7 @@ export interface EntityCrudConfig<
   tableName: string;
   insert?: (payload: Record<string, unknown>) => Promise<CrudResult<T>>;
   update?: (id: string, payload: Partial<T>) => Promise<CrudResult<T>>;
-  delete?: (id: string) => Promise<{ error: CrudError | null }>;
+  delete?: (id: string) => Promise<{ data?: T | null; error: CrudError | null }>;
   restore?: (payload: Record<string, unknown>) => Promise<CrudResult<T>>;
 
   /** Ordering applied after optimistic writes. Default `sortByUpdatedAt`. */
@@ -228,6 +228,7 @@ export interface EntityCrudReturn<T, Input, Extra> {
   create: (input: Input) => Promise<T | null>;
   update: (id: string, updates: Partial<T>, extra?: Extra) => Promise<boolean>;
   delete: (id: string) => Promise<boolean>;
+  deleteWithSnapshot: (id: string) => Promise<T | null>;
   restore: (entity: T) => Promise<T | null>;
 }
 
@@ -356,7 +357,7 @@ export function useEntityCrud<
   );
 
   const deletePrimitive = useCallback(
-    async (id: string): Promise<{ error: CrudError | null }> => {
+    async (id: string): Promise<{ data?: T | null; error: CrudError | null }> => {
       const cfg = configRef.current;
       const res = await supabase
         .from(cfg.tableName)
@@ -628,11 +629,11 @@ export function useEntityCrud<
   );
 
   const remove = useCallback(
-    async (id: string): Promise<boolean> => {
+    async (id: string): Promise<{ data: T | null } | null> => {
       const cfg = configRef.current;
       if (!cfg.userId) {
         guardFail("delete");
-        return false;
+        return null;
       }
 
       const itemsBefore = currentItems();
@@ -643,7 +644,7 @@ export function useEntityCrud<
       const clearedSelection = currentSelected?.id === id;
       if (clearedSelection) setSelectedStore(null);
 
-      const result = await (cfg.delete ?? deletePrimitive)(id);
+      const result = cfg.delete ? await cfg.delete(id) : await deletePrimitive(id);
       if (result.error) {
         handleError("delete", result.error);
         if (deleted) {
@@ -663,10 +664,11 @@ export function useEntityCrud<
             }
           }
         }
-        return false;
+        return null;
       }
-      if (deleted) recordBackupChange(cfg.userId);
-      return true;
+      const confirmed = "data" in result ? result.data ?? null : deleted ?? null;
+      if (confirmed || deleted) recordBackupChange(cfg.userId);
+      return { data: confirmed };
     },
     [
       currentItems,
@@ -679,6 +681,9 @@ export function useEntityCrud<
       syncSelected,
     ],
   );
+
+  const removeAsBoolean = useCallback(async (id: string) => (await remove(id)) !== null, [remove]);
+  const deleteWithSnapshot = useCallback(async (id: string) => (await remove(id))?.data ?? null, [remove]);
 
   const restore = useCallback(
     async (entity: T): Promise<T | null> => {
@@ -729,7 +734,8 @@ export function useEntityCrud<
     setItems: setItemsStore,
     create,
     update,
-    delete: remove,
+    delete: removeAsBoolean,
+    deleteWithSnapshot,
     restore,
   };
 }

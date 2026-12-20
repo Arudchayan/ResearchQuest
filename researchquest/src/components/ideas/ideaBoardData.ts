@@ -80,6 +80,34 @@ export function groupIdeasByStage(ideas: Idea[]) {
   return buckets;
 }
 
+export const IDEA_EXPORT_FORMATS: Record<
+  IdeaExportFormat,
+  { extension: string; mime: string; convert: (ideas: Idea[]) => string }
+> = {
+  markdown: {
+    extension: "md",
+    mime: "text/markdown",
+    convert: convertIdeasToMarkdown,
+  },
+  csv: { extension: "csv", mime: "text/csv", convert: convertIdeasToCSV },
+  json: {
+    extension: "json",
+    mime: "application/json",
+    convert: convertIdeasToJSON,
+  },
+};
+
+/** Serialise ideas and download them with the MIME type and extension of `format`. */
+export function downloadIdeasExport(
+  ideas: Idea[],
+  format: IdeaExportFormat,
+  baseName: string,
+) {
+  const { extension, mime, convert } = IDEA_EXPORT_FORMATS[format];
+  const timestamp = new Date().toISOString().split("T")[0];
+  downloadFile(convert(ideas), `${baseName}-${timestamp}.${extension}`, mime);
+}
+
 export function exportBoardIdeas(
   filteredIdeas: Idea[],
   format: IdeaExportFormat,
@@ -89,31 +117,8 @@ export function exportBoardIdeas(
     return;
   }
 
-  const timestamp = new Date().toISOString().split("T")[0];
-  let content = "";
-  let filename = "";
-  let type = "";
-
   try {
-    switch (format) {
-      case "markdown":
-        content = convertIdeasToMarkdown(filteredIdeas);
-        filename = `research-ideas-${timestamp}.md`;
-        type = "text/markdown";
-        break;
-      case "csv":
-        content = convertIdeasToCSV(filteredIdeas);
-        filename = `research-ideas-${timestamp}.csv`;
-        type = "text/csv";
-        break;
-      case "json":
-        content = convertIdeasToJSON(filteredIdeas);
-        filename = `research-ideas-${timestamp}.json`;
-        type = "application/json";
-        break;
-    }
-
-    downloadFile(content, filename, type);
+    downloadIdeasExport(filteredIdeas, format, "research-ideas");
     toast.success(
       `Exported ${filteredIdeas.length} ideas as ${format.toUpperCase()}`,
     );
