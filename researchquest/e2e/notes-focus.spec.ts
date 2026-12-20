@@ -18,7 +18,7 @@ test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
 });
 
-test("mobile keyboard selection enters the editor and Back restores search focus", async ({ page }) => {
+test("mobile keyboard selection enters the editor and Back restores focus to the opened note", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await gotoDemoView(page, "/notes");
   await tabToNote(page);
@@ -36,7 +36,7 @@ test("mobile keyboard selection enters the editor and Back restores search focus
   await expect(title).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("searchbox", { name: "Search notes" })).toBeFocused();
+  await expect(page.getByRole("button", { name: `Open note: ${noteTitle}` })).toBeFocused();
 });
 
 test("mobile pointer selection opens the note without focusing the editor region", async ({ page }) => {

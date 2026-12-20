@@ -1,7 +1,10 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
 import { Trophy, X, Flame, Star, Award } from "lucide-react";
+import { useEffect } from "react";
+import { isDemoMode } from "../../lib/supabase";
 import { useAppStore } from "../../store/appStore";
+import { requestAchievementGrant } from "../../utils/achievementGrant";
 import { getLevelTitle } from "../../utils/gamification";
 import { ActivityHeatmap } from "../dashboard/ActivityHeatmap";
 import { ProfileAchievements } from "./ProfileAchievements";
@@ -17,6 +20,13 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
   // Using a direct selector for a single property instead of subscribing to the entire store.
   // This prevents ProfileDialog from unnecessarily re-rendering on other state changes.
   const user = useAppStore((state) => state.user);
+  const userId = user?.id;
+
+  // Opening the profile asks the server to grant any badge already earned
+  // (e.g. from activity before badges existed). Demo badges are local only.
+  useEffect(() => {
+    if (open && userId && !isDemoMode) void requestAchievementGrant(userId, { immediate: true });
+  }, [open, userId]);
 
   const currentLevel = user?.current_level || 1;
   const totalXP = user?.total_xp || 0;

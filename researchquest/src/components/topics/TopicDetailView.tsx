@@ -8,24 +8,28 @@ import { useShallow } from "zustand/react/shallow";
 import { navigateToView } from "../../lib/softNavigation";
 import { paperPathFromTopic } from "../../lib/paperTopicOrigin";
 import { useTopics } from "../../hooks/useTopics";
+import { useTopicConnectedWork } from "../../hooks/useTopicConnectedWork";
+import {
+  KIND_CONFIG,
+  connectedItemTitle,
+  type ConnectedItem,
+  type ConnectedKind,
+} from "../../lib/topicConnectedWork";
 import type {
   TopicWithCounts,
   Note,
   Paper,
   Idea,
+  TopicPaperRole,
   TopicQuest,
 } from "../../types/database";
 import { Badge, type BadgeVariant } from "../ui/Badge";
-import { deriveTitleFromMarkdown } from "../../utils/text";
 import { formatDueDate } from "../../utils/time";
 import {
   Pencil,
   Save,
   XCircle,
   FileText,
-  BookOpen,
-  Lightbulb,
-  ArrowRight,
   Trash2,
   Download,
   Table,
@@ -38,47 +42,16 @@ import {
   convertTopicsToJSON,
   downloadFile,
 } from "../../utils/export";
-import { InlineError } from "../ui/ErrorFallback";
 import { Skeleton } from "../ui/Skeleton";
 import { TopicBriefDialog } from "./TopicBriefDialog";
+import { ConnectedWork } from "./ConnectedWork";
+import { AddExistingDialog } from "./AddExistingDialog";
 import { ClaimEvidenceMatrix } from "./ClaimEvidenceMatrix";
 import { OnboardingGuide } from "../layout/OnboardingGuide";
 import {
   DEMO_FIRST_RUN_TOPIC_ID,
   markDemoWorkspaceEntered,
 } from "../../lib/demoData";
-
-type AssociationKind = "notes" | "papers" | "ideas";
-
-type AssociationLoadErrors = Record<AssociationKind, string | null>;
-
-const EMPTY_ASSOCIATION_ERRORS: AssociationLoadErrors = {
-  notes: null,
-  papers: null,
-  ideas: null,
-};
-
-interface AssociationSnapshot {
-  scope: string;
-  loading: boolean;
-  notes: Note[];
-  papers: Paper[];
-  ideas: Idea[];
-  errors: AssociationLoadErrors;
-}
-
-const EMPTY_ASSOCIATIONS: Omit<AssociationSnapshot, "scope"> = {
-  loading: false,
-  notes: [],
-  papers: [],
-  ideas: [],
-  errors: EMPTY_ASSOCIATION_ERRORS,
-};
-
-interface AssociationLoadResult<T> {
-  readonly items: T[];
-  readonly error: string | null;
-}
 
 interface TopicDetailViewProps {
   topic: TopicWithCounts;
@@ -108,21 +81,56 @@ export function TopicDetailView({
   const [isEditing, setIsEditing] = useState(false);
   const { confirm: confirmDialog, isOpen, config } = useConfirmDialog();
   const [userId, setUserId] = useState<string | null>(null);
-  const [snapshot, setSnapshot] = useState<AssociationSnapshot | null>(null);
+  const [addKind, setAddKind] = useState<{ scope: string; kind: ConnectedKind } | null>(null);
+  const [matrixOpen, setMatrixOpen] = useState<string | null>(null);
   const [briefScope, setBriefScope] = useState<string | null>(null);
   const exportTrigger = useRef<HTMLButtonElement>(null);
   const briefAfterMenu = useRef<string | null>(null);
-  const associationRequest = useRef(0);
   const scope = JSON.stringify([userId, topic.id]);
-  const current = snapshot?.scope === scope ? snapshot : null;
-  const { notes, papers, ideas, errors: associationErrors } = current ?? EMPTY_ASSOCIATIONS;
-  const loadingAssociations = Boolean(userId && (!current || current.loading));
   const briefOpen = briefScope === scope;
 
-  const { quests, questsLoading, refreshQuests, advanceQuest } = useTopics(
-    userId ?? undefined,
-    { owner: false },
+  const {
+    quests,
+    questsLoading,
+    refreshQuests,
+    advanceQuest,
+    attachTopicToEntity,
+    detachTopicFromEntity,
+  } = useTopics(userId ?? undefined, { owner: false });
+
+  const recordedCounts = useMemo(
+    () => ({ notes: topic.note_count, papers: topic.paper_count, ideas: topic.idea_count }),
+    [topic.idea_count, topic.note_count, topic.paper_count],
   );
+  const connected = useTopicConnectedWork({
+    topicId: topic.id,
+    userId,
+    counts: recordedCounts,
+  });
+  const { loadAll, reload } = connected;
+  const notesState = connected.state.notes;
+  const papersState = connected.state.papers;
+  const matrixIsOpen = matrixOpen === scope;
+
+  /** True until every row of a category is loaded (or loading failed). */
+  const incomplete = (category: typeof notesState) =>
+    category.status === "loading" ||
+    category.loadingMore ||
+    (category.status === "ready" && !category.moreError && category.items.length < category.total);
+  const failedLoad = (category: typeof notesState) =>
+    category.status === "error" || Boolean(category.moreError);
+  const wantsAllPapers = briefOpen || matrixIsOpen;
+  const wantsAllNotes = briefOpen;
+  const needAllPapers = wantsAllPapers && papersState.status === "ready" && !papersState.loadingMore && !papersState.moreError && papersState.items.length < papersState.total;
+  const needAllNotes = wantsAllNotes && notesState.status === "ready" && !notesState.loadingMore && !notesState.moreError && notesState.items.length < notesState.total;
+
+  // The brief and claim matrix need every linked row, so page in the rest on demand.
+  useEffect(() => {
+    if (needAllPapers) void loadAll("papers");
+  }, [loadAll, needAllPapers]);
+  useEffect(() => {
+    if (needAllNotes) void loadAll("notes");
+  }, [loadAll, needAllNotes]);
 
   const topicQuests = useMemo(
     () => quests.filter((quest) => quest.topic_id === topic.id),
@@ -147,95 +155,7 @@ export function TopicDetailView({
     setIsEditing(false);
   }, [topic.id, topic.name, topic.description]);
 
-  const loadAssociations = useCallback(async () => {
-    const request = ++associationRequest.current;
-    if (!userId) return;
-    setSnapshot({ ...EMPTY_ASSOCIATIONS, scope, loading: true });
-    try {
-      const fetchIds = async (
-        table: string,
-        column: string,
-      ): Promise<{ readonly ids: string[]; readonly error: string | null }> => {
-        const { data, error } = await supabase
-          .from(table)
-          .select(column)
-          .eq("topic_id", topic.id);
-
-        if (error) {
-          logger.error(`Failed to load ${table}`, error);
-          return { ids: [], error: error.message };
-        }
-
-        return {
-          ids: (data || []).flatMap((row) => {
-            const value = row[column as keyof typeof row];
-            return typeof value === "string" ? [value] : [];
-          }),
-          error: null,
-        };
-      };
-
-      // ⚡ OPTIMIZATION: Combine ID fetching and row querying into independent, chained promises.
-      // This removes the sequential bottleneck of waiting for all IDs across all entity types
-      // to load before fetching *any* of the associated row data.
-      const fetchAssociatedRows = async <T,>(
-        idTable: string,
-        idColumn: string,
-        rowTable: string,
-      ): Promise<AssociationLoadResult<T>> => {
-        const idResult = await fetchIds(idTable, idColumn);
-        if (idResult.error) return { items: [], error: idResult.error };
-        if (!idResult.ids.length) return { items: [], error: null };
-
-        const { data, error } = await supabase
-          .from(rowTable)
-          .select("*")
-          .in("id", idResult.ids);
-
-        if (error) {
-          logger.error(`Failed to load ${rowTable}`, error);
-          return { items: [], error: error.message };
-        }
-
-        return { items: (data || []) as T[], error: null };
-      };
-
-      const [notesData, papersData, ideasData] = await Promise.all([
-        fetchAssociatedRows<Note>("topic_notes", "note_id", "notes"),
-        fetchAssociatedRows<Paper>("topic_papers", "paper_id", "papers"),
-        fetchAssociatedRows<Idea>("topic_ideas", "idea_id", "ideas"),
-      ]);
-
-      if (request !== associationRequest.current) return;
-      setSnapshot({
-        scope,
-        loading: false,
-        notes: notesData.items,
-        papers: papersData.items,
-        ideas: ideasData.items,
-        errors: { notes: notesData.error, papers: papersData.error, ideas: ideasData.error },
-      });
-    } catch (error) {
-      if (request !== associationRequest.current) return;
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Unable to load linked work. Please try again.";
-      logger.error("Failed to load topic associations", error);
-      setSnapshot({
-        ...EMPTY_ASSOCIATIONS,
-        scope,
-        errors: { notes: message, papers: message, ideas: message },
-      });
-    }
-  }, [scope, topic.id, userId]);
-
-  useEffect(() => {
-    void loadAssociations();
-    return () => { associationRequest.current += 1; };
-  }, [loadAssociations, topic.idea_count, topic.note_count, topic.paper_count]);
-
-  useEffect(() => { setBriefScope(null); }, [scope]);
+  useEffect(() => { setBriefScope(null); setAddKind(null); setMatrixOpen(null); }, [scope]);
 
   /** Keep the first-run guidance with the starter sample. */
   const isFirstRunTopic =
@@ -279,6 +199,61 @@ export function TopicDetailView({
     [setSelectedIdea, setSelectedNote, setSelectedPaper, topic.id],
   );
 
+  const handleOpenNote = useCallback(
+    (noteId: string) => {
+      const loaded = notesState.items.find((note) => note.id === noteId);
+      if (loaded) handleNavigate("notes", loaded as Note);
+      else navigateToView("notes", `/notes/${noteId}`);
+    },
+    [handleNavigate, notesState.items],
+  );
+
+  const handleAttachExisting = useCallback(
+    async (kind: ConnectedKind, item: ConnectedItem) => {
+      if (!attachTopicToEntity) return false;
+      const attached = await attachTopicToEntity(
+        topic.id,
+        item.id,
+        KIND_CONFIG[kind].entityType,
+      );
+      if (attached) void reload(kind, { quiet: true });
+      return attached;
+    },
+    [attachTopicToEntity, reload, topic.id],
+  );
+
+  const handleRemoveFromTopic = useCallback(
+    async (kind: ConnectedKind, item: ConnectedItem) => {
+      if (!detachTopicFromEntity) return;
+      const { entityType } = KIND_CONFIG[kind];
+      const title = connectedItemTitle(kind, item);
+      const role: TopicPaperRole | null =
+        kind === "papers" ? connected.state.papers.roles[item.id] ?? null : null;
+      const confirmed = await confirmDialog({
+        title: "Remove from topic",
+        message: `Remove “${title}” from ${topic.name}? This only removes the link. The ${entityType} stays in your library and in any other topics, and you can add it back with Add existing.`,
+        confirmText: "Remove from topic",
+        variant: "warning",
+      });
+      if (!confirmed) return;
+      if (!(await detachTopicFromEntity(topic.id, item.id, entityType))) return;
+      connected.removeItem(kind, item.id);
+      toast.success(`Removed “${title}” from ${topic.name}`, {
+        action: {
+          label: "Undo",
+          onClick: () => {
+            void (async () => {
+              if (!(await attachTopicToEntity(topic.id, item.id, entityType))) return;
+              if (role) await connected.setPaperRole(item.id, role);
+              void reload(kind, { quiet: true });
+            })();
+          },
+        },
+      });
+    },
+    [attachTopicToEntity, confirmDialog, connected, detachTopicFromEntity, reload, topic.id, topic.name],
+  );
+
   const handleExport = (format: "markdown" | "csv" | "json") => {
     try {
       let content = "";
@@ -314,47 +289,6 @@ export function TopicDetailView({
     }
   };
 
-  const associationSummary = useMemo(
-    () => [
-      {
-        label: "Notes",
-        recordedCount: topic.note_count,
-        displayCount: associationErrors.notes ? topic.note_count : notes.length,
-        error: associationErrors.notes,
-        items: notes,
-        icon: FileText,
-        view: "notes" as const,
-      },
-      {
-        label: "Papers",
-        recordedCount: topic.paper_count,
-        displayCount: associationErrors.papers ? topic.paper_count : papers.length,
-        error: associationErrors.papers,
-        items: papers,
-        icon: BookOpen,
-        view: "papers" as const,
-      },
-      {
-        label: "Ideas",
-        recordedCount: topic.idea_count,
-        displayCount: associationErrors.ideas ? topic.idea_count : ideas.length,
-        error: associationErrors.ideas,
-        items: ideas,
-        icon: Lightbulb,
-        view: "ideas" as const,
-      },
-    ],
-    [
-      ideas,
-      notes,
-      papers,
-      associationErrors,
-      topic.idea_count,
-      topic.note_count,
-      topic.paper_count,
-    ],
-  );
-
   return (
     <>
       <ConfirmDialog
@@ -373,10 +307,10 @@ export function TopicDetailView({
         onClose={() => setBriefScope(null)}
         returnFocus={exportTrigger}
         topic={topic}
-        notes={notes.filter((note) => note.user_id === userId)}
-        papers={papers.filter((paper) => paper.user_id === userId)}
-        loading={!userId || loadingAssociations}
-        hasError={Boolean(associationErrors.notes || associationErrors.papers)}
+        notes={(notesState.items as Note[]).filter((note) => note.user_id === userId)}
+        papers={(papersState.items as Paper[]).filter((paper) => paper.user_id === userId)}
+        loading={!userId || incomplete(notesState) || incomplete(papersState)}
+        hasError={failedLoad(notesState) || failedLoad(papersState)}
       />
       <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-6">
       {isFirstRunTopic && (
@@ -561,15 +495,19 @@ export function TopicDetailView({
       </div>
 
       {userId && (
-        <details key={scope} className="rounded-xl border border-border-subtle bg-bg-surface">
+        <details
+          key={scope}
+          className="rounded-xl border border-border-subtle bg-bg-surface"
+          onToggle={(event) => setMatrixOpen(event.currentTarget.open ? scope : null)}
+        >
           <summary className="cursor-pointer p-4 font-semibold text-text-primary">Claim-to-evidence draft</summary>
           <ClaimEvidenceMatrix
             key={JSON.stringify([userId, topic.id])}
             ownerId={userId}
             topic={{ id: topic.id, name: topic.name }}
-            papers={papers.filter((paper) => paper.user_id === userId)}
-            loading={loadingAssociations}
-            failed={Boolean(associationErrors.papers)}
+            papers={(papersState.items as Paper[]).filter((paper) => paper.user_id === userId)}
+            loading={!matrixIsOpen || incomplete(papersState)}
+            failed={failedLoad(papersState)}
           />
         </details>
       )}
@@ -672,109 +610,31 @@ export function TopicDetailView({
         </div>
       </div>
 
-      <div className="bg-bg-surface border border-border-subtle rounded-xl shadow-sm">
-        <div className="px-6 py-4 border-b border-border-subtle flex items-center justify-between">
-          <div>
-            <h3 className="text-lg font-semibold text-text-primary">
-              Connected work
-            </h3>
-            <p className="text-caption text-text-secondary">
-              Jump back into the work linked to this topic.
-            </p>
-          </div>
-          <button
-            onClick={() => void loadAssociations()}
-            disabled={loadingAssociations}
-            className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-small text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {loadingAssociations ? "Refreshing…" : "Refresh"}
-          </button>
-        </div>
-        <div className="divide-y divide-border-subtle">
-          {associationSummary.map(
-            ({ label, recordedCount, displayCount, error, items, icon: Icon, view }) => (
-              <div key={label} className="px-6 py-4">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <Icon className="w-4 h-4 text-primary-500" aria-hidden="true" />
-                    <h4 className="text-small font-semibold text-text-primary">
-                      {label}{" "}
-                      <span className="text-text-tertiary font-normal">
-                        ({displayCount})
-                      </span>
-                    </h4>
-                  </div>
-                  {items[0] && (
-                    <button
-                      onClick={() => {
-                        if (items[0]) {
-                          handleNavigate(view, items[0]);
-                        }
-                      }}
-                      className="inline-flex items-center gap-1 text-caption text-primary-500 hover:text-primary-600"
-                    >
-                      Open latest <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-                {loadingAssociations ? (
-                  <div className="space-y-2" role="status" aria-label={`Loading linked ${label.toLowerCase()}`}>
-                    <Skeleton className="h-10 w-full" />
-                    <Skeleton className="h-10 w-4/5" />
-                  </div>
-                ) : error ? (
-                  <InlineError
-                    message={`Could not load linked ${label.toLowerCase()}. ${error}`}
-                    onRetry={() => void loadAssociations()}
-                  />
-                ) : displayCount === 0 ? (
-                  <p className="text-caption text-text-tertiary">
-                    No {label.toLowerCase()} linked yet.
-                  </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {items.slice(0, 3).map((item) => (
-                      <li key={item.id}>
-                        <button
-                          onClick={() => handleNavigate(view, item)}
-                          className="w-full text-left px-4 py-2 bg-bg-elevated hover:bg-primary-500/10 rounded-md transition-colors"
-                        >
-                          <p className="text-small font-medium text-text-primary line-clamp-1">
-                            {"title" in item && item.title
-                              ? item.title
-                              : label === "Notes"
-                                ? deriveTitleFromMarkdown((item as Note).markdown_body)
-                                : "Untitled"}
-                          </p>
-                          <p className="text-caption text-text-secondary line-clamp-2">
-                            {"description" in item && item.description
-                              ? item.description
-                              : "abstract" in item && item.abstract
-                                ? item.abstract
-                                : label === "Notes"
-                                  ? (item as Note).markdown_body.slice(0, 120)
-                                  : ""}
-                          </p>
-                        </button>
-                      </li>
-                    ))}
-                    {recordedCount !== displayCount && (
-                      <li className="text-caption text-text-tertiary">
-                        Showing {displayCount} available {label.toLowerCase()}; the stored count will reconcile on the next topic refresh.
-                      </li>
-                    )}
-                    {displayCount > 3 && (
-                      <li className="text-caption text-text-tertiary">
-                        {displayCount - 3} more {label.toLowerCase()} linked
-                      </li>
-                    )}
-                  </ul>
-                )}
-              </div>
-            ),
-          )}
-        </div>
-      </div>
+      <ConnectedWork
+        state={connected.state}
+        recordedCounts={recordedCounts}
+        references={connected.references}
+        loading={connected.loading}
+        onRefresh={connected.reloadAll}
+        onRetry={(kind) => void reload(kind)}
+        onLoadMore={(kind) => void connected.loadMore(kind)}
+        onLoadAll={(kind) => void loadAll(kind)}
+        onOpen={(kind, item) => handleNavigate(kind, item as Note | Paper | Idea)}
+        onOpenNote={handleOpenNote}
+        onAddExisting={(kind) => setAddKind({ scope, kind })}
+        onRemove={(kind, item) => void handleRemoveFromTopic(kind, item)}
+        onSetRole={(paperId, role) => void connected.setPaperRole(paperId, role)}
+      />
+      {userId && addKind?.scope === scope && (
+        <AddExistingDialog
+          kind={addKind.kind}
+          topicId={topic.id}
+          topicName={topic.name}
+          userId={userId}
+          onClose={() => setAddKind(null)}
+          onAttach={handleAttachExisting}
+        />
+      )}
     </div>
     </>
   );
