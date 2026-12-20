@@ -708,7 +708,9 @@ class DemoQuery {
           id: input.id ?? generateId(this.tableName),
           ...(this.tableName === "focus_sessions" ? { completed_at: input.completed_at ?? now } : {}),
           created_at: input.created_at ?? now,
-          updated_at: now,
+          // Like the database: only the UPDATE trigger stamps updated_at, so an
+          // inserted row (for example a backup restore) keeps the value it carries.
+          updated_at: existing ? now : typeof input.updated_at === "string" ? input.updated_at : now,
         };
 
         if (existing) {

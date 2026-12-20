@@ -54,3 +54,22 @@ describe("demo workspace across same-profile tabs", () => {
     expect(await names(tabB)).toContain("Topic from A");
   });
 });
+
+describe("demo inserts keep the last-edited time they carry", () => {
+  it("preserves updated_at on insert and restamps it on update", async () => {
+    localStorage.clear();
+    const tab = await openTab();
+    const original = "2024-02-03T04:05:06.000Z";
+    await tab.demoSupabase.from("topics").upsert(
+      { id: "topic-restored", user_id: "demo-user-0001", name: "Restored", created_at: original, updated_at: original },
+      { onConflict: "id", ignoreDuplicates: true },
+    );
+    const read = async () => {
+      const { data } = await tab.demoSupabase.from("topics").select("updated_at").eq("id", "topic-restored");
+      return (data as { updated_at: string }[])[0].updated_at;
+    };
+    expect(await read()).toBe(original);
+    await tab.demoSupabase.from("topics").update({ name: "Edited" }).eq("id", "topic-restored");
+    expect(await read()).not.toBe(original);
+  });
+});
