@@ -333,6 +333,28 @@ export async function clearListCache(): Promise<void> {
   clearAllStaleKeys();
 }
 
+/** Resources whose list snapshots hold research records removed by Clear data. */
+export const CLEARABLE_LIST_RESOURCES = ["notes", "papers", "ideas", "tasks", "topics"] as const;
+
+/**
+ * Drop one account's list snapshots after its data was cleared, so an offline
+ * reload cannot show cleared titles. Other accounts and unrelated lists
+ * (feed items) keep their entries. Resolves once IndexedDB commits the purge.
+ */
+export async function invalidateWorkspaceListCache(userId: string): Promise<void> {
+  const keys = new Set<string>(CLEARABLE_LIST_RESOURCES.map((resource) => cacheKeyForList(resource, userId)));
+  for (const key of keys) {
+    memoryStore.delete(key);
+    clearStaleKeys(key);
+  }
+  if (!idbAvailable()) return;
+  try {
+    await deleteMatchingEntries((key) => typeof key === "string" && keys.has(key));
+  } catch {
+    // The in-memory copies are gone; a failed purge must not undo a clear.
+  }
+}
+
 /**
  * Forget one deleted account. Resolve only after IndexedDB commits the purge.
  * The in-memory marker also rejects late writes from in-flight list requests.

@@ -42,12 +42,18 @@ export interface TopicIdeaLink {
   updated_at?: string;
 }
 
+export const MANIFEST_KEYS = ["notes", "papers", "ideas", "tasks", "topics", "researchGoals"] as const;
+export type ManifestKey = (typeof MANIFEST_KEYS)[number];
+export type BackupManifest = Record<ManifestKey, { included: boolean; count: number }>;
+
 export interface ExportData {
   metadata: {
     version: string;
     timestamp: string;
     appName: string;
     consistency?: "verified" | "unverified";
+    /** Which collections the user chose to include, with their row counts. */
+    manifest?: BackupManifest;
   };
   user: UserProfile | null;
   notes: Note[];
@@ -95,8 +101,9 @@ export type ExportDataInput = Omit<
 export const UNVERIFIED_BACKUP_NOTICE =
   "Backup download started. A full snapshot is unavailable, so this copy may be incomplete. Your reminder was not cleared.";
 
-export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean }) {
-  const { userId, completeWorkspace, includeResearchGoals = false, ...entityPayload } = input;
+export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean; included?: Partial<Record<ManifestKey, boolean>> }) {
+  const { userId, completeWorkspace, includeResearchGoals = false, included, ...entityPayload } = input;
+  const manifestOptions = { included: { ...included, researchGoals: includeResearchGoals } };
   if (completeWorkspace && userId !== DEMO_USER_ID) {
     const started = beginBackup(userId);
     // Project data can survive a UI rollback or be restored with editing off.
@@ -107,10 +114,10 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
         ?? await readCompleteBackupSnapshot(userId)
         ?? await readUnverifiedWorkspaceBackup(userId, entityPayload.user);
       const goals = includeResearchGoals && rows.researchGoals === undefined ? await readBackupGoals(userId) : null;
-      const health = downloadBackup({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }, { requireRestorable: true, unverified: true });
+      const health = downloadBackup({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }, { requireRestorable: true, unverified: true, ...manifestOptions });
       return { unverified: true, health };
     }
-    const health = downloadBackup(snapshot, { requireRestorable: true, verified: true });
+    const health = downloadBackup(snapshot, { requireRestorable: true, verified: true, ...manifestOptions });
     recordBackupDownload(userId, started);
     return { unverified: false, health };
   }
@@ -123,14 +130,13 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
     includeResearchGoals ? readBackupGoals(userId) : null,
   ]);
 
-  if (topicNotesRes.error) {
-    logger.error("[RQ] topic_notes export fetch failed", topicNotesRes.error);
-  }
-  if (topicPapersRes.error) {
-    logger.error("[RQ] topic_papers export fetch failed", topicPapersRes.error);
-  }
-  if (topicIdeasRes.error) {
-    logger.error("[RQ] topic_ideas export fetch failed", topicIdeasRes.error);
+  // An unreadable relationship table is not an empty one: stop before any
+  // file is produced so Retry can export all three collections.
+  const failed = ([["topic_notes", topicNotesRes], ["topic_papers", topicPapersRes], ["topic_ideas", topicIdeasRes]] as const)
+    .filter(([, res]) => res.error);
+  if (failed.length > 0) {
+    for (const [table, res] of failed) logger.error(`[RQ] ${table} export fetch failed`, res.error);
+    throw new Error(`Could not read your topic connections (${failed.map(([table]) => table).join(", ")}). No backup was downloaded. Try again.`);
   }
 
   const topicIds = new Set(input.topics.map(({ id }) => id));
@@ -142,11 +148,20 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
     topicPapers: (topicPapersRes.data ?? []) as TopicPaperLink[],
     topicIdeas: (topicIdeasRes.data ?? []) as TopicIdeaLink[],
     ...(quests === null ? {} : { topicQuests: quests.filter(({ topic_id }) => topicIds.has(topic_id)) }),
-  }, { unverified });
+  }, { unverified, ...manifestOptions });
   return { unverified, health };
 }
 
-export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false, unverified = false, verified = false } = {}) {
+export function buildManifest(data: Omit<ExportData, "metadata">, included: Partial<Record<ManifestKey, boolean>> = {}): BackupManifest {
+  return Object.fromEntries(MANIFEST_KEYS.map((key) => {
+    const rows = data[key] ?? [];
+    // An unselected collection is recorded as excluded, never as an empty one.
+    const isIncluded = included[key] ?? (key !== "researchGoals" || data.researchGoals !== undefined);
+    return [key, { included: isIncluded, count: isIncluded ? rows.length : 0 }];
+  })) as BackupManifest;
+}
+
+export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false, unverified = false, verified = false, included }: { requireRestorable?: boolean; unverified?: boolean; verified?: boolean; included?: Partial<Record<ManifestKey, boolean>> } = {}) {
   const projectPair = data.researchProjects === undefined && data.researchMilestones === undefined
     ? null : parseProjectBackupPair(data as unknown as Record<string, unknown>, data.user?.id);
   const exportPayload: ExportData = {
@@ -155,6 +170,7 @@ export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRest
       timestamp: new Date().toISOString(),
       appName: projectPair ? PROJECT_BACKUP_APP : "ResearchQuest",
       ...(unverified ? { consistency: "unverified" as const } : verified ? { consistency: "verified" as const } : {}),
+      manifest: buildManifest(data, included),
     },
     user: data.user,
     notes: data.notes,

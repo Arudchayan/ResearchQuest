@@ -2,13 +2,14 @@ import { PROJECT_BACKUP_APP, readProjectBackupFile, type ResearchProjectBackupPa
 import { taskChecklistAvailable } from "../lib/taskChecklistAvailability";
 import { validTaskSubtasks } from "./taskSubtasks";
 import { supabase } from "../lib/supabase";
-import { validBackupGoals } from "./backupGoal";
+import { toOwnedBackupGoal, validBackupGoals } from "./backupGoal";
 import { restoreBackupGoals } from "./restoreBackupGoals";
 import { isBackupQuest } from "./backupQuest";
 import type { ExportData } from "./export";
 import { toast } from "sonner";
 import { logger } from "./logger";
 import { validateFileSize } from "./security";
+import { assertBackupFormat } from "./backupFormat";
 
 export type ImportDataResult =
   | { success: true; imported: number; skipped: number; notRestored?: number }
@@ -136,6 +137,13 @@ export async function importData(
     };
   }
 
+  // Same checks as the preview, so the writer never reads an unchecked row.
+  try { assertBackupFormat(data as unknown as Record<string, unknown>); } catch (caught) {
+    const error = caught instanceof Error ? caught.message : "Invalid backup file";
+    toast.error(error);
+    return { success: false, error };
+  }
+
   let projectPair: ResearchProjectBackupPair | null;
   try {
     projectPair = readProjectBackupFile(data as unknown as Record<string, unknown>);
@@ -174,6 +182,7 @@ export async function importData(
   let notRestored = 0;
   let projectFailure: string | undefined;
   let couldNotVerifyCount = false;
+  let workspaceFailure: string | undefined;
 
   const upsertOnId = async (table: string, rows: Record<string, unknown>[]): Promise<{ imported: number; skipped: number }> => {
     if (rows.length === 0) return { imported: 0, skipped: 0 };
@@ -237,66 +246,108 @@ export async function importData(
       skipped += pairSkipped;
     }
 
-    if (data.topics.length > 0) {
-      const topics = data.topics.map((t) => ({
-        id: t.id,
-        user_id: userId,
-        name: t.name,
-        description: t.description,
-        created_at: t.created_at,
-        updated_at: t.updated_at,
-      }));
-      await upsertOnId("topics", topics);
-    }
-
-    if (data.notes.length > 0) {
-      const notes = data.notes.map((n) => ({ ...n, user_id: userId }));
-      await upsertOnId("notes", notes);
-    }
-
-    if (data.papers.length > 0) {
-      const papers = data.papers.map((p) => ({ ...p, user_id: userId }));
-      await upsertOnId("papers", papers);
-    }
-
-    if (data.ideas.length > 0) {
-      const ideas = data.ideas.map((i) => ({ ...i, user_id: userId }));
-      await upsertOnId("ideas", ideas);
-    }
-
-    await upsertOnId("tasks", tasks);
-
-    if (data.researchGoals?.length) {
-      const goals = await restoreBackupGoals(data.researchGoals, userId);
-      imported += goals.imported;
-      skipped += goals.skipped;
-      notRestored += goals.notRestored;
-      document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
-    }
-
-    if (data.topicQuests?.length) {
-      const rows = data.topicQuests.map(({ id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at }) => ({
+    const plan = {
+      topics: data.topics.map((t) => ({
+        id: t.id, user_id: userId, name: t.name, description: t.description, created_at: t.created_at, updated_at: t.updated_at,
+      })),
+      notes: data.notes.map((n) => ({ ...n, user_id: userId })),
+      papers: data.papers.map((p) => ({ ...p, user_id: userId })),
+      ideas: data.ideas.map((i) => ({ ...i, user_id: userId })),
+      tasks,
+      research_goals: (data.researchGoals ?? []).map((goal) => ({ ...toOwnedBackupGoal(goal, userId), id: goal.id.toLowerCase() })),
+      topic_quests: (data.topicQuests ?? []).map(({ id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at }) => ({
         id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at, user_id: userId,
-      }));
-      await upsertOnId("topic_quests", rows);
-    }
+      })),
+      topic_notes: (Array.isArray(data.topicNotes) ? data.topicNotes : []).map((r) => ({ ...r, user_id: userId })),
+      topic_papers: (Array.isArray(data.topicPapers) ? data.topicPapers : []).map((r) => ({ ...r, user_id: userId })),
+      topic_ideas: (Array.isArray(data.topicIdeas) ? data.topicIdeas : []).map((r) => ({ ...r, user_id: userId })),
+    };
 
-    const topicNotes = Array.isArray(data.topicNotes) ? data.topicNotes : [];
-    if (topicNotes.length > 0) {
-      const rows = topicNotes.map((r) => ({ ...r, user_id: userId }));
-      await upsertOnId("topic_notes", rows);
-    }
+    // One transaction for every collection: any failure leaves the account as
+    // it was. Deployments without the function keep the sequential writer.
+    const { data: receipt, error: rpcError } = await supabase.rpc("restore_workspace_backup", { p_data: plan });
+    const rpcMissing = !!rpcError && (rpcError.code === "PGRST202" || rpcError.code === "42883");
+    if (!rpcMissing) {
+      if (rpcError) {
+        logger.error("[RQ] workspace restore failed", rpcError);
+        throw new Error(workspaceFailure = "Failed to import data. Nothing was imported; your existing records are unchanged. Try again.");
+      }
+      const receiptRecord = receipt as Record<string, unknown> | null;
+      const counts = [receiptRecord?.imported, receiptRecord?.skipped, receiptRecord?.notRestored ?? 0];
+      const expected = Object.values(plan).reduce((sum, rows) => sum + rows.length, 0);
+      if (!counts.every((value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
+        || Number(counts[0]) + Number(counts[1]) + Number(counts[2]) !== expected) {
+        couldNotVerifyCount = true;
+        throw new Error("The server did not return the number of restored records.");
+      }
+      imported += Number(counts[0]);
+      skipped += Number(counts[1]);
+      notRestored += Number(counts[2]);
+      if (plan.research_goals.length > 0) {
+        document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
+      }
+    } else {
+      if (data.topics.length > 0) {
+        const topics = data.topics.map((t) => ({
+          id: t.id,
+          user_id: userId,
+          name: t.name,
+          description: t.description,
+          created_at: t.created_at,
+          updated_at: t.updated_at,
+        }));
+        await upsertOnId("topics", topics);
+      }
 
-    const topicPapers = Array.isArray(data.topicPapers) ? data.topicPapers : [];
-    if (topicPapers.length > 0) {
-      const rows = topicPapers.map((r) => ({ ...r, user_id: userId }));
-      await upsertOnId("topic_papers", rows);
-    }
+      if (data.notes.length > 0) {
+        const notes = data.notes.map((n) => ({ ...n, user_id: userId }));
+        await upsertOnId("notes", notes);
+      }
 
-    const topicIdeas = Array.isArray(data.topicIdeas) ? data.topicIdeas : [];
-    if (topicIdeas.length > 0) {
-      const rows = topicIdeas.map((r) => ({ ...r, user_id: userId }));
-      await upsertOnId("topic_ideas", rows);
+      if (data.papers.length > 0) {
+        const papers = data.papers.map((p) => ({ ...p, user_id: userId }));
+        await upsertOnId("papers", papers);
+      }
+
+      if (data.ideas.length > 0) {
+        const ideas = data.ideas.map((i) => ({ ...i, user_id: userId }));
+        await upsertOnId("ideas", ideas);
+      }
+
+      await upsertOnId("tasks", tasks);
+
+      if (data.researchGoals?.length) {
+        const goals = await restoreBackupGoals(data.researchGoals, userId);
+        imported += goals.imported;
+        skipped += goals.skipped;
+        notRestored += goals.notRestored;
+        document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
+      }
+
+      if (data.topicQuests?.length) {
+        const rows = data.topicQuests.map(({ id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at }) => ({
+          id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at, user_id: userId,
+        }));
+        await upsertOnId("topic_quests", rows);
+      }
+
+      const topicNotes = Array.isArray(data.topicNotes) ? data.topicNotes : [];
+      if (topicNotes.length > 0) {
+        const rows = topicNotes.map((r) => ({ ...r, user_id: userId }));
+        await upsertOnId("topic_notes", rows);
+      }
+
+      const topicPapers = Array.isArray(data.topicPapers) ? data.topicPapers : [];
+      if (topicPapers.length > 0) {
+        const rows = topicPapers.map((r) => ({ ...r, user_id: userId }));
+        await upsertOnId("topic_papers", rows);
+      }
+
+      const topicIdeas = Array.isArray(data.topicIdeas) ? data.topicIdeas : [];
+      if (topicIdeas.length > 0) {
+        const rows = topicIdeas.map((r) => ({ ...r, user_id: userId }));
+        await upsertOnId("topic_ideas", rows);
+      }
     }
 
     const summary = `Imported ${imported} ${imported === 1 ? "record" : "records"}${skipped > 0 ? ` (${skipped} skipped: IDs already in use)` : ""}`;
@@ -308,7 +359,7 @@ export async function importData(
     return { success: true, imported, skipped, ...(notRestored ? { notRestored } : {}) };
   } catch (error) {
     logger.error("Import failed", error);
-    const message = projectFailure ?? (couldNotVerifyCount
+    const message = projectFailure ?? workspaceFailure ?? (couldNotVerifyCount
       ? "The server did not confirm how many records were added. Some records may have been added; retrying preserves existing records."
       : projectPair && imported > 0
       ? "Import stopped after some records were added. Existing records were preserved; you can retry."
