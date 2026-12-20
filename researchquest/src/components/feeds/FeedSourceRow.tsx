@@ -11,9 +11,9 @@ import { feedSourceHealthOf } from "../../utils/feedSourceHealth";
 import { feedSourceUrl } from "../../utils/feedSources";
 
 const FIELD_CLASS =
-  "rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent";
+  "rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
 const SMALL_BUTTON_CLASS =
-  "rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent";
+  "rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
 
 function formatChecked(value: string) {
   const date = new Date(value);
@@ -129,7 +129,7 @@ function SourceEditForm({
         <button
           type="submit"
           disabled={busy || !name.trim()}
-          className="rounded-lg bg-text-primary px-3 py-2 text-small font-medium text-bg-base shadow-sm disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
+          className="rounded-lg bg-text-primary px-3 py-2 text-small font-medium text-bg-base shadow-sm disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
         >
           Save
         </button>
@@ -192,8 +192,8 @@ export function FeedSourceRow({
           disabled={busy}
           onClick={onToggle}
           className={cn(
-            "relative h-6 w-11 rounded-full transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent",
-            source.enabled ? "bg-accent" : "bg-border-strong",
+            "relative h-6 w-11 rounded-full transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus",
+            source.enabled ? "bg-primary-500" : "bg-border-strong",
           )}
         >
           <span
@@ -208,7 +208,7 @@ export function FeedSourceRow({
           onClick={() => setEditing(true)}
           disabled={busy}
           aria-label={`Edit ${source.name}`}
-          className="rounded-lg border border-border-moderate bg-bg-surface p-1.5 text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
+          className="rounded-lg border border-border-moderate bg-bg-surface p-1.5 text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
         >
           <Pencil className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -217,7 +217,7 @@ export function FeedSourceRow({
           onClick={onRemove}
           disabled={busy}
           aria-label={`Remove ${source.name}`}
-          className="rounded-lg border border-border-moderate bg-bg-surface p-1.5 text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
+          className="rounded-lg border border-border-moderate bg-bg-surface p-1.5 text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
         >
           <Trash2 className="h-4 w-4" aria-hidden="true" />
         </button>
