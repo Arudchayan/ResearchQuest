@@ -525,10 +525,14 @@ function AppDataOwners({
   const ideasLoading = useLibraryStore((state) => state.ideasLoading);
   const topicsLoading = useTopicsStore((state) => state.topicsLoading);
   const tasksLoading = useTasksStore((state) => state.tasksLoading);
+  // A failed copied-link read surfaces as the collection's sync error; Retry
+  // or a later successful refresh clears it, which re-runs the lookup.
+  const librarySyncState = useShellStore(({ dataSyncErrors: errors, dataSyncRetryCounters: retries }) =>
+    `${!errors.notes}:${retries.notes}:${!errors.papers}:${retries.papers}:${!errors.ideas}:${retries.ideas}`);
 
   const coldLinkRead = useRef<{
     key: string;
-    request: Promise<{ data: unknown; error: unknown }>;
+    request: Promise<{ data: unknown; error: unknown; status?: number }>;
     applied: boolean;
   } | null>(null);
 
@@ -576,29 +580,40 @@ function AppDataOwners({
       };
       coldLinkRead.current = lookup;
       if (lookup.applied) return true;
-      void lookup.request.then(async ({ data: row, error }) => {
-        const data = row as T | null; // The key includes the path's resource and row ID.
-        if (cancelled) return;
-        if (error || !data || data.id !== id || data.user_id !== ownerId) {
-          // The permitted fetch scope is settled: say so rather than leaving
-          // the route in indefinite selection guidance.
-          useRouteLookupStore.getState().setUnavailable({ resource, id });
-          return;
+      const isCurrent = () => !cancelled && coldLinkRead.current === lookup &&
+        window.location.pathname === pathname && useAppStore.getState().user?.id === ownerId &&
+        !isKnownDeletedAccount(ownerId);
+      const unavailable = () => {
+        lookup.applied = true;
+        useRouteLookupStore.getState().setUnavailable({ resource, id });
+      };
+      // Do not cache a failed read under this route: surface it with Retry.
+      const fail = () => {
+        if (!isCurrent()) return;
+        coldLinkRead.current = null;
+        useShellStore.getState().setDataSyncError(
+          resource,
+          `Couldn't open the linked ${resource.slice(0, -1)}.`,
+        );
+      };
+      void lookup.request.then(async ({ data: row, error, status }) => {
+        if (!isCurrent() || lookup.applied) return;
+        if (error) {
+          // A denied or missing row is not a connection failure.
+          if (status === 401 || status === 403 || status === 404) return unavailable();
+          return fail();
         }
+        const data = row as T | null; // The key includes the path's resource and row ID.
+        if (!data || data.id !== id || data.user_id !== ownerId) return unavailable();
         if (await isDeletedAccount(ownerId)) return;
         const selectedNow = getSelected();
-        if (cancelled || lookup.applied || window.location.pathname !== pathname ||
-            useAppStore.getState().user?.id !== ownerId ||
-            (selectedNow && selectedNow.id !== id)) return;
+        if (!isCurrent() || lookup.applied || (selectedNow && selectedNow.id !== id)) return;
         lookup.applied = true;
         const items = getItems();
         const loaded = items.find((row) => row.id === id);
         if (!loaded) setItems(sortByUpdatedAt([...items, data]));
         setSelected(loaded ?? data);
-      }, () => {
-        // A missing or unavailable older row leaves the collection usable.
-        if (!cancelled) useRouteLookupStore.getState().setUnavailable({ resource, id });
-      });
+      }, fail);
       return true;
     }
 
@@ -643,6 +658,7 @@ function AppDataOwners({
   }, [
     currentView,
     pathname,
+    librarySyncState,
     ideasLoading,
     notesLoading,
     papersLoading,
