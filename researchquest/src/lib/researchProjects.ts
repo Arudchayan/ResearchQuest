@@ -78,6 +78,28 @@ export async function renameResearchProject(owner: string, project: ResearchProj
   }
 }
 
+export const projectStatusLabels = {
+  active: "Active", completed: "Completed", archived: "Archived",
+} as const;
+
+export function isProjectStatus(value: unknown): value is keyof typeof projectStatusLabels {
+  return value === "active" || value === "completed" || value === "archived";
+}
+
+export async function setDemoProjectStatus(owner: string, project: ResearchProject, next: string) {
+  if (!isDemoMode || !owner || project.user_id !== owner) throw new Error("Project editing isn’t available in this workspace.");
+  if (!isProjectStatus(next)) throw new Error("Choose a project status.");
+  if (next === project.status) return;
+  const query = supabase.from("research_projects").update({ status: next })
+    .eq("id", project.id).eq("user_id", owner);
+  const { data, error } = await (project.status == null
+    ? query.is("status", null) : query.eq("status", project.status)).select("id").maybeSingle();
+  if (error) throw new Error("Could not save the project status. Try again.");
+  if (data?.id !== project.id) {
+    throw new Error("The project changed or is no longer available. Reload before trying again.");
+  }
+}
+
 export async function createResearchProject(owner: string, draft: string) {
   const name = draft.trim();
   requireEditing(owner);
