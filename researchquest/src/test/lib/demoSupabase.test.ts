@@ -560,13 +560,14 @@ describe("demoSupabase", () => {
 
         const savedMilestones = await demoSupabase.from("research_milestones")
           .select("*").eq("project_id", projectId);
-        if (operation === "insert") {
-          expect(savedMilestones.data).toContainEqual(expect.objectContaining({ title: "New milestone" }));
-        } else if (operation === "update") {
-          expect(savedMilestones.data).toContainEqual(expect.objectContaining({ id: milestoneId, completed: true }));
-        } else {
-          expect(savedMilestones.data).not.toContainEqual(expect.objectContaining({ id: milestoneId }));
-        }
+        const expectedRow = {
+          insert: { title: "New milestone" },
+          update: { id: milestoneId, completed: true },
+          delete: { id: milestoneId },
+        }[operation];
+        const matches = (savedMilestones.data as Array<Record<string, unknown>>).some((row) =>
+          Object.entries(expectedRow).every(([key, value]) => row[key] === value));
+        expect(matches).toBe(operation !== "delete");
       } finally {
         clearPersistedDemoTables();
         resetDemoTablesToSeed();
