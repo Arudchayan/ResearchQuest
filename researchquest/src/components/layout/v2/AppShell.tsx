@@ -1,9 +1,9 @@
+import { Menu, X, ChevronsDown, Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
 import { Sidebar } from "./Sidebar";
 import { MobileTabBar } from "./MobileTabBar";
 import { RightSidebar } from "../RightSidebar";
-import { HamburgerMenuIcon, Cross1Icon, DoubleArrowDownIcon, MagnifyingGlassIcon } from "@radix-ui/react-icons";
 import { useAppStore } from "../../../store/appStore";
 import { cn } from "../../../lib/utils";
 import { useShallow } from "zustand/react/shallow";
@@ -175,7 +175,7 @@ export function AppShell({ children }: AppShellProps) {
             className="mr-4 mt-1 inline-flex shrink-0 self-end min-h-11 min-w-11 items-center justify-center rounded-sm bg-bg-surface text-text-tertiary hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             aria-label="Close sidebar"
           >
-            <Cross1Icon className="w-4 h-4" aria-hidden="true" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
           <Sidebar mobile />
         </div>
@@ -197,7 +197,7 @@ export function AppShell({ children }: AppShellProps) {
                 className="-ml-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm text-text-secondary hover:bg-bg-elevated hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 aria-label="Open sidebar"
               >
-                <HamburgerMenuIcon className="w-5 h-5" aria-hidden="true" />
+                <Menu className="w-5 h-5" aria-hidden="true" />
               </button>
               <span className="ml-3 font-serif font-bold text-lg">ResearchQuest</span>
             </div>
@@ -206,7 +206,7 @@ export function AppShell({ children }: AppShellProps) {
                 className="-mr-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm text-text-secondary hover:bg-bg-elevated hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 aria-label="Open search"
             >
-              <MagnifyingGlassIcon className="w-5 h-5" aria-hidden="true" />
+              <Search className="w-5 h-5" aria-hidden="true" />
             </button>
           </header>
         )}
@@ -260,7 +260,7 @@ export function AppShell({ children }: AppShellProps) {
               className="group fixed bottom-6 right-6 z-skip-link inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-border-moderate bg-bg-elevated/80 text-text-secondary shadow-lg backdrop-blur-xs transition-all hover:bg-bg-base hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
               aria-label="Exit Zen Mode"
             >
-              <DoubleArrowDownIcon className="w-5 h-5 group-hover:scale-110 transition-transform" aria-hidden="true" />
+              <ChevronsDown className="w-5 h-5 group-hover:scale-110 transition-transform" aria-hidden="true" />
             </button>
           </TooltipTrigger>
           <TooltipContent>

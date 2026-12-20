@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { EyeOpenIcon, EyeClosedIcon } from "@radix-ui/react-icons";
-import { FlaskConical } from "lucide-react";
+import { Eye, EyeOff, FlaskConical } from "lucide-react";
 import { DEMO_DATA_BADGE_LABEL, demoEntryPath } from "../../lib/demoEntry";
 import { enableDemoModeAndReload, supabase } from "../../lib/supabase";
 import { recoveryReturnLabel } from "../../lib/recoveryReturn";
@@ -283,9 +282,9 @@ export function AuthScreen() {
                 aria-label={showPassword ? "Hide password" : "Show password"}
               >
                 {showPassword ? (
-                  <EyeClosedIcon className="w-5 h-5" />
+                  <EyeOff aria-hidden="true" className="w-5 h-5" />
                 ) : (
-                  <EyeOpenIcon className="w-5 h-5" />
+                  <Eye aria-hidden="true" className="w-5 h-5" />
                 )}
               </button>
             </div>
