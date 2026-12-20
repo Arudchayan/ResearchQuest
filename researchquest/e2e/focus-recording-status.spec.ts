@@ -17,7 +17,7 @@ const outcomes = [
   { outcome: "response lost", status: "Session save not confirmed", rows: 1 },
 ] as const;
 
-for (const { outcome, status, rows } of outcomes) {
+for (const { outcome, status } of outcomes) {
   test(`shows the Focus session recording status for outcome: ${outcome}`, async ({ page, context }) => {
     await enableDemoMode(context);
     await page.clock.install({ time: new Date("2026-06-15T12:00:00") });
@@ -39,12 +39,14 @@ for (const { outcome, status, rows } of outcomes) {
             const insert = query.insert.bind(query);
             query.insert = (payload) => {
               control.inserts += 1;
-              const committed = outcome === "rejected" ? null : insert(payload);
+              // Only the first attempt misbehaves; a retry reaches the store.
+              const faulty = control.inserts === 1;
+              const committed = faulty && outcome === "rejected" ? null : insert(payload);
               return Promise.resolve(committed).then(result => new Promise((resolve, reject) => {
                 control.respond = () => {
-                  if (outcome === "response lost") {
+                  if (faulty && outcome === "response lost") {
                     reject(new Error("Fixture: response lost after commit"));
-                  } else if (outcome === "rejected") {
+                  } else if (faulty && outcome === "rejected") {
                     resolve({ error: { message: "Fixture: write rejected" } });
                   } else {
                     resolve(result);
@@ -76,13 +78,25 @@ for (const { outcome, status, rows } of outcomes) {
     await page.getByRole("link", { name: "Tasks", exact: true }).click();
     await page.getByRole("link", { name: /^Focus( Studio)?$/ }).click();
     await expect(receipt).toHaveText(status);
-    await expect(page.getByRole("button", { name: /retry/i })).toHaveCount(0);
+    const retry = page.getByRole("button", { name: "Retry save", exact: true });
+    if (status === "Session recorded") {
+      await expect(retry).toHaveCount(0);
+    } else {
+      // Retrying the same completed run lands exactly one row, even when the
+      // first attempt had already committed before its response was lost.
+      await retry.click();
+      await expect(receipt).toHaveText("Saving session…");
+      await page.waitForFunction(() => window.focusRecordingTest.inserts === 2);
+      await page.evaluate(() => window.focusRecordingTest.respond?.());
+      await expect(receipt).toHaveText("Session recorded");
+      await expect(retry).toHaveCount(0);
+    }
     await page.getByRole("button", { name: "Reset", exact: true }).click();
     await expect(receipt).toHaveCount(0);
 
     expect(await page.evaluate(() => ({
       inserts: window.focusRecordingTest.inserts,
       rows: window.focusRecordingTest.rowCount(),
-    }))).toEqual({ inserts: 1, rows });
+    }))).toEqual({ inserts: status === "Session recorded" ? 1 : 2, rows: 1 });
   });
 }

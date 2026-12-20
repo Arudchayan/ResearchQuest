@@ -1534,4 +1534,35 @@ describe("FocusWorkspace", () => {
       expect(useFocusTimerStore.getState().selectedTarget).toEqual({ type: "task", id: "task-1" });
     });
   });
+
+  it("keeps the failed completion bound and retries the same row without a duplicate", async () => {
+    supabaseInsert.mockResolvedValueOnce({ error: { message: "network" } });
+    vi.setSystemTime(new Date("2026-06-15T23:58:00Z"));
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByText("Start focus"));
+    await act(async () => {
+      vi.advanceTimersByTime(25 * 60 * 1000 + 500);
+    });
+    expect(screen.getByText("Session save not confirmed")).toBeInTheDocument();
+    const first = supabaseInsert.mock.calls[0][0];
+    expect(first.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(first.completed_at).toBe("2026-06-16T00:23:00.000Z");
+
+    // A later preference change and a later clock must not alter the retry.
+    fireEvent.click(screen.getByRole("button", { name: /45 min/ }));
+    await act(async () => {
+      vi.advanceTimersByTime(10 * 60 * 1000);
+    });
+    // Duplicate-key (ambiguous earlier commit) still resolves to recorded.
+    supabaseInsert.mockResolvedValueOnce({ error: { code: "23505", message: "duplicate" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
+    });
+    expect(supabaseInsert).toHaveBeenCalledTimes(2);
+    expect(supabaseInsert.mock.calls[1][0]).toEqual(first);
+    expect(screen.getByText("Session recorded")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry save" })).toBeNull();
+    expect(awardXP).toHaveBeenCalledTimes(1);
+  });
 });

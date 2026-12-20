@@ -666,6 +666,12 @@ class DemoQuery {
         return { data: null, count: 0, error: { code: "23503", message: "Milestone project not found" } };
       }
       const tableRows = (tables[this.tableName] ??= []);
+      // Mirror the focus_sessions primary key: a client-supplied id that
+      // already exists is a duplicate, which is how a retry is deduplicated.
+      if (this.operation === "insert" && this.tableName === "focus_sessions" &&
+        this.insertRows.some(row => row.id != null && tableRows.some(existing => existing.id === row.id))) {
+        return { data: null, count: 0, error: { code: "23505", message: "duplicate key value violates unique constraint \"focus_sessions_pkey\"" } };
+      }
       const inserted: Row[] = [];
       const conflictColumns = (this.onConflict ?? "id")
         .split(",")
