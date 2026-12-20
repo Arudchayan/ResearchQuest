@@ -63,17 +63,23 @@ export interface NoteFocusRequest {
 
 const FOCUS_RETRY_FRAMES = 12;
 
+const titleCollator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+
+/** Orders by the title shown on the card, falling back to a stable id order for ties. */
+function compareNoteTitles(a: Note, b: Note, direction: 1 | -1): number {
+  const byTitle = titleCollator.compare(displayNoteTitle(a), displayNoteTitle(b)) * direction;
+  return byTitle || a.id.localeCompare(b.id);
+}
+
 function compareNotes(sortOption: SortOption, a: Note, b: Note): number {
-  const firstTitle = a.title || "";
-  const secondTitle = b.title || "";
 
   switch (sortOption) {
     case "updated_desc": return compareNewestLibraryRows(a, b);
     case "updated_asc": return a.updated_at.localeCompare(b.updated_at);
     case "created_desc": return b.created_at.localeCompare(a.created_at);
     case "created_asc": return a.created_at.localeCompare(b.created_at);
-    case "title_asc": return firstTitle.localeCompare(secondTitle);
-    case "title_desc": return secondTitle.localeCompare(firstTitle);
+    case "title_asc": return compareNoteTitles(a, b, 1);
+    case "title_desc": return compareNoteTitles(a, b, -1);
     default: return 0;
   }
 }
@@ -203,7 +209,7 @@ export function NotesSidebar({
     <aside ref={listRef} data-notes-list className={`min-h-0 min-w-0 w-full h-full shrink-0 flex-col border-b border-border-subtle bg-bg-surface lg:flex lg:h-full lg:max-h-none lg:w-80 lg:flex-none lg:border-b-0 lg:border-r ${isMobileEditorOpen ? "hidden" : "flex"}`} aria-label="Notes list">
       <div className="space-y-4 border-b border-border-subtle p-4">
         <div className="flex items-center justify-between">
-          <h1 className="font-serif text-subtitle font-bold text-text-primary">Notes</h1>
+          <p aria-hidden="true" className="font-serif text-subtitle font-bold text-text-primary">Notes</p>
           <h2 className="sr-only">Notes list</h2>
           <div className="flex items-center gap-2">
             <DropdownMenu.Root>
