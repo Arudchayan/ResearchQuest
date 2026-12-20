@@ -597,7 +597,8 @@ export function useEntityCrud<
       setItemsStore(itemsBefore.filter((item) => item.id !== id));
 
       const currentSelected = cfg.selected(useAppStore.getState());
-      if (currentSelected?.id === id) setSelectedStore(null);
+      const clearedSelection = currentSelected?.id === id;
+      if (clearedSelection) setSelectedStore(null);
 
       const result = await (cfg.delete ?? deletePrimitive)(id);
       if (result.error) {
@@ -609,7 +610,15 @@ export function useEntityCrud<
           setItemsStore(
             applySort(dedupeById([deleted, ...currentItems()])),
           );
-          if (cfg.resyncSelectedOnDeleteRevert) syncSelected(deleted);
+          if (cfg.resyncSelectedOnDeleteRevert) {
+            // Put back the selection this delete cleared, but never override a
+            // record the user opened while the request was pending (#1079).
+            if (clearedSelection && cfg.selected(useAppStore.getState()) === null) {
+              setSelectedStore(deleted);
+            } else {
+              syncSelected(deleted);
+            }
+          }
         }
         return false;
       }

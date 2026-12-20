@@ -102,4 +102,36 @@ describe("overlapping saves to one record", () => {
     expect(useAppStore.getState().papers[0]?.title).toBe("B");
     expect(useAppStore.getState().selectedPaper?.title).toBe("B");
   });
+
+  it("restores the cleared selection when its delete is rejected, unless the user picked another (#1079)", async () => {
+    const resolvers: Array<(r: { error: unknown }) => void> = [];
+    mockSupabaseClient.from.mockImplementation(
+      () =>
+        ({
+          delete: () => {
+            const pending = new Promise<{ error: unknown }>((resolve) => resolvers.push(resolve));
+            const chain: Record<string, unknown> = {};
+            chain.eq = vi.fn(() => chain);
+            chain.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => pending.then(res, rej);
+            return chain;
+          },
+        }) as never,
+    );
+    const other = { ...paper, id: "paper-2", title: "Other" } as Paper;
+    useAppStore.setState({ papers: [paper, other], selectedPaper: paper });
+    const { result } = renderHook(() => usePapers("user-1"));
+
+    let first!: Promise<boolean>;
+    act(() => { first = result.current.deletePaper("paper-1"); });
+    expect(useAppStore.getState().selectedPaper).toBeNull();
+    await act(async () => { resolvers[0]!({ error: { message: "nope" } }); await first; });
+    expect(useAppStore.getState().selectedPaper?.id).toBe("paper-1");
+
+    let second!: Promise<boolean>;
+    act(() => { second = result.current.deletePaper("paper-1"); });
+    act(() => { useAppStore.getState().setSelectedPaper(other); });
+    await act(async () => { resolvers[1]!({ error: { message: "nope" } }); await second; });
+    expect(useAppStore.getState().selectedPaper?.id).toBe("paper-2");
+    expect(useAppStore.getState().papers.map((p) => p.id).sort()).toEqual(["paper-1", "paper-2"]);
+  });
 });
