@@ -70,3 +70,18 @@ test("mobile Back restores focus to a note outside the mounted window", async ({
   await expect(original).toBeFocused();
   await expect(original).toBeInViewport();
 });
+
+test("keyboard movement follows the selected title sort across virtual rows", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await gotoDemoView(page, "/notes");
+  await page.getByLabel("Sort notes").selectOption("title_desc");
+  const first = page.getByRole("button", { name: `Open note: ${title(COUNT - 1)}` });
+  await expect(first).toBeVisible();
+  await first.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => focusedNote(page)).toBe(`virtual-fixture-${COUNT - 2}`);
+  await expect(page.getByTestId("note-position-announcement")).toHaveText(`Note 2 of ${COUNT}: ${title(COUNT - 2)}`);
+  await page.keyboard.press("End");
+  await expect.poll(() => focusedNote(page)).toBe("virtual-fixture-0");
+  await expect(page.getByTestId("note-position-announcement")).toHaveText(`Note ${COUNT} of ${COUNT}: ${title(0)}`);
+});

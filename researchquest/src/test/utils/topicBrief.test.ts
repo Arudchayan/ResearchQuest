@@ -31,6 +31,27 @@ describe("buildTopicBrief", () => {
     expect(markdown).not.toMatch(/unselected|selected body|private first line/i);
   });
 
+  it("does not leak a body line persisted as the title of an originally untitled note", () => {
+    const derived = [note("d", "Secret first line", "Secret first line\n\nmore")];
+    const without = buildTopicBrief(topic, derived, [], {
+      noteIds: new Set(["d"]), paperIds: new Set(), includeNoteBodies: false,
+    });
+    expect(without).toContain("### Untitled note");
+    expect(without).not.toMatch(/secret/i);
+    const withBody = buildTopicBrief(topic, derived, [], {
+      noteIds: new Set(["d"]), paperIds: new Set(), includeNoteBodies: true,
+    });
+    expect(withBody).toContain("### Secret first line");
+  });
+
+  it("does not double-encode percent-encoded DOI segments", () => {
+    const markdown = buildTopicBrief(topic, [], [paper("p", "Encoded", "10.1002/(SICI)1097%2D4571")], {
+      noteIds: new Set(), paperIds: new Set(["p"]), includeNoteBodies: false,
+    });
+    expect(markdown).not.toContain("%25");
+    expect(markdown).toContain("<https://doi.org/10.1002/");
+  });
+
   it("includes only the selected bodies after opt-in", () => {
     const markdown = buildTopicBrief(topic, notes, [], {
       noteIds: new Set(["one"]), paperIds: new Set(), includeNoteBodies: true,
