@@ -79,15 +79,18 @@ export function selectLibraryItem<T>(table: LibraryResource, userId: string, id:
 export class GatewayError extends Error {
   readonly status: number;
   readonly code: string;
+  /** Milliseconds the server asked callers to wait (Retry-After), when sent. */
+  readonly retryAfterMs: number | null;
 
   constructor(
     message: string,
-    opts: { status: number; code: string },
+    opts: { status: number; code: string; retryAfterMs?: number | null },
   ) {
     super(message);
     this.name = "GatewayError";
     this.status = opts.status;
     this.code = opts.code;
+    this.retryAfterMs = opts.retryAfterMs ?? null;
   }
 }
 
@@ -223,7 +226,16 @@ export async function listViaGateway<T>(
 
   if (!response.ok) {
     const { code, message } = extractGatewayError(body, response.status);
-    throw new GatewayError(message, { status: response.status, code });
+    const retryAfterHeader = response.headers?.get?.("Retry-After");
+    const retryAfterSeconds = retryAfterHeader ? Number(retryAfterHeader) : NaN;
+    throw new GatewayError(message, {
+      status: response.status,
+      code,
+      retryAfterMs:
+        Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0
+          ? retryAfterSeconds * 1000
+          : null,
+    });
   }
 
   return { data: extractDataArray<T>(body) };
