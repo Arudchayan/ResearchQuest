@@ -188,7 +188,7 @@ export function TaskCard({
           {description && (
             <p
               id={descriptionId}
-              className={`col-span-full ${hasLongDescription && !descriptionExpanded ? "hidden sm:block" : ""} ${compact ? "mb-2 text-caption" : "mb-3 text-small"} wrap-break-word ${task.completed ? "text-text-tertiary" : "text-text-secondary"}`}
+              className={`col-span-full ${hasLongDescription && !descriptionExpanded ? "hidden sm:block" : ""} ${compact ? "mb-2 text-caption" : "mb-3 text-small"} wrap-break-word whitespace-pre-line ${task.completed ? "text-text-tertiary" : "text-text-secondary"}`}
             >
               {highlightMatch(description, highlightQuery)}
             </p>

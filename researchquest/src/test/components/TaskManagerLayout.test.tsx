@@ -60,4 +60,17 @@ describe("TaskManager layout", () => {
     expect(screen.getByRole("button", { name: "Compact layout" })).toHaveAttribute("aria-pressed", "false");
     expect(card()).toHaveClass("p-4");
   });
+
+  it("keeps authored line breaks in the description and highlights matches in later paragraphs", async () => {
+    seed();
+    const user = userEvent.setup();
+    render(<TaskManager />);
+    const paragraph = screen.getByText(/First paragraph\./);
+    expect(paragraph).toHaveClass("whitespace-pre-line");
+    expect(paragraph.textContent).toBe(description);
+
+    await user.type(screen.getByLabelText("Search tasks"), "needle");
+    const mark = within(screen.getByText(/First paragraph\./)).getByText("needle");
+    expect(mark.tagName).toBe("MARK");
+  });
 });
