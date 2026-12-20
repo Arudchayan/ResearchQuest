@@ -1,3 +1,4 @@
+import { parseProjectBackupPair, type ResearchProjectBackupPair } from "../utils/projectBackup";
 import { normalizePhraseText, parseSearchQuery } from "./searchPhrases";
 import { demoBadgeEligibility } from "../utils/demoBadgeEligibility";
 import { backupTables as clearBackupTables } from "../utils/backupCollections";
@@ -132,6 +133,57 @@ export function reloadDemoTablesFromStorage(): boolean {
 
 Object.assign(tables, readPersistedTables() ?? buildDemoTables());
 
+/** Copy both collections from the same local snapshot; no signed-in transport. */
+export function readDemoProjectBackupPair() {
+  if (currentSession?.user.id !== DEMO_USER_ID) throw new Error("The demo workspace changed.");
+  const current = readPersistedTables(true);
+  if (current) assignTables(current);
+  return parseProjectBackupPair({
+    researchProjects: (tables.research_projects ?? []).filter((row) => row.user_id === DEMO_USER_ID),
+    researchMilestones: (tables.research_milestones ?? []).filter((row) => row.user_id === DEMO_USER_ID),
+  }, DEMO_USER_ID);
+}
+
+export function restoreDemoProjectBackupPair(pair: ResearchProjectBackupPair) {
+  if (currentSession?.user.id !== DEMO_USER_ID || pair.sourceOwner !== DEMO_USER_ID) {
+    throw new Error("Demo Projects and Milestones can only be restored to a demo workspace.");
+  }
+  const current = readPersistedTables(true);
+  if (current) assignTables(current);
+  const projects = tables.research_projects ?? [];
+  const milestones = tables.research_milestones ?? [];
+  const oldProjects = new Map(projects.map((row) => [row.id, row]));
+  const oldMilestones = new Map(milestones.map((row) => [row.id, row]));
+  const projectAdds = pair.researchProjects.filter((row) => {
+    const existing = oldProjects.get(row.id);
+    if (existing && existing.user_id !== DEMO_USER_ID) throw new Error("A project ID is already in use.");
+    return !existing;
+  });
+  const milestoneAdds = pair.researchMilestones.filter((row) => {
+    const existing = oldMilestones.get(row.id);
+    if (existing && (existing.user_id !== DEMO_USER_ID || existing.project_id !== row.project_id)) {
+      throw new Error("A milestone ID is already in use by a different project.");
+    }
+    return !existing;
+  });
+  if (projectAdds.length || milestoneAdds.length) {
+    const next = {
+      ...tables,
+      research_projects: [...projects, ...projectAdds],
+      research_milestones: [...milestones, ...milestoneAdds],
+    };
+    const serialized = JSON.stringify(next);
+    // A quota failure leaves both collections unchanged and reports failure.
+    localStorage.setItem(DEMO_TABLES_STORAGE_KEY, serialized);
+    lastDemoSnapshot = serialized;
+    assignTables(next);
+    for (const row of projectAdds) emitTable("research_projects", { eventType: "INSERT", new: row });
+    for (const row of milestoneAdds) emitTable("research_milestones", { eventType: "INSERT", new: row });
+  }
+  const imported = projectAdds.length + milestoneAdds.length;
+  return { imported, skipped: pair.researchProjects.length + pair.researchMilestones.length - imported };
+}
+
 /** A read of the same local rows the demo workspace edits. */
 export function readDemoBadges(owner: string): string[] {
   return demoBadgeEligibility(tables, owner);
@@ -235,6 +287,18 @@ function matchesFilter(
         return wanted.every((value) => actual.includes(value));
       }
       return false;
+    case "ilike": {
+      if (typeof actual !== "string" || typeof filter.value !== "string") return false;
+      const pattern = filter.value
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        .replace(/%/g, ".*")
+        .replace(/_/g, ".");
+      return new RegExp(`^${pattern}$`, "is").test(actual);
+    }
+    case "overlaps": {
+      if (!Array.isArray(actual) || !Array.isArray(filter.value)) return false;
+      return filter.value.some((value) => actual.includes(value));
+    }
     case "is-not-null":
       return actual != null;
     case "not":
@@ -395,7 +459,7 @@ function parseScalarCondition(raw: string): {
   value: unknown;
 } {
   const match = raw.match(
-    /^([a-zA-Z0-9_]+)\.(eq|neq|lt|lte|gt|gte|is)\.(.*)$/,
+    /^([a-zA-Z0-9_]+)\.(eq|neq|lt|lte|gt|gte|is|ilike)\.(.*)$/,
   );
   if (!match) {
     return { column: raw, operator: "eq", value: raw };
@@ -500,6 +564,16 @@ class DemoQuery {
 
   lte(column: string, value: unknown): this {
     this.filters.push({ column, operator: "lte", value });
+    return this;
+  }
+
+  ilike(column: string, pattern: string): this {
+    this.filters.push({ column, operator: "ilike", value: pattern });
+    return this;
+  }
+
+  overlaps(column: string, values: unknown[]): this {
+    this.filters.push({ column, operator: "overlaps", value: values });
     return this;
   }
 
@@ -634,6 +708,13 @@ class DemoQuery {
   }
 
   private execute(): QueryResult {
+    if (this.tableName === "ideas" ||
+      (this.tableName === "research_projects" && this.operation === "update") ||
+      (this.tableName === "research_milestones" && this.operation !== "read")) {
+      // Read the latest saved rows before persisting a whole demo snapshot.
+      const newerTables = readPersistedTables(true);
+      if (newerTables) assignTables(newerTables);
+    }
     if (this.operation === "read") {
       const allRows = this.filteredRows();
       const ordered = this.sortedRows(allRows);
@@ -737,7 +818,7 @@ class DemoQuery {
       for (const row of matching) {
         const previous = { ...row };
         const last = typeof row.updated_at === "string" ? Date.parse(row.updated_at) : NaN;
-        const now = new Date(this.tableName === "tasks" && Number.isFinite(last)
+        const now = new Date((this.tableName === "tasks" || this.tableName === "ideas") && Number.isFinite(last)
           ? Math.max(Date.now(), last + 1) : Date.now()).toISOString();
         Object.entries(this.updatePatch).forEach(([column, value]) => {
           if (value !== undefined) row[column] = value;
@@ -1239,7 +1320,7 @@ export const demoSupabase = {
             archived_at: has("archived_at") ? (details.archived_at || null) : (existing.archived_at ?? null),
             evidence_annotations: annotationsFor(has("evidence_annotations") ? details.evidence_annotations : existing.evidence_annotations),
             stage_history: stageHistory.slice(-100),
-            updated_at: now,
+            updated_at: new Date(Math.max(Date.now(), (Date.parse(String(existing.updated_at)) || 0) + 1)).toISOString(),
           });
           emitTable("ideas", { eventType: "UPDATE", new: existing, old: { ...existing } });
           persistDemoTables();

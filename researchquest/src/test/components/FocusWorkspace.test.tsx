@@ -1607,4 +1607,41 @@ describe("FocusWorkspace", () => {
       expect(awardXP).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe("custom duration validation", () => {
+    const enter = (value: string) => {
+      const input = screen.getByRole("textbox", { name: "Custom duration" });
+      fireEvent.change(input, { target: { value } });
+      return input;
+    };
+
+    it.each(["1.5", "-5", "999", "0", "abc"])(
+      "rejects %s with an associated error and leaves the timer unchanged",
+      (value) => {
+        render(<FocusWorkspace userId={userId} />);
+        const input = enter(value);
+        fireEvent.submit(input.closest("form")!);
+
+        expect(screen.getByText("25:00")).toBeInTheDocument();
+        const alert = screen.getByRole("alert");
+        expect(input).toHaveAttribute("aria-invalid", "true");
+        expect(input.getAttribute("aria-describedby")).toContain(alert.id);
+        expect((input as HTMLInputElement).value).toBe(value);
+      },
+    );
+
+    it("applies a valid whole-minute value", () => {
+      render(<FocusWorkspace userId={userId} />);
+      const input = enter("2");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      fireEvent.submit(input.closest("form")!);
+      expect(screen.getByText("02:00")).toBeInTheDocument();
+      expect((input as HTMLInputElement).value).toBe("");
+    });
+
+    it("states the supported range", () => {
+      render(<FocusWorkspace userId={userId} />);
+      expect(screen.getByText(/whole minutes, 1–180/)).toBeInTheDocument();
+    });
+  });
 });

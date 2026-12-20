@@ -70,6 +70,23 @@ import {
 import { FocusTargetAside } from "./FocusTargetAside";
 import { claimFocusLease, isFocusLeaseHeldByOtherTab, useFocusTabLease } from "./focusTabLease";
 
+const MIN_CUSTOM_MINUTES = 1;
+const MAX_CUSTOM_MINUTES = 180;
+
+/** Returns a message for anything other than a whole number of minutes in range. */
+function validateCustomDuration(raw: string): string | null {
+  const value = raw.trim();
+  if (!value) return null;
+  if (!/^\d+$/.test(value)) {
+    return "Enter a whole number of minutes, without decimals or signs.";
+  }
+  const minutes = Number(value);
+  if (minutes < MIN_CUSTOM_MINUTES || minutes > MAX_CUSTOM_MINUTES) {
+    return `Choose between ${MIN_CUSTOM_MINUTES} and ${MAX_CUSTOM_MINUTES} minutes.`;
+  }
+  return null;
+}
+
 const recordingLabels = {
   saving: "Saving session…",
   recorded: "Session recorded",
@@ -198,6 +215,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     remainingSecondsForRun(useFocusTimerStore.getState()),
   );
   const [customMinutes, setCustomMinutes] = useState("");
+  const [customDurationTouched, setCustomDurationTouched] = useState(false);
   // Completion XP display (lands async after the colophon first renders).
   const [awardedXp, setAwardedXp] = useState<number | null>(null);
   const [focusRecording, setFocusRecording] = useState<FocusRecording | null>(null);
@@ -563,14 +581,17 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     return insights.slice(0, 3);
   }, [notes, papers, tasks]);
 
+  const customDurationError = validateCustomDuration(customMinutes);
+  const showCustomDurationError = customDurationTouched && customDurationError !== null;
+
   const applyCustomDuration = () => {
-    const minutes = Number(customMinutes);
-    if (!Number.isFinite(minutes) || minutes <= 0) {
+    setCustomDurationTouched(true);
+    if (validateCustomDuration(customMinutes) !== null) {
       return;
     }
-    const clamped = Math.min(minutes, 180);
-    applySessionLength(clamped * 60);
+    applySessionLength(Number(customMinutes.trim()) * 60);
     setCustomMinutes("");
+    setCustomDurationTouched(false);
   };
 
   const toggleGroup = (type: FocusEntityType) => {
@@ -924,20 +945,35 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     <Input
                       id="custom-duration-input"
                       value={customMinutes}
-                      onChange={(event) =>
-                        setCustomMinutes(
-                          event.target.value.replace(/[^0-9]/g, ""),
-                        )
-                      }
+                      onChange={(event) => {
+                        setCustomMinutes(event.target.value);
+                        setCustomDurationTouched(true);
+                      }}
                       placeholder="e.g. 35"
                       inputMode="numeric"
-                      aria-describedby="custom-duration-hint"
+                      aria-invalid={showCustomDurationError}
+                      aria-describedby={
+                        showCustomDurationError
+                          ? "custom-duration-hint custom-duration-error"
+                          : "custom-duration-hint"
+                      }
                       className="mt-1 font-mono tabular-nums"
                     />
+                    {showCustomDurationError && (
+                      <p
+                        id="custom-duration-error"
+                        role="alert"
+                        className="mt-1 text-caption text-destructive"
+                      >
+                        {customDurationError}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center justify-between gap-3 text-small text-text-tertiary sm:justify-end">
-                    <span id="custom-duration-hint">minutes</span>
-                    <Button type="submit" size="sm" disabled={!customMinutes || following}>
+                    <span id="custom-duration-hint">
+                      whole minutes, {MIN_CUSTOM_MINUTES}–{MAX_CUSTOM_MINUTES}
+                    </span>
+                    <Button type="submit" size="sm" disabled={!customMinutes.trim() || following}>
                       Apply
                     </Button>
                   </div>

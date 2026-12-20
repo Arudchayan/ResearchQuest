@@ -92,6 +92,22 @@ describe("useIdeas Security", () => {
       expect(mockSupabaseClient.rpc).toHaveBeenCalled();
     });
 
+    it("keeps the full explicit title and leaves the description empty", async () => {
+      mockSupabaseClient.rpc.mockResolvedValueOnce({
+        data: { id: "new-idea-id", user_id: "test-user-id", title: "x", stage: "Seed" } as Idea,
+        error: null,
+      });
+      const { result } = renderHook(() => useIdeas("test-user-id"));
+
+      await act(async () => {
+        await result.current.createIdea({ title: "  Controls: limits: exceptions  " });
+      });
+
+      const args = mockSupabaseClient.rpc.mock.calls[0]?.[1] as Record<string, unknown>;
+      expect(args.p_title).toBe("Controls: limits: exceptions");
+      expect(args.p_description).toBeNull();
+    });
+
     it("should reject update with title exceeding 255 characters", async () => {
       const existingIdea: Idea = {
         id: "idea-1",
@@ -216,14 +232,41 @@ describe("useIdeas research details", () => {
     expect(row).not.toHaveProperty("stage_change_reason");
   });
 
-  it("does not send stale research details with a title-only update", async () => {
+  it("patches only the title and adopts newer stage, links and history from the saved row", async () => {
+    const saved: Idea = {
+      ...stored,
+      title: "Renamed",
+      stage: "Supported",
+      linked_note_ids: ["n1", "n2"],
+      linked_paper_ids: ["p1"],
+      next_review_date: "2026-05-01",
+      stage_history: [{ from: "Developing", to: "Supported", at: "2026-01-02T00:00:00Z" }],
+    };
+    const builder = mockSupabaseClient.from.getMockImplementation()!();
+    builder.single.mockResolvedValueOnce({ data: saved, error: null });
+    mockSupabaseClient.from.mockReturnValueOnce(builder);
+
     const { result } = renderHook(() => useIdeas("test-user-id"));
     await act(async () => {
-      await result.current.updateIdea("idea-1", { title: "Renamed" }, "Developing");
+      expect(await result.current.updateIdea("idea-1", { title: "  Renamed  " }, "Developing")).toBe(true);
     });
-    const args = mockSupabaseClient.rpc.mock.calls[0]![1];
-    expect(args.p_title).toBe("Renamed");
-    expect(args).not.toHaveProperty("p_details");
+
+    expect(builder.update).toHaveBeenCalledExactlyOnceWith({
+      title: "Renamed",
+      updated_at: expect.any(String),
+    });
+    expect(builder.eq.mock.calls).toEqual([["id", "idea-1"], ["user_id", "test-user-id"]]);
+    expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
+    expect(useAppStore.getState().ideas[0]).toEqual(saved);
+  });
+
+  it("reports a missing or deleted row as a failed rename", async () => {
+    const { result } = renderHook(() => useIdeas("test-user-id"));
+    await act(async () => {
+      expect(await result.current.updateIdea("idea-1", { title: "Renamed" })).toBe(false);
+    });
+    expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
+    expect(useAppStore.getState().ideas[0]?.title).toBe(stored.title);
   });
 
   it("sends an explicit null when clearing a loaded review date", async () => {
@@ -252,7 +295,7 @@ describe("useIdeas research details", () => {
     useAppStore.setState({ ideas: [legacy] });
     const { result } = renderHook(() => useIdeas("test-user-id"));
     await act(async () => {
-      await result.current.updateIdea("idea-1", { title: "Renamed" }, "Developing");
+      await result.current.updateIdea("idea-1", { description: "New context" }, "Developing");
     });
     const args = mockSupabaseClient.rpc.mock.calls[0]![1];
     expect(args).not.toHaveProperty("p_details");
@@ -270,5 +313,100 @@ describe("useIdeas research details", () => {
       ).toBe(false);
     });
     expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("Idea mutations across tabs", () => {
+  const stale: Idea = {
+    id: "shared",
+    user_id: "test-user-id",
+    title: "Stale title",
+    description: "Before",
+    stage: "Seed",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+  const latest: Idea = {
+    ...stale,
+    title: "Newer title",
+    description: "Before\n\nNewer paragraph",
+    stage: "Developing",
+    linked_note_ids: ["note-2"],
+    linked_paper_ids: ["paper-2"],
+    next_review_date: "2026-12-22",
+    updated_at: "2026-01-01T00:00:01Z",
+  };
+
+  const response = (data: Idea | null) => {
+    const query = {
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      delete: vi.fn().mockReturnThis(),
+      upsert: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data, error: null }),
+    };
+    mockSupabaseClient.from.mockReturnValueOnce(query);
+    return query;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useAppStore.setState({
+      user: { id: stale.user_id } as NonNullable<ReturnType<typeof useAppStore.getState>["user"]>,
+      ideas: [stale],
+      selectedIdea: stale,
+    });
+  });
+
+  it("appends once after a competing write, without sending stale stage, title or links", async () => {
+    response(stale);
+    const firstWrite = response(null); // the stale revision matched no row
+    response(latest);
+    const saved = { ...latest, description: latest.description + "\n\nFindings" };
+    const secondWrite = response(saved);
+
+    const { result } = renderHook(() => useIdeas(stale.user_id));
+    await act(async () => result.current.appendResearch(stale.id, "\n\nFindings"));
+    expect(firstWrite.eq).toHaveBeenCalledWith("updated_at", stale.updated_at);
+    expect(secondWrite.eq).toHaveBeenCalledWith("updated_at", latest.updated_at);
+    expect(secondWrite.eq).toHaveBeenCalledWith("user_id", stale.user_id);
+    expect(secondWrite.update).toHaveBeenCalledWith({ description: saved.description });
+    expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
+    expect(useAppStore.getState().selectedIdea).toEqual(saved);
+  });
+
+  it("does not truncate existing work or recreate a deleted idea", async () => {
+    const { result } = renderHook(() => useIdeas(stale.user_id));
+    const tooLong = response({ ...latest, description: "x".repeat(5_000) });
+    await expect(result.current.appendResearch(stale.id, "\n\nNew work")).rejects.toThrow("exceed");
+    expect(tooLong.update).not.toHaveBeenCalled();
+    const missing = response(null);
+    await expect(result.current.appendResearch(stale.id, "\n\nNew work")).rejects.toThrow("no longer exists");
+    expect(missing.update).not.toHaveBeenCalled();
+  });
+
+  it("returns the owner-scoped deleted version and never overwrites a restored row", async () => {
+    const deletion = response(latest);
+    const restoreConflict = response(null);
+    const { result } = renderHook(() => useIdeas(stale.user_id));
+    await act(async () => {
+      expect(await result.current.deleteIdea(stale.id)).toEqual(latest);
+      expect(await result.current.restoreIdea(latest)).toBeNull();
+    });
+    expect(deletion.delete).toHaveBeenCalledOnce();
+    expect(deletion.eq).toHaveBeenCalledWith("id", stale.id);
+    expect(deletion.eq).toHaveBeenCalledWith("user_id", stale.user_id);
+    expect(restoreConflict.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: latest.title,
+        stage: latest.stage,
+        linked_note_ids: latest.linked_note_ids,
+        linked_paper_ids: latest.linked_paper_ids,
+        next_review_date: latest.next_review_date,
+      }),
+      { onConflict: "id", ignoreDuplicates: true },
+    );
+    expect(useAppStore.getState().ideas).toEqual([]);
   });
 });

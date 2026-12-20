@@ -143,11 +143,11 @@ export function TaskCard({
                     onFocus(task);
                   }}
                   className="text-small"
-                  title={`Start focus on ${task.title}`}
-                  aria-label={`Start focus: ${task.title}`}
+                  title={`Open ${task.title} in Focus Studio`}
+                  aria-label={`Open in Focus: ${task.title}`}
                 >
                   <Target className="h-3.5 w-3.5" aria-hidden="true" />
-                  Focus
+                  Open in Focus
                 </Button>
               )}
               <Button

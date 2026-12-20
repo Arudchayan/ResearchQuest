@@ -31,6 +31,12 @@ export interface TopicWithCounts extends Topic {
 
 export type TopicEntityType = "note" | "paper" | "idea";
 
+/** Topic-local reading role stored on the topic_papers junction row. */
+export type TopicPaperRole =
+  | "starting_point"
+  | "supporting_evidence"
+  | "competing_evidence";
+
 export type ResearchGoalSource = "manual" | "papers_added" | "notes_created" | "focus_minutes";
 export type ResearchGoalStatus = "active" | "completed" | "archived";
 
@@ -70,12 +76,17 @@ export interface Paper {
   user_id: string;
   title: string;
   authors: string[];
-  doi?: string;
+  doi?: string | null;
   source_url?: string | null;
   status: ReadingStatus;
   topic_ids?: string[];
   abstract?: string | null;
   publication_date?: string;
+  /** Journal, proceedings or other container the work appeared in. */
+  venue?: string | null;
+  publisher?: string | null;
+  /** Supported work type (see `utils/paperWorkType`); absent on older records. */
+  work_type?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -84,7 +95,7 @@ export type PaperDraft = Pick<Paper, "title" | "authors"> &
   Partial<
     Pick<
       Paper,
-      "doi" | "source_url" | "status" | "topic_ids" | "abstract" | "publication_date"
+      "doi" | "source_url" | "status" | "topic_ids" | "abstract" | "publication_date" | "venue" | "publisher" | "work_type"
     >
   >;
 

@@ -1,19 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  createResearchProject, deleteResearchProject, renameResearchProject, restoreResearchProject, setMilestoneCompleted,
+  createResearchProject, deleteResearchProject, renameResearchProject, restoreResearchProject, setMilestoneCompleted, setDemoProjectStatus, setDemoProjectDates, setDemoProjectBrief, setDemoMilestoneNote,
 } from "../../lib/researchProjects";
 
-const { from, update, eq, select, maybeSingle } = vi.hoisted(() => ({
-  from: vi.fn(), update: vi.fn(), eq: vi.fn(), select: vi.fn(), maybeSingle: vi.fn(),
+const { from, update, eq, is, select, maybeSingle, workspace } = vi.hoisted(() => ({
+  from: vi.fn(), update: vi.fn(), eq: vi.fn(), is: vi.fn(), select: vi.fn(), maybeSingle: vi.fn(),
+  workspace: { demo: false },
 }));
-vi.mock("../../lib/supabase", () => ({ isDemoMode: false, supabase: { from } }));
+vi.mock("../../lib/supabase", () => ({ get isDemoMode() { return workspace.demo; }, supabase: { from } }));
 const project = { id: "project", user_id: "owner", name: "Thesis", status: "active", start_date: null, target_date: null };
 
 beforeEach(() => {
+  workspace.demo = false;
   vi.resetAllMocks();
   from.mockReturnValue({ update });
   update.mockReturnValue({ eq });
-  eq.mockReturnValue({ eq, select });
+  eq.mockReturnValue({ eq, is, select });
+  is.mockReturnValue({ select });
   select.mockReturnValue({ maybeSingle });
   maybeSingle.mockResolvedValue({ data: { id: "project" }, error: null });
   vi.stubEnv("VITE_ENABLE_RESEARCH_PROJECT_EDITING", "true");
@@ -39,6 +42,52 @@ describe("renameResearchProject", () => {
     maybeSingle.mockResolvedValue({ data: null, error: null });
     await expect(renameResearchProject("owner", project, "New name")).rejects.toThrow("changed");
     expect(update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("setDemoProjectStatus", () => {
+  it("does not write while signed in, with a foreign owner, invalid status, or a no-op", async () => {
+    await expect(setDemoProjectStatus("owner", project, "archived")).rejects.toThrow("isn’t available");
+    workspace.demo = true;
+    await expect(setDemoProjectStatus("other", project, "archived")).rejects.toThrow("isn’t available");
+    await expect(setDemoProjectStatus("owner", project, "__proto__")).rejects.toThrow("Choose a project status");
+    await setDemoProjectStatus("owner", project, "active");
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("writes only status, guards the stale value, and supports a null prior status", async () => {
+    workspace.demo = true;
+    await setDemoProjectStatus("owner", project, "archived");
+    expect(update).toHaveBeenCalledExactlyOnceWith({ status: "archived" });
+    expect(eq.mock.calls).toEqual([["id", "project"], ["user_id", "owner"], ["status", "active"]]);
+    await setDemoProjectStatus("owner", { ...project, status: null }, "completed");
+    expect(is).toHaveBeenCalledWith("status", null);
+    maybeSingle.mockResolvedValue({ data: null, error: null });
+    await expect(setDemoProjectStatus("owner", project, "completed")).rejects.toThrow("changed");
+  });
+});
+
+describe("setDemoProjectDates", () => {
+  const dated = { ...project, start_date: "2027-01-01", target_date: "2027-02-01" };
+  it("rejects signed-in or foreign writes, impossible dates, and a backwards range", async () => {
+    await expect(setDemoProjectDates("owner", dated, dated)).rejects.toThrow("isn’t available");
+    workspace.demo = true;
+    await expect(setDemoProjectDates("other", dated, dated)).rejects.toThrow("isn’t available");
+    await expect(setDemoProjectDates("owner", dated, { ...dated, target_date: "2027-02-30" })).rejects.toThrow("valid");
+    await expect(setDemoProjectDates("owner", dated, { ...dated, target_date: "2026-12-31" })).rejects.toThrow("before");
+    await setDemoProjectDates("owner", dated, dated);
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("writes an explicit clear without resending the other date and guards both original fields", async () => {
+    workspace.demo = true;
+    await setDemoProjectDates("owner", dated, { ...dated, target_date: null });
+    expect(update).toHaveBeenCalledExactlyOnceWith({ target_date: null });
+    expect(eq.mock.calls).toEqual([
+      ["id", "project"], ["user_id", "owner"], ["start_date", "2027-01-01"], ["target_date", "2027-02-01"],
+    ]);
+    maybeSingle.mockResolvedValue({ data: null, error: null });
+    await expect(setDemoProjectDates("owner", dated, { ...dated, target_date: null })).rejects.toThrow("changed");
   });
 });
 
@@ -103,5 +152,60 @@ describe("project and milestone writes", () => {
 
     results.push({ data: [], error: null }, { data: null, error: null });
     await expect(deleteResearchProject("owner", project)).rejects.toThrow("changed");
+  });
+});
+
+describe("setDemoProjectBrief", () => {
+  it("writes only the brief, scopes the update, and clears to null", async () => {
+    workspace.demo = true;
+    expect(await setDemoProjectBrief("owner", project, " Read the sources ")).toBe("Read the sources");
+    expect(update).toHaveBeenCalledExactlyOnceWith({ description: "Read the sources" });
+    expect(eq.mock.calls).toEqual([["id", "project"], ["user_id", "owner"]]);
+    expect(is).toHaveBeenCalledExactlyOnceWith("description", null);
+    await setDemoProjectBrief("owner", { ...project, description: "Read the sources" }, "  ");
+    expect(update).toHaveBeenLastCalledWith({ description: null });
+    expect(eq).toHaveBeenLastCalledWith("description", "Read the sources");
+  });
+
+  it("never writes a no-op, oversized brief, foreign owner or signed-in project", async () => {
+    await expect(setDemoProjectBrief("owner", project, "New brief")).rejects.toThrow("isn’t available");
+    workspace.demo = true;
+    await expect(setDemoProjectBrief("other", project, "New brief")).rejects.toThrow("isn’t available");
+    await expect(setDemoProjectBrief("owner", project, "x".repeat(1001))).rejects.toThrow("1,000");
+    await setDemoProjectBrief("owner", project, "  ");
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("does not report success if the description changed", async () => {
+    workspace.demo = true;
+    maybeSingle.mockResolvedValue({ data: null, error: null });
+    await expect(setDemoProjectBrief("owner", project, "New brief")).rejects.toThrow("changed");
+  });
+});
+
+describe("setDemoMilestoneNote", () => {
+  const row = { id: "milestone", project_id: "project", user_id: "owner", title: "Draft", completed: true };
+  it("writes only the note and scopes both save and explicit clear", async () => {
+    workspace.demo = true;
+    maybeSingle.mockResolvedValue({ data: { id: row.id }, error: null });
+    expect(await setDemoMilestoneNote("owner", row, " Read sources ")).toBe("Read sources");
+    expect(from).toHaveBeenCalledExactlyOnceWith("research_milestones");
+    expect(update).toHaveBeenCalledExactlyOnceWith({ description: "Read sources" });
+    expect(eq.mock.calls).toEqual([["id", row.id], ["user_id", "owner"], ["project_id", row.project_id]]);
+    expect(is).toHaveBeenCalledWith("description", null);
+    await setDemoMilestoneNote("owner", { ...row, description: "Read sources" }, "");
+    expect(eq).toHaveBeenLastCalledWith("description", "Read sources");
+    expect(update).toHaveBeenLastCalledWith({ description: null });
+  });
+
+  it("rejects stale, foreign, oversized and signed-in writes, and skips no-ops", async () => {
+    await expect(setDemoMilestoneNote("owner", row, "New")).rejects.toThrow("isn’t available");
+    workspace.demo = true;
+    await expect(setDemoMilestoneNote("other", row, "New")).rejects.toThrow("isn’t available");
+    await expect(setDemoMilestoneNote("owner", row, "x".repeat(1001))).rejects.toThrow("1,000");
+    await setDemoMilestoneNote("owner", row, "  ");
+    expect(from).not.toHaveBeenCalled();
+    maybeSingle.mockResolvedValue({ data: null, error: null });
+    await expect(setDemoMilestoneNote("owner", row, "New")).rejects.toThrow("changed");
   });
 });

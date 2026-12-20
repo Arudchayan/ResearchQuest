@@ -157,6 +157,41 @@ describe("useTasks performance", () => {
     expect(useAppStore.getState().dataSyncErrors.tasks).toBeNull();
   });
 
+  it("retries a throttled read and keeps visible rows with a stale notice when it stays throttled", async () => {
+    vi.useFakeTimers();
+    try {
+      const visible = {
+        id: "task-visible",
+        user_id: "rate-limit-user",
+        title: "Already loaded",
+        completed: false,
+        priority: "medium",
+        created_at: "2026-04-26T00:00:00Z",
+        updated_at: "2026-04-26T00:00:00Z",
+      } as Task;
+      useAppStore.setState({ tasks: [visible] });
+      useAppStore.getState().clearDataSyncError("tasks");
+      const order = vi
+        .fn()
+        .mockResolvedValue({ data: null, error: { message: "Rate limit exceeded" } });
+      const select = vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({ order }) });
+      mockSupabaseClient.from.mockImplementation((table: string) =>
+        table === "tasks" ? { select } : {},
+      );
+
+      renderHook(() => useTasks("rate-limit-user"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+
+      expect(order).toHaveBeenCalledTimes(3);
+      expect(useAppStore.getState().tasks).toEqual([visible]);
+      expect(useAppStore.getState().dataSyncErrors.tasks?.message).toMatch(/may be out of date/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps canonical tasks when an unmounted consumer has no user ID", async () => {
     const canonicalTask: Task = {
       id: "canonical-task",

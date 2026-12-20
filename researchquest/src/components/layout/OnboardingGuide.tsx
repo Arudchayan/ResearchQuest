@@ -15,6 +15,8 @@ interface OnboardingGuideProps {
   storageKey?: string;
   variant?: "welcome" | "contextual";
   view?: AppView;
+  /** Contextual tips only: the floating shell overlay or a screen's own inline slot. */
+  placement?: "overlay" | "inline";
 }
 
 const DEFAULT_STORAGE_KEY = "rq_onboarding_complete";
@@ -58,12 +60,13 @@ export function OnboardingGuide({
   storageKey = DEFAULT_STORAGE_KEY,
   variant = "welcome",
   view,
+  placement = "overlay",
 }: OnboardingGuideProps) {
   switch (variant) {
     case "welcome":
       return <WelcomeGuide storageKey={storageKey} />;
     case "contextual":
-      return <ContextualGuide view={view} />;
+      return <ContextualGuide view={view} placement={placement} />;
     default: {
       const _exhaustive: never = variant;
       return _exhaustive;
@@ -193,7 +196,13 @@ function WelcomeGuide({ storageKey }: { storageKey: string }) {
   );
 }
 
-function ContextualGuide({ view }: { view?: AppView }) {
+function ContextualGuide({
+  view,
+  placement,
+}: {
+  view?: AppView;
+  placement: "overlay" | "inline";
+}) {
   const shellView = useShellStore((state) => state.currentView);
   const doneIds = useOnboardingTipsStore((state) => state.doneIds);
   const resolvedView = view ?? shellView;
@@ -212,6 +221,10 @@ function ContextualGuide({ view }: { view?: AppView }) {
   }
 
   if (!tip || doneIds.includes(tip.id)) {
+    return null;
+  }
+
+  if ((tip.placement ?? "overlay") !== placement) {
     return null;
   }
 

@@ -394,6 +394,117 @@ describe("useTopics", () => {
     expect(questInsert).not.toHaveBeenCalled();
   });
 
+  describe("auto review quest creation", () => {
+    const seedTopic = (userId: string) =>
+      useAppStore.setState({
+        topics: [
+          {
+            id: "topic-1",
+            user_id: userId,
+            name: "ML",
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+            note_count: 0,
+            paper_count: 0,
+            idea_count: 0,
+          },
+        ],
+      });
+
+    const quest = (userId: string): TopicQuestWithTopic =>
+      ({
+        id: "quest-existing",
+        user_id: userId,
+        topic_id: "topic-1",
+        objective: 'Review and enrich "ML"',
+        target_count: 1,
+        progress_count: 0,
+        due_date: "2026-01-04",
+        status: "active",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      }) as TopicQuestWithTopic;
+
+    it("does not insert before the quest list has been read successfully", async () => {
+      const userId = "user-quest-unread";
+      seedTopic(userId);
+      const questInsert = vi.fn().mockReturnValue(createBuilder({ data: null, error: null }));
+      mockSupabaseClient.from.mockImplementation((table: string) => {
+        if (table === "topic_quests") {
+          return {
+            ...createBuilder({ data: null, error: { message: "Rate limit exceeded" } }),
+            insert: questInsert,
+          };
+        }
+        return createBuilder({ data: [], error: null });
+      });
+
+      renderHook(() => useTopics(userId, { owner: true }));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(questInsert).not.toHaveBeenCalled();
+    });
+
+    it("does not insert when an active quest was read", async () => {
+      const userId = "user-quest-existing";
+      seedTopic(userId);
+      const questInsert = vi.fn().mockReturnValue(createBuilder({ data: null, error: null }));
+      mockSupabaseClient.from.mockImplementation((table: string) => {
+        if (table === "topic_quests") {
+          return {
+            ...createBuilder({ data: [quest(userId)], error: null }),
+            insert: questInsert,
+          };
+        }
+        return createBuilder({ data: [], error: null });
+      });
+
+      const { result } = renderHook(() => useTopics(userId, { owner: true }));
+      await waitFor(() => expect(result.current.quests).toHaveLength(1));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(questInsert).not.toHaveBeenCalled();
+    });
+
+    it("inserts exactly one quest after an empty successful read, even when ensure is re-triggered", async () => {
+      const userId = "user-quest-empty";
+      seedTopic(userId);
+      let resolveInsert!: (value: { data: unknown; error: null }) => void;
+      const pendingInsert = new Promise<{ data: unknown; error: null }>((r) => (resolveInsert = r));
+      const insertBuilder = createBuilder({ data: null, error: null });
+      insertBuilder.single.mockReturnValue(pendingInsert);
+      const questInsert = vi.fn().mockReturnValue(insertBuilder);
+      mockSupabaseClient.from.mockImplementation((table: string) => {
+        if (table === "topic_quests") {
+          return {
+            ...createBuilder({ data: [], error: null }),
+            insert: questInsert,
+          };
+        }
+        return createBuilder({ data: [], error: null });
+      });
+
+      const { rerender } = renderHook(() => useTopics(userId, { owner: true }));
+      await waitFor(() => expect(questInsert).toHaveBeenCalledTimes(1));
+      // Topics change while the insert is still pending: must not insert again.
+      act(() => {
+        useAppStore.setState({ topics: [...useAppStore.getState().topics] });
+      });
+      rerender();
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(questInsert).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        resolveInsert({ data: { ...quest(userId), id: "quest-new", topics: null }, error: null });
+        await pendingInsert;
+      });
+      expect(questInsert).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("ignores a stale list response that resolves after a newer fetch", async () => {
     const userId = "user-stale-order";
     let resolveFirst!: (value: TopicsListResponse) => void;

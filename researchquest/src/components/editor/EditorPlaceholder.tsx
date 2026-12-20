@@ -1,6 +1,6 @@
 import { ArrowLeft, FileText } from "lucide-react";
 
-export function EditorPlaceholder({ onBackToList }: { readonly onBackToList?: () => void }) {
+export function EditorPlaceholder({ onBackToList, unavailable = false }: { readonly onBackToList?: () => void; readonly unavailable?: boolean }) {
   return (
     <div className="relative flex flex-1 flex-col items-center justify-center p-8 text-center">
       {onBackToList && (
@@ -16,8 +16,17 @@ export function EditorPlaceholder({ onBackToList }: { readonly onBackToList?: ()
       <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-bg-elevated">
         <FileText className="h-8 w-8 text-text-tertiary" aria-hidden="true" />
       </div>
-      <h2 className="text-subtitle font-medium text-text-primary">Select a note</h2>
-      <p className="mt-2 max-w-xs text-small text-text-secondary">Choose a note from the list to start editing, or create a new one.</p>
+      {unavailable ? (
+        <div role="alert">
+          <h2 className="text-subtitle font-medium text-text-primary">Note unavailable</h2>
+          <p className="mt-2 max-w-xs text-small text-text-secondary">This note was removed or you don’t have access to it. Choose another note from the list.</p>
+        </div>
+      ) : (
+        <>
+          <h2 className="text-subtitle font-medium text-text-primary">Select a note</h2>
+          <p className="mt-2 max-w-xs text-small text-text-secondary">Choose a note from the list to start editing, or create a new one.</p>
+        </>
+      )}
     </div>
   );
 }

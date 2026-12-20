@@ -11,6 +11,7 @@ const {
   useNotesMock,
   useAppStoreMock,
   updateIdeaMock,
+  appendResearchMock,
   createTaskMock,
   createNoteMock,
   toastSuccessMock,
@@ -21,12 +22,17 @@ const {
   promotionAvailabilityMock,
   setSelectedIdeaMock,
   setCurrentViewMock,
+  invokeMock,
+  downloadFileMock,
 } = vi.hoisted(() => ({
+  invokeMock: vi.fn(),
+  downloadFileMock: vi.fn(),
   useIdeasMock: vi.fn(),
   useTasksMock: vi.fn(),
   useNotesMock: vi.fn(),
   useAppStoreMock: vi.fn(),
   updateIdeaMock: vi.fn(),
+  appendResearchMock: vi.fn(),
   createTaskMock: vi.fn(),
   createNoteMock: vi.fn(),
   toastSuccessMock: vi.fn(),
@@ -54,6 +60,7 @@ vi.mock("../../hooks/useTasks", () => ({
 vi.mock("../../lib/supabase", () => ({
   isDemoMode: false,
   supabase: {
+    functions: { invoke: invokeMock },
     from: () => ({
       select: () => ({
         eq: () => ({
@@ -67,6 +74,11 @@ vi.mock("../../lib/supabase", () => ({
 
 vi.mock("../../hooks/useNotes", () => ({
   useNotes: useNotesMock,
+}));
+
+vi.mock("../../utils/export", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../utils/export")>()),
+  downloadFile: downloadFileMock,
 }));
 
 vi.mock("sonner", () => ({
@@ -216,6 +228,7 @@ describe("Idea pipeline: promote to task (idea cards)", () => {
     useIdeasMock.mockReturnValue({
       createIdea: vi.fn(),
       updateIdea: updateIdeaMock,
+      appendResearch: appendResearchMock,
       deleteIdea: vi.fn(),
       restoreIdea: vi.fn(),
     });
@@ -359,6 +372,7 @@ describe("Idea pipeline: IdeaDetailView actions", () => {
     useIdeasMock.mockReturnValue({
       createIdea: vi.fn(),
       updateIdea: updateIdeaMock,
+      appendResearch: appendResearchMock,
       deleteIdea: vi.fn(),
       restoreIdea: vi.fn(),
     });
@@ -453,6 +467,7 @@ describe("Idea pipeline: IdeaDetailView actions", () => {
         title: "Mature Idea",
         markdown_body: "# Mature Idea\n\n> Mature idea description\n",
         tags: ["draft"],
+        linked_entity_ids: ["idea-2"],
       });
       expect(createTaskMock).toHaveBeenCalledWith({
         title: "Draft: Mature Idea",
@@ -485,5 +500,92 @@ describe("Idea pipeline: IdeaDetailView actions", () => {
     expect(createTaskMock).not.toHaveBeenCalled();
     expect(setSelectedNoteMock).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe("/");
+  });
+});
+
+
+describe("IdeaDetailView details", () => {
+  beforeEach(() => {
+    updateIdeaMock.mockReset().mockResolvedValue(true);
+    createTaskMock.mockReset().mockResolvedValue(mockTask);
+    createNoteMock.mockReset().mockResolvedValue(mockNote);
+    invokeMock.mockReset();
+    appendResearchMock.mockReset().mockResolvedValue(undefined);
+    downloadFileMock.mockReset();
+    useIdeasMock.mockReturnValue({
+      createIdea: vi.fn(),
+      updateIdea: updateIdeaMock,
+      appendResearch: appendResearchMock,
+      deleteIdea: vi.fn(),
+      restoreIdea: vi.fn(),
+    });
+    useTasksMock.mockReturnValue({ createTask: createTaskMock });
+    useNotesMock.mockReturnValue({ createNote: createNoteMock });
+    setStore(defaultStore);
+  });
+
+  const renderDetail = (idea: Idea) =>
+    render(
+      <TooltipProvider delayDuration={0}>
+        <IdeaDetailView idea={idea} onUpdate={updateIdeaMock} />
+      </TooltipProvider>,
+    );
+
+  it("names the development stage selector and links its label", () => {
+    renderDetail(seedIdea);
+    fireEvent.click(screen.getByRole("button", { name: "Edit idea" }));
+    const select = screen.getByRole("combobox", { name: "Development Stage" });
+    expect(screen.getByText("Development Stage")).toHaveAttribute("for", select.id);
+  });
+
+  it("renders the description as safe Markdown and keeps literal text when editing", () => {
+    const markdown = "# Plan\n\n1. First\n2. Second\n\n[Docs](https://example.com)\n\n<script>alert(1)</script><b>raw</b>";
+    const { container } = renderDetail({ ...seedIdea, description: markdown });
+    expect(screen.getByRole("heading", { name: "Plan" })).toBeInTheDocument();
+    expect(container.querySelectorAll("ol > li")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "Docs" })).toHaveAttribute("href", "https://example.com");
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("b")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit idea" }));
+    expect(screen.getByRole("textbox", { name: "Idea description" })).toHaveValue(markdown);
+  });
+
+  it("downloads each export with a matching MIME type and extension", async () => {
+    renderDetail(seedIdea);
+    const cases = [
+      ["Markdown", "text/markdown", ".md"],
+      ["CSV", "text/csv", ".csv"],
+      ["JSON", "application/json", ".json"],
+    ] as const;
+    for (const [label, mime, ext] of cases) {
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Export idea" }), {
+        button: 0,
+        ctrlKey: false,
+      });
+      fireEvent.click(await screen.findByRole("menuitem", { name: new RegExp(label, "i") }));
+      const call = downloadFileMock.mock.calls.at(-1)!;
+      expect(call[2]).toBe(mime);
+      expect(call[1]).toMatch(new RegExp(`${ext.replace(".", "\\.")}$`));
+    }
+  });
+
+  it("sends only the research text to the guarded append after the provider replies", async () => {
+    let resolveInvoke!: (value: unknown) => void;
+    invokeMock.mockReturnValue(new Promise((resolve) => (resolveInvoke = resolve)));
+    renderDetail(seedIdea);
+    fireEvent.click(screen.getByRole("button", { name: "Deep Research AI Reasoning" }));
+    // The author saves a new paragraph before the response arrives.
+    setStore({
+      ...defaultStore,
+      ideas: [{ ...seedIdea, description: "Test idea description\n\nNew authored paragraph" }],
+    });
+    resolveInvoke({
+      data: { data: { summary: "Findings", suggestedKeywords: ["a"], reasoningSteps: ["s1"], papers: [] } },
+      error: null,
+    });
+    await waitFor(() => expect(appendResearchMock).toHaveBeenCalledTimes(1));
+    expect(appendResearchMock).toHaveBeenCalledWith(seedIdea.id, expect.stringContaining("Findings"));
+    expect(appendResearchMock.mock.calls[0]?.[1]).not.toContain("New authored paragraph");
+    expect(updateIdeaMock).not.toHaveBeenCalled();
   });
 });
