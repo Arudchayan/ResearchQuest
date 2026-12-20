@@ -5,7 +5,7 @@ import {
   canEditResearchProjects, createProjectMilestone, createResearchProject, deleteProjectMilestone,
   deleteResearchProject, readProjectMilestones, readResearchProjects, restoreProjectMilestone,
   restoreResearchProject, renameResearchProject, renameProjectMilestone, setMilestoneCompleted,
-  isProjectStatus, projectStatusLabels, PROJECT_BRIEF_LIMIT, setDemoProjectBrief, setDemoProjectDates, setDemoProjectStatus, type ProjectDates, type DeletedResearchProject, type ProjectMilestone,
+  isProjectStatus, projectStatusLabels, PROJECT_BRIEF_LIMIT, setDemoProjectBrief, setDemoMilestoneNote, setDemoProjectDates, setDemoProjectStatus, type ProjectDates, type DeletedResearchProject, type ProjectMilestone,
   type ResearchProject,
 } from "../../lib/researchProjects";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
@@ -143,7 +143,7 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
   );
 
   const done = rows.filter((row) => row.completed === true).length;
-  const visibleRows = openOnly ? rows.filter((row) => row.completed !== true) : rows;
+  const noOpenRows = openOnly && done === rows.length;
   return <>
     {rows.length ? <>
       <p>{more ? `${done} of the first ${rows.length} milestones complete` : `${done} of ${rows.length} milestones complete`}</p>
@@ -152,8 +152,8 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
           onChange={(event) => setOpenOnly(event.target.checked)} />
         Hide completed milestones
       </label>}
-      {visibleRows.length ? <ul aria-label="Milestones" className="space-y-1">
-        {visibleRows.map((row) => <li className="flex flex-wrap items-center gap-2 break-words" key={row.id}>
+      <ul aria-label="Milestones" className="space-y-1" hidden={noOpenRows}>
+        {rows.map((row) => <li className={openOnly && row.completed ? "hidden" : "flex flex-wrap items-center gap-2 break-words"} key={row.id}>
           {editable ? <>
             <input type="checkbox" id={`${listId}-${row.id}`} className="h-4 w-4 shrink-0"
               checked={row.completed === true} disabled={busy.has(row.id)}
@@ -167,8 +167,18 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
             <Button type="button" size="sm" variant="ghost" aria-label={`Delete milestone ${row.title}`}
               disabled={isDeleting || busy.has(row.id)} onClick={() => { void handleDeleteWithUndo(row); }}>Delete</Button>
           </> : <span><span className="font-medium">{row.title}</span> · {row.completed ? "Complete" : "Pending"}</span>}
+          {editable && isDemoMode && <details className="w-full">
+            <summary aria-label={`Milestone note for ${row.title}`} className="w-fit cursor-pointer">Milestone note</summary>
+            <OptionalNote initial={row.description} label="Milestone note (optional)" action="Save note"
+              notice="Milestone note saved." onSave={async (previous, draft) => {
+                const note = await setDemoMilestoneNote(owner, { ...row, description: previous }, draft);
+                setRows(current => current.map(item => item.id === row.id ? { ...item, description: note || null } : item));
+                return note;
+              }} />
+          </details>}
         </li>)}
-      </ul> : <p>{more ? "No open milestones in the displayed list." : "No open milestones."}</p>}
+      </ul>
+      {noOpenRows && <p>{more ? "No open milestones in the displayed list." : "No open milestones."}</p>}
     </> : <p>No milestones yet.</p>}
     {problem && <p role="alert">{problem}</p>}
     {editable && <AddForm label="New milestone" action="Add milestone" maxLength={200} inputRef={addInput}
@@ -284,11 +294,17 @@ function ProjectDateEditor({ owner, project }: { owner: string; project: Researc
   </form>;
 }
 
-function ProjectBrief({ owner, project }: { owner: string; project: ResearchProject }) {
+function OptionalNote({ initial, label, action, notice, onSave }: {
+  initial?: string | null;
+  label: string;
+  action: string;
+  notice: string;
+  onSave: (previous: string | null, draft: string) => Promise<string>;
+}) {
   const id = useId();
   const input = useRef<HTMLTextAreaElement>(null);
   const pending = useRef(false);
-  const [saved, setSaved] = useState(project.description ?? null);
+  const [saved, setSaved] = useState(initial ?? null);
   const [draft, setDraft] = useState(saved ?? "");
   const [feedback, setFeedback] = useState<{ problem?: string; notice?: string }>({});
   const [saving, setSaving] = useState(false);
@@ -300,12 +316,12 @@ function ProjectBrief({ owner, project }: { owner: string; project: ResearchProj
     setSaving(true);
     setFeedback({});
     try {
-      const brief = await setDemoProjectBrief(owner, { ...project, description: saved }, draft);
+      const brief = await onSave(saved, draft);
       setSaved(brief || null);
       setDraft(brief);
-      setFeedback({ notice: "Project brief saved." });
+      setFeedback({ notice });
     } catch (error) {
-      setFeedback({ problem: failure(error, "Could not save the project brief. Try again.") });
+      setFeedback({ problem: failure(error, "Could not save the note. Try again.") });
     } finally {
       pending.current = false;
       setSaving(false);
@@ -313,11 +329,11 @@ function ProjectBrief({ owner, project }: { owner: string; project: ResearchProj
     }
   }
   return <form className="space-y-1" onSubmit={(event) => { void submit(event); }}>
-    <label htmlFor={id} className="block font-medium">Project brief (optional)</label>
+    <label htmlFor={id} className="block font-medium">{label}</label>
     <textarea id={id} ref={input} rows={2} maxLength={PROJECT_BRIEF_LIMIT} readOnly={saving}
       className="w-full rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
       value={draft} onChange={(event) => { setDraft(event.target.value); setFeedback({}); }} />
-    <Button type="submit" size="sm" disabled={saving || !changed}>Save brief</Button>
+    <Button type="submit" size="sm" disabled={saving || !changed}>{action}</Button>
     {feedback.problem && <p role="alert">{feedback.problem}</p>}
     <p role="status">{feedback.notice}</p>
   </form>;
@@ -341,7 +357,8 @@ function ProjectDetails({ owner, project, reload, onDelete, deleting }: {
       {project.start_date && <p>Start: {formatDate(project.start_date)}</p>}
       {project.target_date && <p>Target: {formatDate(project.target_date)}</p>}
     </>}
-    {isDemoMode && <ProjectBrief owner={owner} project={project} />}
+    {isDemoMode && <OptionalNote initial={project.description} label="Project brief (optional)" action="Save brief"
+      notice="Project brief saved." onSave={(previous, draft) => setDemoProjectBrief(owner, { ...project, description: previous }, draft)} />}
     {editable && <div className="flex flex-wrap gap-2">
       <RenameProject name={project.name} label="Project name" kind="project" maxLength={160}
         onSave={async (draft) => { await renameResearchProject(owner, project, draft); reload(); }} />

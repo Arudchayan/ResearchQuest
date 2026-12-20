@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  createResearchProject, deleteResearchProject, renameResearchProject, restoreResearchProject, setMilestoneCompleted, setDemoProjectStatus, setDemoProjectDates, setDemoProjectBrief,
+  createResearchProject, deleteResearchProject, renameResearchProject, restoreResearchProject, setMilestoneCompleted, setDemoProjectStatus, setDemoProjectDates, setDemoProjectBrief, setDemoMilestoneNote,
 } from "../../lib/researchProjects";
 
 const { from, update, eq, is, select, maybeSingle, workspace } = vi.hoisted(() => ({
@@ -180,5 +180,32 @@ describe("setDemoProjectBrief", () => {
     workspace.demo = true;
     maybeSingle.mockResolvedValue({ data: null, error: null });
     await expect(setDemoProjectBrief("owner", project, "New brief")).rejects.toThrow("changed");
+  });
+});
+
+describe("setDemoMilestoneNote", () => {
+  const row = { id: "milestone", project_id: "project", user_id: "owner", title: "Draft", completed: true };
+  it("writes only the note and scopes both save and explicit clear", async () => {
+    workspace.demo = true;
+    maybeSingle.mockResolvedValue({ data: { id: row.id }, error: null });
+    expect(await setDemoMilestoneNote("owner", row, " Read sources ")).toBe("Read sources");
+    expect(from).toHaveBeenCalledExactlyOnceWith("research_milestones");
+    expect(update).toHaveBeenCalledExactlyOnceWith({ description: "Read sources" });
+    expect(eq.mock.calls).toEqual([["id", row.id], ["user_id", "owner"], ["project_id", row.project_id]]);
+    expect(is).toHaveBeenCalledWith("description", null);
+    await setDemoMilestoneNote("owner", { ...row, description: "Read sources" }, "");
+    expect(eq).toHaveBeenLastCalledWith("description", "Read sources");
+    expect(update).toHaveBeenLastCalledWith({ description: null });
+  });
+
+  it("rejects stale, foreign, oversized and signed-in writes, and skips no-ops", async () => {
+    await expect(setDemoMilestoneNote("owner", row, "New")).rejects.toThrow("isn’t available");
+    workspace.demo = true;
+    await expect(setDemoMilestoneNote("other", row, "New")).rejects.toThrow("isn’t available");
+    await expect(setDemoMilestoneNote("owner", row, "x".repeat(1001))).rejects.toThrow("1,000");
+    await setDemoMilestoneNote("owner", row, "  ");
+    expect(from).not.toHaveBeenCalled();
+    maybeSingle.mockResolvedValue({ data: null, error: null });
+    await expect(setDemoMilestoneNote("owner", row, "New")).rejects.toThrow("changed");
   });
 });
