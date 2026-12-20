@@ -253,7 +253,7 @@ describe("supabase RLS migration audit", () => {
     const migrations = await readSqlDir(migrationsDir);
     const allMigrations = migrations.map((file) => file.sql).join("\n");
 
-    const tables = ["tasks", "papers", "notes", "ideas", "daily_logs", "links"];
+    const tables = ["tasks", "papers", "notes", "ideas", "daily_logs", "links", "research_projects", "research_milestones"];
     const missing: string[] = [];
     for (const table of tables) {
       const hardened = updatePoliciesFor(allMigrations, table).some(

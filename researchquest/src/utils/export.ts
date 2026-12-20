@@ -321,6 +321,10 @@ export function convertIdeasToCSV(ideas: Idea[]): string {
     "Title",
     "Description",
     "Stage",
+    "Success Criterion",
+    "Falsification Criterion",
+    "Next Review Date",
+    "Archived At",
     "Created At",
     "Updated At",
   ];
@@ -330,6 +334,10 @@ export function convertIdeasToCSV(ideas: Idea[]): string {
       i.title,
       i.description,
       i.stage,
+      i.success_criteria,
+      i.falsification_criteria,
+      i.next_review_date,
+      i.archived_at,
       i.created_at,
       i.updated_at,
     ];
@@ -345,8 +353,15 @@ export function convertIdeasToMarkdown(ideas: Idea[]): string {
       const title = i.title || "Untitled Idea";
       const date = new Date(i.created_at).toLocaleDateString();
       const stage = i.stage ? `\nStage: ${i.stage}` : "";
+      const criteria = [
+        i.success_criteria ? `## Success criterion\n\n${i.success_criteria}` : "",
+        i.falsification_criteria
+          ? `## Falsification criterion\n\n${i.falsification_criteria}`
+          : "",
+      ].filter(Boolean);
+      const criteriaBlock = criteria.length > 0 ? `\n\n${criteria.join("\n\n")}` : "";
 
-      return `# ${title}\n*Created: ${date}*${stage}\n\n${i.description || "No description provided."}`;
+      return `# ${title}\n*Created: ${date}*${stage}\n\n${i.description || "No description provided."}${criteriaBlock}`;
     })
     .join("\n\n---\n\n");
 }

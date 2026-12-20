@@ -59,6 +59,7 @@ export const PaperCard = React.memo(function PaperCard({
 
       <button
         type="button"
+        data-paper-id={paper.id}
         aria-label={`Open paper: ${displayTitle}`}
         onClick={(event) => onSelect(paper, event.currentTarget)}
         className="mb-2 block min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"

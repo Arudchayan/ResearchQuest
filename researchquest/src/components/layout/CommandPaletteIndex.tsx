@@ -35,6 +35,7 @@ import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
 import { navigateToView } from "../../lib/softNavigation";
 import type { AppView } from "../../lib/router";
 import { libraryItems, planItems } from "./v2/navigation";
+import { normalizePhraseText, parseSearchQuery } from "../../lib/searchPhrases";
 import "./CommandPalette.css";
 
 type SearchEntryType = GlobalSearchRow["entity_type"];
@@ -45,6 +46,14 @@ interface SearchEntry {
   label: string;
   snippet?: string | null;
   doi?: string | null;
+  /** Long-form text, searched only for quoted exact-phrase queries. */
+  body?: string | null;
+  /** Why the entry matched when it was not the title. */
+  matched?: "phrase" | "tag" | "author";
+  /** Saved note tags, matched exactly (case-insensitive). */
+  tags?: string[];
+  /** Paper authors, indexed for the local fallback. */
+  authors?: string[];
 }
 
 function paperEntry(paper: Paper): SearchEntry {
@@ -53,6 +62,8 @@ function paperEntry(paper: Paper): SearchEntry {
     item: paper,
     label: paper.title || "Untitled Paper",
     doi: paper.doi,
+    body: paper.abstract,
+    authors: paper.authors,
   };
 }
 
@@ -68,6 +79,14 @@ const searchIcons = {
   topic: { icon: Hash, className: "text-purple" },
 } satisfies Record<SearchEntryType, { icon: typeof FileText; className: string }>;
 
+/** Below every exact, prefix and substring score. */
+const TOKEN_MATCH_SCORE = 5;
+const MAX_QUERY_TOKENS = 8;
+/** An exact tag hit ranks under a title substring but above token matches. */
+const TAG_MATCH_SCORE = 8;
+/** An author hit ranks under title hits and exact tags. */
+const AUTHOR_MATCH_SCORE = 6;
+
 /**
  * Rank a client-side label against the query (higher is better, < 0 is no
  * match). Runs over the full collection before the 50-item cap so deep
@@ -80,7 +99,49 @@ function rankLabel(label: string, query: string): number {
   if (haystack === needle) return 100;
   if (haystack.startsWith(needle)) return 75;
   const index = haystack.indexOf(needle);
-  return index >= 0 ? 50 - Math.min(index, 40) : -1;
+  if (index >= 0) return 50 - Math.min(index, 40);
+  return matchesAllTokens(haystack, needle) ? TOKEN_MATCH_SCORE : -1;
+}
+
+/** Every whitespace-separated query token occurs somewhere, in any order. */
+function matchesAllTokens(haystack: string, query: string): boolean {
+  const tokens = query.split(/\s+/).filter(Boolean);
+  if (tokens.length < 2 || tokens.length > MAX_QUERY_TOKENS) return false;
+  return tokens.every((token) => haystack.includes(token));
+}
+
+/** Score an entry; < 0 means no match. */
+function rankEntry(
+  entry: SearchEntry,
+  query: string,
+  parsed: ReturnType<typeof parseSearchQuery>,
+): { score: number; matched?: SearchEntry["matched"] } {
+  if (!parsed.phrases.length) {
+    const needle = (parsed.rest || query).toLowerCase();
+    const titleScore = rankLabel(entry.label, needle);
+    if (titleScore >= 0) return { score: titleScore };
+    if (entry.tags?.some((tag) => tag.trim().toLowerCase() === needle)) {
+      return { score: TAG_MATCH_SCORE, matched: "tag" };
+    }
+    const authors = entry.authors?.join(" ").toLowerCase();
+    if (authors && (authors.includes(needle) || matchesAllTokens(authors, needle))) {
+      return { score: AUTHOR_MATCH_SCORE, matched: "author" };
+    }
+    return { score: -1 };
+  }
+  const label = normalizePhraseText(entry.label);
+  const body = normalizePhraseText(entry.body ?? "");
+  const text = label + " " + body;
+  const restTokens = parsed.rest.toLowerCase().split(/\s+/).filter(Boolean);
+  if (
+    !parsed.phrases.every((phrase) => phrase.test(label) || phrase.test(body)) ||
+    !restTokens.every((token) => text.includes(token))
+  ) {
+    return { score: -1 };
+  }
+  return parsed.phrases.every((phrase) => phrase.test(label))
+    ? { score: 60 }
+    : { score: 40, matched: "phrase" };
 }
 
 function searchEntryValue({ type, item }: SearchEntry): string {
@@ -97,23 +158,36 @@ function createNoteOptionValue(query: string) {
   return `Create note "${query}"`;
 }
 
+/** Matches no option, so Enter does nothing until the user navigates. */
+const INERT_SELECTION = "palette:inert";
+
 function usePaletteSelection(entries: SearchEntry[], query: string) {
   const [selectedValue, setSelectedValue] = useState("");
   const [selectionMoved, setSelectionMoved] = useState(false);
+  // cmdk overwrites its own selection when it re-selects the first item, even
+  // when controlled, so the inert value changes to make it re-apply.
+  const [inertTick, setInertTick] = useState(0);
   const selectedHitMissing = selectedValue.startsWith("entity:") &&
     !entries.some((entry) => searchEntryValue(entry) === selectedValue);
   // Keep deliberate choices unless an updated result set removed the selected hit.
   const preferred = query && (!selectionMoved || selectedHitMissing)
     ? entries[0]
     : undefined;
+  // A vanished hit never turns into "Create note": fall back to a remaining
+  // result, or to an inert state until the user explicitly moves.
   const fallback = query && selectedHitMissing
-    ? createNoteOptionValue(query)
+    ? `${INERT_SELECTION}:${inertTick}`
     : selectedValue;
   const value = preferred ? searchEntryValue(preferred) : fallback;
 
   return {
     value,
-    onValueChange: setSelectedValue,
+    // While the choice is invalidated, ignore cmdk's own re-selection so only
+    // deliberate navigation can pick another option.
+    onValueChange: (next: string) => {
+      if (!selectedHitMissing) setSelectedValue(next);
+      else if (next !== value) setInertTick((tick) => tick + 1);
+    },
     reset: () => setSelectionMoved(false),
     onKeyDownCapture: (event: KeyboardEvent) => {
       if (!query || !isSelectionKey(event)) return;
@@ -155,6 +229,15 @@ function SearchResultsGroup({ entries, onSelect }: {
               {entry.snippet && (
                 <span className="command-palette-snippet">{entry.snippet}</span>
               )}
+              {entry.matched === "tag" && (
+                <span className="command-palette-snippet">Tag matched</span>
+              )}
+              {entry.matched === "author" && (
+                <span className="command-palette-snippet">Author matched</span>
+              )}
+              {entry.matched === "phrase" && (
+                <span className="command-palette-snippet">Exact phrase matched in text</span>
+              )}
               <span className="text-xs text-text-tertiary capitalize">
                 {entry.type}
               </span>
@@ -179,6 +262,7 @@ export function CommandPaletteIndex({
   onOpenDataManagement: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
   const [remote, setRemote] = useState<{
     userId: string;
     query: string;
@@ -222,6 +306,8 @@ export function CommandPaletteIndex({
   const { tasks, createTask } = useTasks(user?.id, { owner: false });
 
   const trimmedQuery = query.trim();
+  const parsedQuery = useMemo(() => parseSearchQuery(trimmedQuery), [trimmedQuery]);
+  const { unclosedQuote } = parsedQuery;
   const userId = user?.id;
   const normalizedDoi = normalizeDoi(trimmedQuery);
   const doiQuery = DOI_PATTERN.test(normalizedDoi) ? normalizedDoi : null;
@@ -230,9 +316,17 @@ export function CommandPaletteIndex({
     : null;
   const serverRows = currentRemote?.rows ?? null;
   const remotePaper = currentRemote?.paper ?? null;
+  // The latest query has not settled yet: local matches are usable meanwhile.
+  const searching = !unclosedQuote && !!trimmedQuery && !!userId && !currentRemote;
+  // A settled request failure (null rows) is not the same as zero matches.
+  const limited = !!currentRemote && currentRemote.rows === null;
+  const retrySearch = () => {
+    setRemote(null);
+    setRetryCount((count) => count + 1);
+  };
 
   useEffect(() => {
-    if (!trimmedQuery || !userId) return;
+    if (!trimmedQuery || !userId || unclosedQuote) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
       const [rows, paper] = await Promise.all([
@@ -245,7 +339,7 @@ export function CommandPaletteIndex({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [trimmedQuery, userId, doiQuery]);
+  }, [trimmedQuery, userId, doiQuery, retryCount, unclosedQuote]);
 
   // Navigation handlers using App's custom routing
   const handleNavigate = (view: AppView) => {
@@ -398,6 +492,8 @@ export function CommandPaletteIndex({
       type: "note" as const,
       item: note,
       label: note.title || "Untitled Note",
+      body: note.markdown_body,
+      tags: note.tags,
     })),
     ...papers.filter((paper) => paper.id !== remotePaper?.id).map(paperEntry),
     ...(remotePaper ? [paperEntry(remotePaper)] : []),
@@ -405,16 +501,19 @@ export function CommandPaletteIndex({
       type: "idea" as const,
       item: idea,
       label: idea.title || "Untitled Idea",
+      body: idea.description,
     })),
     ...tasks.map((task) => ({
       type: "task" as const,
       item: task,
       label: task.title || "Untitled Task",
+      body: task.description,
     })),
     ...topicsArray.map((topic) => ({
       type: "topic" as const,
       item: topic,
       label: topic.name || "Untitled Topic",
+      body: topic.description,
     })),
   ], [notes, papers, ideas, tasks, topicsArray, remotePaper]);
 
@@ -422,11 +521,13 @@ export function CommandPaletteIndex({
     if (!trimmedQuery) return index.slice(0, SEARCH_PAGE_SIZE);
     const isExactDoi = (entry: SearchEntry) =>
       !!(doiQuery && entry.doi && normalizeDoi(entry.doi) === doiQuery);
+    if (parsedQuery.unclosedQuote) return [];
     const clientEntries = index
-      .map((entry) => ({
-        entry,
-        score: isExactDoi(entry) ? 101 : rankLabel(entry.label, trimmedQuery),
-      }))
+      .map((entry) => {
+        if (isExactDoi(entry)) return { entry, score: 101 };
+        const { score, matched } = rankEntry(entry, trimmedQuery, parsedQuery);
+        return { entry: matched ? { ...entry, matched } : entry, score };
+      })
       .filter(({ score }) => score >= 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, SEARCH_PAGE_SIZE)
@@ -445,16 +546,24 @@ export function CommandPaletteIndex({
         snippet: row.snippet,
       };
     });
-    // Text-search RPC rows do not cover exact DOI, and task/topic rows can lag.
-    const seen = new Set(
-      serverEntries.map((entry) => `${entry.type}:${entry.item.id}`),
+    // Locally cached edits (any entity type) can be newer than the server
+    // snapshot, and RPC rows do not cover exact DOI; keep every local match
+    // the response lacks, deduplicated by typed identity.
+    const localByKey = new Map(
+      clientEntries.map((entry) => [`${entry.type}:${entry.item.id}`, entry]),
     );
+    const annotated = serverEntries.map((entry) => {
+      const matched = localByKey.get(`${entry.type}:${entry.item.id}`)?.matched;
+      return matched ? { ...entry, matched } : entry;
+    });
+    const seen = new Set(annotated.map((entry) => `${entry.type}:${entry.item.id}`));
+    // A DOI query is an identifier lookup: only the exact saved paper joins.
     const extras = clientEntries.filter(
       (entry) =>
-        (entry.type === "task" || entry.type === "topic" || isExactDoi(entry)) &&
-        !seen.has(`${entry.type}:${entry.item.id}`),
+        !seen.has(`${entry.type}:${entry.item.id}`) &&
+        (!doiQuery || entry.type === "task" || entry.type === "topic" || isExactDoi(entry)),
     );
-    const merged = [...serverEntries, ...extras];
+    const merged = [...annotated, ...extras];
     if (doiQuery) {
       // An exact identifier outranks generic text hits, even when they arrive later.
       const paperIds = new Set(clientEntries.filter(isExactDoi).map(({ item }) => item.id));
@@ -464,7 +573,7 @@ export function CommandPaletteIndex({
         .slice(0, SEARCH_PAGE_SIZE);
     }
     return merged.slice(0, SEARCH_PAGE_SIZE);
-  }, [index, serverRows, trimmedQuery, doiQuery]);
+  }, [index, serverRows, trimmedQuery, doiQuery, parsedQuery]);
 
   const selection = usePaletteSelection(searchEntries, trimmedQuery);
   const resultGroup = (
@@ -491,13 +600,47 @@ export function CommandPaletteIndex({
             className="focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             placeholder="Type a command or search..."
             value={query}
+            aria-invalid={unclosedQuote || undefined}
             onValueChange={updateQuery}
           />
         </div>
 
+        {unclosedQuote && (
+          <div role="status" aria-live="polite" className="command-palette-snippet px-3 py-2">
+            Close the quotation mark to search for an exact phrase.
+          </div>
+        )}
+
+        {searching && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="command-palette-snippet px-3 py-2"
+          >
+            Searching your workspace…
+          </div>
+        )}
+
+        {limited && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="command-palette-snippet flex items-center justify-between gap-2 px-3 py-2"
+          >
+            <span>Limited results: workspace content search is unavailable, showing local title matches only.</span>
+            <button
+              type="button"
+              className="shrink-0 underline"
+              onClick={retrySearch}
+            >
+              Retry search
+            </button>
+          </div>
+        )}
+
         <Command.List>
           {trimmedQuery ? resultGroup : null}
-          {searchEntries.length === 0 && (
+          {searchEntries.length === 0 && !searching && !unclosedQuote && (
             <Command.Empty role="status" aria-live="polite">
               No results found.
             </Command.Empty>

@@ -56,7 +56,7 @@ for (const { f, gz } of rows.slice(0, 5)) {
   console.log(`  top chunk: ${f} ${(gz / 1024).toFixed(1)} KB gz`);
 }
 console.log(
-  `bundle total: ${files.length} JS files, ${(total / 1024).toFixed(1)} KB gz ` +
+  `bundle total: ${files.length} JS files, ${(total / 1024).toFixed(1)} KB gz (${total} B) ` +
     `(budget ${(BUDGET_BYTES / 1024).toFixed(1)} KB gz)`,
 );
 

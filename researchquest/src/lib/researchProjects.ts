@@ -14,18 +14,28 @@ export type ProjectMilestone = {
   project_id: string;
   title: string;
   completed: boolean | null;
+  description?: string | null;
+  xp_reward?: number | null;
+  completed_at?: string | null;
+  created_at?: string | null;
+};
+/** Everything needed to put a deleted project and its milestones back. */
+export type DeletedResearchProject = {
+  project: ResearchProject & Record<string, unknown>;
+  milestones: ProjectMilestone[];
 };
 
+const PROJECT_COLUMNS = "id,user_id,name,description,status,start_date,target_date,created_at,updated_at";
+// xp_reward is kept only so an undo restores the stored row unchanged. The
+// client never awards milestone XP.
+const MILESTONE_COLUMNS = "id,user_id,project_id,title,description,completed,xp_reward,completed_at,created_at";
+const NAME_LIMIT = 160;
+const TITLE_LIMIT = 200;
+const UNDO_MILESTONE_LIMIT = 500;
 const PROJECT_LIMIT = 20;
 const MILESTONE_LIMIT = 50;
 
 export async function readResearchProjects(owner: string) {
-  if (isDemoMode) {
-    return { more: false, rows: [
-      { id: "demo-literature-review", user_id: owner, name: "Literature review",
-        status: "active", start_date: null, target_date: null },
-    ] satisfies ResearchProject[] };
-  }
   const { data, error } = await supabase.from("research_projects")
     .select("id,user_id,name,status,start_date,target_date").eq("user_id", owner)
     .order("name").order("id").limit(PROJECT_LIMIT + 1);
@@ -35,31 +45,29 @@ export async function readResearchProjects(owner: string) {
 }
 
 export async function readProjectMilestones(owner: string, project: string) {
-  if (isDemoMode) {
-    return { more: false, rows: project === "demo-literature-review" ? [
-      { id: "demo-questions", user_id: owner, project_id: project, title: "Define the research question", completed: true },
-      { id: "demo-screening", user_id: owner, project_id: project, title: "Screen candidate papers", completed: false },
-    ] satisfies ProjectMilestone[] : [] };
-  }
   const { data, error } = await supabase.from("research_milestones")
-    .select("id,user_id,project_id,title,completed").eq("user_id", owner).eq("project_id", project)
+    .select(MILESTONE_COLUMNS).eq("user_id", owner).eq("project_id", project)
     .order("created_at").order("id").limit(MILESTONE_LIMIT + 1);
   if (error) throw error;
   const rows = ((data ?? []) as ProjectMilestone[]).filter((row) => row.user_id === owner && row.project_id === project);
   return { rows: rows.slice(0, MILESTONE_LIMIT), more: rows.length > MILESTONE_LIMIT };
 }
 
-// Local/preview testing only until project and milestone backup/restore is verified.
-export function canRenameResearchProjects() {
-  return !isDemoMode && import.meta.env.VITE_ENABLE_RESEARCH_PROJECT_EDITING === "true";
+// Signed-in editing stays behind a build flag until a hosted rollout is
+// verified; the local demo workspace can always edit its own sample rows.
+export function canEditResearchProjects() {
+  return isDemoMode || import.meta.env.VITE_ENABLE_RESEARCH_PROJECT_EDITING === "true";
+}
+
+function requireEditing(owner: string) {
+  if (!canEditResearchProjects() || !owner) throw new Error("Project editing isn’t available in this workspace.");
 }
 
 export async function renameResearchProject(owner: string, project: ResearchProject, draft: string) {
   const name = draft.trim();
-  if (!canRenameResearchProjects() || !owner || project.user_id !== owner) {
-    throw new Error("Project editing isn’t available in this workspace.");
-  }
-  if (!name || name.length > 160) throw new Error("Enter a project name of 1 to 160 characters.");
+  requireEditing(owner);
+  if (project.user_id !== owner) throw new Error("Project editing isn’t available in this workspace.");
+  if (!name || name.length > NAME_LIMIT) throw new Error("Enter a project name of 1 to 160 characters.");
   if (name === project.name) return;
   const { data, error } = await supabase.from("research_projects").update({ name })
     .eq("id", project.id).eq("user_id", owner).eq("name", project.name)
@@ -68,4 +76,93 @@ export async function renameResearchProject(owner: string, project: ResearchProj
   if (data?.id !== project.id) {
     throw new Error("The project changed or is no longer available. Reload before trying again.");
   }
+}
+
+export async function createResearchProject(owner: string, draft: string) {
+  const name = draft.trim();
+  requireEditing(owner);
+  if (!name || name.length > NAME_LIMIT) throw new Error("Enter a project name of 1 to 160 characters.");
+  const { data, error } = await supabase.from("research_projects").insert({ user_id: owner, name })
+    .select("id,user_id,name,status,start_date,target_date").single();
+  if (error || !data) throw new Error("Could not add the project. Try again.");
+  return data as ResearchProject;
+}
+
+/**
+ * Delete a project. The database removes its milestones with it
+ * (research_milestones_project_owner_fkey ON DELETE CASCADE), so read them
+ * first and return everything an undo needs.
+ */
+export async function deleteResearchProject(owner: string, project: ResearchProject): Promise<DeletedResearchProject> {
+  requireEditing(owner);
+  if (project.user_id !== owner) throw new Error("Project editing isn’t available in this workspace.");
+  const milestones = await supabase.from("research_milestones").select(MILESTONE_COLUMNS)
+    .eq("user_id", owner).eq("project_id", project.id).order("created_at").order("id")
+    .limit(UNDO_MILESTONE_LIMIT + 1);
+  if (milestones.error) throw new Error("Could not delete the project. Try again.");
+  const kept = (milestones.data ?? []) as ProjectMilestone[];
+  if (kept.length > UNDO_MILESTONE_LIMIT) throw new Error("This project has too many milestones to delete here.");
+  const { data, error } = await supabase.from("research_projects").delete()
+    .eq("id", project.id).eq("user_id", owner).select(PROJECT_COLUMNS).maybeSingle();
+  if (error) throw new Error("Could not delete the project. Try again.");
+  if ((data as { id?: string } | null)?.id !== project.id) {
+    throw new Error("The project changed or is no longer available. Reload before trying again.");
+  }
+  return { project: data as DeletedResearchProject["project"], milestones: kept.filter((row) => row.user_id === owner) };
+}
+
+export async function restoreResearchProject(owner: string, deleted: DeletedResearchProject) {
+  requireEditing(owner);
+  if (deleted.project.user_id !== owner || deleted.milestones.some((row) => row.user_id !== owner)) {
+    throw new Error("Project editing isn’t available in this workspace.");
+  }
+  const restored = await supabase.from("research_projects").insert(deleted.project);
+  if (restored.error) throw new Error("Could not restore the project.");
+  if (deleted.milestones.length) {
+    const children = await supabase.from("research_milestones").insert(deleted.milestones);
+    if (children.error) throw new Error("The project was restored, but its milestones could not be.");
+  }
+}
+
+export async function createProjectMilestone(owner: string, project: string, draft: string) {
+  const title = draft.trim();
+  requireEditing(owner);
+  if (!title || title.length > TITLE_LIMIT) throw new Error("Enter a milestone of 1 to 200 characters.");
+  const { data, error } = await supabase.from("research_milestones")
+    .insert({ user_id: owner, project_id: project, title }).select(MILESTONE_COLUMNS).single();
+  if (error || !data) throw new Error("Could not add the milestone. Try again.");
+  return data as ProjectMilestone;
+}
+
+/** Marks a milestone done or not done. Never awards XP. */
+export async function setMilestoneCompleted(owner: string, milestone: ProjectMilestone, completed: boolean) {
+  requireEditing(owner);
+  if (milestone.user_id !== owner) throw new Error("Project editing isn’t available in this workspace.");
+  const { data, error } = await supabase.from("research_milestones")
+    .update({ completed, completed_at: completed ? new Date().toISOString() : null })
+    .eq("id", milestone.id).eq("user_id", owner).select(MILESTONE_COLUMNS).maybeSingle();
+  if (error) throw new Error("Could not update the milestone. Try again.");
+  if ((data as { id?: string } | null)?.id !== milestone.id) {
+    throw new Error("The milestone changed or is no longer available. Reload before trying again.");
+  }
+  return data as ProjectMilestone;
+}
+
+export async function deleteProjectMilestone(owner: string, milestone: ProjectMilestone) {
+  requireEditing(owner);
+  if (milestone.user_id !== owner) throw new Error("Project editing isn’t available in this workspace.");
+  const { data, error } = await supabase.from("research_milestones").delete()
+    .eq("id", milestone.id).eq("user_id", owner).select(MILESTONE_COLUMNS).maybeSingle();
+  if (error) throw new Error("Could not delete the milestone. Try again.");
+  if ((data as { id?: string } | null)?.id !== milestone.id) {
+    throw new Error("The milestone changed or is no longer available. Reload before trying again.");
+  }
+  return data as ProjectMilestone;
+}
+
+export async function restoreProjectMilestone(owner: string, milestone: ProjectMilestone) {
+  requireEditing(owner);
+  if (milestone.user_id !== owner) throw new Error("Project editing isn’t available in this workspace.");
+  const { error } = await supabase.from("research_milestones").insert(milestone);
+  if (error) throw new Error("Could not restore the milestone.");
 }

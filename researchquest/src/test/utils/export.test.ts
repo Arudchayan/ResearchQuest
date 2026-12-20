@@ -8,6 +8,8 @@ import {
   convertNotesToCSV,
   convertNotesToJSON,
   convertNotesToMarkdown,
+  convertIdeasToMarkdown,
+  convertIdeasToCSV,
 } from "../../utils/export";
 import { generateBibTeX } from "../../utils/citation";
 import type { Paper, Note } from "../../types/database";
@@ -327,4 +329,34 @@ it("downloads only the backup collections even if a caller includes API key fiel
     createObjectURL.mockRestore();
     click.mockRestore();
   }
+});
+
+describe("idea brief export with evaluation criteria", () => {
+  const idea = {
+    id: "i1",
+    user_id: "u",
+    title: "Criteria idea",
+    description: "A hypothesis",
+    stage: "Developing" as const,
+    success_criteria: "AUC above 0.9",
+    falsification_criteria: "No gain over baseline",
+    next_review_date: "2026-05-01",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-02T00:00:00Z",
+  };
+
+  it("adds distinct success and falsification sections to the markdown brief", () => {
+    const md = convertIdeasToMarkdown([idea]);
+    expect(md).toContain("## Success criterion\n\nAUC above 0.9");
+    expect(md).toContain("## Falsification criterion\n\nNo gain over baseline");
+    expect(convertIdeasToMarkdown([{ ...idea, success_criteria: null, falsification_criteria: undefined }])).not.toContain(
+      "criterion",
+    );
+  });
+
+  it("exports the criteria and review date as CSV columns", () => {
+    const [header, row] = convertIdeasToCSV([idea]).split("\n");
+    expect(header).toContain("Success Criterion,Falsification Criterion,Next Review Date");
+    expect(row).toContain("AUC above 0.9,No gain over baseline,2026-05-01");
+  });
 });

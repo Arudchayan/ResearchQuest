@@ -92,6 +92,13 @@ export default defineConfig(({ mode, command }) => {
     },
     esbuild: { legalComments: "eof" },
     build: {
+      // Compress the same production chunks without changing browser targets or lazy routes.
+      minify: "terser",
+      terserOptions: {
+        compress: { passes: 2 },
+        format: { comments: /^!|@preserve|@license|@cc_on/i },
+        maxWorkers: 2,
+      },
       rollupOptions: {
         output: {
           manualChunks: {
