@@ -313,6 +313,8 @@ describe("demoSupabase", () => {
     expect(error).toBeNull();
     expect(data?.data?.summary).toContain("attention");
     expect(data?.data?.reasoningSteps.length).toBeGreaterThan(0);
+    expect(data?.data?.provenance.mode).toBe("demo");
+    expect(data?.data?.claims.every((c: { supported: boolean }) => c.supported)).toBe(true);
   });
 
   it("invokes fetch-paper for DOI and query lookups", async () => {
