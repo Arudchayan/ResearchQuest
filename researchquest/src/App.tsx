@@ -469,6 +469,10 @@ function AppDataOwners({
   const ideasLoading = useLibraryStore((state) => state.ideasLoading);
   const topicsLoading = useTopicsStore((state) => state.topicsLoading);
   const tasksLoading = useTasksStore((state) => state.tasksLoading);
+  // A failed copied-link read surfaces as the collection's sync error; Retry
+  // or a later successful refresh clears it, which re-runs the lookup.
+  const librarySyncState = useShellStore(({ dataSyncErrors: errors, dataSyncRetryCounters: retries }) =>
+    `${!errors.notes}:${retries.notes}:${!errors.papers}:${retries.papers}:${!errors.ideas}:${retries.ideas}`);
 
   const coldLinkRead = useRef<{
     key: string;
@@ -517,9 +521,20 @@ function AppDataOwners({
       };
       coldLinkRead.current = lookup;
       if (lookup.applied) return true;
+      // Do not cache a failed read under this route: surface it with Retry.
+      const fail = () => {
+        if (coldLinkRead.current === lookup) coldLinkRead.current = null;
+        if (cancelled || window.location.pathname !== pathname ||
+            useAppStore.getState().user?.id !== ownerId) return;
+        useShellStore.getState().setDataSyncError(
+          resource,
+          `Couldn't open the linked ${resource.slice(0, -1)}. Check your connection and try again.`,
+        );
+      };
       void lookup.request.then(async ({ data: row, error }) => {
         const data = row as T | null; // The key includes the path's resource and row ID.
-        if (error || !data || data.id !== id || data.user_id !== ownerId || cancelled) return;
+        if (error) return fail();
+        if (!data || data.id !== id || data.user_id !== ownerId || cancelled) return;
         if (await isDeletedAccount(ownerId)) return;
         const selectedNow = getSelected();
         if (cancelled || lookup.applied || window.location.pathname !== pathname ||
@@ -530,9 +545,7 @@ function AppDataOwners({
         const loaded = items.find((row) => row.id === id);
         if (!loaded) setItems(sortByUpdatedAt([...items, data]));
         setSelected(loaded ?? data);
-      }, () => {
-        // A missing or unavailable older row leaves the collection usable.
-      });
+      }, fail);
       return true;
     }
 
@@ -577,6 +590,7 @@ function AppDataOwners({
   }, [
     currentView,
     pathname,
+    librarySyncState,
     ideasLoading,
     notesLoading,
     papersLoading,

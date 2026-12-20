@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
 
 async function limitLibraryList(
   context: BrowserContext,
-  options: { deferLookup?: boolean } = {},
+  options: { deferLookup?: boolean; failFirstLookup?: boolean } = {},
 ) {
   // Force the current signed-in list window in a disposable, signed-out demo.
   // ID reads still work because the fake server's range follows its filters.
@@ -41,6 +41,11 @@ async function limitLibraryList(
           };
           const maybeSingle = query.maybeSingle.bind(query);
           query.maybeSingle = async () => {
+            if (${options.failFirstLookup === true} && !window.__failedOlderLibraryRead) {
+              window.__failedOlderLibraryRead = true;
+              window.__olderLibraryReads.push({ table, ...filters });
+              return { data: null, error: { message: "Failed to fetch", code: "" } };
+            }
             const result = await maybeSingle();
             window.__olderLibraryReads.push({ table, ...filters });
             await hold;
@@ -125,6 +130,29 @@ test("does not open a record owned by another account", async ({ context, page }
   }]);
   await expect(page.getByRole("textbox", { name: "Note title" })).toHaveCount(0);
   await expect(page.getByText("Other owner private note")).toHaveCount(0);
+});
+
+test("retries a failed older-note lookup in place from a keyboard-accessible action", async ({ context, page }) => {
+  await enableDemoMode(context);
+  await limitLibraryList(context, { failFirstLookup: true });
+  await page.goto("/notes/note-0001");
+  const reads = () => page.evaluate(() => Reflect.get(window, "__olderLibraryReads"));
+  const read = { table: "notes", id: "note-0001", user_id: expect.any(String) };
+  await expect.poll(reads).toEqual([read]);
+  const title = page.getByRole("textbox", { name: "Note title" });
+  await expect(title).toHaveCount(0);
+
+  const retry = page.getByRole("button", { name: "Try again", exact: true }).first();
+  await expect(page.getByText("Couldn't open the linked note.", { exact: false }).first()).toBeVisible();
+  await retry.focus();
+  await page.keyboard.press("Enter");
+
+  await expect(title).toHaveValue("RAG design notes");
+  await expect(title).toHaveCount(1);
+  await expect(page).toHaveURL(/\/notes\/note-0001$/);
+  expect(await reads()).toEqual([read, read]);
+  const [first, second] = await reads();
+  expect(second.user_id).toBe(first.user_id);
 });
 
 test("ignores an older lookup that resolves after leaving the route", async ({ context, page }) => {
