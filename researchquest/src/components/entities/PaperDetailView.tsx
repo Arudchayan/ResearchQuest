@@ -41,6 +41,9 @@ import {
   downloadFile,
 } from "../../utils/export";
 import { logger } from "../../utils/logger";
+import { parseManualAuthors } from "../../utils/paperUtils";
+
+const joinAuthors = (authors: string[]) => authors.join("; ");
 
 interface PaperDetailViewProps {
   paper: Paper;
@@ -58,7 +61,7 @@ export function PaperDetailView({
 }: PaperDetailViewProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editedTitle, setEditedTitle] = useState(paper.title);
-  const [editedAuthors, setEditedAuthors] = useState(paper.authors.join(", "));
+  const [editedAuthors, setEditedAuthors] = useState(joinAuthors(paper.authors));
   const [editedAbstract, setEditedAbstract] = useState(paper.abstract || "");
   const [editedStatus, setEditedStatus] = useState(paper.status);
   const [editedDoi, setEditedDoi] = useState(paper.doi ?? "");
@@ -79,16 +82,42 @@ export function PaperDetailView({
     };
   }, []);
 
+  // Values the draft was initialised from; save only sends fields the user
+  // actually changed so a concurrent write to another field is never reverted.
+  const baselineRef = useRef({
+    title: paper.title,
+    authors: joinAuthors(paper.authors),
+    abstract: paper.abstract || "",
+    status: paper.status,
+    doi: paper.doi ?? "",
+    url: paper.source_url ?? "",
+  });
+  const lastPaperIdRef = useRef(paper.id);
+
+  // Re-sync from the saved paper, but never clobber an in-progress draft
+  // (realtime updates for the same paper must not discard edits).
   useEffect(() => {
+    const idChanged = lastPaperIdRef.current !== paper.id;
+    lastPaperIdRef.current = paper.id;
+    if (isEditing && !idChanged) return;
+    baselineRef.current = {
+      title: paper.title,
+      authors: joinAuthors(paper.authors),
+      abstract: paper.abstract || "",
+      status: paper.status,
+      doi: paper.doi ?? "",
+      url: paper.source_url ?? "",
+    };
     setEditedTitle(paper.title);
-    setEditedAuthors(paper.authors.join(", "));
+    setEditedAuthors(joinAuthors(paper.authors));
     setEditedAbstract(paper.abstract || "");
     setEditedStatus(paper.status);
     setEditedDoi(paper.doi ?? "");
     setEditedUrl(paper.source_url ?? "");
     setIdentifierErrors({});
-    setIsEditing(false);
+    if (idChanged) setIsEditing(false);
   }, [
+    isEditing,
     paper.id,
     paper.title,
     paper.authors,
@@ -108,16 +137,16 @@ export function PaperDetailView({
     setIdentifierErrors(identifiers.errors);
     if (identifiers.errors.doi || identifiers.errors.url) return;
 
+    const base = baselineRef.current;
     const updates: Partial<Paper> = {
       title: editedTitle,
-      authors: editedAuthors
-        .split(",")
-        .map((a) => a.trim())
-        .filter(Boolean),
-      ...(editedAbstract !== (paper.abstract ?? "")
+      ...(editedAuthors !== base.authors
+        ? { authors: parseManualAuthors(editedAuthors) }
+        : {}),
+      ...(editedAbstract !== base.abstract
         ? { abstract: editedAbstract || null }
         : {}),
-      status: editedStatus,
+      ...(editedStatus !== base.status ? { status: editedStatus } : {}),
       ...identifiers.updates,
     };
 
@@ -129,14 +158,8 @@ export function PaperDetailView({
   };
 
   const handleCancel = () => {
-    setEditedTitle(paper.title);
-    setEditedAuthors(paper.authors.join(", "));
-    setEditedAbstract(paper.abstract || "");
-    setEditedStatus(paper.status);
-    setEditedDoi(paper.doi ?? "");
-    setEditedUrl(paper.source_url ?? "");
     setIdentifierErrors({});
-    setIsEditing(false);
+    setIsEditing(false); // the sync effect restores the saved values
   };
 
   const handleStatusChange = async (status: ReadingStatus) => {
@@ -415,7 +438,7 @@ export function PaperDetailView({
                   onChange={(e) => setEditedAuthors(e.target.value)}
                   maxLength={1000}
                   className="w-full px-4 py-2 bg-bg-base border border-border-subtle rounded-md text-body text-text-primary focus:outline-hidden focus:ring-2 focus:ring-primary-500"
-                  placeholder="Author 1, Author 2, et al."
+                  placeholder="Author 1; Author 2"
                   aria-label="Authors"
                 />
               ) : (

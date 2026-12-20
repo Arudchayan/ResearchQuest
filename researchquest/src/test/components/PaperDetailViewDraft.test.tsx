@@ -1,0 +1,86 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { PaperDetailView } from "../../components/entities/PaperDetailView";
+import { TooltipProvider } from "../../components/ui/tooltip";
+import { useAppStore } from "../../store/appStore";
+import type { Paper } from "../../types/database";
+
+vi.mock("../../components/topics/TopicSelector", () => ({
+  TopicSelector: () => <div>Topics</div>,
+}));
+vi.mock("../../components/ui/ConfirmDialog", () => ({ ConfirmDialog: () => null }));
+vi.mock("../../components/papers/CitationDialog", () => ({ CitationDialog: () => null }));
+vi.mock("../../hooks/usePaperLinkedNote", () => ({
+  usePaperLinkedNote: () => ({
+    createPaperLinkedNote: vi.fn(),
+    isCreatingLinkedNote: false,
+  }),
+}));
+
+const paper: Paper = {
+  id: "p1",
+  user_id: "user1",
+  title: "Original",
+  authors: ["Doe, John", "García, Ana"],
+  abstract: "Old abstract",
+  status: "To Read",
+  created_at: "2023-01-01T00:00:00Z",
+  updated_at: "2023-01-01T00:00:00Z",
+};
+
+describe("PaperDetailView edit drafts and authors", () => {
+  const onUpdate = vi.fn();
+  const ui = (p: Paper) => (
+    <TooltipProvider>
+      <PaperDetailView paper={p} onUpdate={onUpdate} />
+    </TooltipProvider>
+  );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    onUpdate.mockResolvedValue(true);
+    useAppStore.setState({ papers: [paper] });
+  });
+
+  it("keeps comma-form authors unchanged when only the title is edited", async () => {
+    render(ui(paper));
+    fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
+    expect((screen.getByLabelText("Authors") as HTMLInputElement).value).toBe(
+      "Doe, John; García, Ana",
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Paper title" }), {
+      target: { value: "Retitled" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    expect(onUpdate.mock.calls[0]![1]).toEqual({ title: "Retitled" });
+  });
+
+  it("splits edited authors on semicolons only", async () => {
+    render(ui(paper));
+    fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
+    fireEvent.change(screen.getByLabelText("Authors"), {
+      target: { value: "Roe, Jane; Poe, Ed" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    expect(onUpdate.mock.calls[0]![1]).toEqual({
+      title: "Original",
+      authors: ["Roe, Jane", "Poe, Ed"],
+    });
+  });
+
+  it("keeps the draft and does not revert a concurrent status change", async () => {
+    const { rerender } = render(ui(paper));
+    fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
+    fireEvent.change(screen.getByPlaceholderText("Enter or paste the paper's abstract..."), { target: { value: "Draft abstract" } });
+
+    rerender(ui({ ...paper, status: "Read", authors: [...paper.authors] }));
+    expect((screen.getByPlaceholderText("Enter or paste the paper's abstract...") as HTMLTextAreaElement).value).toBe(
+      "Draft abstract",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    expect(onUpdate.mock.calls[0]![1]).toEqual({ title: "Original", abstract: "Draft abstract" });
+  });
+});

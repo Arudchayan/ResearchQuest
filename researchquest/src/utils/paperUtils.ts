@@ -90,3 +90,20 @@ export const buildPaperPayloadFromBibTeX = (entry: BibTeXEntry) => {
 
   return paperData;
 };
+
+/**
+ * Split manual author input on semicolons ONLY (a comma may be part of a
+ * name: "Doe, John" must survive as one author). Trims, collapses internal
+ * whitespace, drops empties, and dedupes preserving first-seen order.
+ */
+export function parseManualAuthors(input: string): string[] {
+  const seen = new Set<string>();
+  const authors: string[] = [];
+  for (const part of input.split(";")) {
+    const name = part.trim().replace(/\s+/g, " ");
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    authors.push(name);
+  }
+  return authors;
+}
