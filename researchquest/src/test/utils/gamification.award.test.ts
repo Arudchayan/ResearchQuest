@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mockSupabaseClient } from "../mocks/supabase";
 
+// Badge grants are covered in achievementGrant.test.ts.
+vi.mock("../../utils/achievementGrant", () => ({ requestAchievementGrant: vi.fn() }));
 vi.mock("../../lib/supabase", () => ({
   supabase: mockSupabaseClient,
 }));
@@ -11,6 +13,7 @@ import {
   clearAchievementsCache,
 } from "../../utils/gamification";
 import { useAppStore } from "../../store/appStore";
+import { requestAchievementGrant } from "../../utils/achievementGrant";
 import { useGamificationStore } from "../../store/gamificationStore";
 
 const daysAgo = (n: number): string =>
@@ -267,6 +270,7 @@ describe("Gamification Award Pipeline (RPC-only)", () => {
     expect(hydrated?.notes_count).toBe(1);
     expect(useGamificationStore.getState().streakFreezeTokens).toBe(1);
     expect(state.profileUpdates).toHaveLength(0);
+    expect(requestAchievementGrant).toHaveBeenCalledExactlyOnceWith("user-a");
   });
 
   it("keeps the anti-N+1 guarantee: one profile fetch and no profile update per award", async () => {

@@ -8,6 +8,8 @@ import type { UserProfile } from "../../types/database";
 const db = vi.hoisted(() => ({ single: vi.fn(), update: vi.fn(), rpc: vi.fn(), demo: false }));
 const log = vi.hoisted(() => ({ error: vi.fn() }));
 
+// Badge grants are covered in achievementGrant.test.ts.
+vi.mock("../../utils/achievementGrant", () => ({ requestAchievementGrant: vi.fn() }));
 vi.mock("../../lib/supabase", () => ({
   supabase: {
     from: (table: string) => db.demo ? demoSupabase.from(table) : ({
