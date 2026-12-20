@@ -524,4 +524,26 @@ describe("demoSupabase", () => {
     resetDemoTablesToSeed();
     clearPersistedDemoTables();
   });
+
+  it("mirrors the milestone project FK: same-owner parent required, cascade on project delete", async () => {
+    resetDemoTablesToSeed();
+    const { data: project } = await demoSupabase.from("research_projects")
+      .select("id").eq("user_id", DEMO_USER_ID).single();
+    const projectId = (project as { id: string }).id;
+    const seeded = await demoSupabase.from("research_milestones").select("id").eq("project_id", projectId);
+    expect(seeded.data).toHaveLength(2);
+
+    const orphan = await demoSupabase.from("research_milestones")
+      .insert({ user_id: DEMO_USER_ID, project_id: "missing-project", title: "Orphan" });
+    expect(orphan.error?.code).toBe("23503");
+    const foreign = await demoSupabase.from("research_milestones")
+      .insert({ user_id: "someone-else", project_id: projectId, title: "Foreign" });
+    expect(foreign.error?.code).toBe("23503");
+
+    await demoSupabase.from("research_projects").delete().eq("id", projectId).eq("user_id", DEMO_USER_ID);
+    const left = await demoSupabase.from("research_milestones").select("id").eq("project_id", projectId);
+    expect(left.data).toEqual([]);
+    resetDemoTablesToSeed();
+    clearPersistedDemoTables();
+  });
 });

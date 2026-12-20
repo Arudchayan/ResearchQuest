@@ -66,7 +66,10 @@ export interface ParsedRoute {
  * ```
  */
 export function parseRoute(path: string): ParsedRoute {
-  const normalized = path.startsWith("/") ? path.slice(1) : path;
+  const withoutLeadingSlash = path.startsWith("/") ? path.slice(1) : path;
+  const normalized = withoutLeadingSlash.endsWith("/") && withoutLeadingSlash.length > 1
+    ? withoutLeadingSlash.slice(0, -1)
+    : withoutLeadingSlash;
 
   if (normalized === "add-paper") return { view: "papers", itemId: null, isValid: true };
 
@@ -78,7 +81,10 @@ export function parseRoute(path: string): ParsedRoute {
   const viewStr = parts[0];
   const itemId = parts[1] ?? null;
 
-  if (viewStr && isValidView(viewStr)) {
+  if (
+    viewStr && isValidView(viewStr) &&
+    (parts.length === 1 || (parts.length === 2 && itemId && ENTITY_VIEWS.includes(viewStr)))
+  ) {
     return { view: viewStr, itemId, isValid: true };
   }
 

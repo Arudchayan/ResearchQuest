@@ -147,3 +147,128 @@ describe("useIdeas Security", () => {
     });
   });
 });
+
+describe("useIdeas research details", () => {
+  const stored: Idea = {
+    id: "idea-1",
+    user_id: "test-user-id",
+    title: "Stored",
+    stage: "Developing",
+    linked_note_ids: ["n1"],
+    linked_paper_ids: [],
+    success_criteria: null,
+    falsification_criteria: null,
+    evidence_annotations: {},
+    stage_history: [],
+    next_review_date: null,
+    archived_at: null,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useAppStore.setState({ ideas: [stored] });
+    mockSupabaseClient.rpc.mockResolvedValue({ data: stored, error: null });
+  });
+
+  it("sends the details, the stage reason and nothing transient to the RPC", async () => {
+    const { result } = renderHook(() => useIdeas("test-user-id"));
+    await act(async () => {
+      await result.current.updateIdea(
+        "idea-1",
+        {
+          stage: "Supported",
+          stage_change_reason: " Replicated twice ",
+          success_criteria: "AUC > 0.9",
+          next_review_date: "2026-05-01",
+        },
+        "Developing",
+      );
+    });
+    const args = mockSupabaseClient.rpc.mock.calls[0]![1];
+    expect(args).toMatchObject({
+      p_stage: "Supported",
+      p_stage_reason: "Replicated twice",
+      p_details: {
+        success_criteria: "AUC > 0.9",
+        next_review_date: "2026-05-01",
+      },
+    });
+    expect(args.p_details).toEqual({ success_criteria: "AUC > 0.9", next_review_date: "2026-05-01" });
+    expect(JSON.stringify(args)).not.toContain("stage_change_reason");
+  });
+
+  it("appends an optimistic stage event and never stores the reason on the row", async () => {
+    mockSupabaseClient.rpc.mockImplementation(() => new Promise(() => {}));
+    const { result } = renderHook(() => useIdeas("test-user-id"));
+    await act(async () => {
+      void result.current.updateIdea(
+        "idea-1",
+        { stage: "Supported", stage_change_reason: "Why" },
+        "Developing",
+      );
+    });
+    const row = useAppStore.getState().ideas[0]!;
+    expect(row.stage_history).toEqual([
+      expect.objectContaining({ from: "Developing", to: "Supported", reason: "Why" }),
+    ]);
+    expect(row).not.toHaveProperty("stage_change_reason");
+  });
+
+  it("does not send stale research details with a title-only update", async () => {
+    const { result } = renderHook(() => useIdeas("test-user-id"));
+    await act(async () => {
+      await result.current.updateIdea("idea-1", { title: "Renamed" }, "Developing");
+    });
+    const args = mockSupabaseClient.rpc.mock.calls[0]![1];
+    expect(args.p_title).toBe("Renamed");
+    expect(args).not.toHaveProperty("p_details");
+  });
+
+  it("sends an explicit null when clearing a loaded review date", async () => {
+    useAppStore.setState({ ideas: [{ ...stored, next_review_date: "2026-05-01" }] });
+    const { result } = renderHook(() => useIdeas("test-user-id"));
+    await act(async () => {
+      await result.current.updateIdea("idea-1", { next_review_date: null }, "Developing");
+    });
+    expect(mockSupabaseClient.rpc.mock.calls[0]![1].p_details).toEqual({
+      next_review_date: null,
+    });
+  });
+
+  it("omits the details for rows loaded before the columns existed", async () => {
+    const legacy: Idea = { ...stored };
+    for (const key of [
+      "success_criteria",
+      "falsification_criteria",
+      "evidence_annotations",
+      "stage_history",
+      "next_review_date",
+      "archived_at",
+    ] as const) {
+      delete legacy[key];
+    }
+    useAppStore.setState({ ideas: [legacy] });
+    const { result } = renderHook(() => useIdeas("test-user-id"));
+    await act(async () => {
+      await result.current.updateIdea("idea-1", { title: "Renamed" }, "Developing");
+    });
+    const args = mockSupabaseClient.rpc.mock.calls[0]![1];
+    expect(args).not.toHaveProperty("p_details");
+    expect(args).not.toHaveProperty("p_stage_reason");
+  });
+
+  it("rejects overlong criteria and malformed review dates before calling the RPC", async () => {
+    const { result } = renderHook(() => useIdeas("test-user-id"));
+    await act(async () => {
+      expect(
+        await result.current.updateIdea("idea-1", { success_criteria: "a".repeat(2001) }),
+      ).toBe(false);
+      expect(
+        await result.current.updateIdea("idea-1", { next_review_date: "next week" }),
+      ).toBe(false);
+    });
+    expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
+  });
+});

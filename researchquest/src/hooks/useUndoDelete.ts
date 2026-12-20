@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
 const UNDO_WINDOW_MS = 6000;
@@ -32,8 +32,6 @@ export function useUndoDelete<T extends { id: string }>(
   const undoWindowMs = options?.undoWindowMs ?? UNDO_WINDOW_MS;
   const entityLabel = options?.entityLabel ?? "Item";
 
-  const lastDeletedRef = useRef<T | null>(null);
-  const undoTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isDeletingRef = useRef(false);
 
   // Keep stable refs to callbacks so the main handler useCallback never
@@ -47,16 +45,6 @@ export function useUndoDelete<T extends { id: string }>(
 
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Cleanup on unmount so the real delete never fires after the component
-  // is torn down.
-  useEffect(() => {
-    return () => {
-      if (undoTimeoutRef.current) {
-        clearTimeout(undoTimeoutRef.current);
-      }
-    };
-  }, []);
-
   const handleDeleteWithUndo = useCallback(
     async (item: T) => {
       // Prevent concurrent deletes
@@ -64,41 +52,25 @@ export function useUndoDelete<T extends { id: string }>(
       isDeletingRef.current = true;
       setIsDeleting(true);
 
+      const restore = restoreFnRef.current;
       try {
         const success = await deleteFnRef.current(item);
         if (success && item) {
-          lastDeletedRef.current = item;
-
-          // Clear any existing undo timeout (e.g. when deleting another item
-          // before the previous undo window expired).
-          if (undoTimeoutRef.current) {
-            clearTimeout(undoTimeoutRef.current);
-          }
-
+          const expiresAt = Date.now() + undoWindowMs;
+          let consumed = false;
           const toastId = toast.success(`${entityLabel} deleted`, {
             description: `Undo within ${undoWindowMs / 1000} seconds to restore it.`,
             duration: undoWindowMs,
             action: {
               label: "Undo",
               onClick: async () => {
-                if (lastDeletedRef.current) {
-                  await restoreFnRef.current(lastDeletedRef.current);
-                  lastDeletedRef.current = null;
-                  if (undoTimeoutRef.current) {
-                    clearTimeout(undoTimeoutRef.current);
-                    undoTimeoutRef.current = null;
-                  }
-                  toast.dismiss(toastId);
-                }
+                if (consumed || Date.now() >= expiresAt) return;
+                consumed = true;
+                await restore(item);
+                toast.dismiss(toastId);
               },
             },
           });
-
-          undoTimeoutRef.current = setTimeout(() => {
-            lastDeletedRef.current = null;
-            toast.dismiss(toastId);
-            undoTimeoutRef.current = null;
-          }, undoWindowMs);
         }
       } finally {
         isDeletingRef.current = false;

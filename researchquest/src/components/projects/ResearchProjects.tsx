@@ -1,8 +1,12 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Button } from "../ui/button";
 import {
-  readProjectMilestones, readResearchProjects, type ProjectMilestone, type ResearchProject, canRenameResearchProjects,
+  canEditResearchProjects, createProjectMilestone, createResearchProject, deleteProjectMilestone,
+  deleteResearchProject, readProjectMilestones, readResearchProjects, restoreProjectMilestone,
+  restoreResearchProject, setMilestoneCompleted, type DeletedResearchProject, type ProjectMilestone,
+  type ResearchProject,
 } from "../../lib/researchProjects";
+import { useUndoDelete } from "../../hooks/useUndoDelete";
 import RenameProject from "./RenameProject";
 
 type ReadState<T> = { status: "loading" } | { status: "error" } | { status: "ready"; data: T };
@@ -34,22 +38,138 @@ function LoadProblem({ resource, retry }: { resource: string; retry: () => void 
   </div>;
 }
 
-function Milestones({ owner, project }: { owner: string; project: string }) {
+const failure = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
+
+function AddForm({ label, action, maxLength, onAdd, inputRef }: {
+  label: string;
+  action: string;
+  maxLength: number;
+  onAdd: (draft: string) => Promise<void>;
+  inputRef?: RefObject<HTMLInputElement | null>;
+}) {
+  const fieldId = useId();
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (saving || !draft.trim()) return;
+    setSaving(true);
+    setProblem("");
+    try {
+      await onAdd(draft);
+      setDraft("");
+    } catch (error) {
+      setProblem(failure(error, `Could not ${action.toLowerCase()}. Try again.`));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return <form className="space-y-1" onSubmit={(event) => { void submit(event); }}>
+    <label className="block font-medium" htmlFor={fieldId}>{label}</label>
+    <div className="flex gap-2">
+      <input id={fieldId} ref={inputRef} className="min-w-0 flex-1 rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
+        maxLength={maxLength} readOnly={saving} value={draft} onChange={(event) => setDraft(event.target.value)} />
+      <Button type="submit" size="sm" disabled={saving || !draft.trim()}>{action}</Button>
+    </div>
+    {problem && <p role="alert">{problem}</p>}
+  </form>;
+}
+
+const byCreation = (a: ProjectMilestone, b: ProjectMilestone) =>
+  (a.created_at ?? "").localeCompare(b.created_at ?? "") || a.id.localeCompare(b.id);
+
+function MilestoneChecklist({ owner, project, initial, more, editable }: {
+  owner: string;
+  project: string;
+  initial: ProjectMilestone[];
+  more: boolean;
+  editable: boolean;
+}) {
+  const listId = useId();
+  const addInput = useRef<HTMLInputElement>(null);
+  const [rows, setRows] = useState(initial);
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [problem, setProblem] = useState("");
+  const mark = (id: string, on: boolean) => setBusy((current) => {
+    const next = new Set(current);
+    if (on) next.add(id); else next.delete(id);
+    return next;
+  });
+
+  async function toggle(row: ProjectMilestone, completed: boolean) {
+    if (busy.has(row.id)) return;
+    mark(row.id, true);
+    setProblem("");
+    setRows((current) => current.map((item) => item.id === row.id ? { ...item, completed } : item));
+    try {
+      const saved = await setMilestoneCompleted(owner, row, completed);
+      setRows((current) => current.map((item) => item.id === row.id ? saved : item));
+    } catch (error) {
+      setRows((current) => current.map((item) => item.id === row.id ? row : item));
+      setProblem(failure(error, "Could not update the milestone. Try again."));
+    } finally {
+      mark(row.id, false);
+    }
+  }
+
+  const { handleDeleteWithUndo, isDeleting } = useUndoDelete<ProjectMilestone>(
+    async (row) => {
+      setProblem("");
+      try {
+        await deleteProjectMilestone(owner, row);
+      } catch (error) {
+        setProblem(failure(error, "Could not delete the milestone. Try again."));
+        return false;
+      }
+      setRows((current) => current.filter((item) => item.id !== row.id));
+      addInput.current?.focus();
+      return true;
+    },
+    async (row) => {
+      try {
+        await restoreProjectMilestone(owner, row);
+        setRows((current) => current.some((item) => item.id === row.id) ? current : [...current, row].sort(byCreation));
+      } catch (error) {
+        setProblem(failure(error, "Could not restore the milestone."));
+      }
+    },
+    { entityLabel: "Milestone" },
+  );
+
+  const done = rows.filter((row) => row.completed === true).length;
+  return <>
+    {rows.length ? <>
+      <p>{more ? `${done} of the first ${rows.length} milestones complete` : `${done} of ${rows.length} milestones complete`}</p>
+      <ul aria-label="Milestones" className="space-y-1">
+        {rows.map((row) => <li className="flex items-center gap-2 break-words" key={row.id}>
+          {editable ? <>
+            <input type="checkbox" id={`${listId}-${row.id}`} className="h-4 w-4 shrink-0"
+              checked={row.completed === true} disabled={busy.has(row.id)}
+              onChange={(event) => { void toggle(row, event.target.checked); }} />
+            <label className="min-w-0 flex-1 font-medium" htmlFor={`${listId}-${row.id}`}>{row.title}</label>
+            <Button type="button" size="sm" variant="ghost" aria-label={`Delete milestone ${row.title}`}
+              disabled={isDeleting || busy.has(row.id)} onClick={() => { void handleDeleteWithUndo(row); }}>Delete</Button>
+          </> : <span><span className="font-medium">{row.title}</span> · {row.completed ? "Complete" : "Pending"}</span>}
+        </li>)}
+      </ul>
+    </> : <p>No milestones yet.</p>}
+    {problem && <p role="alert">{problem}</p>}
+    {editable && <AddForm label="New milestone" action="Add milestone" maxLength={200} inputRef={addInput}
+      onAdd={async (draft) => {
+        const row = await createProjectMilestone(owner, project, draft);
+        setRows((current) => [...current, row]);
+      }} />}
+  </>;
+}
+
+function Milestones({ owner, project, editable }: { owner: string; project: string; editable: boolean }) {
   const [load] = useState(() => () => readProjectMilestones(owner, project));
   const { state, retry } = useRead(load);
   if (state.status === "loading") return <p role="status">Loading milestones…</p>;
   if (state.status === "error") return <LoadProblem resource="milestones" retry={retry} />;
-  const { rows, more } = state.data;
-  if (!rows.length) return <p>No milestones yet.</p>;
-  const done = rows.filter((row: ProjectMilestone) => row.completed === true).length;
-  return <>
-    <p>{more ? `${done} of the first ${rows.length} milestones complete` : `${done} of ${rows.length} milestones complete`}</p>
-    <ul aria-label="Milestones" className="space-y-1">
-      {rows.map((row) => <li className="break-words" key={row.id}>
-        <span className="font-medium">{row.title}</span> · {row.completed ? "Complete" : "Pending"}
-      </li>)}
-    </ul>
-  </>;
+  return <MilestoneChecklist owner={owner} project={project} initial={state.data.rows} more={state.data.more}
+    editable={editable} />;
 }
 
 const statusText: Record<string, string> = { active: "Active", completed: "Completed", archived: "Archived" };
@@ -61,47 +181,98 @@ function formatDate(date: string) {
     : date;
 }
 
-function ProjectDetails({ owner, project, reload }: { owner: string; project: ResearchProject; reload: () => void }) {
+function ProjectDetails({ owner, project, reload, onDelete, deleting }: {
+  owner: string;
+  project: ResearchProject;
+  reload: () => void;
+  onDelete: () => void;
+  deleting: boolean;
+}) {
+  const editable = canEditResearchProjects();
   return <div className="space-y-2 rounded-control border border-border-subtle p-2">
     <h3 className="break-words font-semibold">{project.name}</h3>
     <p>{project.status ? statusText[project.status] ?? "Status unavailable" : "Status unavailable"}</p>
     {project.start_date && <p>Start: {formatDate(project.start_date)}</p>}
     {project.target_date && <p>Target: {formatDate(project.target_date)}</p>}
-    {canRenameResearchProjects() && <RenameProject owner={owner} project={project} onSaved={reload} />}
-    <Milestones key={project.id} owner={owner} project={project.id} />
+    {editable && <div className="flex flex-wrap gap-2">
+      <RenameProject owner={owner} project={project} onSaved={reload} />
+      <Button type="button" size="sm" variant="outline" disabled={deleting} onClick={onDelete}>Delete project</Button>
+    </div>}
+    <Milestones key={project.id} owner={owner} project={project.id} editable={editable} />
   </div>;
 }
 
 function ProjectList({ owner }: { owner: string }) {
   const projectLabel = useId();
+  const editable = canEditResearchProjects();
   const [selected, setSelected] = useState("");
+  const [problem, setProblem] = useState("");
   const [load] = useState(() => () => readResearchProjects(owner));
   const { state, retry } = useRead(load);
   const projectPicker = useRef<HTMLSelectElement>(null);
+  const addInput = useRef<HTMLInputElement>(null);
   const restoreFocus = useRef(false);
+  const deleted = useRef(new Map<string, DeletedResearchProject>());
   useEffect(() => {
     if (state.status === "ready" && restoreFocus.current) {
       restoreFocus.current = false;
-      projectPicker.current?.focus();
+      (projectPicker.current ?? addInput.current)?.focus();
     }
   }, [state.status]);
+  const reload = () => {
+    restoreFocus.current = true;
+    retry();
+  };
+  const { handleDeleteWithUndo, isDeleting } = useUndoDelete<ResearchProject>(
+    async (project) => {
+      setProblem("");
+      try {
+        deleted.current.set(project.id, await deleteResearchProject(owner, project));
+      } catch (error) {
+        setProblem(failure(error, "Could not delete the project. Try again."));
+        return false;
+      }
+      setSelected("");
+      reload();
+      return true;
+    },
+    async (project) => {
+      const snapshot = deleted.current.get(project.id);
+      if (!snapshot) return;
+      try {
+        await restoreResearchProject(owner, snapshot);
+        deleted.current.delete(project.id);
+        setSelected(project.id);
+      } catch (error) {
+        setProblem(failure(error, "Could not restore the project."));
+      }
+      reload();
+    },
+    { entityLabel: "Project" },
+  );
   if (state.status === "loading") return <p role="status">Loading projects…</p>;
   if (state.status === "error") return <LoadProblem resource="projects" retry={retry} />;
   const { rows, more } = state.data;
-  if (!rows.length) return <p>No research projects yet.</p>;
   const project = rows.find((item) => item.id === selected);
   return <>
-    <label className="block font-medium" htmlFor={projectLabel}>Research project</label>
-    <select ref={projectPicker} id={projectLabel} className="w-full rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
-      value={project?.id ?? ""} onChange={(event) => setSelected(event.target.value)}>
-      <option value="">Choose a project</option>
-      {rows.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-    </select>
-    {more && <p>Showing the first {rows.length} projects by name.</p>}
-    {project && <ProjectDetails key={project.id} owner={owner} project={project} reload={() => {
-      restoreFocus.current = true;
-      retry();
-    }} />}
+    {rows.length ? <>
+      <label className="block font-medium" htmlFor={projectLabel}>Research project</label>
+      <select ref={projectPicker} id={projectLabel} className="w-full rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
+        value={project?.id ?? ""} onChange={(event) => setSelected(event.target.value)}>
+        <option value="">Choose a project</option>
+        {rows.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>
+      {more && <p>Showing the first {rows.length} projects by name.</p>}
+    </> : <p>No research projects yet.</p>}
+    {problem && <p role="alert">{problem}</p>}
+    {project && <ProjectDetails key={project.id} owner={owner} project={project} reload={reload}
+      deleting={isDeleting} onDelete={() => { void handleDeleteWithUndo(project); }} />}
+    {editable && <AddForm label="New project" action="Add project" maxLength={160} inputRef={addInput}
+      onAdd={async (draft) => {
+        const created = await createResearchProject(owner, draft);
+        setSelected(created.id);
+        reload();
+      }} />}
   </>;
 }
 
