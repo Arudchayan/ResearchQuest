@@ -49,7 +49,9 @@ for (const viewport of cases) {
       await expect(field).toBeInViewport({ ratio: 0.9 });
     }
 
+    // The title was typed, so closing asks before discarding the draft.
     await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Discard changes" }).click();
     await expect(dialog).toBeHidden();
     await expect(opener).toBeFocused();
   });
@@ -93,6 +95,7 @@ test("New Task scrolls by wheel and stays reachable after the visible viewport s
   }).toBe(true);
   await expect(create).toBeEnabled();
   await dialog.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Discard changes" }).click();
   await expect(dialog).toBeHidden();
 });
 

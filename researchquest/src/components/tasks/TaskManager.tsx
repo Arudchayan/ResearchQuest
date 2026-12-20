@@ -19,6 +19,7 @@ import { supabase } from "../../lib/supabase";
 import { taskChecklistAvailable } from "../../lib/taskChecklistAvailability";
 import { ListSkeleton } from "../ui/Skeleton";
 import { FormDialog } from "../ui/FormDialog";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Button } from "../ui/button";
 import { EmptyState } from "../ui/EmptyState";
 import {
@@ -408,6 +409,41 @@ export function TaskManager() {
     { entityLabel: "Task" },
   );
 
+  // Closing a composer whose fields differ from what it opened with asks
+  // before discarding; an untouched one closes straight away.
+  const draftSnapshot = JSON.stringify([
+    formTitle, formDescription, formPriority, formCategory, formDueDate, formProjectId, subtasks,
+  ]);
+  const latestSnapshotRef = useRef(draftSnapshot);
+  const openedSnapshotRef = useRef(draftSnapshot);
+  const composerOpen = showAddModal || editingTask !== null;
+  useEffect(() => {
+    latestSnapshotRef.current = draftSnapshot;
+  });
+  useEffect(() => {
+    if (composerOpen) openedSnapshotRef.current = latestSnapshotRef.current;
+  }, [composerOpen]);
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+
+  const closeComposer = () => {
+    setConfirmingDiscard(false);
+    setShowAddModal(false);
+    setTaskSaveError(null);
+    setFieldErrors({});
+    setIsLearningHandoff(false);
+    setLearningReturnUrl(`${ATLAS_ORIGIN}/`);
+    handleCancelEdit();
+  };
+
+  const requestCloseComposer = () => {
+    if (savePendingRef.current) return;
+    if (draftSnapshot !== openedSnapshotRef.current) {
+      setConfirmingDiscard(true);
+      return;
+    }
+    closeComposer();
+  };
+
   const handleCancelEdit = () => {
     setFieldErrors({});
     setSubtasks([]);
@@ -735,17 +771,9 @@ export function TaskManager() {
 
       {/* Add/Edit Modal */}
       <FormDialog
-        isOpen={showAddModal || editingTask !== null}
+        isOpen={composerOpen}
         onCloseAutoFocus={taskFocus.restore}
-        onClose={() => {
-          if (savePendingRef.current) return;
-          setShowAddModal(false);
-          setTaskSaveError(null);
-          setFieldErrors({});
-          setIsLearningHandoff(false);
-          setLearningReturnUrl(`${ATLAS_ORIGIN}/`);
-          handleCancelEdit();
-        }}
+        onClose={requestCloseComposer}
         onSubmit={(e) => {
           e.preventDefault();
           if (editingTask) {
@@ -921,6 +949,16 @@ export function TaskManager() {
           {checklistAvailable && <SubtaskEditor value={subtasks} onChange={setSubtasks} disabled={isSubmitting} />}
         </div>
       </FormDialog>
+      <ConfirmDialog
+        isOpen={confirmingDiscard}
+        onClose={() => setConfirmingDiscard(false)}
+        onConfirm={closeComposer}
+        title="Discard changes?"
+        message="This task has edits that haven't been saved. Discarding closes the editor without saving them."
+        confirmText="Discard changes"
+        cancelText="Keep editing"
+        variant="warning"
+      />
     </div>
   );
 }
