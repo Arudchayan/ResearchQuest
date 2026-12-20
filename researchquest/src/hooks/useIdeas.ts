@@ -93,42 +93,17 @@ export function useIdeas(userId: string | undefined) {
         return null;
       }
 
-      const trimmedTitle = ideaData.title.trim();
-      let normalizedTitle = trimmedTitle;
-      let inferredDescription = ideaData.description?.trim() || "";
-
-      if (!inferredDescription) {
-        const lineSplit = trimmedTitle.split(/\n+/);
-        if (lineSplit.length > 1) {
-          const [firstLine, ...rest] = lineSplit;
-          if (firstLine?.trim()) {
-            inferredDescription = rest.join(" ").trim();
-            normalizedTitle = firstLine.trim();
-          }
-        }
-      }
-
-      if (!inferredDescription) {
-        const delimiters = [" — ", " – ", " - ", ": "];
-        for (const delimiter of delimiters) {
-          if (trimmedTitle.includes(delimiter)) {
-            const [maybeTitle, maybeDescription] =
-              trimmedTitle.split(delimiter);
-            if (maybeTitle?.trim() && maybeDescription?.trim()) {
-              normalizedTitle = maybeTitle.trim();
-              inferredDescription = maybeDescription.trim();
-              break;
-            }
-          }
-        }
-      }
+      // Explicit Title/Description fields are saved as entered (trimmed only);
+      // nothing here splits a title on delimiters.
+      const normalizedTitle = ideaData.title.trim();
+      const description = ideaData.description?.trim() || "";
 
       if (normalizedTitle.length > IDEA_TITLE_MAX_LENGTH) {
         fail(`Idea title exceeds ${IDEA_TITLE_MAX_LENGTH} characters`);
         return null;
       }
 
-      if (inferredDescription.length > IDEA_DESCRIPTION_MAX_LENGTH) {
+      if (description.length > IDEA_DESCRIPTION_MAX_LENGTH) {
         fail(
           `Idea description exceeds ${IDEA_DESCRIPTION_MAX_LENGTH} characters`,
         );
@@ -140,7 +115,7 @@ export function useIdeas(userId: string | undefined) {
         p_user_id: uid,
         p_idea_id: null,
         p_title: normalizedTitle,
-        p_description: inferredDescription || null,
+        p_description: description || null,
         p_stage: ideaData.stage || "Seed",
         p_linked_note_ids:
           ideaData.linked_note_ids && Array.isArray(ideaData.linked_note_ids)

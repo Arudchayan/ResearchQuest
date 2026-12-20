@@ -304,9 +304,38 @@ describe("IdeasBoard interactions", () => {
       expect.objectContaining({ duration: 6000 }),
     );
     const toastOptions = mocks.toastSuccess.mock.calls[0]?.[1];
+    mocks.restoreIdea.mockResolvedValueOnce(newestCreation);
     await toastOptions.action.onClick();
     expect(mocks.restoreIdea).toHaveBeenCalledWith(newestCreation);
     expect(mocks.toastDismiss).toHaveBeenCalledWith("idea-toast");
+  });
+
+  it("binds each Undo toast to its own deleted idea and retries a failed restore", async () => {
+    const user = userEvent.setup();
+    mocks.toastSuccess.mockClear();
+    render(<IdeasBoard />);
+    for (const name of ["Zeta observation", "Alpha Study"]) {
+      await user.click(screen.getByRole("button", { name: `Delete ${name}` }));
+      await user.click(
+        within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }),
+      );
+    }
+    expect(mocks.deleteIdea.mock.calls.map((c) => c[0])).toEqual(
+      expect.arrayContaining(["zeta", "alpha"]),
+    );
+    const [first, second] = mocks.toastSuccess.mock.calls.map((c) => c[1]);
+    // Undo the first deletion (A) with a failing restore, then the second (B).
+    mocks.restoreIdea.mockResolvedValueOnce(null);
+    await first.action.onClick();
+    expect(mocks.restoreIdea.mock.calls.at(-1)?.[0]).toMatchObject({ id: "zeta" });
+    // The failure re-offers Undo for A.
+    expect(mocks.toastSuccess).toHaveBeenCalledTimes(3);
+    mocks.restoreIdea.mockResolvedValueOnce({ id: "alpha" });
+    await second.action.onClick();
+    expect(mocks.restoreIdea.mock.calls.at(-1)?.[0]).toMatchObject({ id: "alpha" });
+    mocks.restoreIdea.mockResolvedValueOnce({ id: "zeta" });
+    await mocks.toastSuccess.mock.calls[2]?.[1].action.onClick();
+    expect(mocks.restoreIdea.mock.calls.at(-1)?.[0]).toMatchObject({ id: "zeta" });
   });
 
   it("returns focus to the idea opener when details close", async () => {

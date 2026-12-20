@@ -92,6 +92,22 @@ describe("useIdeas Security", () => {
       expect(mockSupabaseClient.rpc).toHaveBeenCalled();
     });
 
+    it("keeps the full explicit title and leaves the description empty", async () => {
+      mockSupabaseClient.rpc.mockResolvedValueOnce({
+        data: { id: "new-idea-id", user_id: "test-user-id", title: "x", stage: "Seed" } as Idea,
+        error: null,
+      });
+      const { result } = renderHook(() => useIdeas("test-user-id"));
+
+      await act(async () => {
+        await result.current.createIdea({ title: "  Controls: limits: exceptions  " });
+      });
+
+      const args = mockSupabaseClient.rpc.mock.calls[0]?.[1] as Record<string, unknown>;
+      expect(args.p_title).toBe("Controls: limits: exceptions");
+      expect(args.p_description).toBeNull();
+    });
+
     it("should reject update with title exceeding 255 characters", async () => {
       const existingIdea: Idea = {
         id: "idea-1",
