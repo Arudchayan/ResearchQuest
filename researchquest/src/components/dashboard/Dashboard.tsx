@@ -40,6 +40,7 @@ import type { Idea, Note, Paper, Task, TopicWithCounts } from "../../types/datab
 import { navigateToView } from "../../lib/softNavigation";
 import { isDemoMode } from "../../lib/supabase";
 import { formatDueDate } from "../../utils/time";
+import { selectDueSoonTasks } from "../../utils/dueSoon";
 import type { DataSyncResource } from "../../store/shellStore";
 
 type DashboardView = "notes" | "papers" | "focus" | "tasks" | "ideas" | "topics";
@@ -289,18 +290,7 @@ export function Dashboard() {
     );
   }, [topics]);
 
-  const upcomingTasks = useMemo(() => {
-    return getTopN(
-      tasks,
-      3,
-      (a, b) => {
-        if (!a.due_date) return 1;
-        if (!b.due_date) return -1;
-        return a.due_date > b.due_date ? 1 : a.due_date < b.due_date ? -1 : 0;
-      },
-      (t) => !t.completed
-    );
-  }, [tasks]);
+  const upcomingTasks = useMemo(() => selectDueSoonTasks(tasks), [tasks]);
 
   const navigateTo = useCallback(
     (view: DashboardView, path = `/${view}`) => {
@@ -543,7 +533,7 @@ export function Dashboard() {
             loading={tasksLoading}
             empty={{
               title: "No upcoming tasks",
-              description: "You're all caught up for now.",
+              description: "Nothing is due in the next 7 days. Overdue work stays in Needs Attention.",
               action: "Add task",
             }}
           >
