@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import {
   vi,
   describe,
@@ -125,6 +125,33 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
       tasks: [{ id: "task-1", title: "Test Task" } as any],
       topics: {},
     });
+  });
+
+  it("cancels a pending search and waits for the closing quote before searching", async () => {
+    mocks.rpc.mockResolvedValue({ data: [], error: null });
+    render(<CommandPalette />);
+    await openPalette();
+    vi.useFakeTimers();
+    try {
+      searchFor("field");
+      searchFor('"field note');
+      expect(screen.getByRole("combobox")).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByText("Close the quotation mark to search for an exact phrase.")).toBeVisible();
+      expect(screen.queryByText("Searching your workspace…")).not.toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(mocks.rpc).not.toHaveBeenCalled();
+      expect(mocks.from).not.toHaveBeenCalled();
+
+      searchFor('"field note"');
+      expect(screen.queryByText("Close the quotation mark to search for an exact phrase.")).not.toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(mocks.rpc).toHaveBeenCalledTimes(1);
+      expect(mocks.rpc).toHaveBeenCalledWith("global_search", expect.objectContaining({
+        search_query: '"field note"',
+      }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps an exact DOI match ahead of other server hits without retaining title-only paper hits", async () => {

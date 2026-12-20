@@ -1,3 +1,4 @@
+import { normalizePhraseText, parseSearchQuery } from "./searchPhrases";
 import { demoBadgeEligibility } from "../utils/demoBadgeEligibility";
 import { backupTables as clearBackupTables } from "../utils/backupCollections";
 import { validTaskSubtasks } from "../utils/taskSubtasks";
@@ -72,17 +73,20 @@ function assignTables(next: Record<TableName, Row[]>): void {
   Object.assign(tables, next);
 }
 
-function readPersistedTables(): Record<TableName, Row[]> | null {
+let lastDemoSnapshot: string | null = null;
+
+function readPersistedTables(onlyIfChanged = false): Record<TableName, Row[]> | null {
   try {
     if (typeof localStorage === "undefined") return null;
     const raw = localStorage.getItem(DEMO_TABLES_STORAGE_KEY);
-    if (!raw) return null;
+    if (!raw || (onlyIfChanged && raw === lastDemoSnapshot)) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return null;
     }
     const notes = (parsed as Record<string, unknown>).notes;
     if (!Array.isArray(notes)) return null;
+    lastDemoSnapshot = raw;
     return parsed as Record<TableName, Row[]>;
   } catch {
     return null;
@@ -92,7 +96,9 @@ function readPersistedTables(): Record<TableName, Row[]> | null {
 export function persistDemoTables(): void {
   try {
     if (typeof localStorage === "undefined") return;
-    localStorage.setItem(DEMO_TABLES_STORAGE_KEY, JSON.stringify(tables));
+    const snapshot = JSON.stringify(tables);
+    localStorage.setItem(DEMO_TABLES_STORAGE_KEY, snapshot);
+    lastDemoSnapshot = snapshot;
   } catch {
     // Quota / private-mode: demo stays in-memory for this document only.
   }
@@ -102,6 +108,7 @@ export function clearPersistedDemoTables(): void {
   try {
     if (typeof localStorage === "undefined") return;
     localStorage.removeItem(DEMO_TABLES_STORAGE_KEY);
+    lastDemoSnapshot = null;
   } catch {
     // Ignore private-mode errors.
   }
@@ -1054,18 +1061,9 @@ export const demoSupabase = {
       if (!userId || !query) {
         return Promise.resolve({ data: [], error: null });
       }
-      // Mirror the live parser: a double quote switches to websearch semantics
-      // where "quoted text" is an exact (adjacent-word) phrase.
-      const phrases: string[] = [];
-      const loose = query.includes('"')
-        ? query.replace(/"([^"]*)"/g, (_m, phrase: string) => {
-            const normalized = phrase.trim().replace(/\s+/g, " ");
-            if (normalized) phrases.push(normalized);
-            return " ";
-          }).replace(/"/g, " ")
-        : query;
-      const terms = loose.split(/\s+/).filter(Boolean);
-      const hasPhrases = phrases.length > 0;
+      const { phrases, rest, unclosedQuote } = parseSearchQuery(query);
+      if (unclosedQuote) return Promise.resolve({ data: [], error: null });
+      const terms = rest.split(/\s+/).filter(Boolean);
       const scored: Array<{
         entity_type: "note" | "paper" | "idea" | "task" | "topic";
         entity_id: string;
@@ -1074,14 +1072,14 @@ export const demoSupabase = {
         rank: number;
         updated_at: string;
       }> = [];
-      const rankOf = (haystack: string): number => {
-        if (hasPhrases) {
-          const flat = haystack.replace(/\s+/g, " ");
-          if (!phrases.every((phrase) => flat.includes(phrase))) return 0;
+      const rankOf = (...fields: string[]): number => {
+        const flat = normalizePhraseText(fields.join(" "));
+        if (phrases.length) {
+          const normalizedFields = fields.map(normalizePhraseText);
+          if (!phrases.every((phrase) => normalizedFields.some((field) => phrase.test(field)))) return 0;
           if (!terms.every((term) => flat.includes(term))) return 0;
         }
-        const flat = haystack.replace(/\s+/g, " ");
-        return [...phrases, ...terms].reduce((score, term) => {
+        return terms.reduce((score, term) => {
           let count = 0;
           let index = flat.indexOf(term);
           while (index !== -1) {
@@ -1089,16 +1087,14 @@ export const demoSupabase = {
             index = flat.indexOf(term, index + term.length);
           }
           return score + count;
-        }, 0);
+        }, phrases.length);
       };
       for (const row of tables.notes ?? []) {
         if (row.user_id !== userId) continue;
         const tags = Array.isArray(row.tags)
           ? (row.tags as unknown[]).map(String).join(" ")
           : "";
-        const haystack =
-          `${String(row.markdown_body ?? "")} ${String(row.title ?? "")} ${tags}`.toLowerCase();
-        const rank = rankOf(haystack);
+        const rank = rankOf(String(row.markdown_body ?? ""), String(row.title ?? ""), tags);
         if (rank > 0) {
           scored.push({
             entity_type: "note",
@@ -1115,9 +1111,7 @@ export const demoSupabase = {
         const authors = Array.isArray(row.authors)
           ? (row.authors as unknown[]).map(String).join(" ")
           : "";
-        const haystack =
-          `${String(row.title ?? "")} ${String(row.abstract ?? "")} ${authors}`.toLowerCase();
-        const rank = rankOf(haystack);
+        const rank = rankOf(String(row.title ?? ""), String(row.abstract ?? ""), authors);
         if (rank > 0) {
           scored.push({
             entity_type: "paper",
@@ -1131,9 +1125,7 @@ export const demoSupabase = {
       }
       for (const row of tables.ideas ?? []) {
         if (row.user_id !== userId) continue;
-        const haystack =
-          `${String(row.title ?? "")} ${String(row.description ?? "")}`.toLowerCase();
-        const rank = rankOf(haystack);
+        const rank = rankOf(String(row.title ?? ""), String(row.description ?? ""));
         if (rank > 0) {
           scored.push({
             entity_type: "idea",
@@ -1147,9 +1139,7 @@ export const demoSupabase = {
       }
       for (const row of tables.tasks ?? []) {
         if (row.user_id !== userId) continue;
-        const haystack =
-          `${String(row.title ?? "")} ${String(row.description ?? "")}`.toLowerCase();
-        const rank = rankOf(haystack);
+        const rank = rankOf(String(row.title ?? ""), String(row.description ?? ""));
         if (rank > 0) {
           scored.push({
             entity_type: "task",
@@ -1163,9 +1153,7 @@ export const demoSupabase = {
       }
       for (const row of tables.topics ?? []) {
         if (row.user_id !== userId) continue;
-        const haystack =
-          `${String(row.name ?? "")} ${String(row.description ?? "")}`.toLowerCase();
-        const rank = rankOf(haystack);
+        const rank = rankOf(String(row.name ?? ""), String(row.description ?? ""));
         if (rank > 0) {
           scored.push({
             entity_type: "topic",
@@ -1183,6 +1171,11 @@ export const demoSupabase = {
     if (functionName === "save_idea_with_links") {
       if (String(args.p_user_id ?? "") !== DEMO_USER_ID) {
         return Promise.resolve(permissionDenied);
+      }
+      if (args.p_idea_id) {
+        // Merge an edit into the latest demo snapshot, not the tab’s stale copy.
+        const newerTables = readPersistedTables(true);
+        if (newerTables) assignTables(newerTables);
       }
       const ideas = (tables.ideas ??= []);
       const now = new Date().toISOString();
