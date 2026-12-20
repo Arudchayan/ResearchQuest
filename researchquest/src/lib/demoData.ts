@@ -65,6 +65,8 @@ export function ensureDemoFirstRunPath(isDemo: boolean): boolean {
 export type Row = Record<string, unknown>;
 type TableMap = Record<string, Row[]>;
 
+const DEMO_PROJECT_ID = "0d6c2f4a-6b1e-4f7d-8a3c-9e2b5d7f1a10";
+
 function iso(daysAgo: number, hour = 9, minute = 0): string {
   const date = new Date();
   date.setDate(date.getDate() - daysAgo);
@@ -707,6 +709,25 @@ export function buildDemoTables(): TableMap {
       created_at: iso(7, 10, 0),
       updated_at: iso(2, 10, 0),
     }],
+    research_projects: [{
+      id: DEMO_PROJECT_ID,
+      user_id: DEMO_USER_ID,
+      name: "Literature review",
+      description: null,
+      status: "active",
+      start_date: null,
+      target_date: null,
+      created_at: iso(10, 9, 0),
+      updated_at: iso(10, 9, 0),
+    }],
+    research_milestones: [
+      { id: "5b0f3c8e-3c1a-4a51-9d55-2d1b8f0e7a01", user_id: DEMO_USER_ID, project_id: DEMO_PROJECT_ID,
+        title: "Define the research question", description: null, completed: true, xp_reward: 50,
+        completed_at: iso(8, 11, 0), created_at: iso(10, 9, 1) },
+      { id: "5b0f3c8e-3c1a-4a51-9d55-2d1b8f0e7a02", user_id: DEMO_USER_ID, project_id: DEMO_PROJECT_ID,
+        title: "Screen candidate papers", description: null, completed: false, xp_reward: 50,
+        completed_at: null, created_at: iso(10, 9, 2) },
+    ],
     topic_notes: topicNotes,
     topic_papers: topicPapers,
     topic_ideas: topicIdeas,

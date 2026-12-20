@@ -44,7 +44,7 @@ export const IDEA_STAGES = [
   {
     id: "Mature",
     label: "Mature",
-    description: "Ready to share, publish, or archive",
+    description: "Ready to share or publish",
     badgeVariant: "stage-mature",
     selectClassName: "border-stage-mature bg-stage-mature-bg text-stage-mature",
     edgeClassName: "border-t-2 border-t-stage-mature",

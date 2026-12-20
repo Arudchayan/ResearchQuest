@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renameResearchProject } from "../../lib/researchProjects";
+import {
+  createResearchProject, deleteResearchProject, renameResearchProject, restoreResearchProject, setMilestoneCompleted,
+} from "../../lib/researchProjects";
 
 const { from, update, eq, select, maybeSingle } = vi.hoisted(() => ({
   from: vi.fn(), update: vi.fn(), eq: vi.fn(), select: vi.fn(), maybeSingle: vi.fn(),
@@ -37,5 +39,69 @@ describe("renameResearchProject", () => {
     maybeSingle.mockResolvedValue({ data: null, error: null });
     await expect(renameResearchProject("owner", project, "New name")).rejects.toThrow("changed");
     expect(update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("project and milestone writes", () => {
+  type Call = [string, ...unknown[]];
+  const calls: Call[][] = [];
+  const results: unknown[] = [];
+  function chain() {
+    const log: Call[] = [];
+    calls.push(log);
+    const result = results.shift() ?? { data: null, error: null };
+    const builder: Record<string, unknown> = {};
+    for (const method of ["insert", "update", "delete", "select", "eq", "order", "limit"]) {
+      builder[method] = (...args: unknown[]) => { log.push([method, ...args]); return builder; };
+    }
+    builder.single = builder.maybeSingle = () => Promise.resolve(result);
+    builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve);
+    return builder;
+  }
+  const milestone = { id: "m", user_id: "owner", project_id: "project", title: "Draft", completed: false };
+
+  beforeEach(() => {
+    calls.length = 0;
+    results.length = 0;
+    from.mockImplementation(() => chain());
+  });
+
+  it("creates a project with only the owner and trimmed name", async () => {
+    results.push({ data: project, error: null });
+    await expect(createResearchProject("owner", "  Thesis ")).resolves.toEqual(project);
+    expect(calls[0][0]).toEqual(["insert", { user_id: "owner", name: "Thesis" }]);
+    vi.stubEnv("VITE_ENABLE_RESEARCH_PROJECT_EDITING", "");
+    await expect(createResearchProject("owner", "Thesis")).rejects.toThrow("isn’t available");
+    expect(from).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks a milestone off without sending XP and rejects another owner's row", async () => {
+    results.push({ data: { ...milestone, completed: true }, error: null });
+    await setMilestoneCompleted("owner", milestone, true);
+    const [update, ...filters] = calls[0];
+    expect(Object.keys(update[1] as object).sort()).toEqual(["completed", "completed_at"]);
+    expect(filters.filter(([method]) => method === "eq")).toEqual([["eq", "id", "m"], ["eq", "user_id", "owner"]]);
+    await expect(setMilestoneCompleted("other", milestone, true)).rejects.toThrow("isn’t available");
+    results.push({ data: null, error: null });
+    await expect(setMilestoneCompleted("owner", milestone, false)).rejects.toThrow("changed");
+  });
+
+  it("captures milestones before an owner-scoped project delete and restores both on undo", async () => {
+    results.push({ data: [milestone], error: null }, { data: project, error: null });
+    const snapshot = await deleteResearchProject("owner", project);
+    expect(snapshot).toEqual({ project, milestones: [milestone] });
+    expect(calls[0]).toContainEqual(["eq", "project_id", "project"]);
+    expect(calls[1][0]).toEqual(["delete"]);
+    expect(calls[1].filter(([method]) => method === "eq")).toEqual([["eq", "id", "project"], ["eq", "user_id", "owner"]]);
+
+    calls.length = 0;
+    await restoreResearchProject("owner", snapshot);
+    expect(from.mock.calls.slice(-2)).toEqual([["research_projects"], ["research_milestones"]]);
+    expect(calls.map((log) => log[0])).toEqual([["insert", project], ["insert", [milestone]]]);
+    await expect(restoreResearchProject("owner", { project, milestones: [{ ...milestone, user_id: "other" }] }))
+      .rejects.toThrow("isn’t available");
+
+    results.push({ data: [], error: null }, { data: null, error: null });
+    await expect(deleteResearchProject("owner", project)).rejects.toThrow("changed");
   });
 });
