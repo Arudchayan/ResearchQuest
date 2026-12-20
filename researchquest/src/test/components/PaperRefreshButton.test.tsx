@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PaperRefreshButton } from "../../components/papers/PaperRefreshButton";
 import type { CrossrefPaper, Paper } from "../../types/database";
@@ -70,6 +70,67 @@ describe("PaperRefreshButton", () => {
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { id: "p1", doi: "10.1000/new" },
+    { id: "p2", doi: "10.1000/x" },
+  ])("discards a delayed lookup when the selection changes to $id / $doi", async (identity) => {
+    let resolve!: (value: CrossrefPaper) => void;
+    lookup.mockReturnValueOnce(new Promise<CrossrefPaper>((done) => { resolve = done; }));
+    const { rerender } = render(
+      <PaperRefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Refresh from DOI" }));
+    rerender(<PaperRefreshButton paper={{ ...paper, ...identity }} lookupDoi={lookup} onUpdate={onUpdate} />);
+    await act(async () => { resolve(provider); });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Refresh from DOI" })).toBeEnabled();
+  });
+
+  it("uses the latest venue when a same-DOI lookup comes back", async () => {
+    let resolve!: (value: CrossrefPaper) => void;
+    lookup.mockReturnValueOnce(new Promise<CrossrefPaper>((done) => { resolve = done; }));
+    const { rerender } = render(
+      <PaperRefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Refresh from DOI" }));
+    rerender(<PaperRefreshButton paper={{ ...paper, venue: "Newly curated venue" }} lookupDoi={lookup} onUpdate={onUpdate} />);
+    await act(async () => { resolve(provider); });
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Current: Newly curated venue")).toBeInTheDocument();
+    expect(within(dialog).getByRole("checkbox", { name: /Venue/ })).not.toBeChecked();
+    expect(within(dialog).getByRole("button", { name: "Apply selected" })).toBeDisabled();
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it("rejects a selected field edited while the preview was open", async () => {
+    const { rerender } = render(
+      <PaperRefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Refresh from DOI" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("checkbox", { name: /Venue/ })).toBeChecked();
+    rerender(<PaperRefreshButton paper={{ ...paper, venue: "Newly curated venue" }} lookupDoi={lookup} onUpdate={onUpdate} />);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Apply selected" }));
+
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("preserves intervening edits to unselected fields", async () => {
+    const { rerender } = render(
+      <PaperRefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Refresh from DOI" }));
+    const dialog = await screen.findByRole("dialog");
+    rerender(<PaperRefreshButton paper={{ ...paper, title: "New title from another tab" }} lookupDoi={lookup} onUpdate={onUpdate} />);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Apply selected" }));
+
+    expect(onUpdate).toHaveBeenCalledExactlyOnceWith("p1", { venue: "Newer Venue" });
   });
 
   it("renders nothing without a DOI or a lookup", () => {
