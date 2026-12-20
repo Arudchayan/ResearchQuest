@@ -1,0 +1,430 @@
+{
+  "$comment": "App-facing database contract compared with the migrated scratch schema by src/test/supabase/appContract.test.ts (issue #980). Regenerate by reviewing a diff, not blindly: a changed row means the frontend shape or the SQL signature moved.",
+  "tables": {
+    "tasks": {
+      "shape": "Task",
+      "source": "researchquest/src/types/database.ts",
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "notNull": true
+        },
+        "user_id": {
+          "type": "uuid",
+          "notNull": true
+        },
+        "title": {
+          "type": "text",
+          "notNull": true
+        },
+        "subtasks": {
+          "type": "jsonb",
+          "notNull": true
+        },
+        "description": {
+          "type": "text",
+          "notNull": false
+        },
+        "priority": {
+          "type": "text",
+          "notNull": true
+        },
+        "due_date": {
+          "type": "timestamptz",
+          "notNull": false
+        },
+        "completed": {
+          "type": "boolean",
+          "notNull": true
+        },
+        "category": {
+          "type": "text",
+          "notNull": false
+        },
+        "project_id": {
+          "type": "uuid",
+          "notNull": false
+        },
+        "source_idea_id": {
+          "type": "uuid",
+          "notNull": false
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "notNull": false
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "notNull": false
+        }
+      },
+      "clientOnly": []
+    },
+    "papers": {
+      "shape": "Paper",
+      "source": "researchquest/src/types/database.ts",
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "notNull": true
+        },
+        "user_id": {
+          "type": "uuid",
+          "notNull": true
+        },
+        "title": {
+          "type": "text",
+          "notNull": true
+        },
+        "authors": {
+          "type": "text[]",
+          "notNull": false
+        },
+        "doi": {
+          "type": "text",
+          "notNull": false
+        },
+        "source_url": {
+          "type": "text",
+          "notNull": false
+        },
+        "status": {
+          "type": "text",
+          "notNull": false
+        },
+        "topic_ids": {
+          "type": "text[]",
+          "notNull": false
+        },
+        "abstract": {
+          "type": "text",
+          "notNull": false
+        },
+        "publication_date": {
+          "type": "text",
+          "notNull": false
+        },
+        "venue": {
+          "type": "text",
+          "notNull": false
+        },
+        "publisher": {
+          "type": "text",
+          "notNull": false
+        },
+        "work_type": {
+          "type": "text",
+          "notNull": false
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "notNull": false
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "notNull": false
+        }
+      },
+      "clientOnly": []
+    },
+    "notes": {
+      "shape": "Note",
+      "source": "researchquest/src/types/database.ts",
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "notNull": true
+        },
+        "user_id": {
+          "type": "uuid",
+          "notNull": true
+        },
+        "title": {
+          "type": "text",
+          "notNull": false
+        },
+        "markdown_body": {
+          "type": "text",
+          "notNull": true
+        },
+        "tags": {
+          "type": "text[]",
+          "notNull": false
+        },
+        "linked_entity_ids": {
+          "type": "text[]",
+          "notNull": false
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "notNull": false
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "notNull": false
+        }
+      },
+      "clientOnly": []
+    },
+    "ideas": {
+      "shape": "Idea",
+      "source": "researchquest/src/types/database.ts",
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "notNull": true
+        },
+        "user_id": {
+          "type": "uuid",
+          "notNull": true
+        },
+        "title": {
+          "type": "text",
+          "notNull": true
+        },
+        "description": {
+          "type": "text",
+          "notNull": false
+        },
+        "stage": {
+          "type": "text",
+          "notNull": false
+        },
+        "linked_note_ids": {
+          "type": "text[]",
+          "notNull": false
+        },
+        "linked_paper_ids": {
+          "type": "text[]",
+          "notNull": false
+        },
+        "success_criteria": {
+          "type": "text",
+          "notNull": false
+        },
+        "falsification_criteria": {
+          "type": "text",
+          "notNull": false
+        },
+        "evidence_annotations": {
+          "type": "jsonb",
+          "notNull": true
+        },
+        "stage_history": {
+          "type": "jsonb",
+          "notNull": true
+        },
+        "next_review_date": {
+          "type": "date",
+          "notNull": false
+        },
+        "archived_at": {
+          "type": "timestamptz",
+          "notNull": false
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "notNull": false
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "notNull": false
+        }
+      },
+      "clientOnly": [
+        "stage_change_reason"
+      ]
+    },
+    "topics": {
+      "shape": "Topic",
+      "source": "researchquest/src/types/database.ts",
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "notNull": true
+        },
+        "user_id": {
+          "type": "uuid",
+          "notNull": true
+        },
+        "name": {
+          "type": "text",
+          "notNull": true
+        },
+        "description": {
+          "type": "text",
+          "notNull": false
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "notNull": false
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "notNull": false
+        }
+      },
+      "clientOnly": []
+    },
+    "research_goals": {
+      "shape": "ResearchGoal",
+      "source": "researchquest/src/types/database.ts",
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "notNull": true
+        },
+        "user_id": {
+          "type": "uuid",
+          "notNull": false
+        },
+        "title": {
+          "type": "text",
+          "notNull": true
+        },
+        "description": {
+          "type": "text",
+          "notNull": false
+        },
+        "target_date": {
+          "type": "date",
+          "notNull": false
+        },
+        "target_value": {
+          "type": "integer",
+          "notNull": false
+        },
+        "progress": {
+          "type": "integer",
+          "notNull": false
+        },
+        "progress_source": {
+          "type": "text",
+          "notNull": true
+        },
+        "status": {
+          "type": "text",
+          "notNull": false
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "notNull": false
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "notNull": false
+        }
+      },
+      "clientOnly": []
+    },
+    "feed_items": {
+      "shape": "FeedItem",
+      "source": "researchquest/src/types/database.ts",
+      "columns": {
+        "id": {
+          "type": "uuid",
+          "notNull": true
+        },
+        "user_id": {
+          "type": "uuid",
+          "notNull": false
+        },
+        "source_id": {
+          "type": "uuid",
+          "notNull": false
+        },
+        "type": {
+          "type": "text",
+          "notNull": false
+        },
+        "title": {
+          "type": "text",
+          "notNull": false
+        },
+        "summary": {
+          "type": "text",
+          "notNull": false
+        },
+        "url": {
+          "type": "text",
+          "notNull": false
+        },
+        "payload": {
+          "type": "jsonb",
+          "notNull": true
+        },
+        "status": {
+          "type": "text",
+          "notNull": true
+        },
+        "external_id": {
+          "type": "text",
+          "notNull": false
+        },
+        "published_at": {
+          "type": "timestamptz",
+          "notNull": false
+        },
+        "created_at": {
+          "type": "timestamptz",
+          "notNull": false
+        },
+        "updated_at": {
+          "type": "timestamptz",
+          "notNull": false
+        }
+      },
+      "clientOnly": []
+    }
+  },
+  "functions": [
+    {
+      "name": "award_achievement_xp",
+      "args": "p_achievement_type text, p_xp integer, p_title text, p_description text",
+      "returns": "TABLE(total_xp integer, current_level integer, xp_credited integer, is_duplicate boolean)",
+      "caller": "researchquest/src/utils/gamification.ts"
+    },
+    {
+      "name": "award_xp",
+      "args": "p_uid uuid, p_delta integer, p_idempotency_key text, p_action text, p_entity_id text, p_local_day date, p_duration_minutes integer",
+      "returns": "TABLE(total_xp integer, current_level integer, current_streak integer, longest_streak integer, last_activity_date date, notes_count integer, papers_count integer, tasks_completed_count integer, papers_with_insights_count integer, streak_freeze_tokens integer, xp_credited integer, is_duplicate boolean)",
+      "caller": "researchquest/src/utils/gamification.ts"
+    },
+    {
+      "name": "global_search",
+      "args": "search_user_id uuid, search_query text, limit_count integer",
+      "returns": "TABLE(entity_type text, entity_id uuid, title text, snippet text, rank real, updated_at timestamp with time zone)",
+      "caller": "researchquest/src/lib/apiGateway.ts"
+    },
+    {
+      "name": "grant_achievements",
+      "args": "",
+      "returns": "TABLE(badge_type text, badge_title text, badge_xp integer, total_xp integer, current_level integer)",
+      "caller": "researchquest/src/utils/achievementGrant.ts"
+    },
+    {
+      "name": "research_clear_if_current",
+      "args": "p_attempt_id uuid, p_fingerprint text",
+      "returns": "text",
+      "caller": "researchquest/src/utils/clearBackup.ts"
+    },
+    {
+      "name": "research_clear_snapshot",
+      "args": "",
+      "returns": "jsonb",
+      "caller": "researchquest/src/utils/clearBackup.ts"
+    },
+    {
+      "name": "restore_project_backup_pair",
+      "args": "p_source_owner uuid, p_projects jsonb, p_milestones jsonb",
+      "returns": "jsonb",
+      "caller": "researchquest/src/utils/import.ts"
+    },
+    {
+      "name": "save_idea_with_links",
+      "args": "p_user_id uuid, p_idea_id uuid, p_title text, p_description text, p_stage text, p_linked_note_ids text[], p_linked_paper_ids text[], p_stage_reason text, p_details jsonb",
+      "returns": "ideas",
+      "caller": "researchquest/src/hooks/useIdeas.ts"
+    }
+  ]
+}
