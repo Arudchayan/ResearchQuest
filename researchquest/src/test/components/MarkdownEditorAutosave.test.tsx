@@ -97,4 +97,68 @@ describe("MarkdownEditor autosave dirty-check", () => {
 
     expect(useAppStore.getState().notes[0]?.title).toBe("Flushed title");
   });
+
+  it("stores only real tags from eligible Markdown text", () => {
+    render(<MarkdownEditor />);
+    const body = "#real-tag\n```\n#example\n```\nhttps://example.com/p#frag";
+    fireEvent.change(screen.getByTestId("codemirror-mock"), { target: { value: body } });
+    act(() => {
+      vi.advanceTimersByTime(1200);
+    });
+    expect(useAppStore.getState().notes[0]?.tags).toEqual(["real-tag"]);
+  });
+
+  it("shows unsaved changes immediately and Saved only after the write is acknowledged", async () => {
+    render(<MarkdownEditor />);
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId("codemirror-mock"), { target: { value: "Edited body" } });
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1200);
+    });
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+  });
+
+  it("Save now writes the latest draft once and the shortcut prevents the browser default", async () => {
+    render(<MarkdownEditor />);
+    const area = screen.getByTestId("codemirror-mock");
+    fireEvent.change(area, { target: { value: "Edited body" } });
+
+    const saveNow = screen.getByRole("button", { name: "Save now" });
+    expect(saveNow).toBeEnabled();
+    const notAllowed = fireEvent.keyDown(area, { key: "s", ctrlKey: true });
+    expect(notAllowed).toBe(false); // defaultPrevented
+    await act(async () => { await Promise.resolve(); });
+    expect(useAppStore.getState().notes[0]?.markdown_body).toBe("Edited body");
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(saveNow).toBeDisabled();
+
+    // The pending debounce must not write the same revision a second time.
+    const before = useAppStore.getState().notes[0];
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(useAppStore.getState().notes[0]).toBe(before);
+  });
+
+  it("names the 100,000 character cap for an over-limit draft, keeps it, and saves once reduced", async () => {
+    render(<MarkdownEditor />);
+    const area = screen.getByTestId("codemirror-mock");
+    fireEvent.change(area, { target: { value: "x".repeat(101000) } });
+
+    expect(screen.getByTestId("note-size-notice")).toHaveTextContent("1,000 characters over the 100,000 character limit");
+    expect(screen.getByText("Too long to save")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save now" })).toBeDisabled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(useAppStore.getState().notes[0]?.markdown_body).toBe("Kept body");
+    expect((area as HTMLTextAreaElement).value).toHaveLength(101000);
+
+    fireEvent.change(area, { target: { value: "y".repeat(99000) } });
+    expect(screen.getByTestId("note-size-notice")).toHaveTextContent("1,000 of 100,000 characters remaining");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(useAppStore.getState().notes[0]?.markdown_body).toHaveLength(99000);
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+  });
 });

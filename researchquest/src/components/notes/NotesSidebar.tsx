@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useFilteredList } from "../../hooks/useFilteredList";
+import { displayNoteTitle } from "../../utils/text";
 import { logger } from "../../utils/logger";
 import {
   convertNotesToCSV,
@@ -48,10 +49,19 @@ interface NotesSidebarProps {
   readonly isCreating: boolean;
   readonly isMobileEditorOpen: boolean;
   readonly listRef: Ref<HTMLElement>;
+  /** Ask the list to scroll a logical row into view and focus it (e.g. after mobile Back). */
+  readonly focusRequest?: NoteFocusRequest | null;
   readonly onCreateNote: () => void;
   readonly onSelectNote: (note: Note, keyboardActivation: boolean) => void;
   readonly onDeleteNote: (noteId: string) => void;
 }
+
+export interface NoteFocusRequest {
+  readonly noteId: string;
+  readonly nonce: number;
+}
+
+const FOCUS_RETRY_FRAMES = 12;
 
 function compareNotes(sortOption: SortOption, a: Note, b: Note): number {
   const firstTitle = a.title || "";
@@ -76,6 +86,7 @@ export function NotesSidebar({
   isCreating,
   isMobileEditorOpen,
   listRef,
+  focusRequest = null,
   onCreateNote,
   onSelectNote,
   onDeleteNote,
@@ -110,6 +121,62 @@ export function NotesSidebar({
       });
     }
   }, [isMobileEditorOpen, rowVirtualizer]);
+
+  const [positionAnnouncement, setPositionAnnouncement] = useState("");
+  const frameRef = useRef(0);
+  // Target of an in-flight focus move, so key repeats before it lands continue from it.
+  const pendingIndexRef = useRef<number | null>(null);
+  useEffect(() => () => cancelAnimationFrame(frameRef.current), []);
+
+  // Scroll the logical row into view, then focus it once the virtualizer has
+  // mounted it. Bounded so a row that never mounts cannot loop forever.
+  const focusNoteRow = useCallback((index: number, onMissing?: () => void) => {
+    const target = filteredNotes[index];
+    if (!target) { pendingIndexRef.current = null; onMissing?.(); return; }
+    pendingIndexRef.current = index;
+    if (typeof rowVirtualizer.scrollToIndex === "function") rowVirtualizer.scrollToIndex(index, { align: "auto" });
+    cancelAnimationFrame(frameRef.current);
+    let frames = 0;
+    const attempt = () => {
+      const button = Array.from(parentRef.current?.querySelectorAll<HTMLElement>("[data-note-card]") ?? [])
+        .find((element) => element.dataset["noteCard"] === target.id);
+      if (button) {
+        button.focus();
+        pendingIndexRef.current = null;
+        setPositionAnnouncement(`Note ${index + 1} of ${filteredNotes.length}: ${displayNoteTitle(target)}`);
+        return;
+      }
+      if (++frames >= FOCUS_RETRY_FRAMES) { pendingIndexRef.current = null; onMissing?.(); return; }
+      frameRef.current = requestAnimationFrame(attempt);
+    };
+    frameRef.current = requestAnimationFrame(attempt);
+  }, [filteredNotes, rowVirtualizer]);
+
+  const lastFocusNonce = useRef<number | null>(null);
+  useEffect(() => {
+    if (!focusRequest || lastFocusNonce.current === focusRequest.nonce) return;
+    lastFocusNonce.current = focusRequest.nonce;
+    const fallback = () => searchInputRef.current?.focus();
+    focusNoteRow(filteredNotes.findIndex((note) => note.id === focusRequest.noteId), fallback);
+  }, [focusRequest, filteredNotes, focusNoteRow]);
+
+  const handleListKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const card = (event.target as HTMLElement).closest<HTMLElement>("[data-note-card]");
+    if (!card) return;
+    const focusedIndex = filteredNotes.findIndex((note) => note.id === card.dataset["noteCard"]);
+    const current = pendingIndexRef.current ?? focusedIndex;
+    if (current < 0) return;
+    const last = filteredNotes.length - 1;
+    const next = event.key === "ArrowDown" ? Math.min(current + 1, last)
+      : event.key === "ArrowUp" ? Math.max(current - 1, 0)
+      : event.key === "Home" ? 0
+      : event.key === "End" ? last
+      : null;
+    if (next === null) return;
+    event.preventDefault();
+    if (next !== current || pendingIndexRef.current !== null) focusNoteRow(next);
+  };
 
   const handleExport = (format: "markdown" | "csv" | "json") => {
     if (filteredNotes.length === 0) {
@@ -181,16 +248,18 @@ export function NotesSidebar({
         {notesLoading && notes.length === 0 ? (
           <div className="p-4"><ListSkeleton count={6} itemType="note" /></div>
         ) : filteredNotes.length === 0 ? !notesSyncError && (
-          <NotesEmptyState searchQuery={searchQuery} isCreating={isCreating} onCreateNote={onCreateNote} />
+          <NotesEmptyState searchQuery={searchQuery} selectedTag={selectedTag} isCreating={isCreating} onCreateNote={onCreateNote} onClearTag={() => setSelectedTag(null)} />
         ) : (
-          <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: "relative" }}>
+          <div role="list" aria-label="Note results" aria-describedby="notes-list-keys" onKeyDown={handleListKeyDown} style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: "relative" }}>
             {rowVirtualizer.getVirtualItems().map((virtualRow) => {
               const note = filteredNotes[virtualRow.index];
-              return note ? <div key={note.id} ref={rowVirtualizer.measureElement} data-index={virtualRow.index} style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }} className="border-b border-border-subtle"><NoteCard note={note} isSelected={selectedNote?.id === note.id} highlightQuery={searchQuery} onSelect={onSelectNote} onDelete={onDeleteNote} /></div> : null;
+              return note ? <div key={note.id} role="listitem" aria-posinset={virtualRow.index + 1} aria-setsize={filteredNotes.length} ref={rowVirtualizer.measureElement} data-index={virtualRow.index} style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }} className="border-b border-border-subtle"><NoteCard note={note} isSelected={selectedNote?.id === note.id} highlightQuery={searchQuery} onSelect={onSelectNote} onDelete={onDeleteNote} /></div> : null;
             })}
           </div>
         )}
       </div>
+      <p id="notes-list-keys" className="sr-only">Use Up and Down arrow keys to move between notes, Home and End for the first and last.</p>
+      <div className="sr-only" aria-live="polite" data-testid="note-position-announcement">{positionAnnouncement}</div>
       <LibraryLoadOlder table="notes" />
     </aside>
   );
@@ -200,6 +269,9 @@ function ExportOption({ icon: Icon, label, onSelect }: { readonly icon: typeof F
   return <DropdownMenu.Item onSelect={onSelect} className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-secondary outline-hidden transition-colors data-highlighted:bg-bg-elevated data-highlighted:text-text-primary"><Icon className="h-4 w-4" />{label}</DropdownMenu.Item>;
 }
 
-function NotesEmptyState({ searchQuery, isCreating, onCreateNote }: { readonly searchQuery: string; readonly isCreating: boolean; readonly onCreateNote: () => void }) {
+function NotesEmptyState({ searchQuery, selectedTag, isCreating, onCreateNote, onClearTag }: { readonly searchQuery: string; readonly selectedTag: string | null; readonly isCreating: boolean; readonly onCreateNote: () => void; readonly onClearTag: () => void }) {
+  if (selectedTag && !searchQuery) {
+    return <div className="flex h-full min-h-64 flex-col items-center justify-center p-6 text-center" role="status" aria-live="polite"><div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-bg-elevated"><FileText className="h-6 w-6 text-text-tertiary" aria-hidden="true" /></div><h2 className="text-body-lg font-semibold text-text-primary">No notes match that tag</h2><p className="mt-1 max-w-xs text-small text-text-secondary">No notes are tagged #{selectedTag}. Your other notes are still here.</p><Button type="button" onClick={onClearTag} size="sm" variant="outline" className="mt-4">Clear tag filter</Button></div>;
+  }
   return <div className="flex h-full min-h-64 flex-col items-center justify-center p-6 text-center" role="status" aria-live="polite"><div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-bg-elevated"><FileText className="h-6 w-6 text-text-tertiary" aria-hidden="true" /></div><h2 className="text-body-lg font-semibold text-text-primary">{searchQuery ? "No matches found" : "No notes yet"}</h2><p className="mt-1 max-w-xs text-small text-text-secondary">{searchQuery ? "Try a different keyword or clear your search." : "Create your first note to get started"}</p>{!searchQuery && <Button type="button" onClick={onCreateNote} disabled={isCreating} size="sm" className="mt-4"><Plus className="h-3.5 w-3.5" aria-hidden="true" />Create Note</Button>}</div>;
 }
