@@ -35,7 +35,8 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { PageHeader } from "../ui/PageHeader";
 import type { TaskFilter, TaskPriority, TaskCategory, SortOption } from "./taskTypes";
-import { PRIORITIES, CATEGORIES, PRIORITY_ORDER } from "./taskTypes";
+import { PRIORITIES, CATEGORIES } from "./taskTypes";
+import { compareTasks } from "./taskSort";
 import { taskSubtasks, validTaskSubtasks } from "../../utils/taskSubtasks";
 import { SubtaskEditor } from "./SubtaskEditor";
 import { TaskCard, isOverdue } from "./TaskCard";
@@ -181,39 +182,7 @@ export function TaskManager() {
       task.completed ? "completed done" : "pending active",
       task.due_date ?? "",
     ].join(" "), []),
-    useCallback((a: Task, b: Task) => {
-      if (sortOption === "priority") {
-        if (a.completed !== b.completed) {
-          return Number(a.completed) - Number(b.completed);
-        }
-        const priorityDiff =
-          PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
-        if (priorityDiff !== 0) {
-          return priorityDiff;
-        }
-        // ⚡ PERFORMANCE OPTIMIZATION: Use string comparison for ISO dates
-        // instead of parsing Date objects inside the sort callback.
-        const aDue = a.due_date || "9999-12-31";
-        const bDue = b.due_date || "9999-12-31";
-        if (aDue !== bDue) {
-          return aDue > bDue ? 1 : -1;
-        }
-        return b.created_at > a.created_at ? 1 : -1;
-      }
-
-      if (sortOption === "recent") {
-        // Optimization: Use string comparison for ISO dates
-        return b.created_at > a.created_at ? 1 : -1;
-      }
-
-      // Optimization: Use string comparison for ISO dates
-      const aDue = a.due_date || "9999-12-31";
-      const bDue = b.due_date || "9999-12-31";
-      if (aDue !== bDue) {
-        return aDue > bDue ? 1 : -1;
-      }
-      return a.created_at > b.created_at ? 1 : -1;
-    }, [sortOption]),
+    useCallback((a: Task, b: Task) => compareTasks(a, b, sortOption), [sortOption]),
     useCallback((task: Task) => {
       const matchesFilter =
         filter === "all" ||
