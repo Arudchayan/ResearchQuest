@@ -108,6 +108,7 @@ export function TopicDetailView({
   const [isEditing, setIsEditing] = useState(false);
   const { confirm: confirmDialog, isOpen, config } = useConfirmDialog();
   const [userId, setUserId] = useState<string | null>(null);
+  const [authResolved, setAuthResolved] = useState(false);
   const [snapshot, setSnapshot] = useState<AssociationSnapshot | null>(null);
   const [briefScope, setBriefScope] = useState<string | null>(null);
   const exportTrigger = useRef<HTMLButtonElement>(null);
@@ -116,7 +117,8 @@ export function TopicDetailView({
   const scope = JSON.stringify([userId, topic.id]);
   const current = snapshot?.scope === scope ? snapshot : null;
   const { notes, papers, ideas, errors: associationErrors } = current ?? EMPTY_ASSOCIATIONS;
-  const loadingAssociations = Boolean(userId && (!current || current.loading));
+  // Until the account resolves, the links are unknown rather than empty.
+  const loadingAssociations = !authResolved || Boolean(userId && (!current || current.loading));
   const briefOpen = briefScope === scope;
 
   const { quests, questsLoading, refreshQuests, advanceQuest } = useTopics(
@@ -138,7 +140,8 @@ export function TopicDetailView({
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
       setUserId(data.user?.id ?? null);
-    });
+      setAuthResolved(true);
+    }, () => setAuthResolved(true));
   }, []);
 
   useEffect(() => {
@@ -150,7 +153,12 @@ export function TopicDetailView({
   const loadAssociations = useCallback(async () => {
     const request = ++associationRequest.current;
     if (!userId) return;
-    setSnapshot({ ...EMPTY_ASSOCIATIONS, scope, loading: true });
+    // Keep links that are already known visible while a refresh is in flight.
+    setSnapshot((prev) =>
+      prev?.scope === scope
+        ? { ...prev, loading: true }
+        : { ...EMPTY_ASSOCIATIONS, scope, loading: true },
+    );
     try {
       const fetchIds = async (
         table: string,
@@ -207,13 +215,17 @@ export function TopicDetailView({
       ]);
 
       if (request !== associationRequest.current) return;
-      setSnapshot({
-        scope,
-        loading: false,
-        notes: notesData.items,
-        papers: papersData.items,
-        ideas: ideasData.items,
-        errors: { notes: notesData.error, papers: papersData.error, ideas: ideasData.error },
+      // A failed refresh keeps the last known links for that record type.
+      setSnapshot((prev) => {
+        const known = prev?.scope === scope ? prev : null;
+        return {
+          scope,
+          loading: false,
+          notes: notesData.error && known ? known.notes : notesData.items,
+          papers: papersData.error && known ? known.papers : papersData.items,
+          ideas: ideasData.error && known ? known.ideas : ideasData.items,
+          errors: { notes: notesData.error, papers: papersData.error, ideas: ideasData.error },
+        };
       });
     } catch (error) {
       if (request !== associationRequest.current) return;
@@ -222,11 +234,12 @@ export function TopicDetailView({
           ? error.message
           : "Unable to load linked work. Please try again.";
       logger.error("Failed to load topic associations", error);
-      setSnapshot({
-        ...EMPTY_ASSOCIATIONS,
+      setSnapshot((prev) => ({
+        ...(prev?.scope === scope ? prev : EMPTY_ASSOCIATIONS),
         scope,
+        loading: false,
         errors: { notes: message, papers: message, ideas: message },
-      });
+      }));
     }
   }, [scope, topic.id, userId]);
 
@@ -319,7 +332,7 @@ export function TopicDetailView({
       {
         label: "Notes",
         recordedCount: topic.note_count,
-        displayCount: associationErrors.notes ? topic.note_count : notes.length,
+        displayCount: notes.length > 0 || (!loadingAssociations && !associationErrors.notes) ? notes.length : topic.note_count,
         error: associationErrors.notes,
         items: notes,
         icon: FileText,
@@ -328,7 +341,7 @@ export function TopicDetailView({
       {
         label: "Papers",
         recordedCount: topic.paper_count,
-        displayCount: associationErrors.papers ? topic.paper_count : papers.length,
+        displayCount: papers.length > 0 || (!loadingAssociations && !associationErrors.papers) ? papers.length : topic.paper_count,
         error: associationErrors.papers,
         items: papers,
         icon: BookOpen,
@@ -337,7 +350,7 @@ export function TopicDetailView({
       {
         label: "Ideas",
         recordedCount: topic.idea_count,
-        displayCount: associationErrors.ideas ? topic.idea_count : ideas.length,
+        displayCount: ideas.length > 0 || (!loadingAssociations && !associationErrors.ideas) ? ideas.length : topic.idea_count,
         error: associationErrors.ideas,
         items: ideas,
         icon: Lightbulb,
@@ -349,6 +362,7 @@ export function TopicDetailView({
       notes,
       papers,
       associationErrors,
+      loadingAssociations,
       topic.idea_count,
       topic.note_count,
       topic.paper_count,
@@ -717,12 +731,12 @@ export function TopicDetailView({
                     </button>
                   )}
                 </div>
-                {loadingAssociations ? (
+                {loadingAssociations && items.length === 0 ? (
                   <div className="space-y-2" role="status" aria-label={`Loading linked ${label.toLowerCase()}`}>
                     <Skeleton className="h-10 w-full" />
                     <Skeleton className="h-10 w-4/5" />
                   </div>
-                ) : error ? (
+                ) : error && items.length === 0 ? (
                   <InlineError
                     message={`Could not load linked ${label.toLowerCase()}. ${error}`}
                     onRetry={() => void loadAssociations()}
@@ -733,6 +747,14 @@ export function TopicDetailView({
                   </p>
                 ) : (
                   <ul className="space-y-2">
+                    {error && (
+                      <li>
+                        <InlineError
+                          message={`Could not refresh linked ${label.toLowerCase()}; showing the last known links. ${error}`}
+                          onRetry={() => void loadAssociations()}
+                        />
+                      </li>
+                    )}
                     {items.slice(0, 3).map((item) => (
                       <li key={item.id}>
                         <button
