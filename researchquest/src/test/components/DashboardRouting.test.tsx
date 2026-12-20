@@ -172,11 +172,9 @@ describe("parseRoute", () => {
     expect(r).toMatchObject({ view: "papers", itemId: "abc-123", isValid: true });
   });
 
-  it("parses view with extra segments (drops extra path parts)", () => {
-    // /dashboard/notes → view="dashboard", itemId="notes"
-    // The extra "notes" segment is consumed as itemId, not an error.
+  it("rejects an item suffix on a view with no detail route", () => {
     const r = parseRoute("/dashboard/notes");
-    expect(r).toMatchObject({ view: "dashboard", itemId: "notes", isValid: true });
+    expect(r).toEqual({ view: null, itemId: null, isValid: false });
   });
 
   it.each([

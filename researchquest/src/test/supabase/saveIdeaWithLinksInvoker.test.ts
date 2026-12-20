@@ -1,6 +1,6 @@
 /**
  * Static audit for the effective save_idea_with_links definition
- * (1765500000_save_idea_with_links_invoker).
+ * (1796912607_idea_research_details, which extends 1765500000's invoker form).
  *
  * Advisor 0029 flagged public.save_idea_with_links as a SECURITY DEFINER RPC
  * executable by `authenticated`. The last CREATE FUNCTION in migration order
@@ -18,7 +18,7 @@ const testDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(testDir, "..", "..", "..", "..");
 const migrationsDir = path.join(repoRoot, "supabase", "migrations");
 const SIGNATURE =
-  /public\.save_idea_with_links\s*\(\s*uuid\s*,\s*uuid\s*,\s*text\s*,\s*text\s*,\s*text\s*,\s*text\[\]\s*,\s*text\[\]\s*\)/i;
+  /public\.save_idea_with_links\s*\(\s*uuid\s*,\s*uuid\s*,\s*text\s*,\s*text\s*,\s*text\s*,\s*text\[\]\s*,\s*text\[\]\s*,\s*text\s*,\s*jsonb\s*\)/i;
 
 async function loadMigrations(): Promise<Array<{ name: string; sql: string }>> {
   const names = (await readdir(migrationsDir))
@@ -52,9 +52,37 @@ async function effectiveDefinition(): Promise<{ file: string; sql: string }> {
 }
 
 describe("save_idea_with_links (effective definition)", () => {
-  it("is defined last by the invoker migration", async () => {
+  it("is defined last by the idea research details migration", async () => {
     const def = await effectiveDefinition();
-    expect(def.file).toBe("1765500000_save_idea_with_links_invoker.sql");
+    expect(def.file).toBe("1796912607_idea_research_details.sql");
+  });
+
+  it("drops the previous 7-argument overload so named RPC calls stay unambiguous", async () => {
+    const migrations = await loadMigrations();
+    const migration = migrations.find(
+      (file) => file.name === "1796912607_idea_research_details.sql",
+    );
+    expect(migration?.sql).toMatch(
+      /DROP\s+FUNCTION\s+IF\s+EXISTS\s+public\.save_idea_with_links\s*\(\s*uuid\s*,\s*uuid\s*,\s*text\s*,\s*text\s*,\s*text\s*,\s*text\[\]\s*,\s*text\[\]\s*\)/i,
+    );
+  });
+
+  it("appends a stage event only when the stage changes and keeps absent details", async () => {
+    const { sql } = await effectiveDefinition();
+    expect(sql).toMatch(/p_stage_reason\s+text\s+DEFAULT\s+NULL/i);
+    expect(sql).toMatch(/p_details\s+jsonb\s+DEFAULT\s+NULL/i);
+    expect(sql).toMatch(
+      /IF\s+p_idea_id\s+IS\s+NOT\s+NULL\s+AND\s+existing\.stage\s+IS\s+DISTINCT\s+FROM\s+next_stage\s+THEN/i,
+    );
+    for (const key of [
+      "success_criteria",
+      "falsification_criteria",
+      "next_review_date",
+      "archived_at",
+      "evidence_annotations",
+    ]) {
+      expect(sql).toContain(`details ? '${key}'`);
+    }
   });
 
   it("runs as SECURITY INVOKER with an empty pinned search_path", async () => {
@@ -76,6 +104,8 @@ describe("save_idea_with_links (effective definition)", () => {
       /p_stage\s+text\s+DEFAULT\s+'Seed'/i,
       /p_linked_note_ids\s+text\[\]\s+DEFAULT\s+NULL/i,
       /p_linked_paper_ids\s+text\[\]\s+DEFAULT\s+NULL/i,
+      /p_stage_reason\s+text\s+DEFAULT\s+NULL/i,
+      /p_details\s+jsonb\s+DEFAULT\s+NULL/i,
     ]) {
       expect(sql).toMatch(param);
     }
@@ -116,7 +146,7 @@ describe("save_idea_with_links (effective definition)", () => {
   it("revokes EXECUTE from PUBLIC and anon and grants authenticated", async () => {
     const migrations = await loadMigrations();
     const migration = migrations.find(
-      (file) => file.name === "1765500000_save_idea_with_links_invoker.sql",
+      (file) => file.name === "1796912607_idea_research_details.sql",
     );
     expect(migration).toBeDefined();
     const statements = migration!.sql.split(";");

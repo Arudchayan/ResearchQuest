@@ -23,6 +23,13 @@ vi.mock("lucide-react", () => ({
   Loader: () => <span>LoaderIcon</span>,
   ListTodo: () => <span>ListTodoIcon</span>,
   PenLine: () => <span>PenLineIcon</span>,
+  Archive: () => <span>ArchiveIcon</span>,
+  ArchiveRestore: () => <span>ArchiveRestoreIcon</span>,
+  CalendarClock: () => <span>CalendarClockIcon</span>,
+  BookOpen: () => <span>BookOpenIcon</span>,
+  Link2Off: () => <span>Link2OffIcon</span>,
+  Pencil: () => <span>PencilIcon</span>,
+  CheckCircle2: () => <span>CheckCircle2Icon</span>,
 }));
 
 // Mock sub-components

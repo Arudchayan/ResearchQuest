@@ -8,6 +8,8 @@ import {
 import { CollectionExportMenu } from "../ui/CollectionExportMenu";
 import { Button } from "../ui/button";
 import type { IdeaExportFormat, IdeaSortOption } from "./ideaBoardData";
+import type { IdeaBoardView } from "./IdeaBoardViews";
+import { cn } from "../../lib/utils";
 
 interface HeaderActionsProps {
   onExport: (format: IdeaExportFormat) => void;
@@ -26,6 +28,45 @@ export function IdeaBoardHeaderActions({
         New Idea
       </Button>
     </>
+  );
+}
+
+interface ViewTabsProps {
+  view: IdeaBoardView;
+  setView: (view: IdeaBoardView) => void;
+  counts: { review: number; archived: number };
+}
+
+export function IdeaBoardViewTabs({ view, setView, counts }: ViewTabsProps) {
+  const tabs: { id: IdeaBoardView; label: string; count?: number }[] = [
+    { id: "board", label: "Board" },
+    { id: "review", label: "Review", count: counts.review },
+    { id: "archived", label: "Archived", count: counts.archived },
+  ];
+  return (
+    <div
+      role="group"
+      aria-label="Idea views"
+      className="flex gap-2 border-b border-border-subtle bg-bg-surface px-4 pt-3 sm:px-4"
+    >
+      {tabs.map((tab) => (
+        <button
+          key={tab.id}
+          type="button"
+          aria-pressed={view === tab.id}
+          onClick={() => setView(tab.id)}
+          className={cn(
+            "-mb-px rounded-t-control border-b-2 px-3 py-2 text-small font-medium focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+            view === tab.id
+              ? "border-primary-500 text-text-primary"
+              : "border-transparent text-text-secondary hover:text-text-primary",
+          )}
+        >
+          {tab.label}
+          {tab.count !== undefined && tab.count > 0 ? ` (${tab.count})` : ""}
+        </button>
+      ))}
+    </div>
   );
 }
 
