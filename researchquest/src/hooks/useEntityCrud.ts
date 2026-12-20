@@ -183,6 +183,13 @@ export interface EntityCrudConfig<
   /** "before" (default): auth checked before the optimistic write. "after": write first, revert if unauthenticated. */
   updateGuard?: "before" | "after";
 
+  /**
+   * Assign the new row's id in the browser and keep it across retries of an
+   * interrupted create, reconciling that id before inserting again (#1060).
+   * Only for entities whose insert primitive accepts an `id` column.
+   */
+  clientAssignedId?: boolean;
+
   /** Re-sync the selected entity when a failed delete is reverted. */
   resyncSelectedOnDeleteRevert?: boolean;
   /** Refetch when an update targets an id not present in the store. */
@@ -248,6 +255,11 @@ export function useEntityCrud<
   const mutationSeqRef = useRef(
     new Map<string, { latest: number; pending: number; fields: Map<string, number> }>(),
   );
+
+  // Id held for a create whose outcome is unknown (network drop, thrown
+  // error), keyed by the payload it belongs to so only an identical retry
+  // reuses it.
+  const pendingCreateRef = useRef<{ key: string; id: string } | null>(null);
 
   const items = useAppStore(config.items);
   const loading = useAppStore(config.loading);
@@ -379,9 +391,40 @@ export function useEntityCrud<
       if (prepared === null) return null;
       const unwrapped = unwrapPrepared(prepared);
       if (unwrapped === null) return null;
-      const { payload, warning } = unwrapped;
+      const { warning } = unwrapped;
+      let payload = unwrapped.payload;
 
-      const result = await (cfg.insert ?? insertPrimitive)(payload);
+      let pending: { key: string; id: string } | null = null;
+      let reconciled: CrudResult<T> | null = null;
+      if (cfg.clientAssignedId) {
+        const key = JSON.stringify(payload);
+        const held = pendingCreateRef.current;
+        const retrying = held !== null && held.key === key;
+        pending = retrying ? held : { key, id: crypto.randomUUID() };
+        pendingCreateRef.current = pending;
+        payload = { ...payload, id: pending.id };
+        if (retrying) {
+          // The earlier attempt may have committed: adopt that row instead of inserting a second one.
+          const existing = await supabase
+            .from(cfg.tableName)
+            .select()
+            .eq("id", pending.id)
+            .eq("user_id", cfg.userId)
+            .maybeSingle();
+          if (!existing.error && existing.data) {
+            reconciled = { data: existing.data as T, error: null };
+          }
+        }
+      }
+
+      // A thrown insert leaves the held id in place for the retry.
+      const result =
+        reconciled ?? (await (cfg.insert ?? insertPrimitive)(payload));
+      if (pending && (!result.error || result.error.code)) {
+        // Success, or a definite server rejection: nothing to reconcile later.
+        // A transport failure carries no code, so its id is kept for the retry.
+        pendingCreateRef.current = null;
+      }
       if (result.error) {
         handleError("create", result.error);
         return null;
