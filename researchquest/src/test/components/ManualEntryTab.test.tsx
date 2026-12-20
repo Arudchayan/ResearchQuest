@@ -17,6 +17,14 @@ function renderTab(errors: any = {}) {
       setManualDoi={vi.fn()}
       manualUrl=""
       setManualUrl={vi.fn()}
+      manualYear=""
+      setManualYear={vi.fn()}
+      manualVenue=""
+      setManualVenue={vi.fn()}
+      manualType=""
+      setManualType={vi.fn()}
+      manualAbstract=""
+      setManualAbstract={vi.fn()}
       onAdd={vi.fn()}
       loading={false}
       errors={errors}
@@ -69,6 +77,9 @@ describe("ManualEntryTab presentational", () => {
     expect(
       screen.getByPlaceholderText(/https:\/\/example\.com\/paper/i),
     ).toHaveAttribute("maxLength", "500");
+    expect(screen.getByLabelText("Publication year")).toHaveAttribute("maxLength", "4");
+    expect(screen.getByLabelText("Venue")).toHaveAttribute("maxLength", "500");
+    expect(screen.getByLabelText("Abstract")).toHaveAttribute("maxLength", "5000");
   });
 
   it("renders aria-live character counters", () => {
@@ -81,7 +92,7 @@ describe("ManualEntryTab presentational", () => {
   });
 
   it("marks invalid fields with aria-invalid and describedby errors", () => {
-    renderTab({ title: "Title is required", doi: "Bad DOI" });
+    renderTab({ title: "Title is required", doi: "Bad DOI", year: "Bad year" });
     const title = screen.getByPlaceholderText(/enter paper title/i);
     expect(title).toHaveAttribute("aria-invalid", "true");
     expect(title.getAttribute("aria-describedby")).toContain(
@@ -89,6 +100,8 @@ describe("ManualEntryTab presentational", () => {
     );
     expect(screen.getByText("Title is required")).toBeInTheDocument();
     expect(screen.getByText("Bad DOI")).toBeInTheDocument();
+    expect(screen.getByLabelText("Publication year")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Bad year")).toBeInTheDocument();
   });
 });
 

@@ -1,9 +1,13 @@
+import { ACHIEVEMENT_FOCUS_MIN_SECONDS, eligibleAchievements } from "./achievements";
 import { todayKey } from "./time";
 
 type Row = Record<string, unknown>;
-type Activity = { papers?: Row[]; notes?: Row[]; tasks?: Row[]; daily_logs?: Row[] };
+type Activity = { papers?: Row[]; notes?: Row[]; tasks?: Row[]; daily_logs?: Row[]; focus_sessions?: Row[] };
 
-/** Derive demo display state only. No award row, XP, or date is written. */
+/**
+ * Derive demo display state only, with the same rules as the
+ * grant_achievements RPC. No award row, XP, or date is written.
+ */
 export function demoBadgeEligibility(data: Activity, owner: string, now = new Date()): string[] {
   const owned = (rows?: Row[]) => Array.isArray(rows) ? rows.filter((row) => row?.user_id === owner) : [];
   const papers = owned(data.papers);
@@ -18,12 +22,14 @@ export function demoBadgeEligibility(data: Activity, owner: string, now = new Da
     day.setDate(day.getDate() - 1);
   }
 
-  const earned: string[] = [];
-  if (papers.length >= 1) earned.push("first_paper");
-  if (streak >= 7) earned.push("research_streak_7");
-  if (owned(data.notes).length >= 50) earned.push("note_master");
-  if (owned(data.tasks).filter((row) => row.completed === true).length >= 25) earned.push("task_warrior");
-  if (papers.filter((row) => typeof row.key_insights === "string" && row.key_insights.trim()).length >= 10)
-    earned.push("insight_collector");
-  return earned;
+  return eligibleAchievements({
+    papers: papers.length,
+    insight_papers: papers.filter((row) => typeof row.key_insights === "string" && row.key_insights.trim()).length,
+    notes: owned(data.notes).length,
+    tasks_completed: owned(data.tasks).filter((row) => row.completed === true).length,
+    focus_sessions: owned(data.focus_sessions)
+      .filter((row) => Number(row.duration_seconds) >= ACHIEVEMENT_FOCUS_MIN_SECONDS).length,
+    active_days: days.size,
+    streak,
+  });
 }

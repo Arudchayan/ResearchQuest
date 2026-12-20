@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
 
 async function limitLibraryList(
   context: BrowserContext,
-  options: { deferLookup?: boolean; failFirstLookup?: boolean } = {},
+  options: { deferLookup?: boolean; failFirstLookup?: boolean; denyLookup?: boolean } = {},
 ) {
   // Force the current signed-in list window in a disposable, signed-out demo.
   // ID reads still work because the fake server's range follows its filters.
@@ -41,10 +41,14 @@ async function limitLibraryList(
           };
           const maybeSingle = query.maybeSingle.bind(query);
           query.maybeSingle = async () => {
+            if (${options.denyLookup === true}) {
+              window.__olderLibraryReads.push({ table, ...filters });
+              return { data: null, error: { message: "Not permitted", code: "42501" }, status: 403 };
+            }
             if (${options.failFirstLookup === true} && !window.__failedOlderLibraryRead) {
               window.__failedOlderLibraryRead = true;
               window.__olderLibraryReads.push({ table, ...filters });
-              return { data: null, error: { message: "Failed to fetch", code: "" } };
+              return { data: null, error: { message: "Failed to fetch", code: "" }, status: 503 };
             }
             const result = await maybeSingle();
             window.__olderLibraryReads.push({ table, ...filters });
@@ -131,6 +135,20 @@ test("does not open a record owned by another account", async ({ context, page }
   await expect(page.getByRole("textbox", { name: "Note title" })).toHaveCount(0);
   await expect(page.getByText("Other owner private note")).toHaveCount(0);
 });
+
+for (const denyLookup of [false, true]) {
+  test(`a ${denyLookup ? "denied" : "missing"} copied note stays unavailable without Retry`, async ({ context, page }) => {
+    await enableDemoMode(context);
+    await page.setViewportSize({ width: 390, height: 800 });
+    await limitLibraryList(context, { denyLookup });
+    await page.goto("/notes/missing-note");
+    await expect(page.getByRole("heading", { name: "Note unavailable" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try again", exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => Reflect.get(window, "__olderLibraryReads"))).toEqual([
+      { table: "notes", id: "missing-note", user_id: expect.any(String) },
+    ]);
+  });
+}
 
 test("retries a failed older-note lookup in place from a keyboard-accessible action", async ({ context, page }) => {
   await enableDemoMode(context);

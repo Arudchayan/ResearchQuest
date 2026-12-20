@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  classifyAuthError,
   extractFunctionErrorMessage,
   toFriendlyAuthError,
 } from "../../utils/errors";
@@ -42,5 +43,24 @@ describe("toFriendlyAuthError", () => {
 describe("extractFunctionErrorMessage", () => {
   it("returns the fallback for empty input", () => {
     expect(extractFunctionErrorMessage(null, "fallback")).toBe("fallback");
+  });
+});
+
+describe("classifyAuthError", () => {
+  it("separates transport outages, throttling and credential failures", () => {
+    expect(classifyAuthError({ name: "AuthRetryableFetchError", message: "x", status: 0 })).toBe("offline");
+    expect(classifyAuthError(new TypeError("Failed to fetch"))).toBe("offline");
+    expect(classifyAuthError({ status: 429, message: "slow down" })).toBe("throttled");
+    expect(classifyAuthError({ code: "over_email_send_rate_limit", message: "x" })).toBe("throttled");
+    expect(classifyAuthError({ message: "Invalid login credentials" })).toBe("invalidCredentials");
+    expect(classifyAuthError({ message: "Email not confirmed" })).toBe("emailNotConfirmed");
+    expect(classifyAuthError({ message: "Database error" })).toBe("other");
+  });
+
+  it("uses safe copy that never names the account", () => {
+    const text = toFriendlyAuthError({ status: 429, message: "rate limit for a@b.co" }, "fallback");
+    expect(text).toMatch(/wait/i);
+    expect(text).not.toContain("a@b.co");
+    expect(toFriendlyAuthError({ message: "weird" }, "fallback")).toBe("fallback");
   });
 });

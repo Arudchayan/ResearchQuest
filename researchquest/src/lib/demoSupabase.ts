@@ -235,6 +235,18 @@ function matchesFilter(
         return wanted.every((value) => actual.includes(value));
       }
       return false;
+    case "ilike": {
+      if (typeof actual !== "string" || typeof filter.value !== "string") return false;
+      const pattern = filter.value
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        .replace(/%/g, ".*")
+        .replace(/_/g, ".");
+      return new RegExp(`^${pattern}$`, "is").test(actual);
+    }
+    case "overlaps": {
+      if (!Array.isArray(actual) || !Array.isArray(filter.value)) return false;
+      return filter.value.some((value) => actual.includes(value));
+    }
     case "is-not-null":
       return actual != null;
     case "not":
@@ -395,7 +407,7 @@ function parseScalarCondition(raw: string): {
   value: unknown;
 } {
   const match = raw.match(
-    /^([a-zA-Z0-9_]+)\.(eq|neq|lt|lte|gt|gte|is)\.(.*)$/,
+    /^([a-zA-Z0-9_]+)\.(eq|neq|lt|lte|gt|gte|is|ilike)\.(.*)$/,
   );
   if (!match) {
     return { column: raw, operator: "eq", value: raw };
@@ -500,6 +512,16 @@ class DemoQuery {
 
   lte(column: string, value: unknown): this {
     this.filters.push({ column, operator: "lte", value });
+    return this;
+  }
+
+  ilike(column: string, pattern: string): this {
+    this.filters.push({ column, operator: "ilike", value: pattern });
+    return this;
+  }
+
+  overlaps(column: string, values: unknown[]): this {
+    this.filters.push({ column, operator: "overlaps", value: values });
     return this;
   }
 
@@ -634,6 +656,11 @@ class DemoQuery {
   }
 
   private execute(): QueryResult {
+    if (this.tableName === "ideas") {
+      // Returning deletes and revision-guarded writes use the latest saved row.
+      const newerTables = readPersistedTables(true);
+      if (newerTables) assignTables(newerTables);
+    }
     if (this.operation === "read") {
       const allRows = this.filteredRows();
       const ordered = this.sortedRows(allRows);
@@ -731,7 +758,7 @@ class DemoQuery {
       for (const row of matching) {
         const previous = { ...row };
         const last = typeof row.updated_at === "string" ? Date.parse(row.updated_at) : NaN;
-        const now = new Date(this.tableName === "tasks" && Number.isFinite(last)
+        const now = new Date((this.tableName === "tasks" || this.tableName === "ideas") && Number.isFinite(last)
           ? Math.max(Date.now(), last + 1) : Date.now()).toISOString();
         Object.entries(this.updatePatch).forEach(([column, value]) => {
           if (value !== undefined) row[column] = value;
@@ -1233,7 +1260,7 @@ export const demoSupabase = {
             archived_at: has("archived_at") ? (details.archived_at || null) : (existing.archived_at ?? null),
             evidence_annotations: annotationsFor(has("evidence_annotations") ? details.evidence_annotations : existing.evidence_annotations),
             stage_history: stageHistory.slice(-100),
-            updated_at: now,
+            updated_at: new Date(Math.max(Date.now(), (Date.parse(String(existing.updated_at)) || 0) + 1)).toISOString(),
           });
           emitTable("ideas", { eventType: "UPDATE", new: existing, old: { ...existing } });
           persistDemoTables();

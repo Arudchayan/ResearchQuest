@@ -79,15 +79,18 @@ export function selectLibraryItem<T>(table: LibraryResource, userId: string, id:
 export class GatewayError extends Error {
   readonly status: number;
   readonly code: string;
+  /** Milliseconds the server asked callers to wait (Retry-After), when sent. */
+  readonly retryAfterMs: number | null;
 
   constructor(
     message: string,
-    opts: { status: number; code: string },
+    opts: { status: number; code: string; retryAfterMs?: number | null },
   ) {
     super(message);
     this.name = "GatewayError";
     this.status = opts.status;
     this.code = opts.code;
+    this.retryAfterMs = opts.retryAfterMs ?? null;
   }
 }
 
@@ -173,6 +176,12 @@ export interface GatewayListOptions {
  * GET `/{resource}?limit=&offset=` through the edge gateway.
  * Throws GatewayError on any non-2xx (callers decide fallback vs surface).
  */
+function parseRetryAfterMs(response: Response): number | null {
+  const header = response.headers?.get?.("Retry-After");
+  const seconds = header ? Number(header) : NaN;
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
+}
+
 export async function listViaGateway<T>(
   resource: GatewayListResource,
   opts: GatewayListOptions = {},
@@ -223,7 +232,11 @@ export async function listViaGateway<T>(
 
   if (!response.ok) {
     const { code, message } = extractGatewayError(body, response.status);
-    throw new GatewayError(message, { status: response.status, code });
+    throw new GatewayError(message, {
+      status: response.status,
+      code,
+      retryAfterMs: parseRetryAfterMs(response),
+    });
   }
 
   return { data: extractDataArray<T>(body) };
