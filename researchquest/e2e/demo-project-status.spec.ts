@@ -17,17 +17,16 @@ test("project status saves explicitly and preserves a completed milestone on rel
   await page.getByRole("button", { name: "Add milestone" }).click();
   const checked = page.getByRole("checkbox", { name: "Draft sent" });
   await checked.check();
-  await expect(status).toHaveValue("active");
+  await expect(status).toHaveValue("");
   await expect(save).toBeDisabled();
 
   await status.selectOption("archived");
   await page.reload();
   await projects.click();
   await picker.selectOption({ label: "Status test project" });
-  await expect(status).toHaveValue("active");
+  await expect(status).toHaveValue("");
 
-  await status.focus();
-  await status.press("ArrowDown");
+  await status.selectOption("completed");
   await expect(status).toHaveValue("completed");
   await save.press("Enter");
   await expect(page.getByText("Project status saved.")).toBeVisible();

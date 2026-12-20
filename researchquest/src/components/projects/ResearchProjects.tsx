@@ -182,7 +182,7 @@ function Milestones({ owner, project, editable }: { owner: string; project: stri
 function ProjectStatusEditor({ owner, project }: { owner: string; project: ResearchProject }) {
   const id = useId();
   const field = useRef<HTMLSelectElement>(null);
-  const [saved, setSaved] = useState(project.status);
+  const [saved, setSaved] = useState(project.status ?? null);
   const [draft, setDraft] = useState(isProjectStatus(saved) ? saved : "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");

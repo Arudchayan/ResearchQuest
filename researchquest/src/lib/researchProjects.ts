@@ -92,7 +92,7 @@ export async function setDemoProjectStatus(owner: string, project: ResearchProje
   if (next === project.status) return;
   const query = supabase.from("research_projects").update({ status: next })
     .eq("id", project.id).eq("user_id", owner);
-  const { data, error } = await (project.status === null
+  const { data, error } = await (project.status == null
     ? query.is("status", null) : query.eq("status", project.status)).select("id").maybeSingle();
   if (error) throw new Error("Could not save the project status. Try again.");
   if (data?.id !== project.id) {
