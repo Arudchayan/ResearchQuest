@@ -2,28 +2,17 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import type { FeedSource } from "../types/database";
+import { useFeedSourceMaintenance } from "./useFeedSourceMaintenance";
 import { logger } from "../utils/logger";
-import { isValidUrl } from "../utils/security";
+import {
+  FEED_SOURCE_KINDS,
+  nameTaken,
+  validateDraft,
+  type FeedSourceDraft,
+  type FeedSourceKind,
+} from "../utils/feedSourceDraft";
 
-export const FEED_SOURCE_KINDS = ["rss", "arxiv", "jobs", "custom"] as const;
-export type FeedSourceKind = (typeof FEED_SOURCE_KINDS)[number];
-
-export interface FeedSourceDraft {
-  name: string;
-  kind: FeedSourceKind;
-  url?: string;
-}
-
-function validateDraft(draft: FeedSourceDraft): string | null {
-  if (!draft.name.trim()) return "Source name is required.";
-  if (!(FEED_SOURCE_KINDS as readonly string[]).includes(draft.kind)) {
-    return "Pick a valid source kind.";
-  }
-  if (draft.url?.trim() && !isValidUrl(draft.url.trim())) {
-    return "Source URL must start with http:// or https://.";
-  }
-  return null;
-}
+export { FEED_SOURCE_KINDS, type FeedSourceDraft, type FeedSourceKind };
 
 /**
  * Feed source list/add/remove/disable. Sources are metadata only (alpha):
@@ -79,11 +68,7 @@ export function useFeedSources(userId: string | undefined) {
         toast.error(validationError);
         return null;
       }
-      const duplicate = sources.some(
-        (source) =>
-          source.name.trim().toLowerCase() === draft.name.trim().toLowerCase(),
-      );
-      if (duplicate) {
+      if (nameTaken(sources, draft.name)) {
         toast.error("A source with this name already exists.");
         return null;
       }
@@ -183,6 +168,13 @@ export function useFeedSources(userId: string | undefined) {
     [sources, userId],
   );
 
+  const { updateSource, checkSource } = useFeedSourceMaintenance(
+    userId,
+    sources,
+    setSources,
+    setBusyId,
+  );
+
   return {
     sources,
     loading,
@@ -190,6 +182,8 @@ export function useFeedSources(userId: string | undefined) {
     busyId,
     refreshSources: fetchSources,
     addSource,
+    updateSource,
+    checkSource,
     removeSource,
     setSourceEnabled,
   };
