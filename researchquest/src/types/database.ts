@@ -31,6 +31,12 @@ export interface TopicWithCounts extends Topic {
 
 export type TopicEntityType = "note" | "paper" | "idea";
 
+/** Topic-local reading role stored on the topic_papers junction row. */
+export type TopicPaperRole =
+  | "starting_point"
+  | "supporting_evidence"
+  | "competing_evidence";
+
 export type ResearchGoalSource = "manual" | "papers_added" | "notes_created" | "focus_minutes";
 export type ResearchGoalStatus = "active" | "completed" | "archived";
 
