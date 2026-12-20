@@ -39,7 +39,7 @@
     "typecheck:strict": "tsc -p tsconfig.strict.json --noEmit"
   },
   "dependencies": {
-    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/lang-markdown": "^6.5.3",
     "@codemirror/state": "^6.5.2",
     "@codemirror/view": "^6.43.8",
     "@fontsource/inter": "^5.3.2",
