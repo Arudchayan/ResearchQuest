@@ -68,6 +68,18 @@ export function useIdeas(userId: string | undefined) {
       return { data: res.data ?? null, error: res.error };
     },
     update: async (id, payload) => {
+      if (isTitleOnlyUpdate(payload)) {
+        // A rename must not replay the tab's cached stage, links or other fields.
+        const res = await supabase
+          .from("ideas")
+          .update({ title: payload.title, updated_at: new Date().toISOString() })
+          .eq("id", id)
+          .eq("user_id", userId)
+          .select()
+          .single();
+        return { data: res.data ?? null, error: res.error };
+      }
+
       const res = await supabase.rpc(
         IDEA_TRANSACTION_RPC,
         buildUpdateRpcArgs(userId, id, payload),
@@ -143,6 +155,15 @@ export function useIdeas(userId: string | undefined) {
     },
     prepareUpdate: (current, updates, fail) => {
       if (!current) return null;
+
+      if (isTitleOnlyUpdate(updates)) {
+        const title = updates.title.trim();
+        if (!title || title.length > IDEA_TITLE_MAX_LENGTH) {
+          fail(!title ? "Idea title is required" : `Idea title exceeds ${IDEA_TITLE_MAX_LENGTH} characters`);
+          return null;
+        }
+        return { title };
+      }
 
       const mergedForRPC = mergeIdea(current, updates);
 
@@ -261,6 +282,10 @@ function mergedDescription(
     ? (updates.description ?? "").toString().trim()
     : (current.description ?? "");
   return rawDescription ? rawDescription : undefined;
+}
+
+function isTitleOnlyUpdate(updates: Partial<Idea>): updates is Pick<Idea, "title"> {
+  return typeof updates.title === "string" && Object.keys(updates).length === 1;
 }
 
 /** Full merged idea used as the RPC payload for save_idea_with_links. */
