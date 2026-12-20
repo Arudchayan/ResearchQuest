@@ -1,9 +1,10 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { toast } from "sonner";
 import DOMPurify from "dompurify";
 import { NOTE_BODY_MAX_LENGTH } from "../../../hooks/useNotes";
 import { useAppStore } from "../../../store/appStore";
+import { clearNoteDraft } from "../../../utils/noteDraft";
 import { downloadFile } from "../../../utils/export";
 import { extractNoteTags } from "../../../utils/noteTags";
 import { persistedNoteTitle } from "../../../utils/text";
@@ -19,7 +20,18 @@ interface EditorActionOptions {
   readonly updateNote: (noteId: string, updates: Partial<Note>) => Promise<boolean>;
   readonly pendingClips: RefObject<Array<{ noteId: string; paperId: string; clip: string }>>;
   readonly setSaveState: (saveState: SaveState) => void;
+  readonly setContent: (content: string) => void;
+  readonly setTitle: (title: string) => void;
+  readonly createNote: (input: Partial<Note>) => Promise<Note | null>;
 }
+
+/** The persisted note as another tab or device left it. */
+export interface RemoteNote {
+  readonly markdown_body: string;
+  readonly title: string;
+}
+
+export type ConflictChoice = "remote" | "local" | "copy";
 
 function clipPaperLinks(noteId: string, note: Note | null, paperIds: string[]) {
   const current = useAppStore.getState().selectedNote;
@@ -28,7 +40,7 @@ function clipPaperLinks(noteId: string, note: Note | null, paperIds: string[]) {
   return next.length > previous.length ? next : undefined;
 }
 
-export function useEditorActions({ content, title, previewRef, selectedNote, userId, updateNote, setSaveState, pendingClips }: EditorActionOptions) {
+export function useEditorActions({ content, title, previewRef, selectedNote, userId, updateNote, setSaveState, pendingClips, setContent, setTitle, createNote }: EditorActionOptions) {
   const selectedNoteId = selectedNote?.id;
   const draftRef = useRef({ content, title, selectedNote });
   draftRef.current = { content, title, selectedNote };
@@ -125,27 +137,54 @@ export function useEditorActions({ content, title, previewRef, selectedNote, use
     printWindow.document.close();
   }, [title, previewRef]);
 
-  const saveNote = useCallback(async () => {
-    if (!selectedNoteId || !userId) return;
+  // The persisted text this draft started from. A stored text that is neither
+  // this nor the last text written means another tab or device saved (#1000).
+  const baseRef = useRef({ content: selectedNote?.markdown_body ?? "", title: selectedNote?.title ?? "" });
+  const [conflict, setConflictState] = useState<RemoteNote | null>(null);
+  const conflictRef = useRef<RemoteNote | null>(null);
+  const setConflict = useCallback((remote: RemoteNote | null) => {
+    conflictRef.current = remote;
+    setConflictState(remote);
+  }, []);
+  // Writes run one at a time so a late acknowledgment can never mark an
+  // older revision as the newest (#999).
+  const sentRef = useRef<{ content: string; title: string } | null>(null);
+  const inFlight = useRef(false);
+  const queued = useRef(false);
 
-    const { content: draftContent, title: draftTitle, selectedNote: note } = draftRef.current;
+  const saveOnce = useCallback(async (): Promise<boolean> => {
+    if (!selectedNoteId || !userId) return false;
+    const noteId = selectedNoteId;
+    const isCurrent = () => useAppStore.getState().selectedNote?.id === noteId;
 
-    if (draftContent.length > NOTE_BODY_MAX_LENGTH) {
+    if (draftRef.current.content.length > NOTE_BODY_MAX_LENGTH) {
       toast.error(`Note content exceeds ${NOTE_BODY_MAX_LENGTH.toLocaleString()} characters`);
       setSaveState("error");
-      return;
+      return false;
     }
 
-    const noteId = selectedNoteId;
     setSaveState("saving");
     try {
-      // Clip source fragments, code and URL fragments are not note tags.
-      const tags = extractNoteTags(draftContent);
+      const { content: draftContent, title: draftTitle, selectedNote: note } = draftRef.current;
+      const title = persistedNoteTitle(draftTitle, draftContent);
+      // The stored note follows realtime/list sync. It matches what this editor
+      // started from or last wrote unless another tab or device saved since.
+      const stored = useAppStore.getState().notes.find((entry) => entry.id === noteId);
+      const remote = stored ? { markdown_body: stored.markdown_body ?? "", title: stored.title ?? "" } : null;
+      const known = [baseRef.current, sentRef.current];
+      if (remote && !known.some((entry) => entry?.content === remote.markdown_body && entry.title === remote.title)
+        && !(remote.markdown_body === draftContent && remote.title === title)) {
+        setConflict(remote);
+        if (isCurrent()) setSaveState("error");
+        return false;
+      }
+      sentRef.current = { content: draftContent, title };
 
+      // Clip source fragments, code and URL fragments are not note tags.
       const updates: Partial<Note> = {
         markdown_body: draftContent,
-        tags,
-        title: persistedNoteTitle(draftTitle, draftContent),
+        tags: extractNoteTags(draftContent),
+        title,
       };
 
       // Persist the clip and its paper relation in one note update. A failed
@@ -159,15 +198,60 @@ export function useEditorActions({ content, title, previewRef, selectedNote, use
       if (didSave && clips.length) {
         pendingClips.current = pendingClips.current.filter(entry => !clips.includes(entry));
       }
-      if (useAppStore.getState().selectedNote?.id === noteId) {
-        setSaveState(didSave ? "saved" : "error");
-      }
+      if (didSave) baseRef.current = { content: draftContent, title };
+      // Saved only when no newer text was typed while this write was pending.
+      const latest = draftRef.current;
+      const isLatest = latest.content === draftContent && persistedNoteTitle(latest.title, latest.content) === title;
+      if (didSave && isLatest) clearNoteDraft(userId, noteId);
+      if (isCurrent() && (!didSave || isLatest)) setSaveState(didSave ? "saved" : "error");
+      return didSave;
     } catch {
-      if (useAppStore.getState().selectedNote?.id === noteId) {
-        setSaveState("error");
-      }
+      if (isCurrent()) setSaveState("error");
+      return false;
     }
-  }, [selectedNoteId, userId, updateNote, setSaveState, pendingClips]);
+  }, [selectedNoteId, userId, updateNote, setSaveState, pendingClips, setConflict]);
+
+  const saveNote = useCallback(async () => {
+    if (!selectedNoteId || !userId || conflictRef.current) return;
+    if (inFlight.current) {
+      queued.current = true;
+      return;
+    }
+    inFlight.current = true;
+    try {
+      let ok: boolean;
+      do {
+        queued.current = false;
+        ok = await saveOnce();
+      } while (ok && queued.current && !conflictRef.current);
+    } finally {
+      inFlight.current = false;
+    }
+  }, [selectedNoteId, userId, saveOnce]);
+
+  const resolveConflict = useCallback(async (choice: ConflictChoice) => {
+    const remote = conflictRef.current;
+    if (!remote || !selectedNoteId || !userId) return;
+    const { content: localContent, title: localTitle } = draftRef.current;
+    if (choice === "copy") {
+      const copy = await createNote({ title: `${persistedNoteTitle(localTitle, localContent) || "Untitled"} (conflict copy)`.slice(0, 255), markdown_body: localContent });
+      if (!copy) return;
+    }
+    baseRef.current = { content: remote.markdown_body, title: remote.title };
+    setConflict(null);
+    if (choice === "local") {
+      void saveNote();
+      return;
+    }
+    const store = useAppStore.getState();
+    const merged = (note: Note): Note => ({ ...note, markdown_body: remote.markdown_body, title: remote.title });
+    store.setNotes(store.notes.map((note) => (note.id === selectedNoteId ? merged(note) : note)));
+    if (store.selectedNote?.id === selectedNoteId) store.setSelectedNote(merged(store.selectedNote));
+    setContent(remote.markdown_body);
+    setTitle(remote.title);
+    clearNoteDraft(userId, selectedNoteId);
+    setSaveState("saved");
+  }, [selectedNoteId, userId, createNote, saveNote, setContent, setTitle, setSaveState, setConflict]);
 
   return {
     handleCopyMarkdown,
@@ -175,5 +259,7 @@ export function useEditorActions({ content, title, previewRef, selectedNote, use
     handleExport,
     handlePrint,
     saveNote,
+    conflict,
+    resolveConflict,
   };
 }

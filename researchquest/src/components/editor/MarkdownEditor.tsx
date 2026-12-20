@@ -4,6 +4,7 @@ import { CitationPicker } from "./CitationPicker";
 import { TopicSelector } from "../topics/TopicSelector";
 import { NOTE_BODY_MAX_LENGTH } from "../../hooks/useNotes";
 import { persistedNoteTitle } from "../../utils/text";
+import { clearNoteDraft, readNoteDraft, writeNoteDraft, type NoteDraft } from "../../utils/noteDraft";
 import { appendUniqueId } from "../../utils/collections";
 import { useAppStore } from "../../store/appStore";
 import type { Paper } from "../../types/database";
@@ -17,6 +18,7 @@ import { useLinkDialog } from "./hooks/useLinkDialog";
 // Sub-components
 import { EditorHeader } from "./sub-components/EditorHeader";
 import { EditorToolbar } from "./sub-components/EditorToolbar";
+import { ConflictNotice, DraftNotice } from "./sub-components/EditorNotices";
 import { EditorFooter } from "./sub-components/EditorFooter";
 import { LinkDialog } from "./sub-components/LinkDialog";
 import EditorContent from "./sub-components/EditorContent";
@@ -48,12 +50,13 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
     isZenMode,
     toggleZenMode,
     updateNote,
+    createNote,
     userId,
   } = useMarkdownEditor();
 
   const { applyFormatting, handleCitationSelect } = useFormatting(editorViewRef);
   const { linkDialogOpen, openLinkDialog, closeLinkDialog, handleLinkSubmit, linkTextValue, setLinkTextValue, linkUrlValue, setLinkUrlValue, linkError, linkUrlInputRef } = useLinkDialog(editorViewRef);
-  const { handleCopyMarkdown, handleCopyRichText, handleExport, handlePrint, saveNote } = useEditorActions({ content, title, previewRef, selectedNote, userId, updateNote, setSaveState, pendingClips });
+  const { handleCopyMarkdown, handleCopyRichText, handleExport, handlePrint, saveNote, conflict, resolveConflict } = useEditorActions({ content, title, previewRef, selectedNote, userId, updateNote, setSaveState, pendingClips, setContent, setTitle, createNote });
 
   const handleCitationPicked = useCallback(
     (citation: string, paper: Paper, append?: boolean) => {
@@ -90,7 +93,35 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   // A changed draft is pending until an acknowledged write matches it; a
   // failed write stays an error until the next attempt starts.
   const isOverLimit = content.length > NOTE_BODY_MAX_LENGTH;
-  const displayedSaveState: DisplaySaveState = isOverLimit ? "too-long" : saveState === "error" ? "error" : isDirty ? "pending" : saveState;
+  const displayedSaveState: DisplaySaveState = conflict ? "conflict" : isOverLimit ? "too-long" : saveState === "error" ? "error" : isDirty ? "pending" : saveState;
+
+  // A draft left by a closed tab or failed write is offered back, never
+  // applied silently. It is keyed by user and note, so another account on this
+  // browser never sees it.
+  const [pendingDraft, setPendingDraft] = useState<NoteDraft | null>(() => {
+    if (!selectedNote || !userId) return null;
+    const draft = readNoteDraft(userId, selectedNote.id);
+    if (draft && draft.content === (selectedNote.markdown_body ?? "") && persistedNoteTitle(draft.title, draft.content) === (selectedNote.title ?? "")) {
+      clearNoteDraft(userId, selectedNote.id);
+      return null;
+    }
+    return draft;
+  });
+  const draftNoteId = selectedNote?.id;
+  useEffect(() => {
+    if (!draftNoteId || !userId || pendingDraft || !isDirty) return;
+    writeNoteDraft(userId, draftNoteId, { title, content });
+  }, [content, title, isDirty, draftNoteId, userId, pendingDraft]);
+  const restoreDraft = useCallback(() => {
+    if (!pendingDraft) return;
+    setContent(pendingDraft.content);
+    setTitle(pendingDraft.title);
+    setPendingDraft(null);
+  }, [pendingDraft, setContent, setTitle]);
+  const discardDraft = useCallback(() => {
+    if (userId && draftNoteId) clearNoteDraft(userId, draftNoteId);
+    setPendingDraft(null);
+  }, [userId, draftNoteId]);
 
   // Auto-save on a note-id key, not selectedNote object identity. Skips clean
   // drafts; the unmount flush below covers in-app note switches (the view
@@ -160,6 +191,8 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg-base" onKeyDown={handleEditorKeyDown}>
        <EditorHeader title={title} setTitle={setTitle} saveState={displayedSaveState} onSaveNow={handleSaveNow} {...(onBackToList ? { onBackToList } : {})} />
+      {pendingDraft && <DraftNotice onRestore={restoreDraft} onDiscard={discardDraft} />}
+      {conflict && <ConflictNotice onResolve={(choice) => void resolveConflict(choice)} />}
 
       <EditorToolbar
         applyFormatting={applyFormatting}
