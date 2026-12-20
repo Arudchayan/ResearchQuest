@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useNotes } from "../../hooks/useNotes";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
 import { useAppStore } from "../../store/appStore";
+import { useRouteLookupStore } from "../../store/routeLookupStore";
 import { MarkdownEditor } from "../editor/MarkdownEditor";
 import { EditorPlaceholder } from "../editor/EditorPlaceholder";
 import { ConfirmDialog, useConfirmDialog } from "../ui/ConfirmDialog";
@@ -22,6 +23,7 @@ export function NotesView() {
     })),
   );
   const { notes, loading: notesLoading, createNote, deleteNote, restoreNote } = useNotes(userId);
+  const noteUnavailable = useRouteLookupStore((state) => state.unavailable?.resource === "notes");
   const [isCreating, setIsCreating] = useState(false);
   const [isMobileEditorOpen, setIsMobileEditorOpen] = useState(false);
   const notesListRef = useRef<HTMLElement | null>(null);
@@ -168,7 +170,7 @@ export function NotesView() {
         {selectedNote ? (
           <MarkdownEditor key={selectedNote.id} onBackToList={handleBackToList} />
         ) : (
-          <EditorPlaceholder onBackToList={handleBackToList} />
+          <EditorPlaceholder onBackToList={handleBackToList} unavailable={noteUnavailable && isMobileEditorOpen} />
         )}
       </section>
 

@@ -15,6 +15,7 @@ import { useLibraryStore } from "./store/libraryStore";
 import { useShellStore } from "./store/shellStore";
 import { useTopicsStore } from "./store/topicsStore";
 import { useTasksStore } from "./store/tasksStore";
+import { useRouteLookupStore } from "./store/routeLookupStore";
 import { useGamificationStore } from "./store/gamificationStore";
 import { AppShell } from "./components/layout/v2/AppShell";
 import { CommandPalette } from "./components/layout/CommandPalette";
@@ -478,7 +479,10 @@ function AppDataOwners({
 
   useEffect(() => {
     const key = JSON.stringify([userId, pathname]);
-    if (coldLinkRead.current?.key !== key) coldLinkRead.current = null;
+    if (coldLinkRead.current?.key !== key) {
+      coldLinkRead.current = null;
+      useRouteLookupStore.getState().setUnavailable(null);
+    }
     if (!userId) return;
 
     const route = parseRoute(pathname);
@@ -519,7 +523,13 @@ function AppDataOwners({
       if (lookup.applied) return true;
       void lookup.request.then(async ({ data: row, error }) => {
         const data = row as T | null; // The key includes the path's resource and row ID.
-        if (error || !data || data.id !== id || data.user_id !== ownerId || cancelled) return;
+        if (cancelled) return;
+        if (error || !data || data.id !== id || data.user_id !== ownerId) {
+          // The permitted fetch scope is settled: say so rather than leaving
+          // the route in indefinite selection guidance.
+          useRouteLookupStore.getState().setUnavailable({ resource, id });
+          return;
+        }
         if (await isDeletedAccount(ownerId)) return;
         const selectedNow = getSelected();
         if (cancelled || lookup.applied || window.location.pathname !== pathname ||
@@ -532,6 +542,7 @@ function AppDataOwners({
         setSelected(loaded ?? data);
       }, () => {
         // A missing or unavailable older row leaves the collection usable.
+        if (!cancelled) useRouteLookupStore.getState().setUnavailable({ resource, id });
       });
       return true;
     }
