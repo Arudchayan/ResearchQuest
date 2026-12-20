@@ -66,7 +66,7 @@ for (const order of ["save first", "realtime read first", "stale read last"] as 
     await expect.poll(() => page.evaluate(() => window.focusResponseTest.reads)).toBeGreaterThan(0);
 
     await page.getByRole("button", {
-      name: "Start focus: Read RAG paper and capture three takeaways",
+      name: "Open in Focus: Read RAG paper and capture three takeaways",
     }).click();
     await page.getByRole("button", { name: "Start focus", exact: true }).click();
     await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();

@@ -203,11 +203,12 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                   variant="ghost"
                   size="sm"
                   onClick={() => handleStartFocus(task.id)}
-                  aria-label={`Start focus: ${task.title}`}
+                  aria-label={`Open in Focus: ${task.title}`}
+                  title="Open in Focus Studio. The timer starts when you press Start focus there."
                   className="shrink-0"
                 >
                   <Target className="h-4 w-4" aria-hidden="true" />
-                  Focus
+                  Open in Focus
                 </Button>
                 {pinnedIds.has(task.id) && (
                   <Button

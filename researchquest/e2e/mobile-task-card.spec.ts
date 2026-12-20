@@ -39,7 +39,7 @@ for (const width of [320, 390]) {
     await page.keyboard.press("Escape");
     await card.getByLabel("Mark task as complete", { exact: true }).press("Space");
     await card.getByLabel("Mark task as incomplete").tap();
-    await card.getByRole("button", { name: /Start focus:/ }).press("Enter");
+    await card.getByRole("button", { name: /Open in Focus:/ }).press("Enter");
     await expect(page).toHaveURL(/focus/);
     await gotoDemoView(page, "/tasks");
     await card.getByLabel("Delete task").tap();
