@@ -41,6 +41,7 @@ import { SubtaskEditor } from "./SubtaskEditor";
 import { TaskCard, isOverdue } from "./TaskCard";
 import { clearLearningTaskHandoff, readLearningTaskHandoff } from "./learningHandoff";
 import { ATLAS_ORIGIN } from "./savedLessonLink";
+import { consumeComposeIntent } from "../../lib/composeIntent";
 import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { useTodayPlanStore } from "../../store/todayPlanStore";
 
@@ -119,6 +120,11 @@ export function TaskManager() {
     const applyRoute = () => {
       const url = new URL(window.location.href);
       setFilter(taskFilterFromUrl(url));
+      if (consumeComposeIntent(url)) {
+        taskFocus.remember(null);
+        setShowAddModal(true);
+        return;
+      }
       const draft = readLearningTaskHandoff(url);
       if (!draft) return;
       setEditingTask(null);
