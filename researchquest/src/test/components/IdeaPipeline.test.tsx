@@ -11,6 +11,7 @@ const {
   useNotesMock,
   useAppStoreMock,
   updateIdeaMock,
+  appendResearchMock,
   createTaskMock,
   createNoteMock,
   toastSuccessMock,
@@ -31,6 +32,7 @@ const {
   useNotesMock: vi.fn(),
   useAppStoreMock: vi.fn(),
   updateIdeaMock: vi.fn(),
+  appendResearchMock: vi.fn(),
   createTaskMock: vi.fn(),
   createNoteMock: vi.fn(),
   toastSuccessMock: vi.fn(),
@@ -226,6 +228,7 @@ describe("Idea pipeline: promote to task (idea cards)", () => {
     useIdeasMock.mockReturnValue({
       createIdea: vi.fn(),
       updateIdea: updateIdeaMock,
+      appendResearch: appendResearchMock,
       deleteIdea: vi.fn(),
       restoreIdea: vi.fn(),
     });
@@ -369,6 +372,7 @@ describe("Idea pipeline: IdeaDetailView actions", () => {
     useIdeasMock.mockReturnValue({
       createIdea: vi.fn(),
       updateIdea: updateIdeaMock,
+      appendResearch: appendResearchMock,
       deleteIdea: vi.fn(),
       restoreIdea: vi.fn(),
     });
@@ -506,10 +510,12 @@ describe("IdeaDetailView details", () => {
     createTaskMock.mockReset().mockResolvedValue(mockTask);
     createNoteMock.mockReset().mockResolvedValue(mockNote);
     invokeMock.mockReset();
+    appendResearchMock.mockReset().mockResolvedValue(undefined);
     downloadFileMock.mockReset();
     useIdeasMock.mockReturnValue({
       createIdea: vi.fn(),
       updateIdea: updateIdeaMock,
+      appendResearch: appendResearchMock,
       deleteIdea: vi.fn(),
       restoreIdea: vi.fn(),
     });
@@ -563,7 +569,7 @@ describe("IdeaDetailView details", () => {
     }
   });
 
-  it("keeps a description saved while Deep Research was pending", async () => {
+  it("sends only the research text to the guarded append after the provider replies", async () => {
     let resolveInvoke!: (value: unknown) => void;
     invokeMock.mockReturnValue(new Promise((resolve) => (resolveInvoke = resolve)));
     renderDetail(seedIdea);
@@ -577,10 +583,9 @@ describe("IdeaDetailView details", () => {
       data: { data: { summary: "Findings", suggestedKeywords: ["a"], reasoningSteps: ["s1"], papers: [] } },
       error: null,
     });
-    await waitFor(() => expect(updateIdeaMock).toHaveBeenCalledTimes(1));
-    const [, updates] = updateIdeaMock.mock.calls[0]!;
-    expect(updates.description).toContain("New authored paragraph");
-    expect(updates.description).toContain("Findings");
-    expect(updates.description.match(/Deep Research Insights/g)).toHaveLength(1);
+    await waitFor(() => expect(appendResearchMock).toHaveBeenCalledTimes(1));
+    expect(appendResearchMock).toHaveBeenCalledWith(seedIdea.id, expect.stringContaining("Findings"));
+    expect(appendResearchMock.mock.calls[0]?.[1]).not.toContain("New authored paragraph");
+    expect(updateIdeaMock).not.toHaveBeenCalled();
   });
 });

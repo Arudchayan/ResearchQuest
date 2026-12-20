@@ -8,8 +8,11 @@ import { useAppStore } from "../store/appStore";
 import {
   useEntityCrud,
   awardXPAndNotify,
+  missingRowError,
   type AppStoreState,
 } from "./useEntityCrud";
+import { recordBackupChange } from "../store/backupStore";
+import { sortByUpdatedAt } from "../utils/sort";
 import type { Idea, IdeaStage, IdeaStageEvent } from "../types/database";
 
 const IDEA_TRANSACTION_RPC = "save_idea_with_links" as const;
@@ -85,6 +88,22 @@ export function useIdeas(userId: string | undefined) {
         buildUpdateRpcArgs(userId, id, payload),
       );
       return { data: res.data ?? null, error: res.error };
+    },
+    delete: async (id) => {
+      const { data, error } = await supabase
+        .from("ideas").delete().eq("id", id).eq("user_id", userId)
+        .select().maybeSingle();
+      // DELETE RETURNING gives Undo the exact version removed, even if a
+      // different tab saved after this tab last read the idea.
+      return { data: data ?? null, error: error ?? (data ? null : missingRowError("Idea")) };
+    },
+    restore: async (payload) => {
+      const { data, error } = await supabase.from("ideas")
+        .upsert(payload, { onConflict: "id", ignoreDuplicates: true })
+        .select().maybeSingle();
+      return { data: data ?? null, error: error ?? (data ? null : {
+        message: "This idea already exists. Undo did not replace it.",
+      }) };
     },
     prepareCreate: (ideaData, uid, fail) => {
       // Validate required fields
@@ -234,13 +253,51 @@ export function useIdeas(userId: string | undefined) {
     xpCreate: { reward: XP_REWARDS.CREATE_IDEA, action: "create_idea" },
   });
 
+  const appendResearch = async (id: string, researchText: string) => {
+    if (!userId || useAppStore.getState().user?.id !== userId) {
+      throw new Error("Sign in to save research insights.");
+    }
+
+    // Read from storage, not the tab cache. If another write wins between
+    // read and update, retry against that version; never send cached fields.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const { data: current, error: readError } = await supabase.from("ideas")
+        .select("description,updated_at").eq("id", id).eq("user_id", userId).maybeSingle();
+      if (readError) throw new Error(readError.message);
+      if (!current) throw new Error("This idea no longer exists. Research was not saved.");
+      const description = ((current.description ?? "") + researchText).trim();
+      if (description.length > IDEA_DESCRIPTION_MAX_LENGTH) {
+        throw new Error(`Research was not saved. The description would exceed ${IDEA_DESCRIPTION_MAX_LENGTH} characters.`);
+      }
+      if (useAppStore.getState().user?.id !== userId) {
+        throw new Error("The active account changed. Research was not saved.");
+      }
+      const { data: saved, error: writeError } = await supabase.from("ideas")
+        .update({ description })
+        .eq("id", id).eq("user_id", userId).eq("updated_at", current.updated_at)
+        .select().maybeSingle();
+      if (writeError) throw new Error(writeError.message);
+      if (!saved) continue;
+
+      const state = useAppStore.getState();
+      if (state.user?.id === userId) {
+        state.setIdeas(sortByUpdatedAt(state.ideas.map((idea) => idea.id === id ? saved : idea)));
+        if (state.selectedIdea?.id === id) state.setSelectedIdea(saved);
+        recordBackupChange(userId);
+      }
+      return;
+    }
+    throw new Error("This idea changed while research was being saved. Run Deep Research again to try again.");
+  };
+
   return {
     ideas: crud.items,
     loading: crud.loading,
     error: crud.error,
     createIdea: crud.create,
     updateIdea: crud.update,
-    deleteIdea: crud.delete,
+    deleteIdea: crud.deleteWithSnapshot,
+    appendResearch,
     restoreIdea: crud.restore,
   };
 }

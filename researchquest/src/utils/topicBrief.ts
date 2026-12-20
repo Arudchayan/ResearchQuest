@@ -1,9 +1,26 @@
 import type { Note, Paper, TopicWithCounts } from "../types/database";
 import { generateAPA } from "./citation";
 import { normalizeDoi } from "./paperUtils";
+import { deriveTitleFromMarkdown } from "./text";
 
-export function topicBriefNoteTitle(note: Note): string {
-  return note.title?.trim() || "Untitled note";
+export function topicBriefNoteTitle(note: Note, includeBody = true): string {
+  const title = note.title?.trim();
+  if (!title) return "Untitled note";
+  // An originally untitled note persists its first body line as the title.
+  // With bodies excluded, that line must not leak through the heading.
+  if (!includeBody && title === deriveTitleFromMarkdown(note.markdown_body ?? "")) {
+    return "Untitled note";
+  }
+  return title;
+}
+
+function encodeDoiSegment(segment: string): string {
+  // Stored DOIs may already be percent-encoded; decode first so "%2F" is not "%252F".
+  try {
+    return encodeURIComponent(decodeURIComponent(segment));
+  } catch {
+    return encodeURIComponent(segment);
+  }
 }
 
 // Treat metadata as text. Note bodies are intentionally preserved as Markdown.
@@ -22,7 +39,7 @@ function sourceLink(paper: Paper): string | null {
   const doi = normalizeDoi(paper.doi ?? "");
   try {
     if (/^10\.\d{4,9}\/\S+$/i.test(doi)) {
-      return "https://doi.org/" + doi.split("/").map(encodeURIComponent).join("/");
+      return "https://doi.org/" + doi.split("/").map(encodeDoiSegment).join("/");
     }
     const url = new URL(paper.source_url ?? "");
     if ((url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password) {
@@ -51,7 +68,7 @@ export function buildTopicBrief(
   if (includedNotes.length) {
     lines.push("## Notes");
     for (const note of includedNotes) {
-      lines.push(`### ${markdownText(topicBriefNoteTitle(note))}`);
+      lines.push(`### ${markdownText(topicBriefNoteTitle(note, selection.includeNoteBodies))}`);
       if (selection.includeNoteBodies && note.markdown_body.trim()) {
         lines.push(note.markdown_body);
       }
