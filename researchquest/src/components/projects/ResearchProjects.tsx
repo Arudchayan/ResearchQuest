@@ -167,6 +167,10 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
             <Button type="button" size="sm" variant="ghost" aria-label={`Delete milestone ${row.title}`}
               disabled={isDeleting || busy.has(row.id)} onClick={() => { void handleDeleteWithUndo(row); }}>Delete</Button>
           </> : <span><span className="font-medium">{row.title}</span> · {row.completed ? "Complete" : "Pending"}</span>}
+          {isDemoMode && row.completed && row.completed_at && Number.isFinite(Date.parse(row.completed_at)) &&
+            <time dateTime={row.completed_at} className="text-text-secondary">
+              Completed {new Date(row.completed_at).toLocaleDateString(undefined, { dateStyle: "medium" })}
+            </time>}
           {editable && isDemoMode && <details className="w-full">
             <summary aria-label={`Milestone note for ${row.title}`} className="w-fit cursor-pointer">Milestone note</summary>
             <OptionalNote initial={row.description} label="Milestone note (optional)" action="Save note"
