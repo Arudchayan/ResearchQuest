@@ -1,9 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FeedsView } from "../../../components/feeds/FeedsView";
 import { useAppStore } from "../../../store/appStore";
-import type { FeedItem } from "../../../types/database";
+import type { FeedItem, FeedSource } from "../../../types/database";
 
 const orphanItem: FeedItem = {
   id: "feed-item-orphan",
@@ -35,12 +35,14 @@ const hookState = {
   archiveFeedItem: vi.fn(),
   markFeedItemTriaged: vi.fn(),
   promoteFeedItem: vi.fn(),
+  previewFeedPromotion: vi.fn(),
   loadOlderFeedItems: vi.fn(),
   archiveMatchingFeedItems: vi.fn(),
 };
 
-const { navigateToViewMock } = vi.hoisted(() => ({
+const { navigateToViewMock, feedItemsCalls } = vi.hoisted(() => ({
   navigateToViewMock: vi.fn(),
+  feedItemsCalls: [] as unknown[][],
 }));
 
 vi.mock("../../../hooks/useFeedItems", async (importOriginal) => {
@@ -48,7 +50,10 @@ vi.mock("../../../hooks/useFeedItems", async (importOriginal) => {
     await importOriginal<typeof import("../../../hooks/useFeedItems")>();
   return {
     ...actual,
-    useFeedItems: () => hookState,
+    useFeedItems: (...args: unknown[]) => {
+      feedItemsCalls.push(args);
+      return hookState;
+    },
   };
 });
 
@@ -56,12 +61,32 @@ vi.mock("../../../lib/softNavigation", () => ({
   navigateToView: navigateToViewMock,
 }));
 
+const sourcesState = {
+  sources: [] as FeedSource[],
+  loading: false,
+  error: null as string | null,
+  busyId: null as string | null,
+  refreshSources: vi.fn(),
+  addSource: vi.fn(),
+  removeSource: vi.fn(),
+  setSourceEnabled: vi.fn(),
+};
+
+vi.mock("../../../hooks/useFeedSources", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../hooks/useFeedSources")>();
+  return { ...actual, useFeedSources: () => sourcesState };
+});
+
 vi.mock("../../../components/feeds/FeedSourcesPanel", () => ({
   FeedSourcesPanel: () => null,
 }));
 
 describe("FeedsView", () => {
   beforeEach(() => {
+    sourcesState.sources = [];
+    sourcesState.loading = false;
+    sourcesState.error = null;
     hookState.items = [orphanItem];
     hookState.totalCount = 1;
     hookState.loading = false;
@@ -74,6 +99,7 @@ describe("FeedsView", () => {
     hookState.archiveFeedItem.mockReset();
     hookState.markFeedItemTriaged.mockReset();
     hookState.promoteFeedItem.mockReset();
+    hookState.previewFeedPromotion.mockReset();
     hookState.loadOlderFeedItems.mockReset();
     hookState.archiveMatchingFeedItems.mockReset();
     navigateToViewMock.mockReset();
@@ -100,6 +126,121 @@ describe("FeedsView", () => {
     expect(
       screen.queryByText(/orphan items without a source are not shown/i),
     ).not.toBeInTheDocument();
+  });
+
+  it("labels known, removed and null sources and keeps original links usable", () => {
+    const base = { ...orphanItem, url: "https://example.com/paper" };
+    sourcesState.sources = [
+      {
+        id: "source-known",
+        user_id: "test-user",
+        name: "arXiv cs.CL",
+        kind: "arxiv",
+        config: {},
+        enabled: true,
+        created_at: "2026-09-24T12:00:00Z",
+        updated_at: "2026-09-24T12:00:00Z",
+      },
+    ];
+    hookState.items = [
+      { ...base, id: "a", title: "Known lead", source_id: "source-known" },
+      { ...base, id: "b", title: "Removed lead", source_id: "source-gone" },
+      { ...base, id: "c", title: "Null lead", source_id: null },
+    ];
+    hookState.totalCount = 3;
+    render(<FeedsView />);
+
+    const card = (title: string) =>
+      screen.getByRole("heading", { name: title }).closest("article")!;
+    expect(within(card("Known lead")).getByText("arXiv cs.CL")).toBeInTheDocument();
+    expect(within(card("Removed lead")).getByText("Removed source")).toBeInTheDocument();
+    expect(within(card("Null lead")).getByText("Unattributed")).toBeInTheDocument();
+    for (const title of ["Known lead", "Removed lead", "Null lead"]) {
+      expect(within(card(title)).getByRole("link", { name: /open source/i })).toHaveAttribute(
+        "href",
+        "https://example.com/paper",
+      );
+    }
+  });
+
+  it("does not call a source removed while the source list is unavailable", () => {
+    sourcesState.error = "Couldn't load feed sources. Retry?";
+    hookState.items = [{ ...orphanItem, source_id: "source-x" }];
+    render(<FeedsView />);
+    expect(screen.getByText("Source unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("Removed source")).not.toBeInTheDocument();
+  });
+
+  it("scopes the inbox to a chosen source or to Unattributed", async () => {
+    sourcesState.sources = [
+      { id: "source-a", user_id: "test-user", name: "Alpha feed", kind: "rss", config: {}, enabled: true, created_at: "", updated_at: "" },
+      { id: "source-b", user_id: "test-user", name: "Beta feed", kind: "rss", config: {}, enabled: true, created_at: "", updated_at: "" },
+    ];
+    const user = userEvent.setup();
+    render(<FeedsView />);
+    const select = screen.getByRole("combobox", { name: "Filter by source" });
+    const lastScope = () =>
+      (feedItemsCalls[feedItemsCalls.length - 1][1] as { source: string }).source;
+    expect(lastScope()).toBe("all");
+
+    await user.selectOptions(select, "Beta feed");
+    expect(lastScope()).toBe("source-b");
+    await user.selectOptions(select, "Unattributed");
+    expect(lastScope()).toBe("unattributed");
+  });
+
+  it("keeps the manual lead form closed until asked and cancels without saving", async () => {
+    const user = userEvent.setup();
+    render(<FeedsView />);
+    expect(screen.queryByRole("form", { name: "Add a lead manually" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Add lead" }));
+    const form = screen.getByRole("form", { name: "Add a lead manually" });
+    await user.type(within(form).getByLabelText("Lead title"), "Half typed");
+    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("form", { name: "Add a lead manually" })).not.toBeInTheDocument();
+    expect(hookState.refreshFeedItems).not.toHaveBeenCalled();
+  });
+
+  it("blocks an invalid lead URL with an inline error", async () => {
+    const user = userEvent.setup();
+    render(<FeedsView />);
+    await user.click(screen.getByRole("button", { name: "Add lead" }));
+    const form = screen.getByRole("form", { name: "Add a lead manually" });
+    await user.type(within(form).getByLabelText("Lead title"), "Bad link");
+    await user.type(within(form).getByLabelText("Lead URL (optional)"), "javascript:alert(1)");
+    await user.click(within(form).getByRole("button", { name: "Save lead" }));
+    expect(await within(form).findByRole("alert")).toHaveTextContent(/url/i);
+    expect(hookState.refreshFeedItems).not.toHaveBeenCalled();
+  });
+
+  it("previews a promotion first and writes nothing until the final action", async () => {
+    hookState.previewFeedPromotion.mockResolvedValue({ item: orphanItem, target: "task", reusable: null });
+    hookState.promoteFeedItem.mockResolvedValue({ target: "task" });
+    const user = userEvent.setup();
+    render(<FeedsView />);
+
+    await user.click(screen.getByRole("button", { name: /promote orphan paper lead to task/i }));
+    expect(hookState.previewFeedPromotion).toHaveBeenCalledWith("feed-item-orphan", "task");
+    expect(hookState.promoteFeedItem).not.toHaveBeenCalled();
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(hookState.promoteFeedItem).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /promote orphan paper lead to task/i }));
+    const reopened = await screen.findByRole("dialog");
+    const title = within(reopened).getByLabelText("Task title");
+    await user.clear(title);
+    await user.type(title, "Edited title");
+    await user.click(within(reopened).getByRole("button", { name: "Create task" }));
+    expect(hookState.promoteFeedItem).toHaveBeenCalledWith(
+      "feed-item-orphan",
+      "task",
+      { confirmed: true, fields: expect.objectContaining({ title: "Edited title" }) },
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("shows the exact filtered count, not the loaded page length", () => {
