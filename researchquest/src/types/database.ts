@@ -105,6 +105,22 @@ export interface Note {
   updated_at: string;
 }
 
+export type IdeaEvidenceStance = "supports" | "challenges";
+
+/** Why one linked note or paper bears on an idea. Missing = unclassified. */
+export interface IdeaEvidenceAnnotation {
+  stance?: IdeaEvidenceStance;
+  rationale?: string;
+}
+
+/** One recorded stage transition (oldest first in `Idea.stage_history`). */
+export interface IdeaStageEvent {
+  from: IdeaStage;
+  to: IdeaStage;
+  at: string;
+  reason?: string;
+}
+
 export interface Idea {
   id: string;
   user_id: string;
@@ -113,6 +129,19 @@ export interface Idea {
   stage: IdeaStage;
   linked_note_ids?: string[];
   linked_paper_ids?: string[];
+  // Optional research details (supabase/tables/ideas.sql). Absent on rows
+  // cached before they existed; nullable columns persist cleared fields as null.
+  success_criteria?: string | null;
+  falsification_criteria?: string | null;
+  /** Stance and rationale per linked note/paper id. */
+  evidence_annotations?: Record<string, IdeaEvidenceAnnotation> | null;
+  stage_history?: IdeaStageEvent[] | null;
+  /** Local calendar date (YYYY-MM-DD) the idea should next be reviewed. */
+  next_review_date?: string | null;
+  /** Set while the idea is archived; its stage is left untouched. */
+  archived_at?: string | null;
+  /** Write-only reason stored with a stage change; never persisted on the row. */
+  stage_change_reason?: string;
   created_at: string;
   updated_at: string;
 }

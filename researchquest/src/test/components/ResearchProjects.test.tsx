@@ -1,14 +1,20 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ResearchProjects from "../../components/projects/ResearchProjects";
 
-const { projects, milestones, canRename, rename } = vi.hoisted(() => ({
-  projects: vi.fn(), milestones: vi.fn(), canRename: vi.fn(), rename: vi.fn(),
+const { projects, milestones, canRename, rename, lib, toastSuccess } = vi.hoisted(() => ({
+  projects: vi.fn(), milestones: vi.fn(), canRename: vi.fn(), rename: vi.fn(), toastSuccess: vi.fn(),
+  lib: {
+    createResearchProject: vi.fn(), deleteResearchProject: vi.fn(), restoreResearchProject: vi.fn(),
+    createProjectMilestone: vi.fn(), setMilestoneCompleted: vi.fn(),
+    deleteProjectMilestone: vi.fn(), restoreProjectMilestone: vi.fn(),
+  },
 }));
 vi.mock("../../lib/researchProjects", () => ({
   readResearchProjects: projects, readProjectMilestones: milestones,
-  canRenameResearchProjects: canRename, renameResearchProject: rename,
+  canEditResearchProjects: canRename, renameResearchProject: rename, ...lib,
 }));
+vi.mock("sonner", () => ({ toast: { success: toastSuccess, dismiss: vi.fn() } }));
 
 const project = (id: string, name: string) => ({
   id, name, user_id: "owner", status: "active", start_date: null, target_date: null,
@@ -25,6 +31,8 @@ beforeEach(() => {
   rename.mockReset();
   projects.mockReset();
   milestones.mockReset();
+  toastSuccess.mockReset();
+  Object.values(lib).forEach((fn) => fn.mockReset());
 });
 
 describe("Research Projects first slice", () => {
@@ -118,5 +126,104 @@ describe("Project rename", () => {
     });
     expect(rename).toHaveBeenCalledTimes(2);
     expect(rename).toHaveBeenLastCalledWith("owner", project("one", "Thesis"), "Revised thesis");
+  });
+});
+
+type Toast = { action: { label: string; onClick: () => Promise<void> } };
+const undoLast = async () => {
+  const options = toastSuccess.mock.lastCall?.[1] as Toast;
+  expect(options.action.label).toBe("Undo");
+  await act(() => options.action.onClick());
+};
+const milestone = (id: string, title: string, completed: boolean, created_at: string) => ({
+  id, title, completed, created_at, user_id: "owner", project_id: "one",
+});
+
+describe("Project and milestone editing", () => {
+  beforeEach(() => canRename.mockReturnValue(true));
+
+  it("adds a project and selects it", async () => {
+    projects.mockResolvedValueOnce({ rows: [], more: false })
+      .mockResolvedValueOnce({ rows: [project("new", "Grant")], more: false });
+    milestones.mockResolvedValue({ rows: [], more: false });
+    lib.createResearchProject.mockResolvedValue(project("new", "Grant"));
+    render(<ResearchProjects owner="owner" />);
+    openProjects();
+    expect(await screen.findByText("No research projects yet.")).toBeVisible();
+    fireEvent.change(screen.getByRole("textbox", { name: "New project" }), { target: { value: "Grant" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add project" }));
+    expect(await screen.findByRole("heading", { name: "Grant" })).toBeVisible();
+    expect(lib.createResearchProject).toHaveBeenCalledWith("owner", "Grant");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Research project" })).toHaveFocus());
+  });
+
+  it("toggles labelled milestone checkboxes, reverts a failed save and never sends XP", async () => {
+    projects.mockResolvedValue({ rows: [project("one", "Thesis")], more: false });
+    const draft = milestone("a", "Draft", false, "2026-01-01");
+    milestones.mockResolvedValue({ rows: [draft, milestone("b", "Review", true, "2026-01-02")], more: false });
+    lib.setMilestoneCompleted.mockResolvedValueOnce({ ...draft, completed: true })
+      .mockRejectedValueOnce(new Error("Could not update the milestone. Try again."));
+    render(<ResearchProjects owner="owner" />);
+    openProjects();
+    fireEvent.change(await screen.findByRole("combobox"), { target: { value: "one" } });
+    const box = await screen.findByRole("checkbox", { name: "Draft" });
+    expect(box).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Review" })).toBeChecked();
+    expect(screen.getByText("1 of 2 milestones complete")).toBeVisible();
+    fireEvent.click(box);
+    expect(await screen.findByText("2 of 2 milestones complete")).toBeVisible();
+    expect(lib.setMilestoneCompleted).toHaveBeenLastCalledWith("owner", draft, true);
+    await waitFor(() => expect(box).toBeEnabled());
+    fireEvent.click(box);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not update the milestone");
+    expect(box).toBeChecked();
+    expect(screen.queryByText(/XP/)).not.toBeInTheDocument();
+  });
+
+  it("adds a milestone, deletes it and restores it with undo", async () => {
+    projects.mockResolvedValue({ rows: [project("one", "Thesis")], more: false });
+    milestones.mockResolvedValue({ rows: [], more: false });
+    const added = milestone("c", "Submit", false, "2026-01-03");
+    lib.createProjectMilestone.mockResolvedValue(added);
+    lib.deleteProjectMilestone.mockResolvedValue(added);
+    lib.restoreProjectMilestone.mockResolvedValue(undefined);
+    render(<ResearchProjects owner="owner" />);
+    openProjects();
+    fireEvent.change(await screen.findByRole("combobox"), { target: { value: "one" } });
+    const field = await screen.findByRole("textbox", { name: "New milestone" });
+    fireEvent.change(field, { target: { value: "Submit" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add milestone" }));
+    expect(await screen.findByRole("checkbox", { name: "Submit" })).toBeVisible();
+    expect(lib.createProjectMilestone).toHaveBeenCalledWith("owner", "one", "Submit");
+    fireEvent.click(screen.getByRole("button", { name: "Delete milestone Submit" }));
+    expect(await screen.findByText("No milestones yet.")).toBeVisible();
+    expect(field).toHaveFocus();
+    expect(toastSuccess).toHaveBeenCalledWith("Milestone deleted", expect.anything());
+    await undoLast();
+    expect(await screen.findByRole("checkbox", { name: "Submit" })).toBeVisible();
+    expect(lib.restoreProjectMilestone).toHaveBeenCalledWith("owner", added);
+  });
+
+  it("deletes a project with its milestones and undo restores the same snapshot", async () => {
+    const thesis = project("one", "Thesis");
+    projects.mockResolvedValueOnce({ rows: [thesis], more: false })
+      .mockResolvedValueOnce({ rows: [], more: false })
+      .mockResolvedValueOnce({ rows: [thesis], more: false });
+    const rows = [milestone("a", "Draft", true, "2026-01-01")];
+    milestones.mockResolvedValue({ rows, more: false });
+    const snapshot = { project: thesis, milestones: rows };
+    lib.deleteResearchProject.mockResolvedValue(snapshot);
+    lib.restoreResearchProject.mockResolvedValue(undefined);
+    render(<ResearchProjects owner="owner" />);
+    openProjects();
+    fireEvent.change(await screen.findByRole("combobox"), { target: { value: "one" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Delete project" }));
+    expect(await screen.findByText("No research projects yet.")).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "New project" })).toHaveFocus());
+    expect(toastSuccess).toHaveBeenCalledWith("Project deleted", expect.anything());
+    await undoLast();
+    expect(lib.restoreResearchProject).toHaveBeenCalledWith("owner", snapshot);
+    expect(await screen.findByRole("checkbox", { name: "Draft" })).toBeChecked();
+    expect(screen.getByRole("combobox", { name: "Research project" })).toHaveValue("one");
   });
 });

@@ -5,6 +5,8 @@ import { useTasks } from "../../hooks/useTasks";
 import { useIdeaTaskPromotion } from "../../hooks/useIdeaTaskPromotion";
 import type { Idea, IdeaStage } from "../../types/database";
 import { IDEA_STAGES } from "./ideaStages";
+import { stageNeedsReadinessReview } from "./ideaResearch";
+import type { PendingStageMove } from "./IdeaStageReviewDialog";
 
 const UNDO_WINDOW_MS = 6000;
 
@@ -15,6 +17,8 @@ export function useIdeaBoardActions(ideas: Idea[], userId: string | undefined) {
   const [updatingIdeaId, setUpdatingIdeaId] = useState<string | null>(null);
   const [ideaToDelete, setIdeaToDelete] = useState<Idea | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [pendingStageMove, setPendingStageMove] =
+    useState<PendingStageMove | null>(null);
 
   const undoTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastDeletedRef = useRef<Idea | null>(null);
@@ -68,16 +72,58 @@ export function useIdeaBoardActions(ideas: Idea[], userId: string | undefined) {
     [deleteIdea, restoreIdea, ideas],
   );
 
-  const updateIdeaStage = async (idea: Idea, nextStage: IdeaStage) => {
-    if (nextStage === idea.stage || updatingIdeaId) return;
-
+  const commitIdeaStage = async (
+    idea: Idea,
+    nextStage: IdeaStage,
+    reason?: string,
+  ) => {
     setUpdatingIdeaId(idea.id);
     try {
-      await updateIdea(idea.id, { stage: nextStage }, idea.stage);
+      await updateIdea(
+        idea.id,
+        { stage: nextStage, ...(reason ? { stage_change_reason: reason } : {}) },
+        idea.stage,
+      );
     } finally {
       setUpdatingIdeaId(null);
     }
   };
+
+  const updateIdeaStage = async (idea: Idea, nextStage: IdeaStage) => {
+    if (nextStage === idea.stage || updatingIdeaId) return;
+    // Moving into an evidence-backed stage is reviewed first (never blocked).
+    if (stageNeedsReadinessReview(idea.stage, nextStage)) {
+      setPendingStageMove({ idea, nextStage });
+      return;
+    }
+    await commitIdeaStage(idea, nextStage);
+  };
+
+  const confirmStageMove = async (reason: string) => {
+    if (!pendingStageMove) return;
+    const { idea, nextStage } = pendingStageMove;
+    setPendingStageMove(null);
+    await commitIdeaStage(idea, nextStage, reason || undefined);
+  };
+
+  const archiveIdea = async (idea: Idea) => {
+    const ok = await updateIdea(
+      idea.id,
+      { archived_at: new Date().toISOString() },
+      idea.stage,
+    );
+    if (ok) toast.success("Idea archived", { description: `Restore it from the Archived view. It stays in ${idea.stage}.` });
+    return ok;
+  };
+
+  const unarchiveIdea = async (idea: Idea) => {
+    const ok = await updateIdea(idea.id, { archived_at: null }, idea.stage);
+    if (ok) toast.success(`Idea restored to ${idea.stage}`);
+    return ok;
+  };
+
+  const clearReviewDate = (idea: Idea) =>
+    updateIdea(idea.id, { next_review_date: null }, idea.stage);
 
   const handleStageChange = async (
     event: React.ChangeEvent<HTMLSelectElement>,
@@ -124,6 +170,12 @@ export function useIdeaBoardActions(ideas: Idea[], userId: string | undefined) {
     updatingIdeaId,
     promotingIdeaId: promotion.pendingIdeaId,
     promotedTasksByIdea: promotion.byIdea,
+    pendingStageMove,
+    cancelStageMove: () => setPendingStageMove(null),
+    confirmStageMove,
+    archiveIdea,
+    unarchiveIdea,
+    clearReviewDate,
     handleStageChange,
     handleAdvanceStage,
     handlePromoteToTask,

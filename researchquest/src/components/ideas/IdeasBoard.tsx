@@ -10,7 +10,18 @@ import {
   IdeaBoardDeleteDialog,
   IdeaBoardDetails,
 } from "./IdeaBoardDialogs";
-import { IdeaBoardFilters, IdeaBoardHeaderActions } from "./IdeaBoardToolbar";
+import {
+  IdeaBoardFilters,
+  IdeaBoardHeaderActions,
+  IdeaBoardViewTabs,
+} from "./IdeaBoardToolbar";
+import {
+  IdeaArchivedList,
+  IdeaReviewQueue,
+  type IdeaBoardView,
+} from "./IdeaBoardViews";
+import { IdeaStageReviewDialog } from "./IdeaStageReviewDialog";
+import { buildReviewQueue, isIdeaArchived, localDateISO } from "./ideaResearch";
 import { PageHeader } from "../ui/PageHeader";
 import {
   buildSearchIndex,
@@ -53,10 +64,27 @@ export function IdeasBoard() {
     () => filterAndSortIdeas(ideas, searchableIdeas, searchQuery, sortOption),
     [ideas, searchableIdeas, searchQuery, sortOption],
   );
-  const stageBuckets = useMemo(
-    () => groupIdeasByStage(filteredIdeas),
+  const [view, setView] = useState<IdeaBoardView>("board");
+  const activeIdeas = useMemo(
+    () => filteredIdeas.filter((idea) => !isIdeaArchived(idea)),
     [filteredIdeas],
   );
+  const archivedIdeas = useMemo(
+    () => filteredIdeas.filter(isIdeaArchived),
+    [filteredIdeas],
+  );
+  const stageBuckets = useMemo(
+    () => groupIdeasByStage(activeIdeas),
+    [activeIdeas],
+  );
+  const today = localDateISO();
+  const reviewQueue = buildReviewQueue(ideas, today);
+  const reviewIdeas = useMemo(
+    () => activeIdeas.filter((idea) => Boolean(idea.next_review_date)),
+    [activeIdeas],
+  );
+  const exportIdeas =
+    view === "archived" ? archivedIdeas : view === "review" ? reviewIdeas : activeIdeas;
 
   return (
     <div className="relative flex h-full overflow-hidden bg-bg-base">
@@ -72,10 +100,18 @@ export function IdeasBoard() {
           description="Track the evolution of your research concepts"
           actions={
             <IdeaBoardHeaderActions
-              onExport={(format) => exportBoardIdeas(filteredIdeas, format)}
+              onExport={(format) => exportBoardIdeas(exportIdeas, format)}
               onCreate={() => setIsCreateDialogOpen(true)}
             />
           }
+        />
+        <IdeaBoardViewTabs
+          view={view}
+          setView={setView}
+          counts={{
+            review: reviewQueue.due.length,
+            archived: ideas.filter(isIdeaArchived).length,
+          }}
         />
         <IdeaBoardFilters
           searchQuery={searchQuery}
@@ -85,21 +121,42 @@ export function IdeasBoard() {
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4 sm:p-6">
           <SyncErrorNotice error={ideasSyncError} className="mb-4 shrink-0" />
-          <div className="flex min-h-0 min-w-0 flex-1 gap-4 overflow-x-auto pb-2 sm:gap-6">
-            {IDEA_STAGES.map((stage) => (
-              <IdeaBoardColumn
-                key={stage.id}
-                stage={stage}
-                stageIdeas={stageBuckets[stage.id]}
-                totalIdeas={filteredIdeas.length}
-                showLoading={ideasLoading && ideas.length === 0}
-                hasSyncError={Boolean(ideasSyncError)}
-                searchQuery={searchQuery}
-                setSelectedIdea={setSelectedIdea}
-                actions={actions}
-              />
-            ))}
-          </div>
+          {view === "board" ? (
+            <div className="flex min-h-0 min-w-0 flex-1 gap-4 overflow-x-auto pb-2 sm:gap-6">
+              {IDEA_STAGES.map((stage) => (
+                <IdeaBoardColumn
+                  key={stage.id}
+                  stage={stage}
+                  stageIdeas={stageBuckets[stage.id]}
+                  totalIdeas={activeIdeas.length}
+                  showLoading={ideasLoading && ideas.length === 0}
+                  hasSyncError={Boolean(ideasSyncError)}
+                  searchQuery={searchQuery}
+                  setSelectedIdea={setSelectedIdea}
+                  actions={actions}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {view === "review" ? (
+                <IdeaReviewQueue
+                  ideas={activeIdeas}
+                  today={today}
+                  searchQuery={searchQuery}
+                  setSelectedIdea={setSelectedIdea}
+                  actions={actions}
+                />
+              ) : (
+                <IdeaArchivedList
+                  ideas={archivedIdeas}
+                  searchQuery={searchQuery}
+                  setSelectedIdea={setSelectedIdea}
+                  actions={actions}
+                />
+              )}
+            </div>
+          )}
         </div>
         <LibraryLoadOlder table="ideas" />
       </div>
@@ -113,6 +170,11 @@ export function IdeasBoard() {
         isCreateDialogOpen={isCreateDialogOpen}
         setIsCreateDialogOpen={setIsCreateDialogOpen}
         createIdea={actions.createIdea}
+      />
+      <IdeaStageReviewDialog
+        move={actions.pendingStageMove}
+        onCancel={actions.cancelStageMove}
+        onConfirm={(reason) => void actions.confirmStageMove(reason)}
       />
       <IdeaBoardDeleteDialog
         ideaToDelete={actions.ideaToDelete}

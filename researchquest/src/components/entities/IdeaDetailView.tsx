@@ -15,6 +15,9 @@ import {
   FileJson,
   ListTodo,
   PenLine,
+  Archive,
+  ArchiveRestore,
+  CalendarClock,
 } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import type { Idea, IdeaStage } from "../../types/database";
@@ -30,6 +33,15 @@ import { useTasks } from "../../hooks/useTasks";
 import { useIdeaTaskPromotion } from "../../hooks/useIdeaTaskPromotion";
 import { useIdeas } from "../../hooks/useIdeas";
 import { IDEA_STAGES } from "../ideas/ideaStages";
+import { IdeaEvidenceSection } from "../ideas/IdeaEvidenceSection";
+import { IdeaActivitySection } from "../ideas/IdeaActivitySection";
+import { IdeaStageReviewDialog } from "../ideas/IdeaStageReviewDialog";
+import {
+  IDEA_CRITERIA_MAX_LENGTH,
+  formatReviewDate,
+  isIdeaArchived,
+  stageNeedsReadinessReview,
+} from "../ideas/ideaResearch";
 import { useAppStore } from "../../store/appStore";
 import { navigateToView } from "../../lib/softNavigation";
 import { supabase } from "../../lib/supabase";
@@ -79,6 +91,17 @@ export function IdeaDetailView({
     idea.description || "",
   );
   const [editedStage, setEditedStage] = useState(idea.stage);
+  const [editedSuccess, setEditedSuccess] = useState(idea.success_criteria ?? "");
+  const [editedFalsification, setEditedFalsification] = useState(
+    idea.falsification_criteria ?? "",
+  );
+  const [editedReviewDate, setEditedReviewDate] = useState(
+    idea.next_review_date ?? "",
+  );
+  const [reviewingStage, setReviewingStage] = useState<{
+    updates: Partial<Idea>;
+  } | null>(null);
+  const [archiving, setArchiving] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -106,9 +129,20 @@ export function IdeaDetailView({
     setEditedTitle(idea.title);
     setEditedDescription(idea.description || "");
     setEditedStage(idea.stage);
+    setEditedSuccess(idea.success_criteria ?? "");
+    setEditedFalsification(idea.falsification_criteria ?? "");
+    setEditedReviewDate(idea.next_review_date ?? "");
     setIsEditing(false);
     setSaveError("");
-  }, [idea.id, idea.title, idea.description, idea.stage]);
+  }, [
+    idea.id,
+    idea.title,
+    idea.description,
+    idea.stage,
+    idea.success_criteria,
+    idea.falsification_criteria,
+    idea.next_review_date,
+  ]);
 
   const handleSave = async () => {
     const nextTitle = editedTitle.trim();
@@ -133,11 +167,33 @@ export function IdeaDetailView({
       updates.stage = editedStage;
     }
 
+    const nextSuccess = editedSuccess.trim();
+    if (nextSuccess !== (idea.success_criteria ?? "").trim()) {
+      updates.success_criteria = nextSuccess || null;
+    }
+    const nextFalsification = editedFalsification.trim();
+    if (nextFalsification !== (idea.falsification_criteria ?? "").trim()) {
+      updates.falsification_criteria = nextFalsification || null;
+    }
+    if (editedReviewDate !== (idea.next_review_date ?? "")) {
+      updates.next_review_date = editedReviewDate || null;
+    }
+
     if (Object.keys(updates).length === 0) {
       setSaveError("No changes to save yet.");
       return;
     }
 
+    // Moving into an evidence-backed stage is reviewed first; it never blocks.
+    if (updates.stage && stageNeedsReadinessReview(idea.stage, updates.stage)) {
+      setReviewingStage({ updates });
+      return;
+    }
+
+    await commitSave(updates);
+  };
+
+  const commitSave = async (updates: Partial<Idea>) => {
     setSaving(true);
     setSaveError("");
     const success = await onUpdate(idea.id, updates, idea.stage);
@@ -157,10 +213,35 @@ export function IdeaDetailView({
     }
   };
 
+  const handleToggleArchive = async () => {
+    if (archiving) return;
+    const archived = isIdeaArchived(idea);
+    setArchiving(true);
+    try {
+      const ok = await onUpdate(
+        idea.id,
+        { archived_at: archived ? null : new Date().toISOString() },
+        idea.stage,
+      );
+      if (ok) {
+        toast.success(
+          archived
+            ? `Idea restored to ${idea.stage}`
+            : `Idea archived. It stays in ${idea.stage}.`,
+        );
+      }
+    } finally {
+      if (isMounted.current) setArchiving(false);
+    }
+  };
+
   const handleCancel = () => {
     setEditedTitle(idea.title);
     setEditedDescription(idea.description || "");
     setEditedStage(idea.stage);
+    setEditedSuccess(idea.success_criteria ?? "");
+    setEditedFalsification(idea.falsification_criteria ?? "");
+    setEditedReviewDate(idea.next_review_date ?? "");
     setIsEditing(false);
     setSaveError("");
   };
@@ -485,6 +566,25 @@ export function IdeaDetailView({
                       </TooltipTrigger>
                       <TooltipContent>Create linked note</TooltipContent>
                     </Tooltip>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          onClick={() => void handleToggleArchive()}
+                          disabled={archiving}
+                          className="p-2 bg-bg-elevated text-text-secondary rounded-md hover:bg-bg-base transition-colors disabled:opacity-60"
+                          aria-label={isIdeaArchived(idea) ? "Restore idea from archive" : "Archive idea"}
+                        >
+                          {isIdeaArchived(idea) ? (
+                            <ArchiveRestore className="w-5 h-5" aria-hidden="true" />
+                          ) : (
+                            <Archive className="w-5 h-5" aria-hidden="true" />
+                          )}
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {isIdeaArchived(idea) ? "Restore from archive" : "Archive idea"}
+                      </TooltipContent>
+                    </Tooltip>
                     {onDelete && (
                       <Tooltip>
                         <TooltipTrigger asChild>
@@ -540,6 +640,14 @@ export function IdeaDetailView({
               {saveError && isEditing && (
                 <p className="text-sm text-destructive">{saveError}</p>
               )}
+              {isIdeaArchived(idea) && (
+                <p
+                  role="status"
+                  className="rounded-control border border-border-subtle bg-bg-elevated p-3 text-small text-text-secondary"
+                >
+                  {`Archived on ${new Date(idea.archived_at as string).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}. It will return to ${idea.stage} when restored.`}
+                </p>
+              )}
             </div>
           </div>
 
@@ -570,6 +678,88 @@ export function IdeaDetailView({
                 )}
               </div>
             )}
+          </div>
+
+          {/* Evaluation criteria */}
+          <div className="p-4 sm:p-6 border-b border-border-subtle space-y-4">
+            <h2 className="text-lg font-semibold text-text-primary">
+              Evaluation criteria
+            </h2>
+            {isEditing ? (
+              <>
+                <div>
+                  <label
+                    htmlFor={`idea-success-${idea.id}`}
+                    className="mb-1 block text-sm font-medium text-text-secondary"
+                  >
+                    Success criterion
+                  </label>
+                  <textarea
+                    id={`idea-success-${idea.id}`}
+                    value={editedSuccess}
+                    onChange={(e) => setEditedSuccess(e.target.value)}
+                    rows={3}
+                    maxLength={IDEA_CRITERIA_MAX_LENGTH}
+                    className="w-full px-4 py-3 bg-bg-base border border-border-subtle rounded-md text-body text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus resize-none"
+                    placeholder="What measurable result would confirm this idea?"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor={`idea-falsification-${idea.id}`}
+                    className="mb-1 block text-sm font-medium text-text-secondary"
+                  >
+                    Falsification criterion
+                  </label>
+                  <textarea
+                    id={`idea-falsification-${idea.id}`}
+                    value={editedFalsification}
+                    onChange={(e) => setEditedFalsification(e.target.value)}
+                    rows={3}
+                    maxLength={IDEA_CRITERIA_MAX_LENGTH}
+                    className="w-full px-4 py-3 bg-bg-base border border-border-subtle rounded-md text-body text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus resize-none"
+                    placeholder="What result would show this idea is wrong?"
+                  />
+                </div>
+              </>
+            ) : (
+              <dl className="space-y-3">
+                <div>
+                  <dt className="text-sm font-medium text-text-tertiary">
+                    Success criterion
+                  </dt>
+                  <dd
+                    className={cn(
+                      "whitespace-pre-wrap text-body",
+                      idea.success_criteria
+                        ? "text-text-secondary"
+                        : "italic text-text-tertiary",
+                    )}
+                  >
+                    {idea.success_criteria || "Not defined yet."}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-sm font-medium text-text-tertiary">
+                    Falsification criterion
+                  </dt>
+                  <dd
+                    className={cn(
+                      "whitespace-pre-wrap text-body",
+                      idea.falsification_criteria
+                        ? "text-text-secondary"
+                        : "italic text-text-tertiary",
+                    )}
+                  >
+                    {idea.falsification_criteria || "Not defined yet."}
+                  </dd>
+                </div>
+              </dl>
+            )}
+          </div>
+
+          <div className="p-4 sm:p-6 border-b border-border-subtle">
+            <IdeaEvidenceSection idea={idea} onUpdate={onUpdate} />
           </div>
 
           <div className="p-4 sm:p-6 border-b border-border-subtle">
@@ -606,19 +796,52 @@ export function IdeaDetailView({
               </p>
             </div>
 
-            {(idea.linked_note_ids?.length ||
-              idea.linked_paper_ids?.length) && (
-              <div className="col-span-full space-y-1">
-                <div className="flex items-center gap-2 text-text-tertiary">
-                  <TrendingUp className="w-4 h-4" />
-                  <span className="text-sm font-medium">Connections</span>
-                </div>
-                <p className="text-text-secondary">
-                  {idea.linked_note_ids?.length || 0} notes,{" "}
-                  {idea.linked_paper_ids?.length || 0} papers
-                </p>
+            <div className="col-span-full space-y-1">
+              <div className="flex items-center gap-2 text-text-tertiary">
+                <CalendarClock className="w-4 h-4" aria-hidden="true" />
+                {isEditing ? (
+                  <label
+                    htmlFor={`idea-review-date-${idea.id}`}
+                    className="text-sm font-medium"
+                  >
+                    Next review date
+                  </label>
+                ) : (
+                  <span className="text-sm font-medium">Next review date</span>
+                )}
               </div>
-            )}
+              {isEditing ? (
+                <div className="flex items-center gap-2">
+                  <input
+                    id={`idea-review-date-${idea.id}`}
+                    type="date"
+                    value={editedReviewDate}
+                    onChange={(e) => setEditedReviewDate(e.target.value)}
+                    className="rounded-md border border-border-subtle bg-bg-base px-3 py-2 text-sm text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
+                  />
+                  {editedReviewDate && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setEditedReviewDate("")}
+                    >
+                      Clear review date
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <p className="text-text-primary">
+                  {idea.next_review_date
+                    ? formatReviewDate(idea.next_review_date)
+                    : "Not scheduled"}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-6 border-t border-border-subtle">
+            <IdeaActivitySection idea={idea} />
           </div>
         </div>
 
@@ -634,6 +857,26 @@ export function IdeaDetailView({
           </p>
         </div>
       </div>
+
+      <IdeaStageReviewDialog
+        move={
+          reviewingStage?.updates.stage
+            ? { idea, nextStage: reviewingStage.updates.stage }
+            : null
+        }
+        busy={saving}
+        onCancel={() => setReviewingStage(null)}
+        onConfirm={(reason) => {
+          const pending = reviewingStage;
+          setReviewingStage(null);
+          if (pending) {
+            void commitSave({
+              ...pending.updates,
+              ...(reason ? { stage_change_reason: reason } : {}),
+            });
+          }
+        }}
+      />
 
       <ConfirmDialog
         isOpen={showDeleteConfirm}

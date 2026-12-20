@@ -1,3 +1,4 @@
+import { normalizePhraseText, parseSearchQuery } from "./searchPhrases";
 import { demoBadgeEligibility } from "../utils/demoBadgeEligibility";
 import { backupTables as clearBackupTables } from "../utils/backupCollections";
 import { validTaskSubtasks } from "../utils/taskSubtasks";
@@ -72,17 +73,20 @@ function assignTables(next: Record<TableName, Row[]>): void {
   Object.assign(tables, next);
 }
 
-function readPersistedTables(): Record<TableName, Row[]> | null {
+let lastDemoSnapshot: string | null = null;
+
+function readPersistedTables(onlyIfChanged = false): Record<TableName, Row[]> | null {
   try {
     if (typeof localStorage === "undefined") return null;
     const raw = localStorage.getItem(DEMO_TABLES_STORAGE_KEY);
-    if (!raw) return null;
+    if (!raw || (onlyIfChanged && raw === lastDemoSnapshot)) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return null;
     }
     const notes = (parsed as Record<string, unknown>).notes;
     if (!Array.isArray(notes)) return null;
+    lastDemoSnapshot = raw;
     return parsed as Record<TableName, Row[]>;
   } catch {
     return null;
@@ -92,7 +96,9 @@ function readPersistedTables(): Record<TableName, Row[]> | null {
 export function persistDemoTables(): void {
   try {
     if (typeof localStorage === "undefined") return;
-    localStorage.setItem(DEMO_TABLES_STORAGE_KEY, JSON.stringify(tables));
+    const snapshot = JSON.stringify(tables);
+    localStorage.setItem(DEMO_TABLES_STORAGE_KEY, snapshot);
+    lastDemoSnapshot = snapshot;
   } catch {
     // Quota / private-mode: demo stays in-memory for this document only.
   }
@@ -102,6 +108,7 @@ export function clearPersistedDemoTables(): void {
   try {
     if (typeof localStorage === "undefined") return;
     localStorage.removeItem(DEMO_TABLES_STORAGE_KEY);
+    lastDemoSnapshot = null;
   } catch {
     // Ignore private-mode errors.
   }
@@ -673,6 +680,13 @@ class DemoQuery {
         row.subtasks !== undefined && !validTaskSubtasks(row.subtasks))) {
         return { data: null, count: 0, error: { code: "23514", message: "Invalid task checklist" } };
       }
+      // Mirror research_milestones_project_owner_fkey: a milestone's project
+      // must exist and belong to the same owner.
+      if (this.tableName === "research_milestones" && this.insertRows.some(row =>
+        row.project_id != null && !(tables.research_projects ?? []).some(project =>
+          project.id === row.project_id && project.user_id === row.user_id))) {
+        return { data: null, count: 0, error: { code: "23503", message: "Milestone project not found" } };
+      }
       const tableRows = (tables[this.tableName] ??= []);
       const inserted: Row[] = [];
       const conflictColumns = (this.onConflict ?? "id")
@@ -770,6 +784,15 @@ class DemoQuery {
       emitTable(this.tableName, { eventType: "DELETE", old: row }),
     );
     tables[this.tableName] = remaining;
+    if (this.tableName === "research_projects" && matching.length) {
+      // Mirror ON DELETE CASCADE from research_milestones_project_owner_fkey.
+      const gone = (row: Row) => matching.some(project =>
+        project.id === row.project_id && project.user_id === row.user_id);
+      const milestones = tables.research_milestones ?? [];
+      milestones.filter(gone).forEach((row) =>
+        emitTable("research_milestones", { eventType: "DELETE", old: row }));
+      tables.research_milestones = milestones.filter((row) => !gone(row));
+    }
     const data = this.returnSelected
       ? matching.map((row) => projectRow(row, this.selectColumns))
       : null;
@@ -1060,7 +1083,9 @@ export const demoSupabase = {
       if (!userId || !query) {
         return Promise.resolve({ data: [], error: null });
       }
-      const terms = query.split(/\s+/).filter(Boolean);
+      const { phrases, rest, unclosedQuote } = parseSearchQuery(query);
+      if (unclosedQuote) return Promise.resolve({ data: [], error: null });
+      const terms = rest.split(/\s+/).filter(Boolean);
       const scored: Array<{
         entity_type: "note" | "paper" | "idea" | "task" | "topic";
         entity_id: string;
@@ -1069,21 +1094,29 @@ export const demoSupabase = {
         rank: number;
         updated_at: string;
       }> = [];
-      const rankOf = (haystack: string): number =>
-        terms.reduce((score, term) => {
+      const rankOf = (...fields: string[]): number => {
+        const flat = normalizePhraseText(fields.join(" "));
+        if (phrases.length) {
+          const normalizedFields = fields.map(normalizePhraseText);
+          if (!phrases.every((phrase) => normalizedFields.some((field) => phrase.test(field)))) return 0;
+          if (!terms.every((term) => flat.includes(term))) return 0;
+        }
+        return terms.reduce((score, term) => {
           let count = 0;
-          let index = haystack.indexOf(term);
+          let index = flat.indexOf(term);
           while (index !== -1) {
             count++;
-            index = haystack.indexOf(term, index + term.length);
+            index = flat.indexOf(term, index + term.length);
           }
           return score + count;
-        }, 0);
+        }, phrases.length);
+      };
       for (const row of tables.notes ?? []) {
         if (row.user_id !== userId) continue;
-        const haystack =
-          `${String(row.title ?? "")} ${String(row.markdown_body ?? "")}`.toLowerCase();
-        const rank = rankOf(haystack);
+        const tags = Array.isArray(row.tags)
+          ? (row.tags as unknown[]).map(String).join(" ")
+          : "";
+        const rank = rankOf(String(row.markdown_body ?? ""), String(row.title ?? ""), tags);
         if (rank > 0) {
           scored.push({
             entity_type: "note",
@@ -1100,9 +1133,7 @@ export const demoSupabase = {
         const authors = Array.isArray(row.authors)
           ? (row.authors as unknown[]).map(String).join(" ")
           : "";
-        const haystack =
-          `${String(row.title ?? "")} ${String(row.abstract ?? "")} ${authors}`.toLowerCase();
-        const rank = rankOf(haystack);
+        const rank = rankOf(String(row.title ?? ""), String(row.abstract ?? ""), authors);
         if (rank > 0) {
           scored.push({
             entity_type: "paper",
@@ -1116,9 +1147,7 @@ export const demoSupabase = {
       }
       for (const row of tables.ideas ?? []) {
         if (row.user_id !== userId) continue;
-        const haystack =
-          `${String(row.title ?? "")} ${String(row.description ?? "")}`.toLowerCase();
-        const rank = rankOf(haystack);
+        const rank = rankOf(String(row.title ?? ""), String(row.description ?? ""));
         if (rank > 0) {
           scored.push({
             entity_type: "idea",
@@ -1132,9 +1161,7 @@ export const demoSupabase = {
       }
       for (const row of tables.tasks ?? []) {
         if (row.user_id !== userId) continue;
-        const haystack =
-          `${String(row.title ?? "")} ${String(row.description ?? "")}`.toLowerCase();
-        const rank = rankOf(haystack);
+        const rank = rankOf(String(row.title ?? ""), String(row.description ?? ""));
         if (rank > 0) {
           scored.push({
             entity_type: "task",
@@ -1148,9 +1175,7 @@ export const demoSupabase = {
       }
       for (const row of tables.topics ?? []) {
         if (row.user_id !== userId) continue;
-        const haystack =
-          `${String(row.name ?? "")} ${String(row.description ?? "")}`.toLowerCase();
-        const rank = rankOf(haystack);
+        const rank = rankOf(String(row.name ?? ""), String(row.description ?? ""));
         if (rank > 0) {
           scored.push({
             entity_type: "topic",
@@ -1169,13 +1194,52 @@ export const demoSupabase = {
       if (String(args.p_user_id ?? "") !== DEMO_USER_ID) {
         return Promise.resolve(permissionDenied);
       }
+      if (args.p_idea_id) {
+        // Merge an edit into the latest demo snapshot, not the tab’s stale copy.
+        const newerTables = readPersistedTables(true);
+        if (newerTables) assignTables(newerTables);
+      }
       const ideas = (tables.ideas ??= []);
       const now = new Date().toISOString();
+      // Mirror p_details: an absent key keeps the stored value, null clears it.
+      const details = (args.p_details ?? {}) as Row;
+      const has = (key: string) => Object.prototype.hasOwnProperty.call(details, key);
+      const text = (value: unknown) => {
+        const trimmed = typeof value === "string" ? value.trim() : "";
+        return trimmed ? trimmed : null;
+      };
+      const noteIds = (args.p_linked_note_ids ?? []) as string[];
+      const paperIds = (args.p_linked_paper_ids ?? []) as string[];
+      const annotationsFor = (raw: unknown): Row => {
+        const linked = new Set([...noteIds, ...paperIds]);
+        const next: Row = {};
+        for (const [id, value] of Object.entries((raw ?? {}) as Row)) {
+          if (!linked.has(id) || !value || typeof value !== "object") continue;
+          const entry = value as Row;
+          const stance =
+            entry.stance === "supports" || entry.stance === "challenges" ? entry.stance : undefined;
+          const rationale = text(entry.rationale)?.slice(0, 500) ?? undefined;
+          if (stance || rationale) next[id] = { ...(stance ? { stance } : {}), ...(rationale ? { rationale } : {}) };
+        }
+        return next;
+      };
       if (args.p_idea_id) {
         const existing = ideas.find((idea) => idea.id === args.p_idea_id);
         if (existing) {
           if (String(existing.user_id) !== DEMO_USER_ID) {
             return Promise.resolve(permissionDenied);
+          }
+          const stageHistory = Array.isArray(existing.stage_history)
+            ? [...(existing.stage_history as Row[])]
+            : [];
+          if (existing.stage !== args.p_stage) {
+            const reason = text(args.p_stage_reason)?.slice(0, 500);
+            stageHistory.push({
+              from: existing.stage,
+              to: args.p_stage,
+              at: now,
+              ...(reason ? { reason } : {}),
+            });
           }
           Object.assign(existing, {
             title: args.p_title,
@@ -1183,6 +1247,14 @@ export const demoSupabase = {
             stage: args.p_stage,
             linked_note_ids: args.p_linked_note_ids ?? [],
             linked_paper_ids: args.p_linked_paper_ids ?? [],
+            success_criteria: has("success_criteria") ? text(details.success_criteria) : (existing.success_criteria ?? null),
+            falsification_criteria: has("falsification_criteria")
+              ? text(details.falsification_criteria)
+              : (existing.falsification_criteria ?? null),
+            next_review_date: has("next_review_date") ? (details.next_review_date || null) : (existing.next_review_date ?? null),
+            archived_at: has("archived_at") ? (details.archived_at || null) : (existing.archived_at ?? null),
+            evidence_annotations: annotationsFor(has("evidence_annotations") ? details.evidence_annotations : existing.evidence_annotations),
+            stage_history: stageHistory.slice(-100),
             updated_at: now,
           });
           emitTable("ideas", { eventType: "UPDATE", new: existing, old: { ...existing } });
@@ -1204,6 +1276,12 @@ export const demoSupabase = {
         stage: args.p_stage ?? "Seed",
         linked_note_ids: args.p_linked_note_ids ?? [],
         linked_paper_ids: args.p_linked_paper_ids ?? [],
+        success_criteria: text(details.success_criteria),
+        falsification_criteria: text(details.falsification_criteria),
+        evidence_annotations: annotationsFor(details.evidence_annotations),
+        stage_history: [],
+        next_review_date: details.next_review_date || null,
+        archived_at: details.archived_at || null,
         created_at: now,
         updated_at: now,
       };
