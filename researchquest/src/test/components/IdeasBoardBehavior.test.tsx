@@ -113,7 +113,7 @@ beforeEach(() => {
   // Idea promotion re-reads the signed-in user after its awaits.
   Object.assign(mocks.useAppStore, { getState: () => store });
   mocks.createIdea.mockResolvedValue(newestUpdate);
-  mocks.deleteIdea.mockResolvedValue(true);
+  mocks.deleteIdea.mockImplementation(async (id: string) => ideas.find((idea) => idea.id === id) ?? null);
   mocks.restoreIdea.mockResolvedValue(true);
   mocks.createTask.mockResolvedValue({ id: "task" });
   mocks.toastSuccess.mockReturnValue("idea-toast");
@@ -296,17 +296,30 @@ describe("IdeasBoard interactions", () => {
     await user.click(
       screen.getByRole("button", { name: "Delete Zeta observation" }),
     );
+    const deletedVersion = {
+      ...newestCreation,
+      title: "New title from another tab",
+      stage: "Supported",
+      linked_note_ids: ["new-note"],
+      next_review_date: "2026-12-22",
+    };
+    mocks.deleteIdea.mockResolvedValueOnce(deletedVersion);
     const dialog = screen.getByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
-    expect(mocks.deleteIdea).toHaveBeenCalledWith("zeta");
-    expect(mocks.toastSuccess).toHaveBeenCalledWith(
-      "Idea deleted",
-      expect.objectContaining({ duration: 6000 }),
-    );
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    try {
+      await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+      expect(mocks.deleteIdea).toHaveBeenCalledWith("zeta");
+      expect(mocks.toastSuccess).toHaveBeenCalledWith(
+        "Idea deleted",
+        expect.objectContaining({ duration: 6000 }),
+      );
+    } finally {
+      now.mockRestore();
+    }
     const toastOptions = mocks.toastSuccess.mock.calls[0]?.[1];
     mocks.restoreIdea.mockResolvedValueOnce(newestCreation);
     await toastOptions.action.onClick();
-    expect(mocks.restoreIdea).toHaveBeenCalledWith(newestCreation);
+    expect(mocks.restoreIdea).toHaveBeenCalledWith(deletedVersion);
     expect(mocks.toastDismiss).toHaveBeenCalledWith("idea-toast");
   });
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useId } from "react";
 import {
   Lightbulb,
   Calendar,
@@ -103,9 +103,7 @@ export function IdeaDetailView({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const isMounted = useRef(true);
-  // Latest idea prop, so async work (Deep Research) applies to the current version.
-  const latestIdeaRef = useRef(idea);
-  latestIdeaRef.current = idea;
+  const stageSelectId = useId();
 
   // Deep research state
   const [isDeepResearching, setIsDeepResearching] = useState(false);
@@ -113,7 +111,7 @@ export function IdeaDetailView({
   const userId = useAppStore((state) => state.user?.id);
   const { createNote } = useNotes(userId);
   const { createTask } = useTasks(userId, { owner: false });
-  const { updateIdea } = useIdeas(userId);
+  const { updateIdea, appendResearch } = useIdeas(userId);
   const promotion = useIdeaTaskPromotion(createTask, updateIdea);
 
   const [pipelineBusy, setPipelineBusy] = useState(false);
@@ -344,25 +342,8 @@ export function IdeaDetailView({
         `\n\n### Deep Research Insights\n${result.summary}\n\n**Suggested Keywords:** ${result.suggestedKeywords?.join(", ")}\n\n**Reasoning Steps:**\n${result.reasoningSteps?.map((step, i) => `${i + 1}. ${step}`).join("\n")}` +
         papersSection;
 
-      // Append to the description as it is now, not as it was when the request
-      // started, so edits saved while the response was pending are kept.
-      const current =
-        useAppStore.getState().ideas.find((i) => i.id === researchedIdeaId) ??
-        (latestIdeaRef.current.id === researchedIdeaId
-          ? latestIdeaRef.current
-          : idea);
-      const newDescription = (current.description || "") + researchText;
-      const success = await onUpdate(
-        researchedIdeaId,
-        { description: newDescription },
-        current.stage,
-      );
-
-      if (success) {
-        toast.success("Deep research insights added to description");
-      } else {
-        toast.error("Failed to save research insights");
-      }
+      await appendResearch(researchedIdeaId, researchText);
+      toast.success("Deep research insights added to description");
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Deep research failed";
       logger.error("Deep research failed", err);
@@ -601,14 +582,14 @@ export function IdeaDetailView({
             {/* Stage Selector */}
             <div className="space-y-2">
               <label
-                htmlFor={`idea-stage-${idea.id}`}
+                htmlFor={stageSelectId}
                 className="block text-sm font-medium text-text-secondary"
               >
                 Development Stage
               </label>
               {isEditing ? (
                 <select
-                  id={`idea-stage-${idea.id}`}
+                  id={stageSelectId}
                   value={editedStage}
                   onChange={(e) => setEditedStage(e.target.value as IdeaStage)}
                   className={cn(
