@@ -5,6 +5,7 @@ import { StrictMode } from "react";
 import { FocusWorkspace } from "../../components/focus/FocusWorkspace";
 import { useAppStore } from "../../store/appStore";
 import { useTodayPlanStore } from "../../store/todayPlanStore";
+import { claimFocusLease } from "../../components/focus/focusTabLease";
 import {
   ensureFocusSessionGuardAttached,
   useFocusHydrateEpoch,
@@ -1564,5 +1565,46 @@ describe("FocusWorkspace", () => {
     expect(screen.getByText("Session recorded")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry save" })).toBeNull();
     expect(awardXP).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a run owned by another tab", () => {
+    it("follows read-only: cannot pause, reset or complete, and never records", async () => {
+      useFocusTimerStore.getState().start({
+        selectedTarget: { type: "note", id: "note-1" },
+        sessionLength: 30,
+      });
+      claimFocusLease(useFocusTimerStore.getState().runId, Date.now(), "tab-a");
+      render(<FocusWorkspace userId={userId} />);
+
+      expect(screen.getByRole("button", { name: "Running in another tab" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Reset" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /45 min/ })).toBeDisabled();
+
+      await act(async () => {
+        vi.advanceTimersByTime(40_000); // inside the lease TTL
+      });
+      // The owning tab completes the run; this one never claims it.
+      expect(useFocusTimerStore.getState().status).toBe("running");
+      expect(supabaseInsert).not.toHaveBeenCalled();
+      expect(awardXP).not.toHaveBeenCalled();
+    });
+
+    it("takes over explicitly and then completes exactly once", async () => {
+      useFocusTimerStore.getState().start({
+        selectedTarget: { type: "note", id: "note-1" },
+        sessionLength: 25 * 60,
+      });
+      claimFocusLease(useFocusTimerStore.getState().runId, Date.now(), "tab-a");
+      render(<FocusWorkspace userId={userId} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Take over here" }));
+      expect(screen.getByRole("button", { name: "Pause" })).not.toBeDisabled();
+      await act(async () => {
+        vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
+      });
+      expect(useFocusTimerStore.getState().status).toBe("complete");
+      expect(supabaseInsert).toHaveBeenCalledTimes(1);
+      expect(awardXP).toHaveBeenCalledTimes(1);
+    });
   });
 });
