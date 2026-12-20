@@ -269,7 +269,11 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
               user_id: userId,
               duration_seconds: completedLength,
               target_type: completedTarget?.type ?? null,
-              target_id: completedTarget?.id ?? null,
+              // Free focus has no entity; its "freeform" sentinel is not a UUID.
+              target_id:
+                completedTarget && completedTarget.type !== "freeform"
+                  ? completedTarget.id
+                  : null,
             });
           if (error) throw error;
         } catch (error) {

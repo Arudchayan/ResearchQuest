@@ -1329,4 +1329,37 @@ describe("FocusWorkspace", () => {
     expect(screen.getByRole("heading", { name: "Write the outline" })).toBeInTheDocument();
     expect(screen.getByText("Start focus")).not.toBeDisabled();
   });
+
+  it("saves a completed freeform run with a null target id and an entity run with its id", async () => {
+    const { unmount } = render(<FocusWorkspace userId={userId} />);
+    fireEvent.change(screen.getByLabelText("Focus without an entity"), {
+      target: { value: "Write the outline" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Use" }));
+    fireEvent.click(screen.getByText("Start focus"));
+    await act(async () => {
+      vi.advanceTimersByTime(25 * 60 * 1000 + 500);
+    });
+    expect(supabaseInsert).toHaveBeenCalledTimes(1);
+    expect(supabaseInsert.mock.calls[0][0]).toMatchObject({
+      user_id: userId,
+      duration_seconds: 1500,
+      target_type: "freeform",
+      target_id: null,
+    });
+    unmount();
+
+    useFocusTimerStore.setState({ ...initialFocusTimerData });
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByText("Start focus"));
+    await act(async () => {
+      vi.advanceTimersByTime(25 * 60 * 1000 + 500);
+    });
+    expect(supabaseInsert).toHaveBeenCalledTimes(2);
+    expect(supabaseInsert.mock.calls[1][0]).toMatchObject({
+      target_type: "note",
+      target_id: "note-1",
+    });
+  });
 });
