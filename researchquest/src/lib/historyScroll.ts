@@ -17,7 +17,7 @@ export function installHistoryScroll(main: HTMLElement): () => void {
   const previousMode = history.scrollRestoration;
   history.scrollRestoration = "manual";
   const outer = document.scrollingElement ?? document.documentElement;
-  const positions = new Map<number, { top: number; outer: boolean }>();
+  const positions = new Map<number, { main: number; outer: number }>();
   let entry = currentEntry();
   let frame = 0;
   const stop = () => {
@@ -25,15 +25,7 @@ export function installHistoryScroll(main: HTMLElement): () => void {
     frame = 0;
   };
 
-  const transition = () => {
-    const next = currentEntry();
-    if (next === entry) return;
-    // During pending restoration the old offset is not yet this entry's own.
-    if (!frame) positions.set(entry, { top: outer.scrollTop || main.scrollTop, outer: outer.scrollTop > 0 });
-    stop();
-    entry = next;
-    const position = positions.get(entry);
-    const target = position?.outer ? outer : main;
+  const restoreEntry = (position: { main: number; outer: number } | undefined, fresh: boolean) => {
     const hash = window.location.hash.slice(1);
     let anchorId = hash;
     try { anchorId = decodeURIComponent(hash); } catch { /* malformed fragment */ }
@@ -42,7 +34,8 @@ export function installHistoryScroll(main: HTMLElement): () => void {
     const restore = () => {
       const anchor = !position && anchorId ? document.getElementById(anchorId) : null;
       const pending = main.querySelector("[data-route-loading]") ||
-        (position && target.scrollHeight - target.clientHeight + 1 < position.top) ||
+        (position && (main.scrollHeight - main.clientHeight + 1 < position.main ||
+          outer.scrollHeight - outer.clientHeight + 1 < position.outer)) ||
         (!position && anchorId && !anchor);
       if (pending && performance.now() < deadline) {
         frame = window.requestAnimationFrame(restore);
@@ -50,10 +43,11 @@ export function installHistoryScroll(main: HTMLElement): () => void {
       }
       frame = 0;
       if (anchor && (anchor === main || main.contains(anchor))) {
-        anchor.scrollIntoView();
+        anchor.scrollIntoView({ behavior: "instant" });
+        if (fresh && anchor.id === "today-heading") anchor.focus({ preventScroll: true });
       } else {
-        main.scrollTop = target === main ? position?.top ?? 0 : 0;
-        outer.scrollTop = target === outer ? position?.top ?? 0 : 0;
+        main.scrollTop = position?.main ?? 0;
+        outer.scrollTop = position?.outer ?? 0;
       }
     };
     // The first frame can still be the exiting view's layout.
@@ -62,11 +56,24 @@ export function installHistoryScroll(main: HTMLElement): () => void {
     });
   };
 
+  const transition = (fresh: boolean) => {
+    const next = currentEntry();
+    if (next === entry) return;
+    // During pending restoration the old offset is not yet this entry's own.
+    if (!frame) positions.set(entry, { main: main.scrollTop, outer: outer.scrollTop });
+    stop();
+    entry = next;
+    restoreEntry(positions.get(entry), fresh);
+  };
+  const onHistory = () => transition(false);
+  const onSoftNavigation = () => transition(true);
+  if (window.location.hash === "#today-heading") restoreEntry(undefined, true);
+
   const onScrollKey = (event: KeyboardEvent) => {
     if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) stop();
   };
-  const unsubscribe = subscribeSoftNavigation(transition);
-  window.addEventListener("popstate", transition);
+  const unsubscribe = subscribeSoftNavigation(onSoftNavigation);
+  window.addEventListener("popstate", onHistory);
   window.addEventListener("wheel", stop, { passive: true });
   window.addEventListener("touchstart", stop, { passive: true });
   main.addEventListener("pointerdown", stop);
@@ -75,7 +82,7 @@ export function installHistoryScroll(main: HTMLElement): () => void {
     stop();
     unsubscribe();
     history.scrollRestoration = previousMode;
-    window.removeEventListener("popstate", transition);
+    window.removeEventListener("popstate", onHistory);
     window.removeEventListener("wheel", stop);
     window.removeEventListener("touchstart", stop);
     main.removeEventListener("pointerdown", stop);

@@ -124,6 +124,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border-subtle pb-2">
           <h2
             id="today-heading"
+            tabIndex={-1}
             className="font-serif text-body-lg font-bold text-text-primary"
           >
             Today
