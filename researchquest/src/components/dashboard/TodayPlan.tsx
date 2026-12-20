@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CheckSquare, ChevronDown, ChevronUp, Plus, Target, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useTasks } from "../../hooks/useTasks";
-import { navigateToView } from "../../lib/softNavigation";
+import { parseRoute } from "../../lib/router";
+import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { useTasksStore } from "../../store/tasksStore";
 import { useShellStore } from "../../store/shellStore";
 import {
@@ -37,6 +38,29 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
   );
   const [draft, setDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    let frame = 0;
+    const restoreAnchor = () => {
+      cancelAnimationFrame(frame);
+      // Wait for the lazy view's layout and the shell's navigation focus.
+      frame = requestAnimationFrame(() => {
+        const { hash, pathname } = window.location;
+        if (hash !== "#today-heading" || parseRoute(pathname).view !== "dashboard") return;
+        heading.current?.scrollIntoView({ block: "start", behavior: "instant" });
+        heading.current?.focus({ preventScroll: true });
+      });
+    };
+    restoreAnchor();
+    const unsubscribe = subscribeSoftNavigation(restoreAnchor);
+    window.addEventListener("popstate", restoreAnchor);
+    return () => {
+      cancelAnimationFrame(frame);
+      unsubscribe();
+      window.removeEventListener("popstate", restoreAnchor);
+    };
+  }, []);
 
   const todayTasks = useMemo(
     () => resolveTodayTasks(tasks, { dayKey, orderedIds, displayOrder }),
@@ -124,6 +148,8 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border-subtle pb-2">
           <h2
             id="today-heading"
+            ref={heading}
+            tabIndex={-1}
             className="font-serif text-body-lg font-bold text-text-primary"
           >
             Today
