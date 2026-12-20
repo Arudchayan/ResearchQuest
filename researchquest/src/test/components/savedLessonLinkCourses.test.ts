@@ -35,3 +35,26 @@ describe("Atlas return links for Algorithms and Analysis II", () => {
     expect(savedAtlasLessonUrl(`From Learning Platform\nOpen lesson: ${lessonUrl}`)).toBeNull();
   });
 });
+
+describe("Atlas course identity and unsaved draft storage", () => {
+  it("derives the course from shared and legacy lesson paths only", async () => {
+    const { atlasCourseSlug, atlasCourseLabel } = await import("../../components/tasks/savedLessonLink");
+    expect(atlasCourseSlug("https://lp.arudchayan.com/learn/analysis-2/12-5/")).toBe("analysis-2");
+    expect(atlasCourseSlug("https://lp.arudchayan.com/random-processes-lab/index.html")).toBe("random-processes-lab");
+    expect(atlasCourseSlug("https://evil.example/learn/analysis-2/12-5/")).toBeNull();
+    expect(atlasCourseSlug(null)).toBeNull();
+    expect(atlasCourseLabel("analysis-2")).toBe("Analysis 2");
+  });
+
+  it("restores a workspace draft, revalidates its link and forgets it once cleared", async () => {
+    const { saveLearningDraft, loadLearningDraft, clearLearningDraft } = await import("../../components/tasks/learningHandoff");
+    const lessonUrl = "https://lp.arudchayan.com/learn/analysis-2/12-5/";
+    saveLearningDraft("u1", { title: "T", description: "d", lessonUrl });
+    expect(loadLearningDraft("u1")).toEqual({ title: "T", description: "d", lessonUrl });
+    expect(loadLearningDraft("u2")).toBeNull();
+    localStorage.setItem("rq_learning_handoff_draft_u3", JSON.stringify({ title: "T", description: "", lessonUrl: "https://evil.example/x" }));
+    expect(loadLearningDraft("u3")?.lessonUrl).toBeNull();
+    clearLearningDraft("u1");
+    expect(loadLearningDraft("u1")).toBeNull();
+  });
+});

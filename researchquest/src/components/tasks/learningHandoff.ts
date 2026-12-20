@@ -55,3 +55,38 @@ export function clearLearningTaskHandoff(url: URL): string {
   return `${cleaned.pathname}${cleaned.search}${cleaned.hash}`;
 }
 
+
+const DRAFT_KEY_PREFIX = "rq_learning_handoff_draft_";
+
+/** One unsubmitted Atlas handoff per signed-in workspace, kept until it is saved or discarded. */
+export function loadLearningDraft(userId: string): LearningTaskDraft | null {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(DRAFT_KEY_PREFIX + userId) ?? "null");
+    if (!parsed || typeof parsed !== "object") return null;
+    const { title, description, lessonUrl } = parsed as Record<string, unknown>;
+    if (typeof title !== "string" || !title.trim() || typeof description !== "string") return null;
+    return {
+      title: title.slice(0, 200),
+      description: description.slice(0, MAX_DESCRIPTION_LENGTH),
+      lessonUrl: typeof lessonUrl === "string" ? trustedAtlasLessonUrl(lessonUrl) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveLearningDraft(userId: string, draft: LearningTaskDraft): void {
+  try {
+    localStorage.setItem(DRAFT_KEY_PREFIX + userId, JSON.stringify(draft));
+  } catch {
+    // Storage may be full or blocked; the in-memory draft still works.
+  }
+}
+
+export function clearLearningDraft(userId: string): void {
+  try {
+    localStorage.removeItem(DRAFT_KEY_PREFIX + userId);
+  } catch {
+    // Nothing to clear when storage is unavailable.
+  }
+}

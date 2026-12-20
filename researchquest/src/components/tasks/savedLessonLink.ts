@@ -44,3 +44,16 @@ export function savedAtlasLessonUrl(description: string | undefined | null): str
 
   return trustedAtlasLessonUrl(lines[0].slice("Open lesson: ".length).trim());
 }
+
+/** Course slug of a validated Atlas lesson link: `/learn/<course>/…` or a legacy `/<course>/…` path. */
+export function atlasCourseSlug(lessonUrl: string | null): string | null {
+  const url = trustedAtlasLessonUrl(lessonUrl);
+  if (!url) return null;
+  const parts = new URL(url).pathname.split("/").filter(Boolean);
+  return (parts[0] === "learn" ? parts[1] : parts[0]) ?? null;
+}
+
+export function atlasCourseLabel(slug: string): string {
+  const words = slug.replace(/-/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}

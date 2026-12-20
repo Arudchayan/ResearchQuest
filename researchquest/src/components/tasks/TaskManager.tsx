@@ -39,8 +39,15 @@ import { PRIORITIES, CATEGORIES, PRIORITY_ORDER } from "./taskTypes";
 import { taskSubtasks, validTaskSubtasks } from "../../utils/taskSubtasks";
 import { SubtaskEditor } from "./SubtaskEditor";
 import { TaskCard, isOverdue } from "./TaskCard";
-import { clearLearningTaskHandoff, readLearningTaskHandoff } from "./learningHandoff";
-import { ATLAS_ORIGIN } from "./savedLessonLink";
+import {
+  clearLearningDraft,
+  clearLearningTaskHandoff,
+  loadLearningDraft,
+  readLearningTaskHandoff,
+  saveLearningDraft,
+  type LearningTaskDraft,
+} from "./learningHandoff";
+import { ATLAS_ORIGIN, atlasCourseLabel, atlasCourseSlug, savedAtlasLessonUrl } from "./savedLessonLink";
 import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { useTodayPlanStore } from "../../store/todayPlanStore";
 
@@ -85,11 +92,16 @@ export function TaskManager() {
     "all",
   );
   const [projectFilter, setProjectFilter] = useState<string>("all");
+  const [courseFilter, setCourseFilter] = useState<string>("all");
   const taskFocus = useDialogFocusReturn();
   const [showAddModal, setShowAddModal] = useState(false);
   const [isLearningHandoff, setIsLearningHandoff] = useState(false);
   const [learningReturnUrl, setLearningReturnUrl] = useState(`${ATLAS_ORIGIN}/`);
   const [taskSaveError, setTaskSaveError] = useState<string | null>(null);
+  // A handoff that arrived while the composer held edits, and an unsaved one found after reload.
+  const [pendingHandoff, setPendingHandoff] = useState<LearningTaskDraft | null>(null);
+  const [resumableDraft, setResumableDraft] = useState<LearningTaskDraft | null>(null);
+  const [allowDuplicateLesson, setAllowDuplicateLesson] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortOption, setSortOption] = useState<SortOption>("due_date");
@@ -115,26 +127,46 @@ export function TaskManager() {
   const [formDueDate, setFormDueDate] = useState("");
   const [formProjectId, setFormProjectId] = useState("");
 
+  const composerRef = useRef({ dirty: false, handoff: false });
+  useEffect(() => {
+    const hasEdits = Boolean(
+      formTitle || formDescription || formDueDate || formProjectId || subtasks.length,
+    );
+    composerRef.current = {
+      dirty: (showAddModal && hasEdits) || editingTask !== null,
+      handoff: isLearningHandoff,
+    };
+  }, [showAddModal, editingTask, formTitle, formDescription, formDueDate, formProjectId, subtasks, isLearningHandoff]);
+
+  const openHandoff = useCallback((draft: LearningTaskDraft) => {
+    setEditingTask(null);
+    setSubtasks([]);
+    setFormTitle(draft.title);
+    setFormDescription(draft.description);
+    setFormPriority("medium");
+    setFormCategory("Study");
+    setFormDueDate("");
+    setFormProjectId("");
+    setIsLearningHandoff(true);
+    setLearningReturnUrl(draft.lessonUrl || `${ATLAS_ORIGIN}/`);
+    setAllowDuplicateLesson(false);
+    setPendingHandoff(null);
+    setResumableDraft(null);
+    setTaskSaveError(null);
+    taskFocus.remember(null);
+    setShowAddModal(true);
+  }, [taskFocus.remember]);
+
   useEffect(() => {
     const applyRoute = () => {
       const url = new URL(window.location.href);
       setFilter(taskFilterFromUrl(url));
       const draft = readLearningTaskHandoff(url);
       if (!draft) return;
-      setEditingTask(null);
-      setSubtasks([]);
-      setFormTitle(draft.title);
-      setFormDescription(draft.description);
-      setFormPriority("medium");
-      setFormCategory("Study");
-      setFormDueDate("");
-      setFormProjectId("");
-      setIsLearningHandoff(true);
-      setLearningReturnUrl(draft.lessonUrl || `${ATLAS_ORIGIN}/`);
-      setTaskSaveError(null);
-      taskFocus.remember(null);
-      setShowAddModal(true);
       window.history.replaceState(window.history.state, "", clearLearningTaskHandoff(url));
+      // Never overwrite edits the user has not saved: stage the new lesson instead.
+      if (composerRef.current.dirty) setPendingHandoff(draft);
+      else openHandoff(draft);
     };
 
     applyRoute();
@@ -144,7 +176,26 @@ export function TaskManager() {
       unsubscribe();
       window.removeEventListener("popstate", applyRoute);
     };
-  }, [taskFocus.remember]);
+  }, [openHandoff]);
+
+  // Keep an unsubmitted handoff for this workspace so a reload does not lose it.
+  useEffect(() => {
+    if (!userId || !isLearningHandoff || editingTask || !showAddModal || !formTitle.trim()) return;
+    saveLearningDraft(userId, {
+      title: formTitle,
+      description: formDescription,
+      lessonUrl: learningReturnUrl === `${ATLAS_ORIGIN}/` ? null : learningReturnUrl,
+    });
+  }, [userId, isLearningHandoff, editingTask, showAddModal, formTitle, formDescription, learningReturnUrl]);
+
+  useEffect(() => {
+    if (userId && !composerRef.current.handoff) setResumableDraft(loadLearningDraft(userId));
+  }, [userId]);
+
+  const discardLearningDraft = () => {
+    if (userId) clearLearningDraft(userId);
+    setResumableDraft(null);
+  };
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => {
@@ -168,6 +219,22 @@ export function TaskManager() {
     }
     return Array.from(ids).sort((a, b) => a.localeCompare(b));
   }, [tasks]);
+
+  const courseCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const t of tasks) {
+      const slug = atlasCourseSlug(savedAtlasLessonUrl(t.description));
+      if (slug) counts.set(slug, (counts.get(slug) ?? 0) + 1);
+    }
+    return Array.from(counts).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [tasks]);
+
+  // The same exact lesson already queued as a task: offer it before writing a duplicate.
+  const existingLessonTask = useMemo(() => {
+    if (!isLearningHandoff || editingTask || learningReturnUrl === `${ATLAS_ORIGIN}/`) return null;
+    return tasks.find((t) => savedAtlasLessonUrl(t.description) === learningReturnUrl) ?? null;
+  }, [tasks, isLearningHandoff, editingTask, learningReturnUrl]);
+  const duplicateBlocked = existingLessonTask !== null && !allowDuplicateLesson;
 
   const sortedTasks = useFilteredList(
     tasks,
@@ -224,9 +291,10 @@ export function TaskManager() {
 
       if (categoryFilter !== "all" && (task.category || "") !== categoryFilter) return false;
       if (projectFilter !== "all" && (task.project_id || "") !== projectFilter) return false;
+      if (courseFilter !== "all" && atlasCourseSlug(savedAtlasLessonUrl(task.description)) !== courseFilter) return false;
 
       return true;
-    }, [filter, categoryFilter, projectFilter]),
+    }, [filter, categoryFilter, projectFilter, courseFilter]),
   );
 
   // Calculate progress
@@ -256,7 +324,7 @@ export function TaskManager() {
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
   const handleAddTask = async () => {
-    if (!formTitle.trim() || isSubmitting || savePendingRef.current) return;
+    if (!formTitle.trim() || isSubmitting || savePendingRef.current || duplicateBlocked) return;
     if (!validTaskSubtasks(subtasks)) {
       setTaskSaveError("Use up to 50 subtasks with titles of 1–200 characters.");
       return;
@@ -296,6 +364,7 @@ export function TaskManager() {
       setShowAddModal(false);
       setIsLearningHandoff(false);
       setLearningReturnUrl(`${ATLAS_ORIGIN}/`);
+      if (userId) clearLearningDraft(userId);
     } catch (error) {
       logger.error("Failed to create task", error);
       setTaskSaveError("Task was not saved. Please try again.");
@@ -580,6 +649,26 @@ export function TaskManager() {
                   </select>
                 </>
               )}
+              {courseCounts.length > 0 && (
+                <>
+                  <label htmlFor="task-filter-course" className="sr-only">
+                    Filter by course
+                  </label>
+                  <select
+                    id="task-filter-course"
+                    value={courseFilter}
+                    onChange={(e) => setCourseFilter(e.target.value)}
+                    className="min-h-11 max-w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus sm:max-w-56 md:min-h-0"
+                  >
+                    <option value="all">All courses</option>
+                    {courseCounts.map(([slug, count]) => (
+                      <option key={slug} value={slug}>
+                        {atlasCourseLabel(slug)} ({count})
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
             </div>
 
             <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center">
@@ -652,6 +741,13 @@ export function TaskManager() {
         </div>
       </div>
 
+      {resumableDraft && !showAddModal && (
+        <div role="status" className="mx-4 mt-4 flex shrink-0 flex-wrap items-center gap-2 rounded-control border border-border-subtle bg-bg-elevated px-3 py-2 text-small text-text-secondary sm:mx-6">
+          <span className="min-w-0 flex-1">Unfinished Learning Atlas task: {resumableDraft.title}</span>
+          <Button type="button" size="sm" onClick={() => openHandoff(resumableDraft)}>Resume</Button>
+          <Button type="button" size="sm" variant="outline" onClick={discardLearningDraft}>Discard</Button>
+        </div>
+      )}
       <SyncErrorNotice error={tasksSyncError} className="mx-4 mt-4 shrink-0 sm:mx-6" />
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         {sortedTasks.length === 0 ? !tasksSyncError && (
@@ -712,6 +808,8 @@ export function TaskManager() {
           setTaskSaveError(null);
           setIsLearningHandoff(false);
           setLearningReturnUrl(`${ATLAS_ORIGIN}/`);
+          setPendingHandoff(null);
+          if (userId) clearLearningDraft(userId);
           handleCancelEdit();
         }}
         onSubmit={(e) => {
@@ -732,11 +830,46 @@ export function TaskManager() {
         }
         submitText={editingTask ? "Update" : "Create"}
         isLoading={isSubmitting}
-        isSubmitDisabled={!formTitle.trim() || isSubmitting}
+        isSubmitDisabled={!formTitle.trim() || isSubmitting || duplicateBlocked}
       >
         <div className="space-y-4">
           {taskSaveError && (
             <p role="alert" className="text-small text-destructive">{taskSaveError}</p>
+          )}
+          {pendingHandoff && (
+            <div role="status" className="space-y-2 rounded-control border border-border-moderate bg-bg-elevated px-3 py-2 text-small text-text-secondary">
+              <p>A new lesson task is waiting: {pendingHandoff.title}. Your current edits are unchanged.</p>
+              <div className="flex gap-2">
+                <Button type="button" size="sm" onClick={() => openHandoff(pendingHandoff)}>Replace my draft</Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => setPendingHandoff(null)}>Keep my draft</Button>
+              </div>
+            </div>
+          )}
+          {existingLessonTask && (
+            <div role="status" className="space-y-2 rounded-control border border-border-moderate bg-bg-elevated px-3 py-2 text-small text-text-secondary">
+              <p>This lesson is already queued: {existingLessonTask.title}.</p>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    const task = existingLessonTask;
+                    setShowAddModal(false);
+                    setIsLearningHandoff(false);
+                    setLearningReturnUrl(`${ATLAS_ORIGIN}/`);
+                    if (userId) clearLearningDraft(userId);
+                    handleEditClick(task);
+                  }}
+                >
+                  Open existing task
+                </Button>
+                {duplicateBlocked && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => setAllowDuplicateLesson(true)}>
+                    Create another anyway
+                  </Button>
+                )}
+              </div>
+            </div>
           )}
           {isLearningHandoff && !editingTask && (
             <p className="rounded-control border border-border-subtle bg-bg-elevated px-3 py-2 text-small text-text-secondary">
