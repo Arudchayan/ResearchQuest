@@ -120,7 +120,7 @@ const ToasterLazy = lazyWithReload(() =>
 
 function RouteLoadingFallback() {
   return (
-    <div className="flex h-full min-h-[320px] items-center justify-center px-6 py-10 text-sm text-text-secondary">
+    <div data-route-loading className="flex h-full min-h-[320px] items-center justify-center px-6 py-10 text-sm text-text-secondary">
       Loading view…
     </div>
   );
