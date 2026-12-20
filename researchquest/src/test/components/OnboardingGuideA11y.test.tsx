@@ -159,6 +159,27 @@ describe("OnboardingGuide contextual tips", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("keeps Plan Today out of the floating overlay and shows it inline", () => {
+    const { rerender } = render(
+      <OnboardingGuide variant="contextual" view="dashboard" />,
+    );
+    expect(
+      screen.queryByRole("region", { name: "Workspace tip" }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <OnboardingGuide variant="contextual" view="dashboard" placement="inline" />,
+    );
+    expect(screen.getByText("Plan Today")).toBeInTheDocument();
+
+    rerender(
+      <OnboardingGuide variant="contextual" view="papers" placement="inline" />,
+    );
+    expect(
+      screen.queryByRole("region", { name: "Workspace tip" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("dismisses a contextual tip without blocking the rest of the catalog", () => {
     render(<OnboardingGuide variant="contextual" view="ideas" />);
     fireEvent.click(
