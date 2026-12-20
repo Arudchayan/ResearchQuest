@@ -40,6 +40,10 @@ import { compareTasks } from "./taskSort";
 import { validateTaskFields, type TaskFieldErrors, type TaskFieldName } from "./taskFormValidation";
 import { taskSubtasks, validTaskSubtasks } from "../../utils/taskSubtasks";
 import { SubtaskEditor } from "./SubtaskEditor";
+import { ProjectPicker } from "./ProjectPicker";
+import { projectLabel, projectLabels } from "./taskProjects";
+import type { ProjectChoice } from "./taskProjects";
+import { readResearchProjects } from "../../lib/researchProjects";
 import { TaskCard, isOverdue } from "./TaskCard";
 import { clearLearningTaskHandoff, readLearningTaskHandoff } from "./learningHandoff";
 import { ATLAS_ORIGIN } from "./savedLessonLink";
@@ -72,6 +76,18 @@ export function TaskManager() {
     });
     return () => { active = false; };
   }, [userId]);
+  const [projects, setProjects] = useState<ProjectChoice[]>([]);
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    // Names are a convenience: a failed read leaves ids as "Unknown project".
+    void readResearchProjects(userId).then(
+      ({ rows }) => { if (active) setProjects(rows.map(({ id, name }) => ({ id, name }))); },
+      () => { if (active) setProjects([]); },
+    );
+    return () => { active = false; };
+  }, [userId]);
+  const projectNames = useMemo(() => projectLabels(projects), [projects]);
   const {
     tasks,
     loading,
@@ -178,8 +194,10 @@ export function TaskManager() {
       const pid = t.project_id?.trim();
       if (pid) ids.add(pid);
     }
-    return Array.from(ids).sort((a, b) => a.localeCompare(b));
-  }, [tasks]);
+    return Array.from(ids).sort(
+      (a, b) => projectLabel(projectNames, a).localeCompare(projectLabel(projectNames, b)) || a.localeCompare(b),
+    );
+  }, [tasks, projectNames]);
 
   const sortedTasks = useFilteredList(
     tasks,
@@ -188,11 +206,11 @@ export function TaskManager() {
       task.title,
       task.description ?? "",
       task.category ?? "",
-      task.project_id ?? "",
+      task.project_id ? projectLabel(projectNames, task.project_id) : "",
       task.priority,
       task.completed ? "completed done" : "pending active",
       task.due_date ?? "",
-    ].join(" "), []),
+    ].join(" "), [projectNames]),
     useCallback((a: Task, b: Task) => compareTasks(a, b, sortOption), [sortOption]),
     useCallback((task: Task) => {
       const matchesFilter =
@@ -558,8 +576,7 @@ export function TaskManager() {
                   </option>
                 ))}
               </select>
-              {/* Project ids are raw ids with no name resolver — hide the
-                  filter instead of showing a dead-end dropdown. */}
+              {/* Hidden until a task carries a project. */}
               {projectIdsInUse.length > 0 && (
                 <>
                   <label htmlFor="task-filter-project" className="sr-only">
@@ -574,7 +591,7 @@ export function TaskManager() {
                     <option value="all">All projects</option>
                     {projectIdsInUse.map((id) => (
                       <option key={id} value={id}>
-                        {id}
+                        {projectLabel(projectNames, id)}
                       </option>
                     ))}
                   </select>
@@ -871,18 +888,17 @@ export function TaskManager() {
               htmlFor="task-project"
               className="mb-2 block text-small font-medium text-text-primary"
             >
-              Project ID (Optional)
+              Project (Optional)
             </Label>
-            <Input
+            <ProjectPicker
               id="task-project"
-              type="text"
               value={formProjectId}
-              onChange={(e) => {
-                setFormProjectId(e.target.value);
+              projects={projects}
+              labels={projectNames}
+              onChange={(projectId) => {
+                setFormProjectId(projectId);
                 clearFieldError("project");
               }}
-              className="bg-bg-base text-small"
-              placeholder="Assign to a project id"
               {...fieldErrorProps("project")}
             />
             <FieldError id="task-project-error" message={fieldErrors.project} />

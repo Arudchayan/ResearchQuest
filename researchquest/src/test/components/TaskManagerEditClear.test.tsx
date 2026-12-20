@@ -7,6 +7,15 @@ import type { Task } from "../../types/database";
 
 const { checklistProbe } = vi.hoisted(() => ({ checklistProbe: vi.fn(async (_owner: string) => true) }));
 vi.mock("../../lib/taskChecklistAvailability", () => ({ taskChecklistAvailable: checklistProbe }));
+vi.mock("../../lib/researchProjects", () => ({
+  readResearchProjects: vi.fn(async () => ({
+    rows: [
+      { id: "11111111-1111-4111-8111-111111111111", name: "Thesis chapter one" },
+      { id: "22222222-2222-4222-8222-222222222222", name: "Thesis chapter two" },
+    ],
+    more: false,
+  })),
+}));
 vi.mock("../../lib/supabase", async () => ({ supabase: (await import("../mocks/supabase")).mockSupabaseClient, isDemoMode: false }));
 
 const { taskState, createTaskMock, updateTaskMock, saveChecklistMock } = vi.hoisted(() => ({
@@ -94,17 +103,16 @@ describe("TaskManager edit-clear", () => {
 const UUID_A = "11111111-1111-4111-8111-111111111111";
 const UUID_B = "22222222-2222-4222-8222-222222222222";
 
-  it("assigns and clears the project id from the task form", async () => {
+  it("assigns and clears the project by name from the task form", async () => {
     resetApp([fakeTask({ project_id: UUID_A })]);
     const { unmount } = render(<TaskManager />);
 
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    const projectInput = (await screen.findByLabelText(
-      "Project ID (Optional)",
-    )) as HTMLInputElement;
-    expect(projectInput.value).toBe(UUID_A);
+    const projectSelect = (await screen.findByLabelText("Project (Optional)")) as HTMLSelectElement;
+    await screen.findByRole("option", { name: "Thesis chapter one" });
+    expect(projectSelect.value).toBe(UUID_A);
 
-    fireEvent.change(projectInput, { target: { value: "" } });
+    fireEvent.change(projectSelect, { target: { value: "" } });
     submitDialogForm();
     expect(updateTaskMock).toHaveBeenCalledWith(
       "task-1",
@@ -116,7 +124,8 @@ const UUID_B = "22222222-2222-4222-8222-222222222222";
     resetApp([fakeTask()]);
     render(<TaskManager />);
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    fireEvent.change(await screen.findByLabelText("Project ID (Optional)"), {
+    await screen.findByRole("option", { name: "Thesis chapter two" });
+    fireEvent.change(screen.getByLabelText("Project (Optional)"), {
       target: { value: UUID_B },
     });
     submitDialogForm();
@@ -124,6 +133,57 @@ const UUID_B = "22222222-2222-4222-8222-222222222222";
       "task-1",
       expect.objectContaining({ project_id: UUID_B }),
     );
+  });
+
+  it("keeps an unresolved legacy project visible and clears it without touching other fields", async () => {
+    resetApp([fakeTask({ project_id: "proj-1" })]);
+    render(<TaskManager />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const select = (await screen.findByLabelText("Project (Optional)")) as HTMLSelectElement;
+    await screen.findByRole("option", { name: "Thesis chapter one" });
+    expect(select.value).toBe("proj-1");
+    expect(screen.getByRole("option", { name: "Unknown project (proj-1)" })).toBeInTheDocument();
+
+    // A legacy value that is not a UUID cannot be saved as-is.
+    submitDialogForm();
+    expect(await screen.findByText("Project ID must be a valid UUID.")).toBeInTheDocument();
+    expect(select).toHaveAttribute("aria-invalid", "true");
+    expect(select).toHaveAccessibleDescription("Project ID must be a valid UUID.");
+    expect(updateTaskMock).not.toHaveBeenCalled();
+
+    fireEvent.change(select, { target: { value: "" } });
+    expect(select).not.toHaveAttribute("aria-invalid");
+    submitDialogForm();
+    expect(updateTaskMock).toHaveBeenCalledWith(
+      "task-1",
+      expect.objectContaining({
+        title: "Write report",
+        description: "Draft v1",
+        due_date: "2026-05-01",
+        project_id: null,
+      }),
+    );
+  });
+
+  it("filters by project name and keeps similarly named projects independent", async () => {
+    resetApp([
+      fakeTask({ id: "t1", title: "First", project_id: UUID_A }),
+      fakeTask({ id: "t2", title: "Second", project_id: UUID_B }),
+      fakeTask({ id: "t3", title: "Loose" }),
+    ]);
+    render(<TaskManager />);
+    const filter = screen.getByLabelText("Filter by project") as HTMLSelectElement;
+    await screen.findByRole("option", { name: "Thesis chapter one" });
+    expect(screen.queryByRole("option", { name: UUID_A })).toBeNull();
+
+    fireEvent.change(filter, { target: { value: UUID_B } });
+    expect(screen.getByText("Second")).toBeInTheDocument();
+    expect(screen.queryByText("First")).toBeNull();
+    expect(screen.queryByText("Loose")).toBeNull();
+    fireEvent.change(filter, { target: { value: UUID_A } });
+    expect(screen.getByText("First")).toBeInTheDocument();
+    expect(screen.queryByText("Second")).toBeNull();
   });
 
   it("still edits a plain task without sending a checklist before the migration", async () => {
@@ -153,21 +213,6 @@ const UUID_B = "22222222-2222-4222-8222-222222222222";
     expect(saveChecklistMock).toHaveBeenCalledWith(original, expect.objectContaining({
       subtasks: [{ id: "step", title: "My unsaved edit", done: false }],
     }));
-    expect(updateTaskMock).not.toHaveBeenCalled();
-  });
-
-  it("rejects a non-UUID project id with a field error and no save", async () => {
-    resetApp([fakeTask()]);
-    render(<TaskManager />);
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    fireEvent.change(await screen.findByLabelText("Project ID (Optional)"), {
-      target: { value: "proj-1" },
-    });
-    submitDialogForm();
-    expect(
-      await screen.findByText("Project ID must be a valid UUID."),
-    ).toBeInTheDocument();
     expect(updateTaskMock).not.toHaveBeenCalled();
   });
 

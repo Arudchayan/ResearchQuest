@@ -35,7 +35,7 @@ for (const viewport of cases) {
       dialog.getByRole("combobox", { name: "Priority" }),
       dialog.getByRole("combobox", { name: "Category" }),
       dialog.getByLabel("Due Date"),
-      dialog.getByRole("textbox", { name: "Project ID (Optional)" }),
+      dialog.getByRole("combobox", { name: "Project (Optional)" }),
       dialog.getByRole("button", { name: "Cancel" }),
       dialog.getByRole("button", { name: "Create" }),
     ];

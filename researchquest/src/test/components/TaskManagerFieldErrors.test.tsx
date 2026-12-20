@@ -66,28 +66,22 @@ describe("TaskManager field-level errors", () => {
     expect(title).not.toHaveAttribute("aria-invalid");
   });
 
-  it("ties an overlong description and an invalid project to their own fields", async () => {
+  it("ties an overlong description to the description input and clears it on correction", async () => {
     render(<TaskManager />);
     const title = await openNewTask();
     fireEvent.change(title, { target: { value: "Valid" } });
     const description = screen.getByLabelText("Description (Optional)");
-    const project = screen.getByLabelText("Project ID (Optional)");
     fireEvent.change(description, { target: { value: "d".repeat(1001) } });
-    fireEvent.change(project, { target: { value: "not-a-uuid" } });
     submitDialogForm();
 
     expect(await screen.findByText(/Description must be 1000 characters or fewer/)).toBeInTheDocument();
     expect(description).toHaveAttribute("aria-invalid", "true");
-    expect(project).toHaveAttribute("aria-invalid", "true");
-    expect(project).toHaveAccessibleDescription("Project ID must be a valid UUID.");
     expect(title).not.toHaveAttribute("aria-invalid");
     expect(description).toHaveFocus();
-
-    fireEvent.change(project, { target: { value: "" } });
-    expect(project).not.toHaveAttribute("aria-invalid");
-    expect(description).toHaveAttribute("aria-invalid", "true");
+    expect(createTaskMock).not.toHaveBeenCalled();
 
     fireEvent.change(description, { target: { value: "short" } });
+    expect(description).not.toHaveAttribute("aria-invalid");
     submitDialogForm();
     await waitFor(() => expect(createTaskMock).toHaveBeenCalledTimes(1));
   });
