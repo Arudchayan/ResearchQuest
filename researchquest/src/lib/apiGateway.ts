@@ -176,6 +176,12 @@ export interface GatewayListOptions {
  * GET `/{resource}?limit=&offset=` through the edge gateway.
  * Throws GatewayError on any non-2xx (callers decide fallback vs surface).
  */
+function parseRetryAfterMs(response: Response): number | null {
+  const header = response.headers?.get?.("Retry-After");
+  const seconds = header ? Number(header) : NaN;
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
+}
+
 export async function listViaGateway<T>(
   resource: GatewayListResource,
   opts: GatewayListOptions = {},
@@ -226,15 +232,10 @@ export async function listViaGateway<T>(
 
   if (!response.ok) {
     const { code, message } = extractGatewayError(body, response.status);
-    const retryAfterHeader = response.headers?.get?.("Retry-After");
-    const retryAfterSeconds = retryAfterHeader ? Number(retryAfterHeader) : NaN;
     throw new GatewayError(message, {
       status: response.status,
       code,
-      retryAfterMs:
-        Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0
-          ? retryAfterSeconds * 1000
-          : null,
+      retryAfterMs: parseRetryAfterMs(response),
     });
   }
 
