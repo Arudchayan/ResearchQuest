@@ -4,7 +4,6 @@ import { CitationPicker } from "./CitationPicker";
 import { TopicSelector } from "../topics/TopicSelector";
 import { NOTE_BODY_MAX_LENGTH } from "../../hooks/useNotes";
 import { persistedNoteTitle } from "../../utils/text";
-import { clearNoteDraft, readNoteDraft, writeNoteDraft, type NoteDraft } from "../../utils/noteDraft";
 import { appendUniqueId } from "../../utils/collections";
 import { useAppStore } from "../../store/appStore";
 import type { Paper } from "../../types/database";
@@ -14,6 +13,7 @@ import { useMarkdownEditor, type DisplaySaveState } from "./hooks/useMarkdownEdi
 import { useFormatting } from "./hooks/useFormatting";
 import { useEditorActions } from "./hooks/useEditorActions";
 import { useLinkDialog } from "./hooks/useLinkDialog";
+import { useNoteDraft } from "./hooks/useNoteDraft";
 
 // Sub-components
 import { EditorHeader } from "./sub-components/EditorHeader";
@@ -95,33 +95,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   const isOverLimit = content.length > NOTE_BODY_MAX_LENGTH;
   const displayedSaveState: DisplaySaveState = conflict ? "conflict" : isOverLimit ? "too-long" : saveState === "error" ? "error" : isDirty ? "pending" : saveState;
 
-  // A draft left by a closed tab or failed write is offered back, never
-  // applied silently. It is keyed by user and note, so another account on this
-  // browser never sees it.
-  const [pendingDraft, setPendingDraft] = useState<NoteDraft | null>(() => {
-    if (!selectedNote || !userId) return null;
-    const draft = readNoteDraft(userId, selectedNote.id);
-    if (draft && draft.content === (selectedNote.markdown_body ?? "") && persistedNoteTitle(draft.title, draft.content) === (selectedNote.title ?? "")) {
-      clearNoteDraft(userId, selectedNote.id);
-      return null;
-    }
-    return draft;
-  });
-  const draftNoteId = selectedNote?.id;
-  useEffect(() => {
-    if (!draftNoteId || !userId || pendingDraft || !isDirty) return;
-    writeNoteDraft(userId, draftNoteId, { title, content });
-  }, [content, title, isDirty, draftNoteId, userId, pendingDraft]);
-  const restoreDraft = useCallback(() => {
-    if (!pendingDraft) return;
-    setContent(pendingDraft.content);
-    setTitle(pendingDraft.title);
-    setPendingDraft(null);
-  }, [pendingDraft, setContent, setTitle]);
-  const discardDraft = useCallback(() => {
-    if (userId && draftNoteId) clearNoteDraft(userId, draftNoteId);
-    setPendingDraft(null);
-  }, [userId, draftNoteId]);
+  const { pendingDraft, restoreDraft, discardDraft } = useNoteDraft({ userId, selectedNote, title, content, isDirty, setContent, setTitle });
 
   // Auto-save on a note-id key, not selectedNote object identity. Skips clean
   // drafts; the unmount flush below covers in-app note switches (the view

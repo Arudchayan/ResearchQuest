@@ -1,4 +1,4 @@
-import type { ConflictChoice } from "../hooks/useEditorActions";
+import type { ConflictChoice } from "../hooks/useNoteSave";
 
 const BUTTON = "inline-flex min-h-11 items-center rounded-control border border-border-moderate px-3 text-caption font-medium text-text-secondary transition-colors hover:bg-bg-elevated hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 md:min-h-0 md:py-1";
 
