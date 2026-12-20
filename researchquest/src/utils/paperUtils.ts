@@ -46,10 +46,14 @@ export const buildPaperPayload = (paper: CrossrefPaper) => {
     paperData.source_url = paper.sourceUrl.trim();
   if (paper.abstract && paper.abstract.trim())
     paperData.abstract = paper.abstract.trim();
-  if (paper.publicationDate) {
+  // Keep exactly the date parts supplied; never invent a month or day.
+  const dateText = paper.publicationDateText;
+  if (dateText && /^\d{4}(-\d{2}(-\d{2})?)?$/.test(dateText)) {
+    paperData.publication_date = dateText;
+  } else if (paper.publicationDate) {
     const year = paper.publicationDate.toString();
     // Only mirror clean 4-digit years; omit anything else.
-    if (/^\d{4}$/.test(year)) paperData.publication_date = `${year}-01-01`;
+    if (/^\d{4}$/.test(year)) paperData.publication_date = year;
   }
   if (paper.containerTitle && paper.containerTitle.trim())
     paperData.venue = paper.containerTitle.trim();
@@ -79,7 +83,7 @@ export const buildPaperPayloadFromBibTeX = (entry: BibTeXEntry) => {
   if (entry.year) {
     const year = entry.year.toString();
     // Only mirror clean 4-digit years; omit anything else.
-    if (/^\d{4}$/.test(year)) paperData.publication_date = `${year}-01-01`;
+    if (/^\d{4}$/.test(year)) paperData.publication_date = year;
   }
   const venue = (entry.journal || entry.booktitle || "").trim();
   if (venue) paperData.venue = venue;
