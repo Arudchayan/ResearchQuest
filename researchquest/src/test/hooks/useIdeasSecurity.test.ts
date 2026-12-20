@@ -232,14 +232,41 @@ describe("useIdeas research details", () => {
     expect(row).not.toHaveProperty("stage_change_reason");
   });
 
-  it("does not send stale research details with a title-only update", async () => {
+  it("patches only the title and adopts newer stage, links and history from the saved row", async () => {
+    const saved: Idea = {
+      ...stored,
+      title: "Renamed",
+      stage: "Supported",
+      linked_note_ids: ["n1", "n2"],
+      linked_paper_ids: ["p1"],
+      next_review_date: "2026-05-01",
+      stage_history: [{ from: "Developing", to: "Supported", at: "2026-01-02T00:00:00Z" }],
+    };
+    const builder = mockSupabaseClient.from.getMockImplementation()!();
+    builder.single.mockResolvedValueOnce({ data: saved, error: null });
+    mockSupabaseClient.from.mockReturnValueOnce(builder);
+
     const { result } = renderHook(() => useIdeas("test-user-id"));
     await act(async () => {
-      await result.current.updateIdea("idea-1", { title: "Renamed" }, "Developing");
+      expect(await result.current.updateIdea("idea-1", { title: "  Renamed  " }, "Developing")).toBe(true);
     });
-    const args = mockSupabaseClient.rpc.mock.calls[0]![1];
-    expect(args.p_title).toBe("Renamed");
-    expect(args).not.toHaveProperty("p_details");
+
+    expect(builder.update).toHaveBeenCalledExactlyOnceWith({
+      title: "Renamed",
+      updated_at: expect.any(String),
+    });
+    expect(builder.eq.mock.calls).toEqual([["id", "idea-1"], ["user_id", "test-user-id"]]);
+    expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
+    expect(useAppStore.getState().ideas[0]).toEqual(saved);
+  });
+
+  it("reports a missing or deleted row as a failed rename", async () => {
+    const { result } = renderHook(() => useIdeas("test-user-id"));
+    await act(async () => {
+      expect(await result.current.updateIdea("idea-1", { title: "Renamed" })).toBe(false);
+    });
+    expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
+    expect(useAppStore.getState().ideas[0]?.title).toBe(stored.title);
   });
 
   it("sends an explicit null when clearing a loaded review date", async () => {
@@ -268,7 +295,7 @@ describe("useIdeas research details", () => {
     useAppStore.setState({ ideas: [legacy] });
     const { result } = renderHook(() => useIdeas("test-user-id"));
     await act(async () => {
-      await result.current.updateIdea("idea-1", { title: "Renamed" }, "Developing");
+      await result.current.updateIdea("idea-1", { description: "New context" }, "Developing");
     });
     const args = mockSupabaseClient.rpc.mock.calls[0]![1];
     expect(args).not.toHaveProperty("p_details");

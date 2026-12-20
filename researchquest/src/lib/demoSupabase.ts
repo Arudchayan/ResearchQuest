@@ -744,6 +744,11 @@ class DemoQuery {
     }
 
     if (this.operation === "update") {
+      if (this.tableName === "ideas") {
+        // Match the idea RPC: use the latest persisted row before applying a patch.
+        const newerTables = readPersistedTables(true);
+        if (newerTables) assignTables(newerTables);
+      }
       if (this.tableName === "tasks" && this.updatePatch.subtasks !== undefined &&
         !validTaskSubtasks(this.updatePatch.subtasks)) {
         return { data: null, count: 0, error: { code: "23514", message: "Invalid task checklist" } };
