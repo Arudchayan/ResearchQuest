@@ -3,6 +3,7 @@ import { EyeOpenIcon, EyeClosedIcon } from "@radix-ui/react-icons";
 import { FlaskConical } from "lucide-react";
 import { DEMO_DATA_BADGE_LABEL, demoEntryPath } from "../../lib/demoEntry";
 import { enableDemoModeAndReload, supabase } from "../../lib/supabase";
+import { recoveryReturnLabel } from "../../lib/recoveryReturn";
 import {
   classifyAuthError,
   toFriendlyAuthError,
@@ -151,6 +152,7 @@ export function AuthScreen() {
 
   const isBusy = loading;
   const isWaiting = waitSeconds > 0;
+  const returnLabel = recoveryReturnLabel(window.location.pathname);
   const demoPath = demoEntryPath(new URL(window.location.href));
 
   return (
@@ -298,7 +300,13 @@ export function AuthScreen() {
             )}
             <a
               href="https://lp.arudchayan.com/login/?mode=recover"
-              aria-describedby="shared-account-recovery"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-describedby={
+                returnLabel
+                  ? "shared-account-recovery recovery-return"
+                  : "shared-account-recovery"
+              }
               className="mt-2 inline-block text-caption text-text-secondary hover:text-text-primary underline decoration-border-strong underline-offset-2 font-medium"
             >
               Recover access
@@ -307,6 +315,12 @@ export function AuthScreen() {
               Reset your password on Learning Atlas, then return here. Your email
               and password work on both sites.
             </p>
+            {returnLabel && (
+              <p id="recovery-return" className="mt-1 text-caption text-text-tertiary">
+                Recovery opens in a new tab. Keep this tab open, then sign in
+                here to continue to {returnLabel}.
+              </p>
+            )}
           </div>
 
           {message && (
