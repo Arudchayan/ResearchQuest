@@ -91,6 +91,8 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
   const listId = useId();
   const addInput = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState(initial);
+  const [openOnly, setOpenOnly] = useState(false);
+  const openFilter = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState("");
   const mark = (id: string, on: boolean) => setBusy((current) => {
@@ -103,6 +105,7 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
     if (busy.has(row.id)) return;
     mark(row.id, true);
     setProblem("");
+    if (openOnly && completed) openFilter.current?.focus();
     setRows((current) => current.map((item) => item.id === row.id ? { ...item, completed } : item));
     try {
       const saved = await setMilestoneCompleted(owner, row, completed);
@@ -140,11 +143,17 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
   );
 
   const done = rows.filter((row) => row.completed === true).length;
+  const visibleRows = openOnly ? rows.filter((row) => row.completed !== true) : rows;
   return <>
     {rows.length ? <>
       <p>{more ? `${done} of the first ${rows.length} milestones complete` : `${done} of ${rows.length} milestones complete`}</p>
-      <ul aria-label="Milestones" className="space-y-1">
-        {rows.map((row) => <li className="flex flex-wrap items-center gap-2 break-words" key={row.id}>
+      {isDemoMode && <label className="flex w-fit items-center gap-2">
+        <input ref={openFilter} type="checkbox" checked={openOnly}
+          onChange={(event) => setOpenOnly(event.target.checked)} />
+        Hide completed milestones
+      </label>}
+      {visibleRows.length ? <ul aria-label="Milestones" className="space-y-1">
+        {visibleRows.map((row) => <li className="flex flex-wrap items-center gap-2 break-words" key={row.id}>
           {editable ? <>
             <input type="checkbox" id={`${listId}-${row.id}`} className="h-4 w-4 shrink-0"
               checked={row.completed === true} disabled={busy.has(row.id)}
@@ -159,7 +168,7 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
               disabled={isDeleting || busy.has(row.id)} onClick={() => { void handleDeleteWithUndo(row); }}>Delete</Button>
           </> : <span><span className="font-medium">{row.title}</span> · {row.completed ? "Complete" : "Pending"}</span>}
         </li>)}
-      </ul>
+      </ul> : <p>{more ? "No open milestones in the displayed list." : "No open milestones."}</p>}
     </> : <p>No milestones yet.</p>}
     {problem && <p role="alert">{problem}</p>}
     {editable && <AddForm label="New milestone" action="Add milestone" maxLength={200} inputRef={addInput}
