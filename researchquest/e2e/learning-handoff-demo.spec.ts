@@ -67,7 +67,7 @@ test("a failed save keeps the handoff draft editable", async ({ page }) => {
   await dialog.getByLabel("Description (Optional)").fill("x".repeat(1001));
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("alert")).toContainText("Task was not saved");
+  await expect(dialog.getByRole("alert")).toContainText("Description must be 1000 characters or fewer");
   await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Review cells");
   await expect(dialog.getByLabel("Description (Optional)")).toHaveValue("x".repeat(1001));
   await dialog.getByLabel("Description (Optional)").fill("A shorter investigation.");
