@@ -27,6 +27,9 @@ test("the demo profile shows earned and locked badges without contacting Supabas
   await expect(firstPaper.getByText(/XP awarded/)).toHaveCount(0);
   await expect(badges.getByRole("article", { name: "Task Warrior - Locked" })).toBeVisible();
   await expect(badges.getByRole("article", { name: / - Locked$/ }).first()).toBeVisible();
+  // Newer catalogue badges are computed locally from the seeded focus session.
+  await expect(badges.getByRole("article", { name: "Deep Focus - Unlocked" })).toBeVisible();
+  await expect(badges.getByRole("article", { name: "Focus Regular - Locked" })).toContainText("To unlock:");
   await page.keyboard.press("Escape");
   await expect(profile).toBeHidden();
   await expect(opener).toBeFocused();

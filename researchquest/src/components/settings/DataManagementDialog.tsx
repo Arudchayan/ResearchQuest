@@ -113,7 +113,7 @@ function ImportPreviewActions({ newRecords, newTopicLinks, newQuests, projectRec
         {newRecords > 0 && <p>{countLabel(newRecords, "new record", "new records")} will be added.</p>}
         {newTopicLinks > 0 && <p>{countLabel(newTopicLinks, "new topic connection", "new topic connections")} will be added with Topics.</p>}
         {newQuests > 0 && <p>{countLabel(newQuests, "review quest", "review quests")} will be added with Topics.</p>}
-        {projectRecords > 0 && <p>Projects and Milestones are restored together. The database checks which ones already exist when you import.</p>}
+        {projectRecords > 0 && <p>Projects and Milestones are restored together. Existing records are checked when you import.</p>}
       </div>}
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <button ref={cancelRef} onClick={onCancel} disabled={isImporting || isChecking} className="min-h-10 rounded-control border border-border-moderate px-4 py-2 text-small font-medium text-text-primary hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50">Cancel without importing</button>
@@ -247,12 +247,12 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
     setExportNotice("");
     if (!user?.id) { setError(new Error("Unauthorized export attempt")); return; }
     try {
-      const completeWorkspace = user.id !== DEMO_USER_ID && Object.values(exportSelection).every(Boolean);
+      const completeWorkspace = Object.values(exportSelection).every(Boolean);
       // Full signed-in export reads one coherent server snapshot in exportData.
       // For a selected-only export, #1614 still loads the older rows of included tables.
       const selectedRows = async <T extends { id: string; user_id: string }>(key: PagedKey, loaded: T[]) => {
         if (!exportSelection[key]) return [];
-        return !completeWorkspace && partialTables.includes(key) ? readOwnedRows<T>(key, user.id) : loaded;
+        return (!completeWorkspace || user.id === DEMO_USER_ID) && partialTables.includes(key) ? readOwnedRows<T>(key, user.id) : loaded;
       };
       const [fullNotes, fullPapers, fullIdeas] = await Promise.all([
         selectedRows<Note>("notes", notes), selectedRows<Paper>("papers", papers), selectedRows<Idea>("ideas", ideas),
@@ -459,7 +459,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
               <section className="rounded-surface border border-border-subtle bg-bg-elevated p-4">
                 <p className="text-small font-medium text-text-primary">Backup contents</p>
                 <p className="mt-1 text-small text-text-secondary">
-                  Your download contains the selected records below{exportSelection.user ? ", your profile and progress" : ""}, plus all topic connections stored for this account.
+                  Your download contains the selected records below{exportSelection.user ? ", your profile and progress" : ""}, plus all topic connections stored for this account.{isDemoMode && Object.values(exportSelection).every(Boolean) ? " Full demo backups also include Projects and Milestones." : ""}
                 </p>
                 <p className="mt-3 font-mono text-small tabular-nums text-text-primary">
                   {selectedCount(exportCounts, exportSelection)} selected research records

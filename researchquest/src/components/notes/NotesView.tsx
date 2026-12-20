@@ -3,13 +3,14 @@ import { useShallow } from "zustand/react/shallow";
 import { useNotes } from "../../hooks/useNotes";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
 import { useAppStore } from "../../store/appStore";
+import { useRouteLookupStore } from "../../store/routeLookupStore";
 import { MarkdownEditor } from "../editor/MarkdownEditor";
 import { EditorPlaceholder } from "../editor/EditorPlaceholder";
 import { ConfirmDialog, useConfirmDialog } from "../ui/ConfirmDialog";
 import type { Note } from "../../types/database";
 import { parseRoute } from "../../lib/router";
 import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
-import { NotesSidebar } from "./NotesSidebar";
+import { NotesSidebar, type NoteFocusRequest } from "./NotesSidebar";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 
 export function NotesView() {
@@ -22,6 +23,7 @@ export function NotesView() {
     })),
   );
   const { notes, loading: notesLoading, createNote, deleteNote, restoreNote } = useNotes(userId);
+  const noteUnavailable = useRouteLookupStore((state) => state.unavailable?.resource === "notes");
   const [isCreating, setIsCreating] = useState(false);
   const [isMobileEditorOpen, setIsMobileEditorOpen] = useState(false);
   const notesListRef = useRef<HTMLElement | null>(null);
@@ -34,6 +36,8 @@ export function NotesView() {
     { entityLabel: "Note" },
   );
 
+  const focusNonce = useRef(0);
+  const [focusRequest, setFocusRequest] = useState<NoteFocusRequest | null>(null);
   const pendingRouteNoteId = useRef<string | null>(null);
 
   useEffect(() => {
@@ -137,16 +141,9 @@ export function NotesView() {
     // matching browser-back behavior; mobile state is local.
     navigateToView("notes", "/notes");
 
-    requestAnimationFrame(() => {
-      const noteId = selectedNote?.id;
-      if (!noteId || !notesListRef.current) return;
-
-      const noteCard = Array.from(
-        notesListRef.current.querySelectorAll<HTMLElement>("[data-note-card]"),
-      ).find((element) => element.dataset["noteCard"] === noteId);
-
-      (noteCard ?? notesListRef.current.querySelector<HTMLElement>("#notes-search-input"))?.focus();
-    });
+    // The row may be outside the mounted virtual window, so the list resolves
+    // it by ID, scrolls it into view and falls back to search.
+    if (selectedNote?.id) setFocusRequest({ noteId: selectedNote.id, nonce: ++focusNonce.current });
   }, [selectedNote?.id]);
 
   return (
@@ -162,6 +159,7 @@ export function NotesView() {
         isCreating={isCreating}
         isMobileEditorOpen={isMobileEditorOpen}
         listRef={notesListRef}
+        focusRequest={focusRequest}
         onCreateNote={handleCreateNote}
         onSelectNote={handleSelectNote}
         onDeleteNote={handleDeleteNote}
@@ -172,7 +170,7 @@ export function NotesView() {
         {selectedNote ? (
           <MarkdownEditor key={selectedNote.id} onBackToList={handleBackToList} />
         ) : (
-          <EditorPlaceholder onBackToList={handleBackToList} />
+          <EditorPlaceholder onBackToList={handleBackToList} unavailable={noteUnavailable && isMobileEditorOpen} />
         )}
       </section>
 

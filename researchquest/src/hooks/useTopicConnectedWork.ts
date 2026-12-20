@@ -1,0 +1,301 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import {
+  BULK_PAGE_SIZE,
+  CONNECTED_KINDS,
+  PAGE_SIZE,
+  PREVIEW_SIZE,
+  fetchLinkPage,
+  fetchTopicPaperReferences,
+  updateTopicPaperRole,
+  type ConnectedItem,
+  type ConnectedKind,
+  type PaperReference,
+} from "../lib/topicConnectedWork";
+import type { TopicPaperRole } from "../types/database";
+
+export interface ConnectedCategory {
+  status: "loading" | "ready" | "error";
+  items: ConnectedItem[];
+  /** Exact number of links in this category (not just the loaded rows). */
+  total: number;
+  error: string | null;
+  /** True while an extra page is being appended to an already-shown list. */
+  loadingMore: boolean;
+  moreError: string | null;
+  roles: Record<string, TopicPaperRole>;
+}
+
+export type ConnectedWorkState = Record<ConnectedKind, ConnectedCategory>;
+
+export interface PaperReferenceState {
+  status: "idle" | "loading" | "ready" | "error";
+  /** Paper id -> notes in this topic that reference it. */
+  byPaper: Record<string, PaperReference[]>;
+}
+
+const LOADING: ConnectedCategory = {
+  status: "loading",
+  items: [],
+  total: 0,
+  error: null,
+  loadingMore: false,
+  moreError: null,
+  roles: {},
+};
+
+const INITIAL_REFERENCES: PaperReferenceState = { status: "idle", byPaper: {} };
+
+function initialState(): ConnectedWorkState {
+  return { notes: LOADING, papers: LOADING, ideas: LOADING };
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : "Unable to load linked work. Please try again.";
+}
+
+interface Options {
+  topicId: string;
+  userId: string | null;
+  /** Stored link counts; a mismatch with a loaded category triggers a quiet refresh. */
+  counts: Record<ConnectedKind, number>;
+}
+
+/** Which of the loaded papers are referenced from this topic's own notes. */
+function usePaperReferences(
+  scope: string,
+  topicId: string,
+  state: ConnectedWorkState,
+): PaperReferenceState {
+  const [references, setReferences] = useState<{ scope: string; value: PaperReferenceState }>(
+    () => ({ scope, value: INITIAL_REFERENCES }),
+  );
+  const request = useRef(0);
+  const paperIdsKey = state.papers.items.map((paper) => paper.id).join(",");
+  const notesTotal = state.notes.total;
+  const ready = state.notes.status === "ready" && state.papers.status === "ready";
+
+  useEffect(() => {
+    const current = ++request.current;
+    const paperIds = paperIdsKey ? paperIdsKey.split(",") : [];
+    if (!ready || paperIds.length === 0 || notesTotal === 0) {
+      setReferences({ scope, value: INITIAL_REFERENCES });
+      return;
+    }
+    setReferences({ scope, value: { status: "loading", byPaper: {} } });
+    fetchTopicPaperReferences(topicId, paperIds).then(
+      (byPaper) => {
+        if (current === request.current) setReferences({ scope, value: { status: "ready", byPaper } });
+      },
+      () => {
+        if (current === request.current) setReferences({ scope, value: { status: "error", byPaper: {} } });
+      },
+    );
+    return () => {
+      request.current += 1;
+    };
+  }, [notesTotal, paperIdsKey, ready, scope, topicId]);
+
+  return references.scope === scope ? references.value : INITIAL_REFERENCES;
+}
+
+/**
+ * Per-category connected-work loader for a topic. Each category loads, pages,
+ * fails and retries independently so one slow or failed query never resets the
+ * others, and the first paint only ever requests a small preview page.
+ */
+export function useTopicConnectedWork({ topicId, userId, counts }: Options) {
+  const scope = JSON.stringify([userId, topicId]);
+  const [held, setHeld] = useState<{ scope: string; state: ConnectedWorkState }>(
+    () => ({ scope, state: initialState() }),
+  );
+  const state = held.scope === scope ? held.state : initialState();
+
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const requests = useRef<Record<ConnectedKind, number>>({ notes: 0, papers: 0, ideas: 0 });
+
+  const patch = useCallback(
+    (requestScope: string, kind: ConnectedKind, next: Partial<ConnectedCategory>) => {
+      if (scopeRef.current !== requestScope) return;
+      setHeld((previous) => {
+        const base = previous.scope === requestScope ? previous.state : initialState();
+        return {
+          scope: requestScope,
+          state: { ...base, [kind]: { ...base[kind], ...next } },
+        };
+      });
+    },
+    [],
+  );
+
+  /** Fetches the first `target` links of a category in bounded pages. */
+  const fetchHead = useCallback(
+    async (kind: ConnectedKind, target: number) => {
+      const items: ConnectedItem[] = [];
+      const roles: Record<string, TopicPaperRole> = {};
+      let total = 0;
+      while (items.length < Math.max(target, 1)) {
+        const wanted = Math.min(BULK_PAGE_SIZE, Math.max(target, 1) - items.length);
+        const page = await fetchLinkPage(kind, topicId, items.length, wanted);
+        total = page.total;
+        Object.assign(roles, page.roles);
+        const seen = new Set(items.map((item) => item.id));
+        items.push(...page.items.filter((item) => !seen.has(item.id)));
+        if (page.items.length === 0 || items.length >= total) break;
+      }
+      return { items, total, roles };
+    },
+    [topicId],
+  );
+
+  /**
+   * (Re)loads one category only. `quiet` keeps the visible rows (and however
+   * many were already expanded) on screen instead of showing a skeleton.
+   */
+  const reload = useCallback(
+    async (kind: ConnectedKind, { quiet = false }: { quiet?: boolean } = {}) => {
+      if (!userId) return;
+      const requestScope = scopeRef.current;
+      const request = ++requests.current[kind];
+      const target = quiet
+        ? Math.max(stateRef.current[kind].items.length, PREVIEW_SIZE)
+        : PREVIEW_SIZE;
+      if (!quiet) patch(requestScope, kind, { ...LOADING });
+      try {
+        const head = await fetchHead(kind, target);
+        if (request !== requests.current[kind]) return;
+        patch(requestScope, kind, {
+          status: "ready",
+          items: head.items,
+          total: head.total,
+          roles: head.roles,
+          error: null,
+          loadingMore: false,
+          moreError: null,
+        });
+      } catch (error) {
+        if (request !== requests.current[kind]) return;
+        if (quiet && stateRef.current[kind].status === "ready") return;
+        patch(requestScope, kind, { ...LOADING, status: "error", error: messageOf(error) });
+      }
+    },
+    [fetchHead, patch, userId],
+  );
+
+  const reloadAll = useCallback(() => {
+    for (const kind of CONNECTED_KINDS) void reload(kind);
+  }, [reload]);
+
+  /** Appends the next explicit page (or every remaining row) to a category. */
+  const loadMore = useCallback(
+    async (kind: ConnectedKind, { all = false }: { all?: boolean } = {}) => {
+      const current = stateRef.current[kind];
+      if (!userId || current.status !== "ready" || current.loadingMore) return;
+      if (current.items.length >= current.total) return;
+      const requestScope = scopeRef.current;
+      const request = ++requests.current[kind];
+      patch(requestScope, kind, { loadingMore: true, moreError: null });
+      try {
+        const items = [...current.items];
+        const roles = { ...current.roles };
+        let total = current.total;
+        do {
+          const page = await fetchLinkPage(
+            kind,
+            topicId,
+            items.length,
+            all ? BULK_PAGE_SIZE : PAGE_SIZE,
+          );
+          if (request !== requests.current[kind]) return;
+          total = page.total;
+          Object.assign(roles, page.roles);
+          const seen = new Set(items.map((item) => item.id));
+          const fresh = page.items.filter((item) => !seen.has(item.id));
+          items.push(...fresh);
+          if (page.items.length === 0) break;
+        } while (all && items.length < total);
+        patch(requestScope, kind, { items, total, roles, loadingMore: false });
+      } catch (error) {
+        if (request !== requests.current[kind]) return;
+        patch(requestScope, kind, { loadingMore: false, moreError: messageOf(error) });
+      }
+    },
+    [patch, topicId, userId],
+  );
+
+  const loadAll = useCallback((kind: ConnectedKind) => loadMore(kind, { all: true }), [loadMore]);
+
+  /** Drops a row locally after it was unlinked, without refetching. */
+  const removeItem = useCallback(
+    (kind: ConnectedKind, itemId: string) => {
+      const current = stateRef.current[kind];
+      const roles = { ...current.roles };
+      delete roles[itemId];
+      patch(scopeRef.current, kind, {
+        items: current.items.filter((item) => item.id !== itemId),
+        total: Math.max(0, current.total - (current.items.some((item) => item.id === itemId) ? 1 : 0)),
+        roles,
+      });
+    },
+    [patch],
+  );
+
+  const setPaperRole = useCallback(
+    async (paperId: string, role: TopicPaperRole | null) => {
+      if (!userId) return false;
+      const requestScope = scopeRef.current;
+      const previous = stateRef.current.papers.roles;
+      const next = { ...previous };
+      if (role) next[paperId] = role;
+      else delete next[paperId];
+      patch(requestScope, "papers", { roles: next });
+      try {
+        await updateTopicPaperRole(topicId, paperId, userId, role);
+        return true;
+      } catch (error) {
+        patch(requestScope, "papers", { roles: previous });
+        toast.error(messageOf(error));
+        return false;
+      }
+    },
+    [patch, topicId, userId],
+  );
+
+  // Initial load for a topic/user: every category starts independently.
+  useEffect(() => {
+    if (!userId) return;
+    const requestSnapshot = requests.current;
+    for (const kind of CONNECTED_KINDS) void reload(kind);
+    return () => {
+      for (const kind of CONNECTED_KINDS) requestSnapshot[kind] += 1;
+    };
+  }, [reload, scope, userId]);
+
+  // Links changed elsewhere (counts are the source of truth): refresh quietly.
+  useEffect(() => {
+    for (const kind of CONNECTED_KINDS) {
+      const current = stateRef.current[kind];
+      if (current.status === "ready" && current.total !== counts[kind]) {
+        void reload(kind, { quiet: true });
+      }
+    }
+    // Only count changes should trigger this; totals are read through the ref.
+  }, [counts.notes, counts.papers, counts.ideas]);
+
+  const referenceState = usePaperReferences(scope, topicId, state);
+
+  return {
+    state,
+    references: referenceState,
+    reload,
+    reloadAll,
+    loadMore,
+    loadAll,
+    removeItem,
+    setPaperRole,
+    loading: Boolean(userId) && CONNECTED_KINDS.some((kind) => state[kind].status === "loading"),
+  };
+}

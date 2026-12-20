@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import type { FeedItem, FeedItemType, FeedPromoteTarget } from "../../types/database";
+import type { FeedDestination } from "../../lib/feedPromotions";
+import type { FeedSourceAttribution } from "../../utils/feedSources";
 import { isValidUrl } from "../../utils/security";
 
 const TYPE_LABELS: Record<FeedItemType, string> = {
@@ -80,6 +82,58 @@ function formatFeedDate(value?: string | null) {
   });
 }
 
+function FeedSourceAttributionLine({
+  attribution,
+}: {
+  attribution?: FeedSourceAttribution;
+}) {
+  if (!attribution) return null;
+  return (
+    <p
+      className="text-caption text-text-tertiary"
+      data-source-state={attribution.state}
+    >
+      Source:{" "}
+      <span
+        className={cn(
+          "font-medium",
+          attribution.state === "known" ? "text-text-secondary" : "italic",
+        )}
+      >
+        {attribution.label}
+      </span>
+    </p>
+  );
+}
+
+function FeedDestinationLine({
+  destination,
+  title,
+}: {
+  destination?: FeedDestination | null;
+  title: string;
+}) {
+  if (!destination) return null;
+  if (destination.kind === "open") {
+    return (
+      <a
+        href={destination.href}
+        aria-label={`Open saved ${TARGET_LABELS[destination.target]} for ${title}`}
+        className="inline-flex items-center gap-1 text-caption font-medium text-accent-strong underline underline-offset-4 hover:text-accent"
+      >
+        Open saved {TARGET_LABELS[destination.target]}
+      </a>
+    );
+  }
+  return (
+    <p className="text-caption font-medium text-text-tertiary" role="status">
+      {destination.kind === "missing"
+        ? `Saved ${TARGET_LABELS[destination.target]} is no longer available`
+        : "Saved destination was not recorded"}
+    </p>
+  );
+}
+
 function FeedSourceLink({
   compact,
   url,
@@ -116,6 +170,8 @@ interface FeedItemCardProps {
   item: FeedItem;
   compact?: boolean;
   actionItemId?: string | null;
+  sourceAttribution?: FeedSourceAttribution;
+  destination?: FeedDestination | null;
   onArchive?: (itemId: string) => void | Promise<unknown>;
   onMarkTriaged?: (itemId: string) => void | Promise<unknown>;
   onPromote?: (
@@ -129,6 +185,8 @@ export function FeedItemCard({
   item,
   compact = false,
   actionItemId,
+  sourceAttribution,
+  destination,
   onArchive,
   onMarkTriaged,
   onPromote,
@@ -192,7 +250,10 @@ export function FeedItemCard({
             </p>
           )}
 
+          <FeedSourceAttributionLine attribution={sourceAttribution} />
+
           <FeedSourceLink compact={compact} url={item.url} />
+          <FeedDestinationLine destination={destination} title={item.title} />
         </div>
       </div>
 

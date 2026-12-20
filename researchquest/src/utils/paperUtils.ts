@@ -1,6 +1,7 @@
 import type { CrossrefPaper, Paper, PaperDraft } from "../types/database";
 import { isValidUrl } from "../utils/security";
 import type { BibTeXEntry } from "../utils/bibtexParser";
+import { normalizePaperWorkType } from "./paperWorkType";
 
 /** Shared DOI shape: `10.<registrant>/<suffix>`, tested after normalization. */
 export const DOI_PATTERN = /^10\.\d{4,}\/\S+$/;
@@ -50,6 +51,12 @@ export const buildPaperPayload = (paper: CrossrefPaper) => {
     // Only mirror clean 4-digit years; omit anything else.
     if (/^\d{4}$/.test(year)) paperData.publication_date = `${year}-01-01`;
   }
+  if (paper.containerTitle && paper.containerTitle.trim())
+    paperData.venue = paper.containerTitle.trim();
+  if (paper.publisher && paper.publisher.trim())
+    paperData.publisher = paper.publisher.trim();
+  const workType = normalizePaperWorkType(paper.type);
+  if (workType) paperData.work_type = workType;
 
   return paperData;
 };
@@ -74,6 +81,12 @@ export const buildPaperPayloadFromBibTeX = (entry: BibTeXEntry) => {
     // Only mirror clean 4-digit years; omit anything else.
     if (/^\d{4}$/.test(year)) paperData.publication_date = `${year}-01-01`;
   }
+  const venue = (entry.journal || entry.booktitle || "").trim();
+  if (venue) paperData.venue = venue;
+  if (entry.publisher && entry.publisher.trim())
+    paperData.publisher = entry.publisher.trim();
+  const workType = normalizePaperWorkType(entry.type);
+  if (workType) paperData.work_type = workType;
 
   return paperData;
 };

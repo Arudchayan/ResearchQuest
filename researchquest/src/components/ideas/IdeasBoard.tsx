@@ -55,7 +55,7 @@ export function IdeasBoard() {
     })),
   );
 
-  const actions = useIdeaBoardActions(ideas, userId);
+  const actions = useIdeaBoardActions(userId);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortOption, setSortOption] = useState<IdeaSortOption>("updated_desc");
