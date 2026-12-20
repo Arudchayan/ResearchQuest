@@ -1,4 +1,5 @@
 import { isDemoMode, supabase } from "./supabase";
+import { reloadDemoTablesFromStorage } from "./demoSupabase";
 
 export type ResearchProject = {
   id: string;
@@ -162,6 +163,7 @@ export async function createResearchProject(owner: string, draft: string) {
 export async function deleteResearchProject(owner: string, project: ResearchProject): Promise<DeletedResearchProject> {
   requireEditing(owner);
   if (project.user_id !== owner) throw new Error("Project editing isn’t available in this workspace.");
+  if (isDemoMode) reloadDemoTablesFromStorage();
   const milestones = await supabase.from("research_milestones").select(MILESTONE_COLUMNS)
     .eq("user_id", owner).eq("project_id", project.id).order("created_at").order("id")
     .limit(UNDO_MILESTONE_LIMIT + 1);
@@ -225,11 +227,34 @@ export async function renameProjectMilestone(owner: string, row: ProjectMileston
   return data as ProjectMilestone;
 }
 
+export async function setDemoMilestoneNote(owner: string, row: ProjectMilestone, draft: string) {
+  if (!isDemoMode || !owner || row.user_id !== owner) throw new Error("Milestone editing isn’t available.");
+  const description = draft.trim();
+  if (description.length > PROJECT_BRIEF_LIMIT) throw new Error("Keep the milestone note to 1,000 characters or fewer.");
+  const previous = row.description ?? null;
+  const next = description || null;
+  if (previous === next) return description;
+  const query = supabase.from("research_milestones").update({ description: next })
+    .eq("id", row.id).eq("user_id", owner).eq("project_id", row.project_id);
+  const { data, error } = await (previous === null
+    ? query.is("description", null) : query.eq("description", previous)).select("id").maybeSingle();
+  if (error) throw new Error("Could not save the milestone note. Try again.");
+  if (data?.id !== row.id) throw new Error("The milestone changed or is no longer available. Reload before trying again.");
+  return description;
+}
+
 export async function deleteProjectMilestone(owner: string, milestone: ProjectMilestone) {
   requireEditing(owner);
   if (milestone.user_id !== owner) throw new Error("Project editing isn’t available in this workspace.");
-  const { data, error } = await supabase.from("research_milestones").delete()
-    .eq("id", milestone.id).eq("user_id", owner).select(MILESTONE_COLUMNS).maybeSingle();
+  let query = supabase.from("research_milestones").delete()
+    .eq("id", milestone.id).eq("user_id", owner);
+  if (isDemoMode) {
+    // Undo holds the row from the checklist. Do not delete a newer note
+    // that this tab's undo snapshot could not put back.
+    query = milestone.description == null
+      ? query.is("description", null) : query.eq("description", milestone.description);
+  }
+  const { data, error } = await query.select(MILESTONE_COLUMNS).maybeSingle();
   if (error) throw new Error("Could not delete the milestone. Try again.");
   if ((data as { id?: string } | null)?.id !== milestone.id) {
     throw new Error("The milestone changed or is no longer available. Reload before trying again.");
