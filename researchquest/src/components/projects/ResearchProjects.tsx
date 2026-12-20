@@ -5,7 +5,7 @@ import {
   canEditResearchProjects, createProjectMilestone, createResearchProject, deleteProjectMilestone,
   deleteResearchProject, readProjectMilestones, readResearchProjects, restoreProjectMilestone,
   restoreResearchProject, renameResearchProject, renameProjectMilestone, setMilestoneCompleted,
-  isProjectStatus, projectStatusLabels, setDemoProjectStatus, type DeletedResearchProject, type ProjectMilestone,
+  isProjectStatus, projectStatusLabels, setDemoProjectDates, setDemoProjectStatus, type ProjectDates, type DeletedResearchProject, type ProjectMilestone,
   type ResearchProject,
 } from "../../lib/researchProjects";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
@@ -226,6 +226,55 @@ function formatDate(date: string) {
     : date;
 }
 
+function ProjectDateEditor({ owner, project }: { owner: string; project: ResearchProject }) {
+  const id = useId();
+  const startInput = useRef<HTMLInputElement>(null);
+  const [saved, setSaved] = useState<ProjectDates>({
+    start_date: project.start_date ?? null, target_date: project.target_date ?? null,
+  });
+  const [draft, setDraft] = useState(saved);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [notice, setNotice] = useState("");
+  const changed = saved.start_date !== draft.start_date || saved.target_date !== draft.target_date;
+  async function submit() {
+    if (saving || !changed) return;
+    setSaving(true);
+    setProblem("");
+    setNotice("");
+    try {
+      await setDemoProjectDates(owner, { ...project, ...saved }, draft);
+      setSaved(draft);
+      setNotice("Project dates saved.");
+    } catch (error) {
+      setProblem(failure(error, "Could not save the project dates. Try again."));
+    } finally {
+      setSaving(false);
+      requestAnimationFrame(() => startInput.current?.focus());
+    }
+  }
+  return <form className="space-y-1" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <fieldset disabled={saving} className="flex flex-wrap items-end gap-2">
+      <legend className="font-medium">Project dates (optional)</legend>
+      {(["start_date", "target_date"] as const).map((field) =>
+        <label key={field} className="grid gap-1" htmlFor={`${id}-${field}`}>
+          {field === "start_date" ? "Start date" : "Target date"}
+          <input id={`${id}-${field}`} ref={field === "start_date" ? startInput : undefined}
+            type="date" value={draft[field] ?? ""} className="rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
+            onChange={(event) => {
+              setDraft({ ...draft, [field]: event.target.value || null });
+              setProblem("");
+              setNotice("");
+            }} />
+        </label>
+      )}
+      <Button type="submit" size="sm" disabled={!changed}>Save dates</Button>
+    </fieldset>
+    {problem && <p role="alert">{problem}</p>}
+    <p role="status">{notice}</p>
+  </form>;
+}
+
 function ProjectDetails({ owner, project, reload, onDelete, deleting }: {
   owner: string;
   project: ResearchProject;
@@ -240,8 +289,10 @@ function ProjectDetails({ owner, project, reload, onDelete, deleting }: {
       ? <ProjectStatusEditor key={project.id} owner={owner} project={project} />
       : <p>{isProjectStatus(project.status)
         ? projectStatusLabels[project.status] : "Status unavailable"}</p>}
-    {project.start_date && <p>Start: {formatDate(project.start_date)}</p>}
-    {project.target_date && <p>Target: {formatDate(project.target_date)}</p>}
+    {isDemoMode && editable ? <ProjectDateEditor key={project.id} owner={owner} project={project} /> : <>
+      {project.start_date && <p>Start: {formatDate(project.start_date)}</p>}
+      {project.target_date && <p>Target: {formatDate(project.target_date)}</p>}
+    </>}
     {editable && <div className="flex flex-wrap gap-2">
       <RenameProject name={project.name} label="Project name" kind="project" maxLength={160}
         onSave={async (draft) => { await renameResearchProject(owner, project, draft); reload(); }} />
