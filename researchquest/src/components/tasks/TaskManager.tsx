@@ -35,7 +35,8 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { PageHeader } from "../ui/PageHeader";
 import type { TaskFilter, TaskPriority, TaskCategory, SortOption } from "./taskTypes";
-import { PRIORITIES, CATEGORIES } from "./taskTypes";
+import { PRIORITIES, CATEGORIES, UNASSIGNED, INBOX_FILTER } from "./taskTypes";
+import type { CategoryFilter, FormCategory } from "./taskTypes";
 import { compareTasks } from "./taskSort";
 import { validateTaskFields, type TaskFieldErrors, type TaskFieldName } from "./taskFormValidation";
 import { taskSubtasks, validTaskSubtasks } from "../../utils/taskSubtasks";
@@ -108,7 +109,7 @@ export function TaskManager() {
   const [filter, setFilter] = useState<TaskFilter>(() =>
     taskFilterFromUrl(new URL(window.location.href)),
   );
-  const [categoryFilter, setCategoryFilter] = useState<"all" | TaskCategory>(
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(
     "all",
   );
   const [projectFilter, setProjectFilter] = useState<string>("all");
@@ -138,7 +139,7 @@ export function TaskManager() {
   const [formTitle, setFormTitle] = useState("");
   const [formDescription, setFormDescription] = useState("");
   const [formPriority, setFormPriority] = useState<TaskPriority>("medium");
-  const [formCategory, setFormCategory] = useState<TaskCategory>("Research");
+  const [formCategory, setFormCategory] = useState<FormCategory>(UNASSIGNED);
   const [formDueDate, setFormDueDate] = useState("");
   const [formProjectId, setFormProjectId] = useState("");
 
@@ -220,7 +221,9 @@ export function TaskManager() {
         (filter === "overdue" && !task.completed && isOverdue(task.due_date));
       if (!matchesFilter) return false;
 
-      if (categoryFilter !== "all" && (task.category || "") !== categoryFilter) return false;
+      if (categoryFilter === INBOX_FILTER) {
+        if (task.category?.trim()) return false;
+      } else if (categoryFilter !== "all" && (task.category || "") !== categoryFilter) return false;
       if (projectFilter !== "all" && (task.project_id || "") !== projectFilter) return false;
 
       return true;
@@ -232,6 +235,10 @@ export function TaskManager() {
   // Compute aggregate statistics in a single O(N) pass inside useMemo.
   // This avoids chaining multiple .filter().length calls that create unnecessary
   // intermediate arrays and trigger redundant iterations during render.
+  const inboxCount = useMemo(
+    () => tasks.reduce((count, task) => count + (task.category?.trim() ? 0 : 1), 0),
+    [tasks],
+  );
   const { completedCount, totalCount } = useMemo(() => {
     let completed = 0;
     const total = tasks.length;
@@ -296,7 +303,7 @@ export function TaskManager() {
         ...(checklistAvailable && subtasks.length ? { subtasks } : {}),
         ...(formDescription.trim() ? { description: formDescription.trim() } : {}),
         priority: formPriority,
-        category: formCategory,
+        ...(formCategory ? { category: formCategory } : {}),
         ...(formDueDate ? { due_date: formDueDate } : {}),
         ...(projectId ? { project_id: projectId } : {}),
       });
@@ -310,7 +317,7 @@ export function TaskManager() {
       setFormTitle("");
       setFormDescription("");
       setFormPriority("medium");
-      setFormCategory("Research");
+      setFormCategory(UNASSIGNED);
       setFormDueDate("");
       setFormProjectId("");
       setShowAddModal(false);
@@ -340,7 +347,7 @@ export function TaskManager() {
       title: formTitle.trim(),
       description: formDescription.trim() || null,
       priority: formPriority,
-      category: formCategory,
+      category: formCategory || null,
       due_date: formDueDate || null,
       project_id: projectId || null,
     };
@@ -374,9 +381,14 @@ export function TaskManager() {
     setFormTitle(task.title);
     setFormDescription(task.description || "");
     setFormPriority(task.priority);
-    setFormCategory((task.category as TaskCategory) || "Research");
+    setFormCategory((task.category as TaskCategory) || UNASSIGNED);
     setFormDueDate(task.due_date || "");
     setFormProjectId(task.project_id || "");
+  };
+
+  const handleAssignCategory = async (task: Task, category: TaskCategory) => {
+    // Only the category changes, so the description and other fields stay intact.
+    await updateTask(task.id, { category });
   };
 
   const handleToggleComplete = async (task: Task) => {
@@ -403,7 +415,7 @@ export function TaskManager() {
     setFormTitle("");
     setFormDescription("");
     setFormPriority("medium");
-    setFormCategory("Research");
+    setFormCategory(UNASSIGNED);
     setFormDueDate("");
     setFormProjectId("");
   };
@@ -565,11 +577,12 @@ export function TaskManager() {
                 id="task-filter-category"
                 value={categoryFilter}
                 onChange={(e) =>
-                  setCategoryFilter(e.target.value as "all" | TaskCategory)
+                  setCategoryFilter(e.target.value as CategoryFilter)
                 }
                 className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
               >
                 <option value="all">All categories</option>
+                <option value={INBOX_FILTER}>Inbox ({inboxCount})</option>
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {c}
@@ -707,6 +720,7 @@ export function TaskManager() {
                     task={task}
                     onToggleComplete={handleToggleComplete}
                     onEdit={handleEditClick}
+                    onAssignCategory={handleAssignCategory}
                     onDelete={() => void handleDeleteWithUndo(task)}
                     onFocus={handleStartFocus}
                     compact={compactView}
@@ -852,10 +866,11 @@ export function TaskManager() {
                 id="task-category"
                 value={formCategory}
                 onChange={(e) =>
-                  setFormCategory(e.target.value as TaskCategory)
+                  setFormCategory(e.target.value as FormCategory)
                 }
                 className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
               >
+                <option value={UNASSIGNED}>Unassigned</option>
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {c}

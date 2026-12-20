@@ -15,7 +15,8 @@ import { taskSubtasks } from "../../utils/taskSubtasks";
 import type { Task } from "../../types/database";
 import { isOverdue, parseDateInput } from "../../utils/time";
 import { highlightMatch } from "../../utils/highlight";
-import type { TaskPriority } from "./taskTypes";
+import type { TaskCategory, TaskPriority } from "./taskTypes";
+import { InboxAssign } from "./InboxAssign";
 import { savedAtlasLessonUrl } from "./savedLessonLink";
 
 const priorityBadgeVariants: Record<TaskPriority, BadgeVariant> = {
@@ -38,6 +39,7 @@ export interface TaskCardProps {
   onEdit: (task: Task, opener?: HTMLElement) => void;
   onDelete: (id: string) => void;
   onFocus?: (task: Task) => void;
+  onAssignCategory?: (task: Task, category: TaskCategory) => void;
   compact?: boolean;
   highlightQuery?: string;
 }
@@ -48,6 +50,7 @@ export function TaskCard({
   onEdit,
   onDelete,
   onFocus,
+  onAssignCategory,
   compact = false,
   highlightQuery = "",
 }: TaskCardProps) {
@@ -218,10 +221,17 @@ export function TaskCard({
             </Badge>
 
             {/* Category Badge */}
-            {task.category && (
+            {task.category ? (
               <Badge variant="neutral" className="font-medium text-small">
                 {task.category}
               </Badge>
+            ) : (
+              <>
+                <Badge variant="neutral" className="font-medium text-small">
+                  Inbox
+                </Badge>
+                {onAssignCategory && <InboxAssign task={task} onAssign={onAssignCategory} />}
+              </>
             )}
 
             {/* Due Date */}
