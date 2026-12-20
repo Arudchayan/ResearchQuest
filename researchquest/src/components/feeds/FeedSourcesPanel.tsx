@@ -1,25 +1,17 @@
 import { useState } from "react";
-import { PlugZap, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { PlugZap, Plus, RefreshCw } from "lucide-react";
 import {
   FEED_SOURCE_KINDS,
-  useFeedSources,
   type FeedSourceKind,
+  type useFeedSources,
 } from "../../hooks/useFeedSources";
-import { cn } from "../../lib/utils";
+import { FeedSourceRow } from "./FeedSourceRow";
 
-function sourceUrlOf(config: unknown): string | null {
-  if (
-    typeof config === "object" &&
-    config !== null &&
-    "url" in config &&
-    typeof (config as { url?: unknown }).url === "string"
-  ) {
-    return (config as { url: string }).url;
-  }
-  return null;
-}
-
-export function FeedSourcesPanel({ userId }: { userId: string | undefined }) {
+export function FeedSourcesPanel({
+  feedSources,
+}: {
+  feedSources: ReturnType<typeof useFeedSources>;
+}) {
   const {
     sources,
     loading,
@@ -27,9 +19,11 @@ export function FeedSourcesPanel({ userId }: { userId: string | undefined }) {
     busyId,
     refreshSources,
     addSource,
+    updateSource,
+    checkSource,
     removeSource,
     setSourceEnabled,
-  } = useFeedSources(userId);
+  } = feedSources;
   const [name, setName] = useState("");
   const [kind, setKind] = useState<FeedSourceKind>("rss");
   const [url, setUrl] = useState("");
@@ -63,6 +57,8 @@ export function FeedSourcesPanel({ userId }: { userId: string | undefined }) {
           <p className="mt-1 text-caption text-text-secondary">
             Source records describe where your connected agent or API key
             should pull from. Items still arrive even without a linked source.
+            A connection check only confirms the address answers; it never
+            starts ingestion.
           </p>
         </div>
         <button
@@ -148,55 +144,15 @@ export function FeedSourcesPanel({ userId }: { userId: string | undefined }) {
         ) : (
           <ul className="divide-y divide-border-subtle rounded-lg border border-border-subtle">
             {sources.map((source) => (
-              <li
+              <FeedSourceRow
                 key={source.id}
-                className="flex items-center justify-between gap-3 px-3 py-2.5"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-small font-medium text-text-primary">
-                    {source.name}
-                  </p>
-                  <p className="truncate text-caption text-text-tertiary">
-                    {source.kind}
-                    {sourceUrlOf(source.config)
-                      ? ` · ${sourceUrlOf(source.config)}`
-                      : ""}
-                    {!source.enabled ? " · disabled" : ""}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={source.enabled}
-                    aria-label={`${source.enabled ? "Disable" : "Enable"} ${source.name}`}
-                    disabled={busyId === source.id}
-                    onClick={() =>
-                      void setSourceEnabled(source.id, !source.enabled)
-                    }
-                    className={cn(
-                      "relative h-6 w-11 rounded-full transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent",
-                      source.enabled ? "bg-accent" : "bg-border-strong",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all",
-                        source.enabled ? "left-5.5" : "left-0.5",
-                      )}
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void removeSource(source.id)}
-                    disabled={busyId === source.id}
-                    aria-label={`Remove ${source.name}`}
-                    className="rounded-lg border border-border-moderate bg-bg-surface p-1.5 text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </div>
-              </li>
+                source={source}
+                busy={busyId === source.id}
+                onUpdate={(draft) => updateSource(source.id, draft)}
+                onCheck={() => void checkSource(source.id)}
+                onRemove={() => void removeSource(source.id)}
+                onToggle={() => void setSourceEnabled(source.id, !source.enabled)}
+              />
             ))}
           </ul>
         )}
