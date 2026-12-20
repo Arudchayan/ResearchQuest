@@ -198,7 +198,13 @@ export function convertPapersToMarkdown(papers: Paper[]): string {
       const doi = p.doi ? `\nDOI: ${p.doi}` : "";
       const sourceUrl = p.source_url ? `\nSource URL: ${p.source_url}` : "";
 
-      return `# ${title}\n*Added: ${date}*${status}${authors}${publicationDate}${type}${venue}${publisher}${doi}${sourceUrl}\n\n${p.abstract || "No abstract provided."}`;
+      // A missing abstract is stated in the metadata block and leaves the body
+      // empty, so it can never be mistaken for abstract text that happens to
+      // read like a placeholder.
+      const abstractMissing = p.abstract ? "" : `\nAbstract: ${ABSTRACT_UNAVAILABLE}`;
+      const body = p.abstract ? `\n\n${p.abstract}` : "";
+
+      return `# ${title}\n*Added: ${date}*${status}${authors}${publicationDate}${type}${venue}${publisher}${doi}${sourceUrl}${abstractMissing}${body}`;
     })
     .join("\n\n---\n\n");
 }
@@ -216,8 +222,12 @@ function toCSV(headers: string[], rows: (string | null | undefined)[][]): string
   return [headers.join(","), ...rows.map((r) => r.map(escapeCSV).join(","))].join("\n");
 }
 
+/** Marker used by Markdown and CSV exports for a record with no abstract. */
+export const ABSTRACT_UNAVAILABLE = "not available";
+
 export function convertPapersToJSON(papers: Paper[]): string {
-  return toJSON(papers);
+  // An absent abstract is an explicit null, not a missing key or filler text.
+  return toJSON(papers.map((p) => ({ ...p, abstract: p.abstract || null })));
 }
 
 export function convertPapersToCSV(papers: Paper[]): string {
@@ -233,6 +243,7 @@ export function convertPapersToCSV(papers: Paper[]): string {
     "Venue",
     "Publisher",
     "Type",
+    "Abstract Status",
   ];
 
   const rows = papers.map((p) => {
@@ -253,6 +264,7 @@ export function convertPapersToCSV(papers: Paper[]): string {
       p.venue,
       p.publisher,
       p.work_type,
+      p.abstract ? "available" : ABSTRACT_UNAVAILABLE,
     ];
   });
 

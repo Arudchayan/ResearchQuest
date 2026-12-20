@@ -97,11 +97,11 @@ export function DOISearchTab({
             <p className="text-sm text-text-secondary mb-3">
               {formatAuthorsLine(doiResult.authors)}
             </p>
-            {doiResult.abstract && (
-              <p className="mt-4 pt-4 border-t text-sm text-text-secondary line-clamp-4">
-                {doiResult.abstract}
-              </p>
-            )}
+            <p className="mt-4 pt-4 border-t text-sm text-text-secondary line-clamp-4">
+              {doiResult.abstract || (
+                <em>Crossref did not supply an abstract for this record.</em>
+              )}
+            </p>
           </div>
           <button
             onClick={onAdd}

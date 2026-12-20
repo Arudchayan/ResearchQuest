@@ -172,3 +172,29 @@ describe("multi-paragraph abstracts in structured exports", () => {
     expect(convertPapersToCSV([paper])).toContain(`"${abstract}"`);
   });
 });
+
+describe("missing abstracts versus literal placeholder text", () => {
+  const missing = toPaper({ title: "No abstract", authors: ["Ada Lovelace"] });
+  const literal = toPaper({
+    title: "Literal",
+    authors: ["Ada Lovelace"],
+    abstract: "No abstract provided.",
+  });
+
+  it("keeps Markdown, JSON and CSV outputs distinguishable", () => {
+    const md = (p: Paper) => convertPapersToMarkdown([p]);
+    expect(md(missing)).toContain("Abstract: not available");
+    expect(md(missing)).not.toContain("No abstract provided.");
+    expect(md(literal)).toContain("\n\nNo abstract provided.");
+    expect(md(literal)).not.toContain("Abstract: not available");
+    expect(md(missing)).not.toBe(md({ ...literal, title: missing.title }));
+
+    const json = (p: Paper) => JSON.parse(convertPapersToJSON([p]))[0].abstract;
+    expect(json(missing)).toBeNull();
+    expect(json(literal)).toBe("No abstract provided.");
+
+    const status = (p: Paper) => convertPapersToCSV([p]).split("\n")[1]!.split(",").pop();
+    expect(status(missing)).toBe("not available");
+    expect(status(literal)).toBe("available");
+  });
+});
