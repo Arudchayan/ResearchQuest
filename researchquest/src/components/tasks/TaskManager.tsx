@@ -37,6 +37,7 @@ import { PageHeader } from "../ui/PageHeader";
 import type { TaskFilter, TaskPriority, TaskCategory, SortOption } from "./taskTypes";
 import { PRIORITIES, CATEGORIES } from "./taskTypes";
 import { compareTasks } from "./taskSort";
+import { validateTaskFields, type TaskFieldErrors, type TaskFieldName } from "./taskFormValidation";
 import { taskSubtasks, validTaskSubtasks } from "../../utils/taskSubtasks";
 import { SubtaskEditor } from "./SubtaskEditor";
 import { TaskCard, isOverdue } from "./TaskCard";
@@ -48,6 +49,15 @@ import { useTodayPlanStore } from "../../store/todayPlanStore";
 function taskFilterFromUrl(url: URL): TaskFilter {
   const value = url.searchParams.get("filter");
   return value === "pending" || value === "completed" || value === "overdue" ? value : "all";
+}
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  if (!message) return null;
+  return (
+    <p id={id} role="alert" className="mt-1 text-small text-destructive">
+      {message}
+    </p>
+  );
 }
 
 export function TaskManager() {
@@ -133,6 +143,7 @@ export function TaskManager() {
       setIsLearningHandoff(true);
       setLearningReturnUrl(draft.lessonUrl || `${ATLAS_ORIGIN}/`);
       setTaskSaveError(null);
+      setFieldErrors({});
       taskFocus.remember(null);
       setShowAddModal(true);
       window.history.replaceState(window.history.state, "", clearLearningTaskHandoff(url));
@@ -221,11 +232,38 @@ export function TaskManager() {
   // (e.g. double requestSubmit) would both pass the isSubmitting check.
   const savePendingRef = useRef(false);
 
-  const isValidProjectId = (value: string): boolean =>
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+  const [fieldErrors, setFieldErrors] = useState<TaskFieldErrors>({});
+  const clearFieldError = (field: TaskFieldName) =>
+    setFieldErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  // Reports every invalid field at once and moves focus to the first one.
+  const rejectInvalidFields = (): boolean => {
+    const errors = validateTaskFields({
+      title: formTitle,
+      description: formDescription,
+      projectId: formProjectId,
+    });
+    setFieldErrors(errors);
+    const first = (["title", "description", "project"] as const).find((field) => errors[field]);
+    if (!first) return false;
+    document.getElementById(`task-${first === "project" ? "project" : first}`)?.focus();
+    return true;
+  };
+
+  const fieldErrorProps = (field: TaskFieldName) =>
+    fieldErrors[field]
+      ? { "aria-invalid": true as const, "aria-describedby": `task-${field}-error` }
+      : {};
 
   const handleAddTask = async () => {
     if (!formTitle.trim() || isSubmitting || savePendingRef.current) return;
+    // project_id is UUID-typed in the DB: reject non-UUID input with a
+    // field error instead of surfacing a 22P02 write failure.
+    if (rejectInvalidFields()) return;
     if (!validTaskSubtasks(subtasks)) {
       setTaskSaveError("Use up to 50 subtasks with titles of 1–200 characters.");
       return;
@@ -234,13 +272,7 @@ export function TaskManager() {
     setIsSubmitting(true);
     setTaskSaveError(null);
     try {
-      // project_id is UUID-typed in the DB: reject non-UUID input with a
-      // field error instead of surfacing a 22P02 write failure.
       const projectId = formProjectId.trim();
-      if (projectId && !isValidProjectId(projectId)) {
-        setTaskSaveError("Project ID must be a valid UUID.");
-        return;
-      }
       const saved = await createTask({
         title: formTitle.trim(),
         ...(checklistAvailable && subtasks.length ? { subtasks } : {}),
@@ -255,6 +287,7 @@ export function TaskManager() {
         return;
       }
 
+      setFieldErrors({});
       setSubtasks([]);
       setFormTitle("");
       setFormDescription("");
@@ -276,11 +309,8 @@ export function TaskManager() {
 
   const handleUpdateTask = async () => {
     if (!editingTask || !formTitle.trim() || savePendingRef.current) return;
+    if (rejectInvalidFields()) return;
     const projectId = formProjectId.trim();
-    if (projectId && !isValidProjectId(projectId)) {
-      setTaskSaveError("Project ID must be a valid UUID.");
-      return;
-    }
     if (!validTaskSubtasks(subtasks)) {
       setTaskSaveError("Use up to 50 subtasks with titles of 1–200 characters.");
       return;
@@ -349,6 +379,7 @@ export function TaskManager() {
   );
 
   const handleCancelEdit = () => {
+    setFieldErrors({});
     setSubtasks([]);
     setEditingTask(null);
     setFormTitle("");
@@ -679,6 +710,7 @@ export function TaskManager() {
           if (savePendingRef.current) return;
           setShowAddModal(false);
           setTaskSaveError(null);
+          setFieldErrors({});
           setIsLearningHandoff(false);
           setLearningReturnUrl(`${ATLAS_ORIGIN}/`);
           handleCancelEdit();
@@ -732,11 +764,16 @@ export function TaskManager() {
               id="task-title"
               type="text"
               value={formTitle}
-              onChange={(e) => setFormTitle(e.target.value)}
+              onChange={(e) => {
+                setFormTitle(e.target.value);
+                clearFieldError("title");
+              }}
               className="bg-bg-base text-small"
               placeholder="What needs to be done?"
               autoFocus={editingTask !== null}
+              {...fieldErrorProps("title")}
             />
+            <FieldError id="task-title-error" message={fieldErrors.title} />
           </div>
 
           {/* Description */}
@@ -750,10 +787,15 @@ export function TaskManager() {
             <textarea
               id="task-description"
               value={formDescription}
-              onChange={(e) => setFormDescription(e.target.value)}
+              onChange={(e) => {
+                setFormDescription(e.target.value);
+                clearFieldError("description");
+              }}
               className="min-h-20 w-full resize-y rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
               placeholder="Add more details..."
+              {...fieldErrorProps("description")}
             />
+            <FieldError id="task-description-error" message={fieldErrors.description} />
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -835,10 +877,15 @@ export function TaskManager() {
               id="task-project"
               type="text"
               value={formProjectId}
-              onChange={(e) => setFormProjectId(e.target.value)}
+              onChange={(e) => {
+                setFormProjectId(e.target.value);
+                clearFieldError("project");
+              }}
               className="bg-bg-base text-small"
               placeholder="Assign to a project id"
+              {...fieldErrorProps("project")}
             />
+            <FieldError id="task-project-error" message={fieldErrors.project} />
           </div>
           {checklistAvailable && <SubtaskEditor value={subtasks} onChange={setSubtasks} disabled={isSubmitting} />}
         </div>
