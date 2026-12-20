@@ -158,6 +158,26 @@ describe("CommandPalette workspace search", () => {
     expect(screen.queryByRole("option", { name: /Other log/ })).not.toBeInTheDocument();
   });
 
+  it("matches literal whole-word phrases in one field in degraded mode", async () => {
+    mockNotes = [
+      { id: "exact", title: "Observation log", markdown_body: "The (FIELD\n note) is filed." },
+      { id: "substring", title: "battlefield notebook", markdown_body: "" },
+      { id: "partial", title: "Other entry", markdown_body: "A field notebook is filed." },
+      { id: "split", title: "Survey field", markdown_body: "Note arrived." },
+      { id: "hyphen", title: "Follow-up memo", markdown_body: "The field-note is filed." },
+    ];
+    render(<CommandPalette />);
+    await openPalette();
+
+    searchFor('"field note"');
+    expect(await screen.findByRole("option", { name: /Observation log/ })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /battlefield notebook|Other entry|Survey field|Follow-up memo/ })).not.toBeInTheDocument();
+
+    searchFor('"field-note"');
+    expect(await screen.findByRole("option", { name: /Follow-up memo/ })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Observation log/ })).not.toBeInTheDocument();
+  });
+
   it("finds notes by an exact saved tag and says the tag matched", async () => {
     mockNotes = [
       { id: "n1", title: "Site visit A", markdown_body: "", tags: ["Fieldwork"] },
