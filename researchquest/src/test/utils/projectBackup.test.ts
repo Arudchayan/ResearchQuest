@@ -111,3 +111,19 @@ it("rejects a coerced legacy format marker in both preview and confirm, before w
   expect(rpc).not.toHaveBeenCalled();
   expect(from).not.toHaveBeenCalled();
 });
+
+it("does not send demo project records to a signed-in workspace", async () => {
+  const owner = "demo-user-0001";
+  const projectId = "research_projects-local-1";
+  const file = backupFile({
+    ...payload, user: { id: owner },
+    researchProjects: [{ ...project, id: projectId, user_id: owner }],
+    researchMilestones: [{ ...complete, id: "research_milestones-local-1", user_id: owner, project_id: projectId }],
+  });
+  await expect(readBackupForPreview(file)).resolves.toMatchObject({ user: { id: owner } });
+  await expect(importData(file, b)).resolves.toMatchObject({
+    success: false, error: "Demo Projects and Milestones can only be restored to a demo workspace.",
+  });
+  expect(rpc).not.toHaveBeenCalled();
+  expect(from).not.toHaveBeenCalled();
+});
