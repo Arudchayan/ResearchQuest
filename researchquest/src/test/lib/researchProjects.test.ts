@@ -1,19 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  createResearchProject, deleteResearchProject, renameResearchProject, restoreResearchProject, setMilestoneCompleted,
+  createResearchProject, deleteResearchProject, renameResearchProject, restoreResearchProject, setMilestoneCompleted, setDemoProjectStatus,
 } from "../../lib/researchProjects";
 
-const { from, update, eq, select, maybeSingle } = vi.hoisted(() => ({
-  from: vi.fn(), update: vi.fn(), eq: vi.fn(), select: vi.fn(), maybeSingle: vi.fn(),
+const { from, update, eq, is, select, maybeSingle, workspace } = vi.hoisted(() => ({
+  from: vi.fn(), update: vi.fn(), eq: vi.fn(), is: vi.fn(), select: vi.fn(), maybeSingle: vi.fn(),
+  workspace: { demo: false },
 }));
-vi.mock("../../lib/supabase", () => ({ isDemoMode: false, supabase: { from } }));
+vi.mock("../../lib/supabase", () => ({ get isDemoMode() { return workspace.demo; }, supabase: { from } }));
 const project = { id: "project", user_id: "owner", name: "Thesis", status: "active", start_date: null, target_date: null };
 
 beforeEach(() => {
+  workspace.demo = false;
   vi.resetAllMocks();
   from.mockReturnValue({ update });
   update.mockReturnValue({ eq });
-  eq.mockReturnValue({ eq, select });
+  eq.mockReturnValue({ eq, is, select });
+  is.mockReturnValue({ select });
   select.mockReturnValue({ maybeSingle });
   maybeSingle.mockResolvedValue({ data: { id: "project" }, error: null });
   vi.stubEnv("VITE_ENABLE_RESEARCH_PROJECT_EDITING", "true");
@@ -39,6 +42,28 @@ describe("renameResearchProject", () => {
     maybeSingle.mockResolvedValue({ data: null, error: null });
     await expect(renameResearchProject("owner", project, "New name")).rejects.toThrow("changed");
     expect(update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("setDemoProjectStatus", () => {
+  it("does not write while signed in, with a foreign owner, invalid status, or a no-op", async () => {
+    await expect(setDemoProjectStatus("owner", project, "archived")).rejects.toThrow("isn’t available");
+    workspace.demo = true;
+    await expect(setDemoProjectStatus("other", project, "archived")).rejects.toThrow("isn’t available");
+    await expect(setDemoProjectStatus("owner", project, "__proto__")).rejects.toThrow("Choose a project status");
+    await setDemoProjectStatus("owner", project, "active");
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("writes only status, guards the stale value, and supports a null prior status", async () => {
+    workspace.demo = true;
+    await setDemoProjectStatus("owner", project, "archived");
+    expect(update).toHaveBeenCalledExactlyOnceWith({ status: "archived" });
+    expect(eq.mock.calls).toEqual([["id", "project"], ["user_id", "owner"], ["status", "active"]]);
+    await setDemoProjectStatus("owner", { ...project, status: null }, "completed");
+    expect(is).toHaveBeenCalledWith("status", null);
+    maybeSingle.mockResolvedValue({ data: null, error: null });
+    await expect(setDemoProjectStatus("owner", project, "completed")).rejects.toThrow("changed");
   });
 });
 

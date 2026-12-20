@@ -4,7 +4,8 @@ import { isDemoMode } from "../../lib/supabase";
 import {
   canEditResearchProjects, createProjectMilestone, createResearchProject, deleteProjectMilestone,
   deleteResearchProject, readProjectMilestones, readResearchProjects, restoreProjectMilestone,
-  restoreResearchProject, renameResearchProject, renameProjectMilestone, setMilestoneCompleted, type DeletedResearchProject, type ProjectMilestone,
+  restoreResearchProject, renameResearchProject, renameProjectMilestone, setMilestoneCompleted,
+  isProjectStatus, projectStatusLabels, setDemoProjectStatus, type DeletedResearchProject, type ProjectMilestone,
   type ResearchProject,
 } from "../../lib/researchProjects";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
@@ -178,7 +179,45 @@ function Milestones({ owner, project, editable }: { owner: string; project: stri
     editable={editable} />;
 }
 
-const statusText: Record<string, string> = { active: "Active", completed: "Completed", archived: "Archived" };
+function ProjectStatusEditor({ owner, project }: { owner: string; project: ResearchProject }) {
+  const id = useId();
+  const field = useRef<HTMLSelectElement>(null);
+  const [saved, setSaved] = useState(project.status);
+  const [draft, setDraft] = useState(isProjectStatus(saved) ? saved : "");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [problem, setProblem] = useState("");
+  async function save() {
+    if (saving || !draft || draft === saved) return;
+    setSaving(true);
+    setMessage("");
+    setProblem("");
+    try {
+      await setDemoProjectStatus(owner, { ...project, status: saved }, draft);
+      setSaved(draft);
+      setMessage("Project status saved.");
+    } catch (error) {
+      setProblem(failure(error, "Could not save the project status. Try again."));
+    } finally {
+      setSaving(false);
+      requestAnimationFrame(() => field.current?.focus());
+    }
+  }
+  return <form className="space-y-1" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <label htmlFor={id} className="block font-medium">Project status</label>
+    <div className="flex flex-wrap gap-2">
+      <select id={id} ref={field} value={draft} disabled={saving}
+        onChange={(event) => { setDraft(event.target.value); setProblem(""); setMessage(""); }}
+        className="rounded-control border border-border-moderate bg-bg-surface px-2 py-1">
+        <option value="" disabled>Status unavailable</option>
+        {Object.entries(projectStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+      <Button type="submit" size="sm" disabled={saving || !draft || draft === saved}>Save status</Button>
+    </div>
+    {problem && <p role="alert">{problem}</p>}
+    <p role="status">{message}</p>
+  </form>;
+}
 
 function formatDate(date: string) {
   const parsed = new Date(`${date}T00:00:00Z`);
@@ -197,7 +236,10 @@ function ProjectDetails({ owner, project, reload, onDelete, deleting }: {
   const editable = canEditResearchProjects();
   return <div className="space-y-2 rounded-control border border-border-subtle p-2">
     <h3 className="break-words font-semibold">{project.name}</h3>
-    <p>{project.status ? statusText[project.status] ?? "Status unavailable" : "Status unavailable"}</p>
+    {isDemoMode && editable
+      ? <ProjectStatusEditor key={project.id} owner={owner} project={project} />
+      : <p>{isProjectStatus(project.status)
+        ? projectStatusLabels[project.status] : "Status unavailable"}</p>}
     {project.start_date && <p>Start: {formatDate(project.start_date)}</p>}
     {project.target_date && <p>Target: {formatDate(project.target_date)}</p>}
     {editable && <div className="flex flex-wrap gap-2">
