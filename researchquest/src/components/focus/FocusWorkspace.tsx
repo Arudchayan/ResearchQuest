@@ -87,7 +87,7 @@ interface FocusWorkspaceProps {
 export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const { notes, loading: notesLoading } = useNotes(userId);
   const { papers, loading: papersLoading } = usePapers(userId);
-  const { tasks, loading: tasksLoading, completeTask } = useTasks(userId, {
+  const { tasks, loading: tasksLoading, completeTask, markTaskDone } = useTasks(userId, {
     owner: false,
   });
   const todayPlan = useTodayPlanStore(
@@ -247,7 +247,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                 action: {
                   label: "Mark task done?",
                   onClick: () => {
-                    void completeTask(completedTarget.id);
+                    void markTaskDone(completedTarget.id);
                   },
                 },
               }
@@ -290,7 +290,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     isSoundEnabled,
     isNotificationEnabled,
     selectedItem,
-    completeTask,
+    markTaskDone,
   ]);
 
   const completeSessionRef = useRef(completeSession);
@@ -890,17 +890,31 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                   <span className="font-mono text-caption font-semibold tabular-nums text-success">
                     {durationMinutes} MIN · +{awardedXp ?? xpForFocusSession(durationMinutes)} XP
                   </span>
-                  {selectedTarget?.type === "task" && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        void completeTask(selectedTarget.id);
-                      }}
-                    >
-                      Mark task done?
-                    </Button>
-                  )}
+                  {selectedTarget?.type === "task" &&
+                    ((selectedItem as Task | null)?.completed ? (
+                      <span className="flex items-center gap-2">
+                        <Badge variant="success">Task completed</Badge>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => {
+                            void completeTask(selectedTarget.id);
+                          }}
+                        >
+                          Reopen task
+                        </Button>
+                      </span>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          void markTaskDone(selectedTarget.id);
+                        }}
+                      >
+                        Mark task done?
+                      </Button>
+                    ))}
                 </div>
               )}
             </CardContent>

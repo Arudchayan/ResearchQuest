@@ -428,6 +428,18 @@ export function useTasks(
     [crud],
   );
 
+  // Set-completed (not toggle): safe to repeat from a receipt, a toast, or a
+  // second tab that already finished the task.
+  const markTaskDone = useCallback(
+    async (taskId: string): Promise<boolean> => {
+      const task = useAppStore.getState().tasks.find((t) => t.id === taskId);
+      if (!task) return false;
+      if (task.completed) return true;
+      return crud.update(taskId, { completed: true });
+    },
+    [crud],
+  );
+
   return {
     tasks: crud.items,
     loading: crud.loading,
@@ -436,6 +448,7 @@ export function useTasks(
     updateTask: crud.update,
     saveChecklistEdit,
     completeTask,
+    markTaskDone,
     deleteTask: crud.delete,
     restoreTask: crud.restore,
     refreshTasks,

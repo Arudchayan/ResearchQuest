@@ -9,10 +9,11 @@ import {
   useFocusHydrateEpoch,
 } from "../../components/focus/focusSessionGuard";
 
-const { supabaseInsert, completeTaskMock, taskDueFixture } = vi.hoisted(() => ({
+const { supabaseInsert, completeTaskMock, markTaskDoneMock, taskDueFixture } = vi.hoisted(() => ({
   supabaseInsert: vi.fn().mockResolvedValue({ error: null }),
   completeTaskMock: vi.fn().mockResolvedValue(true),
-  taskDueFixture: { due_date: "2026-09-28" },
+  markTaskDoneMock: vi.fn().mockResolvedValue(true),
+  taskDueFixture: { due_date: "2026-09-28", completed: false },
 }));
 
 vi.mock("../../lib/supabase", () => ({
@@ -73,12 +74,13 @@ vi.mock("../../hooks/useTasks", () => ({
       {
         id: "task-1",
         title: "Gym",
-        completed: false,
+        completed: taskDueFixture.completed,
         due_date: taskDueFixture.due_date,
       },
     ],
     loading: false,
     completeTask: completeTaskMock,
+    markTaskDone: markTaskDoneMock,
   }),
 }));
 vi.mock("../../store/appStore", () => ({
@@ -114,6 +116,7 @@ describe("FocusWorkspace", () => {
     vi.clearAllMocks();
     vi.useFakeTimers();
     taskDueFixture.due_date = "2026-09-28";
+    taskDueFixture.completed = false;
     window.localStorage.clear();
     // The live timer store is a module singleton: reset it so each test
     // starts from a clean slate (localStorage.clear alone cannot).
@@ -1317,7 +1320,25 @@ describe("FocusWorkspace", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Mark task done?" }));
+    expect(markTaskDoneMock).toHaveBeenCalledWith("task-1");
+    expect(completeTaskMock).not.toHaveBeenCalled();
+  });
+
+  it("does not offer Mark task done again when the task was already completed elsewhere", async () => {
+    taskDueFixture.completed = true;
+    useFocusTimerStore.getState().selectTarget({ type: "task", id: "task-1" });
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("Start focus"));
+
+    await act(async () => {
+      vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
+    });
+
+    expect(screen.queryByRole("button", { name: "Mark task done?" })).toBeNull();
+    expect(screen.getByText("Task completed")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reopen task" }));
     expect(completeTaskMock).toHaveBeenCalledWith("task-1");
+    expect(markTaskDoneMock).not.toHaveBeenCalled();
   });
 
   it("lets you start a freeform session without an entity", () => {
