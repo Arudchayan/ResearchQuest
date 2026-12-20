@@ -100,6 +100,35 @@ export async function setDemoProjectStatus(owner: string, project: ResearchProje
   }
 }
 
+export type ProjectDates = Pick<ResearchProject, "start_date" | "target_date">;
+
+function validProjectDate(value: string | null): boolean {
+  if (value === null) return true;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000")) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === value;
+}
+
+export async function setDemoProjectDates(owner: string, project: ResearchProject, dates: ProjectDates) {
+  if (!isDemoMode || !owner || project.user_id !== owner) throw new Error("Project editing isn’t available in this workspace.");
+  const { start_date: start, target_date: target } = dates;
+  if (!validProjectDate(start) || !validProjectDate(target)) throw new Error("Enter valid project dates.");
+  if (start && target && target < start) throw new Error("Target date can’t be before the start date.");
+  const patch: Partial<ProjectDates> = {};
+  if (start !== (project.start_date ?? null)) patch.start_date = start;
+  if (target !== (project.target_date ?? null)) patch.target_date = target;
+  if (Object.keys(patch).length === 0) return;
+  let query = supabase.from("research_projects").update(patch)
+    .eq("id", project.id).eq("user_id", owner);
+  for (const field of ["start_date", "target_date"] as const) {
+    const previous = project[field];
+    query = previous == null ? query.is(field, null) : query.eq(field, previous);
+  }
+  const { data, error } = await query.select("id").maybeSingle();
+  if (error) throw new Error("Could not save the project dates. Try again.");
+  if (data?.id !== project.id) throw new Error("The project changed or is no longer available. Reload before trying again.");
+}
+
 export async function createResearchProject(owner: string, draft: string) {
   const name = draft.trim();
   requireEditing(owner);

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  createResearchProject, deleteResearchProject, renameResearchProject, restoreResearchProject, setMilestoneCompleted, setDemoProjectStatus,
+  createResearchProject, deleteResearchProject, renameResearchProject, restoreResearchProject, setMilestoneCompleted, setDemoProjectStatus, setDemoProjectDates,
 } from "../../lib/researchProjects";
 
 const { from, update, eq, is, select, maybeSingle, workspace } = vi.hoisted(() => ({
@@ -64,6 +64,30 @@ describe("setDemoProjectStatus", () => {
     expect(is).toHaveBeenCalledWith("status", null);
     maybeSingle.mockResolvedValue({ data: null, error: null });
     await expect(setDemoProjectStatus("owner", project, "completed")).rejects.toThrow("changed");
+  });
+});
+
+describe("setDemoProjectDates", () => {
+  const dated = { ...project, start_date: "2027-01-01", target_date: "2027-02-01" };
+  it("rejects signed-in or foreign writes, impossible dates, and a backwards range", async () => {
+    await expect(setDemoProjectDates("owner", dated, dated)).rejects.toThrow("isn’t available");
+    workspace.demo = true;
+    await expect(setDemoProjectDates("other", dated, dated)).rejects.toThrow("isn’t available");
+    await expect(setDemoProjectDates("owner", dated, { ...dated, target_date: "2027-02-30" })).rejects.toThrow("valid");
+    await expect(setDemoProjectDates("owner", dated, { ...dated, target_date: "2026-12-31" })).rejects.toThrow("before");
+    await setDemoProjectDates("owner", dated, dated);
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("writes an explicit clear without resending the other date and guards both original fields", async () => {
+    workspace.demo = true;
+    await setDemoProjectDates("owner", dated, { ...dated, target_date: null });
+    expect(update).toHaveBeenCalledExactlyOnceWith({ target_date: null });
+    expect(eq.mock.calls).toEqual([
+      ["id", "project"], ["user_id", "owner"], ["start_date", "2027-01-01"], ["target_date", "2027-02-01"],
+    ]);
+    maybeSingle.mockResolvedValue({ data: null, error: null });
+    await expect(setDemoProjectDates("owner", dated, { ...dated, target_date: null })).rejects.toThrow("changed");
   });
 });
 
