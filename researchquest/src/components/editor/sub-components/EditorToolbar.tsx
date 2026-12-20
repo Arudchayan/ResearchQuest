@@ -18,6 +18,7 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import type { KeyboardEvent } from "react";
 import type { ViewMode } from "../hooks/useMarkdownEditor";
 
 type FormattingOption = "bold" | "italic" | "code" | "list" | "heading";
@@ -47,6 +48,26 @@ const VIEW_OPTIONS: {
   { id: "split", label: "Split", icon: Columns, description: "Side-by-side", shortcut: "Shift+Ctrl/Cmd+S" },
   { id: "preview", label: "Preview", icon: Eye, description: "Full width preview", shortcut: "Shift+Ctrl/Cmd+P" },
 ];
+
+function handleLayoutKeyDown(
+  event: KeyboardEvent<HTMLButtonElement>,
+  index: number,
+  setViewMode: (mode: ViewMode) => void,
+) {
+  const step =
+    event.key === "ArrowRight" || event.key === "ArrowDown"
+      ? 1
+      : event.key === "ArrowLeft" || event.key === "ArrowUp"
+        ? -1
+        : 0;
+  if (step === 0) return;
+  event.preventDefault();
+  const next = VIEW_OPTIONS[(index + step + VIEW_OPTIONS.length) % VIEW_OPTIONS.length];
+  if (!next) return;
+  setViewMode(next.id);
+  const radios = event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="radio"]');
+  radios?.[(index + step + VIEW_OPTIONS.length) % VIEW_OPTIONS.length]?.focus();
+}
 
 export function EditorToolbar({
   applyFormatting,
@@ -106,11 +127,16 @@ export function EditorToolbar({
 
       <div className="flex items-center gap-2">
         <span className="text-caption text-text-tertiary hidden xl:inline">Layout</span>
-        <div className="inline-flex rounded-md border border-border-subtle overflow-hidden" role="radiogroup">
-          {VIEW_OPTIONS.map(({ id, label, icon: Icon, shortcut }) => (
+        <div className="inline-flex rounded-md border border-border-subtle overflow-hidden" role="radiogroup" aria-label="Editor layout">
+          {VIEW_OPTIONS.map(({ id, label, icon: Icon, shortcut }, index) => (
             <button
               key={id}
               type="button"
+              role="radio"
+              aria-checked={viewMode === id}
+              aria-label={label}
+              tabIndex={viewMode === id ? 0 : -1}
+              onKeyDown={(event) => handleLayoutKeyDown(event, index, setViewMode)}
               onClick={() => setViewMode(id)}
               className={`flex min-h-11 items-center gap-2 px-3 py-2 text-small transition-colors md:min-h-0 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 ${
                 viewMode === id ? "bg-primary-500 text-bg-base" : "text-text-secondary hover:bg-bg-surface hover:text-text-primary"
