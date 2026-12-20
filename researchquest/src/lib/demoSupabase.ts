@@ -73,17 +73,20 @@ function assignTables(next: Record<TableName, Row[]>): void {
   Object.assign(tables, next);
 }
 
-function readPersistedTables(): Record<TableName, Row[]> | null {
+let lastDemoSnapshot: string | null = null;
+
+function readPersistedTables(onlyIfChanged = false): Record<TableName, Row[]> | null {
   try {
     if (typeof localStorage === "undefined") return null;
     const raw = localStorage.getItem(DEMO_TABLES_STORAGE_KEY);
-    if (!raw) return null;
+    if (!raw || (onlyIfChanged && raw === lastDemoSnapshot)) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return null;
     }
     const notes = (parsed as Record<string, unknown>).notes;
     if (!Array.isArray(notes)) return null;
+    lastDemoSnapshot = raw;
     return parsed as Record<TableName, Row[]>;
   } catch {
     return null;
@@ -93,7 +96,9 @@ function readPersistedTables(): Record<TableName, Row[]> | null {
 export function persistDemoTables(): void {
   try {
     if (typeof localStorage === "undefined") return;
-    localStorage.setItem(DEMO_TABLES_STORAGE_KEY, JSON.stringify(tables));
+    const snapshot = JSON.stringify(tables);
+    localStorage.setItem(DEMO_TABLES_STORAGE_KEY, snapshot);
+    lastDemoSnapshot = snapshot;
   } catch {
     // Quota / private-mode: demo stays in-memory for this document only.
   }
@@ -103,6 +108,7 @@ export function clearPersistedDemoTables(): void {
   try {
     if (typeof localStorage === "undefined") return;
     localStorage.removeItem(DEMO_TABLES_STORAGE_KEY);
+    lastDemoSnapshot = null;
   } catch {
     // Ignore private-mode errors.
   }
@@ -1165,6 +1171,11 @@ export const demoSupabase = {
     if (functionName === "save_idea_with_links") {
       if (String(args.p_user_id ?? "") !== DEMO_USER_ID) {
         return Promise.resolve(permissionDenied);
+      }
+      if (args.p_idea_id) {
+        // Merge an edit into the latest demo snapshot, not the tab’s stale copy.
+        const newerTables = readPersistedTables(true);
+        if (newerTables) assignTables(newerTables);
       }
       const ideas = (tables.ideas ??= []);
       const now = new Date().toISOString();

@@ -192,12 +192,10 @@ describe("useIdeas research details", () => {
       p_stage_reason: "Replicated twice",
       p_details: {
         success_criteria: "AUC > 0.9",
-        falsification_criteria: null,
         next_review_date: "2026-05-01",
-        archived_at: null,
-        evidence_annotations: {},
       },
     });
+    expect(args.p_details).toEqual({ success_criteria: "AUC > 0.9", next_review_date: "2026-05-01" });
     expect(JSON.stringify(args)).not.toContain("stage_change_reason");
   });
 
@@ -216,6 +214,27 @@ describe("useIdeas research details", () => {
       expect.objectContaining({ from: "Developing", to: "Supported", reason: "Why" }),
     ]);
     expect(row).not.toHaveProperty("stage_change_reason");
+  });
+
+  it("does not send stale research details with a title-only update", async () => {
+    const { result } = renderHook(() => useIdeas("test-user-id"));
+    await act(async () => {
+      await result.current.updateIdea("idea-1", { title: "Renamed" }, "Developing");
+    });
+    const args = mockSupabaseClient.rpc.mock.calls[0]![1];
+    expect(args.p_title).toBe("Renamed");
+    expect(args).not.toHaveProperty("p_details");
+  });
+
+  it("sends an explicit null when clearing a loaded review date", async () => {
+    useAppStore.setState({ ideas: [{ ...stored, next_review_date: "2026-05-01" }] });
+    const { result } = renderHook(() => useIdeas("test-user-id"));
+    await act(async () => {
+      await result.current.updateIdea("idea-1", { next_review_date: null }, "Developing");
+    });
+    expect(mockSupabaseClient.rpc.mock.calls[0]![1].p_details).toEqual({
+      next_review_date: null,
+    });
   });
 
   it("omits the details for rows loaded before the columns existed", async () => {

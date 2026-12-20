@@ -235,3 +235,39 @@ test("the review queue separates due and upcoming ideas and drops cleared dates"
   await expect(page.getByRole("button", { name: `Open idea: ${due}` })).toHaveCount(0);
   await expect(page.getByRole("button", { name: `Open idea: ${later}` })).toHaveCount(0);
 });
+
+test("a stale-tab rename keeps the saved review date and an explicit clear removes it", async ({
+  page, context,
+}) => {
+  const title = "Two-tab review date";
+  const renamed = title + " renamed";
+  const date = "2032-05-03";
+  await gotoDemoView(page, "/ideas");
+  await createIdea(page, title);
+  const stale = await context.newPage();
+  await gotoDemoView(stale, "/ideas");
+  const staleDetails = await openIdea(stale, title);
+  await staleDetails.getByRole("button", { name: "Edit idea" }).click();
+  await expect(staleDetails.getByLabel("Next review date")).toHaveValue("");
+
+  const currentDetails = await openIdea(page, title);
+  await currentDetails.getByRole("button", { name: "Edit idea" }).click();
+  await currentDetails.getByLabel("Next review date").fill(date);
+  await currentDetails.getByRole("button", { name: "Save changes" }).click();
+  await expect(currentDetails.getByRole("button", { name: "Edit idea" })).toBeVisible();
+
+  await staleDetails.getByLabel("Idea title", { exact: true }).fill(renamed);
+  await staleDetails.getByRole("button", { name: "Save changes" }).click();
+  await expect(staleDetails.getByRole("heading", { name: renamed })).toBeVisible();
+  await stale.reload();
+  let details = await openIdea(stale, renamed);
+  await details.getByRole("button", { name: "Edit idea" }).click();
+  await expect(details.getByLabel("Next review date")).toHaveValue(date);
+  await details.getByLabel("Next review date").fill("");
+  await details.getByRole("button", { name: "Save changes" }).click();
+  await expect(details.getByRole("button", { name: "Edit idea" })).toBeVisible();
+  await stale.reload();
+  details = await openIdea(stale, renamed);
+  await details.getByRole("button", { name: "Edit idea" }).click();
+  await expect(details.getByLabel("Next review date")).toHaveValue("");
+});
