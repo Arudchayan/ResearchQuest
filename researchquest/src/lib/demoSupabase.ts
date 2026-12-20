@@ -1,3 +1,4 @@
+import { parseProjectBackupPair, type ResearchProjectBackupPair } from "../utils/projectBackup";
 import { normalizePhraseText, parseSearchQuery } from "./searchPhrases";
 import { demoBadgeEligibility } from "../utils/demoBadgeEligibility";
 import { backupTables as clearBackupTables } from "../utils/backupCollections";
@@ -131,6 +132,57 @@ export function reloadDemoTablesFromStorage(): boolean {
 }
 
 Object.assign(tables, readPersistedTables() ?? buildDemoTables());
+
+/** Copy both collections from the same local snapshot; no signed-in transport. */
+export function readDemoProjectBackupPair() {
+  if (currentSession?.user.id !== DEMO_USER_ID) throw new Error("The demo workspace changed.");
+  const current = readPersistedTables(true);
+  if (current) assignTables(current);
+  return parseProjectBackupPair({
+    researchProjects: (tables.research_projects ?? []).filter((row) => row.user_id === DEMO_USER_ID),
+    researchMilestones: (tables.research_milestones ?? []).filter((row) => row.user_id === DEMO_USER_ID),
+  }, DEMO_USER_ID);
+}
+
+export function restoreDemoProjectBackupPair(pair: ResearchProjectBackupPair) {
+  if (currentSession?.user.id !== DEMO_USER_ID || pair.sourceOwner !== DEMO_USER_ID) {
+    throw new Error("Demo Projects and Milestones can only be restored to a demo workspace.");
+  }
+  const current = readPersistedTables(true);
+  if (current) assignTables(current);
+  const projects = tables.research_projects ?? [];
+  const milestones = tables.research_milestones ?? [];
+  const oldProjects = new Map(projects.map((row) => [row.id, row]));
+  const oldMilestones = new Map(milestones.map((row) => [row.id, row]));
+  const projectAdds = pair.researchProjects.filter((row) => {
+    const existing = oldProjects.get(row.id);
+    if (existing && existing.user_id !== DEMO_USER_ID) throw new Error("A project ID is already in use.");
+    return !existing;
+  });
+  const milestoneAdds = pair.researchMilestones.filter((row) => {
+    const existing = oldMilestones.get(row.id);
+    if (existing && (existing.user_id !== DEMO_USER_ID || existing.project_id !== row.project_id)) {
+      throw new Error("A milestone ID is already in use by a different project.");
+    }
+    return !existing;
+  });
+  if (projectAdds.length || milestoneAdds.length) {
+    const next = {
+      ...tables,
+      research_projects: [...projects, ...projectAdds],
+      research_milestones: [...milestones, ...milestoneAdds],
+    };
+    const serialized = JSON.stringify(next);
+    // A quota failure leaves both collections unchanged and reports failure.
+    localStorage.setItem(DEMO_TABLES_STORAGE_KEY, serialized);
+    lastDemoSnapshot = serialized;
+    assignTables(next);
+    for (const row of projectAdds) emitTable("research_projects", { eventType: "INSERT", new: row });
+    for (const row of milestoneAdds) emitTable("research_milestones", { eventType: "INSERT", new: row });
+  }
+  const imported = projectAdds.length + milestoneAdds.length;
+  return { imported, skipped: pair.researchProjects.length + pair.researchMilestones.length - imported };
+}
 
 /** A read of the same local rows the demo workspace edits. */
 export function readDemoBadges(owner: string): string[] {
