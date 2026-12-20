@@ -5,7 +5,7 @@ import {
   canEditResearchProjects, createProjectMilestone, createResearchProject, deleteProjectMilestone,
   deleteResearchProject, readProjectMilestones, readResearchProjects, restoreProjectMilestone,
   restoreResearchProject, renameResearchProject, renameProjectMilestone, setMilestoneCompleted,
-  isProjectStatus, projectStatusLabels, setDemoProjectDates, setDemoProjectStatus, type ProjectDates, type DeletedResearchProject, type ProjectMilestone,
+  isProjectStatus, projectStatusLabels, PROJECT_BRIEF_LIMIT, setDemoProjectBrief, setDemoProjectDates, setDemoProjectStatus, type ProjectDates, type DeletedResearchProject, type ProjectMilestone,
   type ResearchProject,
 } from "../../lib/researchProjects";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
@@ -275,6 +275,45 @@ function ProjectDateEditor({ owner, project }: { owner: string; project: Researc
   </form>;
 }
 
+function ProjectBrief({ owner, project }: { owner: string; project: ResearchProject }) {
+  const id = useId();
+  const input = useRef<HTMLTextAreaElement>(null);
+  const pending = useRef(false);
+  const [saved, setSaved] = useState(project.description ?? null);
+  const [draft, setDraft] = useState(saved ?? "");
+  const [feedback, setFeedback] = useState<{ problem?: string; notice?: string }>({});
+  const [saving, setSaving] = useState(false);
+  const changed = draft.trim() !== (saved ?? "");
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (pending.current || !changed) return;
+    pending.current = true;
+    setSaving(true);
+    setFeedback({});
+    try {
+      const brief = await setDemoProjectBrief(owner, { ...project, description: saved }, draft);
+      setSaved(brief || null);
+      setDraft(brief);
+      setFeedback({ notice: "Project brief saved." });
+    } catch (error) {
+      setFeedback({ problem: failure(error, "Could not save the project brief. Try again.") });
+    } finally {
+      pending.current = false;
+      setSaving(false);
+      input.current?.focus();
+    }
+  }
+  return <form className="space-y-1" onSubmit={(event) => { void submit(event); }}>
+    <label htmlFor={id} className="block font-medium">Project brief (optional)</label>
+    <textarea id={id} ref={input} rows={2} maxLength={PROJECT_BRIEF_LIMIT} readOnly={saving}
+      className="w-full rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
+      value={draft} onChange={(event) => { setDraft(event.target.value); setFeedback({}); }} />
+    <Button type="submit" size="sm" disabled={saving || !changed}>Save brief</Button>
+    {feedback.problem && <p role="alert">{feedback.problem}</p>}
+    <p role="status">{feedback.notice}</p>
+  </form>;
+}
+
 function ProjectDetails({ owner, project, reload, onDelete, deleting }: {
   owner: string;
   project: ResearchProject;
@@ -293,6 +332,7 @@ function ProjectDetails({ owner, project, reload, onDelete, deleting }: {
       {project.start_date && <p>Start: {formatDate(project.start_date)}</p>}
       {project.target_date && <p>Target: {formatDate(project.target_date)}</p>}
     </>}
+    {isDemoMode && <ProjectBrief owner={owner} project={project} />}
     {editable && <div className="flex flex-wrap gap-2">
       <RenameProject name={project.name} label="Project name" kind="project" maxLength={160}
         onSave={async (draft) => { await renameResearchProject(owner, project, draft); reload(); }} />
