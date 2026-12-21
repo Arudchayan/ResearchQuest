@@ -92,6 +92,10 @@ vi.mock("sonner", () => ({
 vi.mock("lucide-react", () => {
   const iconStub = () => null;
   const icons = [
+    "GripVertical",
+    "Pin",
+    "ArrowUp",
+    "ArrowDown",
     "Plus",
     "Trash2",
     "Lightbulb",

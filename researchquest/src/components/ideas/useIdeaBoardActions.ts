@@ -6,9 +6,19 @@ import { useIdeaTaskPromotion } from "../../hooks/useIdeaTaskPromotion";
 import type { Idea, IdeaStage } from "../../types/database";
 import { IDEA_STAGES } from "./ideaStages";
 import { stageNeedsReadinessReview } from "./ideaResearch";
+import { useIdeaMoveInteractions } from "./useIdeaMoveInteractions";
 import type { PendingStageMove } from "./IdeaStageReviewDialog";
 
 const UNDO_WINDOW_MS = 6000;
+export const MAX_PINNED_IDEAS = 5;
+
+/** The most recent stage move: drives the live announcement and card focus. */
+export interface IdeaMoveNotice {
+  id: string;
+  title: string;
+  stage: IdeaStage;
+  seq: number;
+}
 
 export function useIdeaBoardActions(userId: string | undefined) {
   const { createIdea, updateIdea, deleteIdea, restoreIdea } = useIdeas(userId);
@@ -20,6 +30,9 @@ export function useIdeaBoardActions(userId: string | undefined) {
   const [pendingStageMove, setPendingStageMove] =
     useState<PendingStageMove | null>(null);
 
+  const [moveNotice, setMoveNotice] = useState<IdeaMoveNotice | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const moveSeq = useRef(0);
   // One entry per deleted idea so each Undo toast restores its own idea.
   const undoTimeoutsRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
@@ -85,11 +98,22 @@ export function useIdeaBoardActions(userId: string | undefined) {
   ) => {
     setUpdatingIdeaId(idea.id);
     try {
-      await updateIdea(
+      const ok = await updateIdea(
         idea.id,
         { stage: nextStage, ...(reason ? { stage_change_reason: reason } : {}) },
         idea.stage,
       );
+      if (ok) {
+        moveSeq.current += 1;
+        setMoveNotice({
+          id: idea.id,
+          title: idea.title,
+          stage: nextStage,
+          seq: moveSeq.current,
+        });
+        setAnnouncement(`${idea.title || "Untitled"} moved to ${nextStage}`);
+      }
+      return ok;
     } finally {
       setUpdatingIdeaId(null);
     }
@@ -111,6 +135,12 @@ export function useIdeaBoardActions(userId: string | undefined) {
     setPendingStageMove(null);
     await commitIdeaStage(idea, nextStage, reason || undefined);
   };
+
+  const interactions = useIdeaMoveInteractions({
+    updateIdea,
+    updateIdeaStage,
+    setAnnouncement,
+  });
 
   const archiveIdea = async (idea: Idea) => {
     const ok = await updateIdea(
@@ -176,6 +206,10 @@ export function useIdeaBoardActions(userId: string | undefined) {
     updatingIdeaId,
     promotingIdeaId: promotion.pendingIdeaId,
     promotedTasksByIdea: promotion.byIdea,
+    moveNotice,
+    announcement,
+    setAnnouncement,
+    ...interactions,
     pendingStageMove,
     cancelStageMove: () => setPendingStageMove(null),
     confirmStageMove,

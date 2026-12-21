@@ -71,11 +71,16 @@ export function useIdeas(userId: string | undefined) {
       return { data: res.data ?? null, error: res.error };
     },
     update: async (id, payload) => {
-      if (isTitleOnlyUpdate(payload)) {
-        // A rename must not replay the tab's cached stage, links or other fields.
+      if (isDirectUpdate(payload)) {
+        // A rename, rating or pin must not replay the tab's cached stage, links
+        // or other fields. Ratings and pins leave updated_at (and so the
+        // stage-card order) untouched.
         const res = await supabase
           .from("ideas")
-          .update({ title: payload.title, updated_at: new Date().toISOString() })
+          .update({
+            ...pickDirectFields(payload),
+            ...(typeof payload.title === "string" ? { updated_at: new Date().toISOString() } : {}),
+          })
           .eq("id", id)
           .eq("user_id", userId)
           .select()
@@ -150,14 +155,7 @@ export function useIdeas(userId: string | undefined) {
     prepareUpdate: (current, updates, fail) => {
       if (!current) return null;
 
-      if (isTitleOnlyUpdate(updates)) {
-        const title = updates.title.trim();
-        if (!title || title.length > IDEA_TITLE_MAX_LENGTH) {
-          fail(!title ? "Idea title is required" : `Idea title exceeds ${IDEA_TITLE_MAX_LENGTH} characters`);
-          return null;
-        }
-        return { title };
-      }
+      if (isDirectUpdate(updates)) return prepareDirectUpdate(updates, fail);
 
       const mergedForRPC = mergeIdea(current, updates);
 
@@ -206,7 +204,9 @@ export function useIdeas(userId: string | undefined) {
         linked_note_ids: updates.linked_note_ids ?? current.linked_note_ids ?? [],
         linked_paper_ids:
           updates.linked_paper_ids ?? current.linked_paper_ids ?? [],
-        updated_at: new Date().toISOString(),
+        updated_at: isMetaOnlyUpdate(updates)
+          ? current.updated_at
+          : new Date().toISOString(),
       };
       return merged;
     },
@@ -316,8 +316,59 @@ function mergedDescription(
   return rawDescription ? rawDescription : undefined;
 }
 
-function isTitleOnlyUpdate(updates: Partial<Idea>): updates is Pick<Idea, "title"> {
-  return typeof updates.title === "string" && Object.keys(updates).length === 1;
+const IDEA_RATING_KEYS = ["priority_impact", "priority_effort", "priority_confidence"] as const;
+const IDEA_DIRECT_KEYS = ["title", ...IDEA_RATING_KEYS, "pin_order"] as const;
+type IdeaDirectFields = Partial<Pick<Idea, (typeof IDEA_DIRECT_KEYS)[number]>>;
+
+/** Rename, rating and pin edits touch only their own columns, never the RPC. */
+function isDirectUpdate(updates: Partial<Idea>): boolean {
+  const keys = Object.keys(updates).filter((key) => updates[key as keyof Idea] !== undefined);
+  return (
+    keys.length > 0 &&
+    keys.every((key) => (IDEA_DIRECT_KEYS as readonly string[]).includes(key)) &&
+    (updates.title === undefined || typeof updates.title === "string")
+  );
+}
+
+function prepareDirectUpdate(
+  updates: Partial<Idea>,
+  fail: (message: string) => void,
+): IdeaDirectFields | null {
+  const direct = pickDirectFields(updates);
+  if (typeof direct.title === "string") {
+    const title = direct.title.trim();
+    if (!title || title.length > IDEA_TITLE_MAX_LENGTH) {
+      fail(!title ? "Idea title is required" : `Idea title exceeds ${IDEA_TITLE_MAX_LENGTH} characters`);
+      return null;
+    }
+    direct.title = title;
+  }
+  const badRating = IDEA_RATING_KEYS.some((key) => {
+    const value = direct[key];
+    return value != null && !(Number.isInteger(value) && value >= 1 && value <= 5);
+  });
+  if (badRating) {
+    fail("Ratings must be whole numbers from 1 to 5");
+    return null;
+  }
+  if (direct.pin_order != null && !(Number.isInteger(direct.pin_order) && direct.pin_order >= 0)) {
+    fail("Pin position is invalid");
+    return null;
+  }
+  return direct;
+}
+
+function pickDirectFields(updates: Partial<Idea>): IdeaDirectFields {
+  const picked: IdeaDirectFields = {};
+  for (const key of IDEA_DIRECT_KEYS) {
+    if (updates[key] !== undefined) (picked as Record<string, unknown>)[key] = updates[key];
+  }
+  return picked;
+}
+
+/** True for rating/pin-only edits, which are not content edits. */
+function isMetaOnlyUpdate(updates: Partial<Idea>): boolean {
+  return isDirectUpdate(updates) && updates.title === undefined;
 }
 
 /** Full merged idea used as the RPC payload for save_idea_with_links. */
