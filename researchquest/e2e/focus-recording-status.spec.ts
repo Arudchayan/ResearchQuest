@@ -16,6 +16,8 @@ const outcomes = [
   { outcome: "confirmed", status: "Session recorded", rows: 1 },
   { outcome: "rejected", status: "Session save not confirmed", rows: 0 },
   { outcome: "response lost", status: "Session save not confirmed", rows: 1 },
+  { outcome: "two failures", status: "Session save not confirmed", rows: 1 },
+  { outcome: "focus moved during retry", status: "Session save not confirmed", rows: 1 },
 ] as const;
 
 for (const { outcome, status, rows } of outcomes) {
@@ -28,6 +30,7 @@ for (const { outcome, status, rows } of outcomes) {
         response,
         body: `${await response.text()}
           const outcome = ${JSON.stringify(outcome)};
+          const failsTwice = outcome === "two failures" || outcome === "focus moved during retry";
           tables.focus_sessions = [];
           const control = window.focusRecordingTest = {
             writes: 0,
@@ -42,11 +45,18 @@ for (const { outcome, status, rows } of outcomes) {
             query.upsert = (payload, options) => {
               control.ids.push(payload.id);
               const first = ++control.writes === 1;
-              if (!first) return upsert(payload, options);
+              if (!first) {
+                if (failsTwice && control.writes === 2) {
+                  return new Promise(resolve => {
+                    control.respond = () => resolve({ error: { message: "Fixture: retry rejected" } });
+                  });
+                }
+                return upsert(payload, options);
+              }
               const committed = outcome === "rejected" ? null : upsert(payload, options);
               return Promise.resolve(committed).then(result => new Promise((resolve, reject) => {
                 control.respond = () => {
-                  if (outcome === "response lost") {
+                  if (outcome === "response lost" || failsTwice) {
                     reject(new Error("Fixture: response lost after commit"));
                   } else if (outcome === "rejected") {
                     resolve({ error: { message: "Fixture: write rejected" } });
@@ -82,7 +92,27 @@ for (const { outcome, status, rows } of outcomes) {
     await expect(receipt).toHaveText(status);
     const retry = page.getByRole("button", { name: "Retry saving session" });
     expect(await page.evaluate(() => window.focusRecordingTest.rowCount())).toBe(rows);
-    if (outcome !== "confirmed") {
+    const failsTwice = outcome === "two failures" || outcome === "focus moved during retry";
+    if (failsTwice) {
+      await retry.focus();
+      await page.keyboard.press("Enter");
+      await expect(receipt).toHaveText("Saving session…");
+      await expect(retry).toBeFocused();
+      await expect(retry).toHaveAttribute("aria-disabled", "true");
+      await page.keyboard.press("Enter");
+      expect(await page.evaluate(() => window.focusRecordingTest.writes)).toBe(2);
+      const reset = page.getByRole("button", { name: "Reset", exact: true });
+      if (outcome === "focus moved during retry") await reset.focus();
+      await page.evaluate(() => window.focusRecordingTest.respond?.());
+      await expect(receipt).toHaveText("Session save not confirmed");
+      if (outcome === "focus moved during retry") {
+        await expect(reset).toBeFocused();
+        await retry.focus();
+      }
+      await expect(retry).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(receipt).toHaveText("Session recorded");
+    } else if (outcome !== "confirmed") {
       await retry.click();
       await expect(receipt).toHaveText("Session recorded");
     }
@@ -91,7 +121,7 @@ for (const { outcome, status, rows } of outcomes) {
       writes: window.focusRecordingTest.writes,
       distinctIds: new Set(window.focusRecordingTest.ids).size,
       rows: window.focusRecordingTest.rowCount(),
-    }))).toEqual({ writes: outcome === "confirmed" ? 1 : 2, distinctIds: 1, rows: 1 });
+    }))).toEqual({ writes: outcome === "confirmed" ? 1 : failsTwice ? 3 : 2, distinctIds: 1, rows: 1 });
 
     await page.getByRole("button", { name: "Reset", exact: true }).click();
     await expect(receipt).toHaveCount(0);

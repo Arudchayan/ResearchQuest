@@ -88,6 +88,7 @@ function validateCustomDuration(raw: string): string | null {
 
 const recordingLabels = {
   saving: "Saving session…",
+  retrying: "Saving session…",
   recorded: "Session recorded",
   unconfirmed: "Session save not confirmed",
 };
@@ -197,8 +198,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const recordSession = useCallback((pending: FocusRecording) => {
     const { row } = pending;
     const current = useFocusRecording.getState();
-    if (current?.row.id === row.id && current.status === "saving") return;
-    useFocusRecording.setState({ ...pending, status: "saving" }, true);
+    if (current?.row.id === row.id && current.status !== "unconfirmed") return;
+    useFocusRecording.setState({ ...pending, status: pending.status === "unconfirmed" ? "retrying" : "saving" }, true);
     const finish = (status: "recorded" | "unconfirmed") =>
       useFocusRecording.setState(receipt => receipt?.row.id === row.id ? { ...receipt, status } : receipt, true);
 
@@ -938,8 +939,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
               <p role="status" className="empty:sr-only text-small text-text-secondary">
                 {recordingLabel}
               </p>
-              {recording?.status === "unconfirmed" && (
-                <Button type="button" variant="outline" onClick={() => recordSession(recording)}>
+              {(recording?.status === "unconfirmed" || recording?.status === "retrying") && (
+                <Button type="button" variant="outline" aria-disabled={recording.status === "retrying"}
+                  onClick={() => recordSession(recording)}>
                   Retry saving session
                 </Button>
               )}
