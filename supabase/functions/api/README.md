@@ -145,6 +145,42 @@ curl "$SUPABASE_URL/functions/v1/api/v1/notes?limit=100&cursor=WzEsIm5vdGVzIi...
 - Sending `cursor` together with `offset`, or a cursor that is not valid for the
   collection, returns `400`.
 
+## Avoiding overwritten edits
+
+The app and other tools can edit the same items as your client. To make sure an
+update does not overwrite a newer edit, send the revision you read. This is
+opt-in; a `PATCH` without `If-Match` still applies unconditionally.
+
+1. Fetch the item. Its revision is the `ETag` header, which is its `updated_at`
+   in quotes. Items from a list have the same `updated_at`.
+2. Send it back in `If-Match` with your `PATCH`.
+3. `200` means your edit was applied; the response carries the new `ETag`.
+   `412` with code `PRECONDITION_FAILED` means the item changed first and
+   nothing was written.
+4. After a `412`, fetch the item again, reapply your change and retry.
+
+```bash
+curl -X PATCH "$SUPABASE_URL/functions/v1/api/v1/notes/$NOTE_ID" \
+  -H "Authorization: Bearer $RQ_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H 'If-Match: "2026-12-21T10:15:30.123456+00:00"' \
+  -d '{"title": "Revised title"}'
+```
+
+```json
+{
+  "error": {
+    "code": "PRECONDITION_FAILED",
+    "message": "This item changed after the revision you sent. Fetch it again, reapply your edit and retry.",
+    "details": { "current_revision": "2026-12-21T10:16:02.654321+00:00" },
+    "request_id": "6f1f0f0e-3c1c-4b53-9a0e-0d8a1f3f7c55"
+  }
+}
+```
+
+`If-Match` applies to `PATCH` on notes, papers, ideas, tasks, topics and goals.
+Other operations ignore it.
+
 ## Errors and request references
 
 Every error uses the same envelope:

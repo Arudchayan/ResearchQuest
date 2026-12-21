@@ -29,6 +29,7 @@ export type ErrorCode =
   | "VALIDATION_ERROR"
   | "RATE_LIMITED"
   | "CONFLICT"
+  | "PRECONDITION_FAILED"
   | "INTERNAL_ERROR"
   | "CONFIG_ERROR";
 

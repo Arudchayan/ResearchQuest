@@ -2,6 +2,8 @@
  * Loads the real dispatcher (index.ts) without opening a port, and answers its
  * Supabase calls from a function the test provides.
  */
+import { _resetRateLimitBuckets } from "../_shared/rateLimit.ts";
+
 export type Backend = (request: Request, url: URL) => Promise<Response> | Response;
 
 export const OWNER = "00000000-0000-4000-8000-000000000001";
@@ -52,6 +54,7 @@ export async function callGateway(
 ): Promise<Response> {
   const handler = await load();
   backend = answer;
+  _resetRateLimitBuckets(); // rate_limit_test.ts covers the quota
   const headers = new Headers(init.headers);
   if (!headers.has("Authorization")) {
     headers.set("Authorization", "Bearer rq_synthetic");
@@ -121,6 +124,8 @@ function matches(row: Row, term: string): boolean {
 export class MemoryDatabase {
   tables: Record<string, Row[]> = {};
   audits: Row[] = [];
+  /** Answers for `/rpc/<name>`, keyed by function name. */
+  rpc: Record<string, (args: Row) => Response> = {};
   /** Revision given to the next update, as the updated_at trigger would. */
   now = () => new Date().toISOString();
 
@@ -128,6 +133,10 @@ export class MemoryDatabase {
 
   readonly answer: Backend = async (request, url) => {
     const table = url.pathname.split("/").at(-1)!;
+    if (url.pathname.endsWith("/auth/v1/user")) return json({ id: OWNER });
+    if (url.pathname.includes("/rpc/")) {
+      return this.rpc[table](await request.json());
+    }
     if (table === "api_keys") {
       return json(request.method === "GET" ? apiKeyRow(this.scopes, "00000000-0000-4000-8000-0000000000ff") : null);
     }

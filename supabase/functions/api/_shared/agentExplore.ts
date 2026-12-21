@@ -48,6 +48,7 @@ export interface ExploreRequestDoc {
   optional_fields?: string[];
   query_params?: Record<string, string>;
   path_params?: Record<string, string>;
+  headers?: Record<string, string>;
   schema?: Record<string, string>;
   example?: unknown;
   body_shapes?: string[];
@@ -435,9 +436,18 @@ function entityEndpoints(meta: EntityMeta): ExploreEndpointDoc[] {
           optional_fields: meta.createOptional,
           schema: meta.schema,
           path_params: { id: "uuid" },
+          headers: {
+            "If-Match":
+              "optional; ETag or updated_at you read. Rejects the edit with 412 if the item changed since",
+          },
         },
         response: { status: 200, envelope: `{ data: entity }` },
-        errors: ["400 VALIDATION_ERROR", "404 NOT_FOUND", "403 FORBIDDEN"],
+        errors: [
+          "400 VALIDATION_ERROR",
+          "404 NOT_FOUND",
+          "412 PRECONDITION_FAILED",
+          "403 FORBIDDEN",
+        ],
       },
       {
         operation_id: `delete${suffix}`,

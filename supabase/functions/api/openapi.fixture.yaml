@@ -84,6 +84,7 @@ paths:
         "200": { description: updated },
         "400": { description: validation },
         "404": { description: not found },
+        "412": { description: stale revision },
         "429": { description: rate limited },
       },
     }
@@ -144,6 +145,7 @@ paths:
         "200": { description: updated },
         "400": { description: validation },
         "404": { description: not found },
+        "412": { description: stale revision },
         "429": { description: rate limited },
       },
     }
@@ -204,6 +206,7 @@ paths:
         "200": { description: updated },
         "400": { description: validation },
         "404": { description: not found },
+        "412": { description: stale revision },
         "429": { description: rate limited },
       },
     }
@@ -264,6 +267,7 @@ paths:
         "200": { description: updated },
         "400": { description: validation },
         "404": { description: not found },
+        "412": { description: stale revision },
         "429": { description: rate limited },
       },
     }
@@ -349,6 +353,7 @@ paths:
         "200": { description: updated },
         "400": { description: validation },
         "404": { description: not found },
+        "412": { description: stale revision },
         "429": { description: rate limited },
       },
     }
@@ -409,6 +414,7 @@ paths:
         "200": { description: updated },
         "400": { description: validation },
         "404": { description: not found },
+        "412": { description: stale revision },
         "429": { description: rate limited },
       },
     }
@@ -469,6 +475,7 @@ paths:
         "200": { description: updated },
         "400": { description: validation },
         "404": { description: not found },
+        "412": { description: stale revision },
         "429": { description: rate limited },
       },
     }

@@ -72,6 +72,16 @@ Failures that did not change the response (an audit row or a reading task that
 could not be written) are logged as `api_side_effect_failed` without a
 reference.
 
+## Migrations the `api` function depends on
+
+Apply these before deploying a gateway version that uses them. Until they are
+applied, only the opt-in feature in the last column fails (closed, with a
+`500`); requests that do not use it are unaffected.
+
+| Migration | Used by |
+| --- | --- |
+| `1796913700_save_idea_if_current.sql` | `If-Match` on `PATCH /ideas/:id` with a user session |
+
 ## `create-admin-user` (retired 410)
 
 Production already serves this function as **410 Gone** with `verify_jwt =

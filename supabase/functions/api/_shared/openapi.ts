@@ -79,6 +79,22 @@ const LIST_PARAMETERS = [
   },
 ];
 
+const ETAG_HEADER = {
+  ETag: {
+    description: "The item's revision: its updated_at in quotes.",
+    schema: { type: "string" },
+  },
+};
+
+const IF_MATCH_PARAMETER = {
+  name: "If-Match",
+  in: "header",
+  required: false,
+  schema: { type: "string" },
+  description:
+    "Opt-in: the ETag (or updated_at) you last read. The update is applied only if the item is still at that revision.",
+};
+
 const entitySchemas: Record<string, unknown> = {
   Note: {
     type: "object",
@@ -435,6 +451,7 @@ function entityPaths(
         responses: {
           "201": {
             description: "Created",
+            headers: ETAG_HEADER,
             ...jsonContent(envelope(schemaName)),
           },
           "400": {
@@ -451,7 +468,11 @@ function entityPaths(
         security: [{ BearerAuth: [] }],
         parameters: [idParam()],
         responses: {
-          "200": { description: "OK", ...jsonContent(envelope(schemaName)) },
+          "200": {
+            description: "OK",
+            headers: ETAG_HEADER,
+            ...jsonContent(envelope(schemaName)),
+          },
           "404": {
             description: "Not found",
             ...jsonContent({ $ref: "#/components/schemas/Error" }),
@@ -462,7 +483,7 @@ function entityPaths(
         operationId: `update${operationName}`,
         summary: `Update ${pathName}`,
         security: [{ BearerAuth: [] }],
-        parameters: [idParam()],
+        parameters: [idParam(), IF_MATCH_PARAMETER],
         requestBody: {
           required: true,
           content: { [JSON_MEDIA]: { schema: { $ref: inputRef } } },
@@ -470,6 +491,7 @@ function entityPaths(
         responses: {
           "200": {
             description: "Updated",
+            headers: ETAG_HEADER,
             ...jsonContent(envelope(schemaName)),
           },
           "400": {
@@ -478,6 +500,11 @@ function entityPaths(
           },
           "404": {
             description: "Not found",
+            ...jsonContent({ $ref: "#/components/schemas/Error" }),
+          },
+          "412": {
+            description:
+              "The item changed after the If-Match revision; nothing was written. details.current_revision names the current one.",
             ...jsonContent({ $ref: "#/components/schemas/Error" }),
           },
         },

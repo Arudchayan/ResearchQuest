@@ -18,6 +18,11 @@ const TIMESTAMP =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+export function isDatabaseTimestamp(value: unknown): value is string {
+  return typeof value === "string" && TIMESTAMP.test(value) &&
+    !Number.isNaN(Date.parse(value));
+}
+
 export function encodeCursor(
   resource: string,
   position: CursorPosition,
@@ -39,11 +44,7 @@ export function decodeCursor(
     const [version, issuedFor, createdAt, id] = parsed;
     if (version !== 1 || issuedFor !== resource) return null;
     if (typeof id !== "string" || !ID.test(id)) return null;
-    if (
-      createdAt !== null &&
-      (typeof createdAt !== "string" || !TIMESTAMP.test(createdAt) ||
-        Number.isNaN(Date.parse(createdAt)))
-    ) return null;
+    if (createdAt !== null && !isDatabaseTimestamp(createdAt)) return null;
     return { created_at: createdAt, id };
   } catch {
     return null;

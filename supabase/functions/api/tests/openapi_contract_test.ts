@@ -66,7 +66,7 @@ function entitySmokeFixtures(): SmokeFixture[] {
       path: `/${path}/{id}`,
       method: "patch",
       operationId: `update${operationName}`,
-      expectedStatuses: ["200", "400", "404"],
+      expectedStatuses: ["200", "400", "404", "412"],
     },
     {
       path: `/${path}/{id}`,

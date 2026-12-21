@@ -16,6 +16,11 @@ import {
   internalError,
   logSideEffectFailure,
 } from "../_shared/requestReference.ts";
+import {
+  requiredRevision,
+  revisionHeaders,
+  staleRevisionResponse,
+} from "../_shared/revision.ts";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -761,7 +766,11 @@ async function handleGet(
     );
   }
 
-  return jsonResponse({ data }, 200, corsHeaders);
+  const row = data as unknown as Record<string, unknown>;
+  return jsonResponse({ data }, 200, {
+    ...corsHeaders,
+    ...revisionHeaders(row),
+  });
 }
 
 async function selectOwnedRow(
@@ -783,20 +792,25 @@ async function saveIdeaWithLinks(
   ctx: AuthContext,
   payload: Record<string, unknown>,
   ideaId: string | null,
+  revision: string | null = null,
 ): Promise<{ data: unknown | null; error: unknown | null }> {
   if (ctx.authMode !== "jwt") {
     return { data: null, error: new Error("RPC requires JWT auth") };
   }
 
-  const { data, error } = await ctx.supabaseUser.rpc("save_idea_with_links", {
-    p_user_id: ctx.userId,
-    p_idea_id: ideaId,
-    p_title: payload.title,
-    p_description: payload.description ?? null,
-    p_stage: payload.stage ?? "Seed",
-    p_linked_note_ids: payload.linked_note_ids ?? [],
-    p_linked_paper_ids: payload.linked_paper_ids ?? [],
-  });
+  const { data, error } = await ctx.supabaseUser.rpc(
+    revision ? "save_idea_with_links_if_current" : "save_idea_with_links",
+    {
+      ...(revision ? { p_expected_updated_at: revision } : {}),
+      p_user_id: ctx.userId,
+      p_idea_id: ideaId,
+      p_title: payload.title,
+      p_description: payload.description ?? null,
+      p_stage: payload.stage ?? "Seed",
+      p_linked_note_ids: payload.linked_note_ids ?? [],
+      p_linked_paper_ids: payload.linked_paper_ids ?? [],
+    },
+  );
 
   return { data: data ?? null, error: error ?? null };
 }
@@ -1009,13 +1023,17 @@ async function handleCreate(
     201,
     req,
   );
-  return jsonResponse({ data }, 201, corsHeaders);
+  return jsonResponse({ data }, 201, {
+    ...corsHeaders,
+    ...revisionHeaders(data),
+  });
 }
 
 async function updateIdea(
   ctx: AuthContext,
   id: string,
   patch: Record<string, unknown>,
+  revision: string | null,
 ): Promise<
   {
     data: Record<string, unknown> | null;
@@ -1033,9 +1051,12 @@ async function updateIdea(
   if (!current.data) return { data: null, error: null, notFound: true };
 
   const merged = { ...current.data, ...patch, user_id: ctx.userId };
-  const rpcResult = await saveIdeaWithLinks(ctx, merged, id);
+  const rpcResult = await saveIdeaWithLinks(ctx, merged, id, revision);
   if (!rpcResult.error && rpcResult.data) {
     return { data: rpcResult.data as Record<string, unknown>, error: null };
+  }
+  if (revision && (rpcResult.error as { code?: string })?.code === "PT412") {
+    return { data: null, error: null, notFound: true };
   }
   // PR20-84: fail closed for JWT callers (see createEntity); re-validate the
   // patch link ids before the service-role fallback update for API-key mode.
@@ -1061,11 +1082,13 @@ async function updateIdea(
     };
   }
 
-  const { data, error } = await ctx.supabaseAdmin
+  let update = ctx.supabaseAdmin
     .from("ideas")
     .update(patch)
     .eq("id", id)
-    .eq("user_id", ctx.userId)
+    .eq("user_id", ctx.userId);
+  if (revision) update = update.eq("updated_at", revision);
+  const { data, error } = await update
     .select(ENTITY_CONFIGS.ideas.select)
     .maybeSingle();
 
@@ -1083,6 +1106,8 @@ async function handleUpdate(
   if (!route.id || !isValidUuid(route.id)) {
     return invalidIdResponse(corsHeaders);
   }
+  const revision = requiredRevision(req, corsHeaders);
+  if (revision instanceof Response) return revision;
   const body = await parseJsonBody(req, corsHeaders);
   if (body instanceof Response) return body;
 
@@ -1106,17 +1131,26 @@ async function handleUpdate(
   let notFound = false;
 
   if (route.resource === "ideas") {
-    const result = await updateIdea(ctx, route.id, validation.payload);
+    const result = await updateIdea(
+      ctx,
+      route.id,
+      validation.payload,
+      revision,
+    );
     data = result.data;
     error = result.error;
     notFound = Boolean(result.notFound);
   } else {
     const config = configFor(route.resource);
-    const result = await ctx.supabaseAdmin
+    let update = ctx.supabaseAdmin
       .from(config.table)
       .update(validation.payload)
       .eq("id", route.id)
-      .eq("user_id", ctx.userId)
+      .eq("user_id", ctx.userId);
+    // Part of the UPDATE itself, so two edits from the same revision cannot
+    // both match.
+    if (revision) update = update.eq("updated_at", revision);
+    const result = await update
       .select(projection)
       .maybeSingle();
     data = rowOrNull(result.data);
@@ -1132,6 +1166,24 @@ async function handleUpdate(
       corsHeaders,
       postgrestMessage(error),
     );
+  }
+  if (notFound && revision) {
+    // Nothing matched: tell a stale revision apart from a missing item.
+    const current = await selectOwnedRow(
+      ctx,
+      configFor(route.resource).table,
+      route.id,
+      "id, updated_at",
+    );
+    if (current.error) {
+      return internalError(
+        `update ${route.resource} revision lookup`,
+        current.error,
+        `Failed to update ${route.resource}`,
+        corsHeaders,
+      );
+    }
+    if (current.data) return staleRevisionResponse(current.data, corsHeaders);
   }
   if (notFound || !data) {
     return errorResponse(
@@ -1149,7 +1201,10 @@ async function handleUpdate(
     200,
     req,
   );
-  return jsonResponse({ data }, 200, corsHeaders);
+  return jsonResponse({ data }, 200, {
+    ...corsHeaders,
+    ...revisionHeaders(data),
+  });
 }
 
 async function handleDelete(
