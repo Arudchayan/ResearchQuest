@@ -13,10 +13,12 @@ import { useMarkdownEditor, type DisplaySaveState } from "./hooks/useMarkdownEdi
 import { useFormatting } from "./hooks/useFormatting";
 import { useEditorActions } from "./hooks/useEditorActions";
 import { useLinkDialog } from "./hooks/useLinkDialog";
+import { useNoteDraft } from "./hooks/useNoteDraft";
 
 // Sub-components
 import { EditorHeader } from "./sub-components/EditorHeader";
 import { EditorToolbar } from "./sub-components/EditorToolbar";
+import { ConflictNotice, DraftNotice } from "./sub-components/EditorNotices";
 import { EditorFooter } from "./sub-components/EditorFooter";
 import { LinkDialog } from "./sub-components/LinkDialog";
 import EditorContent from "./sub-components/EditorContent";
@@ -48,12 +50,12 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
     isZenMode,
     toggleZenMode,
     updateNote,
+    createNote,
     userId,
   } = useMarkdownEditor();
 
   const { applyFormatting, handleCitationSelect } = useFormatting(editorViewRef);
   const { linkDialogOpen, openLinkDialog, closeLinkDialog, handleLinkSubmit, linkTextValue, setLinkTextValue, linkUrlValue, setLinkUrlValue, linkError, linkUrlInputRef } = useLinkDialog(editorViewRef);
-  const { handleCopyMarkdown, handleCopyRichText, handleExport, handlePrint, saveNote } = useEditorActions({ content, title, previewRef, selectedNote, userId, updateNote, setSaveState, pendingClips });
 
   const handleCitationPicked = useCallback(
     (citation: string, paper: Paper, append?: boolean) => {
@@ -76,9 +78,6 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
     [handleCitationSelect, updateNote],
   );
 
-  const saveNoteRef = useRef(saveNote);
-  saveNoteRef.current = saveNote;
-
   // Dirty-check against the stored note so clean mounts/switches never write.
   const isDirty =
     !!selectedNote &&
@@ -87,10 +86,16 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
       persistedNoteTitle(title, content) !== (selectedNote.title ?? ""));
   const dirtyRef = useRef(false);
   dirtyRef.current = isDirty;
+  const { pendingDraft, restoreDraft, discardDraft, draftToken } = useNoteDraft({ userId, selectedNote, title, content, isDirty, setContent, setTitle });
+  const { handleCopyMarkdown, handleCopyRichText, handleExport, handlePrint, saveNote, conflict, resolveConflict } = useEditorActions({ content, title, previewRef, selectedNote, userId, draftToken, updateNote, setSaveState, pendingClips, setContent, setTitle, createNote });
+  const saveNoteRef = useRef(saveNote);
+  saveNoteRef.current = saveNote;
+
   // A changed draft is pending until an acknowledged write matches it; a
   // failed write stays an error until the next attempt starts.
   const isOverLimit = content.length > NOTE_BODY_MAX_LENGTH;
-  const displayedSaveState: DisplaySaveState = isOverLimit ? "too-long" : saveState === "error" ? "error" : isDirty ? "pending" : saveState;
+  const displayedSaveState: DisplaySaveState = conflict ? "conflict" : isOverLimit ? "too-long" : saveState === "error" ? "error" : isDirty ? "pending" : saveState;
+
 
   // Auto-save on a note-id key, not selectedNote object identity. Skips clean
   // drafts; the unmount flush below covers in-app note switches (the view
@@ -160,6 +165,8 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg-base" onKeyDown={handleEditorKeyDown}>
        <EditorHeader title={title} setTitle={setTitle} saveState={displayedSaveState} onSaveNow={handleSaveNow} {...(onBackToList ? { onBackToList } : {})} />
+      {pendingDraft && <DraftNotice onRestore={restoreDraft} onDiscard={discardDraft} />}
+      {conflict && <ConflictNotice onResolve={(choice) => void resolveConflict(choice)} />}
 
       <EditorToolbar
         applyFormatting={applyFormatting}

@@ -30,6 +30,7 @@ export function useNotes(userId: string | undefined) {
     entityPlural: "notes",
     createVerb: "create",
     tableName: "notes",
+    clientAssignedId: true,
     onSnapshotMissing: async (setError) => {
       if (!userId) return;
       const { data, error } = await selectLibraryRows("notes", userId);
