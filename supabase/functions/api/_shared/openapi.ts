@@ -777,6 +777,60 @@ function feedPaths(): Record<string, unknown> {
   };
 }
 
+const RATE_LIMITED_RESPONSE = {
+  description:
+    "Rate limited. Wait Retry-After seconds, or until the X-RateLimit-Reset time; both describe the same moment.",
+  headers: {
+    "Retry-After": {
+      description: "Whole seconds to wait before the next request.",
+      schema: { type: "integer", minimum: 1 },
+    },
+    "X-RateLimit-Reset": {
+      description: "Unix time in seconds when a slot frees up.",
+      schema: { type: "integer" },
+    },
+    "X-RateLimit-Limit": {
+      description: "Requests allowed per window.",
+      schema: { type: "integer" },
+    },
+    "X-RateLimit-Remaining": {
+      description: "Requests left in the window.",
+      schema: { type: "integer" },
+    },
+  },
+  ...jsonContent({ $ref: "#/components/schemas/Error" }),
+};
+
+type PathItems = Record<
+  string,
+  Record<string, { security?: unknown[]; responses: Record<string, unknown> }>
+>;
+
+/** Every authenticated operation shares one quota, so each documents 429. */
+function withRateLimitResponses(
+  paths: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(paths as PathItems).map(([path, item]) => [
+      path,
+      Object.fromEntries(
+        Object.entries(item).map(([method, operation]) => [
+          method,
+          operation.security?.length
+            ? {
+              ...operation,
+              responses: {
+                ...operation.responses,
+                "429": { $ref: "#/components/responses/RateLimited" },
+              },
+            }
+            : operation,
+        ]),
+      ),
+    ]),
+  );
+}
+
 /** OpenAPI 3.1 document for the ResearchQuest agent REST gateway. */
 export function getOpenApiDocument(baseUrl: string): Record<string, unknown> {
   return {
@@ -797,6 +851,7 @@ export function getOpenApiDocument(baseUrl: string): Record<string, unknown> {
             "User JWT (for key minting) or API key starting with rq_ (for agent calls).",
         },
       },
+      responses: { RateLimited: RATE_LIMITED_RESPONSE },
       schemas: {
         Error: {
           type: "object",
@@ -882,7 +937,7 @@ export function getOpenApiDocument(baseUrl: string): Record<string, unknown> {
         ...feedSchemas,
       },
     },
-    paths: {
+    paths: withRateLimitResponses({
       "/health": {
         get: {
           operationId: "getHealth",
@@ -1050,6 +1105,6 @@ export function getOpenApiDocument(baseUrl: string): Record<string, unknown> {
       ...allEntityPaths(),
       "/topics/{id}/attach": topicLinkPath("attachTopic"),
       "/topics/{id}/detach": topicLinkPath("detachTopic"),
-    },
+    }),
   };
 }

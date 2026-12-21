@@ -8,7 +8,7 @@ import {
   parseBearerToken,
   sha256Hex,
 } from "./http.ts";
-import { checkRateLimit, rateLimitHeaders } from "./rateLimit.ts";
+import { checkRateLimit, throttledHeaders } from "./rateLimit.ts";
 
 export interface AuthContext {
   userId: string;
@@ -124,7 +124,7 @@ export async function authenticateRequest(
           "RATE_LIMITED",
           "Rate limit exceeded",
           429,
-          { ...corsHeaders, ...rateLimitHeaders(rl), "Retry-After": "60" },
+          { ...corsHeaders, ...throttledHeaders(rl) },
         );
       }
 
@@ -162,7 +162,7 @@ export async function authenticateRequest(
         "RATE_LIMITED",
         "Rate limit exceeded",
         429,
-        { ...corsHeaders, ...rateLimitHeaders(rl), "Retry-After": "60" },
+        { ...corsHeaders, ...throttledHeaders(rl) },
       );
     }
 

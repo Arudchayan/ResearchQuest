@@ -22,6 +22,7 @@ paths:
       responses: {
         "200": { description: ok },
         "401": { description: unauthorized },
+        "429": { description: rate limited },
       },
     }
     post: {
@@ -32,6 +33,7 @@ paths:
         "400": { description: validation },
         "401": { description: unauthorized },
         "403": { description: forbidden },
+        "429": { description: rate limited },
       },
     }
   /keys/{id}:
@@ -42,13 +44,18 @@ paths:
         "204": { description: revoked },
         "401": { description: unauthorized },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
   /notes:
     get: {
       operationId: listNotes,
       security: [{ BearerAuth: [] }],
-      responses: { "200": { description: ok }, "403": { description: forbidden } },
+      responses: {
+        "200": { description: ok },
+        "403": { description: forbidden },
+        "429": { description: rate limited },
+      },
     }
     post: {
       operationId: createNotes,
@@ -56,6 +63,7 @@ paths:
       responses: {
         "201": { description: created },
         "400": { description: validation },
+        "429": { description: rate limited },
       },
     }
   /notes/{id}:
@@ -65,6 +73,7 @@ paths:
       responses: {
         "200": { description: ok },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
     patch: {
@@ -74,6 +83,7 @@ paths:
         "200": { description: updated },
         "400": { description: validation },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
     delete: {
@@ -82,6 +92,7 @@ paths:
       responses: {
         "204": { description: deleted },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
   /notes:batchCreate:
@@ -92,13 +103,18 @@ paths:
         "201": { description: created },
         "207": { description: partial },
         "400": { description: validation },
+        "429": { description: rate limited },
       },
     }
   /papers:
     get: {
       operationId: listPapers,
       security: [{ BearerAuth: [] }],
-      responses: { "200": { description: ok }, "403": { description: forbidden } },
+      responses: {
+        "200": { description: ok },
+        "403": { description: forbidden },
+        "429": { description: rate limited },
+      },
     }
     post: {
       operationId: createPapers,
@@ -106,6 +122,7 @@ paths:
       responses: {
         "201": { description: created },
         "400": { description: validation },
+        "429": { description: rate limited },
       },
     }
   /papers/{id}:
@@ -115,6 +132,7 @@ paths:
       responses: {
         "200": { description: ok },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
     patch: {
@@ -124,6 +142,7 @@ paths:
         "200": { description: updated },
         "400": { description: validation },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
     delete: {
@@ -132,6 +151,7 @@ paths:
       responses: {
         "204": { description: deleted },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
   /papers:batchCreate:
@@ -142,13 +162,18 @@ paths:
         "201": { description: created },
         "207": { description: partial },
         "400": { description: validation },
+        "429": { description: rate limited },
       },
     }
   /ideas:
     get: {
       operationId: listIdeas,
       security: [{ BearerAuth: [] }],
-      responses: { "200": { description: ok }, "403": { description: forbidden } },
+      responses: {
+        "200": { description: ok },
+        "403": { description: forbidden },
+        "429": { description: rate limited },
+      },
     }
     post: {
       operationId: createIdeas,
@@ -156,6 +181,7 @@ paths:
       responses: {
         "201": { description: created },
         "400": { description: validation },
+        "429": { description: rate limited },
       },
     }
   /ideas/{id}:
@@ -165,6 +191,7 @@ paths:
       responses: {
         "200": { description: ok },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
     patch: {
@@ -174,6 +201,7 @@ paths:
         "200": { description: updated },
         "400": { description: validation },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
     delete: {
@@ -182,6 +210,7 @@ paths:
       responses: {
         "204": { description: deleted },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
   /ideas:batchCreate:
@@ -192,13 +221,18 @@ paths:
         "201": { description: created },
         "207": { description: partial },
         "400": { description: validation },
+        "429": { description: rate limited },
       },
     }
   /topics:
     get: {
       operationId: listTopics,
       security: [{ BearerAuth: [] }],
-      responses: { "200": { description: ok }, "403": { description: forbidden } },
+      responses: {
+        "200": { description: ok },
+        "403": { description: forbidden },
+        "429": { description: rate limited },
+      },
     }
     post: {
       operationId: createTopics,
@@ -206,6 +240,7 @@ paths:
       responses: {
         "201": { description: created },
         "400": { description: validation },
+        "429": { description: rate limited },
       },
     }
   /topics/{id}:
@@ -215,6 +250,7 @@ paths:
       responses: {
         "200": { description: ok },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
     patch: {
@@ -224,6 +260,7 @@ paths:
         "200": { description: updated },
         "400": { description: validation },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
     delete: {
@@ -232,6 +269,7 @@ paths:
       responses: {
         "204": { description: deleted },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
   /topics:batchCreate:
@@ -242,6 +280,7 @@ paths:
         "201": { description: created },
         "207": { description: partial },
         "400": { description: validation },
+        "429": { description: rate limited },
       },
     }
   /topics/{id}/attach:
@@ -252,6 +291,7 @@ paths:
         "200": { description: attached },
         "400": { description: validation },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
   /topics/{id}/detach:
@@ -262,13 +302,18 @@ paths:
         "200": { description: detached },
         "400": { description: validation },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
   /tasks:
     get: {
       operationId: listTasks,
       security: [{ BearerAuth: [] }],
-      responses: { "200": { description: ok }, "403": { description: forbidden } },
+      responses: {
+        "200": { description: ok },
+        "403": { description: forbidden },
+        "429": { description: rate limited },
+      },
     }
     post: {
       operationId: createTasks,
@@ -276,6 +321,7 @@ paths:
       responses: {
         "201": { description: created },
         "400": { description: validation },
+        "429": { description: rate limited },
       },
     }
   /tasks/{id}:
@@ -285,6 +331,7 @@ paths:
       responses: {
         "200": { description: ok },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
     patch: {
@@ -297,6 +344,7 @@ paths:
         "200": { description: updated },
         "400": { description: validation },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
     delete: {
@@ -305,6 +353,7 @@ paths:
       responses: {
         "204": { description: deleted },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
   /tasks:batchCreate:
@@ -315,13 +364,18 @@ paths:
         "201": { description: created },
         "207": { description: partial },
         "400": { description: validation },
+        "429": { description: rate limited },
       },
     }
   /goals:
     get: {
       operationId: listGoals,
       security: [{ BearerAuth: [] }],
-      responses: { "200": { description: ok }, "403": { description: forbidden } },
+      responses: {
+        "200": { description: ok },
+        "403": { description: forbidden },
+        "429": { description: rate limited },
+      },
     }
     post: {
       operationId: createGoals,
@@ -329,6 +383,7 @@ paths:
       responses: {
         "201": { description: created },
         "400": { description: validation },
+        "429": { description: rate limited },
       },
     }
   /goals/{id}:
@@ -338,6 +393,7 @@ paths:
       responses: {
         "200": { description: ok },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
     patch: {
@@ -347,6 +403,7 @@ paths:
         "200": { description: updated },
         "400": { description: validation },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
     delete: {
@@ -355,6 +412,7 @@ paths:
       responses: {
         "204": { description: deleted },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
   /goals:batchCreate:
@@ -365,13 +423,18 @@ paths:
         "201": { description: created },
         "207": { description: partial },
         "400": { description: validation },
+        "429": { description: rate limited },
       },
     }
   /research_goals:
     get: {
       operationId: listResearchGoals,
       security: [{ BearerAuth: [] }],
-      responses: { "200": { description: ok }, "403": { description: forbidden } },
+      responses: {
+        "200": { description: ok },
+        "403": { description: forbidden },
+        "429": { description: rate limited },
+      },
     }
     post: {
       operationId: createResearchGoals,
@@ -379,6 +442,7 @@ paths:
       responses: {
         "201": { description: created },
         "400": { description: validation },
+        "429": { description: rate limited },
       },
     }
   /research_goals/{id}:
@@ -388,6 +452,7 @@ paths:
       responses: {
         "200": { description: ok },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
     patch: {
@@ -397,6 +462,7 @@ paths:
         "200": { description: updated },
         "400": { description: validation },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
     delete: {
@@ -405,6 +471,7 @@ paths:
       responses: {
         "204": { description: deleted },
         "404": { description: not found },
+        "429": { description: rate limited },
       },
     }
   /research_goals:batchCreate:
@@ -415,6 +482,7 @@ paths:
         "201": { description: created },
         "207": { description: partial },
         "400": { description: validation },
+        "429": { description: rate limited },
       },
     }
   /feed-sources:
@@ -425,6 +493,7 @@ paths:
         "200": { description: ok }
         "401": { description: unauthorized }
         "403": { description: forbidden }
+        "429": { description: rate limited }
     post:
       operationId: createFeedSource
       security: [{ BearerAuth: [] }]
@@ -433,6 +502,7 @@ paths:
         "400": { description: validation }
         "401": { description: unauthorized }
         "403": { description: forbidden }
+        "429": { description: rate limited }
   /feed-sources/{id}:
     get:
       operationId: getFeedSource
@@ -441,6 +511,7 @@ paths:
         "200": { description: ok }
         "400": { description: validation }
         "404": { description: not found }
+        "429": { description: rate limited }
     patch:
       operationId: updateFeedSource
       security: [{ BearerAuth: [] }]
@@ -448,6 +519,7 @@ paths:
         "200": { description: updated }
         "400": { description: validation }
         "404": { description: not found }
+        "429": { description: rate limited }
     delete:
       operationId: deleteFeedSource
       security: [{ BearerAuth: [] }]
@@ -455,6 +527,7 @@ paths:
         "204": { description: deleted }
         "400": { description: validation }
         "404": { description: not found }
+        "429": { description: rate limited }
   /feed-items:
     get:
       operationId: listFeedItems
@@ -467,6 +540,7 @@ paths:
         "400": { description: validation }
         "401": { description: unauthorized }
         "403": { description: forbidden }
+        "429": { description: rate limited }
     post:
       operationId: createFeedItem
       security: [{ BearerAuth: [] }]
@@ -476,6 +550,7 @@ paths:
         "401": { description: unauthorized }
         "403": { description: forbidden }
         "409": { description: duplicate }
+        "429": { description: rate limited }
   /feed-items:batchCreate:
     post:
       operationId: batchCreateFeedItems
@@ -485,6 +560,7 @@ paths:
         "400": { description: validation }
         "401": { description: unauthorized }
         "403": { description: forbidden }
+        "429": { description: rate limited }
   /feed-items/{id}:
     patch:
       operationId: patchFeedItem
@@ -495,6 +571,7 @@ paths:
         "401": { description: unauthorized }
         "403": { description: forbidden }
         "404": { description: not found }
+        "429": { description: rate limited }
   /feed-items/{id}/promote:
     post:
       operationId: promoteFeedItem
@@ -506,6 +583,7 @@ paths:
         "403": { description: forbidden }
         "404": { description: not found }
         "409": { description: conflict }
+        "429": { description: rate limited }
 components:
   schemas:
     TaskSubtasks:

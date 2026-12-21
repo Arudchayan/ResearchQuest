@@ -83,6 +83,34 @@ curl "$SUPABASE_URL/functions/v1/api/v1/openapi.json"
   Edge Function isolate, currently 60 requests per minute per JWT user or API
   key. Limits reset when isolates restart and are not globally coordinated.
 
+### When you are throttled
+
+A throttled request gets `429` with error code `RATE_LIMITED` and these headers:
+
+| Header | Meaning |
+| --- | --- |
+| `Retry-After` | Whole seconds to wait before the next request (cooldown) |
+| `X-RateLimit-Reset` | Unix time, in seconds, when a slot frees up (reset) |
+| `X-RateLimit-Limit` | Requests allowed per window |
+| `X-RateLimit-Remaining` | Always `0` on a `429` |
+
+`Retry-After` and `X-RateLimit-Reset` describe the same moment: the oldest
+request in your window expiring. Both are rounded up to a whole second, so they
+can differ by up to one second. Prefer `Retry-After`; it does not depend on your
+clock matching the server's. Slots come back one by one as earlier requests
+expire, not all at once.
+
+```ts
+async function send(request: () => Promise<Response>): Promise<Response> {
+  for (;;) {
+    const response = await request();
+    if (response.status !== 429) return response;
+    const seconds = Number(response.headers.get("Retry-After") ?? "60");
+    await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+  }
+}
+```
+
 ## Curl examples
 
 Set these once in your shell:
