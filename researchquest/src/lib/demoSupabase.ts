@@ -1003,6 +1003,7 @@ const demoFunctions = {
 
     if (functionName === "deep-research") {
       const query = String(body.query ?? "research");
+      const demoTimestamp = new Date().toISOString();
       return {
         data: {
           data: {
@@ -1020,23 +1021,49 @@ const demoFunctions = {
               "reproducible research",
               "human-AI collaboration",
             ],
-            timestamp: new Date().toISOString(),
+            timestamp: demoTimestamp,
+            outcome: "results",
+            // Demo output is simulated and must never read as a real literature lookup.
+            provenance: {
+              mode: "demo",
+              synthesisProvider: null,
+              retrievalProvider: "demo",
+              retrievedAt: demoTimestamp,
+            },
+            claims: [
+              {
+                text: "Retrieval-augmented methods pair parametric and non-parametric memory.",
+                sourceIds: ["S1"],
+                supported: true,
+              },
+              {
+                text: "Attention-based architectures underpin most current approaches.",
+                sourceIds: ["S2"],
+                supported: true,
+              },
+            ],
             papers: [
               {
+                id: "S1",
                 title: "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
                 year: 2020,
                 citationCount: 12000,
                 authors: ["Patrick Lewis"],
                 abstract:
                   "RAG combines parametric and non-parametric memory for knowledge-intensive tasks.",
+                url: null,
+                usedForSynthesis: true,
               },
               {
+                id: "S2",
                 title: "Attention Is All You Need",
                 year: 2017,
                 citationCount: 150000,
                 authors: ["Ashish Vaswani"],
                 abstract:
                   "The Transformer architecture relies entirely on attention mechanisms.",
+                url: null,
+                usedForSynthesis: true,
               },
             ],
           },
