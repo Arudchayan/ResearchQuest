@@ -4,7 +4,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import { markdown } from "@codemirror/lang-markdown";
 import { githubLight, githubDark } from "@uiw/codemirror-theme-github";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { remarkGfmParse } from "../../../utils/remarkGfmParse";
 import rehypeSanitize from "rehype-sanitize";
 import rehypeHighlight from "rehype-highlight";
 import { sanitizeMarkdownUrl } from "../../../utils/sanitizeMarkdown";
@@ -25,7 +25,7 @@ interface EditorContentProps {
   toggleZenMode: () => void;
 }
 
-const REMARK_PLUGINS = [remarkGfm];
+const REMARK_PLUGINS = [remarkGfmParse];
 const REHYPE_PLUGINS = [rehypeSanitize, rehypeHighlight];
 
 export default function EditorContent({
