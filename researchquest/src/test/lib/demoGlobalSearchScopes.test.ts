@@ -1,6 +1,6 @@
 /**
  * Workspace search scopes, weights, ordering and matched-field labels.
- * The demo RPC mirrors the SQL in 1796913505_global_search_scopes_weights_matched_field.sql.
+ * The demo RPC mirrors the SQL in 1796913710_global_search_scopes_weights_matched_field.sql.
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import {
