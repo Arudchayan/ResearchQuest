@@ -146,7 +146,8 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
   const noOpenRows = openOnly && done === rows.length;
   return <>
     {rows.length ? <>
-      <p>{more ? `${done} of the first ${rows.length} milestones complete` : `${done} of ${rows.length} milestones complete`}</p>
+      <p role={isDemoMode ? "status" : undefined}>{more ? `${done} of the first ${rows.length} milestones complete` : `${done} of ${rows.length} milestones complete`}</p>
+      {isDemoMode && !more && <progress aria-hidden="true" className="block w-full" value={done} max={rows.length} />}
       {isDemoMode && <label className="flex w-fit items-center gap-2">
         <input ref={openFilter} type="checkbox" checked={openOnly}
           onChange={(event) => setOpenOnly(event.target.checked)} />
