@@ -14,6 +14,7 @@ interface NoteSaveOptions {
   readonly title: string;
   readonly selectedNote: Note | null;
   readonly userId: string | undefined;
+  readonly draftToken?: RefObject<string | null>;
   readonly updateNote: (noteId: string, updates: Partial<Note>) => Promise<boolean>;
   readonly pendingClips: RefObject<Array<{ noteId: string; paperId: string; clip: string }>>;
   readonly setSaveState: (saveState: SaveState) => void;
@@ -56,7 +57,7 @@ function foreignRevision(noteId: string, known: ReadonlyArray<NoteText | null>, 
   return known.some(matches) || matches(draft) ? null : remote;
 }
 
-export function useNoteSave({ content, title, selectedNote, userId, updateNote, setSaveState, pendingClips, setContent, setTitle, createNote }: NoteSaveOptions) {
+export function useNoteSave({ content, title, selectedNote, userId, draftToken, updateNote, setSaveState, pendingClips, setContent, setTitle, createNote }: NoteSaveOptions) {
   const selectedNoteId = selectedNote?.id;
   const draftRef = useRef({ content, title, selectedNote });
   draftRef.current = { content, title, selectedNote };
@@ -74,6 +75,7 @@ export function useNoteSave({ content, title, selectedNote, userId, updateNote, 
   const sentRef = useRef<{ content: string; title: string } | null>(null);
   const inFlight = useRef(false);
   const queued = useRef(false);
+  const resolving = useRef(false);
 
   const saveOnce = useCallback(async (): Promise<boolean> => {
     if (!selectedNoteId || !userId) return false;
@@ -110,6 +112,7 @@ export function useNoteSave({ content, title, selectedNote, userId, updateNote, 
       const clips = pendingClips.current.filter(entry => entry.noteId === noteId && draftContent.includes(entry.clip));
       const linked = clips.length ? clipPaperLinks(noteId, note, clips.map(entry => entry.paperId)) : undefined;
       if (linked) updates.linked_entity_ids = linked;
+      const token = draftToken?.current ?? null;
       const didSave = await updateNote(noteId, updates);
       if (didSave) {
         pendingClips.current = pendingClips.current.filter(entry => !clips.includes(entry));
@@ -117,14 +120,14 @@ export function useNoteSave({ content, title, selectedNote, userId, updateNote, 
       }
       // Saved only when no newer text was typed while this write was pending.
       const isLatest = isSameText(draftRef.current, { content: draftContent, title });
-      if (didSave && isLatest) clearNoteDraft(userId, noteId);
+      if (didSave && isLatest) clearNoteDraft(userId, noteId, token);
       if (isCurrent() && (!didSave || isLatest)) setSaveState(didSave ? "saved" : "error");
       return didSave;
     } catch {
       if (isCurrent()) setSaveState("error");
       return false;
     }
-  }, [selectedNoteId, userId, updateNote, setSaveState, pendingClips, setConflict]);
+  }, [selectedNoteId, userId, draftToken, updateNote, setSaveState, pendingClips, setConflict]);
 
   const saveNote = useCallback(async () => {
     if (!selectedNoteId || !userId || conflictRef.current) return;
@@ -146,27 +149,37 @@ export function useNoteSave({ content, title, selectedNote, userId, updateNote, 
 
   const resolveConflict = useCallback(async (choice: ConflictChoice) => {
     const remote = conflictRef.current;
-    if (!remote || !selectedNoteId || !userId) return;
+    if (!remote || !selectedNoteId || !userId || resolving.current) return;
     const { content: localContent, title: localTitle } = draftRef.current;
-    if (choice === "copy") {
-      const copy = await createNote({ title: `${persistedNoteTitle(localTitle, localContent) || "Untitled"} (conflict copy)`.slice(0, 255), markdown_body: localContent });
-      if (!copy) return;
+    const token = draftToken?.current ?? null;
+    resolving.current = true;
+    try {
+      if (choice === "copy") {
+        const copy = await createNote({ title: `${persistedNoteTitle(localTitle, localContent) || "Untitled"} (conflict copy)`.slice(0, 255), markdown_body: localContent });
+        if (!copy) return;
+      }
+      const store = useAppStore.getState();
+      if (store.user?.id !== userId || store.selectedNote?.id !== selectedNoteId) return;
+      baseRef.current = { content: remote.markdown_body, title: remote.title };
+      setConflict(null);
+      if (choice === "local") {
+        void saveNote();
+        return;
+      }
+      const merged = (note: Note): Note => ({ ...note, markdown_body: remote.markdown_body, title: remote.title });
+      store.setNotes(store.notes.map((note) => (note.id === selectedNoteId ? merged(note) : note)));
+      store.setSelectedNote(merged(store.selectedNote));
+      clearNoteDraft(userId, selectedNoteId, token);
+      // A local edit made while the copy was pending also stays in the editor.
+      if (draftRef.current.content === localContent && draftRef.current.title === localTitle) {
+        setContent(remote.markdown_body);
+        setTitle(remote.title);
+        setSaveState("saved");
+      }
+    } finally {
+      resolving.current = false;
     }
-    baseRef.current = { content: remote.markdown_body, title: remote.title };
-    setConflict(null);
-    if (choice === "local") {
-      void saveNote();
-      return;
-    }
-    const store = useAppStore.getState();
-    const merged = (note: Note): Note => ({ ...note, markdown_body: remote.markdown_body, title: remote.title });
-    store.setNotes(store.notes.map((note) => (note.id === selectedNoteId ? merged(note) : note)));
-    if (store.selectedNote?.id === selectedNoteId) store.setSelectedNote(merged(store.selectedNote));
-    setContent(remote.markdown_body);
-    setTitle(remote.title);
-    clearNoteDraft(userId, selectedNoteId);
-    setSaveState("saved");
-  }, [selectedNoteId, userId, createNote, saveNote, setContent, setTitle, setSaveState, setConflict]);
+  }, [selectedNoteId, userId, draftToken, createNote, saveNote, setContent, setTitle, setSaveState, setConflict]);
 
   return { saveNote, conflict, resolveConflict };
 }

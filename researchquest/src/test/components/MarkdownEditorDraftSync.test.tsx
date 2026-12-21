@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MarkdownEditor } from "../../components/editor/MarkdownEditor";
 import { useAppStore } from "../../store/appStore";
 import type { Note } from "../../types/database";
+import { readNoteDraft, writeNoteDraft } from "../../utils/noteDraft";
 
 const updateNote = vi.fn<(id: string, updates: Partial<Note>) => Promise<boolean>>();
 const createNote = vi.fn<(input: Partial<Note>) => Promise<Note | null>>();
@@ -82,6 +83,36 @@ describe("MarkdownEditor drafts, ordering, retry and conflicts", () => {
     expect(localStorage.getItem("rq:note-draft:user-a:note-sync")).toBeNull();
   });
 
+  it("keeps a newer same-text draft from another tab when the save resolves", async () => {
+    let release: (ok: boolean) => void = () => {};
+    updateNote.mockImplementation((_id, updates) => {
+      applyToStore(updates);
+      return new Promise<boolean>((resolve) => { release = resolve; });
+    });
+    const view = render(<MarkdownEditor />);
+    type("Identical editable text");
+    const older = readNoteDraft("user-a", note.id)?.token;
+    fireEvent.click(screen.getByRole("button", { name: "Save now" }));
+    const newer = writeNoteDraft("user-a", note.id, { title: "Title", content: "Identical editable text" });
+    expect(newer).not.toBe(older);
+    await act(async () => { release(true); });
+    expect(readNoteDraft("user-a", note.id)?.token).toBe(newer);
+    view.unmount();
+    expect(readNoteDraft("user-a", note.id)?.token).toBe(newer);
+  });
+
+  it("leaves a newer draft intact when discarding an older restore notice", () => {
+    writeNoteDraft("user-a", note.id, { title: "Title", content: "Older note" });
+    const first = render(<MarkdownEditor />);
+    const newer = writeNoteDraft("user-a", note.id, { title: "Title", content: "Newer note" });
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
+    expect(readNoteDraft("user-a", note.id)?.token).toBe(newer);
+    first.unmount();
+    render(<MarkdownEditor />);
+    fireEvent.click(screen.getByRole("button", { name: "Restore draft" }));
+    expect(area().value).toBe("Newer note");
+  });
+
   it("writes revisions one at a time and does not report Saved for an older acknowledgment", async () => {
     const releases: Array<(ok: boolean) => void> = [];
     updateNote.mockImplementation((_id, updates) => {
@@ -150,6 +181,29 @@ describe("MarkdownEditor drafts, ordering, retry and conflicts", () => {
       expect(area().value).toBe("Remote edit");
       expect(updateNote).not.toHaveBeenCalled();
       expect(screen.queryByText("Edit conflict")).not.toBeInTheDocument();
+    });
+
+    it("preserves a newer draft when using the remote version", async () => {
+      await openConflict();
+      const newer = writeNoteDraft("user-a", note.id, { title: "Title", content: "Other tab edit" });
+      fireEvent.click(screen.getByRole("button", { name: "Use remote" }));
+      await flush();
+      expect(area().value).toBe("Remote edit");
+      expect(readNoteDraft("user-a", note.id)?.token).toBe(newer);
+    });
+
+    it("creates one conflict copy and keeps a newer draft written while the copy was pending", async () => {
+      let release: (value: Note) => void = () => {};
+      createNote.mockImplementation(() => new Promise<Note>((resolve) => { release = resolve; }));
+      await openConflict();
+      const button = screen.getByRole("button", { name: "Copy mine to a new note" });
+      fireEvent.click(button);
+      const newer = writeNoteDraft("user-a", note.id, { title: "Title", content: "From tab B" });
+      fireEvent.click(button);
+      expect(createNote).toHaveBeenCalledTimes(1);
+      await act(async () => { release({ ...note, id: "copy", markdown_body: "Local edit" }); });
+      expect(area().value).toBe("Remote edit");
+      expect(readNoteDraft("user-a", note.id)?.token).toBe(newer);
     });
 
     it("copies the local draft into a separate note", async () => {

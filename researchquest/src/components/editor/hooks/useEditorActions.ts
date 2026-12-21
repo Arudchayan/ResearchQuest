@@ -13,6 +13,7 @@ interface EditorActionOptions {
   readonly previewRef: RefObject<HTMLDivElement | null>;
   readonly selectedNote: Note | null;
   readonly userId: string | undefined;
+  readonly draftToken?: RefObject<string | null>;
   readonly updateNote: (noteId: string, updates: Partial<Note>) => Promise<boolean>;
   readonly pendingClips: RefObject<Array<{ noteId: string; paperId: string; clip: string }>>;
   readonly setSaveState: (saveState: SaveState) => void;
@@ -21,7 +22,7 @@ interface EditorActionOptions {
   readonly createNote: (input: Partial<Note>) => Promise<Note | null>;
 }
 
-export function useEditorActions({ content, title, previewRef, selectedNote, userId, updateNote, setSaveState, pendingClips, setContent, setTitle, createNote }: EditorActionOptions) {
+export function useEditorActions({ content, title, previewRef, selectedNote, userId, draftToken, updateNote, setSaveState, pendingClips, setContent, setTitle, createNote }: EditorActionOptions) {
   const handleCopyMarkdown = useCallback(() => {
     if (!content) return;
     navigator.clipboard.writeText(content).then(() => {
@@ -115,7 +116,7 @@ export function useEditorActions({ content, title, previewRef, selectedNote, use
     printWindow.document.close();
   }, [title, previewRef]);
 
-  const { saveNote, conflict, resolveConflict } = useNoteSave({ content, title, selectedNote, userId, updateNote, setSaveState, pendingClips, setContent, setTitle, createNote });
+  const { saveNote, conflict, resolveConflict } = useNoteSave({ content, title, selectedNote, userId, draftToken, updateNote, setSaveState, pendingClips, setContent, setTitle, createNote });
 
   return {
     handleCopyMarkdown,

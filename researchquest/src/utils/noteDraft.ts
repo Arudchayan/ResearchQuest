@@ -7,30 +7,42 @@ export interface NoteDraft {
   readonly content: string;
 }
 
+export type StoredNoteDraft = NoteDraft & { readonly token: string };
+
 const draftKey = (userId: string, noteId: string) => `rq:note-draft:${userId}:${noteId}`;
 
-export function readNoteDraft(userId: string, noteId: string): NoteDraft | null {
+export function readNoteDraft(userId: string, noteId: string): StoredNoteDraft | null {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(draftKey(userId, noteId)) ?? "null");
+    const token = localStorage.getItem(draftKey(userId, noteId));
+    if (token === null) return null;
+    const parsed: unknown = JSON.parse(token);
     if (!parsed || typeof parsed !== "object") return null;
     const { title, content } = parsed as Record<string, unknown>;
-    return typeof title === "string" && typeof content === "string" ? { title, content } : null;
+    return typeof title === "string" && typeof content === "string" ? { title, content, token } : null;
   } catch {
     return null;
   }
 }
 
-export function writeNoteDraft(userId: string, noteId: string, draft: NoteDraft): void {
+export function writeNoteDraft(userId: string, noteId: string, draft: NoteDraft): string | null {
   try {
-    localStorage.setItem(draftKey(userId, noteId), JSON.stringify(draft));
+    const token = JSON.stringify({ ...draft, revision: crypto.randomUUID() });
+    localStorage.setItem(draftKey(userId, noteId), token);
+    return token;
   } catch {
     // Quota or private mode: the draft stays in memory only.
+    return null;
   }
 }
 
-export function clearNoteDraft(userId: string, noteId: string): void {
+/** Clear only the observed version, including a legacy record's exact bytes.
+ * This guards stale completions; localStorage does not provide atomic CAS.
+ */
+export function clearNoteDraft(userId: string, noteId: string, token: string | null): void {
+  if (token === null) return;
   try {
-    localStorage.removeItem(draftKey(userId, noteId));
+    const key = draftKey(userId, noteId);
+    if (localStorage.getItem(key) === token) localStorage.removeItem(key);
   } catch {
     // Nothing to clear.
   }
