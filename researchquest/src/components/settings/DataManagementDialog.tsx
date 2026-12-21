@@ -330,6 +330,8 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
 
   const handleImport = async () => {
     if (!backup || !user?.id || !verified || checkingBackup.current || !hasNewData || isImporting || isClearing || clearBackupInFlight.current) return;
+    const generation = ownerGeneration.current;
+    setValidationMessage("");
     setIsImporting(true);
     try {
       const payload = { ...backup, ...Object.fromEntries(ENTITY_KEYS.filter((key) => key !== "researchGoals" || backup.researchGoals !== undefined).map((key) => [key, importSelection[key] ? backup[key] ?? [] : []])), topicNotes: importSelection.topics ? backup.topicNotes ?? [] : [], topicPapers: importSelection.topics ? backup.topicPapers ?? [] : [], topicIdeas: importSelection.topics ? backup.topicIdeas ?? [] : [], ...(backup.topicQuests === undefined ? {} : { topicQuests: importSelection.topics ? backup.topicQuests : [] }) };
@@ -338,7 +340,11 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
         payload.researchMilestones = [];
       }
       const result = await importData(new File([JSON.stringify(payload)], "import.json", { type: "application/json" }), user.id);
-      if (!result.success) throw new Error(result.error);
+      if (generation !== ownerGeneration.current) return;
+      if (!result.success) {
+        setValidationMessage(result.error ?? "Backup import failed.");
+        return;
+      }
       resetTopicsCache();
       setImportResult(result);
     } catch (caught) { setError(caught instanceof Error ? caught : new Error("Backup import failed.")); } finally { setIsImporting(false); }
