@@ -778,32 +778,31 @@ async function promoteFeedItem(
     return errorResponse("VALIDATION_ERROR", promotion.error, 400, corsHeaders);
   }
 
-  // Claim the item first to reduce duplicate promotes under concurrency.
-  const claimPayload = {
-    ...(isRecord(item.payload) ? item.payload : {}),
-    promotion: {
-      target: parsed.value.target,
-      claimed_at: new Date().toISOString(),
+  // One transaction: the destination row and the item's promoted status are
+  // written together or not at all, so a retry after any failure sees the item
+  // unchanged and creates exactly one destination.
+  const { data: result, error: promoteError } = await ctx.supabaseAdmin.rpc(
+    "promote_feed_item",
+    {
+      p_user_id: ctx.userId,
+      p_item_id: id,
+      p_target: parsed.value.target,
+      p_row: promotion.row,
     },
-  };
-  const { data: claimed, error: claimError } = await ctx.supabaseAdmin
-    .from("feed_items")
-    .update({ status: "promoted", payload: claimPayload })
-    .eq("id", id)
-    .eq("user_id", ctx.userId)
-    .neq("status", "promoted")
-    .select(FEED_ITEM_SELECT)
-    .maybeSingle();
-  if (claimError) {
-    console.error("promote feed item claim", claimError);
+  );
+  if (promoteError || !isRecord(result)) {
+    console.error("promote feed item", promoteError);
     return errorResponse(
       "INTERNAL_ERROR",
-      "Failed to claim feed item for promotion",
+      "Failed to promote feed item",
       500,
       corsHeaders,
     );
   }
-  if (!claimed) {
+  if (result.outcome === "not_found") {
+    return errorResponse("NOT_FOUND", "Feed item not found", 404, corsHeaders);
+  }
+  if (result.outcome === "already_promoted") {
     return errorResponse(
       "CONFLICT",
       "Feed item is already promoted",
@@ -811,51 +810,22 @@ async function promoteFeedItem(
       corsHeaders,
     );
   }
-
-  const { data: entity, error: entityError } = await ctx.supabaseAdmin
-    .from(promotion.table)
-    .insert(promotion.row)
-    .select("*")
-    .single();
-  if (entityError || !entity) {
-    console.error("promote feed item create target", entityError);
-    // Best-effort rollback of claim so the item can be retried.
-    await ctx.supabaseAdmin
-      .from("feed_items")
-      .update({ status: item.status, payload: item.payload })
-      .eq("id", id)
-      .eq("user_id", ctx.userId);
+  const entity = result.entity;
+  const confirmed = result.item;
+  if (
+    result.outcome !== "promoted" || !isRecord(entity) || !isRecord(confirmed)
+  ) {
+    console.error("promote feed item unexpected result", result.outcome);
     return errorResponse(
       "INTERNAL_ERROR",
-      "Failed to create promoted entity",
+      "Failed to promote feed item",
       500,
       corsHeaders,
     );
   }
-  const payload = {
-    ...(isRecord(item.payload) ? item.payload : {}),
-    promotion: {
-      target: parsed.value.target,
-      entity_id: entity.id,
-      promoted_at: new Date().toISOString(),
-    },
-  };
-  const { data: updatedItem, error: updateError } = await ctx.supabaseAdmin
-    .from("feed_items")
-    .update({ status: "promoted", payload })
-    .eq("id", id)
-    .eq("user_id", ctx.userId)
-    .select(FEED_ITEM_SELECT)
-    .single();
-  if (updateError || !updatedItem) {
-    console.error("promote feed item update status", updateError);
-    return errorResponse(
-      "INTERNAL_ERROR",
-      "Failed to mark feed item as promoted",
-      500,
-      corsHeaders,
-    );
-  }
+  const updatedItem = Object.fromEntries(
+    FEED_ITEM_SELECT.split(", ").map((column) => [column, confirmed[column]]),
+  );
   await writeAudit(ctx, "feed_items.promote", `feed_items/${id}`, 201, req, {
     target: parsed.value.target,
     entity_id: entity.id,
