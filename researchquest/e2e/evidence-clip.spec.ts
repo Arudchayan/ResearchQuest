@@ -57,7 +57,7 @@ test("two clips keep their original version, exact locators and source links acr
     return tables.notes.find((note: { id: string }) => note.id === "note-0006")?.linked_entity_ids;
   });
   expect(linkedIds).toEqual(["paper-0001"]);
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await page.getByRole("radio", { name: "Preview", exact: true }).click();
   await expect(page.getByText("#page", { exact: true })).toHaveCount(0);
   await expect(page.getByText("#figure", { exact: true })).toHaveCount(0);
   const clipSource = page.getByRole("link", { name: /Retrieval-Augmented Generation/ });
