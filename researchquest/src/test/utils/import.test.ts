@@ -46,6 +46,8 @@ describe("importData", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // These cases cover the sequential writer used where the restore function is not deployed.
+    mockSupabaseClient.rpc.mockResolvedValue({ data: null, error: { code: "PGRST202" } } as never);
   });
 
   it("rejects a checklist backup before any writes when the column is absent", async () => {
@@ -187,19 +189,19 @@ describe("importData", () => {
     const file = createMockFile({
       ...validData,
       notes: [], papers: [], topics: [],
-      ideas: [{ id: "i1" }, { id: "claimed" }],
+      ideas: [{ id: "i1", title: "I1" }, { id: "claimed", title: "Claimed" }],
       tasks: [
-        { id: "preserved", source_idea_id: "i1", subtasks: [{ id: "check-1", title: "Check", done: false }] },
-        { id: "partial", source_idea_id: "missing" },
-        { id: "conflict", source_idea_id: "claimed" },
+        { id: "preserved", title: "T", source_idea_id: "i1", subtasks: [{ id: "check-1", title: "Check", done: false }] },
+        { id: "partial", title: "T", source_idea_id: "missing" },
+        { id: "conflict", title: "T", source_idea_id: "claimed" },
       ],
     });
 
     expect(await importData(file, userId)).toMatchObject({ success: true });
     expect(upsert).toHaveBeenLastCalledWith([
-      { id: "preserved", user_id: userId, source_idea_id: "i1", subtasks: [{ id: "check-1", title: "Check", done: false }] },
-      { id: "partial", user_id: userId, source_idea_id: null },
-      { id: "conflict", user_id: userId, source_idea_id: null },
+      { id: "preserved", title: "T", user_id: userId, source_idea_id: "i1", subtasks: [{ id: "check-1", title: "Check", done: false }] },
+      { id: "partial", title: "T", user_id: userId, source_idea_id: null },
+      { id: "conflict", title: "T", user_id: userId, source_idea_id: null },
     ], { onConflict: "id", ignoreDuplicates: true, count: "exact" });
   });
 

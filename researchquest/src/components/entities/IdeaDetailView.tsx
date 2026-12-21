@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useId } from "react";
+import { useState, useEffect, useRef, useId, useMemo } from "react";
 import {
   Lightbulb,
   Calendar,
@@ -48,23 +48,12 @@ import { supabase } from "../../lib/supabase";
 import { logger } from "../../utils/logger";
 import { IdeaDescription } from "../ideas/IdeaDescription";
 import { downloadIdeasExport, type IdeaExportFormat } from "../ideas/ideaBoardData";
-
-interface DeepResearchPaper {
-  title: string;
-  year: number | null;
-  citationCount: number | null;
-  authors: string[];
-  abstract: string | null;
-}
-
-interface DeepResearchData {
-  query: string;
-  reasoningSteps: string[];
-  summary: string;
-  suggestedKeywords: string[];
-  timestamp: string;
-  papers?: DeepResearchPaper[];
-}
+import {
+  type DeepResearchData,
+  formatDeepResearchBlock,
+  isProviderUnavailable,
+  readResearchProvenance,
+} from "../../utils/deepResearch";
 
 interface IdeaDetailViewProps {
   idea: Idea;
@@ -312,6 +301,11 @@ export function IdeaDetailView({
     }
   };
 
+  const researchProvenance = useMemo(
+    () => readResearchProvenance(idea.description || ""),
+    [idea.description],
+  );
+
   const handleDeepResearch = async () => {
     const researchedIdeaId = idea.id;
     setIsDeepResearching(true);
@@ -321,29 +315,24 @@ export function IdeaDetailView({
       });
       if (error) {
         logger.error("Deep research error", error);
+        if (await isProviderUnavailable(error)) {
+          // An outage is not a zero-result search: save nothing and suggest retrying.
+          toast.error(
+            "Literature search is unavailable right now. Nothing was saved. Try again in a few minutes.",
+          );
+          return;
+        }
         throw error;
       }
       const result: DeepResearchData = data.data;
-
-      const papersSection = result.papers && result.papers.length > 0
-        ? `\n\n**Top Papers Found:**\n` +
-          result.papers
-            .map((p) => {
-              const authors = p.authors.slice(0, 2).join(", ");
-              const meta = [p.year, p.citationCount != null ? `${p.citationCount} citations` : null]
-                .filter(Boolean)
-                .join(" · ");
-              return `- "${p.title}"${authors ? ` — ${authors}` : ""}${meta ? ` (${meta})` : ""}`;
-            })
-            .join("\n")
-        : "";
-
-      const researchText =
-        `\n\n### Deep Research Insights\n${result.summary}\n\n**Suggested Keywords:** ${result.suggestedKeywords?.join(", ")}\n\n**Reasoning Steps:**\n${result.reasoningSteps?.map((step, i) => `${i + 1}. ${step}`).join("\n")}` +
-        papersSection;
+      const researchText = formatDeepResearchBlock(result);
 
       await appendResearch(researchedIdeaId, researchText);
-      toast.success("Deep research insights added to description");
+      toast.success(
+        result.outcome === "no_results"
+          ? "No papers matched. Try rephrasing the idea title for a better search."
+          : "Deep research insights added to description",
+      );
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Deep research failed";
       logger.error("Deep research failed", err);
@@ -654,6 +643,18 @@ export function IdeaDetailView({
                   </p>
                 )}
               </div>
+            )}
+            {!isEditing && researchProvenance.length > 0 && (
+              <ul
+                aria-label="Deep research provenance"
+                className="mt-3 space-y-1 text-caption text-text-tertiary"
+              >
+                {researchProvenance.map((entry, i) => (
+                  <li key={i} data-provenance={entry.kind}>
+                    Deep research {i + 1}: {entry.label}
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
 

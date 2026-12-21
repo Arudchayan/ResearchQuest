@@ -115,6 +115,18 @@ function mapQuestRow(row: TopicQuestRow): TopicQuestWithTopic {
   };
 }
 
+/** A delayed mutation or CAS re-read cannot rewind this quest's visible progress. */
+function applyQuestProgress(quests: TopicQuestWithTopic[], incoming: TopicQuestWithTopic): TopicQuestWithTopic[] {
+  const current = quests.find(q => q.id === incoming.id);
+  if (!current || current.user_id !== incoming.user_id ||
+      (current.status !== "active" && incoming.status === "active") ||
+      current.progress_count > incoming.progress_count ||
+      (current.progress_count === incoming.progress_count &&
+        current.status === incoming.status &&
+        Date.parse(current.updated_at) > Date.parse(incoming.updated_at))) return quests;
+  return quests.map(q => q === current ? incoming : q);
+}
+
 function getDueDate(daysAhead: number): string {
   const date = new Date();
   date.setDate(date.getDate() + daysAhead);
@@ -503,22 +515,12 @@ export function useTopics(
         if (freshError || !fresh) return;
         base = mapQuestRow(fresh as TopicQuestRow);
         const freshQuest = base;
-        setQuests((prev) =>
-          prev.map((q) => (q.id === freshQuest.id ? freshQuest : q)),
-        );
+        setQuests((prev) => applyQuestProgress(prev, freshQuest));
       }
 
       if (data) {
         const quest = mapQuestRow(data as TopicQuestRow);
-        setQuests((prev) => {
-          const existingIndex = prev.findIndex((q) => q.id === quest.id);
-          if (existingIndex === -1) {
-            return [quest, ...prev];
-          }
-          const updated = [...prev];
-          updated[existingIndex] = quest;
-          return updated;
-        });
+        setQuests((prev) => applyQuestProgress(prev, quest));
         if (nextStatus === "completed") {
           await awardXP(
             userId,

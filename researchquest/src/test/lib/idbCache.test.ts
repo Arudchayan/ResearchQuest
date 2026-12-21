@@ -4,7 +4,7 @@ import {
   cacheKeyForList, clearListCache, clearStaleKeys, getStaleKeysSnapshot,
   DELETION_STORAGE_PREFIX, forgetDeletedAccountCache, isDeletedAccount, isKnownDeletedAccount,
   LIST_CACHE_TTL_MS, LIST_CACHE_VERSION, markStaleKeys, readListCache,
-  subscribeDeletedAccounts, subscribeStaleKeys, writeListCache,
+  invalidateWorkspaceListCache, subscribeDeletedAccounts, subscribeStaleKeys, writeListCache,
 } from "../../lib/idbCache";
 
 const key = cacheKeyForList("notes", "demo-a");
@@ -346,4 +346,21 @@ it("keeps a forgotten account purged in a fresh cache instance without affecting
     unsubscribe();
     deletionStorageKeys().forEach((name) => localStorage.removeItem(name));
   }
+});
+
+it("invalidates only the cleared account's library snapshots", async () => {
+  const feed = cacheKeyForList("feed_items", "demo-a:all:all");
+  await writeListCache(key, [{ id: "cleared-title" }]);
+  await writeListCache(cacheKeyForList("tasks", "demo-a"), [{ id: "task" }]);
+  await writeListCache(otherKey, [{ id: "other-account" }]);
+  await writeListCache(feed, [{ id: "feed" }]);
+  markStaleKeys(key);
+
+  await invalidateWorkspaceListCache("demo-a");
+
+  expect(await readListCache(key)).toBeNull();
+  expect(await readListCache(cacheKeyForList("tasks", "demo-a"))).toBeNull();
+  expect(getStaleKeysSnapshot()).not.toContain(key);
+  expect((await readListCache<{ id: string }>(otherKey))?.data).toEqual([{ id: "other-account" }]);
+  expect((await readListCache<{ id: string }>(feed))?.data).toEqual([{ id: "feed" }]);
 });
