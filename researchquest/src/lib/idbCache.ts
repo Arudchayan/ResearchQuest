@@ -101,17 +101,45 @@ function idbAvailable(): boolean {
 const DB_NAME = "rq-list-cache";
 const STORE_NAME = "lists";
 
-function openDb(): Promise<IDBDatabase> {
+/** A held connection in another window can keep an open pending forever. */
+export const CACHE_OPEN_TIMEOUT_MS = 2_000;
+const OPEN_RETRY_MS = 30_000;
+let skipOpensUntil = 0;
+
+/** Purges pass `retryNow`: they must try the disk even just after a blocked open. */
+function openDb(retryNow = false): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    // One stalled open is enough: later list reads go straight to memory for a while.
+    if (!retryNow && performance.now() < skipOpensUntil) {
+      reject(new Error("IndexedDB is blocked"));
+      return;
+    }
+    let abandoned = false;
+    const giveUp = () => {
+      abandoned = true;
+      clearTimeout(timer);
+      skipOpensUntil = performance.now() + OPEN_RETRY_MS;
+      reject(new Error("IndexedDB open blocked"));
+    };
     const request = indexedDB.open(DB_NAME, 1);
+    const timer = setTimeout(giveUp, CACHE_OPEN_TIMEOUT_MS);
+    request.onblocked = giveUp;
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE_NAME)) {
         request.result.createObjectStore(STORE_NAME);
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () =>
+    request.onsuccess = () => {
+      clearTimeout(timer);
+      skipOpensUntil = 0;
+      // Nobody is waiting for a late connection. Holding it could block other tabs.
+      if (abandoned) request.result.close();
+      else resolve(request.result);
+    };
+    request.onerror = () => {
+      clearTimeout(timer);
       reject(request.error ?? new Error("IndexedDB open failed"));
+    };
   });
 }
 
@@ -259,7 +287,7 @@ async function deleteMatchingEntries(
   matches: (key: IDBValidKey) => boolean,
   marker?: string,
 ): Promise<void> {
-  const db = await openDb();
+  const db = await openDb(true);
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, "readwrite");

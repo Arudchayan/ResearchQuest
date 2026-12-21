@@ -1,7 +1,7 @@
 import { IDBDatabase as FakeDatabase, IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
-  cacheKeyForList, clearListCache, clearStaleKeys, getStaleKeysSnapshot,
+  CACHE_OPEN_TIMEOUT_MS, cacheKeyForList, clearListCache, clearStaleKeys, getStaleKeysSnapshot,
   DELETION_STORAGE_PREFIX, forgetDeletedAccountCache, isDeletedAccount, isKnownDeletedAccount,
   LIST_CACHE_TTL_MS, LIST_CACHE_VERSION, markStaleKeys, readListCache,
   invalidateWorkspaceListCache, subscribeDeletedAccounts, subscribeStaleKeys, writeListCache,
@@ -379,4 +379,47 @@ it("reads snapshots in readonly transactions and keeps writes and clears readwri
   await invalidateWorkspaceListCache("demo-a");
   await clearListCache();
   expect(modes()).toEqual(["readwrite", "readwrite", "readwrite"]);
+});
+
+it("falls back to memory while another window holds the database, then recovers", async () => {
+  // Deleting the database while an old connection stays open keeps every later
+  // open pending without a blocked event, exactly like a stuck window.
+  await writeListCache(key, ["on disk"]);
+  const held = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("rq-list-cache", 1);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const deleted = new Promise<void>((resolve) => {
+    indexedDB.deleteDatabase("rq-list-cache").onsuccess = () => resolve();
+  });
+  vi.resetModules();
+  const stuck = await import("../../lib/idbCache");
+  const started = performance.now();
+  expect(await stuck.readListCache(key)).toBeNull();
+  await stuck.writeListCache(key, ["this tab"]);
+  expect((await stuck.readListCache(key))?.data).toEqual(["this tab"]);
+  expect(await stuck.isDeletedAccount("demo-a")).toBe(false);
+  // Only the first operation waits; the rest go straight to memory.
+  expect(performance.now() - started).toBeLessThan(CACHE_OPEN_TIMEOUT_MS * 2);
+
+  held.close();
+  await deleted;
+  vi.resetModules();
+  const healthy = await import("../../lib/idbCache");
+  await healthy.writeListCache(key, ["healthy tab"]);
+  vi.resetModules();
+  const reader = await import("../../lib/idbCache");
+  expect((await reader.readListCache(key))?.data).toEqual(["healthy tab"]);
+});
+
+it("gives up at once when an upgrade reports that it is blocked", async () => {
+  const open = vi.spyOn(indexedDB, "open").mockImplementation(() => {
+    const request = {} as IDBOpenDBRequest;
+    queueMicrotask(() => request.onblocked?.(new Event("blocked") as IDBVersionChangeEvent));
+    return request;
+  });
+  await writeListCache(key, ["memory"]);
+  expect((await readListCache(key))?.data).toEqual(["memory"]);
+  expect(open).toHaveBeenCalledTimes(1);
 });
