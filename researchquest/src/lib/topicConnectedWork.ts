@@ -70,20 +70,29 @@ export async function fetchLinkPage(
   limit: number,
 ): Promise<LinkPage> {
   const { junction, column, table } = KIND_CONFIG[kind];
-  const columns = kind === "papers" ? `${column}, role` : column;
+  const columns = kind === "papers" ? `${column}, role, created_at` : `${column}, created_at`;
   const { data, error, count } = await supabase
     .from(junction)
     .select(columns, { count: "exact" })
     .eq("topic_id", topicId)
-    .order("created_at", { ascending: false })
+    .order("created_at", { ascending: false, nullsFirst: false })
     .order(column, { ascending: true })
     .range(offset, offset + limit - 1);
   if (error) throw failure(junction, error);
 
   const links = ((data ?? []) as unknown as Record<string, unknown>[]).flatMap((row) => {
     const id = row[column];
-    return typeof id === "string" ? [{ id, role: row["role"] }] : [];
+    const linkedAt = typeof row["created_at"] === "string" ? Date.parse(row["created_at"]) : NaN;
+    return typeof id === "string" ? [{ id, role: row["role"], linkedAt }] : [];
   });
+  // "Latest" is the junction's created_at (newest link first, id as tiebreak).
+  // The query is ordered the same way; sorting again keeps the page stable if
+  // a response arrives reordered.
+  links.sort(
+    (a, b) =>
+      (Number.isNaN(b.linkedAt) ? -Infinity : b.linkedAt) -
+        (Number.isNaN(a.linkedAt) ? -Infinity : a.linkedAt) || a.id.localeCompare(b.id),
+  );
   const total = typeof count === "number" ? count : offset + links.length;
   const roles: Record<string, TopicPaperRole> = {};
   for (const link of links) {
