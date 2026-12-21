@@ -143,9 +143,11 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
     async (row) => {
       try {
         await restoreProjectMilestone(owner, row);
+        setProblem("");
         setRows((current) => current.some((item) => item.id === row.id) ? current : [...current, row].sort(byCreation));
       } catch (error) {
         setProblem(failure(error, "Could not restore the milestone."));
+        return false;
       }
     },
     { entityLabel: "Milestone" },
