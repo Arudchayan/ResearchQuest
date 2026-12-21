@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { PaperDetailView } from "../../components/entities/PaperDetailView";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import { useAppStore } from "../../store/appStore";
@@ -113,6 +113,25 @@ describe("PaperDetailView edit drafts and authors", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(screen.getByRole("button", { name: "Edit paper" })).toBeVisible();
     expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+
+  it("keeps a reopened same-paper edit open when the earlier save finishes", async () => {
+    let finish!: (ok: boolean) => void;
+    onUpdate.mockImplementationOnce(() => new Promise<boolean>(resolve => { finish = resolve; }));
+    const { rerender } = render(ui(paper));
+    fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Paper title" }), { target: { value: "First saved title" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(onUpdate).toHaveBeenCalledExactlyOnceWith("p1", { title: "First saved title" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
+    fireEvent.change(screen.getByPlaceholderText("Enter or paste the paper's abstract..."), { target: { value: "New unsaved abstract" } });
+
+    rerender(ui({ ...paper, title: "First saved title" }));
+    await act(async () => { finish(true); });
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeVisible();
+    expect(screen.getByPlaceholderText("Enter or paste the paper's abstract...")).toHaveValue("New unsaved abstract");
   });
 
 });

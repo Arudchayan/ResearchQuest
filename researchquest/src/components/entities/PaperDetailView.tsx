@@ -60,6 +60,7 @@ export function PaperDetailView({
   onLookupDoi,
 }: PaperDetailViewProps) {
   const [isEditing, setIsEditing] = useState(false);
+  const editGeneration = useRef(0);
   const [editedTitle, setEditedTitle] = useState(paper.title);
   const [editedAuthors, setEditedAuthors] = useState(joinAuthors(paper.authors));
   const [editedAbstract, setEditedAbstract] = useState(paper.abstract || "");
@@ -79,6 +80,7 @@ export function PaperDetailView({
   useEffect(() => {
     return () => {
       isMounted.current = false;
+      editGeneration.current += 1;
     };
   }, []);
 
@@ -115,7 +117,10 @@ export function PaperDetailView({
     setEditedDoi(paper.doi ?? "");
     setEditedUrl(paper.source_url ?? "");
     setIdentifierErrors({});
-    if (idChanged) setIsEditing(false);
+    if (idChanged) {
+      editGeneration.current += 1;
+      setIsEditing(false);
+    }
   }, [
     isEditing,
     paper.id,
@@ -154,14 +159,17 @@ export function PaperDetailView({
       setIsEditing(false);
       return;
     }
+    const generation = ++editGeneration.current;
     const success = await onUpdate(paper.id, updates);
-    if (success) {
+    // An old acknowledgment must not dismiss a reopened or newer edit.
+    if (success && generation === editGeneration.current) {
       setIsEditing(false);
       toast.success("Paper updated successfully");
     }
   };
 
   const handleCancel = () => {
+    editGeneration.current += 1;
     setIdentifierErrors({});
     setIsEditing(false); // the sync effect restores the saved values
   };
@@ -377,7 +385,10 @@ export function PaperDetailView({
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <button
-                          onClick={() => setIsEditing(true)}
+                          onClick={() => {
+                            editGeneration.current += 1;
+                            setIsEditing(true);
+                          }}
                           className="p-2 bg-bg-elevated text-text-secondary rounded-md hover:bg-bg-base transition-colors"
                           aria-label="Edit paper"
                         >
