@@ -112,7 +112,7 @@ test("a saved matrix reopens from its topic and appears in the ordinary Notes ba
   await expect(savedLink).toHaveAttribute("href", savedHref!);
   const [note] = await Promise.all([page.waitForEvent("popup"), savedLink.click()]);
   await expect(note.getByRole("textbox", { name: "Note title" })).toHaveValue("Evidence matrix: AI Agents for Research");
-  await note.getByRole("button", { name: "Preview", exact: true }).click();
+  await note.getByRole("radio", { name: "Preview", exact: true }).click();
   await expect(note.getByRole("heading", { name: "Coverage varies by task" })).toBeVisible();
   await expect(note.locator(".prose").getByText(/Locator: Figure 2/)).toBeVisible();
   await expect(note.locator(".prose").getByRole("link", { name: "Open current paper record" }))
@@ -193,7 +193,7 @@ test("two locators keep the captured title, DOI and PDF after the linked paper c
     page.waitForEvent("popup"),
     matrix.getByRole("link", { name: "Open saved copy" }).click(),
   ]);
-  await saved.getByRole("button", { name: "Preview", exact: true }).click();
+  await saved.getByRole("radio", { name: "Preview", exact: true }).click();
   const preview = saved.locator(".prose");
   await expect(preview.getByText(/Locator: Page 4/)).toBeVisible();
   await expect(preview.getByText(/Locator: Figure 2/)).toBeVisible();

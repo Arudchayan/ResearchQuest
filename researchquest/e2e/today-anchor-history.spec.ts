@@ -43,7 +43,8 @@ test("wheel before the delayed Today chunk resolves cancels the automatic jump",
   const gate = new Promise<void>(resolve => { release = resolve; });
   let intercepted: () => void = () => {};
   const started = new Promise<void>(resolve => { intercepted = resolve; });
-  await page.route("**/assets/Dashboard-*.js", async route => {
+  // Built sites load the hashed chunk; the default dev-server run loads the source module.
+  await page.route(/\/(assets\/Dashboard-[^/]*\.js|src\/components\/dashboard\/Dashboard\.tsx)(\?|$)/, async route => {
     intercepted();
     await gate;
     await route.continue();
