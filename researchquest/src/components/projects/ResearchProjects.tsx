@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Button } from "../ui/button";
 import { isDemoMode } from "../../lib/supabase";
+import { compareDemoProjectText } from "../../lib/demoSupabase";
 import {
   canEditResearchProjects, createProjectMilestone, createResearchProject, deleteProjectMilestone,
   deleteResearchProject, readProjectMilestones, readResearchProjects, restoreProjectMilestone,
@@ -355,10 +356,10 @@ function OptionalNote({ initial, label, action, notice, onSave }: {
   </form>;
 }
 
-function ProjectDetails({ owner, project, reload, onDelete, onStatusSaved, deleting }: {
+function ProjectDetails({ owner, project, onRename, onDelete, onStatusSaved, deleting }: {
   owner: string;
   project: ResearchProject;
-  reload: () => void;
+  onRename: (name: string) => Promise<void>;
   onDelete: () => void;
   onStatusSaved: (status: ProjectStatus) => void;
   deleting: boolean;
@@ -367,10 +368,10 @@ function ProjectDetails({ owner, project, reload, onDelete, onStatusSaved, delet
   return <div className="space-y-2 rounded-control border border-border-subtle p-2">
     <h3 className="break-words font-semibold">{project.name}</h3>
     {isDemoMode && editable
-      ? <ProjectStatusEditor key={project.id} owner={owner} project={project} onSaved={onStatusSaved} />
+      ? <ProjectStatusEditor owner={owner} project={project} onSaved={onStatusSaved} />
       : <p>{isProjectStatus(project.status)
         ? projectStatusLabels[project.status] : "Status unavailable"}</p>}
-    {isDemoMode && editable ? <ProjectDateEditor key={project.id} owner={owner} project={project} /> : <>
+    {isDemoMode && editable ? <ProjectDateEditor owner={owner} project={project} /> : <>
       {project.start_date && <p>Start: {formatDate(project.start_date)}</p>}
       {project.target_date && <p>Target: {formatDate(project.target_date)}</p>}
     </>}
@@ -378,7 +379,7 @@ function ProjectDetails({ owner, project, reload, onDelete, onStatusSaved, delet
       notice="Project brief saved." onSave={(previous, draft) => setDemoProjectBrief(owner, { ...project, description: previous }, draft)} />}
     {editable && <div className="flex flex-wrap gap-2">
       <RenameProject name={project.name} label="Project name" kind="project" maxLength={160}
-        onSave={async (draft) => { await renameResearchProject(owner, project, draft); reload(); }} />
+        onSave={onRename} />
       <Button type="button" size="sm" variant="outline" disabled={deleting} onClick={onDelete}>Delete project</Button>
     </div>}
     <Milestones key={project.id} owner={owner} project={project.id} editable={editable} />
@@ -463,7 +464,16 @@ function ProjectList({ owner }: { owner: string }) {
       {more && <p>Showing the first {rows.length} projects by name.</p>}
     </> : <p>No research projects yet.</p>}
     {problem && <p role="alert">{problem}</p>}
-    {project && <ProjectDetails key={project.id} owner={owner} project={project} reload={reload}
+    {project && <ProjectDetails key={project.id} owner={owner} project={project}
+      onRename={async (draft) => {
+        await renameResearchProject(owner, project, draft);
+        if (!isDemoMode || more) { reload(); return; }
+        update((data) => ({
+          ...data,
+          rows: data.rows.map((item) => item.id === project.id ? { ...item, name: draft.trim() } : item)
+            .sort((a, b) => compareDemoProjectText(a.name, b.name) || compareDemoProjectText(a.id, b.id)),
+        }));
+      }}
       deleting={isDeleting} onDelete={() => { void handleDeleteWithUndo(project); }}
       onStatusSaved={(status) => update((data) => ({
         ...data,

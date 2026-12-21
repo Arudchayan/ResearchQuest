@@ -577,6 +577,26 @@ describe("demoSupabase", () => {
     },
   );
 
+  it("orders project names as text, including mixed case and date-like names", async () => {
+    clearPersistedDemoTables();
+    resetDemoTablesToSeed();
+    try {
+      const names = ["Équipe", "apple", "Zebra", "March 2027", "April 2027"];
+      const inserted = await demoSupabase.from("research_projects")
+        .insert(names.map((name) => ({ user_id: DEMO_USER_ID, name })));
+      expect(inserted.error).toBeNull();
+      expect(reloadDemoTablesFromStorage()).toBe(true);
+      const { data, error } = await demoSupabase.from("research_projects")
+        .select("name").eq("user_id", DEMO_USER_ID).order("name").order("id");
+      expect(error).toBeNull();
+      expect((data as { name: string }[]).map(({ name }) => name).filter((name) => names.includes(name)))
+        .toEqual(["April 2027", "March 2027", "Zebra", "apple", "Équipe"]);
+    } finally {
+      clearPersistedDemoTables();
+      resetDemoTablesToSeed();
+    }
+  });
+
   it("mirrors the milestone project FK: same-owner parent required, cascade on project delete", async () => {
     resetDemoTablesToSeed();
     const { data: project } = await demoSupabase.from("research_projects")
