@@ -61,11 +61,16 @@ test.describe("multi-session isolation", () => {
     const pageB = await contextB.newPage();
     await gotoDemoView(pageB, `/notes/${privateId}`);
 
-    // URL is preserved but no private content leaks: the editor shows the
-    // empty-state placeholder and the sidebar has no such card.
-    await expect(pageB.getByText("Select a note")).toBeVisible({
-      timeout: 15_000,
-    });
+    // URL is preserved but no private content leaks: once the exact-ID lookup
+    // finds nothing, the editor explains the note is unavailable (#1127)
+    // and the sidebar has no such card.
+    const editor = pageB.getByRole("region", { name: "Note editor" });
+    await expect(
+      editor.getByRole("alert").getByRole("heading", { name: "Note unavailable" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(pageB).toHaveURL(new RegExp(`/notes/${privateId}$`));
+    await expect(editor.getByRole("textbox", { name: "Note title" })).toHaveCount(0);
+    await expect(pageB.getByText(title)).toHaveCount(0);
     await expect(
       pageB.locator("[data-note-card]", { hasText: title }),
     ).toHaveCount(0);
