@@ -6,7 +6,7 @@ import { useTodayPlanStore } from "../../store/todayPlanStore";
 import { todayKey } from "../../utils/time";
 import type { Task } from "../../types/database";
 
-const { fakeTask } = vi.hoisted(() => {
+const { fakeTask, beforeCreate } = vi.hoisted(() => {
   function fakeTask(overrides?: Partial<Task>): Task {
     const id = overrides?.id ?? "task-1";
     return {
@@ -24,7 +24,7 @@ const { fakeTask } = vi.hoisted(() => {
       ...overrides,
     };
   }
-  return { fakeTask };
+  return { fakeTask, beforeCreate: vi.fn<() => void | Promise<void>>() };
 });
 
 const localDateString = (date: Date) => {
@@ -43,6 +43,7 @@ const dateOffset = (days: number) => {
 vi.mock("../../hooks/useTasks", () => ({
   useTasks: () => ({
     createTask: async (data: Partial<Task>) => {
+      await beforeCreate();
       const task = fakeTask({
         id: `created-${data.title}`,
         title: data.title,
@@ -355,9 +356,30 @@ describe("Dashboard Today plan behaviours", () => {
     render(<Dashboard />);
     const input = screen.getByLabelText("Add what you will do today") as HTMLInputElement;
     expect(input.value).toBe("Half typed");
-    expect(localStorage.getItem("researchquest-today-draft:user-1")).toBe("Half typed");
+    expect(localStorage.getItem("researchquest-today-draft:user-1")).toMatch(/\nHalf typed$/);
     fireEvent.change(input, { target: { value: "" } });
     expect(localStorage.getItem("researchquest-today-draft:user-1")).toBeNull();
+  });
+
+  it.each(["Tab B text", "Same text"])("keeps a later shared draft revision on save: %s (#1026)", async (later) => {
+    const key = "researchquest-today-draft:user-1";
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => { finish = resolve; });
+    beforeCreate.mockClear().mockReturnValueOnce(gate);
+    const tabA = render(<Dashboard />);
+    fireEvent.change(screen.getByLabelText("Add what you will do today"), { target: { value: "Same text" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    const submitted = localStorage.getItem(key);
+    const next = `tab-b-revision\n${later}`;
+    expect(submitted).not.toBe(next);
+    localStorage.setItem(key, next);
+    await act(async () => finish());
+    expect(beforeCreate).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().tasks.filter(({ title }) => title === "Same text")).toHaveLength(1);
+    expect(localStorage.getItem(key)).toBe(next);
+    tabA.unmount();
+    render(<Dashboard />);
+    expect(screen.getByLabelText("Add what you will do today")).toHaveValue(later);
   });
 
   it("does not show another account's draft (#1026)", () => {

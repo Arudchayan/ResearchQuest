@@ -170,3 +170,22 @@ test.describe("Today plan smoke", () => {
   });
 
 });
+
+test("a save in one tab leaves a newer persisted Today draft in another tab", async ({ page, context }) => {
+  await enableDemoMode(context);
+  await gotoDemoView(page, "/tasks");
+  await page.getByRole("link", { name: "Today", exact: true }).click();
+  const capture = (tab: typeof page) => tab.getByRole("region", { name: "Today" });
+  const draft = (tab: typeof page) => capture(tab).getByLabel("Add what you will do today");
+  await draft(page).fill("Submit the older draft");
+  const second = await context.newPage();
+  await gotoDemoView(second, "/tasks");
+  await second.getByRole("link", { name: "Today", exact: true }).click();
+  await expect(draft(second)).toHaveValue("Submit the older draft");
+  await draft(second).fill("Keep this newer draft");
+  await capture(page).getByRole("button", { name: "Add", exact: true }).click();
+  await expect(capture(page).getByRole("button", { name: "Open task: Submit the older draft" })).toHaveCount(1);
+  await expect(draft(page)).toHaveValue("");
+  await second.reload();
+  await expect(draft(second)).toHaveValue("Keep this newer draft");
+});

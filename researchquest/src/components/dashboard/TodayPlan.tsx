@@ -35,11 +35,13 @@ function readTodayDraft(userId: string | undefined): string {
   }
 }
 
-function writeTodayDraft(userId: string | undefined, value: string) {
+function writeTodayDraft(userId: string | undefined, value: string, expected?: string) {
   try {
     if (userId) {
-      if (value) localStorage.setItem(todayDraftKey(userId), value);
-      else localStorage.removeItem(todayDraftKey(userId));
+      const key = todayDraftKey(userId);
+      if (expected !== undefined && (localStorage.getItem(key) ?? "") !== expected) return;
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
     }
   } catch {
     // Storage may be unavailable; the draft is disposable.
@@ -68,8 +70,9 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
     userId,
     value: readTodayDraft(userId),
   }));
-  const draft =
-    draftState.userId === userId ? draftState.value : readTodayDraft(userId);
+  const revision = draftState.userId === userId ? draftState.value : readTodayDraft(userId);
+  // Drafts from before revision tracking were plain single-line text.
+  const draft = revision.slice(revision.indexOf("\n") + 1);
   const [submitting, setSubmitting] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const pendingMoveFocus = useRef<{ id: string; direction: "up" | "down" } | null>(null);
@@ -79,8 +82,9 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
 
   const updateDraft = useCallback(
     (value: string) => {
-      setDraftState({ userId, value });
-      writeTodayDraft(userId, value);
+      const next = value ? `${crypto.randomUUID()}\n${value}` : "";
+      setDraftState({ userId, value: next });
+      writeTodayDraft(userId, next);
     },
     [userId],
   );
@@ -113,18 +117,15 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
         });
         if (created) {
           pin(created.id);
-          // Keep any newer text typed while this save was pending.
-          setDraftState((current) => {
-            if (current.userId !== userId || current.value !== draft) return current;
-            writeTodayDraft(userId, "");
-            return { userId, value: "" };
-          });
+          writeTodayDraft(userId, "", revision);
+          setDraftState((current) => current.userId === userId && current.value === revision
+            ? { userId, value: "" } : current);
         }
       } finally {
         setSubmitting(false);
       }
     },
-    [createTask, draft, pin, submitting, userId],
+    [createTask, draft, pin, revision, submitting, userId],
   );
 
   const moveTask = (from: number, to: number) => {
