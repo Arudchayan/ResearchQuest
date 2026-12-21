@@ -9,8 +9,8 @@ import {
   useFocusHydrateEpoch,
 } from "../../components/focus/focusSessionGuard";
 
-const { supabaseInsert, completeTaskMock, taskDueFixture } = vi.hoisted(() => ({
-  supabaseInsert: vi.fn().mockResolvedValue({ error: null }),
+const { supabaseUpsert, completeTaskMock, taskDueFixture } = vi.hoisted(() => ({
+  supabaseUpsert: vi.fn().mockResolvedValue({ error: null }),
   completeTaskMock: vi.fn().mockResolvedValue(true),
   taskDueFixture: { due_date: "2026-09-28" },
 }));
@@ -18,7 +18,7 @@ const { supabaseInsert, completeTaskMock, taskDueFixture } = vi.hoisted(() => ({
 vi.mock("../../lib/supabase", () => ({
   supabase: {
     from: () => ({
-      insert: supabaseInsert,
+      upsert: supabaseUpsert,
     }),
   },
 }));
@@ -407,7 +407,7 @@ describe("FocusWorkspace", () => {
 
     expect(screen.getByText("Session complete")).toBeInTheDocument();
     expect(awardXP).toHaveBeenCalledTimes(1);
-    expect(supabaseInsert).toHaveBeenCalledTimes(1);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
   });
 
   it("persists the live run only in the current timer key", async () => {
@@ -1094,13 +1094,13 @@ describe("FocusWorkspace", () => {
     expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", {
       durationMinutes: 25,
     });
-    expect(supabaseInsert).toHaveBeenCalledTimes(1);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
 
     // A further remount must not re-award XP for the same session.
     unmountAgain();
     render(<FocusWorkspace userId={userId} />);
     expect(awardXP).toHaveBeenCalledTimes(1);
-    expect(supabaseInsert).toHaveBeenCalledTimes(1);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
   });
 
   it("resets clear the persisted session", async () => {
@@ -1195,7 +1195,7 @@ describe("FocusWorkspace", () => {
     expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", {
       durationMinutes: 25,
     });
-    expect(supabaseInsert).toHaveBeenCalledTimes(1);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
 
     // A further remount must not re-award the same completed session.
     unmountAgain();
@@ -1205,7 +1205,7 @@ describe("FocusWorkspace", () => {
       </StrictMode>,
     );
     expect(awardXP).toHaveBeenCalledTimes(1);
-    expect(supabaseInsert).toHaveBeenCalledTimes(1);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
   });
 
   it("uses secondary text tokens for timer metadata on the gridded session chrome", () => {

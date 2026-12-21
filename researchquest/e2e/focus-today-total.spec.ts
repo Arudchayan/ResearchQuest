@@ -34,7 +34,7 @@ for (const order of ["save first", "realtime read first", "stale read last"] as 
             if (table !== "focus_sessions") return query;
             const execute = query.then.bind(query);
             query.then = (resolve, reject) => execute((result) => {
-              if (query.operation === "insert") {
+              if (query.operation === "upsert") {
                 saved = true;
                 if (freshPage && order === "realtime read first") {
                   return new Promise(done => { control.releaseSave = () => done(result); });
