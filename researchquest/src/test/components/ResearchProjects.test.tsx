@@ -243,6 +243,29 @@ describe("Project and milestone editing", () => {
     expect(lib.restoreProjectMilestone).toHaveBeenCalledWith("owner", added);
   });
 
+  it.each(["picker", "milestone row"] as const)("settles a pending milestone deletion with focus on the %s", async (destination) => {
+    const row = milestone("a", "Submit", false, "2026-01-03");
+    projects.mockResolvedValue({ rows: [project("one", "Thesis")], more: false });
+    milestones.mockResolvedValue({ rows: [row], more: false });
+    let finish!: () => void;
+    lib.deleteProjectMilestone.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
+
+    render(<ResearchProjects owner="owner" />);
+    openProjects();
+    const picker = await screen.findByRole("combobox", { name: "Research project" });
+    fireEvent.change(picker, { target: { value: "one" } });
+    const remove = await screen.findByRole("button", { name: "Delete milestone Submit" });
+    remove.focus();
+    fireEvent.click(remove);
+    expect(lib.deleteProjectMilestone).toHaveBeenCalledWith("owner", row);
+    (destination === "picker" ? picker : screen.getByRole("checkbox", { name: "Submit" })).focus();
+
+    await act(async () => { finish(); });
+    expect(screen.getByText("No milestones yet.")).toBeVisible();
+    expect(destination === "picker" ? picker : screen.getByRole("textbox", { name: "New milestone" })).toHaveFocus();
+    expect(toastSuccess).toHaveBeenCalledWith("Milestone deleted", expect.anything());
+  });
+
   it("deletes a project with its milestones and undo restores the same snapshot", async () => {
     const thesis = project("one", "Thesis");
     projects.mockResolvedValueOnce({ rows: [thesis], more: false })

@@ -134,7 +134,10 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
         return false;
       }
       setRows((current) => current.filter((item) => item.id !== row.id));
-      addInput.current?.focus();
+      const focused = document.activeElement;
+      if (focused === document.body || focused?.closest("[data-milestone]")?.getAttribute("data-milestone") === row.id) {
+        addInput.current?.focus();
+      }
       return true;
     },
     async (row) => {
@@ -160,7 +163,7 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
         Hide completed milestones
       </label>}
       <ul aria-label="Milestones" className="space-y-1" hidden={noOpenRows}>
-        {rows.map((row) => <li className={openOnly && row.completed ? "hidden" : "flex flex-wrap items-center gap-2 break-words"} key={row.id}>
+        {rows.map((row) => <li className={openOnly && row.completed ? "hidden" : "flex flex-wrap items-center gap-2 break-words"} key={row.id} data-milestone={row.id}>
           {editable ? <>
             <input type="checkbox" id={`${listId}-${row.id}`} className="h-4 w-4 shrink-0"
               checked={row.completed === true} disabled={busy.has(row.id)}
