@@ -539,13 +539,28 @@ function topicLinkPath(
         },
       },
       responses: {
-        "200": { description: "OK", ...jsonContent({ type: "object" }) },
+        "200": {
+          description: operationId === "attachTopic"
+            ? "OK"
+            : "Detached, or already detached before this request",
+          ...jsonContent(
+            operationId === "attachTopic" ? { type: "object" } : {
+              type: "object",
+              properties: {
+                data: {
+                  type: "object",
+                  properties: { detached: { type: "boolean", enum: [true] } },
+                },
+              },
+            },
+          ),
+        },
         "400": {
           description: "Validation error",
           ...jsonContent({ $ref: "#/components/schemas/Error" }),
         },
         "404": {
-          description: "Not found",
+          description: "Topic or entity not found",
           ...jsonContent({ $ref: "#/components/schemas/Error" }),
         },
       },

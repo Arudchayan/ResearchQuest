@@ -50,6 +50,10 @@ Topic attach/detach accepts:
 
 `entity_type` may be `note`, `paper`, or `idea`.
 
+Detach is safe to repeat. If the link is already gone, the response is the same
+`200` with `{ "data": { "detached": true } }`. A `404` means the topic or the
+entity itself does not exist or is not yours.
+
 ## Discovery endpoints
 
 Use these before making authenticated calls:

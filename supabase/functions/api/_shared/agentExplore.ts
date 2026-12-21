@@ -511,13 +511,14 @@ function topicLinkEndpoints(): ExploreEndpointDoc[] {
       operation_id: "detachTopic",
       method: "POST",
       path: "/topics/{id}/detach",
-      summary: "Detach a note, paper, or idea from a topic",
+      summary:
+        "Detach a note, paper, or idea from a topic (repeating it returns the same result)",
       resource: "topics",
       action: "detach",
       required_scope: "topics:write",
       auth_required: true,
       request: { ...request, path_params: { id: "uuid (topic id)" } },
-      response: { status: 200, envelope: "{ data: object }" },
+      response: { status: 200, envelope: "{ data: { detached: true } }" },
       errors: ["400 VALIDATION_ERROR", "404 NOT_FOUND", "403 FORBIDDEN"],
     },
   ];

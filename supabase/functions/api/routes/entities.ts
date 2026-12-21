@@ -1266,10 +1266,9 @@ async function handleTopicAttachDetach(
       corsHeaders,
     );
   }
-  if (!data) {
-    return errorResponse("NOT_FOUND", "Topic link not found", 404, corsHeaders);
-  }
 
+  // Both entities exist and belong to the caller, so a detach that removed
+  // nothing (a retry, or a concurrent detach) still ends in the asked-for state.
   await writeAudit(
     ctx,
     `topics.${action}`,
@@ -1279,6 +1278,7 @@ async function handleTopicAttachDetach(
     {
       entity_type: parsed.entityType,
       entity_id: parsed.entityId,
+      ...(data ? {} : { already_detached: true }),
     },
   );
   return jsonResponse({ data: action === "attach" ? data : { detached: true } }, 200, corsHeaders);
