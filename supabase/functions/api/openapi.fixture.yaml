@@ -53,6 +53,7 @@ paths:
       security: [{ BearerAuth: [] }],
       responses: {
         "200": { description: ok },
+        "400": { description: validation },
         "403": { description: forbidden },
         "429": { description: rate limited },
       },
@@ -112,6 +113,7 @@ paths:
       security: [{ BearerAuth: [] }],
       responses: {
         "200": { description: ok },
+        "400": { description: validation },
         "403": { description: forbidden },
         "429": { description: rate limited },
       },
@@ -171,6 +173,7 @@ paths:
       security: [{ BearerAuth: [] }],
       responses: {
         "200": { description: ok },
+        "400": { description: validation },
         "403": { description: forbidden },
         "429": { description: rate limited },
       },
@@ -230,6 +233,7 @@ paths:
       security: [{ BearerAuth: [] }],
       responses: {
         "200": { description: ok },
+        "400": { description: validation },
         "403": { description: forbidden },
         "429": { description: rate limited },
       },
@@ -311,6 +315,7 @@ paths:
       security: [{ BearerAuth: [] }],
       responses: {
         "200": { description: ok },
+        "400": { description: validation },
         "403": { description: forbidden },
         "429": { description: rate limited },
       },
@@ -373,6 +378,7 @@ paths:
       security: [{ BearerAuth: [] }],
       responses: {
         "200": { description: ok },
+        "400": { description: validation },
         "403": { description: forbidden },
         "429": { description: rate limited },
       },
@@ -432,6 +438,7 @@ paths:
       security: [{ BearerAuth: [] }],
       responses: {
         "200": { description: ok },
+        "400": { description: validation },
         "403": { description: forbidden },
         "429": { description: rate limited },
       },

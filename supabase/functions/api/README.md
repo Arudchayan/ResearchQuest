@@ -17,7 +17,7 @@ Append the paths below to the deployed prefix: `/functions/v1/api/v1`.
 | GET | `/keys` | JWT or API key with `keys:read` | List API keys for the authenticated user |
 | POST | `/keys` | JWT only | Mint a scoped API key; the secret is returned once |
 | DELETE | `/keys/:id` | JWT or API key with `keys:write` | Revoke an API key |
-| GET | `/{resource}` | `{resource}:read` | List entities with `limit` and `offset` pagination |
+| GET | `/{resource}` | `{resource}:read` | List entities; page with `limit` and either `offset` or [`cursor`](#paging-through-a-collection) |
 | POST | `/{resource}` | `{resource}:write` | Create one entity |
 | GET | `/{resource}/:id` | `{resource}:read` | Fetch one entity by UUID |
 | PATCH | `/{resource}/:id` | `{resource}:write` | Update one entity |
@@ -114,6 +114,36 @@ async function send(request: () => Promise<Response>): Promise<Response> {
   }
 }
 ```
+
+## Paging through a collection
+
+Entity lists (`notes`, `papers`, `ideas`, `tasks`, `topics`, `goals`) support two
+ways to page. `limit` is 1-200 (default 100) for both.
+
+**Offset** (`?limit=100&offset=100`) is the default and is unchanged: most
+recently updated first (tasks by due date), and the response is `{ "data": [] }`.
+If something is added or edited while you page, rows can shift between pages and
+be repeated or missed.
+
+**Cursor** is opt-in and safe for a full export or sync. Start with
+`?cursor=start`, then pass back `next_cursor` until it is `null`:
+
+```bash
+curl "$SUPABASE_URL/functions/v1/api/v1/notes?limit=100&cursor=start" \
+  -H "Authorization: Bearer $RQ_API_KEY"
+# { "data": [ ... ], "next_cursor": "WzEsIm5vdGVzIi..." }
+
+curl "$SUPABASE_URL/functions/v1/api/v1/notes?limit=100&cursor=WzEsIm5vdGVzIi..." \
+  -H "Authorization: Bearer $RQ_API_KEY"
+```
+
+- Rows are ordered newest created first, with `id` breaking ties, so each row
+  that exists for the whole traversal is returned exactly once. Rows created
+  after you started are normally left for your next traversal.
+- A cursor is an opaque position. It works only for the collection that issued
+  it, does not expire, and grants no access by itself.
+- Sending `cursor` together with `offset`, or a cursor that is not valid for the
+  collection, returns `400`.
 
 ## Errors and request references
 

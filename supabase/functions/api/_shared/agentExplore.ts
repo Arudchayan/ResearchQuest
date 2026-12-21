@@ -373,12 +373,18 @@ function entityEndpoints(meta: EntityMeta): ExploreEndpointDoc[] {
         request: {
           content_type: "none",
           query_params: {
-            limit: "integer 1-200 (default 50)",
+            limit: "integer 1-200 (default 100)",
             offset: "integer >= 0 (default 0)",
+            cursor:
+              "'start', then next_cursor from the previous page; stable while data changes. Not with offset",
           },
         },
-        response: { status: 200, envelope: `{ data: ${meta.resource}[] }` },
-        errors: ["403 FORBIDDEN"],
+        response: {
+          status: 200,
+          envelope:
+            `{ data: ${meta.resource}[], next_cursor?: string|null (only with cursor) }`,
+        },
+        errors: ["400 VALIDATION_ERROR", "403 FORBIDDEN"],
       },
       {
         operation_id: `create${suffix}`,

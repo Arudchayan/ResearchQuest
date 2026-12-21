@@ -75,3 +75,106 @@ export async function captureLogs<T>(
     Object.assign(console, real);
   }
 }
+
+type Row = Record<string, unknown>;
+
+/** Splits `a,and(b,c)` on the commas that are not inside parentheses. */
+function splitTerms(list: string): string[] {
+  const terms: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const char of list) {
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    if (char === "," && depth === 0) {
+      terms.push(current);
+      current = "";
+    } else current += char;
+  }
+  return [...terms, current];
+}
+
+function matches(row: Row, term: string): boolean {
+  const group = /^(and|or)\((.*)\)$/.exec(term);
+  if (group) {
+    const terms = splitTerms(group[2]);
+    return group[1] === "and"
+      ? terms.every((part) => matches(row, part))
+      : terms.some((part) => matches(row, part));
+  }
+  const [, column, operator, raw] = /^(\w+)\.(\w+)\.(.*)$/s.exec(term)!;
+  const value = raw.replace(/^"(.*)"$/s, "$1");
+  const actual = row[column] ?? null;
+  if (operator === "is") return actual === null;
+  if (actual === null) return false;
+  if (operator === "eq") return String(actual) === value;
+  if (operator === "lt") return String(actual) < value;
+  if (operator === "gt") return String(actual) > value;
+  if (operator === "in") return value.slice(1, -1).split(",").includes(String(actual));
+  throw new Error(`Unsupported filter: ${term}`);
+}
+
+/**
+ * The subset of PostgREST the entity routes use, over in-memory rows.
+ * Timestamps compare as text, so fixtures use one fixed-width format.
+ */
+export class MemoryDatabase {
+  tables: Record<string, Row[]> = {};
+  audits: Row[] = [];
+  /** Revision given to the next update, as the updated_at trigger would. */
+  now = () => new Date().toISOString();
+
+  constructor(readonly scopes: string[] = ["*"]) {}
+
+  readonly answer: Backend = async (request, url) => {
+    const table = url.pathname.split("/").at(-1)!;
+    if (table === "api_keys") {
+      return json(request.method === "GET" ? apiKeyRow(this.scopes, "00000000-0000-4000-8000-0000000000ff") : null);
+    }
+    if (table === "api_key_audit") {
+      this.audits.push(await request.json());
+      return json(null, 201);
+    }
+    const rows = this.tables[table] ??= [];
+    const filters = [...url.searchParams].flatMap(([name, value]) => {
+      if (["select", "order", "limit", "offset", "columns"].includes(name)) return [];
+      return [name === "or" ? `or${value}` : `${name}.${value}`];
+    });
+    let found = rows.filter((row) => filters.every((term) => matches(row, term)));
+
+    if (request.method === "POST") {
+      const now = this.now();
+      found = [{
+        id: crypto.randomUUID(),
+        created_at: now,
+        updated_at: now,
+        ...await request.json(),
+      }];
+      rows.push(...found);
+    } else if (request.method === "PATCH") {
+      const patch = await request.json();
+      for (const row of found) Object.assign(row, patch, { updated_at: this.now() });
+    } else if (request.method === "DELETE") {
+      this.tables[table] = rows.filter((row) => !found.includes(row));
+    }
+
+    for (const part of (url.searchParams.get("order") ?? "").split(",").filter(Boolean).reverse()) {
+      const [column, direction] = part.split(".");
+      const sign = direction === "desc" ? -1 : 1;
+      found = [...found].sort((a, b) => {
+        const [left, right] = [a[column] ?? null, b[column] ?? null];
+        if (left === right) return 0;
+        if (left === null) return 1; // every list asks for nulls last
+        if (right === null) return -1;
+        return left < right ? -sign : sign;
+      });
+    }
+    const offset = Number(url.searchParams.get("offset") ?? 0);
+    const limit = Number(url.searchParams.get("limit") ?? Infinity);
+    found = found.slice(offset, offset + limit);
+    if (!request.headers.get("accept")?.includes("vnd.pgrst.object")) return json(found);
+    return found.length === 1
+      ? json(found[0])
+      : json({ code: "PGRST116", message: "0 rows", details: "The result contains 0 rows" }, 406);
+  };
+}

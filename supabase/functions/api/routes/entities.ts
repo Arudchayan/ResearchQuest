@@ -6,6 +6,13 @@ import {
 } from "../_shared/auth.ts";
 import { errorResponse, jsonResponse } from "../_shared/http.ts";
 import {
+  afterCursorFilter,
+  CURSOR_START,
+  type CursorPosition,
+  decodeCursor,
+  encodeCursor,
+} from "../_shared/cursor.ts";
+import {
   internalError,
   logSideEffectFailure,
 } from "../_shared/requestReference.ts";
@@ -605,6 +612,61 @@ function configFor(resource: EntityResource): EntityConfig {
   return ENTITY_CONFIGS[resource];
 }
 
+/** One page of a cursor traversal; see _shared/cursor.ts for the ordering. */
+async function listByCursor(
+  ctx: AuthContext,
+  route: EntityRouteMatch,
+  corsHeaders: Record<string, string>,
+  projection: string,
+  cursor: string,
+  limit: number,
+): Promise<Response> {
+  const position = cursor === CURSOR_START
+    ? null
+    : decodeCursor(route.resource, cursor);
+  if (cursor !== CURSOR_START && !position) {
+    return errorResponse(
+      "VALIDATION_ERROR",
+      `cursor must be "${CURSOR_START}" or a next_cursor from this collection`,
+      400,
+      corsHeaders,
+    );
+  }
+
+  const config = configFor(route.resource);
+  let query = ctx.supabaseAdmin
+    .from(config.table)
+    .select(projection)
+    .eq("user_id", ctx.userId);
+  if (position) query = query.or(afterCursorFilter(position));
+  // One extra row shows whether another page exists.
+  const { data, error } = await query
+    .order("created_at", { ascending: false, nullsFirst: false })
+    .order("id", { ascending: true })
+    .limit(limit + 1);
+  if (error) {
+    return internalError(
+      `list ${config.table} by cursor`,
+      error,
+      `Failed to list ${route.resource}`,
+      corsHeaders,
+    );
+  }
+
+  const rows = (data ?? []) as unknown as CursorPosition[];
+  const page = rows.slice(0, limit);
+  return jsonResponse(
+    {
+      data: page,
+      next_cursor: rows.length > limit
+        ? encodeCursor(route.resource, page[page.length - 1])
+        : null,
+    },
+    200,
+    corsHeaders,
+  );
+}
+
 async function handleList(
   ctx: AuthContext,
   req: Request,
@@ -618,6 +680,25 @@ async function handleList(
   const limit = Number.isFinite(requestedLimit)
     ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 200)
     : 100;
+  const cursor = url.searchParams.get("cursor");
+  if (cursor !== null) {
+    if (url.searchParams.has("offset")) {
+      return errorResponse(
+        "VALIDATION_ERROR",
+        "Use either cursor or offset, not both",
+        400,
+        corsHeaders,
+      );
+    }
+    return await listByCursor(
+      ctx,
+      route,
+      corsHeaders,
+      projection,
+      cursor,
+      limit,
+    );
+  }
   const requestedOffset = Number(url.searchParams.get("offset") ?? "0");
   const offset = Number.isFinite(requestedOffset)
     ? Math.max(Math.trunc(requestedOffset), 0)

@@ -41,6 +41,44 @@ function envelope(schemaName: string, list = false): Record<string, unknown> {
   };
 }
 
+function cursorEnvelope(schemaName: string): Record<string, unknown> {
+  const list = envelope(schemaName, true);
+  return {
+    ...list,
+    properties: {
+      ...list.properties as Record<string, unknown>,
+      next_cursor: {
+        type: ["string", "null"],
+        description:
+          "Only present when the request used cursor. Null on the last page.",
+      },
+    },
+  };
+}
+
+const LIST_PARAMETERS = [
+  {
+    name: "limit",
+    in: "query",
+    required: false,
+    schema: { type: "integer", minimum: 1, maximum: 200, default: 100 },
+  },
+  {
+    name: "offset",
+    in: "query",
+    required: false,
+    schema: { type: "integer", minimum: 0, default: 0 },
+  },
+  {
+    name: "cursor",
+    in: "query",
+    required: false,
+    schema: { type: "string" },
+    description:
+      "Opt-in stable paging: send `start`, then each next_cursor until it is null. Cannot be combined with offset.",
+  },
+];
+
 const entitySchemas: Record<string, unknown> = {
   Note: {
     type: "object",
@@ -370,10 +408,15 @@ function entityPaths(
         operationId: `list${operationName}`,
         summary: `List ${pathName}`,
         security: [{ BearerAuth: [] }],
+        parameters: LIST_PARAMETERS,
         responses: {
           "200": {
             description: "OK",
-            ...jsonContent(envelope(schemaName, true)),
+            ...jsonContent(cursorEnvelope(schemaName)),
+          },
+          "400": {
+            description: "Invalid cursor, or cursor combined with offset",
+            ...jsonContent({ $ref: "#/components/schemas/Error" }),
           },
           "403": {
             description: "Forbidden",
