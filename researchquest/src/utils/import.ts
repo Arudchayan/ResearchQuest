@@ -4,13 +4,14 @@ import { validTaskSubtasks } from "./taskSubtasks";
 import { isDemoMode, supabase } from "../lib/supabase";
 import { DEMO_USER_ID } from "../lib/demoData";
 import { restoreDemoProjectBackupPair } from "../lib/demoSupabase";
-import { validBackupGoals } from "./backupGoal";
+import { toOwnedBackupGoal, validBackupGoals } from "./backupGoal";
 import { restoreBackupGoals } from "./restoreBackupGoals";
 import { isBackupQuest } from "./backupQuest";
 import type { ExportData } from "./export";
 import { toast } from "sonner";
 import { logger } from "./logger";
 import { validateFileSize } from "./security";
+import { assertBackupFormat } from "./backupFormat";
 
 export type ImportDataResult =
   | { success: true; imported: number; skipped: number; notRestored?: number }
@@ -138,6 +139,13 @@ export async function importData(
     };
   }
 
+  // Same checks as the preview, so the writer never reads an unchecked row.
+  try { assertBackupFormat(data as unknown as Record<string, unknown>); } catch (caught) {
+    const error = caught instanceof Error ? caught.message : "Invalid backup file";
+    toast.error(error);
+    return { success: false, error };
+  }
+
   let projectPair: ResearchProjectBackupPair | null;
   try {
     projectPair = readProjectBackupFile(data as unknown as Record<string, unknown>);
@@ -176,6 +184,7 @@ export async function importData(
   let notRestored = 0;
   let projectFailure: string | undefined;
   let couldNotVerifyCount = false;
+  let workspaceFailure: "rolled-back" | "unconfirmed" | undefined;
 
   const upsertOnId = async (table: string, rows: Record<string, unknown>[]): Promise<{ imported: number; skipped: number }> => {
     if (rows.length === 0) return { imported: 0, skipped: 0 };
@@ -252,66 +261,65 @@ export async function importData(
       }
     }
 
-    if (data.topics.length > 0) {
-      const topics = data.topics.map((t) => ({
-        id: t.id,
-        user_id: userId,
-        name: t.name,
-        description: t.description,
-        created_at: t.created_at,
-        updated_at: t.updated_at,
-      }));
-      await upsertOnId("topics", topics);
-    }
-
-    if (data.notes.length > 0) {
-      const notes = data.notes.map((n) => ({ ...n, user_id: userId }));
-      await upsertOnId("notes", notes);
-    }
-
-    if (data.papers.length > 0) {
-      const papers = data.papers.map((p) => ({ ...p, user_id: userId }));
-      await upsertOnId("papers", papers);
-    }
-
-    if (data.ideas.length > 0) {
-      const ideas = data.ideas.map((i) => ({ ...i, user_id: userId }));
-      await upsertOnId("ideas", ideas);
-    }
-
-    await upsertOnId("tasks", tasks);
-
-    if (data.researchGoals?.length) {
-      const goals = await restoreBackupGoals(data.researchGoals, userId);
-      imported += goals.imported;
-      skipped += goals.skipped;
-      notRestored += goals.notRestored;
-      document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
-    }
-
-    if (data.topicQuests?.length) {
-      const rows = data.topicQuests.map(({ id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at }) => ({
+    const plan = {
+      topics: data.topics.map((t) => ({
+        id: t.id, user_id: userId, name: t.name, description: t.description, created_at: t.created_at, updated_at: t.updated_at,
+      })),
+      notes: data.notes.map((n) => ({ ...n, user_id: userId })),
+      papers: data.papers.map((p) => ({ ...p, user_id: userId })),
+      ideas: data.ideas.map((i) => ({ ...i, user_id: userId })),
+      tasks,
+      research_goals: (data.researchGoals ?? []).map((goal) => ({ ...toOwnedBackupGoal(goal, userId), id: goal.id.toLowerCase() })),
+      topic_quests: (data.topicQuests ?? []).map(({ id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at }) => ({
         id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at, user_id: userId,
-      }));
-      await upsertOnId("topic_quests", rows);
-    }
+      })),
+      topic_notes: (Array.isArray(data.topicNotes) ? data.topicNotes : []).map((r) => ({ ...r, user_id: userId })),
+      topic_papers: (Array.isArray(data.topicPapers) ? data.topicPapers : []).map((r) => ({ ...r, user_id: userId })),
+      topic_ideas: (Array.isArray(data.topicIdeas) ? data.topicIdeas : []).map((r) => ({ ...r, user_id: userId })),
+    };
 
-    const topicNotes = Array.isArray(data.topicNotes) ? data.topicNotes : [];
-    if (topicNotes.length > 0) {
-      const rows = topicNotes.map((r) => ({ ...r, user_id: userId }));
-      await upsertOnId("topic_notes", rows);
-    }
+    // The workspace transaction cannot roll back the separately committed pair.
+    workspaceFailure = "unconfirmed";
+    const { data: receipt, error: rpcError } = await supabase.rpc("restore_workspace_backup", { p_data: plan });
+    // PGRST202 means this RPC was not dispatched. A SQL 42883 can come from
+    // inside the function and must not trigger a different writer.
+    if (rpcError?.code !== "PGRST202") {
+      if (rpcError) {
+        if (/^(22|23|42|P0)[0-9A-Z]{3}$/.test(rpcError.code)) workspaceFailure = "rolled-back";
+        throw rpcError;
+      }
+      workspaceFailure = undefined;
+      const receiptRecord = receipt as Record<string, unknown> | null;
+      const counts = [receiptRecord?.imported, receiptRecord?.skipped, receiptRecord?.notRestored ?? 0];
+      const expected = Object.values(plan).reduce((sum, rows) => sum + rows.length, 0);
+      if (!counts.every((value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
+        || Number(counts[0]) + Number(counts[1]) + Number(counts[2]) !== expected) {
+        couldNotVerifyCount = true;
+        throw new Error("The server did not return the number of restored records.");
+      }
+      imported += Number(counts[0]);
+      skipped += Number(counts[1]);
+      notRestored += Number(counts[2]);
+      if (plan.research_goals.length > 0) {
+        document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
+      }
+    } else {
+      workspaceFailure = undefined;
+      for (const table of ["topics", "notes", "papers", "ideas", "tasks"] as const) {
+        await upsertOnId(table, plan[table]);
+      }
 
-    const topicPapers = Array.isArray(data.topicPapers) ? data.topicPapers : [];
-    if (topicPapers.length > 0) {
-      const rows = topicPapers.map((r) => ({ ...r, user_id: userId }));
-      await upsertOnId("topic_papers", rows);
-    }
+      if (data.researchGoals?.length) {
+        const goals = await restoreBackupGoals(data.researchGoals, userId);
+        imported += goals.imported;
+        skipped += goals.skipped;
+        notRestored += goals.notRestored;
+        document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
+      }
 
-    const topicIdeas = Array.isArray(data.topicIdeas) ? data.topicIdeas : [];
-    if (topicIdeas.length > 0) {
-      const rows = topicIdeas.map((r) => ({ ...r, user_id: userId }));
-      await upsertOnId("topic_ideas", rows);
+      for (const table of ["topic_quests", "topic_notes", "topic_papers", "topic_ideas"] as const) {
+        await upsertOnId(table, plan[table]);
+      }
     }
 
     const summary = `Imported ${imported} ${imported === 1 ? "record" : "records"}${skipped > 0 ? ` (${skipped} skipped: IDs already in use)` : ""}`;
@@ -323,10 +331,13 @@ export async function importData(
     return { success: true, imported, skipped, ...(notRestored ? { notRestored } : {}) };
   } catch (error) {
     logger.error("Import failed", error);
-    const message = projectFailure ?? (couldNotVerifyCount
-      ? "The server did not confirm how many records were added. Some records may have been added; retrying preserves existing records."
-      : projectPair && imported > 0
-      ? "Import stopped after some records were added. Existing records were preserved; you can retry."
+    const partial = imported > 0 ? `Already imported ${imported} records. ` : "";
+    const message = projectFailure ?? (workspaceFailure === "rolled-back"
+      ? partial + (imported ? "The remaining restore was rolled back." : "Nothing was imported; the restore was rolled back.")
+      : workspaceFailure === "unconfirmed" || couldNotVerifyCount
+      ? partial + "The server did not confirm the restore outcome. Check your records before retrying."
+      : imported > 0
+      ? partial + "Import stopped before finishing."
       : "Failed to import data. Please check the file and try again.");
     toast.error(message, { id: toastId });
     return { success: false, error: message };

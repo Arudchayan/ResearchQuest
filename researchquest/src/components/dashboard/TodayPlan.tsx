@@ -84,9 +84,10 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
     (value: string) => {
       const next = value ? `${crypto.randomUUID()}\n${value}` : "";
       setDraftState({ userId, value: next });
-      writeTodayDraft(userId, next);
+      // Clearing this input discards only the revision this tab displayed.
+      writeTodayDraft(userId, next, next ? undefined : revision);
     },
-    [userId],
+    [revision, userId],
   );
 
   const todayTasks = useMemo(

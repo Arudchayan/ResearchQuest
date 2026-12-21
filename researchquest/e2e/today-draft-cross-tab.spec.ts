@@ -51,3 +51,26 @@ test("a delayed Today save does not clear another tab’s newer draft", async ({
   await expect(draft(second)).toHaveValue("Save from tab A revised");
   expect(await page.evaluate(() => Reflect.get(window, "todayDraftTest").calls)).toBe(1);
 });
+
+test("manually clearing a stale Today input preserves the other tab's newer draft", async ({ page, context }) => {
+  await enableDemoMode(context);
+  const open = async (tab: typeof page) => {
+    await gotoDemoView(tab, "/tasks");
+    await tab.getByRole("link", { name: "Today", exact: true }).click();
+  };
+  const draft = (tab: typeof page) => tab.getByRole("region", { name: "Today" }).getByLabel("Add what you will do today");
+  await open(page);
+  await draft(page).fill("Old draft");
+  const second = await context.newPage();
+  await open(second);
+  await draft(second).fill("Newer still-unsaved draft");
+
+  await draft(page).clear();
+  await expect(draft(page)).toHaveValue("");
+  await second.reload();
+  await expect(draft(second)).toHaveValue("Newer still-unsaved draft");
+
+  await draft(second).clear();
+  await second.reload();
+  await expect(draft(second)).toHaveValue("");
+});
