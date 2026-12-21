@@ -238,10 +238,18 @@ function demoClearSnapshotRows() {
   ]));
 }
 
+// Project names and IDs are text, even if a name resembles a date.
+export function compareDemoProjectText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function compareValues(a: unknown, b: unknown, column: string, table: TableName): number {
   if (a == null && b == null) return 0;
   if (a == null) return -1;
   if (b == null) return 1;
+  if (table === "research_projects" && (column === "name" || column === "id")) {
+    return compareDemoProjectText(String(a), String(b));
+  }
   // Date.parse treats demo library IDs such as note-0050 as dates.
   if (column === "id" && ["notes", "papers", "ideas"].includes(table)) return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
   const aDate = typeof a === "string" ? Date.parse(a) : NaN;

@@ -139,8 +139,8 @@ describe("Project rename", () => {
   it("renames a demo project without clearing its open drafts or losing focus", async () => {
     mode.demo = true;
     canRename.mockReturnValue(true);
-    projects.mockResolvedValueOnce({ rows: [project("two", "Grant"), project("one", "Thesis")], more: false })
-      .mockResolvedValue({ rows: [project("one", "Article"), project("two", "Grant")], more: false });
+    projects.mockResolvedValueOnce({ rows: [project("one", "Thesis"), project("two", "Zebra"), project("three", "Équipe")], more: false })
+      .mockResolvedValue({ rows: [project("two", "Zebra"), project("one", "apple"), project("three", "Équipe")], more: false });
     milestones.mockResolvedValue({ rows: [], more: false });
     rename.mockResolvedValue(undefined);
     render(<ResearchProjects owner="owner" />);
@@ -152,15 +152,15 @@ describe("Project rename", () => {
     fireEvent.change(brief, { target: { value: "Draft context" } });
     fireEvent.change(milestone, { target: { value: "Draft checkpoint" } });
     fireEvent.click(screen.getByRole("button", { name: "Rename project" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Project name" }), { target: { value: "  Article  " } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Project name" }), { target: { value: "  apple  " } });
     fireEvent.click(screen.getByRole("button", { name: "Save name" }));
-    expect(await screen.findByRole("heading", { name: "Article" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "apple" })).toBeVisible();
     expect(screen.getByRole("textbox", { name: "Project brief (optional)" })).toHaveValue("Draft context");
     expect(await screen.findByRole("textbox", { name: "New milestone" })).toHaveValue("Draft checkpoint");
     await waitFor(() => expect(screen.getByRole("button", { name: "Rename project" })).toHaveFocus());
     expect(picker).toHaveValue("one");
     expect(Array.from((picker as HTMLSelectElement).options, (item) => item.text)).toEqual([
-      "Choose a project", "Article", "Grant",
+      "Choose a project", "Zebra", "apple", "Équipe",
     ]);
     expect(projects).toHaveBeenCalledTimes(1);
     expect(milestones).toHaveBeenCalledTimes(1);

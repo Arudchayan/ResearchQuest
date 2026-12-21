@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Button } from "../ui/button";
 import { isDemoMode } from "../../lib/supabase";
+import { compareDemoProjectText } from "../../lib/demoSupabase";
 import {
   canEditResearchProjects, createProjectMilestone, createResearchProject, deleteProjectMilestone,
   deleteResearchProject, readProjectMilestones, readResearchProjects, restoreProjectMilestone,
@@ -470,7 +471,7 @@ function ProjectList({ owner }: { owner: string }) {
         update((data) => ({
           ...data,
           rows: data.rows.map((item) => item.id === project.id ? { ...item, name: draft.trim() } : item)
-            .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
+            .sort((a, b) => compareDemoProjectText(a.name, b.name) || compareDemoProjectText(a.id, b.id)),
         }));
       }}
       deleting={isDeleting} onDelete={() => { void handleDeleteWithUndo(project); }}

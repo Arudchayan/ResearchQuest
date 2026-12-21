@@ -88,24 +88,32 @@ test("renaming a demo project keeps unsaved fields open without saving them", as
     ? route.continue() : route.abort());
   await gotoDemoView(page, "/topics");
   await page.getByText("Projects", { exact: true }).click();
-  await page.getByRole("textbox", { name: "New project" }).fill("Project before rename");
-  await page.getByRole("button", { name: "Add project" }).click();
+  for (const title of ["Zebra", "Équipe", "Project before rename"]) {
+    await page.getByRole("textbox", { name: "New project" }).fill(title);
+    await page.getByRole("button", { name: "Add project" }).click();
+    await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  }
+  const picker = page.getByLabel("Research project", { exact: true });
+  const options = picker.getByRole("option", { name: /^(Zebra|apple|Équipe)$/ });
+  const order = ["Zebra", "apple", "Équipe"];
   const brief = page.getByRole("textbox", { name: "Project brief (optional)" });
   const milestone = page.getByRole("textbox", { name: "New milestone" });
   await brief.fill("Unsaved project context");
   await milestone.fill("Unsaved milestone");
   const rename = page.getByRole("button", { name: "Rename project" });
   await rename.press("Enter");
-  await page.getByRole("textbox", { name: "Project name" }).fill("Project after rename");
+  await page.getByRole("textbox", { name: "Project name" }).fill("apple");
   await page.getByRole("button", { name: "Save name" }).press("Enter");
-  await expect(page.getByRole("heading", { name: "Project after rename" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "apple" })).toBeVisible();
   await expect(rename).toBeFocused();
+  await expect(options).toHaveText(order);
   await expect(brief).toHaveValue("Unsaved project context");
   await expect(milestone).toHaveValue("Unsaved milestone");
 
   await page.reload();
   await page.getByText("Projects", { exact: true }).click();
-  await page.getByLabel("Research project", { exact: true }).selectOption({ label: "Project after rename" });
+  await expect(options).toHaveText(order);
+  await picker.selectOption({ label: "apple" });
   await expect(brief).toHaveValue("");
   await expect(milestone).toHaveValue("");
   await expect(page.getByText("No milestones yet.")).toBeVisible();
