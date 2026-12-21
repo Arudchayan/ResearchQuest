@@ -97,6 +97,8 @@ export default defineConfig(({ mode, command }) => {
       // Compress the same production chunks without changing browser targets or lazy routes.
       minify: "terser",
       terserOptions: {
+        // Vite defaults this on, but the build target already excludes Safari 10.
+        safari10: false,
         compress: { passes: 2 },
         format: { comments: /^!|@preserve|@license|@cc_on/i },
         maxWorkers: 2,
