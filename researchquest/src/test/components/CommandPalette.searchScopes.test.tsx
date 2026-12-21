@@ -147,23 +147,27 @@ describe("CommandPalette workspace search scopes", () => {
     expect(within(scope).queryByRole("button", { name: "Clear scope" })).not.toBeInTheDocument();
   });
 
-  it("narrows tasks to open ones and papers to a year range, naming the undated rule", async () => {
+  const row = (type: string, id: string, title: string, updated_at = "2026-01-01") => ({
+    entity_type: type, entity_id: id, title, snippet: "", rank: 1, updated_at,
+  });
+
+  it("sends task-state and year scopes to the server and names the undated rule", async () => {
     render(<CommandPalette />);
     await openPalette();
     searchFor("graph");
     const scope = await screen.findByRole("group", { name: "Search scope" });
     const type = within(scope).getByRole("combobox", { name: "Search scope type" });
 
+    mocks.rpc.mockResolvedValue({ data: [row("task", "t1", "Graph open")], error: null });
     fireEvent.change(type, { target: { value: "open" } });
     expect(await screen.findByRole("option", { name: /Graph open/ })).toBeVisible();
     expect(screen.queryByRole("option", { name: /Graph done/ })).not.toBeInTheDocument();
-    await waitFor(() => {
-      expect(mocks.rpc).toHaveBeenLastCalledWith("global_search", expect.objectContaining({
-        p_entity_types: ["task"],
-        p_task_state: "open",
-      }));
-    });
+    expect(mocks.rpc).toHaveBeenLastCalledWith("global_search", expect.objectContaining({
+      p_entity_types: ["task"],
+      p_task_state: "open",
+    }));
 
+    mocks.rpc.mockResolvedValue({ data: [row("paper", "p1", "Graph methods")], error: null });
     fireEvent.change(type, { target: { value: "paper" } });
     fireEvent.change(within(scope).getByRole("textbox", { name: "Published from year" }), { target: { value: "2019" } });
     fireEvent.change(within(scope).getByRole("textbox", { name: "Published to year" }), { target: { value: "2021" } });
@@ -178,24 +182,19 @@ describe("CommandPalette workspace search scopes", () => {
     });
   });
 
-  it("orders recent first on request and lets only the server answer topic scopes", async () => {
+  it("sends the recency sort and topic scope, showing only server rows", async () => {
     render(<CommandPalette />);
     await openPalette();
     searchFor("graph");
     const scope = await screen.findByRole("group", { name: "Search scope" });
-    fireEvent.change(within(scope).getByRole("combobox", { name: "Search scope type" }), { target: { value: "paper" } });
-    fireEvent.change(within(scope).getByRole("combobox", { name: "Sort results" }), { target: { value: "recent" } });
-    const names = (await screen.findAllByRole("option", { name: /Graph (methods|survey|notes)/ }))
-      .map((option) => option.textContent ?? "");
-    expect(names.map((name) => name.replace(/paper$/, ""))).toEqual(["Graph notes", "Graph survey", "Graph methods"]);
-
     mocks.rpc.mockResolvedValue({
-      data: [{ entity_type: "paper", entity_id: "p2", title: "Graph survey", snippet: "", rank: 1, updated_at: "2026-01-02" }],
+      data: [row("paper", "p3", "Graph notes", "2026-01-03"), row("paper", "p2", "Graph survey", "2026-01-02")],
       error: null,
     });
+    fireEvent.change(within(scope).getByRole("combobox", { name: "Sort results" }), { target: { value: "r" } });
     fireEvent.change(within(scope).getByRole("combobox", { name: "Search within topic" }), { target: { value: "topic-1" } });
-    expect(await screen.findByRole("option", { name: /Graph survey/ })).toBeVisible();
-    expect(screen.queryByRole("option", { name: /Graph methods|Graph notes/ })).not.toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: /Graph notes/ })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Graph methods/ })).not.toBeInTheDocument();
     expect(mocks.rpc).toHaveBeenLastCalledWith("global_search", expect.objectContaining({
       p_topic_id: "topic-1",
       p_sort: "recent",

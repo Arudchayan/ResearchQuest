@@ -1276,28 +1276,13 @@ export const demoSupabase = {
       // Fields are [text, weight, label]; titles outweigh tags/authors, which
       // outweigh body text, so a long body cannot beat an exact title.
       type Field = [text: string, weight: number, label: SearchRow["matched_field"]];
-      const hits = (text: string): boolean => {
-        const norm = normalizePhraseText(text);
-        return (phrases.length > 0 || terms.length > 0) &&
-          phrases.every((phrase) => phrase.test(norm)) && terms.every((term) => norm.includes(term));
-      };
-      const countOf = (flat: string, term: string): number => {
-        let count = 0;
-        let index = flat.indexOf(term);
-        while (index !== -1) {
-          count++;
-          index = flat.indexOf(term, index + term.length);
-        }
-        return count;
-      };
+      const hits = (norm: string) =>
+        phrases.every((phrase) => phrase.test(norm)) && terms.every((term) => norm.includes(term));
       const excerpt = (text: string): string => {
         const flat = normalizePhraseText(text);
-        const positions = [
-          ...terms.map((term) => flat.indexOf(term)),
-          ...phrases.map((phrase) => phrase.exec(flat)?.index ?? -1),
-        ].filter((index) => index >= 0);
-        const start = Math.max(Math.min(...positions, flat.length) - 60, 0);
-        return text.slice(start, start + 200);
+        const at = [...terms.map((t) => flat.indexOf(t)), ...phrases.map((r) => r.exec(flat)?.index ?? -1)]
+          .filter((i) => i >= 0);
+        return text.slice(Math.max(Math.min(...at, flat.length) - 60, 0)).slice(0, 200);
       };
       const consider = (
         entity_type: SearchRow["entity_type"],
@@ -1316,7 +1301,7 @@ export const demoSupabase = {
         for (const [text, weight] of fields) {
           const norm = normalizePhraseText(text);
           for (const term of terms) {
-            const count = countOf(norm, term);
+            const count = norm.split(term).length - 1;
             rank += weight * (count / (count + 1));
           }
           for (const phrase of phrases) {
@@ -1324,7 +1309,7 @@ export const demoSupabase = {
           }
         }
         if (rank <= 0) return;
-        const matched = fields.find(([text]) => hits(text))?.[2] ?? "body";
+        const matched = fields.find(([text]) => hits(normalizePhraseText(text)))?.[2] ?? "body";
         scored.push({
           entity_type,
           entity_id: String(row.id),
@@ -1335,59 +1320,39 @@ export const demoSupabase = {
           matched_field: matched,
         });
       };
-      const wants = (type: SearchRow["entity_type"]) => !types || types.includes(type);
       const tagText = (value: unknown) =>
         Array.isArray(value) ? (value as unknown[]).map(String).join(" ") : "";
-      const noteLinks = topicId ? linked("topic_notes", "note_id") : null;
-      for (const row of wants("note") ? tables.notes ?? [] : []) {
-        if (row.user_id !== userId || (noteLinks && !noteLinks.has(String(row.id)))) continue;
-        const body = String(row.markdown_body ?? "");
-        consider("note", row, String(row.title ?? "Untitled"), body, [
-          [String(row.title ?? ""), 1, "title"],
-          [tagText(row.tags), 0.4, "tag"],
-          [body, 0.2, "body"],
-        ]);
-      }
       const paperLinks = topicId ? linked("topic_papers", "paper_id") : null;
-      for (const row of wants("paper") ? tables.papers ?? [] : []) {
-        if (row.user_id !== userId || (paperLinks && !paperLinks.has(String(row.id)))) continue;
-        if (from !== null || to !== null) {
-          const year = /^\d{4}/.exec(String(row.publication_date ?? ""));
-          if (!year || Number(year[0]) < (from ?? 0) || Number(year[0]) > (to ?? 9999)) continue;
-        }
-        const abstract = String(row.abstract ?? "");
-        consider("paper", row, String(row.title ?? ""), abstract, [
-          [String(row.title ?? ""), 1, "title"],
-          [tagText(row.authors), 0.4, "author"],
-          [abstract, 0.2, "body"],
-        ]);
-      }
+      const noteLinks = topicId ? linked("topic_notes", "note_id") : null;
       const ideaLinks = topicId ? linked("topic_ideas", "idea_id") : null;
-      for (const row of wants("idea") ? tables.ideas ?? [] : []) {
-        if (row.user_id !== userId || (ideaLinks && !ideaLinks.has(String(row.id)))) continue;
-        const description = String(row.description ?? "");
-        consider("idea", row, String(row.title ?? ""), description, [
-          [String(row.title ?? ""), 1, "title"],
-          [description, 0.2, "body"],
-        ]);
-      }
+      const inYears = (row: Row) => {
+        if (from === null && to === null) return true;
+        const year = /^\d{4}/.exec(String(row.publication_date ?? ""));
+        return !!year && Number(year[0]) >= (from ?? 0) && Number(year[0]) <= (to ?? 9999);
+      };
       // Tasks and topics have no topic link, so a topic scope excludes them.
-      for (const row of wants("task") && !topicId ? tables.tasks ?? [] : []) {
-        if (row.user_id !== userId) continue;
-        if (taskState && (taskState === "completed") !== !!row.completed) continue;
-        const description = String(row.description ?? "");
-        consider("task", row, String(row.title ?? ""), description, [
-          [String(row.title ?? ""), 1, "title"],
-          [description, 0.2, "body"],
-        ]);
-      }
-      for (const row of wants("topic") && !topicId ? tables.topics ?? [] : []) {
-        if (row.user_id !== userId) continue;
-        const description = String(row.description ?? "");
-        consider("topic", row, String(row.name ?? ""), description, [
-          [String(row.name ?? ""), 1, "title"],
-          [description, 0.2, "body"],
-        ]);
+      const sources: Array<[SearchRow["entity_type"], string, Set<string> | null]> = [
+        ["note", "notes", noteLinks],
+        ["paper", "papers", paperLinks],
+        ["idea", "ideas", ideaLinks],
+        ["task", "tasks", topicId ? new Set() : null],
+        ["topic", "topics", topicId ? new Set() : null],
+      ];
+      for (const [type, table, links] of sources) {
+        if (types && !types.includes(type)) continue;
+        for (const row of tables[table] ?? []) {
+          if (row.user_id !== userId || (links && !links.has(String(row.id)))) continue;
+          if (type === "paper" && !inYears(row)) continue;
+          if (type === "task" && taskState && (taskState === "completed") !== !!row.completed) continue;
+          const title = String(row.title ?? row.name ?? "");
+          const body = String(row.markdown_body ?? row.abstract ?? row.description ?? "");
+          const extra = type === "note" ? [tagText(row.tags), "tag"] : type === "paper" ? [tagText(row.authors), "author"] : null;
+          consider(type, row, title || (type === "note" ? "Untitled" : ""), body, [
+            [title, 1, "title"],
+            ...(extra ? [[extra[0], 0.4, extra[1]] as Field] : []),
+            [body, 0.2, "body"],
+          ]);
+        }
       }
       // Same final policy as the SQL ORDER BY: optional recency, rank, then a
       // stable type/id tie-break so equal rows never reorder between reads.

@@ -59,26 +59,25 @@ interface SearchEntry {
   tags?: string[];
   /** Paper authors, indexed for the local fallback. */
   authors?: string[];
-  /** Scope facets: task completion, paper publication year, last update. */
-  completed?: boolean;
-  year?: number | null;
-  updatedAt?: string;
 }
 
+const MATCH_LABELS = {
+  tag: "Tag matched",
+  author: "Author matched",
+  phrase: "Exact phrase matched in text",
+  body: "Matched in text",
+};
 const SCOPE_OPTIONS = [
-  { value: "all", label: "All types" },
-  { value: "note", label: "Notes" },
-  { value: "paper", label: "Papers" },
-  { value: "idea", label: "Ideas" },
-  { value: "task", label: "Tasks" },
-  { value: "open", label: "Open tasks" },
-  { value: "completed", label: "Completed tasks" },
-  { value: "topic", label: "Topics" },
+  ["all", "All types"],
+  ["note", "Notes"],
+  ["paper", "Papers"],
+  ["idea", "Ideas"],
+  ["task", "Tasks"],
+  ["open", "Open tasks"],
+  ["completed", "Completed tasks"],
+  ["topic", "Topics"],
 ] as const;
-type ScopeValue = (typeof SCOPE_OPTIONS)[number]["value"];
-
-const scopeFieldClass =
-  "rounded-md border border-border-subtle bg-bg-surface px-2 py-1 text-xs text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
+type ScopeValue = (typeof SCOPE_OPTIONS)[number][0];
 
 /** A four-digit year typed into a bound field, or undefined while empty or partial. */
 function parseYear(value: string): number | undefined {
@@ -93,8 +92,6 @@ function paperEntry(paper: Paper): SearchEntry {
     doi: paper.doi,
     body: paper.abstract,
     authors: paper.authors,
-    year: parseYear(paper.publication_date?.slice(0, 4) ?? "") ?? null,
-    updatedAt: paper.updated_at,
   };
 }
 
@@ -261,17 +258,8 @@ function SearchResultsGroup({ entries, onSelect }: {
               {entry.snippet && (
                 <span className="command-palette-snippet">{entry.snippet}</span>
               )}
-              {entry.matched === "tag" && (
-                <span className="command-palette-snippet">Tag matched</span>
-              )}
-              {entry.matched === "author" && (
-                <span className="command-palette-snippet">Author matched</span>
-              )}
-              {entry.matched === "phrase" && (
-                <span className="command-palette-snippet">Exact phrase matched in text</span>
-              )}
-              {entry.matched === "body" && (
-                <span className="command-palette-snippet">Matched in text</span>
+              {entry.matched && (
+                <span className="command-palette-snippet">{MATCH_LABELS[entry.matched]}</span>
               )}
               <span className="text-xs text-text-tertiary capitalize">
                 {entry.type}
@@ -404,34 +392,18 @@ export function CommandPaletteIndex({
     onActionClose();
   };
 
-  const handleSelectNote = (note: any) => {
-    setSelectedNote(note);
-    navigateToView("notes", `/notes/${note.id}`);
-    onActionClose();
-  };
-
-  const handleSelectPaper = (paper: any) => {
-    setSelectedPaper(paper);
-    navigateToView("papers", `/papers/${paper.id}`);
-    onActionClose();
-  };
-
-  const handleSelectIdea = (idea: any) => {
-    setSelectedIdea(idea);
-    navigateToView("ideas", `/ideas/${idea.id}`);
-    onActionClose();
-  };
-
-  const handleSelectTask = (task: any) => {
-    setSelectedTask(task);
-    navigateToView("tasks", `/tasks/${task.id}`);
-    onActionClose();
-  };
-
-  const handleSelectTopic = (topic: any) => {
-    setSelectedTopic(topic);
-    navigateToView("topics", `/topics/${topic.id}`);
-    onActionClose();
+  // Honest "New X" actions: create the entity for real, then deep-link to it.
+  // (The crud hooks own their success/error toasts.)
+  const openEntry = (type: SearchEntryType, item: { id: string }) => {
+    const [select, view] = {
+      note: [setSelectedNote, "notes"],
+      paper: [setSelectedPaper, "papers"],
+      idea: [setSelectedIdea, "ideas"],
+      task: [setSelectedTask, "tasks"],
+      topic: [setSelectedTopic, "topics"],
+    }[type] as [(entity: never) => void, AppView];
+    select(item as never);
+    navigateToView(view, `/${view}/${item.id}`);
   };
 
   // Honest "New X" actions: create the entity for real, then deep-link to it.
@@ -442,41 +414,25 @@ export function CommandPaletteIndex({
       ...(trimmed ? { title: trimmed } : {}),
       markdown_body: trimmed ?? "",
     });
-    if (created) {
-      setSelectedNote(created);
-      navigateToView("notes", `/notes/${created.id}`);
-    }
+    if (created) openEntry("note", created);
     onActionClose();
   };
 
   const handleCreateIdea = async (title?: string) => {
-    const created = await createIdea({
-      title: title?.trim() ? title.trim() : "Untitled Idea",
-    });
-    if (created) {
-      setSelectedIdea(created);
-      navigateToView("ideas", `/ideas/${created.id}`);
-    }
+    const created = await createIdea({ title: title?.trim() || "Untitled Idea" });
+    if (created) openEntry("idea", created);
     onActionClose();
   };
 
   const handleCreateTask = async (title?: string) => {
-    const created = await createTask({
-      title: title?.trim() ? title.trim() : "Untitled Task",
-    });
-    if (created) {
-      setSelectedTask(created);
-      navigateToView("tasks", `/tasks/${created.id}`);
-    }
+    const created = await createTask({ title: title?.trim() || "Untitled Task" });
+    if (created) openEntry("task", created);
     onActionClose();
   };
 
-  const selectEntry = (entry: SearchEntry) => {
-    if (entry.type === "note") handleSelectNote(entry.item);
-    if (entry.type === "paper") handleSelectPaper(entry.item);
-    if (entry.type === "idea") handleSelectIdea(entry.item);
-    if (entry.type === "task") handleSelectTask(entry.item);
-    if (entry.type === "topic") handleSelectTopic(entry.item);
+  const selectEntry = ({ type, item }: SearchEntry) => {
+    openEntry(type, item);
+    onActionClose();
   };
 
   const toggleTheme = () => {
@@ -565,7 +521,6 @@ export function CommandPaletteIndex({
       label: note.title || "Untitled Note",
       body: note.markdown_body,
       tags: note.tags,
-      updatedAt: note.updated_at,
     })),
     ...papers.filter((paper) => paper.id !== remotePaper?.id).map(paperEntry),
     ...(remotePaper ? [paperEntry(remotePaper)] : []),
@@ -574,22 +529,18 @@ export function CommandPaletteIndex({
       item: idea,
       label: idea.title || "Untitled Idea",
       body: idea.description,
-      updatedAt: idea.updated_at,
     })),
     ...tasks.map((task) => ({
       type: "task" as const,
       item: task,
       label: task.title || "Untitled Task",
       body: task.description,
-      completed: task.completed,
-      updatedAt: task.updated_at,
     })),
     ...topicsArray.map((topic) => ({
       type: "topic" as const,
       item: topic,
       label: topic.name || "Untitled Topic",
       body: topic.description,
-      updatedAt: topic.updated_at,
     })),
   ], [notes, papers, ideas, tasks, topicsArray, remotePaper]);
 
@@ -598,18 +549,12 @@ export function CommandPaletteIndex({
     const isExactDoi = (entry: SearchEntry) =>
       !!(doiQuery && entry.doi && normalizeDoi(entry.doi) === doiQuery);
     if (parsedQuery.unclosedQuote) return [];
-    const inScope = (entry: SearchEntry) => {
-      // Topic membership lives on the server, so local matches cannot honour it.
-      if (scope.topicId) return false;
-      if (scope.entityTypes && !scope.entityTypes.includes(entry.type)) return false;
-      if (scope.taskState && (scope.taskState === "completed") !== !!entry.completed) return false;
-      if (entry.type === "paper" && (years.from !== undefined || years.to !== undefined)) {
-        return entry.year != null && entry.year >= (years.from ?? 0) && entry.year <= (years.to ?? 9999);
-      }
-      return true;
-    };
-    const byRecency = (a: SearchEntry, b: SearchEntry) =>
-      (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "");
+    // Only the type scope is applied locally. Topic, task state, year and
+    // recency facets need server data, so unsettled or limited searches show
+    // nothing rather than rows that ignore the scope.
+    const inScope = (entry: SearchEntry) =>
+      !scope.topicId && !scope.taskState && !recent && years.from === undefined &&
+      years.to === undefined && (!scope.entityTypes || scope.entityTypes.includes(entry.type));
     const clientEntries = index
       .filter(inScope)
       .map((entry) => {
@@ -618,7 +563,7 @@ export function CommandPaletteIndex({
         return { entry: matched ? { ...entry, matched } : entry, score };
       })
       .filter(({ score }) => score >= 0)
-      .sort((a, b) => (recent ? byRecency(a.entry, b.entry) : 0) || b.score - a.score)
+      .sort((a, b) => b.score - a.score)
       .slice(0, SEARCH_PAGE_SIZE)
       .map(({ entry }) => entry);
     if (!serverRows) return clientEntries;
@@ -633,7 +578,6 @@ export function CommandPaletteIndex({
         item: byKey.get(`${type}:${row.entity_id}`) ?? { id: row.entity_id },
         label: row.title || `Untitled ${type}`,
         snippet: row.snippet,
-        updatedAt: row.updated_at,
         ...(row.matched_field === "tag" || row.matched_field === "author" || row.matched_field === "body"
           ? { matched: row.matched_field }
           : {}),
@@ -659,7 +603,6 @@ export function CommandPaletteIndex({
         (!doiQuery || entry.type === "task" || entry.type === "topic" || isExactDoi(entry)),
     );
     const merged = [...annotated, ...extras];
-    if (recent) merged.sort(byRecency);
     if (doiQuery) {
       // An exact identifier outranks generic text hits, even when they arrive later.
       const paperIds = new Set(clientEntries.filter(isExactDoi).map(({ item }) => item.id));
@@ -706,76 +649,50 @@ export function CommandPaletteIndex({
             data-search-scope=""
             role="group"
             aria-label="Search scope"
-            className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-3 py-2"
             onKeyDown={(event) => {
               // Keep arrow keys for the controls; Escape still closes the palette.
               if (event.key !== "Escape") event.stopPropagation();
             }}
           >
-            <select
-              aria-label="Search scope type"
-              className={scopeFieldClass}
-              value={scopeType}
-              onChange={(event) => changeScope(() => setScopeType(event.target.value as ScopeValue))}
-            >
-              {SCOPE_OPTIONS.map(({ value, label }) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-            <select
-              aria-label="Search within topic"
-              className={scopeFieldClass}
-              value={scopeTopic}
-              onChange={(event) => changeScope(() => setScopeTopic(event.target.value))}
-            >
-              <option value="">Any topic</option>
-              {topicsArray.map((topic) => (
-                <option key={topic.id} value={topic.id}>{topic.name}</option>
-              ))}
-            </select>
-            <select
-              aria-label="Sort results"
-              className={scopeFieldClass}
-              value={recent ? "recent" : "relevance"}
-              onChange={(event) => changeScope(() => setRecent(event.target.value === "recent"))}
-            >
-              <option value="relevance">Best match</option>
-              <option value="recent">Recently updated</option>
-            </select>
-            {scopeType === "paper" && (
-              <>
-                <input
-                  aria-label="Published from year"
-                  className={`${scopeFieldClass} w-20`}
-                  inputMode="numeric"
-                  maxLength={4}
-                  placeholder="From"
-                  value={yearFrom}
-                  onChange={(event) => changeScope(() => setYearFrom(event.target.value))}
-                />
-                <input
-                  aria-label="Published to year"
-                  className={`${scopeFieldClass} w-20`}
-                  inputMode="numeric"
-                  maxLength={4}
-                  placeholder="To"
-                  value={yearTo}
-                  onChange={(event) => changeScope(() => setYearTo(event.target.value))}
-                />
-              </>
-            )}
+            {([
+              ["Search scope type", scopeType, (v: string) => setScopeType(v as ScopeValue), SCOPE_OPTIONS],
+              ["Search within topic", scopeTopic, setScopeTopic,
+                [["", "Any topic"], ...topicsArray.map((t) => [t.id, t.name])]],
+              ["Sort results", recent ? "r" : "", (v: string) => setRecent(!!v),
+                [["", "Best match"], ["r", "Recently updated"]]],
+            ] as const).map(([label, value, set, options]) => (
+              <select
+                key={label}
+                aria-label={label}
+                value={value}
+                onChange={(event) => changeScope(() => set(event.target.value))}
+              >
+                {options.map(([id, name]) => (
+                  <option key={id} value={id}>{name}</option>
+                ))}
+              </select>
+            ))}
+            {scopeType === "paper" &&
+              ([["from", yearFrom, setYearFrom], ["to", yearTo, setYearTo]] as const).map(
+                ([edge, value, set]) => (
+                  <input
+                    key={edge}
+                    aria-label={`Published ${edge} year`}
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder={edge}
+                    value={value}
+                    onChange={(event) => changeScope(() => set(event.target.value))}
+                  />
+                ),
+              )}
             {scoped && (
-              <button type="button" className="text-xs underline" onClick={clearScope}>
+              <button type="button" onClick={clearScope}>
                 Clear scope
               </button>
             )}
-            {scopeTopic && (
-              <span className="command-palette-snippet w-full">
-                Topic scope shows linked notes, papers and ideas.
-              </span>
-            )}
             {(years.from !== undefined || years.to !== undefined) && (
-              <span className="command-palette-snippet w-full">
+              <span className="command-palette-snippet">
                 Papers without a publication year are excluded.
               </span>
             )}

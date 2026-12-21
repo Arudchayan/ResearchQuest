@@ -332,12 +332,12 @@ export async function serverSearch(
       search_user_id: userId,
       search_query: query,
       limit_count: 20,
-      ...(scope.entityTypes && { p_entity_types: scope.entityTypes }),
-      ...(scope.taskState && { p_task_state: scope.taskState }),
-      ...(scope.topicId && { p_topic_id: scope.topicId }),
-      ...(scope.publishedFrom != null && { p_published_from: scope.publishedFrom }),
-      ...(scope.publishedTo != null && { p_published_to: scope.publishedTo }),
-      ...(scope.sort && { p_sort: scope.sort }),
+      p_entity_types: scope.entityTypes,
+      p_task_state: scope.taskState,
+      p_topic_id: scope.topicId,
+      p_published_from: scope.publishedFrom,
+      p_published_to: scope.publishedTo,
+      p_sort: scope.sort,
     });
     return result?.error || !Array.isArray(result?.data) ? null : result.data;
   } catch {
