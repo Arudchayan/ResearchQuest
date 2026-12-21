@@ -25,6 +25,8 @@ interface TopicQuestRow extends TopicQuestWithTopic {
   };
 }
 
+const MAX_PROGRESS_ATTEMPTS = 5;
+
 const TOPIC_SELECT =
   "*, topic_notes(count), topic_papers(count), topic_ideas(count)";
 
@@ -111,6 +113,18 @@ function mapQuestRow(row: TopicQuestRow): TopicQuestWithTopic {
     updated_at: row.updated_at,
     ...(resolvedTopic ? { topic: resolvedTopic } : {}),
   };
+}
+
+/** A delayed mutation or CAS re-read cannot rewind this quest's visible progress. */
+function applyQuestProgress(quests: TopicQuestWithTopic[], incoming: TopicQuestWithTopic): TopicQuestWithTopic[] {
+  const current = quests.find(q => q.id === incoming.id);
+  if (!current || current.user_id !== incoming.user_id ||
+      (current.status !== "active" && incoming.status === "active") ||
+      current.progress_count > incoming.progress_count ||
+      (current.progress_count === incoming.progress_count &&
+        current.status === incoming.status &&
+        Date.parse(current.updated_at) > Date.parse(incoming.updated_at))) return quests;
+  return quests.map(q => q === current ? incoming : q);
 }
 
 function getDueDate(daysAhead: number): string {
@@ -458,42 +472,55 @@ export function useTopics(
         (quest) => quest.topic_id === topicId && quest.status === "active",
       );
       if (!active) return;
-      const nextProgress = Math.min(
-        active.progress_count + 1,
-        active.target_count,
-      );
-      const nextStatus =
-        nextProgress >= active.target_count ? "completed" : active.status;
+      // Compare-and-set on the progress we read: a concurrent increment from
+      // another tab makes this update match no row, so we re-read the stored
+      // quest and apply our increment on top of it instead of overwriting it.
+      let base: TopicQuestWithTopic = active;
+      let data: unknown = null;
+      let nextStatus = base.status;
+      for (let attempt = 0; attempt < MAX_PROGRESS_ATTEMPTS && !data; attempt += 1) {
+        if (base.status !== "active" || base.progress_count >= base.target_count) return;
+        const nextProgress = Math.min(base.progress_count + 1, base.target_count);
+        nextStatus = nextProgress >= base.target_count ? "completed" : base.status;
 
-      const { data, error: progressError } = await supabase
-        .from("topic_quests")
-        .update({
-          progress_count: nextProgress,
-          status: nextStatus,
-        })
-        .eq("id", active.id)
-        .select("*, topics(id, name, updated_at)")
-        .single();
+        const { data: updated, error: progressError } = await supabase
+          .from("topic_quests")
+          .update({
+            progress_count: nextProgress,
+            status: nextStatus,
+          })
+          .eq("id", active.id)
+          .eq("status", "active")
+          .eq("progress_count", base.progress_count)
+          .select("*, topics(id, name, updated_at)")
+          .maybeSingle();
 
-      if (progressError) {
-        logger.error(
-          "Failed to update quest progress:",
-          progressError.message || "Unknown error",
-        );
-        return;
+        if (progressError) {
+          logger.error(
+            "Failed to update quest progress:",
+            progressError.message || "Unknown error",
+          );
+          return;
+        }
+        if (updated) {
+          data = updated;
+          break;
+        }
+
+        const { data: fresh, error: freshError } = await supabase
+          .from("topic_quests")
+          .select("*, topics(id, name, updated_at)")
+          .eq("id", active.id)
+          .maybeSingle();
+        if (freshError || !fresh) return;
+        base = mapQuestRow(fresh as TopicQuestRow);
+        const freshQuest = base;
+        setQuests((prev) => applyQuestProgress(prev, freshQuest));
       }
 
       if (data) {
         const quest = mapQuestRow(data as TopicQuestRow);
-        setQuests((prev) => {
-          const existingIndex = prev.findIndex((q) => q.id === quest.id);
-          if (existingIndex === -1) {
-            return [quest, ...prev];
-          }
-          const updated = [...prev];
-          updated[existingIndex] = quest;
-          return updated;
-        });
+        setQuests((prev) => applyQuestProgress(prev, quest));
         if (nextStatus === "completed") {
           await awardXP(
             userId,
@@ -619,9 +646,12 @@ export function useTopics(
         user_id: userId,
       };
 
-      const { error: upsertError } = await supabase
+      // ON CONFLICT DO NOTHING: only a genuinely new junction row is returned,
+      // so a link another tab already created never double-counts.
+      const { data: insertedRows, error: upsertError } = await supabase
         .from(table)
-        .upsert(payload, { onConflict: `topic_id,${column}` });
+        .upsert(payload, { onConflict: `topic_id,${column}`, ignoreDuplicates: true })
+        .select(column);
 
       if (upsertError) {
         logger.error(
@@ -632,13 +662,18 @@ export function useTopics(
         return false;
       }
 
-      adjustCounts(topicId, { [entityType]: 1 });
-
       const cacheKey = `${userId}:${entityType}:${entityId}`;
       const cached = globalLinkCache.get(cacheKey) || [];
       if (!cached.includes(topicId)) {
         globalLinkCache.set(cacheKey, [...cached, topicId]);
       }
+
+      if (!insertedRows || insertedRows.length === 0) {
+        toast.info("Already linked to this topic");
+        return true;
+      }
+
+      adjustCounts(topicId, { [entityType]: 1 });
 
       await incrementQuestProgress(topicId);
       await awardXP(
@@ -661,12 +696,13 @@ export function useTopics(
       const table = ENTITY_TABLE[entityType];
       const column = ENTITY_COLUMN[entityType];
 
-      const { error: deleteError } = await supabase
+      const { data: removedRows, error: deleteError } = await supabase
         .from(table)
         .delete()
         .eq("topic_id", topicId)
         .eq(column, entityId)
-        .eq("user_id", userId);
+        .eq("user_id", userId)
+        .select(column);
 
       if (deleteError) {
         logger.error(
@@ -677,7 +713,11 @@ export function useTopics(
         return false;
       }
 
-      adjustCounts(topicId, { [entityType]: -1 });
+      // Only a row this call actually removed lowers the count; a link another
+      // tab already removed leaves the total untouched.
+      if (removedRows && removedRows.length > 0) {
+        adjustCounts(topicId, { [entityType]: -removedRows.length });
+      }
 
       const cacheKey = `${userId}:${entityType}:${entityId}`;
       const cached = globalLinkCache.get(cacheKey);
