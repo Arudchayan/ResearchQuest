@@ -247,16 +247,16 @@ export function TopicsView() {
       const timeoutId = setTimeout(() => {
         pendingDeletionsRef.current.delete(topicId);
 
-        // Remove from hidden state before actual deletion to avoid flashing if Supabase takes time
-        setHiddenTopicIds((prev) => {
-          const next = new Set(prev);
-          next.delete(topicId);
-          return next;
-        });
-
-        // Execute real DB deletion
-        void deleteTopic(topicId);
+        // Stay hidden until the deletion settles: on success the store has
+        // dropped the row; on failure the topic reappears with the error toast.
+        const release = () =>
+          setHiddenTopicIds((prev) => {
+            const next = new Set(prev);
+            next.delete(topicId);
+            return next;
+          });
         toast.dismiss(toastId);
+        void deleteTopic(topicId).then(release, release);
       }, UNDO_WINDOW_MS);
 
       pendingDeletionsRef.current.set(topicId, timeoutId);

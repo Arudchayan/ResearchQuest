@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ResearchProjects from "../../components/projects/ResearchProjects";
 
-const { projects, milestones, canRename, rename, lib, toastSuccess } = vi.hoisted(() => ({
+const { projects, milestones, canRename, rename, lib, toastSuccess, mode } = vi.hoisted(() => ({
   projects: vi.fn(), milestones: vi.fn(), canRename: vi.fn(), rename: vi.fn(), toastSuccess: vi.fn(),
+  mode: { demo: false },
   lib: {
     createResearchProject: vi.fn(), deleteResearchProject: vi.fn(), restoreResearchProject: vi.fn(),
     createProjectMilestone: vi.fn(), setMilestoneCompleted: vi.fn(),
@@ -13,8 +14,13 @@ const { projects, milestones, canRename, rename, lib, toastSuccess } = vi.hoiste
 vi.mock("../../lib/researchProjects", () => ({
   readResearchProjects: projects, readProjectMilestones: milestones,
   canEditResearchProjects: canRename, renameResearchProject: rename, ...lib,
+  PROJECT_BRIEF_LIMIT: 1000,
   projectStatusLabels: { active: "Active", completed: "Completed", archived: "Archived" },
   isProjectStatus: (value: unknown) => value === "active" || value === "completed" || value === "archived",
+}));
+vi.mock("../../lib/supabase", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../lib/supabase")>(),
+  get isDemoMode() { return mode.demo; },
 }));
 vi.mock("sonner", () => ({ toast: { success: toastSuccess, dismiss: vi.fn() } }));
 
@@ -29,6 +35,7 @@ function openProjects() {
 }
 
 beforeEach(() => {
+  mode.demo = false;
   canRename.mockReset().mockReturnValue(false);
   rename.mockReset();
   projects.mockReset();
@@ -129,6 +136,36 @@ describe("Project rename", () => {
     expect(rename).toHaveBeenCalledTimes(2);
     expect(rename).toHaveBeenLastCalledWith("owner", project("one", "Thesis"), "Revised thesis");
   });
+  it("renames a demo project without clearing its open drafts or losing focus", async () => {
+    mode.demo = true;
+    canRename.mockReturnValue(true);
+    projects.mockResolvedValueOnce({ rows: [project("one", "Thesis"), project("two", "Zebra"), project("three", "Équipe")], more: false })
+      .mockResolvedValue({ rows: [project("two", "Zebra"), project("one", "apple"), project("three", "Équipe")], more: false });
+    milestones.mockResolvedValue({ rows: [], more: false });
+    rename.mockResolvedValue(undefined);
+    render(<ResearchProjects owner="owner" />);
+    openProjects();
+    const picker = await screen.findByRole("combobox", { name: "Research project" });
+    fireEvent.change(picker, { target: { value: "one" } });
+    const brief = screen.getByRole("textbox", { name: "Project brief (optional)" });
+    const milestone = await screen.findByRole("textbox", { name: "New milestone" });
+    fireEvent.change(brief, { target: { value: "Draft context" } });
+    fireEvent.change(milestone, { target: { value: "Draft checkpoint" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rename project" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Project name" }), { target: { value: "  apple  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    expect(await screen.findByRole("heading", { name: "apple" })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Project brief (optional)" })).toHaveValue("Draft context");
+    expect(await screen.findByRole("textbox", { name: "New milestone" })).toHaveValue("Draft checkpoint");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Rename project" })).toHaveFocus());
+    expect(picker).toHaveValue("one");
+    expect(Array.from((picker as HTMLSelectElement).options, (item) => item.text)).toEqual([
+      "Choose a project", "Zebra", "apple", "Équipe",
+    ]);
+    expect(projects).toHaveBeenCalledTimes(1);
+    expect(milestones).toHaveBeenCalledTimes(1);
+  });
+
 });
 
 type Toast = { action: { label: string; onClick: () => Promise<void> } };
@@ -204,6 +241,29 @@ describe("Project and milestone editing", () => {
     await undoLast();
     expect(await screen.findByRole("checkbox", { name: "Submit" })).toBeVisible();
     expect(lib.restoreProjectMilestone).toHaveBeenCalledWith("owner", added);
+  });
+
+  it.each(["picker", "milestone row"] as const)("settles a pending milestone deletion with focus on the %s", async (destination) => {
+    const row = milestone("a", "Submit", false, "2026-01-03");
+    projects.mockResolvedValue({ rows: [project("one", "Thesis")], more: false });
+    milestones.mockResolvedValue({ rows: [row], more: false });
+    let finish!: () => void;
+    lib.deleteProjectMilestone.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
+
+    render(<ResearchProjects owner="owner" />);
+    openProjects();
+    const picker = await screen.findByRole("combobox", { name: "Research project" });
+    fireEvent.change(picker, { target: { value: "one" } });
+    const remove = await screen.findByRole("button", { name: "Delete milestone Submit" });
+    remove.focus();
+    fireEvent.click(remove);
+    expect(lib.deleteProjectMilestone).toHaveBeenCalledWith("owner", row);
+    (destination === "picker" ? picker : screen.getByRole("checkbox", { name: "Submit" })).focus();
+
+    await act(async () => { finish(); });
+    expect(screen.getByText("No milestones yet.")).toBeVisible();
+    expect(destination === "picker" ? picker : screen.getByRole("textbox", { name: "New milestone" })).toHaveFocus();
+    expect(toastSuccess).toHaveBeenCalledWith("Milestone deleted", expect.anything());
   });
 
   it("deletes a project with its milestones and undo restores the same snapshot", async () => {
