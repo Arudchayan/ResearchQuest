@@ -128,8 +128,9 @@ export function PaperDetailView({
   ]);
 
   const handleSave = async () => {
+    const base = baselineRef.current;
     const identifiers = checkPaperIdentifierEdit(
-      paper,
+      { id: paper.id, doi: base.doi, source_url: base.url },
       editedDoi,
       editedUrl,
       useAppStore.getState().papers,
@@ -137,9 +138,8 @@ export function PaperDetailView({
     setIdentifierErrors(identifiers.errors);
     if (identifiers.errors.doi || identifiers.errors.url) return;
 
-    const base = baselineRef.current;
     const updates: Partial<Paper> = {
-      title: editedTitle,
+      ...(editedTitle !== base.title ? { title: editedTitle } : {}),
       ...(editedAuthors !== base.authors
         ? { authors: parseManualAuthors(editedAuthors) }
         : {}),
@@ -150,6 +150,10 @@ export function PaperDetailView({
       ...identifiers.updates,
     };
 
+    if (Object.keys(updates).length === 0) {
+      setIsEditing(false);
+      return;
+    }
     const success = await onUpdate(paper.id, updates);
     if (success) {
       setIsEditing(false);

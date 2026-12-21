@@ -65,7 +65,6 @@ describe("PaperDetailView edit drafts and authors", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
     expect(onUpdate.mock.calls[0]![1]).toEqual({
-      title: "Original",
       authors: ["Roe, Jane", "Poe, Ed"],
     });
   });
@@ -81,6 +80,39 @@ describe("PaperDetailView edit drafts and authors", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
-    expect(onUpdate.mock.calls[0]![1]).toEqual({ title: "Original", abstract: "Draft abstract" });
+    expect(onUpdate.mock.calls[0]![1]).toEqual({ abstract: "Draft abstract" });
   });
+
+  it("sends only the edited abstract even when a newer title, DOI and URL arrive", async () => {
+    const saved = { ...paper, doi: "10.1234/old", source_url: "https://example.com/old" };
+    const { rerender } = render(ui(saved));
+    fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
+    fireEvent.change(screen.getByPlaceholderText("Enter or paste the paper's abstract..."), { target: { value: "Edited abstract" } });
+    rerender(ui({ ...saved, title: "New title", doi: "10.1234/new", source_url: "https://example.com/new" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledExactlyOnceWith("p1", { abstract: "Edited abstract" }));
+  });
+
+  it("keeps deliberate DOI and URL clears even after their saved values change", async () => {
+    const saved = { ...paper, doi: "10.1234/old", source_url: "https://example.com/old" };
+    const { rerender } = render(ui(saved));
+    fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
+    fireEvent.change(screen.getByLabelText("DOI"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Source URL"), { target: { value: "" } });
+    rerender(ui({ ...saved, title: "New title", doi: "10.1234/new", source_url: "https://example.com/new" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledExactlyOnceWith("p1", { doi: null, source_url: null }));
+  });
+
+  it("closes an unchanged edit without a write after realtime changes", () => {
+    const { rerender } = render(ui(paper));
+    fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
+    rerender(ui({ ...paper, title: "New title", doi: "10.1234/new", source_url: "https://example.com/new" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getByRole("button", { name: "Edit paper" })).toBeVisible();
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
 });

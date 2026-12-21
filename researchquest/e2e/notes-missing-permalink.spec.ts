@@ -23,3 +23,13 @@ test("a valid note permalink still opens the note", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "Note title" })).toBeVisible();
   await expect(page.getByText("Note unavailable")).toHaveCount(0);
 });
+
+test("Back from an unresolved permalink on mobile focuses Search notes", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gotoDemoView(page, "/notes/note-removed-long-ago");
+  const back = page.getByRole("button", { name: "Back to notes list" });
+  await expect(back).toBeVisible();
+  await back.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("searchbox", { name: "Search notes" })).toBeFocused();
+});
