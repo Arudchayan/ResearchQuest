@@ -599,3 +599,36 @@ describe("demoSupabase", () => {
     clearPersistedDemoTables();
   });
 });
+
+describe("demo restore_workspace_backup", () => {
+  const owned = (rows: Record<string, unknown>[]) => rows.map((row) => ({ user_id: DEMO_USER_ID, ...row }));
+
+  it("restores every collection, skips existing IDs and unique link pairs", async () => {
+    resetDemoTablesToSeed();
+    const payload = {
+      topics: owned([{ id: "rb-topic", name: "Restored topic" }]),
+      notes: owned([{ id: "rb-note", title: "Restored", markdown_body: "x" }]),
+      topic_notes: owned([{ id: "rb-link", topic_id: "rb-topic", note_id: "rb-note" }]),
+    };
+    expect((await demoSupabase.rpc("restore_workspace_backup", { p_data: payload })).data).toEqual({ imported: 3, skipped: 0, notRestored: 0 });
+    // Same pair under a different link ID is skipped, not a late insert error.
+    const again = { ...payload, topic_notes: owned([{ id: "rb-link-2", topic_id: "rb-topic", note_id: "rb-note" }]) };
+    expect((await demoSupabase.rpc("restore_workspace_backup", { p_data: again })).data).toEqual({ imported: 0, skipped: 3, notRestored: 0 });
+    const links = await demoSupabase.from("topic_notes").select("*").eq("note_id", "rb-note");
+    expect(links.data).toHaveLength(1);
+  });
+
+  it("rolls back every earlier insert when the final link insert fails", async () => {
+    resetDemoTablesToSeed();
+    const before = (await demoSupabase.from("notes").select("id", { count: "exact" })).count;
+    const { data, error } = await demoSupabase.rpc("restore_workspace_backup", { p_data: {
+      topics: owned([{ id: "rb-t2", name: "T" }]),
+      notes: owned([{ id: "rb-n2", title: "N", markdown_body: "" }]),
+      topic_notes: owned([{ id: "rb-l2", topic_id: "rb-t2", note_id: "missing-note" }]),
+    } });
+    expect(data).toBeNull();
+    expect(error).toMatchObject({ code: "23503" });
+    expect((await demoSupabase.from("notes").select("id", { count: "exact" })).count).toBe(before);
+    expect((await demoSupabase.from("topics").select("id").eq("id", "rb-t2")).data).toEqual([]);
+  });
+});

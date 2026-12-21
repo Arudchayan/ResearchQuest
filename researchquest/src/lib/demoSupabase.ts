@@ -1111,6 +1111,70 @@ const demoRealtime = {
   },
 };
 
+const RESTORE_ORDER = ["topics", "notes", "papers", "ideas", "tasks", "research_goals", "topic_quests", "topic_notes", "topic_papers", "topic_ideas"] as const;
+const LINK_PARENTS: Record<string, [string, string, string][]> = {
+  topic_quests: [["topic_id", "topics", "topic_quests"]],
+  topic_notes: [["topic_id", "topics", "topic_notes"], ["note_id", "notes", "topic_notes"]],
+  topic_papers: [["topic_id", "topics", "topic_papers"], ["paper_id", "papers", "topic_papers"]],
+  topic_ideas: [["topic_id", "topics", "topic_ideas"], ["idea_id", "ideas", "topic_ideas"]],
+};
+const UNIQUE_PAIRS: Record<string, [string, string]> = {
+  topic_notes: ["topic_id", "note_id"], topic_papers: ["topic_id", "paper_id"], topic_ideas: ["topic_id", "idea_id"],
+};
+
+function assertDemoRestoreRow(table: string, row: Row | null): asserts row is Row {
+  if (!row || typeof row !== "object" || typeof row.id !== "string" || row.user_id !== DEMO_USER_ID) {
+    throw Object.assign(new Error(`Collection ${table} has a row without an ID or for another account`), { code: "22023" });
+  }
+  for (const [column, parent] of LINK_PARENTS[table] ?? []) {
+    const owned = (tables[parent] ?? []).some((candidate) => candidate.id === row[column] && candidate.user_id === DEMO_USER_ID);
+    if (!owned) throw Object.assign(new Error(`${table}.${column} references a missing row`), { code: "23503" });
+  }
+}
+
+/** Demo twin of public.restore_workspace_backup: all collections or none. */
+function restoreDemoWorkspaceBackup(payload: unknown) {
+  const failure = (message: string, code = "22023") => ({ data: null, error: { code, message } });
+  const input = payload as Record<string, unknown> | null;
+  if (!input || typeof input !== "object") return failure("A workspace backup must be an object of collections");
+  const before = Object.fromEntries(Object.keys(tables).map((table) => [table, tables[table]!.map((row) => ({ ...row }))]));
+  let imported = 0;
+  let skipped = 0;
+  let notRestored = 0;
+  const added: { table: string; row: Row }[] = [];
+  try {
+    for (const table of RESTORE_ORDER) {
+      const rows = input[table];
+      if (rows === undefined || rows === null) continue;
+      if (!Array.isArray(rows)) throw Object.assign(new Error(`Collection ${table} must be an array`), { code: "22023" });
+      const target = (tables[table] ??= []);
+      for (const row of [...rows as Row[]].sort((a, b) => String(a?.id).localeCompare(String(b?.id)))) {
+        assertDemoRestoreRow(table, row);
+        const pair = UNIQUE_PAIRS[table];
+        const exists = target.some((existing) => existing.id === row.id
+          || (pair && existing.user_id === row.user_id && existing[pair[0]] === row[pair[0]] && existing[pair[1]] === row[pair[1]]));
+        if (exists) {
+          // Do not reveal an ID that belongs to another account.
+          if (table === "research_goals" && !target.some((existing) => existing.id === row.id && existing.user_id === DEMO_USER_ID)) notRestored++;
+          else skipped++;
+          continue;
+        }
+        const stored: Row = { ...(table === "tasks" ? { subtasks: [] } : {}), ...row };
+        target.push(stored);
+        added.push({ table, row: stored });
+        imported++;
+      }
+    }
+  } catch (caught) {
+    for (const table of Object.keys(before)) tables[table] = before[table]!;
+    const error = caught as { code?: string; message?: string };
+    return failure(error.message ?? "Restore failed", error.code ?? "XX000");
+  }
+  persistDemoTables();
+  for (const { table, row } of added) emitTable(table as TableName, { eventType: "INSERT", new: row });
+  return { data: { imported, skipped, notRestored }, error: null };
+}
+
 export const demoSupabase = {
   auth: demoAuth,
   functions: demoFunctions,
@@ -1153,6 +1217,10 @@ export const demoSupabase = {
         emitTable(table, { eventType: "DELETE", old: row, new: {} });
       }
       return Promise.resolve({ data: "cleared", error: null });
+    }
+    if (functionName === "restore_workspace_backup") {
+      if (currentSession?.user.id !== DEMO_USER_ID) return Promise.resolve(permissionDenied);
+      return Promise.resolve(restoreDemoWorkspaceBackup(args.p_data));
     }
     if (functionName === "global_search") {
       // Demo equivalent of the hardened global_search RPC: search_user_id
