@@ -54,7 +54,7 @@ function entitySmokeFixtures(): SmokeFixture[] {
       path: `/${path}`,
       method: "post",
       operationId: `create${operationName}`,
-      expectedStatuses: ["201", "400"],
+      expectedStatuses: ["201", "400", "409"],
     },
     {
       path: `/${path}/{id}`,
@@ -78,7 +78,7 @@ function entitySmokeFixtures(): SmokeFixture[] {
       path: `/${path}:batchCreate`,
       method: "post",
       operationId: `batchCreate${operationName}`,
-      expectedStatuses: ["201", "207", "400"],
+      expectedStatuses: ["201", "207", "400", "409"],
     },
   ]);
 }

@@ -64,6 +64,7 @@ paths:
       responses: {
         "201": { description: created },
         "400": { description: validation },
+        "409": { description: idempotency key conflict },
         "429": { description: rate limited },
       },
     }
@@ -105,6 +106,7 @@ paths:
         "201": { description: created },
         "207": { description: partial },
         "400": { description: validation },
+        "409": { description: idempotency key conflict },
         "429": { description: rate limited },
       },
     }
@@ -125,6 +127,7 @@ paths:
       responses: {
         "201": { description: created },
         "400": { description: validation },
+        "409": { description: idempotency key conflict },
         "429": { description: rate limited },
       },
     }
@@ -166,6 +169,7 @@ paths:
         "201": { description: created },
         "207": { description: partial },
         "400": { description: validation },
+        "409": { description: idempotency key conflict },
         "429": { description: rate limited },
       },
     }
@@ -186,6 +190,7 @@ paths:
       responses: {
         "201": { description: created },
         "400": { description: validation },
+        "409": { description: idempotency key conflict },
         "429": { description: rate limited },
       },
     }
@@ -227,6 +232,7 @@ paths:
         "201": { description: created },
         "207": { description: partial },
         "400": { description: validation },
+        "409": { description: idempotency key conflict },
         "429": { description: rate limited },
       },
     }
@@ -247,6 +253,7 @@ paths:
       responses: {
         "201": { description: created },
         "400": { description: validation },
+        "409": { description: idempotency key conflict },
         "429": { description: rate limited },
       },
     }
@@ -288,6 +295,7 @@ paths:
         "201": { description: created },
         "207": { description: partial },
         "400": { description: validation },
+        "409": { description: idempotency key conflict },
         "429": { description: rate limited },
       },
     }
@@ -330,6 +338,7 @@ paths:
       responses: {
         "201": { description: created },
         "400": { description: validation },
+        "409": { description: idempotency key conflict },
         "429": { description: rate limited },
       },
     }
@@ -374,6 +383,7 @@ paths:
         "201": { description: created },
         "207": { description: partial },
         "400": { description: validation },
+        "409": { description: idempotency key conflict },
         "429": { description: rate limited },
       },
     }
@@ -394,6 +404,7 @@ paths:
       responses: {
         "201": { description: created },
         "400": { description: validation },
+        "409": { description: idempotency key conflict },
         "429": { description: rate limited },
       },
     }
@@ -435,6 +446,7 @@ paths:
         "201": { description: created },
         "207": { description: partial },
         "400": { description: validation },
+        "409": { description: idempotency key conflict },
         "429": { description: rate limited },
       },
     }
@@ -455,6 +467,7 @@ paths:
       responses: {
         "201": { description: created },
         "400": { description: validation },
+        "409": { description: idempotency key conflict },
         "429": { description: rate limited },
       },
     }
@@ -496,6 +509,7 @@ paths:
         "201": { description: created },
         "207": { description: partial },
         "400": { description: validation },
+        "409": { description: idempotency key conflict },
         "429": { description: rate limited },
       },
     }

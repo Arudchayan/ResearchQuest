@@ -81,3 +81,117 @@ describe.skipIf(!PG17_AVAILABLE)("API gateway conditional idea updates on Postgr
     expect(title()).toBe("Original");
   });
 });
+
+describe.skipIf(!PG17_AVAILABLE)("API gateway idempotent creates on PostgreSQL 17", () => {
+  type Outcome = {
+    outcome: "created" | "replayed" | "mismatch";
+    result?: { data: Record<string, unknown>[]; errors: { index: number; error: string }[] };
+  };
+  const NOTE_COLUMNS = ["id", "user_id", "title", "markdown_body", "created_at", "updated_at"];
+  let db: Replica;
+  beforeAll(() => {
+    db = startReplica();
+    db.exec(migration("1796913701_api_idempotent_create.sql"));
+  }, 30_000);
+  afterAll(() => db?.stop());
+  beforeEach(() => db.exec("DELETE FROM public.api_idempotency_keys; DELETE FROM public.notes; DELETE FROM public.tasks;"));
+
+  const call = (opts: {
+    owner?: string; credential?: string; key?: string; hash?: string; table?: string;
+    rows?: Record<string, unknown>[]; errors?: unknown[]; batch?: boolean;
+  } = {}) => {
+    const rows = (opts.rows ?? [{ title: "A", markdown_body: "Text" }]).map((row, index) => ({ index, row }));
+    return `SELECT public.api_create_idempotent('${opts.owner ?? USER_A}', '${opts.credential ?? "key-1"}', 'notes.create',
+      '${opts.key ?? "retry-1"}', '${opts.hash ?? "hash-1"}', '${opts.table ?? "notes"}', ARRAY['${NOTE_COLUMNS.join("','")}'],
+      '${JSON.stringify(rows)}'::jsonb, '${JSON.stringify(opts.errors ?? [])}'::jsonb, ${opts.batch ?? false});`;
+  };
+  const run = (opts?: Parameters<typeof call>[0]): Outcome => JSON.parse(lastLine(db.exec(`SET ROLE service_role; ${call(opts)}`)));
+  const count = (table = "notes") => Number(lastLine(db.exec(`SELECT count(*) FROM public.${table}`)));
+
+  it("replays the original result and leaves one row", () => {
+    const original = run();
+    expect(original.outcome).toBe("created");
+    expect(Object.keys(original.result!.data[0]).sort()).toEqual([...NOTE_COLUMNS].sort());
+    db.exec("UPDATE public.notes SET title = 'Edited'");
+    expect(run()).toEqual({ outcome: "replayed", result: original.result });
+    expect(count()).toBe(1);
+  });
+
+  it("creates one row when identical requests arrive together", async () => {
+    const outputs = await Promise.all(
+      [1, 2, 3, 4, 5].map(() => db.execAsync(`BEGIN; ${call()} SELECT pg_sleep(0.2); COMMIT;`)),
+    );
+    const outcomes = outputs.map((output) => JSON.parse(output.trim().split("\n")[0]) as Outcome);
+    expect(outcomes.map(({ outcome }) => outcome).sort()).toEqual(["created", "replayed", "replayed", "replayed", "replayed"]);
+    expect(new Set(outcomes.map(({ result }) => result!.data[0].id)).size).toBe(1);
+    expect(count()).toBe(1);
+  });
+
+  it("lets a waiting retry create when the first request rolls back", async () => {
+    const first = db.execAsync(`BEGIN; ${call()} SELECT pg_sleep(0.3); ROLLBACK;`);
+    const [, second] = await Promise.all([first, db.execAsync(`SELECT pg_sleep(0.1); ${call()}`)]);
+    expect(JSON.parse(lastLine(second)).outcome).toBe("created");
+    expect(count()).toBe(1);
+  });
+
+  it("never shows one owner's or credential's result to another", () => {
+    const mine = run();
+    const theirs = run({ owner: USER_B });
+    const otherCredential = run({ credential: "key-2" });
+    expect([mine, theirs, otherCredential].map(({ outcome }) => outcome)).toEqual(["created", "created", "created"]);
+    expect(theirs.result!.data[0].user_id).toBe(USER_B);
+    expect(new Set([mine, theirs, otherCredential].map(({ result }) => result!.data[0].id)).size).toBe(3);
+  });
+
+  it("overwrites an owner smuggled into the row", () => {
+    expect(run({ rows: [{ markdown_body: "Text", user_id: USER_B }] }).result!.data[0].user_id).toBe(USER_A);
+  });
+
+  it("reports a different request under the same key without its stored result", () => {
+    run();
+    expect(run({ hash: "hash-2" })).toEqual({ outcome: "mismatch" });
+    expect(count()).toBe(1);
+  });
+
+  it("keeps the key unused when a single create fails", () => {
+    expect(() => run({ rows: [{ markdown_body: "Text", title: "x".repeat(300) }] })).toThrow("value too long");
+    expect(count("api_idempotency_keys")).toBe(0);
+    expect(run().outcome).toBe("created");
+  });
+
+  it("records failed batch items in order and keeps column defaults for the rest", () => {
+    const outcome = run({
+      batch: true,
+      rows: [{ markdown_body: "A" }, { markdown_body: "B", title: "x".repeat(300) }, { markdown_body: "C" }],
+      errors: [{ index: 3, error: "markdown_body is required" }],
+    });
+    expect(outcome.result!.data.map((row) => [row.markdown_body, row.title])).toEqual([["A", null], ["C", null]]);
+    expect(outcome.result!.data.every((row) => typeof row.created_at === "string")).toBe(true);
+    expect(outcome.result!.errors.map(({ index }) => index)).toEqual([1, 3]);
+    expect(count()).toBe(2);
+  });
+
+  it("frees a key after its retention window and clears other expired results", () => {
+    run();
+    run({ key: "old" });
+    db.exec("UPDATE public.api_idempotency_keys SET expires_at = now() - interval '1 second'");
+    expect(run({ hash: "hash-2" }).outcome).toBe("created");
+    expect(count("api_idempotency_keys")).toBe(1);
+    expect(lastLine(db.exec("SELECT expires_at - created_at = interval '24 hours' FROM public.api_idempotency_keys"))).toBe("t");
+  });
+
+  it("is reachable by the gateway's service role only", () => {
+    run();
+    expect(() => db.execAs(USER_A, call())).toThrow(/permission denied/);
+    expect(() => db.execAs(null, call())).toThrow(/permission denied/);
+    expect(() => db.execAs(USER_A, "SELECT * FROM public.api_idempotency_keys")).toThrow(/permission denied/);
+    expect(() => run({ key: "k", table: "user_profiles" })).toThrow("unsupported table");
+  });
+
+  it("takes the arguments the gateway sends", () => {
+    const source = readFileSync(path.resolve(process.cwd(), "../supabase/functions/api/_shared/idempotency.ts"), "utf8");
+    const sent = [...source.matchAll(/^ {4}(p_\w+):/gm)].map((match) => match[1]);
+    const declared = lastLine(db.exec("SELECT array_to_string(proargnames, ',') FROM pg_proc WHERE proname = 'api_create_idempotent'"));
+    expect(sent).toEqual(declared.split(","));
+  });
+});

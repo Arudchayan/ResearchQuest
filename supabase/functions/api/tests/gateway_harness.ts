@@ -124,6 +124,7 @@ function matches(row: Row, term: string): boolean {
 export class MemoryDatabase {
   tables: Record<string, Row[]> = {};
   audits: Row[] = [];
+  apiKeyId = "00000000-0000-4000-8000-0000000000ff";
   /** Answers for `/rpc/<name>`, keyed by function name. */
   rpc: Record<string, (args: Row) => Response> = {};
   /** Revision given to the next update, as the updated_at trigger would. */
@@ -138,7 +139,7 @@ export class MemoryDatabase {
       return this.rpc[table](await request.json());
     }
     if (table === "api_keys") {
-      return json(request.method === "GET" ? apiKeyRow(this.scopes, "00000000-0000-4000-8000-0000000000ff") : null);
+      return json(request.method === "GET" ? apiKeyRow(this.scopes, this.apiKeyId) : null);
     }
     if (table === "api_key_audit") {
       this.audits.push(await request.json());

@@ -81,6 +81,7 @@ applied, only the opt-in feature in the last column fails (closed, with a
 | Migration | Used by |
 | --- | --- |
 | `1796913700_save_idea_if_current.sql` | `If-Match` on `PATCH /ideas/:id` with a user session |
+| `1796913701_api_idempotent_create.sql` | `Idempotency-Key` on entity creates |
 
 ## `create-admin-user` (retired 410)
 

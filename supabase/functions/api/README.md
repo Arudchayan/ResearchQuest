@@ -145,6 +145,37 @@ curl "$SUPABASE_URL/functions/v1/api/v1/notes?limit=100&cursor=WzEsIm5vdGVzIi...
 - Sending `cursor` together with `offset`, or a cursor that is not valid for the
   collection, returns `400`.
 
+## Retrying a create safely
+
+If a create times out or the connection drops, you cannot tell whether it took
+effect. Send an `Idempotency-Key` and you can repeat the request without
+creating anything twice. This is opt-in; a create without the header behaves as
+before.
+
+```bash
+curl -X POST "$SUPABASE_URL/functions/v1/api/v1/notes" \
+  -H "Authorization: Bearer $RQ_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: 0f8b1a52-8b1e-4d6e-9d0c-6f3f0a5f3c11" \
+  -d '{"markdown_body": "Key takeaways from today..."}'
+```
+
+- **Use a new key for each new create** (a random UUID is a good choice) and the
+  same key for every retry of it. 1-255 printable ASCII characters.
+- A retry returns the original status and body plus `Idempotency-Replayed: true`,
+  even if the item has been edited or deleted since. A batch replays its
+  original `errors` too; to retry only the failed items, send them with a new
+  key.
+- The same key with a different body returns `409` `CONFLICT`. A request that
+  fails outright (`4xx` or `5xx`) does not use up its key.
+- **Scope**: a key counts only for the same API key (or the same signed-in
+  user) and the same operation. Retrying with a different API key creates again.
+- **Retention**: 24 hours. The stored result, which repeats the created content,
+  is then no longer replayed and is removed as later keyed creates run.
+- **Supported on** `POST /{resource}` and `POST /{resource}:batchCreate` for
+  notes, papers, ideas, tasks, topics and goals. Other operations ignore the
+  header. For feed items, use `external_id` to avoid duplicates.
+
 ## Avoiding overwritten edits
 
 The app and other tools can edit the same items as your client. To make sure an

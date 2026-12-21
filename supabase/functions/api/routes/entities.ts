@@ -13,6 +13,14 @@ import {
   encodeCursor,
 } from "../_shared/cursor.ts";
 import {
+  createOnce,
+  findKeyedOutcome,
+  hashRequest,
+  type KeyedOutcome,
+  type KeyedRequest,
+  readIdempotencyKey,
+} from "../_shared/idempotency.ts";
+import {
   internalError,
   logSideEffectFailure,
 } from "../_shared/requestReference.ts";
@@ -975,6 +983,176 @@ async function createEntity(
   return { data: row, error: error ?? null };
 }
 
+/**
+ * Link ids for a keyed idea create, checked the way each unkeyed path checks
+ * them: a session create drops ids the caller does not own (as
+ * save_idea_with_links does); an API-key create is rejected.
+ */
+async function checkedIdeaLinks(
+  ctx: AuthContext,
+  payload: Record<string, unknown>,
+): Promise<{ payload: Record<string, unknown>; error: string | null }> {
+  const invalid = validateIdeaLinkFallback(payload);
+  if (invalid) return { payload, error: invalid };
+  if (ctx.authMode !== "jwt") {
+    return { payload, error: await verifyIdeaLinkOwnership(ctx, payload) };
+  }
+
+  const checked = { ...payload };
+  for (
+    const [field, table] of [
+      ["linked_note_ids", "notes"],
+      ["linked_paper_ids", "papers"],
+    ] as const
+  ) {
+    const ids = [...new Set((payload[field] ?? []) as string[])];
+    if (ids.length === 0) continue;
+    const { data, error } = await ctx.supabaseAdmin
+      .from(table)
+      .select("id")
+      .in("id", ids)
+      .eq("user_id", ctx.userId);
+    if (error) {
+      return { payload, error: `could not verify ${field} ownership` };
+    }
+    const owned = new Set((data as { id: string }[]).map((row) => row.id));
+    checked[field] = ids.filter((id) => owned.has(id.toLowerCase()));
+  }
+  return { payload: checked, error: null };
+}
+
+/** Create or batch create with an Idempotency-Key; `items` is null for one. */
+async function handleKeyedCreate(
+  ctx: AuthContext,
+  req: Request,
+  route: EntityRouteMatch,
+  corsHeaders: Record<string, string>,
+  projection: string,
+  key: string,
+  body: unknown,
+  items: unknown[] | null,
+): Promise<Response> {
+  const { resource } = route;
+  const batch = items !== null;
+  const failed = (stage: string, error: unknown, details?: string) =>
+    internalError(
+      `${stage} ${resource} with idempotency key`,
+      error,
+      `Failed to create ${resource}`,
+      corsHeaders,
+      details,
+    );
+
+  let rows: { index: number; row: Record<string, unknown> }[] = [];
+  const errors: { index: number; error: string }[] = [];
+  for (const [index, item] of (items ?? [body]).entries()) {
+    const validation = validateEntityPayload(
+      resource,
+      item,
+      "create",
+      ctx.userId,
+    );
+    if (validation.ok) rows.push({ index, row: validation.payload });
+    else errors.push({ index, error: validation.error });
+  }
+  if (!batch && errors.length > 0) {
+    return errorResponse(
+      "VALIDATION_ERROR",
+      errors[0].error,
+      400,
+      corsHeaders,
+    );
+  }
+
+  const request: KeyedRequest = {
+    key,
+    operation: `${resource}.${batch ? "batchCreate" : "create"}`,
+    requestHash: await hashRequest(body),
+  };
+  let outcome: KeyedOutcome | null = null;
+
+  if (resource === "ideas") {
+    // Linked items may have been deleted since the first request, so replay
+    // before checking them again.
+    const stored = await findKeyedOutcome(ctx, request);
+    if (stored.error) return failed("look up", stored.error);
+    outcome = stored.outcome;
+    if (!outcome) {
+      const checkedRows: typeof rows = [];
+      for (const { index, row } of rows) {
+        const links = await checkedIdeaLinks(ctx, row);
+        if (!links.error) checkedRows.push({ index, row: links.payload });
+        else if (batch) errors.push({ index, error: links.error });
+        else return failed("check links for", null, links.error);
+      }
+      rows = checkedRows;
+    }
+  }
+
+  if (!outcome) {
+    const created = await createOnce(ctx, request, {
+      table: configFor(resource).table,
+      columns: projection.split(",").map((column) => column.trim()),
+      rows,
+      errors,
+      batch,
+    });
+    // Without a definite outcome, never fall back to a create that ignores the
+    // key: the caller is relying on it.
+    if (created.error || !created.outcome) {
+      return failed("create", created.error);
+    }
+    outcome = created.outcome;
+  }
+
+  if (outcome.outcome === "mismatch") {
+    return errorResponse(
+      "CONFLICT",
+      "Idempotency-Key was already used for a different request. Use a new key for each new create.",
+      409,
+      corsHeaders,
+    );
+  }
+
+  const { data, errors: itemErrors } = outcome.result;
+  const replayed = outcome.outcome === "replayed";
+  if (!replayed && resource === "papers") {
+    for (const paper of data) await createReadingTaskForPaper(ctx, paper);
+  }
+
+  const { table } = configFor(resource);
+  const replay = replayed ? { idempotent_replay: true } : {};
+  const headers = {
+    ...corsHeaders,
+    ...(replayed ? { "Idempotency-Replayed": "true" } : {}),
+  };
+  if (batch) {
+    await writeAudit(ctx, `${resource}.batch_create`, table, 207, req, {
+      requested: items.length,
+      created: data.length,
+      errors: itemErrors.length,
+      ...replay,
+    });
+    return jsonResponse(
+      { data, errors: itemErrors },
+      itemErrors.length > 0 ? 207 : 201,
+      headers,
+    );
+  }
+  await writeAudit(
+    ctx,
+    `${resource}.create`,
+    `${table}/${data[0].id}`,
+    201,
+    req,
+    replay,
+  );
+  return jsonResponse({ data: data[0] }, 201, {
+    ...headers,
+    ...revisionHeaders(data[0]),
+  });
+}
+
 async function handleCreate(
   ctx: AuthContext,
   req: Request,
@@ -982,8 +1160,22 @@ async function handleCreate(
   corsHeaders: Record<string, string>,
   projection: string,
 ): Promise<Response> {
+  const key = readIdempotencyKey(req, corsHeaders);
+  if (key instanceof Response) return key;
   const body = await parseJsonBody(req, corsHeaders);
   if (body instanceof Response) return body;
+  if (key !== null) {
+    return await handleKeyedCreate(
+      ctx,
+      req,
+      route,
+      corsHeaders,
+      projection,
+      key,
+      body,
+      null,
+    );
+  }
 
   const validation = validateEntityPayload(
     route.resource,
@@ -1260,12 +1452,26 @@ async function handleBatchCreate(
   corsHeaders: Record<string, string>,
   projection: string,
 ): Promise<Response> {
+  const key = readIdempotencyKey(req, corsHeaders);
+  if (key instanceof Response) return key;
   const body = await parseJsonBody(req, corsHeaders);
   if (body instanceof Response) return body;
 
   const batch = validateBatchItems(body);
   if (!batch.ok) {
     return errorResponse("VALIDATION_ERROR", batch.error, 400, corsHeaders);
+  }
+  if (key !== null) {
+    return await handleKeyedCreate(
+      ctx,
+      req,
+      route,
+      corsHeaders,
+      projection,
+      key,
+      body,
+      batch.items,
+    );
   }
 
   const data: unknown[] = [];

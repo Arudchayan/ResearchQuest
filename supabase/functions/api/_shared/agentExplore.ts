@@ -348,6 +348,11 @@ const ENTITY_META: EntityMeta[] = [
   },
 ];
 
+const IDEMPOTENCY_HEADERS = {
+  "Idempotency-Key":
+    "optional; unique per create (1-255 characters). Retrying with the same key and body within 24 hours returns the original result instead of creating again",
+};
+
 function entityEndpoints(meta: EntityMeta): ExploreEndpointDoc[] {
   const scopeRead = `${meta.resource}:read`;
   const scopeWrite = `${meta.resource}:write`;
@@ -402,9 +407,10 @@ function entityEndpoints(meta: EntityMeta): ExploreEndpointDoc[] {
           optional_fields: meta.createOptional,
           schema: meta.schema,
           example: meta.createExample,
+          headers: IDEMPOTENCY_HEADERS,
         },
         response: { status: 201, envelope: `{ data: ${meta.resource.slice(0, -1) || meta.resource} }` },
-        errors: ["400 VALIDATION_ERROR", "403 FORBIDDEN"],
+        errors: ["400 VALIDATION_ERROR", "409 CONFLICT", "403 FORBIDDEN"],
       },
       {
         operation_id: `get${suffix}`,
@@ -484,12 +490,13 @@ function entityEndpoints(meta: EntityMeta): ExploreEndpointDoc[] {
           ],
           schema: meta.schema,
           example: meta.batchExample,
+          headers: IDEMPOTENCY_HEADERS,
         },
         response: {
           status: "201 or 207",
           envelope: "{ data: created[], errors: { index, error }[] }",
         },
-        errors: ["400 VALIDATION_ERROR", "403 FORBIDDEN"],
+        errors: ["400 VALIDATION_ERROR", "409 CONFLICT", "403 FORBIDDEN"],
       },
     );
   }

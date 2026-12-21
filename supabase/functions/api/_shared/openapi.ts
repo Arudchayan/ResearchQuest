@@ -86,6 +86,28 @@ const ETAG_HEADER = {
   },
 };
 
+const REPLAYED_HEADER = {
+  "Idempotency-Replayed": {
+    description:
+      "`true` when this is the stored result of an earlier request with the same Idempotency-Key.",
+    schema: { type: "string", enum: ["true"] },
+  },
+};
+
+const IDEMPOTENCY_KEY_PARAMETER = {
+  name: "Idempotency-Key",
+  in: "header",
+  required: false,
+  schema: { type: "string", minLength: 1, maxLength: 255 },
+  description:
+    "Opt-in safe retry: repeat the same request with the same key within 24 hours to get the original result without creating anything again.",
+};
+
+const IDEMPOTENCY_CONFLICT_RESPONSE = {
+  description: "Idempotency-Key was already used for a different request",
+  ...jsonContent({ $ref: "#/components/schemas/Error" }),
+};
+
 const IF_MATCH_PARAMETER = {
   name: "If-Match",
   in: "header",
@@ -444,6 +466,7 @@ function entityPaths(
         operationId: `create${operationName}`,
         summary: `Create ${pathName}`,
         security: [{ BearerAuth: [] }],
+        parameters: [IDEMPOTENCY_KEY_PARAMETER],
         requestBody: {
           required: true,
           content: { [JSON_MEDIA]: { schema: { $ref: inputRef } } },
@@ -451,13 +474,14 @@ function entityPaths(
         responses: {
           "201": {
             description: "Created",
-            headers: ETAG_HEADER,
+            headers: { ...ETAG_HEADER, ...REPLAYED_HEADER },
             ...jsonContent(envelope(schemaName)),
           },
           "400": {
             description: "Validation error",
             ...jsonContent({ $ref: "#/components/schemas/Error" }),
           },
+          "409": IDEMPOTENCY_CONFLICT_RESPONSE,
         },
       },
     },
@@ -528,6 +552,7 @@ function entityPaths(
         operationId: `batchCreate${operationName}`,
         summary: `Batch create ${pathName}`,
         security: [{ BearerAuth: [] }],
+        parameters: [IDEMPOTENCY_KEY_PARAMETER],
         requestBody: {
           required: true,
           content: {
@@ -559,12 +584,14 @@ function entityPaths(
         responses: {
           "201": {
             description: "Created",
+            headers: REPLAYED_HEADER,
             ...jsonContent({
               $ref: "#/components/schemas/BatchCreateResponse",
             }),
           },
           "207": {
             description: "Partial success",
+            headers: REPLAYED_HEADER,
             ...jsonContent({
               $ref: "#/components/schemas/BatchCreateResponse",
             }),
@@ -573,6 +600,7 @@ function entityPaths(
             description: "Validation error",
             ...jsonContent({ $ref: "#/components/schemas/Error" }),
           },
+          "409": IDEMPOTENCY_CONFLICT_RESPONSE,
         },
       },
     },
