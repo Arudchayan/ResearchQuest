@@ -26,6 +26,11 @@ function navigateDestinationUrl(event: Event): string {
   return typeof dest?.url === "string" ? dest.url : "";
 }
 
+function isSameDocumentNavigate(event: Event): boolean {
+  if (!("destination" in event)) return false;
+  return (event as { destination?: { sameDocument?: boolean } }).destination?.sameDocument === true;
+}
+
 function isHardRefreshNavigate(event: Event): boolean {
   const navType =
     "navigationType" in event
@@ -33,6 +38,10 @@ function isHardRefreshNavigate(event: Event): boolean {
       : "";
   if (navType === "reload") return true;
   if (navType !== "replace") return false;
+  // history.replaceState (e.g. history scroll tagging each soft-navigation
+  // entry) keeps this document and its mounted views; only a document load
+  // that replaces the current entry is a refresh.
+  if (isSameDocumentNavigate(event)) return false;
   const raw = navigateDestinationUrl(event);
   if (!raw) return true;
   try {
