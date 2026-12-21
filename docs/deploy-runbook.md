@@ -115,3 +115,21 @@ A function whose deployed mode differs, is missing, or is deployed without
 being declared (for example the retired `create-admin-user`, which must stay
 `verify_jwt = true`) fails with the function name and current vs expected mode.
 A failing receipt blocks promotion.
+
+## Compatibility and rollback record
+
+For each promoted release, store the output of (read-only):
+
+```bash
+pnpm run release:compat-record -- --frontend-sha <release sha> --functions functions.json \
+  --previous previous-record.json --out record.json
+```
+
+It records the frontend SHA, deployed function versions and modes, the API
+contract version and the migration head. With the previous release's record it
+names the frontend to roll back to, checks the contract and function modes,
+and lists forward-only migrations added since (marked `-- rq:forward-only`, or
+containing a destructive statement such as a drop, rename, type change or
+`SET NOT NULL`); it exits 1 when that rollback is not compatible. Detection is
+a review aid: a staging rehearsal (deploy the previous frontend, run the smoke
+and the `verify-hosts` check) still has to confirm it.
