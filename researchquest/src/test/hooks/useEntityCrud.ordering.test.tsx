@@ -93,6 +93,27 @@ describe("overlapping saves to one record", () => {
     expect(useAppStore.getState().selectedNote?.title).toBe("Draft");
   });
 
+  it.each([
+    [false, false], [false, true], [true, false], [true, true],
+  ])("retains a confirmed repeated field (older failure first %s, same-value-only update %s)", async (olderFirst, sameOnly) => {
+    const release = heldUpdates();
+    const { result } = renderHook(() => useNotes("user-1"));
+    let a!: Promise<boolean>, b!: Promise<boolean>;
+    act(() => { a = result.current.updateNote("note-1", { title: "A" }); });
+    act(() => { b = result.current.updateNote("note-1", sameOnly ? { title: "A" } : { title: "A", markdown_body: "Body B" }); });
+    expect(release).toHaveLength(2);
+    const failure = { data: null, error: { message: "rejected" } };
+    const success = { data: [{ id: "note-1" }], error: null };
+    for (const i of olderFirst ? [0, 1] : [1, 0]) {
+      await act(async () => { release[i]!(i === 0 ? failure : success); await [a, b][i]; });
+    }
+    expect(await a).toBe(false);
+    expect(await b).toBe(true);
+    const expected = { title: "A", markdown_body: sameOnly ? "Body" : "Body B" };
+    expect(useAppStore.getState().notes[0]).toMatchObject(expected);
+    expect(useAppStore.getState().selectedNote).toMatchObject(expected);
+  });
+
   it("restores the older confirmed write when the newer write fails", async () => {
     const release = heldUpdates();
     const { result } = renderHook(() => useNotes("user-1"));

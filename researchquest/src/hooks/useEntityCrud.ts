@@ -489,10 +489,17 @@ export function useEntityCrud<
       if (unwrapped === null) return false;
       const { payload, warning: pendingWarning } = unwrapped;
 
-      // Nothing would change: skip the write, the optimistic reorder, the
-      // updated_at bump, after-success hooks and update XP (#1518).
+      const trackers = mutationSeqRef.current;
+      const pendingTracker = trackers.get(id);
+      const repeated = new Set(Object.keys(updates).filter(key => {
+        const field = pendingTracker?.fields.get(key);
+        return (payload as Record<string, unknown>)[key] !== undefined && field &&
+          [...field.optimistic.keys()].some(seq => seq > field.confirmed.seq);
+      }));
+      // Matching a pending optimistic value is not a no-op: the earlier
+      // request can fail, so an explicitly repeated field needs its own receipt.
       if (
-        isUnchangedUpdate(
+        !repeated.size && isUnchangedUpdate(
           current as unknown as Record<string, unknown> | null,
           payload as unknown as Record<string, unknown>,
         )
@@ -501,8 +508,7 @@ export function useEntityCrud<
         return Boolean(cfg.userId);
       }
 
-      const trackers = mutationSeqRef.current;
-      const tracker = trackers.get(id) ?? { latest: 0, pending: 0, fields: new Map() };
+      const tracker = pendingTracker ?? { latest: 0, pending: 0, fields: new Map() };
       trackers.set(id, tracker);
       const seq = ++tracker.latest;
       tracker.pending += 1;
@@ -521,7 +527,7 @@ export function useEntityCrud<
       const before = current as unknown as Record<string, unknown> | null;
       const optimistic = merged as unknown as Record<string, unknown> | null;
       const fields = optimistic && before
-        ? Object.keys(optimistic).filter((key) => !Object.is(optimistic[key], before[key]))
+        ? Object.keys(optimistic).filter((key) => repeated.has(key) || !Object.is(optimistic[key], before[key]))
         : [];
       for (const key of fields) {
         let field = tracker.fields.get(key);
