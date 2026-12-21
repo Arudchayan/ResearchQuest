@@ -28,7 +28,7 @@ test("demo project filtering keeps the open project's draft and tracks confirmed
   await filter.focus();
   await filter.selectOption("completed");
   await expect(filter).toBeFocused();
-  await expect(page.getByText("No matching projects.")).toBeVisible();
+  await expect(page.getByText("No matches in this list.")).toBeVisible();
   await expect(picker.locator("optgroup")).toHaveAttribute("label", "Open project outside the filter");
   await expect(picker.getByRole("option", { name: "Sample parked experiment" })).toHaveCount(0);
   await expect(brief).toHaveValue("Unsaved context");
@@ -36,7 +36,7 @@ test("demo project filtering keeps the open project's draft and tracks confirmed
   await status.selectOption("completed");
   await expect(picker.locator("optgroup")).toHaveCount(1);
   await page.getByRole("button", { name: "Save status" }).click();
-  await expect(page.getByText("1 matching project.")).toBeVisible();
+  await expect(page.getByText("No matches in this list.")).toHaveCount(0);
   await expect(picker.locator("optgroup")).toHaveCount(0);
   await expect(brief).toHaveValue("Unsaved context");
 
@@ -51,5 +51,5 @@ test("demo project filtering keeps the open project's draft and tracks confirmed
   await status.selectOption("active");
   await page.getByRole("button", { name: "Save status" }).click();
   await expect(page.getByText("Project status saved.")).toBeVisible();
-  await expect(page.getByText("No matching projects.")).toBeVisible();
+  await expect(page.getByText("No matches in this list.")).toBeVisible();
 });

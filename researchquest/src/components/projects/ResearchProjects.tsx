@@ -26,6 +26,11 @@ function useRead<T>(load: () => Promise<T>) {
   }, [load, revision]);
   return {
     state,
+    update(edit: (data: T) => T) {
+      setState((current) => current.status === "ready"
+        ? { ...current, data: edit(current.data) }
+        : current);
+    },
     retry() {
       setState({ status: "loading" });
       setRevision((value) => value + 1);
@@ -212,7 +217,7 @@ function ProjectStatusEditor({ owner, project, onSaved }: {
 }) {
   const id = useId();
   const field = useRef<HTMLSelectElement>(null);
-  const [saved, setSaved] = useState(project.status ?? null);
+  const saved = project.status ?? null;
   const [draft, setDraft] = useState(isProjectStatus(saved) ? saved : "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -224,7 +229,6 @@ function ProjectStatusEditor({ owner, project, onSaved }: {
     setProblem("");
     try {
       await setDemoProjectStatus(owner, { ...project, status: saved }, draft);
-      setSaved(draft);
       onSaved(draft);
       setMessage("Project status saved.");
     } catch (error) {
@@ -383,14 +387,12 @@ function ProjectDetails({ owner, project, reload, onDelete, onStatusSaved, delet
 
 function ProjectList({ owner }: { owner: string }) {
   const projectLabel = useId();
-  const filterLabel = useId();
   const editable = canEditResearchProjects();
   const [selected, setSelected] = useState("");
-  const [statusFilter, setStatusFilter] = useState<ProjectStatus | "">("");
-  const [savedStatuses, setSavedStatuses] = useState<Record<string, ProjectStatus>>({});
+  const [statusFilter, setStatusFilter] = useState("");
   const [problem, setProblem] = useState("");
   const [load] = useState(() => () => readResearchProjects(owner));
-  const { state, retry } = useRead(load);
+  const { state, retry, update } = useRead(load);
   const projectPicker = useRef<HTMLSelectElement>(null);
   const addInput = useRef<HTMLInputElement>(null);
   const restoreFocus = useRef(false);
@@ -402,7 +404,6 @@ function ProjectList({ owner }: { owner: string }) {
     }
   }, [state.status]);
   const reload = () => {
-    setSavedStatuses({});
     restoreFocus.current = true;
     retry();
   };
@@ -435,29 +436,21 @@ function ProjectList({ owner }: { owner: string }) {
   );
   if (state.status === "loading") return <p role="status">Loading projects…</p>;
   if (state.status === "error") return <LoadProblem resource="projects" retry={retry} />;
-  const { rows: loadedRows, more } = state.data;
-  const rows = loadedRows.map((item) => {
-    const status = savedStatuses[item.id];
-    return status ? { ...item, status } : item;
-  });
+  const { rows, more } = state.data;
   const project = rows.find((item) => item.id === selected);
   const filtered = statusFilter ? rows.filter((item) => item.status === statusFilter) : rows;
   const keepOpen = project && !filtered.includes(project);
   return <>
     {rows.length ? <>
-      {isDemoMode && <div>
-        <label className="block font-medium" htmlFor={filterLabel}>Filter projects by status</label>
-        <select id={filterLabel} value={statusFilter}
-          onChange={(event) => setStatusFilter(isProjectStatus(event.target.value) ? event.target.value : "")}
+      {isDemoMode && <>
+        <label>Filter projects by status <select value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value)}
           className="rounded-control border border-border-moderate bg-bg-surface px-2 py-1">
           <option value="">All statuses</option>
           {Object.entries(projectStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-        {statusFilter && <p role="status">
-          {filtered.length ? `${filtered.length} matching ${filtered.length === 1 ? "project" : "projects"}` : "No matching projects"}
-          {more ? " in the displayed list." : "."}
-        </p>}
-      </div>}
+        </select></label>
+        {statusFilter && !filtered.length && <p role="status">No matches in this list.</p>}
+      </>}
       <label className="block font-medium" htmlFor={projectLabel}>Research project</label>
       <select ref={projectPicker} id={projectLabel} className="w-full rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
         value={project?.id ?? ""} onChange={(event) => setSelected(event.target.value)}>
@@ -472,7 +465,10 @@ function ProjectList({ owner }: { owner: string }) {
     {problem && <p role="alert">{problem}</p>}
     {project && <ProjectDetails key={project.id} owner={owner} project={project} reload={reload}
       deleting={isDeleting} onDelete={() => { void handleDeleteWithUndo(project); }}
-      onStatusSaved={(status) => setSavedStatuses((current) => ({ ...current, [project.id]: status }))} />}
+      onStatusSaved={(status) => update((data) => ({
+        ...data,
+        rows: data.rows.map((item) => item.id === project.id ? { ...item, status } : item),
+      }))} />}
     {editable && <AddForm label="New project" action="Add project" maxLength={160} inputRef={addInput}
       onAdd={async (draft) => {
         const created = await createResearchProject(owner, draft);
