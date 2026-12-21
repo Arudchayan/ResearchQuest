@@ -361,6 +361,9 @@ promoting to a paper.
 deno test --allow-env supabase/functions/api/tests/
 ```
 
+To compare a deployed gateway with this checkout's contract, see "Check the
+deployed API contract" in `docs/deploy-runbook.md`.
+
 ## Future live contract testing
 
 Once the gateway is deployed in an environment with test credentials, run

@@ -83,6 +83,26 @@ applied, only the opt-in feature in the last column fails (closed, with a
 | `1796913700_save_idea_if_current.sql` | `If-Match` on `PATCH /ideas/:id` with a user session |
 | `1796913701_api_idempotent_create.sql` | `Idempotency-Key` on entity creates |
 
+## Check the deployed API contract
+
+CI proves that the checkout's OpenAPI fixture matches its generator. It cannot
+see whether staging still serves an older function. After deploying `api` to
+staging, run this from the commit you released:
+
+```bash
+deno run --no-lock --allow-net supabase/functions/api/check_deployed_contract.ts \
+  "https://<staging-ref>.supabase.co/functions/v1/api/v1/openapi.json"
+```
+
+- Exit `0`: the deployed contract matches the release.
+- Exit `1`: it differs. Each line names a method and path and where it differs.
+  Redeploy the function, or run the check from the commit that is deployed.
+- Exit `2`: the check could not run (unreachable, not JSON, not an OpenAPI
+  document). Treat this as not verified.
+
+Server URLs, key order, descriptions and examples are ignored. The endpoint is
+public, so no key is needed.
+
 ## `create-admin-user` (retired 410)
 
 Production already serves this function as **410 Gone** with `verify_jwt =
