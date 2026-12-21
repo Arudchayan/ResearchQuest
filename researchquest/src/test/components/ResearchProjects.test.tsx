@@ -169,9 +169,9 @@ describe("Project rename", () => {
 });
 
 type Toast = { action: { label: string; onClick: () => Promise<void> } };
-const undoLast = async () => {
+const undoLast = async (label = "Undo") => {
   const options = toastSuccess.mock.lastCall?.[1] as Toast;
-  expect(options.action.label).toBe("Undo");
+  expect(options.action.label).toBe(label);
   await act(() => options.action.onClick());
 };
 const milestone = (id: string, title: string, completed: boolean, created_at: string) => ({
@@ -300,7 +300,8 @@ describe("Project and milestone editing", () => {
     milestones.mockResolvedValue({ rows, more: false });
     const snapshot = { project: thesis, milestones: rows };
     lib.deleteResearchProject.mockResolvedValue(snapshot);
-    lib.restoreResearchProject.mockResolvedValue(undefined);
+    lib.restoreResearchProject.mockRejectedValueOnce(new Error("The project is back, but some milestones were not restored."))
+      .mockResolvedValue(undefined);
     render(<ResearchProjects owner="owner" />);
     openProjects();
     fireEvent.change(await screen.findByRole("combobox"), { target: { value: "one" } });
@@ -309,6 +310,12 @@ describe("Project and milestone editing", () => {
     await waitFor(() => expect(screen.getByRole("textbox", { name: "New project" })).toHaveFocus());
     expect(toastSuccess).toHaveBeenCalledWith("Project deleted", expect.anything());
     await undoLast();
+    expect(toastSuccess).toHaveBeenLastCalledWith("Project was not restored", expect.objectContaining({
+      action: expect.objectContaining({ label: "Retry Undo" }),
+    }));
+    expect(screen.getByRole("alert")).toHaveTextContent("some milestones were not restored");
+    await undoLast("Retry Undo");
+    expect(lib.restoreResearchProject).toHaveBeenCalledTimes(2);
     expect(lib.restoreResearchProject).toHaveBeenCalledWith("owner", snapshot);
     expect(await screen.findByRole("checkbox", { name: "Draft" })).toBeChecked();
     expect(screen.getByRole("combobox", { name: "Research project" })).toHaveValue("one");

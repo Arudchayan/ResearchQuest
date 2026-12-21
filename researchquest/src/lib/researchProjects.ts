@@ -179,16 +179,50 @@ export async function deleteResearchProject(owner: string, project: ResearchProj
   return { project: data as DeletedResearchProject["project"], milestones: kept.filter((row) => row.user_id === owner) };
 }
 
-export async function restoreResearchProject(owner: string, deleted: DeletedResearchProject) {
+function sameRestoreRow<T>(stored: T, snapshot: T, columns: string) {
+  return (columns.split(",") as Array<keyof T>).every((key) => (stored[key] ?? null) === (snapshot[key] ?? null));
+}
+
+export async function restoreResearchProject(owner: string, { project, milestones }: DeletedResearchProject) {
   requireEditing(owner);
-  if (deleted.project.user_id !== owner || deleted.milestones.some((row) => row.user_id !== owner)) {
+  const expected = new Map(milestones.map((row) => [row.id, row]));
+  if (project.user_id !== owner || expected.size !== milestones.length || milestones.some((row) =>
+    row.user_id !== owner || row.project_id !== project.id)) {
     throw new Error("Project editing isn’t available in this workspace.");
   }
-  const restored = await supabase.from("research_projects").insert(deleted.project);
-  if (restored.error) throw new Error("Could not restore the project.");
-  if (deleted.milestones.length) {
-    const children = await supabase.from("research_milestones").insert(deleted.milestones);
-    if (children.error) throw new Error("The project was restored, but its milestones could not be.");
+  if (isDemoMode) reloadDemoTablesFromStorage();
+  const options = { onConflict: "id", ignoreDuplicates: true };
+  const parent = supabase.from("research_projects");
+  // Read back even after a rejected acknowledgement: the insert may have committed.
+  await parent.upsert(project, options).then(undefined, () => undefined);
+  const { data, error } = await supabase.from("research_projects").select(PROJECT_COLUMNS)
+    .eq("id", project.id).eq("user_id", owner).maybeSingle();
+  // Client storage regenerates updated_at on insertion; compare the content.
+  if (error || !data || !sameRestoreRow<DeletedResearchProject["project"]>(data, project, PROJECT_COLUMNS.replace(",updated_at", ""))) {
+    throw new Error("Could not restore the project without changing existing data.");
+  }
+  const read = async () => {
+    const result = await supabase.from("research_milestones").select(MILESTONE_COLUMNS)
+      .eq("user_id", owner).eq("project_id", project.id).limit(UNDO_MILESTONE_LIMIT + 1);
+    const stored = (result.data ?? []) as ProjectMilestone[];
+    const seen = new Set<string>();
+    for (const row of stored) {
+      const snapshot = expected.get(row.id);
+      if (!snapshot || seen.has(row.id) || !sameRestoreRow(row, snapshot, MILESTONE_COLUMNS)) {
+        throw new Error("The project’s milestones have changed. Existing rows were kept.");
+      }
+      seen.add(row.id);
+    }
+    if (result.error) throw new Error("The project is back, but its milestones could not be checked.");
+    return seen;
+  };
+  const present = await read();
+  const missing = milestones.filter((row) => !present.has(row.id));
+  if (missing.length) {
+    await supabase.from("research_milestones").upsert(missing, options).then(undefined, () => undefined);
+    if ((await read()).size !== expected.size) {
+      throw new Error("The project is back, but some milestones were not restored.");
+    }
   }
 }
 
