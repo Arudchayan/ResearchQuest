@@ -206,26 +206,33 @@ describe("MarkdownEditor drafts, ordering, retry and conflicts", () => {
       expect(readNoteDraft("user-a", note.id)?.token).toBe(newer);
     });
 
-    it.each([false, true])("keeps remote changes received during a delayed conflict copy (new local typing: %s)", async (typedDuringCopy) => {
+    const remoteChangeDuringCopy = async (typed?: string) => {
       let release: (value: Note) => void = () => {};
       createNote.mockImplementation(() => new Promise<Note>((resolve) => { release = resolve; }));
       await openConflict();
       fireEvent.click(screen.getByRole("button", { name: "Copy mine to a new note" }));
-      if (typedDuringCopy) type("More local text while copying");
+      if (typed) type(typed);
       const latest = { ...note, title: "New remote title", markdown_body: "New remote body", updated_at: "2026-01-02T00:00:00.000Z" };
       act(() => { useAppStore.getState().setNotes([latest]); });
       await act(async () => { release({ ...note, id: "copy", markdown_body: "Local edit" }); });
       expect(createNote).toHaveBeenCalledTimes(1);
       expect(useAppStore.getState().notes).toEqual([latest]);
-      if (typedDuringCopy) {
-        expect(area().value).toBe("More local text while copying");
-        expect(screen.getByText("Edit conflict")).toBeInTheDocument();
-        await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
-      } else {
-        expect(area().value).toBe("New remote body");
-        expect(useAppStore.getState().selectedNote).toEqual(latest);
-        expect(screen.queryByText("Edit conflict")).not.toBeInTheDocument();
-      }
+      return latest;
+    };
+
+    it("adopts remote changes received during a delayed conflict copy", async () => {
+      const latest = await remoteChangeDuringCopy();
+      expect(area().value).toBe("New remote body");
+      expect(useAppStore.getState().selectedNote).toEqual(latest);
+      expect(screen.queryByText("Edit conflict")).not.toBeInTheDocument();
+      expect(updateNote).not.toHaveBeenCalled();
+    });
+
+    it("keeps new local typing and the conflict when remote changes arrive during a delayed copy", async () => {
+      await remoteChangeDuringCopy("More local text while copying");
+      expect(area().value).toBe("More local text while copying");
+      expect(screen.getByText("Edit conflict")).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
       expect(updateNote).not.toHaveBeenCalled();
     });
 
