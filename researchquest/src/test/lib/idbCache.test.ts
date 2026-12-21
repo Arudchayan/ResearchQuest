@@ -1,7 +1,7 @@
 import { IDBDatabase as FakeDatabase, IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
-  CACHE_OPEN_TIMEOUT_MS, cacheKeyForList, clearListCache, clearStaleKeys, getStaleKeysSnapshot,
+  CACHE_OPEN_TIMEOUT_MS, cacheKeyForList, clearListCache, closeListCacheConnection, clearStaleKeys, getStaleKeysSnapshot,
   DELETION_STORAGE_PREFIX, forgetDeletedAccountCache, isDeletedAccount, isKnownDeletedAccount,
   LIST_CACHE_TTL_MS, LIST_CACHE_VERSION, markStaleKeys, readListCache,
   invalidateWorkspaceListCache, subscribeDeletedAccounts, subscribeStaleKeys, writeListCache,
@@ -13,6 +13,7 @@ const deletionStorageKeys = () => Array.from({ length: localStorage.length }, (_
   .filter((name) => name.startsWith(DELETION_STORAGE_PREFIX));
 
 beforeEach(() => {
+  closeListCacheConnection();
   vi.stubGlobal("indexedDB", new IDBFactory());
 });
 
@@ -422,4 +423,43 @@ it("gives up at once when an upgrade reports that it is blocked", async () => {
   await writeListCache(key, ["memory"]);
   expect((await readListCache(key))?.data).toEqual(["memory"]);
   expect(open).toHaveBeenCalledTimes(1);
+});
+
+it("serves a burst of reads and writes from one connection and lets an upgrade through", async () => {
+  const open = vi.spyOn(indexedDB, "open");
+  const keys = ["notes", "papers", "ideas"].map((resource) => cacheKeyForList(resource, "demo-a"));
+  await Promise.all([
+    ...keys.map((name) => readListCache(name)),
+    ...keys.map((name) => writeListCache(name, [name])),
+  ]);
+  expect(open).toHaveBeenCalledTimes(1);
+
+  // The idle connection must not block another tab's schema upgrade.
+  const blocked = vi.fn();
+  const upgraded = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("rq-list-cache", 2);
+    request.onblocked = blocked;
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  upgraded.close();
+  expect(blocked).not.toHaveBeenCalled();
+  // Writes keep working from memory in the older tab.
+  await writeListCache(keys[0]!, ["after upgrade"]);
+  expect((await readListCache(keys[0]!))?.data).toEqual(["after upgrade"]);
+});
+
+it("reopens after the page is hidden or the connection dies", async () => {
+  await writeListCache(key, ["kept"]);
+  window.dispatchEvent(new Event("pagehide"));
+  expect((await readListCache(key))?.data).toEqual(["kept"]);
+
+  const transaction = FakeDatabase.prototype.transaction;
+  vi.spyOn(FakeDatabase.prototype, "transaction").mockImplementationOnce(() => {
+    throw new DOMException("The connection is closing", "InvalidStateError");
+  }).mockImplementation(transaction);
+  await writeListCache(key, ["written after reconnect"]);
+  vi.resetModules();
+  const reader = await import("../../lib/idbCache");
+  expect((await reader.readListCache(key))?.data).toEqual(["written after reconnect"]);
 });

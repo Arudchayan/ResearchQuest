@@ -106,14 +106,8 @@ export const CACHE_OPEN_TIMEOUT_MS = 2_000;
 const OPEN_RETRY_MS = 30_000;
 let skipOpensUntil = 0;
 
-/** Purges pass `retryNow`: they must try the disk even just after a blocked open. */
-function openDb(retryNow = false): Promise<IDBDatabase> {
+function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    // One stalled open is enough: later list reads go straight to memory for a while.
-    if (!retryNow && performance.now() < skipOpensUntil) {
-      reject(new Error("IndexedDB is blocked"));
-      return;
-    }
     let abandoned = false;
     const giveUp = () => {
       abandoned = true;
@@ -143,28 +137,61 @@ function openDb(retryNow = false): Promise<IDBDatabase> {
   });
 }
 
+/** The tab's only connection, shared by every operation until it is released. */
+let connection: Promise<IDBDatabase> | undefined;
+
+/** Close the shared connection once its running transactions finish. The next operation reopens it. */
+export function closeListCacheConnection(): void {
+  const closing = connection;
+  connection = undefined;
+  skipOpensUntil = 0;
+  closing?.then((db) => db.close(), () => {});
+}
+
+/** Purges pass `retryNow`: they must try the disk even just after a blocked open. */
+function connect(retryNow: boolean): Promise<IDBDatabase> {
+  if (connection) return connection;
+  // One stalled open is enough: later list reads go straight to memory for a while.
+  if (!retryNow && performance.now() < skipOpensUntil) {
+    return Promise.reject(new Error("IndexedDB is blocked"));
+  }
+  const opening = openDb();
+  const release = () => { if (connection === opening) connection = undefined; };
+  connection = opening;
+  opening.then((db) => {
+    // Another tab wants to upgrade or delete the database: let go at once.
+    db.onversionchange = () => { release(); db.close(); };
+    db.onclose = release;
+  }, release);
+  if (typeof window !== "undefined") window.addEventListener("pagehide", closeListCacheConnection);
+  return opening;
+}
+
+async function beginTransaction(mode: IDBTransactionMode, retryNow = false): Promise<IDBTransaction> {
+  const db = await connect(retryNow);
+  try {
+    return db.transaction(STORE_NAME, mode);
+  } catch {
+    // The shared connection was closed under us, so use a new one.
+    closeListCacheConnection();
+    return (await connect(true)).transaction(STORE_NAME, mode);
+  }
+}
+
 function idbRequest<T>(
   mode: IDBTransactionMode,
   make: (store: IDBObjectStore) => IDBRequest<T>,
   owner?: { userId: string; marker: string },
 ): Promise<T | undefined> {
-  return openDb().then((db) => new Promise<T | undefined>((resolve, reject) => {
+  return beginTransaction(mode).then((tx) => new Promise<T | undefined>((resolve, reject) => {
     let result: T | undefined;
-    const tx = db.transaction(STORE_NAME, mode);
-    tx.oncomplete = () => {
-      db.close();
-      resolve(result);
-    };
-    tx.onabort = () => {
-      db.close();
-      reject(tx.error ?? new Error("IndexedDB transaction aborted"));
-    };
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
     const run = (store: IDBObjectStore) => {
       let request: IDBRequest<T>;
       try {
         request = make(store);
       } catch (error) {
-        db.close();
         reject(error);
         return;
       }
@@ -287,25 +314,20 @@ async function deleteMatchingEntries(
   matches: (key: IDBValidKey) => boolean,
   marker?: string,
 ): Promise<void> {
-  const db = await openDb(true);
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error ?? new Error("Account cache purge aborted"));
-      const store = tx.objectStore(STORE_NAME);
-      if (marker) store.put(true, marker);
-      const request = store.openCursor();
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        if (matches(cursor.primaryKey)) cursor.delete();
-        cursor.continue();
-      };
-    });
-  } finally {
-    db.close();
-  }
+  const tx = await beginTransaction("readwrite", true);
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("Account cache purge aborted"));
+    const store = tx.objectStore(STORE_NAME);
+    if (marker) store.put(true, marker);
+    const request = store.openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      if (matches(cursor.primaryKey)) cursor.delete();
+      cursor.continue();
+    };
+  });
 }
 
 async function backendClear(): Promise<void> {
