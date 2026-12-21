@@ -5,7 +5,8 @@ declare global {
   interface Window {
     focusRecordingTest: {
       respond?: () => void;
-      inserts: number;
+      writes: number;
+      ids: string[];
       rowCount: () => number;
     };
   }
@@ -29,17 +30,20 @@ for (const { outcome, status, rows } of outcomes) {
           const outcome = ${JSON.stringify(outcome)};
           tables.focus_sessions = [];
           const control = window.focusRecordingTest = {
-            inserts: 0,
+            writes: 0,
+            ids: [],
             rowCount: () => tables.focus_sessions.length,
           };
           const originalFrom = demoSupabase.from.bind(demoSupabase);
           demoSupabase.from = (table) => {
             const query = originalFrom(table);
             if (table !== "focus_sessions") return query;
-            const insert = query.insert.bind(query);
-            query.insert = (payload) => {
-              control.inserts += 1;
-              const committed = outcome === "rejected" ? null : insert(payload);
+            const upsert = query.upsert.bind(query);
+            query.upsert = (payload, options) => {
+              control.ids.push(payload.id);
+              const first = ++control.writes === 1;
+              if (!first) return upsert(payload, options);
+              const committed = outcome === "rejected" ? null : upsert(payload, options);
               return Promise.resolve(committed).then(result => new Promise((resolve, reject) => {
                 control.respond = () => {
                   if (outcome === "response lost") {
@@ -76,13 +80,21 @@ for (const { outcome, status, rows } of outcomes) {
     await page.getByRole("link", { name: "Tasks", exact: true }).click();
     await page.getByRole("link", { name: /^Focus( Studio)?$/ }).click();
     await expect(receipt).toHaveText(status);
-    await expect(page.getByRole("button", { name: /retry/i })).toHaveCount(0);
+    const retry = page.getByRole("button", { name: "Retry saving session" });
+    expect(await page.evaluate(() => window.focusRecordingTest.rowCount())).toBe(rows);
+    if (outcome !== "confirmed") {
+      await retry.click();
+      await expect(receipt).toHaveText("Session recorded");
+    }
+    await expect(retry).toHaveCount(0);
+    expect(await page.evaluate(() => ({
+      writes: window.focusRecordingTest.writes,
+      distinctIds: new Set(window.focusRecordingTest.ids).size,
+      rows: window.focusRecordingTest.rowCount(),
+    }))).toEqual({ writes: outcome === "confirmed" ? 1 : 2, distinctIds: 1, rows: 1 });
+
     await page.getByRole("button", { name: "Reset", exact: true }).click();
     await expect(receipt).toHaveCount(0);
-
-    expect(await page.evaluate(() => ({
-      inserts: window.focusRecordingTest.inserts,
-      rows: window.focusRecordingTest.rowCount(),
-    }))).toEqual({ inserts: 1, rows });
+    await expect(retry).toHaveCount(0);
   });
 }
