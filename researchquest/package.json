@@ -30,6 +30,7 @@
     "lint:migrations": "node scripts/lint-migrations.mjs",
     "check:migration-versions": "node scripts/check-migration-versions.mjs",
     "verify:hosts": "node scripts/verify-hosts.mjs",
+    "check:function-settings": "node scripts/check-function-settings.mjs",
     "check:supabase-env": "node scripts/check-supabase-env.mjs",
     "check:cors": "node scripts/check-allowed-origins.mjs",
     "check:design-tokens": "node scripts/check-design-tokens.mjs",

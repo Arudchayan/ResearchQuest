@@ -98,3 +98,20 @@ Failures name the host and route.
 A host serving another commit, or no identity, fails and the report prints
 both hosts' identities. Nothing in CI reaches these hosts; this is a manual
 step until a deploy hook can run it.
+
+## Edge function settings receipt
+
+Before promoting, compare the deployed functions with `supabase/config.toml`
+(read-only; it only prints slug, version and `verify_jwt`):
+
+```bash
+# Export the staging function list first (Management API GET, or the dashboard), then:
+pnpm run check:function-settings -- --actual functions.json
+# or let the script GET it (SUPABASE_ACCESS_TOKEN is read from the environment, never printed):
+pnpm run check:function-settings -- --url https://api.supabase.com/v1/projects/<staging-ref>/functions
+```
+
+A function whose deployed mode differs, is missing, or is deployed without
+being declared (for example the retired `create-admin-user`, which must stay
+`verify_jwt = true`) fails with the function name and current vs expected mode.
+A failing receipt blocks promotion.
