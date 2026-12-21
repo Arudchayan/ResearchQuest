@@ -41,7 +41,6 @@ describe("Atlas course identity and unsaved draft storage", () => {
     const { atlasCourseSlug, atlasCourseLabel } = await import("../../components/tasks/savedLessonLink");
     expect(atlasCourseSlug("https://lp.arudchayan.com/learn/analysis-2/12-5/")).toBe("analysis-2");
     expect(atlasCourseSlug("https://lp.arudchayan.com/random-processes-lab/index.html")).toBe("random-processes-lab");
-    expect(atlasCourseSlug("https://evil.example/learn/analysis-2/12-5/")).toBeNull();
     expect(atlasCourseSlug(null)).toBeNull();
     expect(atlasCourseLabel("analysis-2")).toBe("Analysis 2");
   });

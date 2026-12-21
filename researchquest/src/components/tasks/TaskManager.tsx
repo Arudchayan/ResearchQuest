@@ -56,6 +56,21 @@ function taskFilterFromUrl(url: URL): TaskFilter {
   return value === "pending" || value === "completed" || value === "overdue" ? value : "all";
 }
 
+function LessonNotice({ text, actions, className = "" }: {
+  text: string;
+  actions: ReadonlyArray<readonly [string, () => void]>;
+  className?: string;
+}) {
+  return (
+    <div role="status" className={`flex flex-wrap items-center gap-2 rounded-control border border-border-moderate bg-bg-elevated px-3 py-2 text-small text-text-secondary ${className}`}>
+      <p className="min-w-0 flex-1">{text}</p>
+      {actions.map(([label, onClick], index) => (
+        <Button key={label} type="button" size="sm" variant={index ? "outline" : "default"} onClick={onClick}>{label}</Button>
+      ))}
+    </div>
+  );
+}
+
 export function TaskManager() {
   const [userId, setUserId] = useState<string | undefined>(undefined);
   const [checklistOwner, setChecklistOwner] = useState<string>();
@@ -191,11 +206,6 @@ export function TaskManager() {
   useEffect(() => {
     if (userId && !composerRef.current.handoff) setResumableDraft(loadLearningDraft(userId));
   }, [userId]);
-
-  const discardLearningDraft = () => {
-    if (userId) clearLearningDraft(userId);
-    setResumableDraft(null);
-  };
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => {
@@ -354,13 +364,7 @@ export function TaskManager() {
         return;
       }
 
-      setSubtasks([]);
-      setFormTitle("");
-      setFormDescription("");
-      setFormPriority("medium");
-      setFormCategory("Research");
-      setFormDueDate("");
-      setFormProjectId("");
+      handleCancelEdit();
       setShowAddModal(false);
       setIsLearningHandoff(false);
       setLearningReturnUrl(`${ATLAS_ORIGIN}/`);
@@ -527,27 +531,16 @@ export function TaskManager() {
                   align="end"
                   sideOffset={5}
                 >
-                  <DropdownMenu.Item
-                    onSelect={() => handleExport("markdown")}
-                    className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated"
-                  >
-                    <FileText className="h-4 w-4" aria-hidden="true" />
-                    Markdown (.md)
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    onSelect={() => handleExport("csv")}
-                    className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated"
-                  >
-                    <Table className="h-4 w-4" aria-hidden="true" />
-                    CSV (.csv)
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    onSelect={() => handleExport("json")}
-                    className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated"
-                  >
-                    <FileJson className="h-4 w-4" aria-hidden="true" />
-                    JSON (.json)
-                  </DropdownMenu.Item>
+                  {([["markdown", FileText, "Markdown (.md)"], ["csv", Table, "CSV (.csv)"], ["json", FileJson, "JSON (.json)"]] as const).map(([format, Icon, label]) => (
+                    <DropdownMenu.Item
+                      key={format}
+                      onSelect={() => handleExport(format)}
+                      className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated"
+                    >
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                      {label}
+                    </DropdownMenu.Item>
+                  ))}
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
@@ -742,11 +735,14 @@ export function TaskManager() {
       </div>
 
       {resumableDraft && !showAddModal && (
-        <div role="status" className="mx-4 mt-4 flex shrink-0 flex-wrap items-center gap-2 rounded-control border border-border-subtle bg-bg-elevated px-3 py-2 text-small text-text-secondary sm:mx-6">
-          <span className="min-w-0 flex-1">Unfinished Learning Atlas task: {resumableDraft.title}</span>
-          <Button type="button" size="sm" onClick={() => openHandoff(resumableDraft)}>Resume</Button>
-          <Button type="button" size="sm" variant="outline" onClick={discardLearningDraft}>Discard</Button>
-        </div>
+        <LessonNotice
+          className="mx-4 mt-4 shrink-0 sm:mx-6"
+          text={`Unfinished Learning Atlas task: ${resumableDraft.title}`}
+          actions={[
+            ["Resume", () => openHandoff(resumableDraft)],
+            ["Discard", () => { if (userId) clearLearningDraft(userId); setResumableDraft(null); }],
+          ]}
+        />
       )}
       <SyncErrorNotice error={tasksSyncError} className="mx-4 mt-4 shrink-0 sm:mx-6" />
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
@@ -837,39 +833,19 @@ export function TaskManager() {
             <p role="alert" className="text-small text-destructive">{taskSaveError}</p>
           )}
           {pendingHandoff && (
-            <div role="status" className="space-y-2 rounded-control border border-border-moderate bg-bg-elevated px-3 py-2 text-small text-text-secondary">
-              <p>A new lesson task is waiting: {pendingHandoff.title}. Your current edits are unchanged.</p>
-              <div className="flex gap-2">
-                <Button type="button" size="sm" onClick={() => openHandoff(pendingHandoff)}>Replace my draft</Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => setPendingHandoff(null)}>Keep my draft</Button>
-              </div>
-            </div>
+            <LessonNotice
+              text={`New lesson waiting: ${pendingHandoff.title}`}
+              actions={[["Replace my draft", () => openHandoff(pendingHandoff)], ["Keep my draft", () => setPendingHandoff(null)]]}
+            />
           )}
           {existingLessonTask && (
-            <div role="status" className="space-y-2 rounded-control border border-border-moderate bg-bg-elevated px-3 py-2 text-small text-text-secondary">
-              <p>This lesson is already queued: {existingLessonTask.title}.</p>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => {
-                    const task = existingLessonTask;
-                    setShowAddModal(false);
-                    setIsLearningHandoff(false);
-                    setLearningReturnUrl(`${ATLAS_ORIGIN}/`);
-                    if (userId) clearLearningDraft(userId);
-                    handleEditClick(task);
-                  }}
-                >
-                  Open existing task
-                </Button>
-                {duplicateBlocked && (
-                  <Button type="button" size="sm" variant="outline" onClick={() => setAllowDuplicateLesson(true)}>
-                    Create another anyway
-                  </Button>
-                )}
-              </div>
-            </div>
+            <LessonNotice
+              text={`Already queued: ${existingLessonTask.title}`}
+              actions={[
+                ["Open existing task", () => { setShowAddModal(false); handleEditClick(existingLessonTask); }],
+                ...(duplicateBlocked ? [["Create another anyway", () => setAllowDuplicateLesson(true)] as const] : []),
+              ]}
+            />
           )}
           {isLearningHandoff && !editingTask && (
             <p className="rounded-control border border-border-subtle bg-bg-elevated px-3 py-2 text-small text-text-secondary">

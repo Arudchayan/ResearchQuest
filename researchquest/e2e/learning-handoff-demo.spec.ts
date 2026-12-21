@@ -138,7 +138,7 @@ test("a second handoff for a queued lesson offers the first task before any dupl
     window.dispatchEvent(new PopStateEvent("popstate"));
   }, handoff);
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText(/already queued: Review cells/)).toBeVisible();
+  await expect(dialog.getByText(/Already queued: Review cells/)).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Create", exact: true })).toBeDisabled();
   await dialog.getByRole("button", { name: "Open existing task" }).click();
   await expect(page.getByRole("heading", { name: "Edit Task" })).toBeVisible();
@@ -155,7 +155,7 @@ test("a new handoff is staged while the composer holds unsaved edits", async ({ 
     window.dispatchEvent(new PopStateEvent("popstate"));
   }, otherHandoff);
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText(/A new lesson task is waiting: Second lesson/)).toBeVisible();
+  await expect(dialog.getByText(/New lesson waiting: Second lesson/)).toBeVisible();
   await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("My unsaved edit");
   await dialog.getByRole("button", { name: "Replace my draft" }).click();
   await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Second lesson");
