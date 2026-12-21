@@ -25,7 +25,7 @@ function targetHolds(stored: Record<string, string[]>, upserts: Record<string, u
   }) as never);
 }
 
-const link = { topic_id: "t1", note_id: "n1", created_at: "2025-01-01T00:00:00Z" };
+const link = { id: "l1", topic_id: "t1", note_id: "n1", created_at: "2025-01-01T00:00:00Z" };
 
 describe("findEligibleTopicLinks", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -65,6 +65,11 @@ describe("findEligibleTopicLinks", () => {
 describe("importData topic connections", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  beforeEach(() => {
+    // The atomic workspace RPC is unavailable here, so the table writers run.
+    mockSupabaseClient.rpc.mockResolvedValue({ data: null, error: { code: "PGRST202" } } as never);
+  });
+
   const backup = (overrides: Record<string, unknown>) => {
     const json = JSON.stringify({
       metadata: { appName: "ResearchQuest", version: "1.0", timestamp: "" },
@@ -92,5 +97,15 @@ describe("importData topic connections", () => {
     const result = await importData(backup({}), userId);
     expect(result).toMatchObject({ success: true, imported: 2, connections: 1 });
     expect(upserts.topic_notes).toHaveLength(1);
+  });
+
+  it("sends only eligible connections to the atomic restore function", async () => {
+    targetHolds({});
+    mockSupabaseClient.rpc.mockResolvedValue({ data: { imported: 1, skipped: 0, notRestored: 0 }, error: null } as never);
+    const result = await importData(backup({}), userId);
+    expect(result).toMatchObject({ success: true, imported: 1, skippedConnections: 1 });
+    const plan = mockSupabaseClient.rpc.mock.calls.find(([name]) => name === "restore_workspace_backup")![1] as { p_data: Record<string, unknown[]> };
+    expect(plan.p_data.topics).toHaveLength(1);
+    expect(plan.p_data.topic_notes).toEqual([]);
   });
 });

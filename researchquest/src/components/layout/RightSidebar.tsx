@@ -12,7 +12,7 @@ import {
   BookOpen,
 } from "lucide-react";
 import { useAppStore } from "../../store/appStore";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { isDemoMode, supabase } from "../../lib/supabase";
 import { useGamificationStore } from "../../store/gamificationStore";
 import { logger } from "../../utils/logger";
@@ -144,6 +144,28 @@ export function RightSidebar() {
     user?.id,
     { enabled: isRightSidebarOpen },
   );
+
+  // Paper backlinks can be expanded past the five-item preview and filtered.
+  // The state is tagged with the paper it belongs to so it resets on selection change.
+  const [backlinkView, setBacklinkView] = useState<{
+    entityId: string | null;
+    expanded: boolean;
+    filter: "all" | "note" | "idea";
+  }>({ entityId: null, expanded: false, filter: "all" });
+  const backlinksExpandable = currentEntityType === "paper";
+  const backlinksExpanded =
+    backlinksExpandable &&
+    backlinkView.entityId === currentEntityId &&
+    backlinkView.expanded;
+  const backlinkFilter = backlinksExpanded ? backlinkView.filter : "all";
+  const visibleBacklinks = backlinksExpanded
+    ? backlinks.filter((b) => backlinkFilter === "all" || b.type === backlinkFilter)
+    : backlinks.slice(0, 5);
+  const backlinkCounts = {
+    all: backlinks.length,
+    note: backlinks.filter((b) => b.type === "note").length,
+    idea: backlinks.filter((b) => b.type === "idea").length,
+  };
 
   // No realtime subscriptions here — all data is read from the Zustand store
   // which is kept up to date by useDataSync (daily_logs, papers, ideas) and
@@ -296,7 +318,38 @@ export function RightSidebar() {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {backlinks.slice(0, 5).map((item) => (
+                  {backlinksExpanded && (
+                    <div
+                      role="group"
+                      aria-label="Filter backlinks"
+                      className="flex flex-wrap gap-1"
+                    >
+                      {(
+                        [
+                          ["all", "All"],
+                          ["note", "Notes"],
+                          ["idea", "Ideas"],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          aria-pressed={backlinkFilter === value}
+                          onClick={() =>
+                            setBacklinkView({
+                              entityId: currentEntityId,
+                              expanded: true,
+                              filter: value,
+                            })
+                          }
+                          className="rounded-full border border-border-subtle px-2 py-0.5 text-xs text-text-secondary aria-pressed:border-primary-400 aria-pressed:bg-primary-500/10 aria-pressed:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
+                        >
+                          {label} ({backlinkCounts[value]})
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {visibleBacklinks.map((item) => (
                     <Tooltip key={item.id}>
                       <TooltipTrigger asChild>
                         <button
@@ -324,10 +377,29 @@ export function RightSidebar() {
                       </TooltipContent>
                     </Tooltip>
                   ))}
-                  {backlinks.length > 5 && (
-                    <div className="text-xs text-text-tertiary text-center pt-1">
-                      +{backlinks.length - 5} more
-                    </div>
+                  {backlinks.length > 5 && backlinksExpandable ? (
+                    <button
+                      type="button"
+                      aria-expanded={backlinksExpanded}
+                      onClick={() =>
+                        setBacklinkView({
+                          entityId: currentEntityId,
+                          expanded: !backlinksExpanded,
+                          filter: "all",
+                        })
+                      }
+                      className="w-full rounded-md py-1 text-center text-xs text-primary-600 hover:underline dark:text-primary-400 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
+                    >
+                      {backlinksExpanded
+                        ? "Show fewer"
+                        : `Show all ${backlinks.length} (+${backlinks.length - 5} more)`}
+                    </button>
+                  ) : (
+                    backlinks.length > 5 && (
+                      <div className="text-xs text-text-tertiary text-center pt-1">
+                        +{backlinks.length - 5} more
+                      </div>
+                    )
                   )}
                 </div>
               )}

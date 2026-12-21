@@ -235,7 +235,7 @@ describe("DataManagementDialog", () => {
       expect(mockUpsert).not.toHaveBeenCalled();
     }
     await choose(JSON.stringify({
-      metadata: { appName: "ResearchQuest" }, notes: [], papers: [], ideas: [], tasks: [], topics: [],
+      metadata: { appName: "ResearchQuest", version: "1.0" }, notes: [], papers: [], ideas: [], tasks: [], topics: [],
     }));
     expect(await screen.findByText("Import preview")).toBeVisible();
     expect(screen.queryByText("This is not a valid ResearchQuest backup.")).toBeNull();
@@ -246,7 +246,7 @@ describe("DataManagementDialog", () => {
     const user = userEvent.setup();
     render(<DataManagementDialog open onClose={onClose} />);
     await user.click(screen.getByRole("tab", { name: "Import Data" }));
-    const backup = { metadata: { appName: "ResearchQuest" }, notes: [], papers: [], ideas: [], tasks: [], topics: [], ...fields };
+    const backup = { metadata: { appName: "ResearchQuest", version: "1.0" }, notes: [], papers: [], ideas: [], tasks: [], topics: [], ...fields };
     const json = JSON.stringify(backup);
     const file = new File([json], "backup.json", { type: "application/json" });
     Object.defineProperty(file, "text", { value: async () => json });
@@ -256,7 +256,7 @@ describe("DataManagementDialog", () => {
 
   it.each([true, false])("keeps backups importable with or without the advisory marker (%s)", async (marked) => {
     await uploadBackup({
-      metadata: { appName: "ResearchQuest", ...(marked ? { consistency: "unverified" } : {}) },
+      metadata: { appName: "ResearchQuest", version: "1.0", ...(marked ? { consistency: "unverified" } : {}) },
       notes: [{ id: "new-note" }],
     });
     expect(await screen.findByRole("button", { name: "Import 1 new record" })).toBeEnabled();
@@ -266,8 +266,25 @@ describe("DataManagementDialog", () => {
     expect(mockUpsert).not.toHaveBeenCalled();
   });
 
+  it("shows an excluded collection differently from a selected empty one", async () => {
+    await uploadBackup({
+      metadata: { appName: "ResearchQuest", version: "1.0", manifest: {
+        notes: { included: true, count: 0 }, papers: { included: true, count: 0 }, ideas: { included: false, count: 0 },
+        tasks: { included: true, count: 0 }, topics: { included: true, count: 0 }, researchGoals: { included: false, count: 0 },
+      } },
+    });
+    const manifest = await screen.findByRole("region", { name: "Backup manifest" });
+    expect(manifest).toHaveTextContent("Ideas: excluded when this backup was made");
+    expect(manifest).toHaveTextContent("Tasks: included, no records");
+  });
+
+  it("says a backup without a manifest did not record its contents", async () => {
+    await uploadBackup({});
+    expect(await screen.findByRole("region", { name: "Backup manifest" })).toHaveTextContent("Ideas: not recorded by this backup");
+  });
+
   it("offers only cancellation when every selected record already exists", async () => {
-    const user = await uploadBackup({ notes: [{ id: "existing-note" }], papers: [{ id: "existing-paper" }] });
+    const user = await uploadBackup({ notes: [{ id: "existing-note" }], papers: [{ id: "existing-paper", title: "x" }] });
     expect(await screen.findByText("Nothing new to import.")).toBeInTheDocument();
     expect(screen.getByText(/2 matching-ID records will be skipped/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument();
@@ -279,7 +296,7 @@ describe("DataManagementDialog", () => {
   });
 
   it("uses the new-record count and recalculates it when the selection changes", async () => {
-    const user = await uploadBackup({ notes: [{ id: "existing-note" }, { id: "new-note" }], papers: [{ id: "new-paper" }] });
+    const user = await uploadBackup({ notes: [{ id: "existing-note" }, { id: "new-note" }], papers: [{ id: "new-paper", title: "x" }] });
     expect(await screen.findByRole("button", { name: "Import 2 new records" })).toBeEnabled();
     await user.click(screen.getByRole("checkbox", { name: /Papers/ }));
     expect(screen.getByRole("button", { name: "Import 1 new record" })).toBeEnabled();
@@ -290,7 +307,7 @@ describe("DataManagementDialog", () => {
 
   it("allows a new topic connection when the selected topic already exists", async () => {
     const user = await uploadBackup({
-      topics: [{ id: "existing-topic" }],
+      topics: [{ id: "existing-topic", name: "x" }],
       topicNotes: [{ id: "existing-link", topic_id: "existing-topic", note_id: "kept-note" }, { id: "new-link", topic_id: "existing-topic", note_id: "kept-note" }],
     });
     expect(await screen.findByRole("button", { name: "Import 1 new topic connection" })).toBeEnabled();
@@ -302,11 +319,12 @@ describe("DataManagementDialog", () => {
   it("does not offer a topic connection whose related note is excluded and not already saved", async () => {
     missingEndpoints.add("left-out-note");
     const user = await uploadBackup({
-      topics: [{ id: "topic" }],
-      notes: [{ id: "other-note" }],
+      topics: [{ id: "topic", name: "x" }],
+      notes: [{ id: "other-note", title: "n", markdown_body: "" }],
       topicNotes: [{ id: "orphan", topic_id: "topic", note_id: "left-out-note" }],
     });
-    await user.click(await screen.findByRole("checkbox", { name: /Notes/ }));
+    expect(await screen.findByRole("button", { name: "Import 2 new records" })).toBeEnabled();
+    await user.click(screen.getByRole("checkbox", { name: /Notes/ }));
     expect(await screen.findByRole("button", { name: "Import 1 new record" })).toBeEnabled();
     expect(screen.getByText(/1 topic connection will be skipped because a related note, paper, or idea/)).toBeVisible();
     expect(screen.queryByText(/topic connections? will be added with Topics/)).not.toBeInTheDocument();
@@ -317,7 +335,7 @@ describe("DataManagementDialog", () => {
       count: table === "topic_notes" ? null : 0, error: null,
     }));
     const user = await uploadBackup({
-      topics: [{ id: "topic" }],
+      topics: [{ id: "topic", name: "x" }],
       topicNotes: [{ id: "note-link", topic_id: "topic", note_id: "kept-note" }],
       topicPapers: [{ id: "paper-link", topic_id: "topic", paper_id: "kept-paper" }],
     });
