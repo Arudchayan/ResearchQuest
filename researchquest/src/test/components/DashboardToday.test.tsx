@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Dashboard } from "../../components/dashboard/Dashboard";
 import { useAppStore } from "../../store/appStore";
@@ -6,7 +6,7 @@ import { useTodayPlanStore } from "../../store/todayPlanStore";
 import { todayKey } from "../../utils/time";
 import type { Task } from "../../types/database";
 
-const { fakeTask } = vi.hoisted(() => {
+const { fakeTask, beforeCreate } = vi.hoisted(() => {
   function fakeTask(overrides?: Partial<Task>): Task {
     const id = overrides?.id ?? "task-1";
     return {
@@ -24,7 +24,7 @@ const { fakeTask } = vi.hoisted(() => {
       ...overrides,
     };
   }
-  return { fakeTask };
+  return { fakeTask, beforeCreate: vi.fn<() => void | Promise<void>>() };
 });
 
 const localDateString = (date: Date) => {
@@ -43,6 +43,7 @@ const dateOffset = (days: number) => {
 vi.mock("../../hooks/useTasks", () => ({
   useTasks: () => ({
     createTask: async (data: Partial<Task>) => {
+      await beforeCreate();
       const task = fakeTask({
         id: `created-${data.title}`,
         title: data.title,
@@ -210,13 +211,13 @@ describe("Dashboard Today plan", () => {
 
     // Only the pinned row gets a remove control; pure due-today rows don't.
     expect(
-      screen.getByRole("button", { name: "Remove Read inbox from Today" }),
+      screen.getByRole("button", { name: "Unpin Read inbox" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Remove Submit abstract from Today" }),
+      screen.queryByRole("button", { name: "Unpin Submit abstract" }),
     ).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove Read inbox from Today" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unpin Read inbox" }));
 
     expect(useTodayPlanStore.getState().orderedIds).toEqual([]);
     expect(
@@ -259,5 +260,161 @@ describe("Dashboard Today plan", () => {
     expect(window.location.pathname).toBe("/focus");
     expect(useAppStore.getState().currentView).toBe("focus");
     expect(useTodayPlanStore.getState().pendingFocusTaskId).toBe("t-today");
+  });
+});
+
+describe("Dashboard Today plan behaviours", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    resetStore();
+    useTodayPlanStore.setState({
+      dayKey: todayKey(),
+      orderedIds: [],
+      displayOrder: [],
+      pendingFocusTaskId: null,
+    });
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("moves date eligibility across local midnight without reload (#936)", () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      vi.setSystemTime(new Date(2026, 5, 10, 23, 59, 0));
+      resetStore({
+        tasks: [
+          fakeTask({ id: "a", title: "Due June 10", due_date: "2026-06-10" }),
+          fakeTask({ id: "b", title: "Due June 11", due_date: "2026-06-11" }),
+        ],
+      });
+      useTodayPlanStore.setState({ dayKey: "2026-06-10", orderedIds: [], displayOrder: [] });
+      render(<Dashboard />);
+      expect(screen.getByRole("button", { name: "Open task: Due June 10" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Open task: Due June 11" })).toBeNull();
+
+      act(() => {
+        vi.setSystemTime(new Date(2026, 5, 11, 0, 0, 5));
+        vi.advanceTimersByTime(2 * 60 * 1000);
+      });
+      expect(screen.getByRole("button", { name: "Open task: Due June 11" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Open task: Due June 10" })).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Open overdue task: Due June 10" }),
+      ).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a due-today task after unpin and explains why (#1008)", () => {
+    resetStore({
+      tasks: [fakeTask({ id: "t", title: "Due now", due_date: dateOffset(0) })],
+    });
+    useTodayPlanStore.setState({ dayKey: todayKey(), orderedIds: ["t"] });
+    render(<Dashboard />);
+    const unpin = screen.getByRole("button", { name: "Unpin Due now" });
+    expect(unpin).toHaveAttribute("title", expect.stringMatching(/due today, so it stays/));
+    fireEvent.click(unpin);
+    expect(useTodayPlanStore.getState().orderedIds).toEqual([]);
+    expect(screen.getByRole("button", { name: "Open task: Due now" })).toBeInTheDocument();
+    expect(screen.getByText(/stays on Today because it is due today/)).toBeInTheDocument();
+  });
+
+  it("previews five overdue tasks with the full count and a scoped route (#1025)", () => {
+    resetStore({
+      tasks: Array.from({ length: 7 }, (_, i) =>
+        fakeTask({ id: `o${i}`, title: `Late ${i}`, due_date: dateOffset(-2 - i) }),
+      ),
+    });
+    render(<Dashboard />);
+    expect(screen.getByRole("heading", { name: "Needs attention (7)" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Open overdue task:/ })).toHaveLength(5);
+    fireEvent.click(screen.getByRole("button", { name: "View all 7 overdue tasks" }));
+    expect(window.location.pathname).toBe("/tasks");
+    expect(window.location.search).toBe("?filter=overdue");
+  });
+
+  it("keeps newer capture text typed while the previous save is pending (#965)", async () => {
+    resetStore();
+    render(<Dashboard />);
+    const input = screen.getByLabelText("Add what you will do today") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Capture A" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.change(input, { target: { value: "Capture B" } });
+    expect(await screen.findByRole("button", { name: "Open task: Capture A" })).toBeInTheDocument();
+    expect(input.value).toBe("Capture B");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByRole("button", { name: "Open task: Capture B" })).toBeInTheDocument();
+    expect(input.value).toBe("");
+  });
+
+  it("persists the unsent draft per account and clears it on save or discard (#1026)", async () => {
+    const first = render(<Dashboard />);
+    fireEvent.change(screen.getByLabelText("Add what you will do today"), {
+      target: { value: "Half typed" },
+    });
+    first.unmount();
+    render(<Dashboard />);
+    const input = screen.getByLabelText("Add what you will do today") as HTMLInputElement;
+    expect(input.value).toBe("Half typed");
+    expect(localStorage.getItem("researchquest-today-draft:user-1")).toMatch(/\nHalf typed$/);
+    fireEvent.change(input, { target: { value: "" } });
+    expect(localStorage.getItem("researchquest-today-draft:user-1")).toBeNull();
+  });
+
+  it.each(["Tab B text", "Same text"])("keeps a later shared draft revision on save: %s (#1026)", async (later) => {
+    const key = "researchquest-today-draft:user-1";
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => { finish = resolve; });
+    beforeCreate.mockClear().mockReturnValueOnce(gate);
+    const tabA = render(<Dashboard />);
+    fireEvent.change(screen.getByLabelText("Add what you will do today"), { target: { value: "Same text" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    const submitted = localStorage.getItem(key);
+    const next = `tab-b-revision\n${later}`;
+    expect(submitted).not.toBe(next);
+    localStorage.setItem(key, next);
+    await act(async () => finish());
+    expect(beforeCreate).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().tasks.filter(({ title }) => title === "Same text")).toHaveLength(1);
+    expect(localStorage.getItem(key)).toBe(next);
+    tabA.unmount();
+    render(<Dashboard />);
+    expect(screen.getByLabelText("Add what you will do today")).toHaveValue(later);
+  });
+
+  it("does not show another account's draft (#1026)", () => {
+    localStorage.setItem("researchquest-today-draft:other-user", "secret");
+    render(<Dashboard />);
+    expect(
+      (screen.getByLabelText("Add what you will do today") as HTMLInputElement).value,
+    ).toBe("");
+  });
+
+  it("keeps focus and announces position after a keyboard reorder (#1027)", () => {
+    resetStore({
+      tasks: [
+        fakeTask({ id: "a", title: "First", due_date: dateOffset(0) }),
+        fakeTask({ id: "b", title: "Second", due_date: dateOffset(0) }),
+      ],
+    });
+    render(<Dashboard />);
+    const up = screen.getByRole("button", { name: "Move Second up" });
+    up.focus();
+    fireEvent.click(up);
+    expect(screen.getByText("Moved Second to position 1 of 2")).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Move Second down" }));
+  });
+
+  it("starts drags only from the named handle (#1028)", () => {
+    resetStore({
+      tasks: [fakeTask({ id: "a", title: "First", due_date: dateOffset(0) })],
+    });
+    render(<Dashboard />);
+    const handle = screen.getByRole("img", { name: "Drag to reorder: First" });
+    expect(handle).toHaveAttribute("draggable", "true");
+    const row = handle.closest("li")!;
+    expect(row).not.toHaveAttribute("draggable");
+    expect(screen.getByRole("button", { name: "Open task: First" })).not.toHaveAttribute("draggable");
+    expect(screen.getByRole("button", { name: "Open in Focus: First" })).not.toHaveAttribute("draggable");
   });
 });

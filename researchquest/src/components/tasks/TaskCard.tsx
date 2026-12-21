@@ -7,6 +7,7 @@ import {
   AlertCircle,
   Trash2,
   Target,
+  Plus,
 } from "lucide-react";
 import { Badge, type BadgeVariant } from "../ui/Badge";
 import { Button } from "../ui/button";
@@ -38,6 +39,8 @@ export interface TaskCardProps {
   onEdit: (task: Task, opener?: HTMLElement) => void;
   onDelete: (id: string) => void;
   onFocus?: (task: Task) => void;
+  onPinToday?: (task: Task) => void;
+  pinnedToday?: boolean;
   compact?: boolean;
   highlightQuery?: string;
 }
@@ -48,6 +51,8 @@ export function TaskCard({
   onEdit,
   onDelete,
   onFocus,
+  onPinToday,
+  pinnedToday = false,
   compact = false,
   highlightQuery = "",
 }: TaskCardProps) {
@@ -148,6 +153,32 @@ export function TaskCard({
                 >
                   <Target className="h-3.5 w-3.5" aria-hidden="true" />
                   Open in Focus
+                </Button>
+              )}
+              {onPinToday && !task.completed && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={pinnedToday}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onPinToday(task);
+                  }}
+                  className="text-small"
+                  title={
+                    pinnedToday
+                      ? "Pinned to Today. Its due date is unchanged."
+                      : "Pin to Today without changing its due date"
+                  }
+                  aria-label={
+                    pinnedToday
+                      ? `Pinned to Today: ${task.title}`
+                      : `Add to Today: ${task.title}`
+                  }
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  {pinnedToday ? "In Today" : "Add to Today"}
                 </Button>
               )}
               <Button

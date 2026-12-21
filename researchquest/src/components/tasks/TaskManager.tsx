@@ -44,6 +44,9 @@ import { ATLAS_ORIGIN } from "./savedLessonLink";
 import { consumeComposeIntent } from "../../lib/composeIntent";
 import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { useTodayPlanStore } from "../../store/todayPlanStore";
+import { todayKey } from "../../utils/time";
+
+const NO_PINS: string[] = [];
 
 function taskFilterFromUrl(url: URL): TaskFilter {
   const value = url.searchParams.get("filter");
@@ -79,6 +82,9 @@ export function TaskManager() {
     (state) => state.selectedTask?.id ?? null,
   );
 
+  const pinnedTodayIds = useTodayPlanStore((state) =>
+    state.dayKey === todayKey() ? state.orderedIds : NO_PINS,
+  );
   const [filter, setFilter] = useState<TaskFilter>(() =>
     taskFilterFromUrl(new URL(window.location.href)),
   );
@@ -698,6 +704,8 @@ export function TaskManager() {
                     onEdit={handleEditClick}
                     onDelete={() => void handleDeleteWithUndo(task)}
                     onFocus={handleStartFocus}
+                    onPinToday={(item) => useTodayPlanStore.getState().pin(item.id)}
+                    pinnedToday={pinnedTodayIds.includes(task.id)}
                     compact={compactView}
                     highlightQuery={searchQuery}
                   />
