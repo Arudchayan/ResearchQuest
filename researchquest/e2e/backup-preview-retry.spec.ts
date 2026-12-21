@@ -2,9 +2,9 @@ import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 const backup = {
-  metadata: { appName: "ResearchQuest" },
+  metadata: { appName: "ResearchQuest", version: "1.0" },
   notes: [{ id: "fixture-note" }],
-  papers: [{ id: "existing-paper" }, { id: "new-paper" }],
+  papers: [{ id: "existing-paper", title: "Existing" }, { id: "new-paper", title: "New" }],
   ideas: [], tasks: [], topics: [],
 };
 

@@ -160,20 +160,30 @@ export function useNoteSave({ content, title, selectedNote, userId, draftToken, 
       }
       const store = useAppStore.getState();
       if (store.user?.id !== userId || store.selectedNote?.id !== selectedNoteId) return;
-      baseRef.current = { content: remote.markdown_body, title: remote.title };
-      setConflict(null);
       if (choice === "local") {
+        baseRef.current = { content: remote.markdown_body, title: remote.title };
+        setConflict(null);
         void saveNote();
         return;
       }
-      const merged = (note: Note): Note => ({ ...note, markdown_body: remote.markdown_body, title: remote.title });
-      store.setNotes(store.notes.map((note) => (note.id === selectedNoteId ? merged(note) : note)));
-      store.setSelectedNote(merged(store.selectedNote));
-      clearNoteDraft(userId, selectedNoteId, token);
-      // A local edit made while the copy was pending also stays in the editor.
-      if (draftRef.current.content === localContent && draftRef.current.title === localTitle) {
-        setContent(remote.markdown_body);
-        setTitle(remote.title);
+      // Copying can outlast a realtime update. Never write the captured
+      // conflict snapshot back into the original note's list or editor.
+      const latest = store.notes.find((note) => note.id === selectedNoteId);
+      if (!latest) return;
+      const latestText = { markdown_body: latest.markdown_body ?? "", title: latest.title ?? "" };
+      const localChanged = draftRef.current.content !== localContent || draftRef.current.title !== localTitle;
+      const remoteChanged = latestText.markdown_body !== remote.markdown_body || latestText.title !== remote.title;
+      store.setSelectedNote(latest);
+      if (localChanged && remoteChanged) {
+        setConflict(latestText);
+        return;
+      }
+      baseRef.current = { content: latestText.markdown_body, title: latestText.title };
+      setConflict(null);
+      if (!localChanged) {
+        clearNoteDraft(userId, selectedNoteId, token);
+        setContent(latestText.markdown_body);
+        setTitle(latestText.title);
         setSaveState("saved");
       }
     } finally {

@@ -100,3 +100,60 @@ describe("RightSidebar backlinks", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("RightSidebar paper backlinks list", () => {
+  function seedMany() {
+    const notes: Note[] = Array.from({ length: 9 }, (_, i) => ({
+      ...weeklyReflection,
+      id: `note-n${i}`,
+      title: `Cited note ${i}`,
+      linked_entity_ids: [weirdPaper.id],
+      updated_at: `2026-02-0${i + 1}T00:00:00.000Z`,
+    }));
+    const ideas = Array.from({ length: 2 }, (_, i) => ({
+      id: `idea-${i}`,
+      user_id: "user-1",
+      title: `Cited idea ${i}`,
+      description: "",
+      status: "Spark",
+      linked_note_ids: [],
+      linked_paper_ids: [weirdPaper.id],
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: `2026-01-0${i + 1}T00:00:00.000Z`,
+    }));
+    useAppStore.setState({ notes, ideas: ideas as never });
+  }
+
+  it("expands to every backlink, filters by type, and opens the last entry", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event");
+    const user = userEvent.setup();
+    seedMany();
+    renderSidebar();
+
+    expect(
+      screen.getAllByRole("button", { name: /^Navigate to/ }),
+    ).toHaveLength(5);
+    await user.click(screen.getByRole("button", { name: /Show all 11/ }));
+    expect(
+      screen.getAllByRole("button", { name: /^Navigate to/ }),
+    ).toHaveLength(11);
+
+    await user.click(screen.getByRole("button", { name: /Ideas \(2\)/ }));
+    const ideaButtons = screen.getAllByRole("button", {
+      name: /^Navigate to idea/,
+    });
+    expect(ideaButtons).toHaveLength(2);
+    expect(
+      screen.queryByRole("button", { name: /^Navigate to note/ }),
+    ).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /Notes \(9\)/ }));
+    expect(
+      screen.getAllByRole("button", { name: /^Navigate to note/ }),
+    ).toHaveLength(9);
+    await user.click(screen.getByRole("button", { name: "Show fewer" }));
+    expect(
+      screen.getAllByRole("button", { name: /^Navigate to/ }),
+    ).toHaveLength(5);
+  });
+});
