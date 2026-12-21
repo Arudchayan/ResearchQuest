@@ -52,6 +52,26 @@ status code matching the failure (`401` auth, `403` scope, `400` validation,
 `extractApiErrorMessage` reads `error.message` with a fallback — tests assert
 this shape, not exact copy.
 
+### Tracing a reported API failure
+
+Every error from the `api` function also carries `error.request_id`, repeated in
+the `X-Request-Id` header. Search the function's logs for that id. It matches
+exactly one structured event:
+
+```json
+{"event":"api_error","request_id":"…","method":"GET","route":"/notes/:param","status":500,"code":"INTERNAL_ERROR","stage":"get notes","cause_code":"57014"}
+```
+
+`cause_code` is the database (SQLSTATE or PostgREST) code or the runtime error's
+class name; `stage` names the step that failed. The event deliberately omits
+error messages, raw paths, request bodies, user ids and tokens, because those
+can hold research content or credentials. Keep it that way: log failures through
+`_shared/requestReference.ts`, not `console.error(error)`.
+
+Failures that did not change the response (an audit row or a reading task that
+could not be written) are logged as `api_side_effect_failed` without a
+reference.
+
 ## `create-admin-user` (retired 410)
 
 Production already serves this function as **410 Gone** with `verify_jwt =

@@ -111,6 +111,25 @@ async function send(request: () => Promise<Response>): Promise<Response> {
 }
 ```
 
+## Errors and request references
+
+Every error uses the same envelope:
+
+```json
+{
+  "error": {
+    "code": "INTERNAL_ERROR",
+    "message": "Failed to list notes",
+    "request_id": "6f1f0f0e-3c1c-4b53-9a0e-0d8a1f3f7c55"
+  }
+}
+```
+
+`request_id` is a random reference generated for that response and repeated in
+the `X-Request-Id` header. Quote it when you ask for help: it matches one entry
+in the gateway's logs. It says nothing about your data, and an `X-Request-Id`
+you send is ignored.
+
 ## Curl examples
 
 Set these once in your shell:

@@ -37,6 +37,8 @@ export interface ApiErrorBody {
     code: ErrorCode;
     message: string;
     details?: unknown;
+    /** Added to every error on its way out; matches one log event. */
+    request_id?: string;
   };
 }
 

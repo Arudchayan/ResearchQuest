@@ -5,6 +5,10 @@ import {
   writeAudit,
 } from "../_shared/auth.ts";
 import { errorResponse, jsonResponse } from "../_shared/http.ts";
+import {
+  internalError,
+  logSideEffectFailure,
+} from "../_shared/requestReference.ts";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -630,11 +634,10 @@ async function handleList(
   const { data, error } = await query.range(offset, offset + limit - 1);
 
   if (error) {
-    console.error(`list ${config.table}`, error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      `list ${config.table}`,
+      error,
       `Failed to list ${route.resource}`,
-      500,
       corsHeaders,
     );
   }
@@ -661,11 +664,10 @@ async function handleGet(
     .maybeSingle();
 
   if (error) {
-    console.error(`get ${config.table}`, error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      `get ${config.table}`,
+      error,
       `Failed to get ${route.resource}`,
-      500,
       corsHeaders,
     );
   }
@@ -822,9 +824,9 @@ async function createReadingTaskForPaper(
       completed: false,
     });
 
-    if (error) console.error("create reading task", error);
+    if (error) logSideEffectFailure("create reading task", error);
   } catch (err) {
-    console.error("create reading task", err);
+    logSideEffectFailure("create reading task", err);
   }
 }
 
@@ -910,11 +912,10 @@ async function handleCreate(
     projection,
   );
   if (error || !data) {
-    console.error(`create ${route.resource}`, error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      `create ${route.resource}`,
+      error,
       `Failed to create ${route.resource}`,
-      500,
       corsHeaders,
       postgrestMessage(error),
     );
@@ -1043,11 +1044,10 @@ async function handleUpdate(
   }
 
   if (error) {
-    console.error(`update ${route.resource}`, error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      `update ${route.resource}`,
+      error,
       `Failed to update ${route.resource}`,
-      500,
       corsHeaders,
       postgrestMessage(error),
     );
@@ -1090,11 +1090,10 @@ async function handleDelete(
     .maybeSingle();
 
   if (error) {
-    console.error(`delete ${route.resource}`, error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      `delete ${route.resource}`,
+      error,
       `Failed to delete ${route.resource}`,
-      500,
       corsHeaders,
       postgrestMessage(error),
     );
@@ -1222,11 +1221,10 @@ async function handleTopicAttachDetach(
     const { data, error } = await selectOwnedRow(ctx, target.table, target.id);
     const label = target.label.toLowerCase();
     if (error) {
-      console.error(`topic link ${label} lookup`, error);
-      return errorResponse(
-        "INTERNAL_ERROR",
+      return internalError(
+        `topic link ${label} lookup`,
+        error,
         `Failed to lookup ${label}`,
-        500,
         corsHeaders,
       );
     }
@@ -1261,11 +1259,10 @@ async function handleTopicAttachDetach(
       .maybeSingle();
 
   if (error || (action === "attach" && !data)) {
-    console.error(`topic ${action}`, error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      `topic ${action}`,
+      error,
       `Failed to ${action} topic`,
-      500,
       corsHeaders,
     );
   }
@@ -1315,8 +1312,12 @@ export async function handleEntityRoute(
       !(error.code === "42703" || error.code === "PGRST204") ||
       !/\bsource_idea_id\b/.test(error.message)
     ) {
-      console.error("tasks projection probe", error);
-      return errorResponse("INTERNAL_ERROR", "Could not read task schema", 500, corsHeaders);
+      return internalError(
+        "tasks projection probe",
+        error,
+        "Could not read task schema",
+        corsHeaders,
+      );
     }
   }
 
