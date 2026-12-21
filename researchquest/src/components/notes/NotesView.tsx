@@ -143,7 +143,8 @@ export function NotesView() {
 
     // The row may be outside the mounted virtual window, so the list resolves
     // it by ID, scrolls it into view and falls back to search.
-    if (selectedNote?.id) setFocusRequest({ noteId: selectedNote.id, nonce: ++focusNonce.current });
+    // With no resolved note (unavailable permalink) the list focuses Search notes.
+    setFocusRequest({ noteId: selectedNote?.id ?? null, nonce: ++focusNonce.current });
   }, [selectedNote?.id]);
 
   return (

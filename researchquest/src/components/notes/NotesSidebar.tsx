@@ -57,7 +57,8 @@ interface NotesSidebarProps {
 }
 
 export interface NoteFocusRequest {
-  readonly noteId: string;
+  /** Null when no note was resolved (unavailable permalink): focus falls back to search. */
+  readonly noteId: string | null;
   readonly nonce: number;
 }
 
