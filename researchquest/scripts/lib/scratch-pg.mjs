@@ -76,7 +76,8 @@ export function startScratch(opts = {}) {
   if (!bin) throw new Error("PostgreSQL binaries not found (set RQ_PG_BIN)");
   const root = mkdtempSync(path.join(tmpdir(), "rq-scratch-"));
   // initdb/postgres refuse to run as root (some sandboxes): drop to the
-  // `postgres` account for the server and always connect as that role.
+  // `postgres` account for the server. initdb names the superuser after the OS
+  // account (e.g. `runner` on CI), so the role we connect as is set explicitly.
   const asRoot = typeof process.getuid === "function" && process.getuid() === 0;
   const server = (cmd, args, extra = {}) =>
     asRoot
@@ -95,7 +96,7 @@ export function startScratch(opts = {}) {
   if (asRoot) chmodSync(sockDir, 0o777);
   server(
     path.join(bin, "initdb"),
-    ["-D", dataDir, "--auth-local=trust", "--auth-host=trust", "--no-sync", "--locale=C", "--encoding=UTF8"],
+    ["-D", dataDir, "--username=postgres", "--auth-local=trust", "--auth-host=trust", "--no-sync", "--locale=C", "--encoding=UTF8"],
     { stdio: "ignore" },
   );
   server(
