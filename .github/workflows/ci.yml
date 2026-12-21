@@ -124,6 +124,17 @@ jobs:
         # dead BUILD_MODE/--mode prod flags removed, Vite defaults to production).
         run: pnpm run build:prod
 
+      - name: Write build identity and release receipt
+        run: node scripts/write-build-identity.mjs --receipt release-receipt.json
+
+      - name: Upload release receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-receipt
+          path: researchquest/release-receipt.json
+          retention-days: 90
+          if-no-files-found: error
+
       - name: Migration order lint
         run: pnpm run lint:migrations
 
