@@ -38,7 +38,6 @@ import {
   warmupAudio,
 } from "../../utils/alerts";
 import { toast } from "sonner";
-import { supabase } from "../../lib/supabase";
 import { logger } from "../../utils/logger";
 import { formatDueCaption, formatDueDate } from "../../utils/time";
 import { Badge } from "../ui/Badge";
@@ -67,6 +66,7 @@ import {
   FOCUS_TIMER_STORAGE_KEY,
   useFocusTimerStore,
 } from "../../store/focusTimerStore";
+import { saveFocusRecording, useFocusRecording, type FocusSessionRow } from "./focusRecording";
 import { FocusTargetAside } from "./FocusTargetAside";
 import { claimFocusLease, isFocusLeaseHeldByOtherTab, useFocusTabLease } from "./focusTabLease";
 
@@ -92,39 +92,6 @@ const recordingLabels = {
   recorded: "Session recorded",
   unconfirmed: "Session save not confirmed",
 };
-
-/** The write bound at completion; every retry sends this exact row. */
-interface FocusSessionRow {
-  id: string;
-  user_id: string;
-  duration_seconds: number;
-  target_type: string | null;
-  target_id: string | null;
-  completed_at: string;
-}
-
-interface FocusRecording {
-  runId: string | null;
-  userId: string;
-  status: keyof typeof recordingLabels;
-  row: FocusSessionRow;
-}
-
-/**
- * Insert a completed run. The client-generated primary key makes repeats
- * idempotent: a duplicate-key rejection means an earlier attempt (possibly one
- * whose response was lost) already stored this exact row.
- */
-async function insertFocusSession(row: FocusSessionRow): Promise<boolean> {
-  try {
-    const { error } = await supabase.from("focus_sessions").insert(row);
-    if (error && (error as { code?: string }).code !== "23505") throw error;
-    return true;
-  } catch (error) {
-    logger.error("[RQ] focus_sessions insert failed", error);
-    return false;
-  }
-}
 
 interface FocusWorkspaceProps {
   userId: string | undefined;
@@ -218,7 +185,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const [customDurationTouched, setCustomDurationTouched] = useState(false);
   // Completion XP display (lands async after the colophon first renders).
   const [awardedXp, setAwardedXp] = useState<number | null>(null);
-  const [focusRecording, setFocusRecording] = useState<FocusRecording | null>(null);
+  const focusRecording = useFocusRecording((state) => state.receipt);
   const recordingLabel = hasCompletedSession &&
     focusRecording?.runId === storeRunId && focusRecording.userId === userId
     ? recordingLabels[focusRecording.status]
@@ -264,23 +231,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     const _exhaustive: never = selectedTarget.type;
     return _exhaustive;
   }, [notes, papers, tasks, selectedTarget]);
-
-  // Saves (or retries) one bound row and publishes its status. Only the latest
-  // attempt for a run may update the receipt.
-  const saveRecording = useCallback(async (pending: FocusRecording) => {
-    setFocusRecording(pending);
-    const recorded = await insertFocusSession(pending.row);
-    setFocusRecording((current) =>
-      current === pending
-        ? { ...pending, status: recorded ? "recorded" : "unconfirmed" }
-        : current,
-    );
-    if (recorded) {
-      document.dispatchEvent(
-        new CustomEvent("focus-session-recorded", { detail: pending.userId }),
-      );
-    }
-  }, []);
 
   const completeSession = useCallback(() => {
     const completed = useFocusTimerStore.getState().completeRun();
@@ -344,7 +294,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
             : null,
         completed_at: new Date().toISOString(),
       };
-      void saveRecording({ runId: completed.runId, userId, status: "saving", row });
+      void saveFocusRecording({ runId: completed.runId, userId, status: "saving", row });
     }
   }, [
     userId,
@@ -352,7 +302,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     isNotificationEnabled,
     selectedItem,
     markTaskDone,
-    saveRecording,
   ]);
 
   const completeSessionRef = useRef(completeSession);
@@ -1029,7 +978,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                      void saveRecording({ ...focusRecording, status: "saving" });
+                      void saveFocusRecording({ ...focusRecording, status: "saving" });
                     }}
                   >
                     Retry save
