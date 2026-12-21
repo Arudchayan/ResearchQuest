@@ -7,7 +7,7 @@ const countdown = (page: Page) => page.getByText(/^\d+:\d{2}$/).first();
 
 async function startRun(page: Page) {
   await gotoDemoView(page, "/tasks");
-  await page.getByRole("button", { name: `Start focus: ${TITLE}`, exact: true }).click();
+  await page.getByRole("button", { name: `Open in Focus: ${TITLE}`, exact: true }).click();
   await page.getByRole("button", { name: "Start focus", exact: true }).click();
   await expect(pause(page)).toBeVisible();
 }
