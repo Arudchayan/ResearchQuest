@@ -96,11 +96,16 @@ Deno.test("fetch-paper: abstract normalization never leaves tag-like or script c
   const cases: Array<[string, string]> = [
     ["<jats:p></jats:p>", ""],
     ["<script>alert(1)</script>Kept", "Kept"],
-    ["Text &lt;script&gt;alert(1)&lt;/script&gt; more", "Text alert(1) more"],
+    ["Text &lt;script&gt;alert(1)&lt;/script&gt; more", "Text < script>alert(1)< /script> more"],
     ["a <img src=x onerror=alert(1) b", "a"],
     ["&amp;lt;b&amp;gt;", "&lt;b&gt;"],
     ["<<b>script>x", "x"],
     ["<<<b>b>script>x", "x"],
+    ["for i&lt;j the bound holds. More text.", "for i< j the bound holds. More text."],
+    ["a&lt;b and c&gt;d", "a< b and c>d"],
+    ["p&lt;0.05", "p<0.05"],
+    ["x &#60;y and &#x3c;z", "x < y and < z"],
+    ["p < 0.05 and q > 1", "p < 0.05 and q > 1"],
   ];
   for (const [input, expected] of cases) {
     const f = fixture(handleFetchPaper, () => Response.json({ message: { ...paper, abstract: input } }));

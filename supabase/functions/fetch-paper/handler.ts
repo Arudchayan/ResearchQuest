@@ -148,8 +148,8 @@ function stripTags(text: string): string {
 
 /**
  * Provider abstracts are JATS/HTML fragments. Reduce them to plain text with
- * blank-line paragraph breaks. The result never contains a tag-like fragment,
- * so it stays inert even if a consumer later renders it as markup. Markup with
+ * blank-line paragraph breaks. Real markup is stripped from the raw string;
+ * the decoded result never contains a tag-like "<x", so it stays inert even if a consumer later renders it as markup. Markup with
  * no text yields "".
  */
 export function normalizeAbstract(raw: unknown): string {
@@ -160,7 +160,9 @@ export function normalizeAbstract(raw: unknown): string {
     .replace(/<\s*br\b[^>]*>/gi, "\n")
     .replace(/<\/\s*(?:[\w-]+:)?(?:p|title|sec|abstract|li|div|h[1-6])\s*>/gi, "\n\n");
   text = stripTags(text);
-  text = stripTags(decodeEntitiesOnce(text));
+  // Decoded text is content, not markup: keep every character, but make any
+  // "<" that could open a tag inert with a following space ("i<j" -> "i< j").
+  text = decodeEntitiesOnce(text).replace(/<(?=[a-zA-Z/!?])/g, "< ");
   return text
     .replace(/[ \t\f\v\u00a0]+/g, " ")
     .split(/\n/)
