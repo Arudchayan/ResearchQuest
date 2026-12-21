@@ -4,6 +4,7 @@ import { render, screen, act, fireEvent } from "@testing-library/react";
 import { StrictMode } from "react";
 import { FocusWorkspace } from "../../components/focus/FocusWorkspace";
 import { useAppStore } from "../../store/appStore";
+import { useShellStore } from "../../store/shellStore";
 import { useTodayPlanStore } from "../../store/todayPlanStore";
 import { claimFocusLease } from "../../components/focus/focusTabLease";
 import {
@@ -11,8 +12,8 @@ import {
   useFocusHydrateEpoch,
 } from "../../components/focus/focusSessionGuard";
 
-const { supabaseInsert, completeTaskMock, markTaskDoneMock, taskDueFixture } = vi.hoisted(() => ({
-  supabaseInsert: vi.fn().mockResolvedValue({ error: null }),
+const { supabaseUpsert, completeTaskMock, markTaskDoneMock, taskDueFixture } = vi.hoisted(() => ({
+  supabaseUpsert: vi.fn().mockResolvedValue({ error: null }),
   completeTaskMock: vi.fn().mockResolvedValue(true),
   markTaskDoneMock: vi.fn().mockResolvedValue(true),
   taskDueFixture: { due_date: "2026-09-28", completed: false },
@@ -21,7 +22,7 @@ const { supabaseInsert, completeTaskMock, markTaskDoneMock, taskDueFixture } = v
 vi.mock("../../lib/supabase", () => ({
   supabase: {
     from: () => ({
-      insert: supabaseInsert,
+      upsert: supabaseUpsert,
     }),
   },
 }));
@@ -119,6 +120,8 @@ describe("FocusWorkspace", () => {
     vi.useFakeTimers();
     taskDueFixture.due_date = "2026-09-28";
     taskDueFixture.completed = false;
+    // The recording store only accepts a receipt for the signed-in shell user.
+    useShellStore.setState({ user: { id: userId } as never });
     window.localStorage.clear();
     // The live timer store is a module singleton: reset it so each test
     // starts from a clean slate (localStorage.clear alone cannot).
@@ -139,6 +142,7 @@ describe("FocusWorkspace", () => {
   });
 
   afterEach(() => {
+    useShellStore.setState({ user: null });
     navigationTypeSpy?.mockRestore();
     navigationTypeSpy = undefined;
     vi.useRealTimers();
@@ -412,7 +416,7 @@ describe("FocusWorkspace", () => {
 
     expect(screen.getByText("Session complete")).toBeInTheDocument();
     expect(awardXP).toHaveBeenCalledTimes(1);
-    expect(supabaseInsert).toHaveBeenCalledTimes(1);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
   });
 
   it("persists the live run only in the current timer key", async () => {
@@ -1099,13 +1103,13 @@ describe("FocusWorkspace", () => {
     expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", {
       durationMinutes: 25,
     });
-    expect(supabaseInsert).toHaveBeenCalledTimes(1);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
 
     // A further remount must not re-award XP for the same session.
     unmountAgain();
     render(<FocusWorkspace userId={userId} />);
     expect(awardXP).toHaveBeenCalledTimes(1);
-    expect(supabaseInsert).toHaveBeenCalledTimes(1);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
   });
 
   it("resets clear the persisted session", async () => {
@@ -1200,7 +1204,7 @@ describe("FocusWorkspace", () => {
     expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", {
       durationMinutes: 25,
     });
-    expect(supabaseInsert).toHaveBeenCalledTimes(1);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
 
     // A further remount must not re-award the same completed session.
     unmountAgain();
@@ -1210,7 +1214,7 @@ describe("FocusWorkspace", () => {
       </StrictMode>,
     );
     expect(awardXP).toHaveBeenCalledTimes(1);
-    expect(supabaseInsert).toHaveBeenCalledTimes(1);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
   });
 
   it("uses secondary text tokens for timer metadata on the gridded session chrome", () => {
@@ -1363,8 +1367,8 @@ describe("FocusWorkspace", () => {
     await act(async () => {
       vi.advanceTimersByTime(25 * 60 * 1000 + 500);
     });
-    expect(supabaseInsert).toHaveBeenCalledTimes(1);
-    expect(supabaseInsert.mock.calls[0][0]).toMatchObject({
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
+    expect(supabaseUpsert.mock.calls[0][0]).toMatchObject({
       user_id: userId,
       duration_seconds: 1500,
       target_type: "freeform",
@@ -1379,8 +1383,8 @@ describe("FocusWorkspace", () => {
     await act(async () => {
       vi.advanceTimersByTime(25 * 60 * 1000 + 500);
     });
-    expect(supabaseInsert).toHaveBeenCalledTimes(2);
-    expect(supabaseInsert.mock.calls[1][0]).toMatchObject({
+    expect(supabaseUpsert).toHaveBeenCalledTimes(2);
+    expect(supabaseUpsert.mock.calls[1][0]).toMatchObject({
       target_type: "note",
       target_id: "note-1",
     });
@@ -1452,7 +1456,7 @@ describe("FocusWorkspace", () => {
     await act(async () => {
       vi.advanceTimersByTime(25 * 60 * 1000 + 500);
     });
-    expect(supabaseInsert.mock.calls[0][0]).toMatchObject({ duration_seconds: 1500 });
+    expect(supabaseUpsert.mock.calls[0][0]).toMatchObject({ duration_seconds: 1500 });
     fireEvent.click(screen.getByText("Start focus"));
     expect(useFocusTimerStore.getState()).toMatchObject({
       status: "running",
@@ -1505,7 +1509,7 @@ describe("FocusWorkspace", () => {
         selectedTarget: { type: "task", id: "task-1" },
         remainingSec: 25 * 60,
       });
-      expect(supabaseInsert).not.toHaveBeenCalled();
+      expect(supabaseUpsert).not.toHaveBeenCalled();
       expect(awardXP).not.toHaveBeenCalled();
       expect(screen.queryByRole("alertdialog")).toBeNull();
     });
@@ -1537,7 +1541,7 @@ describe("FocusWorkspace", () => {
   });
 
   it("keeps the failed completion bound and retries the same row without a duplicate", async () => {
-    supabaseInsert.mockResolvedValueOnce({ error: { message: "network" } });
+    supabaseUpsert.mockResolvedValueOnce({ error: { message: "network" } });
     vi.setSystemTime(new Date("2026-06-15T23:58:00Z"));
     render(<FocusWorkspace userId={userId} />);
     fireEvent.click(screen.getByText("My Note"));
@@ -1546,7 +1550,7 @@ describe("FocusWorkspace", () => {
       vi.advanceTimersByTime(25 * 60 * 1000 + 500);
     });
     expect(screen.getByText("Session save not confirmed")).toBeInTheDocument();
-    const first = supabaseInsert.mock.calls[0][0];
+    const first = supabaseUpsert.mock.calls[0][0];
     expect(first.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(first.completed_at).toBe("2026-06-16T00:23:00.000Z");
 
@@ -1555,15 +1559,14 @@ describe("FocusWorkspace", () => {
     await act(async () => {
       vi.advanceTimersByTime(10 * 60 * 1000);
     });
-    // Duplicate-key (ambiguous earlier commit) still resolves to recorded.
-    supabaseInsert.mockResolvedValueOnce({ error: { code: "23505", message: "duplicate" } });
+    // The retry re-sends the same row; ignoreDuplicates makes it a no-op if the first committed.
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
+      fireEvent.click(screen.getByRole("button", { name: "Retry saving session" }));
     });
-    expect(supabaseInsert).toHaveBeenCalledTimes(2);
-    expect(supabaseInsert.mock.calls[1][0]).toEqual(first);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(2);
+    expect(supabaseUpsert.mock.calls[1][0]).toEqual(first);
     expect(screen.getByText("Session recorded")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Retry save" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry saving session" })).toBeNull();
     expect(awardXP).toHaveBeenCalledTimes(1);
   });
 
@@ -1585,7 +1588,7 @@ describe("FocusWorkspace", () => {
       });
       // The owning tab completes the run; this one never claims it.
       expect(useFocusTimerStore.getState().status).toBe("running");
-      expect(supabaseInsert).not.toHaveBeenCalled();
+      expect(supabaseUpsert).not.toHaveBeenCalled();
       expect(awardXP).not.toHaveBeenCalled();
     });
 
@@ -1603,7 +1606,7 @@ describe("FocusWorkspace", () => {
         vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
       });
       expect(useFocusTimerStore.getState().status).toBe("complete");
-      expect(supabaseInsert).toHaveBeenCalledTimes(1);
+      expect(supabaseUpsert).toHaveBeenCalledTimes(1);
       expect(awardXP).toHaveBeenCalledTimes(1);
     });
   });

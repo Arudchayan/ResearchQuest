@@ -8,6 +8,8 @@ const { beforeGoalWrite } = vi.hoisted(() => ({ beforeGoalWrite: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { loading: vi.fn(), success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 vi.mock("../../lib/supabase", () => ({
   supabase: {
+    // Exercise the sequential writer used where the restore function is not deployed.
+    rpc: async () => ({ data: null, error: { code: "PGRST202" } }),
     from(table: string) {
       const query = demoSupabase.from(table);
       if (table !== "research_goals") return query;

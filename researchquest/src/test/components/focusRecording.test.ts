@@ -4,7 +4,7 @@ import { useAppStore } from "../../store/appStore";
 import { initialFocusTimerData, useFocusTimerStore } from "../../store/focusTimerStore";
 
 const { insert } = vi.hoisted(() => ({ insert: vi.fn() }));
-vi.mock("../../lib/supabase", () => ({ supabase: { from: () => ({ insert }) } }));
+vi.mock("../../lib/supabase", () => ({ supabase: { from: () => ({ upsert: insert }) } }));
 
 const owner = (id: string) => ({ id } as NonNullable<ReturnType<typeof useAppStore.getState>["user"]>);
 const row = { id: "row-a", user_id: "a", duration_seconds: 1500, target_type: null, target_id: null, completed_at: "2026-06-15T12:00:00Z" };

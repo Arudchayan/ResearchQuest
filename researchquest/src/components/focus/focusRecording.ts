@@ -17,22 +17,24 @@ export interface FocusSessionRow {
 interface FocusRecording {
   runId: string | null;
   userId: string;
-  status: "saving" | "recorded" | "unconfirmed";
+  status: "saving" | "retrying" | "recorded" | "unconfirmed";
   row: FocusSessionRow;
 }
 
 /**
- * Insert a completed run. The client-generated primary key makes repeats
- * idempotent: a duplicate-key rejection means an earlier attempt (possibly one
- * whose response was lost) already stored this exact row.
+ * Store a completed run. The client-generated primary key plus ignoreDuplicates
+ * makes repeats idempotent: a lost response does not say whether an earlier
+ * attempt committed, and a retry of the same row can never add a second one.
  */
 async function insertFocusSession(row: FocusSessionRow): Promise<boolean> {
   try {
-    const { error } = await supabase.from("focus_sessions").insert(row);
-    if (error && (error as { code?: string }).code !== "23505") throw error;
+    const { error } = await supabase
+      .from("focus_sessions")
+      .upsert(row, { onConflict: "id", ignoreDuplicates: true });
+    if (error) throw error;
     return true;
   } catch (error) {
-    logger.error("[RQ] focus_sessions insert failed", error);
+    logger.error("[RQ] focus_sessions save failed", error);
     return false;
   }
 }
@@ -55,15 +57,23 @@ useShellStore.subscribe((current, previous) => {
   if (current.user?.id !== previous.user?.id) invalidateStaleReceipt();
 });
 
-export async function saveFocusRecording(pending: FocusRecording) {
+export async function saveFocusRecording(pending: FocusRecording, onRecorded?: () => void) {
   if (!isCurrent(pending)) return;
   const { receipt } = useFocusRecording.getState();
-  if (receipt?.status === "saving") return;
-  useFocusRecording.setState({ receipt: pending });
+  // A repeat click while a save is in flight, or after it recorded, is a no-op.
+  if (receipt?.row.id === pending.row.id && receipt.status !== "unconfirmed") return;
+  const active: FocusRecording = {
+    ...pending,
+    status: pending.status === "unconfirmed" ? "retrying" : "saving",
+  };
+  useFocusRecording.setState({ receipt: active });
   const recorded = await insertFocusSession(pending.row);
-  if (!isCurrent(pending) || useFocusRecording.getState().receipt !== pending) return;
+  if (!isCurrent(pending) || useFocusRecording.getState().receipt !== active) return;
   useFocusRecording.setState({ receipt: { ...pending, status: recorded ? "recorded" : "unconfirmed" } });
-  if (recorded) document.dispatchEvent(
-    new CustomEvent("focus-session-recorded", { detail: pending.userId }),
-  );
+  if (recorded) {
+    onRecorded?.();
+    document.dispatchEvent(
+      new CustomEvent("focus-session-recorded", { detail: pending.userId }),
+    );
+  }
 }

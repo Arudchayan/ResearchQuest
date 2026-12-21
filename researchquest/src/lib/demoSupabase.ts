@@ -238,10 +238,18 @@ function demoClearSnapshotRows() {
   ]));
 }
 
+// Project names and IDs are text, even if a name resembles a date.
+export function compareDemoProjectText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function compareValues(a: unknown, b: unknown, column: string, table: TableName): number {
   if (a == null && b == null) return 0;
   if (a == null) return -1;
   if (b == null) return 1;
+  if (table === "research_projects" && (column === "name" || column === "id")) {
+    return compareDemoProjectText(String(a), String(b));
+  }
   // Date.parse treats demo library IDs such as note-0050 as dates.
   if (column === "id" && ["notes", "papers", "ideas"].includes(table)) return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
   const aDate = typeof a === "string" ? Date.parse(a) : NaN;
@@ -747,13 +755,6 @@ class DemoQuery {
         return { data: null, count: 0, error: { code: "23503", message: "Milestone project not found" } };
       }
       const tableRows = (tables[this.tableName] ??= []);
-      // Mirror the focus_sessions primary key: a client-supplied UUID that
-      // already exists is a duplicate, which is how a retry is deduplicated.
-      if (this.operation === "insert" && this.tableName === "focus_sessions" &&
-        this.insertRows.some(row => typeof row.id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.id) &&
-          tableRows.some(existing => existing.id === row.id))) {
-        return { data: null, count: 0, error: { code: "23505", message: "duplicate key value violates unique constraint \"focus_sessions_pkey\"" } };
-      }
       const inserted: Row[] = [];
       const conflictColumns = (this.onConflict ?? "id")
         .split(",")
@@ -1010,6 +1011,7 @@ const demoFunctions = {
 
     if (functionName === "deep-research") {
       const query = String(body.query ?? "research");
+      const demoTimestamp = new Date().toISOString();
       return {
         data: {
           data: {
@@ -1027,23 +1029,49 @@ const demoFunctions = {
               "reproducible research",
               "human-AI collaboration",
             ],
-            timestamp: new Date().toISOString(),
+            timestamp: demoTimestamp,
+            outcome: "results",
+            // Demo output is simulated and must never read as a real literature lookup.
+            provenance: {
+              mode: "demo",
+              synthesisProvider: null,
+              retrievalProvider: "demo",
+              retrievedAt: demoTimestamp,
+            },
+            claims: [
+              {
+                text: "Retrieval-augmented methods pair parametric and non-parametric memory.",
+                sourceIds: ["S1"],
+                supported: true,
+              },
+              {
+                text: "Attention-based architectures underpin most current approaches.",
+                sourceIds: ["S2"],
+                supported: true,
+              },
+            ],
             papers: [
               {
+                id: "S1",
                 title: "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
                 year: 2020,
                 citationCount: 12000,
                 authors: ["Patrick Lewis"],
                 abstract:
                   "RAG combines parametric and non-parametric memory for knowledge-intensive tasks.",
+                url: null,
+                usedForSynthesis: true,
               },
               {
+                id: "S2",
                 title: "Attention Is All You Need",
                 year: 2017,
                 citationCount: 150000,
                 authors: ["Ashish Vaswani"],
                 abstract:
                   "The Transformer architecture relies entirely on attention mechanisms.",
+                url: null,
+                usedForSynthesis: true,
               },
             ],
           },
@@ -1091,6 +1119,70 @@ const demoRealtime = {
   },
 };
 
+const RESTORE_ORDER = ["topics", "notes", "papers", "ideas", "tasks", "research_goals", "topic_quests", "topic_notes", "topic_papers", "topic_ideas"] as const;
+const LINK_PARENTS: Record<string, [string, string, string][]> = {
+  topic_quests: [["topic_id", "topics", "topic_quests"]],
+  topic_notes: [["topic_id", "topics", "topic_notes"], ["note_id", "notes", "topic_notes"]],
+  topic_papers: [["topic_id", "topics", "topic_papers"], ["paper_id", "papers", "topic_papers"]],
+  topic_ideas: [["topic_id", "topics", "topic_ideas"], ["idea_id", "ideas", "topic_ideas"]],
+};
+const UNIQUE_PAIRS: Record<string, [string, string]> = {
+  topic_notes: ["topic_id", "note_id"], topic_papers: ["topic_id", "paper_id"], topic_ideas: ["topic_id", "idea_id"],
+};
+
+function assertDemoRestoreRow(table: string, row: Row | null): asserts row is Row {
+  if (!row || typeof row !== "object" || typeof row.id !== "string" || row.user_id !== DEMO_USER_ID) {
+    throw Object.assign(new Error(`Collection ${table} has a row without an ID or for another account`), { code: "22023" });
+  }
+  for (const [column, parent] of LINK_PARENTS[table] ?? []) {
+    const owned = (tables[parent] ?? []).some((candidate) => candidate.id === row[column] && candidate.user_id === DEMO_USER_ID);
+    if (!owned) throw Object.assign(new Error(`${table}.${column} references a missing row`), { code: "23503" });
+  }
+}
+
+/** Demo twin of public.restore_workspace_backup: all collections or none. */
+function restoreDemoWorkspaceBackup(payload: unknown) {
+  const failure = (message: string, code = "22023") => ({ data: null, error: { code, message } });
+  const input = payload as Record<string, unknown> | null;
+  if (!input || typeof input !== "object") return failure("A workspace backup must be an object of collections");
+  const before = Object.fromEntries(Object.keys(tables).map((table) => [table, tables[table]!.map((row) => ({ ...row }))]));
+  let imported = 0;
+  let skipped = 0;
+  let notRestored = 0;
+  const added: { table: string; row: Row }[] = [];
+  try {
+    for (const table of RESTORE_ORDER) {
+      const rows = input[table];
+      if (rows === undefined || rows === null) continue;
+      if (!Array.isArray(rows)) throw Object.assign(new Error(`Collection ${table} must be an array`), { code: "22023" });
+      const target = (tables[table] ??= []);
+      for (const row of [...rows as Row[]].sort((a, b) => String(a?.id).localeCompare(String(b?.id)))) {
+        assertDemoRestoreRow(table, row);
+        const pair = UNIQUE_PAIRS[table];
+        const exists = target.some((existing) => existing.id === row.id
+          || (pair && existing.user_id === row.user_id && existing[pair[0]] === row[pair[0]] && existing[pair[1]] === row[pair[1]]));
+        if (exists) {
+          // Do not reveal an ID that belongs to another account.
+          if (table === "research_goals" && !target.some((existing) => existing.id === row.id && existing.user_id === DEMO_USER_ID)) notRestored++;
+          else skipped++;
+          continue;
+        }
+        const stored: Row = { ...(table === "tasks" ? { subtasks: [] } : {}), ...row };
+        target.push(stored);
+        added.push({ table, row: stored });
+        imported++;
+      }
+    }
+  } catch (caught) {
+    for (const table of Object.keys(before)) tables[table] = before[table]!;
+    const error = caught as { code?: string; message?: string };
+    return failure(error.message ?? "Restore failed", error.code ?? "XX000");
+  }
+  persistDemoTables();
+  for (const { table, row } of added) emitTable(table as TableName, { eventType: "INSERT", new: row });
+  return { data: { imported, skipped, notRestored }, error: null };
+}
+
 export const demoSupabase = {
   auth: demoAuth,
   functions: demoFunctions,
@@ -1133,6 +1225,10 @@ export const demoSupabase = {
         emitTable(table, { eventType: "DELETE", old: row, new: {} });
       }
       return Promise.resolve({ data: "cleared", error: null });
+    }
+    if (functionName === "restore_workspace_backup") {
+      if (currentSession?.user.id !== DEMO_USER_ID) return Promise.resolve(permissionDenied);
+      return Promise.resolve(restoreDemoWorkspaceBackup(args.p_data));
     }
     if (functionName === "global_search") {
       // Demo equivalent of the hardened global_search RPC: search_user_id

@@ -340,6 +340,7 @@ export function usePapers(userId: string | undefined) {
     createVerb: "add",
     tableName: "papers",
     updateReturnsData: true,
+    clientAssignedId: true,
     resyncSelectedOnDeleteRevert: true,
     onError: (op, err, setError) => {
       if (

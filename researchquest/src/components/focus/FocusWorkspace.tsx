@@ -89,6 +89,7 @@ function validateCustomDuration(raw: string): string | null {
 
 const recordingLabels = {
   saving: "Saving session…",
+  retrying: "Saving session…",
   recorded: "Session recorded",
   unconfirmed: "Session save not confirmed",
 };
@@ -186,10 +187,12 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   // Completion XP display (lands async after the colophon first renders).
   const [awardedXp, setAwardedXp] = useState<number | null>(null);
   const focusRecording = useFocusRecording((state) => state.receipt);
-  const recordingLabel = hasCompletedSession &&
+  const recording = hasCompletedSession &&
     focusRecording?.runId === storeRunId && focusRecording.userId === userId
-    ? recordingLabels[focusRecording.status]
-    : "";
+    ? focusRecording
+    : null;
+  const recordingLabel = recording ? recordingLabels[recording.status] : "";
+  const resetButton = useRef<HTMLButtonElement>(null);
   const [showOnboarding, setShowOnboarding] = useState(() => {
     if (typeof window === "undefined") {
       return true;
@@ -789,6 +792,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     variant="outline"
                     size="lg"
                     disabled={following}
+                    ref={resetButton}
                     onClick={() => {
                       setAwardedXp(null);
                       useFocusTimerStore.getState().resetRun();
@@ -968,23 +972,17 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <p role="status" className="empty:sr-only text-small text-text-secondary">
-                  {recordingLabel}
-                </p>
-                {recordingLabel && focusRecording?.status === "unconfirmed" && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      void saveFocusRecording({ ...focusRecording, status: "saving" });
-                    }}
-                  >
-                    Retry save
-                  </Button>
-                )}
-              </div>
+              <p role="status" className="empty:sr-only text-small text-text-secondary">
+                {recordingLabel}
+              </p>
+              {(recording?.status === "unconfirmed" || recording?.status === "retrying") && (
+                <Button type="button" variant="outline" aria-disabled={recording.status === "retrying"}
+                  onClick={({ currentTarget }) => void saveFocusRecording(recording, () => {
+                    if (document.activeElement === currentTarget) resetButton.current?.focus();
+                  })}>
+                  Retry saving session
+                </Button>
+              )}
               {hasCompletedSession && (
                 <div className="flex w-full flex-wrap items-center justify-between gap-4 border-t-2 border-success pt-3">
                   <span className="text-caption font-semibold uppercase tracking-[0.14em] text-success">
