@@ -44,6 +44,32 @@ describe("importData through restore_workspace_backup", () => {
     expect(await importData(fileOf(backup), userId)).toMatchObject({ success: false, error: expect.stringContaining("did not confirm") });
   });
 
+  it("does not fall back on an undefined function error from inside the RPC", async () => {
+    mockSupabaseClient.rpc.mockResolvedValueOnce({ data: null, error: { code: "42883" } } as never);
+    expect(await importData(fileOf(backup), userId)).toMatchObject({ success: false, error: expect.stringContaining("rolled back") });
+    expect(mockSupabaseClient.from).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("leaves a lost reply unconfirmed (rejects: %s)", async (rejects) => {
+    if (rejects) mockSupabaseClient.rpc.mockRejectedValueOnce(new TypeError("Network disconnected"));
+    else mockSupabaseClient.rpc.mockResolvedValueOnce({ data: null, error: { code: "", message: "Failed to fetch" } } as never);
+    const result = await importData(fileOf(backup), userId);
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining("did not confirm the restore outcome") });
+    expect(result).not.toMatchObject({ error: expect.stringContaining("Nothing was imported") });
+    expect(mockSupabaseClient.from).not.toHaveBeenCalled();
+  });
+
+  it("allows null only for an untitled note", async () => {
+    const withUntitled = { ...backup, notes: [{ ...backup.notes[0], title: null }] };
+    mockSupabaseClient.rpc.mockResolvedValueOnce({ data: { imported: 3, skipped: 0 }, error: null } as never);
+    await expect(importData(fileOf(withUntitled), userId)).resolves.toMatchObject({ success: true, imported: 3 });
+    expect(mockSupabaseClient.rpc).toHaveBeenCalledWith("restore_workspace_backup", {
+      p_data: expect.objectContaining({ notes: [{ ...backup.notes[0], title: null, user_id: userId }] }),
+    });
+    await expect(importData(fileOf({ ...backup, papers: [{ id: "p1", title: null }] }), userId))
+      .resolves.toMatchObject({ success: false, error: expect.stringContaining("papers[0].title") });
+  });
+
   it("blocks invalid rows and unsupported versions before any request", async () => {
     const nullNote = await importData(fileOf({ ...backup, notes: [null], topics: [{ id: "t1" }] }), userId);
     expect(nullNote).toMatchObject({ success: false, error: expect.stringContaining("notes[0] is not a record; topics[0].name") });

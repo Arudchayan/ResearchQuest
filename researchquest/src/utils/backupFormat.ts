@@ -26,7 +26,7 @@ type Rule = readonly [field: string, check: (value: unknown) => boolean, label: 
 const idRule: Rule = ["id", isNonEmptyText, "an ID"];
 
 const COLLECTION_RULES: Record<string, readonly Rule[]> = {
-  notes: [idRule, ["markdown_body", optionalText, "text"], ["title", optionalText, "text"]],
+  notes: [idRule, ["markdown_body", optionalText, "text"], ["title", (value) => value === null || optionalText(value), "text"]],
   papers: [idRule, ["title", isText, "a title"]],
   ideas: [idRule, ["title", isText, "a title"]],
   tasks: [idRule, ["title", isText, "a title"]],

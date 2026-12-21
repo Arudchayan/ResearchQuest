@@ -15,7 +15,7 @@ const project = { id, user_id: a, name: "Thesis" };
 const complete = { id, user_id: a, project_id: id, title: "Done", completed: true };
 const pending = { ...complete, id: a, title: "Review", completed: false };
 const legacy = { ...pending, id: b, project_id: null, title: "Unlinked" };
-const snapshot = { user: { id: a }, notes: [{ id: "n1", user_id: a, markdown_body: "Reading" }],
+const snapshot = { user: { id: a }, notes: [{ id: "n1", user_id: a, title: null, markdown_body: "Reading" }],
   papers: [], ideas: [], tasks: [], topics: [], topicNotes: [], topicPapers: [], topicIdeas: [],
   topicQuests: [], researchGoals: [], researchProjects: [project], researchMilestones: [complete, pending, legacy] };
 const input = { userId: a, completeWorkspace: true,
@@ -57,7 +57,7 @@ it("round-trips the download and read-only preview before a paired restore and l
   });
   expect(setHeader).toHaveBeenCalledExactlyOnceWith("Authorization", "Bearer fixture-session-b");
   expect(setHeader.mock.invocationCallOrder[0]).toBeLessThan(upsert.mock.invocationCallOrder[0]);
-  expect(upsert).toHaveBeenCalledWith([expect.objectContaining({ id: "n1", user_id: b })], expect.anything());
+  expect(upsert).toHaveBeenCalledWith([expect.objectContaining({ id: "n1", user_id: b, title: null, markdown_body: "Reading" })], expect.anything());
 });
 
 it("does not download an invalid, unavailable or oversized project snapshot", async () => {
@@ -125,5 +125,14 @@ it("does not send demo project records to a signed-in workspace", async () => {
     success: false, error: "Demo Projects and Milestones can only be restored to a demo workspace.",
   });
   expect(rpc).not.toHaveBeenCalled();
+  expect(from).not.toHaveBeenCalled();
+});
+
+
+it("reports the already committed pair when the workspace transaction rolls back", async () => {
+  rpc.mockReturnValueOnce({ setHeader }).mockResolvedValueOnce({ data: null, error: { code: "23503" } });
+  setHeader.mockResolvedValueOnce({ error: null, data: { projectsImported: 1, milestonesImported: 3, projectsSkipped: 0, milestonesSkipped: 0 } });
+  const result = await importData(backupFile(payload), b);
+  expect(result).toEqual({ success: false, error: "Already imported 4 records. The remaining restore was rolled back." });
   expect(from).not.toHaveBeenCalled();
 });

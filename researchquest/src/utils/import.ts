@@ -184,7 +184,7 @@ export async function importData(
   let notRestored = 0;
   let projectFailure: string | undefined;
   let couldNotVerifyCount = false;
-  let workspaceFailure: string | undefined;
+  let workspaceFailure: "rolled-back" | "unconfirmed" | undefined;
 
   const upsertOnId = async (table: string, rows: Record<string, unknown>[]): Promise<{ imported: number; skipped: number }> => {
     if (rows.length === 0) return { imported: 0, skipped: 0 };
@@ -278,15 +278,17 @@ export async function importData(
       topic_ideas: (Array.isArray(data.topicIdeas) ? data.topicIdeas : []).map((r) => ({ ...r, user_id: userId })),
     };
 
-    // One transaction for every collection: any failure leaves the account as
-    // it was. Deployments without the function keep the sequential writer.
+    // The workspace transaction cannot roll back the separately committed pair.
+    workspaceFailure = "unconfirmed";
     const { data: receipt, error: rpcError } = await supabase.rpc("restore_workspace_backup", { p_data: plan });
-    const rpcMissing = !!rpcError && (rpcError.code === "PGRST202" || rpcError.code === "42883");
-    if (!rpcMissing) {
+    // PGRST202 means this RPC was not dispatched. A SQL 42883 can come from
+    // inside the function and must not trigger a different writer.
+    if (rpcError?.code !== "PGRST202") {
       if (rpcError) {
-        logger.error("[RQ] workspace restore failed", rpcError);
-        throw new Error(workspaceFailure = "Failed to import data. Nothing was imported; your existing records are unchanged. Try again.");
+        if (/^(22|23|42|P0)[0-9A-Z]{3}$/.test(rpcError.code)) workspaceFailure = "rolled-back";
+        throw rpcError;
       }
+      workspaceFailure = undefined;
       const receiptRecord = receipt as Record<string, unknown> | null;
       const counts = [receiptRecord?.imported, receiptRecord?.skipped, receiptRecord?.notRestored ?? 0];
       const expected = Object.values(plan).reduce((sum, rows) => sum + rows.length, 0);
@@ -302,34 +304,10 @@ export async function importData(
         document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
       }
     } else {
-      if (data.topics.length > 0) {
-        const topics = data.topics.map((t) => ({
-          id: t.id,
-          user_id: userId,
-          name: t.name,
-          description: t.description,
-          created_at: t.created_at,
-          updated_at: t.updated_at,
-        }));
-        await upsertOnId("topics", topics);
+      workspaceFailure = undefined;
+      for (const table of ["topics", "notes", "papers", "ideas", "tasks"] as const) {
+        await upsertOnId(table, plan[table]);
       }
-
-      if (data.notes.length > 0) {
-        const notes = data.notes.map((n) => ({ ...n, user_id: userId }));
-        await upsertOnId("notes", notes);
-      }
-
-      if (data.papers.length > 0) {
-        const papers = data.papers.map((p) => ({ ...p, user_id: userId }));
-        await upsertOnId("papers", papers);
-      }
-
-      if (data.ideas.length > 0) {
-        const ideas = data.ideas.map((i) => ({ ...i, user_id: userId }));
-        await upsertOnId("ideas", ideas);
-      }
-
-      await upsertOnId("tasks", tasks);
 
       if (data.researchGoals?.length) {
         const goals = await restoreBackupGoals(data.researchGoals, userId);
@@ -339,29 +317,8 @@ export async function importData(
         document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
       }
 
-      if (data.topicQuests?.length) {
-        const rows = data.topicQuests.map(({ id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at }) => ({
-          id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at, user_id: userId,
-        }));
-        await upsertOnId("topic_quests", rows);
-      }
-
-      const topicNotes = Array.isArray(data.topicNotes) ? data.topicNotes : [];
-      if (topicNotes.length > 0) {
-        const rows = topicNotes.map((r) => ({ ...r, user_id: userId }));
-        await upsertOnId("topic_notes", rows);
-      }
-
-      const topicPapers = Array.isArray(data.topicPapers) ? data.topicPapers : [];
-      if (topicPapers.length > 0) {
-        const rows = topicPapers.map((r) => ({ ...r, user_id: userId }));
-        await upsertOnId("topic_papers", rows);
-      }
-
-      const topicIdeas = Array.isArray(data.topicIdeas) ? data.topicIdeas : [];
-      if (topicIdeas.length > 0) {
-        const rows = topicIdeas.map((r) => ({ ...r, user_id: userId }));
-        await upsertOnId("topic_ideas", rows);
+      for (const table of ["topic_quests", "topic_notes", "topic_papers", "topic_ideas"] as const) {
+        await upsertOnId(table, plan[table]);
       }
     }
 
@@ -374,10 +331,13 @@ export async function importData(
     return { success: true, imported, skipped, ...(notRestored ? { notRestored } : {}) };
   } catch (error) {
     logger.error("Import failed", error);
-    const message = projectFailure ?? workspaceFailure ?? (couldNotVerifyCount
-      ? "The server did not confirm how many records were added. Some records may have been added; retrying preserves existing records."
-      : projectPair && imported > 0
-      ? "Import stopped after some records were added. Existing records were preserved; you can retry."
+    const partial = imported > 0 ? `Already imported ${imported} records. ` : "";
+    const message = projectFailure ?? (workspaceFailure === "rolled-back"
+      ? partial + (imported ? "The remaining restore was rolled back." : "Nothing was imported; the restore was rolled back.")
+      : workspaceFailure === "unconfirmed" || couldNotVerifyCount
+      ? partial + "The server did not confirm the restore outcome. Check your records before retrying."
+      : imported > 0
+      ? partial + "Import stopped before finishing."
       : "Failed to import data. Please check the file and try again.");
     toast.error(message, { id: toastId });
     return { success: false, error: message };
