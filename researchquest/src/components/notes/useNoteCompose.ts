@@ -1,0 +1,107 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { navigateToView } from "../../lib/softNavigation";
+import { extractNoteTags } from "../../utils/noteTags";
+import type { Note } from "../../types/database";
+import type { useConfirmDialog } from "../ui/ConfirmDialog";
+import { isComposeDirty, newComposeDraft, type NoteComposeDraft } from "./noteCompose";
+
+interface NoteComposeOptions {
+  readonly confirm: ReturnType<typeof useConfirmDialog>["confirm"];
+  readonly createNote: (input: Partial<Note>) => Promise<Note | null>;
+  readonly setSelectedNote: (note: Note | null) => void;
+  /** Id of the open note; opening one by link or history ends the draft. */
+  readonly selectedNoteId: string | undefined;
+  readonly setIsMobileEditorOpen: (open: boolean) => void;
+  /** Return focus to the list after a draft is dropped. */
+  readonly onDiscarded: () => void;
+}
+
+/**
+ * A note written before it exists (#1138). Nothing is stored until the user
+ * confirms, so backing out leaves no empty row. Starting text can come from
+ * blank, a template or an imported file.
+ */
+export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedNoteId, setIsMobileEditorOpen, onDiscarded }: NoteComposeOptions) {
+  const [compose, setCompose] = useState<NoteComposeDraft | null>(null);
+  const composeRef = useRef(compose);
+  composeRef.current = compose;
+  const [isCreating, setIsCreating] = useState(false);
+
+  useEffect(() => {
+    if (selectedNoteId) setCompose(null);
+  }, [selectedNoteId]);
+
+  // Only edited drafts ask; an untouched one is dropped without a dialog, and
+  // without waiting, so the common path stays synchronous.
+  const askDiscard = useCallback((message: string, confirmText: string) => {
+    const draft = composeRef.current;
+    if (!draft || !isComposeDirty(draft)) return null;
+    return confirm({ title: "Discard draft", message, variant: "warning", confirmText });
+  }, [confirm]);
+
+  const openCompose = useCallback(async (next: NoteComposeDraft) => {
+    const asked = askDiscard(
+      "The note you are writing has not been created. Starting another one discards it.",
+      "Replace draft",
+    );
+    if (asked && !(await asked)) return;
+    setCompose(next);
+    setSelectedNote(null);
+    navigateToView("notes", "/notes");
+  }, [askDiscard, setSelectedNote]);
+
+  const startBlank = useCallback(() => openCompose(newComposeDraft("Blank note")), [openCompose]);
+
+  const cancelCompose = useCallback(async () => {
+    const asked = askDiscard(
+      "This note has not been created. Discarding it loses what you wrote.",
+      "Discard draft",
+    );
+    if (asked && !(await asked)) return;
+    setCompose(null);
+    onDiscarded();
+  }, [askDiscard, onDiscarded]);
+
+  /**
+   * Drops the draft to open another note. True at once for an untouched
+   * draft; otherwise resolves after the user answers.
+   */
+  const leaveCompose = useCallback((): boolean | Promise<boolean> => {
+    const asked = askDiscard(
+      "The note you are writing has not been created. Opening another note discards it.",
+      "Discard draft",
+    );
+    if (!asked) {
+      setCompose(null);
+      return true;
+    }
+    return asked.then((proceed) => {
+      if (proceed) setCompose(null);
+      return proceed;
+    });
+  }, [askDiscard]);
+
+  const commitCompose = useCallback(async () => {
+    const draft = composeRef.current;
+    if (!draft || isCreating) return;
+    setIsCreating(true);
+    try {
+      const note = await createNote({
+        title: draft.title,
+        markdown_body: draft.body,
+        tags: extractNoteTags(draft.body),
+      });
+      // A failed create keeps the draft open with its text.
+      if (note) {
+        setCompose(null);
+        setSelectedNote(note);
+        setIsMobileEditorOpen(true);
+        navigateToView("notes", `/notes/${note.id}`);
+      }
+    } finally {
+      setIsCreating(false);
+    }
+  }, [createNote, isCreating, setIsMobileEditorOpen, setSelectedNote]);
+
+  return { compose, setCompose, isCreating, startBlank, openCompose, cancelCompose, leaveCompose, commitCompose };
+}

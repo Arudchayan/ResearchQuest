@@ -12,6 +12,10 @@ import { parseRoute } from "../../lib/router";
 import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { NotesSidebar, type NoteFocusRequest } from "./NotesSidebar";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
+import type { DataSyncError } from "../../store/shellStore";
+import { NoteComposer } from "./NoteComposer";
+import type { NoteComposeDraft } from "./noteCompose";
+import { useNoteCompose } from "./useNoteCompose";
 
 export function NotesView() {
   const { selectedNote, setSelectedNote, userId, notesSyncError } = useAppStore(
@@ -24,7 +28,6 @@ export function NotesView() {
   );
   const { notes, loading: notesLoading, createNote, deleteNote, restoreNote } = useNotes(userId);
   const noteUnavailable = useRouteLookupStore((state) => state.unavailable?.resource === "notes");
-  const [isCreating, setIsCreating] = useState(false);
   const [isMobileEditorOpen, setIsMobileEditorOpen] = useState(false);
   const notesListRef = useRef<HTMLElement | null>(null);
   const editorRef = useRef<HTMLElement>(null);
@@ -100,19 +103,12 @@ export function NotesView() {
     navigateToView("notes", noteId ? `/notes/${noteId}` : "/notes");
   }, []);
 
-  const handleCreateNote = useCallback(async () => {
-    setIsCreating(true);
-    try {
-      const newNote = await createNote({ title: "", markdown_body: "" });
-      if (newNote) {
-        setSelectedNote(newNote);
-        setIsMobileEditorOpen(true);
-        navigateToNote(newNote.id);
-      }
-    } finally {
-      setIsCreating(false);
-    }
-  }, [createNote, navigateToNote, setSelectedNote]);
+  const onDraftDiscarded = useCallback(() => {
+    setFocusRequest({ noteId: null, nonce: ++focusNonce.current });
+  }, []);
+  const { compose, setCompose, isCreating, startBlank, cancelCompose, leaveCompose, commitCompose } = useNoteCompose({
+    confirm, createNote, setSelectedNote, selectedNoteId: selectedNote?.id, setIsMobileEditorOpen, onDiscarded: onDraftDiscarded,
+  });
 
   const handleDeleteNote = useCallback(async (noteId: string) => {
     const shouldDelete = await confirm({
@@ -128,13 +124,15 @@ export function NotesView() {
     await handleDeleteWithUndo(note);
   }, [confirm, handleDeleteWithUndo]);
 
-  const handleSelectNote = useCallback((note: Note, keyboardActivation: boolean) => {
+  const handleSelectNote = useCallback(async (note: Note, keyboardActivation: boolean) => {
+    const left = leaveCompose();
+    if (left !== true && !(await left)) return;
     // Only the single-pane layout hides the editor before a list selection.
     focusEditorOnOpen.current = keyboardActivation && editorRef.current?.getClientRects().length === 0;
     setSelectedNote(note);
     setIsMobileEditorOpen(true);
     navigateToNote(note.id);
-  }, [navigateToNote, setSelectedNote]);
+  }, [leaveCompose, navigateToNote, setSelectedNote]);
 
   useLayoutEffect(() => {
     if (!isMobileEditorOpen || !focusEditorOnOpen.current) return;
@@ -143,6 +141,10 @@ export function NotesView() {
   }, [isMobileEditorOpen, selectedNote?.id]);
 
   const handleBackToList = useCallback(() => {
+    if (compose) {
+      void cancelCompose();
+      return;
+    }
     setIsMobileEditorOpen(false);
     // Route back to /notes clears the selection via the route sync above,
     // matching browser-back behavior; mobile state is local.
@@ -152,7 +154,9 @@ export function NotesView() {
     // it by ID, scrolls it into view and falls back to search.
     // With no resolved note (unavailable permalink) the list focuses Search notes.
     setFocusRequest({ noteId: selectedNote?.id ?? null, nonce: ++focusNonce.current });
-  }, [selectedNote?.id]);
+  }, [cancelCompose, compose, selectedNote?.id]);
+
+  const editorOpen = isMobileEditorOpen || compose !== null;
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-bg-base lg:flex-row">
@@ -165,21 +169,26 @@ export function NotesView() {
         notesLoading={notesLoading}
         notesSyncError={notesSyncError}
         isCreating={isCreating}
-        isMobileEditorOpen={isMobileEditorOpen}
+        isMobileEditorOpen={editorOpen}
         listRef={notesListRef}
         focusRequest={focusRequest}
-        onCreateNote={handleCreateNote}
+        onCreateNote={() => void startBlank()}
         onSelectNote={handleSelectNote}
         onDeleteNote={handleDeleteNote}
       />
 
-      <section ref={editorRef} tabIndex={-1} className={`min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-bg-base lg:flex ${isMobileEditorOpen ? "flex" : "hidden"}`} aria-label="Note editor">
-        {!selectedNote && <SyncErrorNotice error={notesSyncError} className="m-4 shrink-0 lg:hidden" />}
-        {selectedNote ? (
-          <MarkdownEditor key={selectedNote.id} onBackToList={handleBackToList} />
-        ) : (
-          <EditorPlaceholder onBackToList={handleBackToList} unavailable={noteUnavailable && isMobileEditorOpen} />
-        )}
+      <section ref={editorRef} tabIndex={-1} className={`min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-bg-base lg:flex ${editorOpen ? "flex" : "hidden"}`} aria-label="Note editor">
+        <EditorPane
+          compose={compose}
+          selectedNote={selectedNote}
+          notesSyncError={notesSyncError}
+          unavailable={noteUnavailable && isMobileEditorOpen}
+          isCreating={isCreating}
+          onComposeChange={setCompose}
+          onCreate={() => void commitCompose()}
+          onCancel={() => void cancelCompose()}
+          onBackToList={handleBackToList}
+        />
       </section>
 
       <ConfirmDialog
@@ -194,5 +203,30 @@ export function NotesView() {
         {...(config.isLoading !== undefined ? { isLoading: config.isLoading } : {})}
       />
     </div>
+  );
+}
+
+interface EditorPaneProps {
+  readonly compose: NoteComposeDraft | null;
+  readonly selectedNote: Note | null;
+  readonly notesSyncError: DataSyncError | null;
+  readonly unavailable: boolean;
+  readonly isCreating: boolean;
+  readonly onComposeChange: (draft: NoteComposeDraft) => void;
+  readonly onCreate: () => void;
+  readonly onCancel: () => void;
+  readonly onBackToList: () => void;
+}
+
+function EditorPane({ compose, selectedNote, notesSyncError, unavailable, isCreating, onComposeChange, onCreate, onCancel, onBackToList }: EditorPaneProps) {
+  if (compose) {
+    return <NoteComposer draft={compose} isCreating={isCreating} onChange={onComposeChange} onCreate={onCreate} onCancel={onCancel} />;
+  }
+  if (selectedNote) return <MarkdownEditor key={selectedNote.id} onBackToList={onBackToList} />;
+  return (
+    <>
+      <SyncErrorNotice error={notesSyncError} className="m-4 shrink-0 lg:hidden" />
+      <EditorPlaceholder onBackToList={onBackToList} unavailable={unavailable} />
+    </>
   );
 }
