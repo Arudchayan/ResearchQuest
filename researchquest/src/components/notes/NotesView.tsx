@@ -30,8 +30,20 @@ export function NotesView() {
   const editorRef = useRef<HTMLElement>(null);
   const focusEditorOnOpen = useRef(false);
   const { confirm, isOpen, config } = useConfirmDialog();
+  const closeNoteAfterDelete = useCallback((noteId: string) => {
+    // The open note closes only once the delete is confirmed; a rejected
+    // delete leaves it open (#1134).
+    if (useAppStore.getState().selectedNote?.id !== noteId) return;
+    setSelectedNote(null);
+    setIsMobileEditorOpen(false);
+    navigateToView("notes", "/notes");
+  }, [setSelectedNote]);
   const { handleDeleteWithUndo } = useUndoDelete(
-    (note: Note) => deleteNote(note.id),
+    async (note: Note) => {
+      const deleted = await deleteNote(note.id);
+      if (deleted) closeNoteAfterDelete(note.id);
+      return deleted;
+    },
     (note: Note) => restoreNote(note),
     { entityLabel: "Note" },
   );
@@ -113,13 +125,8 @@ export function NotesView() {
 
     const note = useAppStore.getState().notes.find((currentNote) => currentNote.id === noteId);
     if (!note) return;
-    if (useAppStore.getState().selectedNote?.id === noteId) {
-      setSelectedNote(null);
-      setIsMobileEditorOpen(false);
-      navigateToNote();
-    }
     await handleDeleteWithUndo(note);
-  }, [confirm, handleDeleteWithUndo, navigateToNote, setSelectedNote]);
+  }, [confirm, handleDeleteWithUndo]);
 
   const handleSelectNote = useCallback((note: Note, keyboardActivation: boolean) => {
     // Only the single-pane layout hides the editor before a list selection.

@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { selectLibraryRows } from "../lib/apiGateway";
 import { cacheKeyForList, writeListCache } from "../lib/idbCache";
 import { XP_REWARDS } from "../utils/gamification";
@@ -31,6 +32,22 @@ export function useNotes(userId: string | undefined) {
     createVerb: "create",
     tableName: "notes",
     clientAssignedId: true,
+    deferSelectionClear: true,
+    onError: (op, error, setError) => {
+      const detail = error?.message || "Unknown error occurred";
+      if (op === "restore") {
+        toast.error(`Failed to restore note: ${detail}`);
+        return;
+      }
+      const message = {
+        create: `Failed to create note: ${detail}`,
+        update: `Failed to update note: ${detail}`,
+        // The row is back in the list and stays open; say so.
+        delete: `Failed to delete note: ${detail}. The note was kept.`,
+      }[op];
+      setError(message);
+      toast.error(message);
+    },
     onSnapshotMissing: async (setError) => {
       if (!userId) return;
       const { data, error } = await selectLibraryRows("notes", userId);

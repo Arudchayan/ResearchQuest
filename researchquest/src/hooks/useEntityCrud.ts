@@ -190,6 +190,11 @@ export interface EntityCrudConfig<
    */
   clientAssignedId?: boolean;
 
+  /**
+   * Keep the open entity selected while its delete is pending and clear it
+   * only once the delete is confirmed, so a rejected delete never closes it.
+   */
+  deferSelectionClear?: boolean;
   /** Re-sync the selected entity when a failed delete is reverted. */
   resyncSelectedOnDeleteRevert?: boolean;
   /** Refetch when an update targets an id not present in the store. */
@@ -637,6 +642,17 @@ export function useEntityCrud<
     ],
   );
 
+  // Clears the open entity when its delete starts, or, with
+  // `deferSelectionClear`, once the delete is confirmed.
+  const closeSelection = useCallback(
+    (id: string, phase: "pending" | "confirmed") => {
+      const cfg = configRef.current;
+      if (phase === "pending" && cfg.deferSelectionClear) return;
+      if (cfg.selected(useAppStore.getState())?.id === id) setSelectedStore(null);
+    },
+    [setSelectedStore],
+  );
+
   const remove = useCallback(
     async (id: string): Promise<{ data: T | null } | null> => {
       const cfg = configRef.current;
@@ -651,7 +667,7 @@ export function useEntityCrud<
 
       const currentSelected = cfg.selected(useAppStore.getState());
       const clearedSelection = currentSelected?.id === id;
-      if (clearedSelection) setSelectedStore(null);
+      closeSelection(id, "pending");
 
       const result = cfg.delete ? await cfg.delete(id) : await deletePrimitive(id);
       if (result.error) {
@@ -675,6 +691,7 @@ export function useEntityCrud<
         }
         return null;
       }
+      closeSelection(id, "confirmed");
       const confirmed = "data" in result ? result.data ?? null : deleted ?? null;
       if (confirmed || deleted) recordBackupChange(cfg.userId);
       return { data: confirmed };
@@ -687,6 +704,7 @@ export function useEntityCrud<
       deletePrimitive,
       setItemsStore,
       setSelectedStore,
+      closeSelection,
       syncSelected,
     ],
   );
