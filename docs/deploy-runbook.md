@@ -74,3 +74,21 @@ Canonical public demo: `https://research-quest-wine.vercel.app`.
 (`research-quest`). Do not delete the historical Vercel twin without checking
 aliases and DNS. `ALLOWED_ORIGINS` must include both hosts.
 
+
+## Release verification receipts
+
+Every build writes `dist/build-identity.json` (`commit`, `lockfileSha256`,
+`receiptId`; no environment values). CI uploads the matching
+`release-receipt` artifact with the run id and job. Recompute the digest with
+`sha256sum researchquest/pnpm-lock.yaml` at that commit.
+
+Compare both public hosts after a promotion (read-only, from `researchquest/`):
+
+```bash
+pnpm run verify:hosts -- --expect-commit <release sha> \
+  --host https://research-quest-wine.vercel.app --host https://rq.arudchayan.com
+```
+
+A host serving another commit, or no identity, fails and the report prints
+both hosts' identities. Nothing in CI reaches these hosts; this is a manual
+step until a deploy hook can run it.
