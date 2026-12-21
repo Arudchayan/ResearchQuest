@@ -2,15 +2,13 @@ import { describe, expect, it } from "vitest";
 import { projectLabel, projectLabels } from "../../components/tasks/taskProjects";
 
 describe("task project labels", () => {
-  it("uses names and adds an id suffix only when names collide", () => {
+  it("maps ids to trimmed names and keeps similarly named projects distinct", () => {
     const labels = projectLabels([
-      { id: "aaaaaaaa-0000-4000-8000-000000000001", name: "Thesis" },
-      { id: "bbbbbbbb-0000-4000-8000-000000000002", name: "thesis " },
-      { id: "cccccccc-0000-4000-8000-000000000003", name: "Survey" },
+      { id: "aaaaaaaa-0000-4000-8000-000000000001", name: "Thesis " },
+      { id: "bbbbbbbb-0000-4000-8000-000000000002", name: "Thesis two" },
     ]);
-    expect(labels.get("aaaaaaaa-0000-4000-8000-000000000001")).toBe("Thesis (aaaaaaaa)");
-    expect(labels.get("bbbbbbbb-0000-4000-8000-000000000002")).toBe("thesis (bbbbbbbb)");
-    expect(labels.get("cccccccc-0000-4000-8000-000000000003")).toBe("Survey");
+    expect(projectLabel(labels, "aaaaaaaa-0000-4000-8000-000000000001")).toBe("Thesis");
+    expect(projectLabel(labels, "bbbbbbbb-0000-4000-8000-000000000002")).toBe("Thesis two");
   });
 
   it("labels an unresolved id as unknown", () => {

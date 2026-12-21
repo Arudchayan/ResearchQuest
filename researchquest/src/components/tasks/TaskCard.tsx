@@ -16,7 +16,7 @@ import type { Task } from "../../types/database";
 import { isOverdue, parseDateInput } from "../../utils/time";
 import { highlightMatch } from "../../utils/highlight";
 import type { TaskCategory, TaskPriority } from "./taskTypes";
-import { InboxAssign } from "./InboxAssign";
+import { CATEGORIES } from "./taskTypes";
 import { savedAtlasLessonUrl } from "./savedLessonLink";
 
 const priorityBadgeVariants: Record<TaskPriority, BadgeVariant> = {
@@ -221,17 +221,19 @@ export function TaskCard({
             </Badge>
 
             {/* Category Badge */}
-            {task.category ? (
-              <Badge variant="neutral" className="font-medium text-small">
-                {task.category}
-              </Badge>
-            ) : (
-              <>
-                <Badge variant="neutral" className="font-medium text-small">
-                  Inbox
-                </Badge>
-                {onAssignCategory && <InboxAssign task={task} onAssign={onAssignCategory} />}
-              </>
+            <Badge variant="neutral" className="font-medium text-small">
+              {task.category || "Inbox"}
+            </Badge>
+            {!task.category && onAssignCategory && (
+                  <select
+                    value=""
+                    onChange={(e) => onAssignCategory(task, e.target.value as TaskCategory)}
+                    aria-label={`Assign category for ${task.title}`}
+                    className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-2 py-1 text-small text-text-secondary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
+                  >
+                    <option value="" disabled>Assign…</option>
+                    {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+                  </select>
             )}
 
             {/* Due Date */}

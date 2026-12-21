@@ -42,10 +42,8 @@ import { compareTasks } from "./taskSort";
 import { validateTaskFields, type TaskFieldErrors, type TaskFieldName } from "./taskFormValidation";
 import { taskSubtasks, validTaskSubtasks } from "../../utils/taskSubtasks";
 import { SubtaskEditor } from "./SubtaskEditor";
-import { ProjectPicker } from "./ProjectPicker";
 import { projectLabel, projectLabels } from "./taskProjects";
 import type { ProjectChoice } from "./taskProjects";
-import { readResearchProjects } from "../../lib/researchProjects";
 import { TaskCard, isOverdue } from "./TaskCard";
 import { clearLearningTaskHandoff, readLearningTaskHandoff } from "./learningHandoff";
 import { ATLAS_ORIGIN } from "./savedLessonLink";
@@ -83,10 +81,14 @@ export function TaskManager() {
     if (!userId) return;
     let active = true;
     // Names are a convenience: a failed read leaves ids as "Unknown project".
-    void readResearchProjects(userId).then(
-      ({ rows }) => { if (active) setProjects(rows.map(({ id, name }) => ({ id, name }))); },
-      () => { if (active) setProjects([]); },
-    );
+    void (async () => {
+      try {
+        const { data } = await supabase.from("research_projects").select("id,name").eq("user_id", userId).order("name").limit(100);
+        if (active) setProjects((data ?? []) as ProjectChoice[]);
+      } catch {
+        if (active) setProjects([]);
+      }
+    })();
     return () => { active = false; };
   }, [userId]);
   const projectNames = useMemo(() => projectLabels(projects), [projects]);
@@ -196,9 +198,7 @@ export function TaskManager() {
       const pid = t.project_id?.trim();
       if (pid) ids.add(pid);
     }
-    return Array.from(ids).sort(
-      (a, b) => projectLabel(projectNames, a).localeCompare(projectLabel(projectNames, b)) || a.localeCompare(b),
-    );
+    return Array.from(ids).sort((a, b) => projectLabel(projectNames, a).localeCompare(projectLabel(projectNames, b)));
   }, [tasks, projectNames]);
 
   const sortedTasks = useFilteredList(
@@ -236,10 +236,6 @@ export function TaskManager() {
   // Compute aggregate statistics in a single O(N) pass inside useMemo.
   // This avoids chaining multiple .filter().length calls that create unnecessary
   // intermediate arrays and trigger redundant iterations during render.
-  const inboxCount = useMemo(
-    () => tasks.reduce((count, task) => count + (task.category?.trim() ? 0 : 1), 0),
-    [tasks],
-  );
   const { completedCount, totalCount } = useMemo(() => {
     let completed = 0;
     const total = tasks.length;
@@ -260,12 +256,7 @@ export function TaskManager() {
 
   const [fieldErrors, setFieldErrors] = useState<TaskFieldErrors>({});
   const clearFieldError = (field: TaskFieldName) =>
-    setFieldErrors((current) => {
-      if (!current[field]) return current;
-      const next = { ...current };
-      delete next[field];
-      return next;
-    });
+    setFieldErrors((current) => ({ ...current, [field]: undefined }));
   // Reports every invalid field at once and moves focus to the first one.
   const rejectInvalidFields = (): boolean => {
     const errors = validateTaskFields({
@@ -276,7 +267,7 @@ export function TaskManager() {
     setFieldErrors(errors);
     const first = (["title", "description", "project"] as const).find((field) => errors[field]);
     if (!first) return false;
-    document.getElementById(`task-${first === "project" ? "project" : first}`)?.focus();
+    document.getElementById(`task-${first}`)?.focus();
     return true;
   };
 
@@ -618,7 +609,7 @@ export function TaskManager() {
                 className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
               >
                 <option value="all">All categories</option>
-                <option value={INBOX_FILTER}>Inbox ({inboxCount})</option>
+                <option value={INBOX_FILTER}>Inbox</option>
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {c}
@@ -933,17 +924,26 @@ export function TaskManager() {
             >
               Project (Optional)
             </Label>
-            <ProjectPicker
+            <select
               id="task-project"
               value={formProjectId}
-              projects={projects}
-              labels={projectNames}
-              onChange={(projectId) => {
-                setFormProjectId(projectId);
+              onChange={(e) => {
+                setFormProjectId(e.target.value);
                 clearFieldError("project");
               }}
+              className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
               {...fieldErrorProps("project")}
-            />
+            >
+              <option value="">No project</option>
+              {formProjectId && !projectNames.has(formProjectId) && (
+                <option value={formProjectId}>{projectLabel(projectNames, formProjectId)}</option>
+              )}
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {projectLabel(projectNames, project.id)}
+                </option>
+              ))}
+            </select>
             <FieldError id="task-project-error" message={fieldErrors.project} />
           </div>
           {checklistAvailable && <SubtaskEditor value={subtasks} onChange={setSubtasks} disabled={isSubmitting} />}
@@ -954,7 +954,7 @@ export function TaskManager() {
         onClose={() => setConfirmingDiscard(false)}
         onConfirm={closeComposer}
         title="Discard changes?"
-        message="This task has edits that haven't been saved. Discarding closes the editor without saving them."
+        message="Unsaved edits will be lost."
         confirmText="Discard changes"
         cancelText="Keep editing"
         variant="warning"

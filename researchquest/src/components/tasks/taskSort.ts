@@ -19,19 +19,13 @@ export function compareTasks(a: Task, b: Task, sortOption: SortOption): number {
   const byId = () => compareText(a.id, b.id);
   const byDue = () => compareText(a.due_date || NO_DUE_DATE, b.due_date || NO_DUE_DATE);
   // Newest first.
-  const byNewest = () => compareText(b.created_at ?? "", a.created_at ?? "");
+  const byNewest = () => compareText(b.created_at, a.created_at);
 
   if (sortOption === "priority") {
     if (a.completed !== b.completed) return Number(a.completed) - Number(b.completed);
-    return (
-      (PRIORITY_ORDER[a.priority] ?? PRIORITY_ORDER.medium) -
-        (PRIORITY_ORDER[b.priority] ?? PRIORITY_ORDER.medium) ||
-      byDue() ||
-      byNewest() ||
-      byId()
-    );
+    return PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority] || byDue() || byNewest() || byId();
   }
   if (sortOption === "recent") return byNewest() || byId();
   // Due date: oldest-created first among equal due dates.
-  return byDue() || compareText(a.created_at ?? "", b.created_at ?? "") || byId();
+  return byDue() || compareText(a.created_at, b.created_at) || byId();
 }

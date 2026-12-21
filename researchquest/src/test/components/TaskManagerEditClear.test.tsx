@@ -7,15 +7,6 @@ import type { Task } from "../../types/database";
 
 const { checklistProbe } = vi.hoisted(() => ({ checklistProbe: vi.fn(async (_owner: string) => true) }));
 vi.mock("../../lib/taskChecklistAvailability", () => ({ taskChecklistAvailable: checklistProbe }));
-vi.mock("../../lib/researchProjects", () => ({
-  readResearchProjects: vi.fn(async () => ({
-    rows: [
-      { id: "11111111-1111-4111-8111-111111111111", name: "Thesis chapter one" },
-      { id: "22222222-2222-4222-8222-222222222222", name: "Thesis chapter two" },
-    ],
-    more: false,
-  })),
-}));
 vi.mock("../../lib/supabase", async () => ({ supabase: (await import("../mocks/supabase")).mockSupabaseClient, isDemoMode: false }));
 
 const { taskState, createTaskMock, updateTaskMock, saveChecklistMock } = vi.hoisted(() => ({
@@ -74,6 +65,18 @@ describe("TaskManager edit-clear", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     checklistProbe.mockResolvedValue(true);
+    const projectRows = {
+      data: [
+        { id: "11111111-1111-4111-8111-111111111111", name: "Thesis chapter one" },
+        { id: "22222222-2222-4222-8222-222222222222", name: "Thesis chapter two" },
+      ],
+      error: null,
+    };
+    const projectQuery: Record<string, unknown> = {
+      then: (resolve: (value: typeof projectRows) => unknown) => Promise.resolve(projectRows).then(resolve),
+    };
+    for (const method of ["select", "eq", "order", "limit"]) projectQuery[method] = () => projectQuery;
+    (mockSupabaseClient.from as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => projectQuery);
     mockSupabaseClient.auth.getUser.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
     window.history.replaceState(null, "", "/tasks");
   });
@@ -147,9 +150,9 @@ const UUID_B = "22222222-2222-4222-8222-222222222222";
 
     // A legacy value that is not a UUID cannot be saved as-is.
     submitDialogForm();
-    expect(await screen.findByText("Project ID must be a valid UUID.")).toBeInTheDocument();
+    expect(await screen.findByText("Invalid project ID.")).toBeInTheDocument();
     expect(select).toHaveAttribute("aria-invalid", "true");
-    expect(select).toHaveAccessibleDescription("Project ID must be a valid UUID.");
+    expect(select).toHaveAccessibleDescription("Invalid project ID.");
     expect(updateTaskMock).not.toHaveBeenCalled();
 
     fireEvent.change(select, { target: { value: "" } });

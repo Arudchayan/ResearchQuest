@@ -79,7 +79,7 @@ describe("TaskManager inbox", () => {
     ]);
     render(<TaskManager />);
     const filter = screen.getByLabelText("Filter by category");
-    expect(within(filter).getByRole("option", { name: "Inbox (1)" })).toBeInTheDocument();
+    expect(within(filter).getByRole("option", { name: "Inbox" })).toBeInTheDocument();
     fireEvent.change(filter, { target: { value: "inbox" } });
     expect(screen.getByText("Loose")).toBeInTheDocument();
     expect(screen.queryByText("Filed")).toBeNull();

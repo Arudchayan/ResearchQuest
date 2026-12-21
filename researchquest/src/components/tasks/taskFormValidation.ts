@@ -24,13 +24,13 @@ export function validateTaskFields(values: {
   const description = values.description.trim();
   const projectId = values.projectId.trim();
   if (title.length > TASK_TITLE_LIMIT) {
-    errors.title = `Title must be ${TASK_TITLE_LIMIT} characters or fewer (currently ${title.length}).`;
+    errors.title = `Title must be ${TASK_TITLE_LIMIT} characters or fewer.`;
   }
   if (description.length > TASK_DESCRIPTION_LIMIT) {
-    errors.description = `Description must be ${TASK_DESCRIPTION_LIMIT} characters or fewer (currently ${description.length}).`;
+    errors.description = `Description must be ${TASK_DESCRIPTION_LIMIT} characters or fewer.`;
   }
   if (projectId && !isValidProjectId(projectId)) {
-    errors.project = "Project ID must be a valid UUID.";
+    errors.project = "Invalid project ID.";
   }
   return errors;
 }
