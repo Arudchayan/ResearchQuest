@@ -41,6 +41,9 @@ Deno.test("deep-research: trims search input and bounds the returned metadata", 
   strictEqual(data.query, "retrieval & synthesis");
   match(data.summary, /Retrieval methods/);
   deepStrictEqual(data.papers, [{
+    id: "S1",
+    url: "https://www.semanticscholar.org/paper/fixture-paper-id",
+    usedForSynthesis: true,
     title: paper.title,
     year: paper.year,
     citationCount: paper.citationCount,
@@ -50,15 +53,84 @@ Deno.test("deep-research: trims search input and bounds the returned metadata", 
   ok(data.suggestedKeywords.length > 0);
 });
 
-Deno.test("deep-research: provider 503 currently returns the empty metadata fallback", async () => {
+Deno.test("deep-research: provider 503 is reported as unavailable, not as zero results", async () => {
   const f = fixture(
     handleDeepResearch,
     () => new Response(null, { status: 503 }),
   );
+  await assertError(
+    await f.send({ query: "fixture" }),
+    503,
+    "PROVIDER_UNAVAILABLE",
+  );
+  strictEqual(f.calls.length, 1);
+});
+
+Deno.test("deep-research: a successful empty search reports no_results with query guidance", async () => {
+  const f = fixture(handleDeepResearch, () => Response.json({ data: [] }));
   const result = await f.send({ query: "fixture" });
   strictEqual(result.status, 200);
-  deepStrictEqual((await result.json()).data.papers, []);
-  strictEqual(f.calls.length, 1);
+  const { data } = await result.json();
+  strictEqual(data.outcome, "no_results");
+  match(data.summary, /Try rephrasing/);
+  deepStrictEqual(data.papers, []);
+  deepStrictEqual(data.claims, []);
+});
+
+const sixPapers = Array.from({ length: 7 }, (_, i) => ({
+  ...paper,
+  paperId: `paper-${i + 1}`,
+  title: `Distinct method ${i + 1}`,
+}));
+
+Deno.test("deep-research: synthesis input, verified claim sources, and provenance are returned", async () => {
+  let prompt = "";
+  const f = fixture(
+    handleDeepResearch,
+    (url, options) => {
+      if (url.hostname === "api.semanticscholar.org") {
+        return Response.json({ data: sixPapers });
+      }
+      prompt = String(options?.body);
+      return Response.json({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              claims: [
+                { text: "Method six is used.", sources: ["S6", "S9"] },
+                { text: "Unsupported statement.", sources: ["S9"] },
+              ],
+              keywords: ["k"],
+            }),
+          },
+        }],
+      });
+    },
+    { OPENAI_API_KEY: "fixture-only" },
+  );
+  const { data } = await (await f.send({ query: "fixture" })).json();
+  match(prompt, /Distinct method 6/);
+  ok(!prompt.includes("Distinct method 7"));
+  deepStrictEqual(
+    data.papers.map((p: { usedForSynthesis: boolean }) => p.usedForSynthesis),
+    [true, true, true, true, true, true, false],
+  );
+  deepStrictEqual(data.claims, [
+    { text: "Method six is used.", sourceIds: ["S6"], supported: true },
+    { text: "Unsupported statement.", sourceIds: [], supported: false },
+  ]);
+  strictEqual(data.provenance.mode, "ai");
+  strictEqual(data.provenance.synthesisProvider, "openai");
+  strictEqual(data.provenance.retrievalProvider, "semantic_scholar");
+  strictEqual(data.provenance.retrievedAt, data.timestamp);
+});
+
+Deno.test("deep-research: metadata fallback is labelled and cites its source set", async () => {
+  const f = fixture(handleDeepResearch, () => Response.json({ data: sixPapers }));
+  const { data } = await (await f.send({ query: "fixture" })).json();
+  strictEqual(data.provenance.mode, "metadata");
+  strictEqual(data.provenance.synthesisProvider, null);
+  deepStrictEqual(data.claims[0].sourceIds, ["S1", "S2", "S3", "S4", "S5", "S6"]);
 });
 
 Deno.test("deep-research: malformed provider JSON and simulated abort use the error envelope", async () => {
