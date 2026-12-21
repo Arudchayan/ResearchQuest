@@ -378,11 +378,6 @@ export function TaskManager() {
     setFormProjectId(task.project_id || "");
   };
 
-  const handleAssignCategory = async (task: Task, category: TaskCategory) => {
-    // Only the category changes, so the description and other fields stay intact.
-    await updateTask(task.id, { category });
-  };
-
   const handleToggleComplete = async (task: Task) => {
     await completeTask(task.id);
   };
@@ -747,7 +742,7 @@ export function TaskManager() {
                     task={task}
                     onToggleComplete={handleToggleComplete}
                     onEdit={handleEditClick}
-                    onAssignCategory={handleAssignCategory}
+                    onAssignCategory={(t, category) => void updateTask(t.id, { category })}
                     onDelete={() => void handleDeleteWithUndo(task)}
                     onFocus={handleStartFocus}
                     compact={compactView}
