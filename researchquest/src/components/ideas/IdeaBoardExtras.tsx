@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ArrowDown, ArrowUp, Pin, X } from "lucide-react";
 import type { Idea, IdeaStage } from "../../types/database";
 import { cn } from "../../lib/utils";
@@ -73,23 +73,6 @@ export function IdeaPinnedShortlist({
 /** Small-screen stage buttons that scroll to and focus a stage column. */
 export function IdeaStageJump({ counts }: { counts: Record<IdeaStage, number> }) {
   const [active, setActive] = useState<IdeaStage>("Seed");
-
-  useEffect(() => {
-    if (typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries.find((entry) => entry.isIntersecting);
-        const id = visible?.target.id.replace("idea-stage-", "") as IdeaStage | undefined;
-        if (id) setActive(id);
-      },
-      { threshold: 0.6 },
-    );
-    IDEA_STAGES.forEach(({ id }) => {
-      const el = document.getElementById(`idea-stage-${id}`);
-      if (el) observer.observe(el);
-    });
-    return () => observer.disconnect();
-  }, []);
 
   const jump = (id: IdeaStage) => {
     setActive(id);

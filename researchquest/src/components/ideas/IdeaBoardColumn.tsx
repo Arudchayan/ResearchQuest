@@ -211,7 +211,7 @@ export function IdeaBoardCard({
           checked={selectedIds.has(idea.id)}
           onChange={() => toggleSelected(idea.id)}
           aria-label={`Select ${title} for bulk move`}
-          className="mt-1 h-4 w-4 shrink-0 accent-primary-500"
+          className="mt-1 h-4 w-4 shrink-0"
         />
         <h3 className="min-w-0 line-clamp-2 font-medium leading-snug text-text-primary">
           <button
