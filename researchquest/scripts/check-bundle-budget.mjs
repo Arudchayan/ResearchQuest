@@ -23,9 +23,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const assetsDir = path.resolve(here, "..", "dist", "assets");
 
 // Measured 661,651 gz bytes total JS; budget = measured + ~16% headroom.
-// Raised from 770,000 once master sat 285 bytes under it: the Task Manager
-// Inbox, project picker, draft guard and field errors add about 1.9 KB gz.
-const BUDGET_BYTES = 775_000;
+const BUDGET_BYTES = 770_000;
 
 let distStat;
 try {
