@@ -315,6 +315,8 @@ describe("demoSupabase", () => {
     expect(error).toBeNull();
     expect(data?.data?.summary).toContain("attention");
     expect(data?.data?.reasoningSteps.length).toBeGreaterThan(0);
+    expect(data?.data?.provenance.mode).toBe("demo");
+    expect(data?.data?.claims.every((c: { supported: boolean }) => c.supported)).toBe(true);
   });
 
   it("invokes fetch-paper for DOI and query lookups", async () => {
@@ -575,6 +577,26 @@ describe("demoSupabase", () => {
     },
   );
 
+  it("orders project names as text, including mixed case and date-like names", async () => {
+    clearPersistedDemoTables();
+    resetDemoTablesToSeed();
+    try {
+      const names = ["Équipe", "apple", "Zebra", "March 2027", "April 2027"];
+      const inserted = await demoSupabase.from("research_projects")
+        .insert(names.map((name) => ({ user_id: DEMO_USER_ID, name })));
+      expect(inserted.error).toBeNull();
+      expect(reloadDemoTablesFromStorage()).toBe(true);
+      const { data, error } = await demoSupabase.from("research_projects")
+        .select("name").eq("user_id", DEMO_USER_ID).order("name").order("id");
+      expect(error).toBeNull();
+      expect((data as { name: string }[]).map(({ name }) => name).filter((name) => names.includes(name)))
+        .toEqual(["April 2027", "March 2027", "Zebra", "apple", "Équipe"]);
+    } finally {
+      clearPersistedDemoTables();
+      resetDemoTablesToSeed();
+    }
+  });
+
   it("mirrors the milestone project FK: same-owner parent required, cascade on project delete", async () => {
     resetDemoTablesToSeed();
     const { data: project } = await demoSupabase.from("research_projects")
@@ -595,5 +617,38 @@ describe("demoSupabase", () => {
     expect(left.data).toEqual([]);
     resetDemoTablesToSeed();
     clearPersistedDemoTables();
+  });
+});
+
+describe("demo restore_workspace_backup", () => {
+  const owned = (rows: Record<string, unknown>[]) => rows.map((row) => ({ user_id: DEMO_USER_ID, ...row }));
+
+  it("restores every collection, skips existing IDs and unique link pairs", async () => {
+    resetDemoTablesToSeed();
+    const payload = {
+      topics: owned([{ id: "rb-topic", name: "Restored topic" }]),
+      notes: owned([{ id: "rb-note", title: "Restored", markdown_body: "x" }]),
+      topic_notes: owned([{ id: "rb-link", topic_id: "rb-topic", note_id: "rb-note" }]),
+    };
+    expect((await demoSupabase.rpc("restore_workspace_backup", { p_data: payload })).data).toEqual({ imported: 3, skipped: 0, notRestored: 0 });
+    // Same pair under a different link ID is skipped, not a late insert error.
+    const again = { ...payload, topic_notes: owned([{ id: "rb-link-2", topic_id: "rb-topic", note_id: "rb-note" }]) };
+    expect((await demoSupabase.rpc("restore_workspace_backup", { p_data: again })).data).toEqual({ imported: 0, skipped: 3, notRestored: 0 });
+    const links = await demoSupabase.from("topic_notes").select("*").eq("note_id", "rb-note");
+    expect(links.data).toHaveLength(1);
+  });
+
+  it("rolls back every earlier insert when the final link insert fails", async () => {
+    resetDemoTablesToSeed();
+    const before = (await demoSupabase.from("notes").select("id", { count: "exact" })).count;
+    const { data, error } = await demoSupabase.rpc("restore_workspace_backup", { p_data: {
+      topics: owned([{ id: "rb-t2", name: "T" }]),
+      notes: owned([{ id: "rb-n2", title: "N", markdown_body: "" }]),
+      topic_notes: owned([{ id: "rb-l2", topic_id: "rb-t2", note_id: "missing-note" }]),
+    } });
+    expect(data).toBeNull();
+    expect(error).toMatchObject({ code: "23503" });
+    expect((await demoSupabase.from("notes").select("id", { count: "exact" })).count).toBe(before);
+    expect((await demoSupabase.from("topics").select("id").eq("id", "rb-t2")).data).toEqual([]);
   });
 });

@@ -101,6 +101,9 @@ export default defineConfig(({ mode, command }) => {
       },
       rollupOptions: {
         output: {
+          // Coalesce tiny shared chunks in both builds.
+          // Let Rollup coalesce them without adding a static Settings import.
+          experimentalMinChunkSize: merged.VITE_ENABLE_API_KEY_SETTINGS === "true" ? 16_000 : 8_000,
           manualChunks: {
             'react-vendor': ['react', 'react-dom'],
             'supabase': ['@supabase/supabase-js'],

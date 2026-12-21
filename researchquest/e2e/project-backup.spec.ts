@@ -4,7 +4,7 @@ import { buildDemoTables, DEMO_USER_ID } from "../src/lib/demoData";
 import { backupReminderKey } from "../src/store/backupStore";
 import { PROJECT_BACKUP_APP } from "../src/utils/projectBackup";
 
-test("project backup downloads both collections and restores them only after confirmation (mock transport)", async ({ context, page }) => {
+for (const workspaceFails of [false, true]) test(`project backup restores only after confirmation (workspace ${workspaceFails ? "rolled back" : "committed"})`, async ({ context, page }) => {
   const owner = "00000000-0000-4000-8000-000000001568";
   const projectId = "00000000-0000-4000-8000-000000001569";
   const noteId = "00000000-0000-4000-8000-000000001570";
@@ -21,7 +21,6 @@ test("project backup downloads both collections and restores them only after con
     { id: noteId, user_id: owner, project_id: null, title: "Unlinked", completed: false },
   ];
   const note = { id: noteId, user_id: owner, title: "Reading notes", markdown_body: "Synthetic note body" };
-  let restored = false;
   const writes: string[] = [];
   const ownerRows = (name: string) => name === "notes" ? [note] : (tables[name] ?? []).map(row => ({
     ...row, ...(row.user_id === DEMO_USER_ID ? { user_id: owner } : {}), ...(name === "user_profiles" ? { id: owner } : {}),
@@ -46,14 +45,23 @@ test("project backup downloads both collections and restores them only after con
       expect(req.headers().authorization).toBe(`Bearer ${token}`);
       expect(req.postDataJSON()).toEqual({ p_source_owner: owner, p_projects: [project], p_milestones: milestones });
       writes.push("pair");
-      restored = true;
       return route.fulfill({ json: { projectsImported: 1, projectsSkipped: 0, milestonesImported: 3, milestonesSkipped: 0 } });
     }
+    if (url.pathname === "/rest/v1/rpc/restore_workspace_backup") {
+      expect(writes).toEqual(["pair"]);
+      expect(req.headers().authorization).toBe(`Bearer ${token}`);
+      expect(req.postDataJSON()).toEqual({ p_data: {
+        topics: [], notes: [note], papers: [], ideas: [], tasks: [],
+        research_goals: [], topic_quests: [], topic_notes: [], topic_papers: [], topic_ideas: [],
+      } });
+      writes.push("workspace");
+      return workspaceFails
+        ? route.fulfill({ status: 409, json: { code: "23503", message: "Synthetic FK failure" } })
+        : route.fulfill({ json: { imported: 1, skipped: 0, notRestored: 0 } });
+    }
     if (url.pathname === "/rest/v1/notes" && req.method() === "POST") {
-      expect(restored).toBe(true);
-      expect(req.postDataJSON()).toEqual([note]);
-      writes.push("notes");
-      return route.fulfill({ status: 201, headers: { "content-range": "*/1", "access-control-expose-headers": "content-range" } });
+      writes.push("unexpected direct notes write");
+      return route.fulfill({ status: 500, json: { message: "Unexpected direct notes write" } });
     }
     if (!["GET", "HEAD"].includes(req.method())) return route.fulfill({ status: 500, json: { message: "Unexpected write" } });
     const name = url.pathname.split("/").at(-1) ?? "";
@@ -84,7 +92,13 @@ test("project backup downloads both collections and restores them only after con
   await expect(dialog.getByText("Projects and Milestones (1 project, 3 milestones)")).toBeVisible();
   expect(writes).toEqual([]);
   await dialog.getByRole("button", { name: "Import selected backup" }).press("Enter");
-  await expect(dialog.getByText("Import complete")).toBeVisible();
-  await expect(dialog.getByText(/Added 5 records/)).toBeVisible();
-  expect(writes).toEqual(["pair", "notes"]);
+  if (workspaceFails) {
+    await expect(dialog.getByRole("alert").filter({ hasText: "Already imported 4 records. The remaining restore was rolled back." })).toBeVisible();
+    await expect(dialog.getByText("Import complete")).toHaveCount(0);
+    await expect(dialog.getByRole("heading", { name: "Import preview" })).toBeVisible();
+  } else {
+    await expect(dialog.getByText("Import complete")).toBeVisible();
+    await expect(dialog.getByText(/Added 5 records/)).toBeVisible();
+  }
+  expect(writes).toEqual(["pair", "workspace"]);
 });
