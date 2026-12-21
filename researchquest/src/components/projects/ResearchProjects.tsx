@@ -435,11 +435,13 @@ function ProjectList({ owner }: { owner: string }) {
   );
   if (state.status === "loading") return <p role="status">Loading projects…</p>;
   if (state.status === "error") return <LoadProblem resource="projects" retry={retry} />;
-  const { rows, more } = state.data;
+  const { rows: loadedRows, more } = state.data;
+  const rows = loadedRows.map((item) => {
+    const status = savedStatuses[item.id];
+    return status ? { ...item, status } : item;
+  });
   const project = rows.find((item) => item.id === selected);
-  const filtered = statusFilter
-    ? rows.filter((item) => (savedStatuses[item.id] ?? item.status) === statusFilter)
-    : rows;
+  const filtered = statusFilter ? rows.filter((item) => item.status === statusFilter) : rows;
   const keepOpen = project && !filtered.includes(project);
   return <>
     {rows.length ? <>

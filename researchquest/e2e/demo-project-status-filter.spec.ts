@@ -44,4 +44,12 @@ test("demo project filtering keeps the open project's draft and tracks confirmed
   await picker.selectOption({ label: "Sample parked experiment" });
   await expect(status).toHaveValue("archived");
   await expect(picker.locator("optgroup")).toHaveCount(0);
+
+  await filter.selectOption("completed");
+  await picker.selectOption({ label: "Sample active experiment" });
+  await expect(status).toHaveValue("completed");
+  await status.selectOption("active");
+  await page.getByRole("button", { name: "Save status" }).click();
+  await expect(page.getByText("Project status saved.")).toBeVisible();
+  await expect(page.getByText("No matching projects.")).toBeVisible();
 });
