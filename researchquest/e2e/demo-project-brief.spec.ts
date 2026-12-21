@@ -81,3 +81,32 @@ test("a stale milestone completion preserves the newer project brief, dates, and
   await expect(stale.getByRole("textbox", { name: "Project brief (optional)" })).toHaveValue("Compare the results before writing.");
   await expect(stale.getByRole("checkbox", { name: milestone })).toBeChecked();
 });
+
+test("renaming a demo project keeps unsaved fields open without saving them", async ({ page, context }) => {
+  await enableDemoMode(context);
+  await context.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1"
+    ? route.continue() : route.abort());
+  await gotoDemoView(page, "/topics");
+  await page.getByText("Projects", { exact: true }).click();
+  await page.getByRole("textbox", { name: "New project" }).fill("Project before rename");
+  await page.getByRole("button", { name: "Add project" }).click();
+  const brief = page.getByRole("textbox", { name: "Project brief (optional)" });
+  const milestone = page.getByRole("textbox", { name: "New milestone" });
+  await brief.fill("Unsaved project context");
+  await milestone.fill("Unsaved milestone");
+  const rename = page.getByRole("button", { name: "Rename project" });
+  await rename.press("Enter");
+  await page.getByRole("textbox", { name: "Project name" }).fill("Project after rename");
+  await page.getByRole("button", { name: "Save name" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Project after rename" })).toBeVisible();
+  await expect(rename).toBeFocused();
+  await expect(brief).toHaveValue("Unsaved project context");
+  await expect(milestone).toHaveValue("Unsaved milestone");
+
+  await page.reload();
+  await page.getByText("Projects", { exact: true }).click();
+  await page.getByLabel("Research project", { exact: true }).selectOption({ label: "Project after rename" });
+  await expect(brief).toHaveValue("");
+  await expect(milestone).toHaveValue("");
+  await expect(page.getByText("No milestones yet.")).toBeVisible();
+});
