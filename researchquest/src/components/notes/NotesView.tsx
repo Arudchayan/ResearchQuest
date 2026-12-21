@@ -13,9 +13,12 @@ import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigatio
 import { NotesSidebar, type NoteFocusRequest } from "./NotesSidebar";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import type { DataSyncError } from "../../store/shellStore";
+import { Button } from "../ui/button";
+import { isArchivedNote } from "../../utils/noteArchive";
 import { NoteComposer } from "./NoteComposer";
 import type { NoteComposeDraft } from "./noteCompose";
 import { useNoteCompose } from "./useNoteCompose";
+import { useNoteArchive } from "./useNoteArchive";
 
 export function NotesView() {
   const { selectedNote, setSelectedNote, userId, notesSyncError } = useAppStore(
@@ -26,7 +29,7 @@ export function NotesView() {
       notesSyncError: state.dataSyncErrors?.notes ?? null,
     })),
   );
-  const { notes, loading: notesLoading, createNote, deleteNote, restoreNote } = useNotes(userId);
+  const { notes, loading: notesLoading, createNote, deleteNote, restoreNote, archiveNote, unarchiveNote } = useNotes(userId);
   const noteUnavailable = useRouteLookupStore((state) => state.unavailable?.resource === "notes");
   const [isMobileEditorOpen, setIsMobileEditorOpen] = useState(false);
   const notesListRef = useRef<HTMLElement | null>(null);
@@ -124,6 +127,8 @@ export function NotesView() {
     await handleDeleteWithUndo(note);
   }, [confirm, handleDeleteWithUndo]);
 
+  const { handleArchive: handleArchiveNote, handleUnarchive: handleUnarchiveNote } = useNoteArchive({ archiveNote, unarchiveNote });
+
   const handleSelectNote = useCallback(async (note: Note, keyboardActivation: boolean) => {
     const left = leaveCompose();
     if (left !== true && !(await left)) return;
@@ -175,6 +180,8 @@ export function NotesView() {
         onCreateNote={() => void startBlank()}
         onSelectNote={handleSelectNote}
         onDeleteNote={handleDeleteNote}
+        onArchiveNote={handleArchiveNote}
+        onUnarchiveNote={handleUnarchiveNote}
       />
 
       <section ref={editorRef} tabIndex={-1} className={`min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-bg-base lg:flex ${editorOpen ? "flex" : "hidden"}`} aria-label="Note editor">
@@ -188,6 +195,7 @@ export function NotesView() {
           onCreate={() => void commitCompose()}
           onCancel={() => void cancelCompose()}
           onBackToList={handleBackToList}
+          onUnarchive={handleUnarchiveNote}
         />
       </section>
 
@@ -216,11 +224,25 @@ interface EditorPaneProps {
   readonly onCreate: () => void;
   readonly onCancel: () => void;
   readonly onBackToList: () => void;
+  readonly onUnarchive: (noteId: string) => void;
 }
 
-function EditorPane({ compose, selectedNote, notesSyncError, unavailable, isCreating, onComposeChange, onCreate, onCancel, onBackToList }: EditorPaneProps) {
+function EditorPane({ compose, selectedNote, notesSyncError, unavailable, isCreating, onComposeChange, onCreate, onCancel, onBackToList, onUnarchive }: EditorPaneProps) {
   if (compose) {
     return <NoteComposer draft={compose} isCreating={isCreating} onChange={onComposeChange} onCreate={onCreate} onCancel={onCancel} />;
+  }
+  if (selectedNote && isArchivedNote(selectedNote)) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-bg-elevated px-4 py-2 text-small text-text-secondary sm:px-6">
+          <span>This note is archived. It stays linked and searchable, but is out of your active notes.</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => onUnarchive(selectedNote.id)}>Restore note</Button>
+        </div>
+        <div className="min-h-0 flex-1">
+          <MarkdownEditor key={selectedNote.id} onBackToList={onBackToList} />
+        </div>
+      </div>
+    );
   }
   if (selectedNote) return <MarkdownEditor key={selectedNote.id} onBackToList={onBackToList} />;
   return (

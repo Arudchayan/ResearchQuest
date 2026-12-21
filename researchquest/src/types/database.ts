@@ -106,6 +106,8 @@ export interface Note {
   markdown_body: string;
   tags: string[];
   linked_entity_ids?: string[];
+  /** When the note was archived; absent or null while it is active. */
+  archived_at?: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -5,6 +5,7 @@ CREATE TABLE notes (
     markdown_body TEXT NOT NULL,
     tags TEXT[] DEFAULT '{}',
     linked_entity_ids TEXT[] DEFAULT '{}',
+    archived_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );

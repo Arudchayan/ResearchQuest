@@ -1,9 +1,10 @@
 import React from "react";
-import { Trash2, Clock } from "lucide-react";
+import { Archive, ArchiveRestore, Clock, Trash2 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import type { Note } from "../../types/database";
 import { highlightMatch } from "../../utils/highlight";
 import { displayNoteTitle } from "../../utils/text";
+import { isArchivedNote } from "../../utils/noteArchive";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 
 const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
@@ -29,6 +30,45 @@ interface NoteCardProps {
   highlightQuery?: string;
   onSelect: (note: Note, keyboardActivation: boolean) => void;
   onDelete: (noteId: string) => void;
+  onArchive: (noteId: string) => void;
+  onUnarchive: (noteId: string) => void;
+}
+
+const ACTION_CLASS =
+  "inline-flex min-h-11 min-w-11 items-center justify-center rounded-control p-1 text-text-tertiary transition-colors focus:opacity-100 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 md:min-h-0 md:min-w-0";
+const HOVER_REVEAL = "md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100";
+
+function CardAction({ label, tone, onClick, children, alwaysVisible = false }: {
+  readonly label: string;
+  /** Keep the action visible instead of revealing it on hover (desktop). */
+  readonly alwaysVisible?: boolean;
+  readonly tone: "neutral" | "danger";
+  readonly onClick: (event: React.MouseEvent) => void;
+  readonly children: React.ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={onClick}
+          aria-label={label}
+          className={cn(
+            ACTION_CLASS,
+            !alwaysVisible && HOVER_REVEAL,
+            tone === "danger"
+              ? "hover:bg-destructive-bg hover:text-destructive focus-visible:outline-destructive"
+              : "hover:bg-bg-elevated hover:text-text-primary focus-visible:outline-focus",
+          )}
+        >
+          {children}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>
+        <p>{label}</p>
+      </TooltipContent>
+    </Tooltip>
+  );
 }
 
 export const NoteCard = React.memo(function NoteCard({
@@ -37,11 +77,10 @@ export const NoteCard = React.memo(function NoteCard({
   highlightQuery = "",
   onSelect,
   onDelete,
+  onArchive,
+  onUnarchive,
 }: NoteCardProps) {
-  const handleDelete = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    onDelete(note.id);
-  };
+  const archived = isArchivedNote(note);
 
   const title = displayNoteTitle(note);
   const isPlaceholder = title === "Untitled Note";
@@ -77,20 +116,20 @@ export const NoteCard = React.memo(function NoteCard({
             {highlightMatch(title, highlightQuery)}
           </h3>
         </button>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              onClick={handleDelete}
-              aria-label="Delete note"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control p-1 text-text-tertiary transition-colors hover:bg-destructive-bg hover:text-destructive focus:opacity-100 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-destructive focus-visible:outline-offset-2 md:min-h-0 md:min-w-0 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
-            >
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent>
-            <p>Delete note</p>
-          </TooltipContent>
-        </Tooltip>
+        <div className="flex shrink-0 items-center">
+          {archived ? (
+            <CardAction label="Restore note" tone="neutral" alwaysVisible onClick={(event) => { event.stopPropagation(); onUnarchive(note.id); }}>
+              <ArchiveRestore className="h-4 w-4" aria-hidden="true" />
+            </CardAction>
+          ) : (
+            <CardAction label="Archive note" tone="neutral" onClick={(event) => { event.stopPropagation(); onArchive(note.id); }}>
+              <Archive className="h-4 w-4" aria-hidden="true" />
+            </CardAction>
+          )}
+          <CardAction label="Delete note" tone="danger" onClick={(event) => { event.stopPropagation(); onDelete(note.id); }}>
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+          </CardAction>
+        </div>
       </div>
 
       <p className="mb-2 line-clamp-2 text-small text-text-secondary">
@@ -111,6 +150,7 @@ export const NoteCard = React.memo(function NoteCard({
       )}
 
       <div className="flex items-center gap-2 text-caption text-text-tertiary">
+        {archived && <span className="rounded-control border border-border-subtle bg-bg-elevated px-2 py-0.5 font-medium text-text-secondary">Archived</span>}
         <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
         <span>
           {formatRelativeTime(new Date(note.updated_at))}

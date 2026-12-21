@@ -28,6 +28,16 @@ const LIBRARY_RESOURCES = ["notes", "papers", "ideas"] as const;
 type LibraryResource = (typeof LIBRARY_RESOURCES)[number];
 
 /** Owns the library lists, their realtime subscriptions, and today's aggregates. */
+/**
+ * The gateway lists a fixed set of columns. Notes are read directly so every
+ * column, including archived_at, reaches the client even when the gateway or
+ * the database is a version behind.
+ */
+function readFirstPage<T>(table: LibraryResource, limit: number, direct: () => Promise<T[]>): Promise<{ data: T[] }> {
+  if (table === "notes") return direct().then((data) => ({ data }));
+  return listWithGatewayFallback<T>(table, { limit }, direct);
+}
+
 export function useDataSync(userId: string | undefined) {
   const previousOwner = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -182,11 +192,7 @@ export function useDataSync(userId: string | undefined) {
             }
           }
 
-          const { data: rows } = await listWithGatewayFallback<T>(
-            table,
-            { limit: pageSize },
-            directPage,
-          );
+          const { data: rows } = await readFirstPage<T>(table, pageSize, directPage);
           if (!isCurrent()) return;
           const deleted = await isDeletedAccount(ownerId);
           if (deleted || !isCurrent()) return;

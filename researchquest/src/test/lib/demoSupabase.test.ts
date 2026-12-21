@@ -638,6 +638,23 @@ describe("demo restore_workspace_backup", () => {
     expect(links.data).toHaveLength(1);
   });
 
+  it("keeps archived_at on a restored note and when a note is archived and restored", async () => {
+    resetDemoTablesToSeed();
+    const archivedAt = "2026-12-03T00:00:00.000Z";
+    await demoSupabase.rpc("restore_workspace_backup", { p_data: {
+      notes: owned([{ id: "rb-archived", title: "Shelved", markdown_body: "x", archived_at: archivedAt }]),
+    } });
+    const restored = await demoSupabase.from("notes").select("*").eq("id", "rb-archived").single();
+    expect(restored.data).toMatchObject({ id: "rb-archived", title: "Shelved", archived_at: archivedAt });
+
+    await demoSupabase.from("notes").update({ archived_at: null }).eq("id", "rb-archived").eq("user_id", DEMO_USER_ID);
+    const active = await demoSupabase.from("notes").select("*").eq("id", "rb-archived").single();
+    expect(active.data).toMatchObject({ id: "rb-archived", title: "Shelved", archived_at: null });
+    await demoSupabase.from("notes").update({ archived_at: archivedAt }).eq("id", "rb-archived").eq("user_id", DEMO_USER_ID);
+    const again = await demoSupabase.from("notes").select("*").eq("id", "rb-archived").single();
+    expect(again.data).toMatchObject({ archived_at: archivedAt });
+  });
+
   it("rolls back every earlier insert when the final link insert fails", async () => {
     resetDemoTablesToSeed();
     const before = (await demoSupabase.from("notes").select("id", { count: "exact" })).count;

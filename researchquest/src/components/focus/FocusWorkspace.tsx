@@ -68,6 +68,7 @@ import {
   useFocusTimerStore,
 } from "../../store/focusTimerStore";
 import { FocusTargetAside } from "./FocusTargetAside";
+import { isArchivedNote } from "../../utils/noteArchive";
 
 const MIN_CUSTOM_MINUTES = 1;
 const MAX_CUSTOM_MINUTES = 180;
@@ -429,6 +430,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     for (let i = 0; i < notes.length; i++) {
       if (noteItems.length === 4) break;
       const note = notes[i];
+      if (isArchivedNote(note)) continue;
       noteItems.push({
         id: note.id,
         title: extractNoteSummary(note),
@@ -521,7 +523,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
 
     let notesWithoutTitles = 0;
     for (const n of notes) {
-      if (!n.title || n.title.trim() === "") notesWithoutTitles++;
+      if (!isArchivedNote(n) && (!n.title || n.title.trim() === "")) notesWithoutTitles++;
     }
 
     if (unreadPapers > 0) {

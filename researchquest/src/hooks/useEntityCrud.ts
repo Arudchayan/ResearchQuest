@@ -219,6 +219,9 @@ export interface EntityCrudConfig<
     extra?: Extra,
   ) => void;
 
+  /** Skip the update XP award for payloads this returns false for (e.g. archiving). */
+  xpUpdateApplies?: (payload: Partial<T>) => boolean;
+
   /** Unconditional XP awards for create/update. */
   xpCreate?: { reward: number; action: string; skipXpToast?: boolean };
   xpUpdate?: { reward: number; action: string; skipXpToast?: boolean };
@@ -620,7 +623,7 @@ export function useEntityCrud<
       cfg.afterUpdateSuccess?.(cfg.userId, payload, current, extra);
       // Pending prepare warning fires after the success path, on success only.
       if (pendingWarning) toast.warning(pendingWarning);
-      if (cfg.xpUpdate) {
+      if (cfg.xpUpdate && (cfg.xpUpdateApplies?.(payload) ?? true)) {
         awardXPAndNotify(
           cfg.userId,
           cfg.xpUpdate.reward,

@@ -32,6 +32,15 @@ describe("importData through restore_workspace_backup", () => {
     expect(mockSupabaseClient.from).not.toHaveBeenCalledWith(expect.stringMatching(/^topic_notes$/));
   });
 
+  it("restores an archived note with its archive state (#1135)", async () => {
+    const archived = { ...backup, notes: [{ id: "n1", markdown_body: "x", archived_at: "2026-12-03T00:00:00Z" }] };
+    mockSupabaseClient.rpc.mockResolvedValueOnce({ data: { imported: 3, skipped: 0 }, error: null } as never);
+    await expect(importData(fileOf(archived), userId)).resolves.toMatchObject({ success: true });
+    expect(mockSupabaseClient.rpc).toHaveBeenCalledWith("restore_workspace_backup", {
+      p_data: expect.objectContaining({ notes: [{ id: "n1", markdown_body: "x", archived_at: "2026-12-03T00:00:00Z", user_id: userId }] }),
+    });
+  });
+
   it("reports a rolled-back restore as unchanged and writes nothing else", async () => {
     mockSupabaseClient.rpc.mockResolvedValueOnce({ data: null, error: { code: "23503", message: "fk" } } as never);
     const result = await importData(fileOf(backup), userId);

@@ -5,6 +5,7 @@ import type { Ref } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
+  Archive,
   ArrowUpDown,
   Download,
   FileJson,
@@ -32,6 +33,7 @@ import { Input } from "../ui/input";
 import type { Note } from "../../types/database";
 import type { DataSyncError } from "../../store/shellStore";
 import { NoteCard } from "./NoteCard";
+import { useNotesListView } from "./useNotesListView";
 
 type SortOption =
   | "updated_desc"
@@ -54,7 +56,10 @@ interface NotesSidebarProps {
   readonly onCreateNote: () => void;
   readonly onSelectNote: (note: Note, keyboardActivation: boolean) => void;
   readonly onDeleteNote: (noteId: string) => void;
+  readonly onArchiveNote: (noteId: string) => void;
+  readonly onUnarchiveNote: (noteId: string) => void;
 }
+
 
 export interface NoteFocusRequest {
   /** Null when no note was resolved (unavailable permalink): focus falls back to search. */
@@ -97,6 +102,8 @@ export function NotesSidebar({
   onCreateNote,
   onSelectNote,
   onDeleteNote,
+  onArchiveNote,
+  onUnarchiveNote,
 }: NotesSidebarProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -104,14 +111,16 @@ export function NotesSidebar({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const parentRef = useRef<HTMLDivElement>(null);
 
-  const allTags = useMemo(() => Array.from(new Set(notes.flatMap((note) => note.tags || []))).sort(), [notes]);
+  const clearTag = useCallback(() => setSelectedTag(null), []);
+  const { listView, setListView, archivedCount, viewNotes } = useNotesListView(notes, selectedNote, clearTag);
+  const allTags = useMemo(() => Array.from(new Set(viewNotes.flatMap((note) => note.tags || []))).sort(), [viewNotes]);
   const searchableFields = useCallback((note: Note) => [note.title || "", note.markdown_body || ""].join(" "), []);
   const sortNotes = useCallback((a: Note, b: Note) => compareNotes(sortOption, a, b), [sortOption]);
   const filterByTag = useCallback(
     (note: Note) => !selectedTag || note.tags?.includes(selectedTag) === true,
     [selectedTag],
   );
-  const filteredNotes = useFilteredList(notes, searchQuery, searchableFields, sortNotes, filterByTag);
+  const filteredNotes = useFilteredList(viewNotes, searchQuery, searchableFields, sortNotes, filterByTag);
   const rowVirtualizer = useVirtualizer({
     count: filteredNotes.length,
     getScrollElement: () => parentRef.current,
@@ -246,6 +255,10 @@ export function NotesSidebar({
               <option value="updated_desc">Last updated (newest)</option><option value="updated_asc">Last updated (oldest)</option><option value="created_desc">Date created (newest)</option><option value="created_asc">Date created (oldest)</option><option value="title_asc">Title (A–Z)</option><option value="title_desc">Title (Z–A)</option>
             </select>
           </div>
+          <div role="group" aria-label="Notes list view" className="flex gap-2">
+            <ListViewButton active={listView === "active"} onClick={() => setListView("active")}>Active</ListViewButton>
+            <ListViewButton active={listView === "archived"} onClick={() => setListView("archived")}>Archived ({archivedCount})</ListViewButton>
+          </div>
           {allTags.length > 0 && <div className="flex flex-wrap gap-2 overflow-x-auto pb-1">{allTags.map((tag) => <button key={tag} type="button" onClick={() => setSelectedTag((current) => current === tag ? null : tag)} className={`min-h-11 min-w-11 shrink-0 rounded-control border px-2 py-1 text-caption font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus md:min-h-0 ${selectedTag === tag ? "border-primary-500 bg-primary-50 text-text-primary" : "border-border-subtle bg-bg-elevated text-text-secondary hover:border-border-moderate hover:text-text-primary"}`} aria-label={`Filter notes by tag ${tag}`} aria-pressed={selectedTag === tag}>#{tag}</button>)}</div>}
         </div>
       </div>
@@ -254,13 +267,15 @@ export function NotesSidebar({
       <div ref={parentRef} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
         {notesLoading && notes.length === 0 ? (
           <div className="p-4"><ListSkeleton count={6} itemType="note" /></div>
-        ) : filteredNotes.length === 0 ? !notesSyncError && (
-          <NotesEmptyState searchQuery={searchQuery} selectedTag={selectedTag} isCreating={isCreating} onCreateNote={onCreateNote} onClearTag={() => setSelectedTag(null)} />
+        ) : filteredNotes.length === 0 ? !notesSyncError && (listView === "archived" ? (
+          <ArchivedEmptyState searchQuery={searchQuery} onShowActive={() => setListView("active")} />
         ) : (
+          <NotesEmptyState searchQuery={searchQuery} selectedTag={selectedTag} isCreating={isCreating} onCreateNote={onCreateNote} onClearTag={() => setSelectedTag(null)} />
+        )) : (
           <div role="list" aria-label="Note results" aria-describedby="notes-list-keys" onKeyDown={handleListKeyDown} style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: "relative" }}>
             {rowVirtualizer.getVirtualItems().map((virtualRow) => {
               const note = filteredNotes[virtualRow.index];
-              return note ? <div key={note.id} role="listitem" aria-posinset={virtualRow.index + 1} aria-setsize={filteredNotes.length} ref={rowVirtualizer.measureElement} data-index={virtualRow.index} style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }} className="border-b border-border-subtle"><NoteCard note={note} isSelected={selectedNote?.id === note.id} highlightQuery={searchQuery} onSelect={onSelectNote} onDelete={onDeleteNote} /></div> : null;
+              return note ? <div key={note.id} role="listitem" aria-posinset={virtualRow.index + 1} aria-setsize={filteredNotes.length} ref={rowVirtualizer.measureElement} data-index={virtualRow.index} style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }} className="border-b border-border-subtle"><NoteCard note={note} isSelected={selectedNote?.id === note.id} highlightQuery={searchQuery} onSelect={onSelectNote} onDelete={onDeleteNote} onArchive={onArchiveNote} onUnarchive={onUnarchiveNote} /></div> : null;
             })}
           </div>
         )}
@@ -281,4 +296,12 @@ function NotesEmptyState({ searchQuery, selectedTag, isCreating, onCreateNote, o
     return <div className="flex h-full min-h-64 flex-col items-center justify-center p-6 text-center" role="status" aria-live="polite"><div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-bg-elevated"><FileText className="h-6 w-6 text-text-tertiary" aria-hidden="true" /></div><h2 className="text-body-lg font-semibold text-text-primary">No notes match that tag</h2><p className="mt-1 max-w-xs text-small text-text-secondary">No notes are tagged #{selectedTag}. Your other notes are still here.</p><Button type="button" onClick={onClearTag} size="sm" variant="outline" className="mt-4">Clear tag filter</Button></div>;
   }
   return <div className="flex h-full min-h-64 flex-col items-center justify-center p-6 text-center" role="status" aria-live="polite"><div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-bg-elevated"><FileText className="h-6 w-6 text-text-tertiary" aria-hidden="true" /></div><h2 className="text-body-lg font-semibold text-text-primary">{searchQuery ? "No matches found" : "No notes yet"}</h2><p className="mt-1 max-w-xs text-small text-text-secondary">{searchQuery ? "Try a different keyword or clear your search." : "Create your first note to get started"}</p>{!searchQuery && <Button type="button" onClick={onCreateNote} disabled={isCreating} size="sm" className="mt-4"><Plus className="h-3.5 w-3.5" aria-hidden="true" />Create Note</Button>}</div>;
+}
+
+function ListViewButton({ active, onClick, children }: { readonly active: boolean; readonly onClick: () => void; readonly children: React.ReactNode }) {
+  return <button type="button" onClick={onClick} aria-pressed={active} className={`min-h-11 flex-1 rounded-control border px-3 py-1 text-caption font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus md:min-h-0 ${active ? "border-primary-500 bg-primary-50 text-text-primary" : "border-border-subtle bg-bg-elevated text-text-secondary hover:border-border-moderate hover:text-text-primary"}`}>{children}</button>;
+}
+
+function ArchivedEmptyState({ searchQuery, onShowActive }: { readonly searchQuery: string; readonly onShowActive: () => void }) {
+  return <div className="flex h-full min-h-64 flex-col items-center justify-center p-6 text-center" role="status" aria-live="polite"><div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-bg-elevated"><Archive className="h-6 w-6 text-text-tertiary" aria-hidden="true" /></div><h2 className="text-body-lg font-semibold text-text-primary">{searchQuery ? "No archived notes match" : "No archived notes"}</h2><p className="mt-1 max-w-xs text-small text-text-secondary">{searchQuery ? "Try a different keyword or clear your search." : "Archive a note to keep it out of your active list without deleting it."}</p><Button type="button" onClick={onShowActive} size="sm" variant="outline" className="mt-4">Show active notes</Button></div>;
 }
