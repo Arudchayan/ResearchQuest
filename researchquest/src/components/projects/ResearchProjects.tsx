@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Button } from "../ui/button";
 import { isDemoMode } from "../../lib/supabase";
+import { compareDemoProjectText } from "../../lib/demoSupabase";
 import {
   canEditResearchProjects, createProjectMilestone, createResearchProject, deleteProjectMilestone,
   deleteResearchProject, readProjectMilestones, readResearchProjects, restoreProjectMilestone,
@@ -26,6 +27,11 @@ function useRead<T>(load: () => Promise<T>) {
   }, [load, revision]);
   return {
     state,
+    update(edit: (data: T) => T) {
+      setState((current) => current.status === "ready"
+        ? { ...current, data: edit(current.data) }
+        : current);
+    },
     retry() {
       setState({ status: "loading" });
       setRevision((value) => value + 1);
@@ -128,7 +134,10 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
         return false;
       }
       setRows((current) => current.filter((item) => item.id !== row.id));
-      addInput.current?.focus();
+      const focused = document.activeElement;
+      if (focused === document.body || focused?.closest("[data-milestone]")?.getAttribute("data-milestone") === row.id) {
+        addInput.current?.focus();
+      }
       return true;
     },
     async (row) => {
@@ -154,7 +163,7 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
         Hide completed milestones
       </label>}
       <ul aria-label="Milestones" className="space-y-1" hidden={noOpenRows}>
-        {rows.map((row) => <li className={openOnly && row.completed ? "hidden" : "flex flex-wrap items-center gap-2 break-words"} key={row.id}>
+        {rows.map((row) => <li className={openOnly && row.completed ? "hidden" : "flex flex-wrap items-center gap-2 break-words"} key={row.id} data-milestone={row.id}>
           {editable ? <>
             <input type="checkbox" id={`${listId}-${row.id}`} className="h-4 w-4 shrink-0"
               checked={row.completed === true} disabled={busy.has(row.id)}
@@ -203,22 +212,28 @@ function Milestones({ owner, project, editable }: { owner: string; project: stri
     editable={editable} />;
 }
 
-function ProjectStatusEditor({ owner, project }: { owner: string; project: ResearchProject }) {
+type ProjectStatus = keyof typeof projectStatusLabels;
+
+function ProjectStatusEditor({ owner, project, onSaved }: {
+  owner: string;
+  project: ResearchProject;
+  onSaved: (status: ProjectStatus) => void;
+}) {
   const id = useId();
   const field = useRef<HTMLSelectElement>(null);
-  const [saved, setSaved] = useState(project.status ?? null);
+  const saved = project.status ?? null;
   const [draft, setDraft] = useState(isProjectStatus(saved) ? saved : "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [problem, setProblem] = useState("");
   async function save() {
-    if (saving || !draft || draft === saved) return;
+    if (saving || !isProjectStatus(draft) || draft === saved) return;
     setSaving(true);
     setMessage("");
     setProblem("");
     try {
       await setDemoProjectStatus(owner, { ...project, status: saved }, draft);
-      setSaved(draft);
+      onSaved(draft);
       setMessage("Project status saved.");
     } catch (error) {
       setProblem(failure(error, "Could not save the project status. Try again."));
@@ -344,21 +359,22 @@ function OptionalNote({ initial, label, action, notice, onSave }: {
   </form>;
 }
 
-function ProjectDetails({ owner, project, reload, onDelete, deleting }: {
+function ProjectDetails({ owner, project, onRename, onDelete, onStatusSaved, deleting }: {
   owner: string;
   project: ResearchProject;
-  reload: () => void;
+  onRename: (name: string) => Promise<void>;
   onDelete: () => void;
+  onStatusSaved: (status: ProjectStatus) => void;
   deleting: boolean;
 }) {
   const editable = canEditResearchProjects();
   return <div className="space-y-2 rounded-control border border-border-subtle p-2">
     <h3 className="break-words font-semibold">{project.name}</h3>
     {isDemoMode && editable
-      ? <ProjectStatusEditor key={project.id} owner={owner} project={project} />
+      ? <ProjectStatusEditor owner={owner} project={project} onSaved={onStatusSaved} />
       : <p>{isProjectStatus(project.status)
         ? projectStatusLabels[project.status] : "Status unavailable"}</p>}
-    {isDemoMode && editable ? <ProjectDateEditor key={project.id} owner={owner} project={project} /> : <>
+    {isDemoMode && editable ? <ProjectDateEditor owner={owner} project={project} /> : <>
       {project.start_date && <p>Start: {formatDate(project.start_date)}</p>}
       {project.target_date && <p>Target: {formatDate(project.target_date)}</p>}
     </>}
@@ -366,7 +382,7 @@ function ProjectDetails({ owner, project, reload, onDelete, deleting }: {
       notice="Project brief saved." onSave={(previous, draft) => setDemoProjectBrief(owner, { ...project, description: previous }, draft)} />}
     {editable && <div className="flex flex-wrap gap-2">
       <RenameProject name={project.name} label="Project name" kind="project" maxLength={160}
-        onSave={async (draft) => { await renameResearchProject(owner, project, draft); reload(); }} />
+        onSave={onRename} />
       <Button type="button" size="sm" variant="outline" disabled={deleting} onClick={onDelete}>Delete project</Button>
     </div>}
     <Milestones key={project.id} owner={owner} project={project.id} editable={editable} />
@@ -377,9 +393,10 @@ function ProjectList({ owner }: { owner: string }) {
   const projectLabel = useId();
   const editable = canEditResearchProjects();
   const [selected, setSelected] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [problem, setProblem] = useState("");
   const [load] = useState(() => () => readResearchProjects(owner));
-  const { state, retry } = useRead(load);
+  const { state, retry, update } = useRead(load);
   const projectPicker = useRef<HTMLSelectElement>(null);
   const addInput = useRef<HTMLInputElement>(null);
   const restoreFocus = useRef(false);
@@ -425,19 +442,46 @@ function ProjectList({ owner }: { owner: string }) {
   if (state.status === "error") return <LoadProblem resource="projects" retry={retry} />;
   const { rows, more } = state.data;
   const project = rows.find((item) => item.id === selected);
+  const filtered = statusFilter ? rows.filter((item) => item.status === statusFilter) : rows;
+  const keepOpen = project && !filtered.includes(project);
   return <>
     {rows.length ? <>
+      {isDemoMode && <>
+        <label>Filter projects by status <select value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value)}
+          className="rounded-control border border-border-moderate bg-bg-surface px-2 py-1">
+          <option value="">All statuses</option>
+          {Object.entries(projectStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select></label>
+        {statusFilter && !filtered.length && <p role="status">No matches in this list.</p>}
+      </>}
       <label className="block font-medium" htmlFor={projectLabel}>Research project</label>
       <select ref={projectPicker} id={projectLabel} className="w-full rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
         value={project?.id ?? ""} onChange={(event) => setSelected(event.target.value)}>
         <option value="">Choose a project</option>
-        {rows.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        {filtered.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        {keepOpen && <optgroup label="Open project outside the filter">
+          <option value={project.id}>{project.name}</option>
+        </optgroup>}
       </select>
       {more && <p>Showing the first {rows.length} projects by name.</p>}
     </> : <p>No research projects yet.</p>}
     {problem && <p role="alert">{problem}</p>}
-    {project && <ProjectDetails key={project.id} owner={owner} project={project} reload={reload}
-      deleting={isDeleting} onDelete={() => { void handleDeleteWithUndo(project); }} />}
+    {project && <ProjectDetails key={project.id} owner={owner} project={project}
+      onRename={async (draft) => {
+        await renameResearchProject(owner, project, draft);
+        if (!isDemoMode || more) { reload(); return; }
+        update((data) => ({
+          ...data,
+          rows: data.rows.map((item) => item.id === project.id ? { ...item, name: draft.trim() } : item)
+            .sort((a, b) => compareDemoProjectText(a.name, b.name) || compareDemoProjectText(a.id, b.id)),
+        }));
+      }}
+      deleting={isDeleting} onDelete={() => { void handleDeleteWithUndo(project); }}
+      onStatusSaved={(status) => update((data) => ({
+        ...data,
+        rows: data.rows.map((item) => item.id === project.id ? { ...item, status } : item),
+      }))} />}
     {editable && <AddForm label="New project" action="Add project" maxLength={160} inputRef={addInput}
       onAdd={async (draft) => {
         const created = await createResearchProject(owner, draft);
