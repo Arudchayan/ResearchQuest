@@ -205,6 +205,28 @@ Deno.test("attach and detach retain mutation filters, response shapes, and audit
   }
 });
 
+Deno.test("detaching twice reports the final detached state both times", async () => {
+  const lookup = { topics: { data: topic }, notes: { data: note } };
+  const detached = { status: 200, body: { data: { detached: true } } };
+  const audits: unknown[] = [];
+  for (const row of [link, null]) {
+    const check = fixture({ ...lookup, topic_notes: { data: row } });
+    assertEquals(await check.send("detach"), detached);
+    audits.push(
+      ...check.calls.filter((entry) => entry[0] === "audit")
+        .map((entry) => (entry[1] as { metadata: unknown }).metadata),
+    );
+  }
+  assertEquals(audits, [body, { ...body, already_detached: true }]);
+
+  // A bad reference stays distinguishable from an absent link.
+  const missing = fixture({ topics: { data: topic }, notes: { data: null } });
+  assertEquals(
+    await missing.send("detach"),
+    error(404, "NOT_FOUND", "Entity not found"),
+  );
+});
+
 Deno.test("topic link mutations never write a successful audit on failure", async () => {
   const lookup = { topics: { data: topic }, notes: { data: note } };
   for (
@@ -213,11 +235,6 @@ Deno.test("topic link mutations never write a successful audit on failure", asyn
         "attach",
         { data: null },
         error(500, "INTERNAL_ERROR", "Failed to attach topic"),
-      ],
-      [
-        "detach",
-        { data: null },
-        error(404, "NOT_FOUND", "Topic link not found"),
       ],
       [
         "detach",

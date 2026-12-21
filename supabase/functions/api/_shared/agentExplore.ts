@@ -48,6 +48,7 @@ export interface ExploreRequestDoc {
   optional_fields?: string[];
   query_params?: Record<string, string>;
   path_params?: Record<string, string>;
+  headers?: Record<string, string>;
   schema?: Record<string, string>;
   example?: unknown;
   body_shapes?: string[];
@@ -347,6 +348,11 @@ const ENTITY_META: EntityMeta[] = [
   },
 ];
 
+const IDEMPOTENCY_HEADERS = {
+  "Idempotency-Key":
+    "optional; unique per create (1-255 characters). Retrying with the same key and body within 24 hours returns the original result instead of creating again",
+};
+
 function entityEndpoints(meta: EntityMeta): ExploreEndpointDoc[] {
   const scopeRead = `${meta.resource}:read`;
   const scopeWrite = `${meta.resource}:write`;
@@ -373,12 +379,18 @@ function entityEndpoints(meta: EntityMeta): ExploreEndpointDoc[] {
         request: {
           content_type: "none",
           query_params: {
-            limit: "integer 1-200 (default 50)",
+            limit: "integer 1-200 (default 100)",
             offset: "integer >= 0 (default 0)",
+            cursor:
+              "'start', then next_cursor from the previous page; stable while data changes. Not with offset",
           },
         },
-        response: { status: 200, envelope: `{ data: ${meta.resource}[] }` },
-        errors: ["403 FORBIDDEN"],
+        response: {
+          status: 200,
+          envelope:
+            `{ data: ${meta.resource}[], next_cursor?: string|null (only with cursor) }`,
+        },
+        errors: ["400 VALIDATION_ERROR", "403 FORBIDDEN"],
       },
       {
         operation_id: `create${suffix}`,
@@ -395,9 +407,10 @@ function entityEndpoints(meta: EntityMeta): ExploreEndpointDoc[] {
           optional_fields: meta.createOptional,
           schema: meta.schema,
           example: meta.createExample,
+          headers: IDEMPOTENCY_HEADERS,
         },
         response: { status: 201, envelope: `{ data: ${meta.resource.slice(0, -1) || meta.resource} }` },
-        errors: ["400 VALIDATION_ERROR", "403 FORBIDDEN"],
+        errors: ["400 VALIDATION_ERROR", "409 CONFLICT", "403 FORBIDDEN"],
       },
       {
         operation_id: `get${suffix}`,
@@ -429,9 +442,18 @@ function entityEndpoints(meta: EntityMeta): ExploreEndpointDoc[] {
           optional_fields: meta.createOptional,
           schema: meta.schema,
           path_params: { id: "uuid" },
+          headers: {
+            "If-Match":
+              "optional; ETag or updated_at you read. Rejects the edit with 412 if the item changed since",
+          },
         },
         response: { status: 200, envelope: `{ data: entity }` },
-        errors: ["400 VALIDATION_ERROR", "404 NOT_FOUND", "403 FORBIDDEN"],
+        errors: [
+          "400 VALIDATION_ERROR",
+          "404 NOT_FOUND",
+          "412 PRECONDITION_FAILED",
+          "403 FORBIDDEN",
+        ],
       },
       {
         operation_id: `delete${suffix}`,
@@ -468,12 +490,13 @@ function entityEndpoints(meta: EntityMeta): ExploreEndpointDoc[] {
           ],
           schema: meta.schema,
           example: meta.batchExample,
+          headers: IDEMPOTENCY_HEADERS,
         },
         response: {
           status: "201 or 207",
           envelope: "{ data: created[], errors: { index, error }[] }",
         },
-        errors: ["400 VALIDATION_ERROR", "403 FORBIDDEN"],
+        errors: ["400 VALIDATION_ERROR", "409 CONFLICT", "403 FORBIDDEN"],
       },
     );
   }
@@ -511,13 +534,14 @@ function topicLinkEndpoints(): ExploreEndpointDoc[] {
       operation_id: "detachTopic",
       method: "POST",
       path: "/topics/{id}/detach",
-      summary: "Detach a note, paper, or idea from a topic",
+      summary:
+        "Detach a note, paper, or idea from a topic (repeating it returns the same result)",
       resource: "topics",
       action: "detach",
       required_scope: "topics:write",
       auth_required: true,
       request: { ...request, path_params: { id: "uuid (topic id)" } },
-      response: { status: 200, envelope: "{ data: object }" },
+      response: { status: 200, envelope: "{ data: { detached: true } }" },
       errors: ["400 VALIDATION_ERROR", "404 NOT_FOUND", "403 FORBIDDEN"],
     },
   ];
