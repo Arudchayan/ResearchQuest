@@ -183,6 +183,13 @@ export interface EntityCrudConfig<
   /** "before" (default): auth checked before the optimistic write. "after": write first, revert if unauthenticated. */
   updateGuard?: "before" | "after";
 
+  /**
+   * Assign the new row's id in the browser and keep it across retries of an
+   * interrupted create, reconciling that id before inserting again (#1060).
+   * Only for entities whose insert primitive accepts an `id` column.
+   */
+  clientAssignedId?: boolean;
+
   /** Re-sync the selected entity when a failed delete is reverted. */
   resyncSelectedOnDeleteRevert?: boolean;
   /** Refetch when an update targets an id not present in the store. */
@@ -241,6 +248,22 @@ export function useEntityCrud<
   configRef.current = config;
 
   const [error, setError] = useState<string | null>(null);
+
+  // Per-record mutation ordering (#942, #1051): every update takes the next
+  // sequence number for its record and remembers which fields it last wrote.
+  // A failed or confirmed response only touches state its own sequence still
+  // owns, so a slow older save can neither roll back nor overwrite a newer edit.
+  const mutationSeqRef = useRef(
+    new Map<string, { latest: number; pending: number; fields: Map<string, {
+      confirmed: { seq: number; value: unknown };
+      optimistic: Map<number, unknown>;
+    }> }>(),
+  );
+
+  // Id held for a create whose outcome is unknown (network drop, thrown
+  // error), keyed by the payload it belongs to so only an identical retry
+  // reuses it.
+  const pendingCreateRef = useRef(new Map<string, string>());
 
   const items = useAppStore(config.items);
   const loading = useAppStore(config.loading);
@@ -372,9 +395,41 @@ export function useEntityCrud<
       if (prepared === null) return null;
       const unwrapped = unwrapPrepared(prepared);
       if (unwrapped === null) return null;
-      const { payload, warning } = unwrapped;
+      const { warning } = unwrapped;
+      let payload = unwrapped.payload;
 
-      const result = await (cfg.insert ?? insertPrimitive)(payload);
+      let pending: { key: string; id: string } | null = null;
+      let reconciled: CrudResult<T> | null = null;
+      if (cfg.clientAssignedId) {
+        const key = JSON.stringify(payload);
+        const held = pendingCreateRef.current.get(key);
+        pending = { key, id: held ?? crypto.randomUUID() };
+        pendingCreateRef.current.set(key, pending.id);
+        payload = { ...payload, id: pending.id };
+        if (held) {
+          // The earlier attempt may have committed: adopt that row instead of inserting a second one.
+          const existing = await supabase
+            .from(cfg.tableName)
+            .select()
+            .eq("id", pending.id)
+            .eq("user_id", cfg.userId)
+            .maybeSingle();
+          if (!existing.error && existing.data) {
+            reconciled = { data: existing.data as T, error: null };
+          }
+        }
+      }
+
+      // A thrown insert leaves the held id in place for the retry.
+      const result =
+        reconciled ?? (await (cfg.insert ?? insertPrimitive)(payload));
+      if (pending && (!result.error || result.error.code)) {
+        // Success, or a definite server rejection: nothing to reconcile later.
+        // A transport failure carries no code, so its id is kept for the retry.
+        if (pendingCreateRef.current.get(pending.key) === pending.id) {
+          pendingCreateRef.current.delete(pending.key);
+        }
+      }
       if (result.error) {
         handleError("create", result.error);
         return null;
@@ -434,10 +489,17 @@ export function useEntityCrud<
       if (unwrapped === null) return false;
       const { payload, warning: pendingWarning } = unwrapped;
 
-      // Nothing would change: skip the write, the optimistic reorder, the
-      // updated_at bump, after-success hooks and update XP (#1518).
+      const trackers = mutationSeqRef.current;
+      const pendingTracker = trackers.get(id);
+      const repeated = new Set(Object.keys(updates).filter(key => {
+        const field = pendingTracker?.fields.get(key);
+        return (payload as Record<string, unknown>)[key] !== undefined && field &&
+          [...field.optimistic.keys()].some(seq => seq > field.confirmed.seq);
+      }));
+      // Matching a pending optimistic value is not a no-op: the earlier
+      // request can fail, so an explicitly repeated field needs its own receipt.
       if (
-        isUnchangedUpdate(
+        !repeated.size && isUnchangedUpdate(
           current as unknown as Record<string, unknown> | null,
           payload as unknown as Record<string, unknown>,
         )
@@ -446,16 +508,70 @@ export function useEntityCrud<
         return Boolean(cfg.userId);
       }
 
+      const tracker = pendingTracker ?? { latest: 0, pending: 0, fields: new Map() };
+      trackers.set(id, tracker);
+      const seq = ++tracker.latest;
+      tracker.pending += 1;
+      const settle = () => {
+        tracker.pending -= 1;
+        if (tracker.pending === 0 && trackers.get(id) === tracker) trackers.delete(id);
+      };
+
       let merged: T | null = null;
       if (cfg.buildOptimisticEntity) {
         if (current) merged = cfg.buildOptimisticEntity(current, payload, updates);
       } else if (current) {
-        merged = {
-          ...current,
-          ...payload,
-          updated_at: new Date().toISOString(),
-        };
+        merged = { ...current, ...payload, updated_at: new Date().toISOString() };
       }
+
+      const before = current as unknown as Record<string, unknown> | null;
+      const optimistic = merged as unknown as Record<string, unknown> | null;
+      const fields = optimistic && before
+        ? Object.keys(optimistic).filter((key) => repeated.has(key) || !Object.is(optimistic[key], before[key]))
+        : [];
+      for (const key of fields) {
+        let field = tracker.fields.get(key);
+        if (!field) {
+          field = { confirmed: { seq: 0, value: before?.[key] }, optimistic: new Map() };
+          tracker.fields.set(key, field);
+        }
+        field.optimistic.set(seq, optimistic?.[key]);
+      }
+      // Only pending edits newer than the last confirmed value can own the UI.
+      const visible = (field: NonNullable<ReturnType<typeof tracker.fields.get>>) => {
+        let newest = field.confirmed;
+        for (const [order, value] of field.optimistic) {
+          if (order > newest.seq) newest = { seq: order, value };
+        }
+        return newest.value;
+      };
+      const reconcile = (succeeded: boolean, confirmed?: T | null) => {
+        const fresh = currentItems();
+        const target = fresh.find((item) => item.id === id);
+        const record = target as unknown as Record<string, unknown> | undefined;
+        const response = confirmed as unknown as Record<string, unknown> | null;
+        let next = target;
+        if (response && tracker.latest === 1 && (!target || target === merged)) {
+          // A lone successful write may have additional server-derived fields.
+          next = confirmed!;
+        }
+        for (const key of fields) {
+          const field = tracker.fields.get(key)!;
+          const previous = visible(field);
+          const sent = field.optimistic.get(seq);
+          field.optimistic.delete(seq);
+          if (succeeded && seq > field.confirmed.seq) {
+            field.confirmed = { seq, value: response && Object.prototype.hasOwnProperty.call(response, key) ? response[key] : sent };
+          }
+          const value = visible(field);
+          if (next === confirmed || !record || !Object.is(record[key], previous) || Object.is(previous, value)) continue;
+          next = { ...next!, [key]: value };
+        }
+        if (next && next !== target) {
+          setItemsStore(applySort(fresh.map((item) => item.id === id ? next! : item)));
+          syncSelected(next);
+        }
+      };
 
       setItemsStore(
         applySort(
@@ -467,53 +583,32 @@ export function useEntityCrud<
       if (merged) syncSelected(merged);
 
       if (cfg.updateGuard === "after" && !cfg.userId) {
+        settle();
         setItemsStore(itemsBefore);
         if (current) syncSelected(current);
         return false;
       }
 
-      if (!cfg.userId) return false;
-
-      const result = await (cfg.update ?? updatePrimitive)(id, payload);
-      if (result.error) {
-        handleError("update", result.error);
-        if (current) {
-          const fresh = currentItems();
-          setItemsStore(
-            applySort(fresh.map((item) => (item.id === id ? current : item))),
-          );
-          syncSelected(current);
-        } else {
-          cfg.onSnapshotMissing?.(setError);
-        }
+      if (!cfg.userId) {
+        settle();
         return false;
       }
 
-      if (cfg.updateReturnsData && !result.data) {
-        // A returning update (default or custom) that came back without a row
-        // did not save anything; treat it as the failure it is (#1515).
-        handleError("update", missingRowError(cfg.entityLabel));
-        if (current) {
-          const fresh = currentItems();
-          setItemsStore(
-            applySort(fresh.map((item) => (item.id === id ? current : item))),
-          );
-          syncSelected(current);
-        } else {
-          cfg.onSnapshotMissing?.(setError);
+      let result: CrudResult<T>;
+      try {
+        result = await (cfg.update ?? updatePrimitive)(id, payload);
+        const error = result.error ?? (cfg.updateReturnsData && !result.data ? missingRowError(cfg.entityLabel) : null);
+        reconcile(!error, !error && cfg.updateReturnsData ? result.data : null);
+        if (error) {
+          handleError("update", error);
+          if (!current) cfg.onSnapshotMissing?.(setError);
+          return false;
         }
-        return false;
-      }
-
-      if (cfg.updateReturnsData && result.data) {
-        const confirmed = result.data;
-        const fresh = currentItems();
-        setItemsStore(
-          applySort(
-            fresh.map((item) => (item.id === id ? confirmed : item)),
-          ),
-        );
-        syncSelected(confirmed);
+      } catch (error) {
+        reconcile(false);
+        throw error;
+      } finally {
+        settle();
       }
 
       recordBackupChange(cfg.userId);
@@ -555,7 +650,8 @@ export function useEntityCrud<
       setItemsStore(itemsBefore.filter((item) => item.id !== id));
 
       const currentSelected = cfg.selected(useAppStore.getState());
-      if (currentSelected?.id === id) setSelectedStore(null);
+      const clearedSelection = currentSelected?.id === id;
+      if (clearedSelection) setSelectedStore(null);
 
       const result = cfg.delete ? await cfg.delete(id) : await deletePrimitive(id);
       if (result.error) {
@@ -567,7 +663,15 @@ export function useEntityCrud<
           setItemsStore(
             applySort(dedupeById([deleted, ...currentItems()])),
           );
-          if (cfg.resyncSelectedOnDeleteRevert) syncSelected(deleted);
+          if (cfg.resyncSelectedOnDeleteRevert) {
+            // Put back the selection this delete cleared, but never override a
+            // record the user opened while the request was pending (#1079).
+            if (clearedSelection && cfg.selected(useAppStore.getState()) === null) {
+              setSelectedStore(deleted);
+            } else {
+              syncSelected(deleted);
+            }
+          }
         }
         return null;
       }

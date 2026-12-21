@@ -103,7 +103,7 @@ export default defineConfig(({ mode, command }) => {
         output: {
           // The opt-in Settings build creates extra tiny shared chunks.
           // Let Rollup coalesce them without adding a static Settings import.
-          ...(merged.VITE_ENABLE_API_KEY_SETTINGS === "true" ? { experimentalMinChunkSize: 4_000 } : {}),
+          ...(merged.VITE_ENABLE_API_KEY_SETTINGS === "true" ? { experimentalMinChunkSize: 8_000 } : {}),
           manualChunks: {
             'react-vendor': ['react', 'react-dom'],
             'supabase': ['@supabase/supabase-js'],
