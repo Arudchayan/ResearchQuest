@@ -119,6 +119,48 @@ describe("IdeaDetailView deep research", () => {
     expect(saved).toContain("returned by search, not used for synthesis");
   });
 
+  it.each(["unknown", "ai", "metadata", "demo"] as const)(
+    "reopens the saved %s response without inventing provenance",
+    async (mode) => {
+      const provenance = mode === "unknown" ? undefined : {
+        mode,
+        synthesisProvider: mode === "ai" ? "openai" : null,
+        retrievalProvider: "semantic_scholar",
+        retrievedAt,
+      };
+      invoke.mockResolvedValue({
+        error: null,
+        data: { data: {
+          query: "Test Idea", reasoningSteps: [], summary: "Synthetic summary",
+          suggestedKeywords: [], timestamp: retrievedAt,
+          ...(provenance ? { provenance } : {}),
+        } },
+      });
+
+      const view = render(
+        <TooltipProvider delayDuration={0}>
+          <IdeaDetailView idea={idea} onUpdate={vi.fn()} />
+        </TooltipProvider>,
+      );
+      await userEvent.click(screen.getByRole("button", { name: /deep research/i }));
+      await waitFor(() => expect(appendResearch).toHaveBeenCalledTimes(1));
+      const saved = appendResearch.mock.calls[0][1] as string;
+      view.unmount();
+      renderIdea(saved);
+      const entry = document.querySelector("[data-provenance]");
+      expect(entry).toHaveAttribute("data-provenance", mode);
+      const label = {
+        unknown: "Provenance unavailable",
+        ai: "AI synthesis (openai)",
+        metadata: "Metadata summary (no AI)",
+        demo: "Demo (simulated, not real literature results)",
+      }[mode];
+      expect(entry).toHaveTextContent(label);
+      expect(saved).toContain(`**Provenance:** ${label}`);
+      expect(saved.includes("semantic_scholar")).toBe(mode === "ai" || mode === "metadata");
+    },
+  );
+
   it("opens the cited result from a claim and labels unsupported claims", () => {
     renderIdea(
       "### Deep Research Insights\n**Provenance:** Metadata summary (no AI) · semantic_scholar results retrieved 2026\n\nBacked claim. [S1](https://www.semanticscholar.org/paper/known)\nLoose. [unsupported: no matching source]",

@@ -206,7 +206,8 @@ async function searchSemanticScholar(
     return { ok: false, status: response.status };
   }
   const data = await readProviderJson<{ data?: SemanticPaper[] }>(response);
-  return { ok: true, papers: Array.isArray(data?.data) ? data.data : [] };
+  if (!Array.isArray(data?.data)) return { ok: false, status: 502 };
+  return { ok: true, papers: data.data };
 }
 
 function sourceId(index: number): string {

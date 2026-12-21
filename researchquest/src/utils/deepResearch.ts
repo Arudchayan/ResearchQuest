@@ -65,12 +65,9 @@ function citationFor(id: string, papers: DeepResearchPaper[]): string {
 /** Markdown-ish block appended to an idea description for one Deep Research run. */
 export function formatDeepResearchBlock(result: DeepResearchData): string {
   const papers = result.papers ?? [];
-  const provenance: DeepResearchProvenance = result.provenance ?? {
-    mode: "metadata",
-    synthesisProvider: null,
-    retrievalProvider: "semantic_scholar",
-    retrievedAt: result.timestamp,
-  };
+  const provenance = result.provenance
+    ? provenanceText(result.provenance)
+    : "Provenance unavailable";
 
   const claimLines = result.claims?.length
     ? result.claims.map((claim) => {
@@ -100,7 +97,7 @@ export function formatDeepResearchBlock(result: DeepResearchData): string {
   });
 
   return (
-    `\n\n${DEEP_RESEARCH_HEADING}\n${PROVENANCE_PREFIX}${provenanceText(provenance)}\n\n` +
+    `\n\n${DEEP_RESEARCH_HEADING}\n${PROVENANCE_PREFIX}${provenance}\n\n` +
     `${claimLines.join("\n")}\n\n` +
     `**Suggested Keywords:** ${result.suggestedKeywords?.join(", ")}\n\n` +
     `**Reasoning Steps:**\n${result.reasoningSteps?.map((step, i) => `${i + 1}. ${step}`).join("\n")}` +

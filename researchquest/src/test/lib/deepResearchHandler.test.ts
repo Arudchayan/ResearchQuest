@@ -53,6 +53,17 @@ describe("deep-research handler", () => {
     expect((await res.json()).error.code).toBe("PROVIDER_UNAVAILABLE");
   });
 
+  it.each([{}, { data: null }, { data: {} }])(
+    "treats a malformed successful search response as unavailable (%j)",
+    async (payload) => {
+      const fixture = run(() => Response.json(payload));
+      const res = await fixture.send();
+      expect(res.status).toBe(503);
+      expect((await res.json()).error.code).toBe("PROVIDER_UNAVAILABLE");
+      expect(fixture.calls).toHaveLength(1);
+    },
+  );
+
   it("reports a successful empty search as no_results with query guidance", async () => {
     const res = await run(() => Response.json({ data: [] })).send();
     expect(res.status).toBe(200);
