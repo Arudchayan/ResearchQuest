@@ -76,4 +76,18 @@ describe("focus session document lifecycle", () => {
     navigation.dispatchEvent(event("replace", window.location.href));
     expect(currentFocusHydrateEpoch()).toBe(before + 1);
   });
+
+  it("keeps the view mounted when history state is replaced in the same document", () => {
+    const before = currentFocusHydrateEpoch();
+    navigation.dispatchEvent(Object.assign(new Event("navigate"), {
+      navigationType: "replace",
+      destination: { url: window.location.href, sameDocument: true },
+    }));
+    expect(currentFocusHydrateEpoch()).toBe(before);
+    navigation.dispatchEvent(Object.assign(new Event("navigate"), {
+      navigationType: "replace",
+      destination: { url: window.location.href, sameDocument: false },
+    }));
+    expect(currentFocusHydrateEpoch()).toBe(before + 1);
+  });
 });

@@ -34,6 +34,11 @@ test("backup restore adds only new records and preserves existing ones", async (
   }
   await fileInput.setInputFiles({ name: "demo-backup.json", mimeType: "application/json", buffer: original });
 
+  // Full demo backups also carry Projects and Milestones (#1712), whose
+  // existing records are only checked at import time. This spec covers the
+  // per-collection preview, so restore the pair separately.
+  const projects = dialog.getByRole("checkbox", { name: /Projects and Milestones/ });
+  await projects.uncheck();
   await expect(dialog.getByText("Nothing new to import.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: /^Import/ })).toHaveCount(0);
   const notes = dialog.getByRole("checkbox", { name: /Notes/ });
@@ -57,6 +62,7 @@ test("backup restore adds only new records and preserves existing ones", async (
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(backup)),
   });
+  await projects.uncheck();
   await expect(dialog.getByRole("button", { name: "Import 1 new record" })).toBeEnabled();
   await notes.uncheck();
   await expect(dialog.getByText("Nothing new to import.")).toBeVisible();
@@ -89,7 +95,9 @@ test("Data & Backup explains when the selected export exceeds the restore limit"
   await dialog.getByRole("button", { name: /Download Backup/ }).click();
   const original = JSON.parse((await readFile(await (await download).path())).toString());
   const fixture = {
-    metadata: original.metadata,
+    // A full demo export is marked as a project backup (#1712); this notes-only
+    // fixture omits Projects and Milestones, so it uses the plain backup marker.
+    metadata: { ...original.metadata, appName: "ResearchQuest", version: "1.0" },
     papers: [], tasks: [], ideas: [], topics: [], topicNotes: [], topicPapers: [], topicIdeas: [], user: null,
     notes: Array.from({ length: 220 }, (_, index) => ({
       ...original.notes[0],
