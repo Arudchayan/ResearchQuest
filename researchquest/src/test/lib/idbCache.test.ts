@@ -43,13 +43,13 @@ it("initializes the schema and preserves snapshots across module reloads", async
   await writeListCache(key, [{ title: "Saved" }]);
   vi.resetModules();
   const cache = await import("../../lib/idbCache");
-  expect(await cache.readListCache(key)).toEqual({ data: [{ title: "Saved" }], stale: false });
+  expect(await cache.readListCache(key)).toMatchObject({ data: [{ title: "Saved" }], stale: false });
 });
 
 it("keeps concurrent writes for two users without mixing their records", async () => {
   await Promise.all([writeListCache(key, ["first"]), writeListCache(otherKey, ["second"])]);
-  expect(await readListCache(key)).toEqual({ data: ["first"], stale: false });
-  expect(await readListCache(otherKey)).toEqual({ data: ["second"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["first"], stale: false });
+  expect(await readListCache(otherKey)).toMatchObject({ data: ["second"], stale: false });
 });
 
 it("clears both the backend and stale keys", async () => {
@@ -64,9 +64,9 @@ it("retains stale data pending revalidation after the TTL boundary", async () =>
   const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
   await writeListCache(key, ["value"]);
   clock.mockReturnValue(1_000 + LIST_CACHE_TTL_MS);
-  expect(await readListCache(key)).toEqual({ data: ["value"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["value"], stale: false });
   clock.mockReturnValue(1_001 + LIST_CACHE_TTL_MS);
-  expect(await readListCache(key)).toEqual({ data: ["value"], stale: true });
+  expect(await readListCache(key)).toMatchObject({ data: ["value"], stale: true });
 });
 
 it.each([
@@ -81,7 +81,7 @@ it.each([
 it("uses in-memory storage when IndexedDB is unavailable", async () => {
   vi.stubGlobal("indexedDB", undefined);
   await writeListCache(key, ["fallback"]);
-  expect(await readListCache(key)).toEqual({ data: ["fallback"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["fallback"], stale: false });
   await clearListCache();
   expect(await readListCache(key)).toBeNull();
 });
@@ -94,7 +94,7 @@ it("retains the memory copy after quota failure during an outage", async () => {
   vi.spyOn(indexedDB, "open").mockImplementation(() => {
     throw new DOMException("Fixture unavailable", "SecurityError");
   });
-  expect(await readListCache(key)).toEqual({ data: ["fallback"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["fallback"], stale: false });
 });
 
 it.each([false, true])("uses a failed write's memory snapshot while IndexedDB is readable (prior row: %s)", async hasPriorRow => {
@@ -108,10 +108,10 @@ it.each([false, true])("uses a failed write's memory snapshot while IndexedDB is
   });
   await writeListCache(key, ["new memory"]);
 
-  expect(await readListCache(key)).toEqual({ data: ["new memory"], stale: false });
-  expect(await readListCache(otherKey)).toEqual({ data: ["other owner"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["new memory"], stale: false });
+  expect(await readListCache(otherKey)).toMatchObject({ data: ["other owner"], stale: false });
   clock.mockReturnValue(2_001 + LIST_CACHE_TTL_MS);
-  expect(await readListCache(key)).toEqual({ data: ["new memory"], stale: true });
+  expect(await readListCache(key)).toMatchObject({ data: ["new memory"], stale: true });
 });
 
 it("does not hide a newer disk row behind an unsaved snapshot or revive it after clear", async () => {
@@ -121,7 +121,7 @@ it("does not hide a newer disk row behind an unsaved snapshot or revive it after
   });
   await writeListCache(key, ["unsaved memory"]);
   await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt: 1_001, data: ["newer disk"] });
-  expect(await readListCache(key)).toEqual({ data: ["newer disk"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["newer disk"], stale: false });
 
   vi.resetModules();
   const otherTab = await import("../../lib/idbCache");
@@ -133,7 +133,7 @@ it("prefers disk on a timestamp tie after a successful local write", async () =>
   vi.spyOn(Date, "now").mockReturnValue(1_000);
   await writeListCache(key, ["saved locally"]);
   await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt: 1_000, data: ["saved on disk"] });
-  expect(await readListCache(key)).toEqual({ data: ["saved on disk"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["saved on disk"], stale: false });
 });
 
 it("keeps the latest local snapshot on equal timestamps and ignores malformed disk rows", async () => {
@@ -143,12 +143,12 @@ it("keeps the latest local snapshot on equal timestamps and ignores malformed di
     throw new DOMException("Fixture quota", "QuotaExceededError");
   });
   await writeListCache(key, ["new"]);
-  expect(await readListCache(key)).toEqual({ data: ["new"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["new"], stale: false });
 
   await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt: 2_000, data: "invalid" });
-  expect(await readListCache(key)).toEqual({ data: ["new"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["new"], stale: false });
   await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt: "2000", data: ["invalid"] });
-  expect(await readListCache(key)).toEqual({ data: ["new"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["new"], stale: false });
 });
 
 it("persists a successful retry and clears both stores afterward", async () => {
@@ -159,11 +159,11 @@ it("persists a successful retry and clears both stores afterward", async () => {
     throw new DOMException("Fixture quota", "QuotaExceededError");
   });
   await writeListCache(key, ["retry"]);
-  expect(await readListCache(key)).toEqual({ data: ["retry"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["retry"], stale: false });
   await writeListCache(key, ["retry"]);
   vi.resetModules();
   const coldCache = await import("../../lib/idbCache");
-  expect(await coldCache.readListCache(key)).toEqual({ data: ["retry"], stale: false });
+  expect(await coldCache.readListCache(key)).toMatchObject({ data: ["retry"], stale: false });
 
   await clearListCache();
   expect(await coldCache.readListCache(key)).toBeNull();
@@ -175,7 +175,7 @@ it("honors a committed clear from another module without reviving a saved copy",
   await writeListCache(key, ["previously committed"]);
   vi.resetModules();
   const otherTab = await import("../../lib/idbCache");
-  expect(await otherTab.readListCache(key)).toEqual({ data: ["previously committed"], stale: false });
+  expect(await otherTab.readListCache(key)).toMatchObject({ data: ["previously committed"], stale: false });
 
   await otherTab.clearListCache();
   expect(await readListCache(key)).toBeNull();
@@ -197,13 +197,13 @@ it("does not report an aborted first write as committed after request success", 
 
   await writeListCache(key, ["first load"]);
   expect(aborted).toBe(true);
-  expect(await readListCache(key)).toEqual({ data: ["first load"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["first load"], stale: false });
 
   vi.resetModules();
   const otherTab = await import("../../lib/idbCache");
   expect(await otherTab.readListCache(key)).toBeNull();
   await writeListCache(key, ["durable retry"]);
-  expect(await otherTab.readListCache(key)).toEqual({ data: ["durable retry"], stale: false });
+  expect(await otherTab.readListCache(key)).toMatchObject({ data: ["durable retry"], stale: false });
   await otherTab.clearListCache();
   expect(await readListCache(key)).toBeNull();
 });
@@ -234,12 +234,12 @@ it.each([false, true])("keeps an aborted write when a disk read was already in f
   await readListCache(key);
   expect(pendingWrite).toBeDefined();
   await pendingWrite;
-  expect(await readListCache(key)).toEqual({ data: ["new memory"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["new memory"], stale: false });
 
   vi.resetModules();
   const otherTab = await import("../../lib/idbCache");
   expect(await otherTab.readListCache(key)).toEqual(
-    hasPriorRow ? { data: ["old disk"], stale: false } : null,
+    hasPriorRow ? { data: ["old disk"], stale: false, fetchedAt: 1_000 } : null,
   );
 });
 
@@ -266,7 +266,7 @@ it("falls back when the browser rejects opening an incompatible schema", async (
   });
   db.close();
   await writeListCache(key, ["fallback"]);
-  expect(await readListCache(key)).toEqual({ data: ["fallback"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["fallback"], stale: false });
 });
 
 it("recovers the memory copy when a read transaction aborts", async () => {
@@ -279,7 +279,7 @@ it("recovers the memory copy when a read transaction aborts", async () => {
     this.transaction.abort();
     return request;
   });
-  expect(await readListCache(key)).toEqual({ data: ["fallback"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["fallback"], stale: false });
 });
 
 it("commits the later of two overlapping writes to the same list", async () => {
@@ -292,7 +292,7 @@ it("commits the later of two overlapping writes to the same list", async () => {
   // A new module instance has no memory fallback and must read the winner from disk.
   vi.resetModules();
   const coldCache = await import("../../lib/idbCache");
-  expect(await coldCache.readListCache(key)).toEqual({ data: ["later"], stale: false });
+  expect(await coldCache.readListCache(key)).toMatchObject({ data: ["later"], stale: false });
 });
 
 it("uses memory when access to the IndexedDB getter itself is denied", async () => {
@@ -303,7 +303,7 @@ it("uses memory when access to the IndexedDB getter itself is denied", async () 
     get() { throw new DOMException("Fixture storage denied", "SecurityError"); },
   });
   await writeListCache(key, ["available for this tab"]);
-  expect(await readListCache(key)).toEqual({ data: ["available for this tab"], stale: false });
+  expect(await readListCache(key)).toMatchObject({ data: ["available for this tab"], stale: false });
   expect(await readListCache(otherKey)).toBeNull();
   await clearListCache();
   expect(await readListCache(key)).toBeNull();
@@ -338,7 +338,7 @@ it("keeps a forgotten account purged in a fresh cache instance without affecting
     // Check the write's transaction-level marker without priming its in-memory set.
     await diskOnly.writeListCache(deletedKey, ["late fixture"]);
     expect(await diskOnly.readListCache(deletedKey)).toBeNull();
-    expect(await diskOnly.readListCache(otherKey)).toEqual({ data: ["kept"], stale: false });
+    expect(await diskOnly.readListCache(otherKey)).toMatchObject({ data: ["kept"], stale: false });
 
     vi.resetModules();
     const reopened = await import("../../lib/idbCache");
@@ -462,4 +462,30 @@ it("reopens after the page is hidden or the connection dies", async () => {
   vi.resetModules();
   const reader = await import("../../lib/idbCache");
   expect((await reader.readListCache(key))?.data).toEqual(["written after reconnect"]);
+});
+
+it.each([
+  ["missing", undefined],
+  ["text", "2026-12-21"],
+  ["not a number", Number.NaN],
+  ["negative", -1],
+])("rejects a stored list whose time is %s", async (_label, fetchedAt) => {
+  await readListCache(key);
+  await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt, data: ["undated"] });
+  expect(await readListCache(key)).toBeNull();
+});
+
+it("shows a list stamped in the future as stale and lets a real copy replace it", async () => {
+  await readListCache(key);
+  await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt: Date.now() + 86_400_000, data: ["future"] });
+  expect(await readListCache(key)).toEqual({ data: ["future"], stale: true, fetchedAt: 0 });
+  await writeListCache(key, ["current"]);
+  expect(await readListCache(key)).toMatchObject({ data: ["current"], stale: false });
+});
+
+it("still loads a sound snapshot written before the time checks", async () => {
+  await readListCache(key);
+  const fetchedAt = Date.now() - LIST_CACHE_TTL_MS - 1;
+  await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt, data: ["legacy"] });
+  expect(await readListCache(key)).toEqual({ data: ["legacy"], stale: true, fetchedAt });
 });

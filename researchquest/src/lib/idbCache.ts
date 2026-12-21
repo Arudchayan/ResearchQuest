@@ -31,6 +31,8 @@ export interface CachedList<T> {
   data: T[];
   /** True when the entry is past TTL and shown pending revalidation. */
   stale: boolean;
+  /** When the copy was fetched. 0 when the stored time can't be trusted. */
+  fetchedAt: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -260,7 +262,20 @@ function isValidEnvelope(value: CacheEnvelope | null | undefined): value is Cach
   return value != null
     && value.version === LIST_CACHE_VERSION
     && Number.isFinite(value.fetchedAt)
+    && value.fetchedAt >= 0
     && Array.isArray(value.data);
+}
+
+/** Tolerates small clock corrections between the write and the read. */
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * Drop unusable rows. Rows from the future keep their data but lose their time,
+ * so they read as stale and never outrank a newer copy.
+ */
+function usableEnvelope(value: CacheEnvelope | null | undefined): CacheEnvelope | undefined {
+  if (!isValidEnvelope(value)) return undefined;
+  return value.fetchedAt > Date.now() + CLOCK_SKEW_MS ? { ...value, fetchedAt: 0 } : value;
 }
 
 async function backendGet(key: string): Promise<CacheEnvelope | null> {
@@ -270,7 +285,8 @@ async function backendGet(key: string): Promise<CacheEnvelope | null> {
   const atReadStart = memoryStore.get(key);
   let disk: CacheEnvelope | undefined;
   try {
-    disk = await idbRequest<CacheEnvelope | undefined>("readonly", (store) => store.get(key), await markerForKey(key));
+    const owner = await markerForKey(key);
+    disk = usableEnvelope(await idbRequest<CacheEnvelope | undefined>("readonly", (store) => store.get(key), owner));
   } catch {
     return belongsToDeletedAccount(key) ? null : memoryStore.get(key) ?? null;
   }
@@ -280,7 +296,7 @@ async function backendGet(key: string): Promise<CacheEnvelope | null> {
   const state = local && uncommitted.get(local);
   // A read that started before a write cannot retire that write's snapshot.
   const canUpdateMemory = local && local === atReadStart && state !== "pending";
-  if (!isValidEnvelope(disk)) {
+  if (!disk) {
     // A successful read with no usable row is authoritative for committed entries.
     if (isValidEnvelope(local) && state) return local;
     if (canUpdateMemory) memoryStore.delete(key);
@@ -356,7 +372,11 @@ export async function readListCache<T>(
   }
   if (belongsToDeletedAccount(key) || !isValidEnvelope(envelope)) return null;
   const age = Date.now() - envelope.fetchedAt;
-  return { data: envelope.data as T[], stale: age > ttlMs };
+  return {
+    data: envelope.data as T[],
+    stale: envelope.fetchedAt === 0 || age > ttlMs,
+    fetchedAt: envelope.fetchedAt,
+  };
 }
 
 export async function writeListCache<T>(
