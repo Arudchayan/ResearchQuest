@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, fireEvent } from "@testing-library/react";
 import { FocusWorkspace } from "../../components/focus/FocusWorkspace";
 import { useAppStore } from "../../store/appStore";
+import { useShellStore } from "../../store/shellStore";
 
 const { supabaseInsert, completeTaskMock } = vi.hoisted(() => ({
   supabaseInsert: vi.fn().mockResolvedValue({ error: null }),
@@ -103,6 +104,7 @@ describe("Focus timer persistence (deadline-based)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers();
+    useShellStore.setState({ user: { id: "user-123" } as never });
     window.localStorage.clear();
 
     const storeMock = (selector: any) => {
@@ -119,6 +121,7 @@ describe("Focus timer persistence (deadline-based)", () => {
   });
 
   afterEach(() => {
+    useShellStore.setState({ user: null });
     vi.useRealTimers();
     Object.defineProperty(document, "hidden", {
       configurable: true,

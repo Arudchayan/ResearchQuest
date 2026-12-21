@@ -4,6 +4,7 @@ import { render, screen, act, fireEvent } from "@testing-library/react";
 import { StrictMode } from "react";
 import { FocusWorkspace } from "../../components/focus/FocusWorkspace";
 import { useAppStore } from "../../store/appStore";
+import { useShellStore } from "../../store/shellStore";
 import {
   ensureFocusSessionGuardAttached,
   useFocusHydrateEpoch,
@@ -113,6 +114,7 @@ describe("FocusWorkspace", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers();
+    useShellStore.setState({ user: { id: userId } as never });
     taskDueFixture.due_date = "2026-09-28";
     window.localStorage.clear();
     // The live timer store is a module singleton: reset it so each test
@@ -134,6 +136,7 @@ describe("FocusWorkspace", () => {
   });
 
   afterEach(() => {
+    useShellStore.setState({ user: null });
     navigationTypeSpy?.mockRestore();
     navigationTypeSpy = undefined;
     vi.useRealTimers();
