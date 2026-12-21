@@ -116,9 +116,9 @@ function openDb(): Promise<IDBDatabase> {
 }
 
 function idbRequest<T>(
+  mode: IDBTransactionMode,
   make: (store: IDBObjectStore) => IDBRequest<T>,
   owner?: { userId: string; marker: string },
-  mode: IDBTransactionMode = "readwrite",
 ): Promise<T | undefined> {
   return openDb().then((db) => new Promise<T | undefined>((resolve, reject) => {
     let result: T | undefined;
@@ -186,7 +186,7 @@ export async function isDeletedAccount(userId: string): Promise<boolean> {
         // Storage may be disabled; continue with IndexedDB.
       }
       if (idbAvailable()) {
-        const removed = await idbRequest((store) => store.get(marker), undefined, "readonly");
+        const removed = await idbRequest("readonly", (store) => store.get(marker));
         if (removed) rememberDeletedAccount(userId);
       }
     } catch {
@@ -215,7 +215,7 @@ async function backendGet(key: string): Promise<CacheEnvelope | null> {
   const atReadStart = memoryStore.get(key);
   let disk: CacheEnvelope | undefined;
   try {
-    disk = await idbRequest<CacheEnvelope | undefined>((store) => store.get(key), await markerForKey(key));
+    disk = await idbRequest<CacheEnvelope | undefined>("readonly", (store) => store.get(key), await markerForKey(key));
   } catch {
     return belongsToDeletedAccount(key) ? null : memoryStore.get(key) ?? null;
   }
@@ -247,7 +247,7 @@ async function backendSet(key: string, envelope: CacheEnvelope): Promise<void> {
     return;
   }
   try {
-    await idbRequest((store) => store.put(envelope, key), await markerForKey(key));
+    await idbRequest("readwrite", (store) => store.put(envelope, key), await markerForKey(key));
     uncommitted.delete(envelope);
   } catch {
     uncommitted.set(envelope, "memory-only");

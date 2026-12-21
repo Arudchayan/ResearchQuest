@@ -1,4 +1,4 @@
-import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
+import { IDBDatabase as FakeDatabase, IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   cacheKeyForList, clearListCache, clearStaleKeys, getStaleKeysSnapshot,
@@ -363,4 +363,20 @@ it("invalidates only the cleared account's library snapshots", async () => {
   expect(getStaleKeysSnapshot()).not.toContain(key);
   expect((await readListCache<{ id: string }>(otherKey))?.data).toEqual([{ id: "other-account" }]);
   expect((await readListCache<{ id: string }>(feed))?.data).toEqual([{ id: "feed" }]);
+});
+
+it("reads snapshots in readonly transactions and keeps writes and clears readwrite", async () => {
+  await writeListCache(key, ["first"]);
+  await writeListCache(otherKey, ["second"]);
+  const transaction = vi.spyOn(FakeDatabase.prototype, "transaction");
+  const modes = () => transaction.mock.calls.map(([, mode]) => mode);
+
+  await Promise.all([readListCache(key), readListCache(otherKey), isDeletedAccount("demo-a")]);
+  expect(modes()).toEqual(["readonly", "readonly", "readonly"]);
+
+  transaction.mockClear();
+  await writeListCache(key, ["updated"]);
+  await invalidateWorkspaceListCache("demo-a");
+  await clearListCache();
+  expect(modes()).toEqual(["readwrite", "readwrite", "readwrite"]);
 });
