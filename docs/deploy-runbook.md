@@ -61,6 +61,57 @@ status code matching the failure (`401` auth, `403` scope, `400` validation,
 `extractApiErrorMessage` reads `error.message` with a fallback — tests assert
 this shape, not exact copy.
 
+### Tracing a reported API failure
+
+Every error from the `api` function also carries `error.request_id`, repeated in
+the `X-Request-Id` header. Search the function's logs for that id. It matches
+exactly one structured event:
+
+```json
+{"event":"api_error","request_id":"…","method":"GET","route":"/notes/:param","status":500,"code":"INTERNAL_ERROR","stage":"get notes","cause_code":"57014"}
+```
+
+`cause_code` is the database (SQLSTATE or PostgREST) code or the runtime error's
+class name; `stage` names the step that failed. The event deliberately omits
+error messages, raw paths, request bodies, user ids and tokens, because those
+can hold research content or credentials. Keep it that way: log failures through
+`_shared/requestReference.ts`, not `console.error(error)`.
+
+Failures that did not change the response (an audit row or a reading task that
+could not be written) are logged as `api_side_effect_failed` without a
+reference.
+
+## Migrations the `api` function depends on
+
+Apply these before deploying a gateway version that uses them. Until they are
+applied, only the opt-in feature in the last column fails (closed, with a
+`500`); requests that do not use it are unaffected.
+
+| Migration | Used by |
+| --- | --- |
+| `1796913700_save_idea_if_current.sql` | `If-Match` on `PATCH /ideas/:id` with a user session |
+| `1796913701_api_idempotent_create.sql` | `Idempotency-Key` on entity creates |
+
+## Check the deployed API contract
+
+CI proves that the checkout's OpenAPI fixture matches its generator. It cannot
+see whether staging still serves an older function. After deploying `api` to
+staging, run this from the commit you released:
+
+```bash
+deno run --no-lock --allow-net supabase/functions/api/check_deployed_contract.ts \
+  "https://<staging-ref>.supabase.co/functions/v1/api/v1/openapi.json"
+```
+
+- Exit `0`: the deployed contract matches the release.
+- Exit `1`: it differs. Each line names a method and path and where it differs.
+  Redeploy the function, or run the check from the commit that is deployed.
+- Exit `2`: the check could not run (unreachable, not JSON, not an OpenAPI
+  document). Treat this as not verified.
+
+Server URLs, key order, descriptions and examples are ignored. The endpoint is
+public, so no key is needed.
+
 ## `create-admin-user` (retired 410)
 
 Production already serves this function as **410 Gone** with `verify_jwt =
