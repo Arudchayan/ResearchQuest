@@ -9,8 +9,8 @@ vi.mock("../../utils/export", () => ({ downloadBackup: download }));
 
 const quest = { id: "quest", user_id: "owner", topic_id: "topic", objective: "Review", target_count: 3,
   progress_count: 2, due_date: "2027-01-05", status: "active", created_at: "2026-12-07", updated_at: "2026-12-08" };
-const rows: Record<string, { id: string; user_id: string }[]> = {
-  topics: [{ id: "topic", user_id: "owner" }],
+const rows: Record<string, { id: string; user_id: string; name?: string }[]> = {
+  topics: [{ id: "topic", user_id: "owner", name: "Topic" }],
   notes: [{ id: "note-a", user_id: "owner" }, { id: "note-b", user_id: "owner" }],
   topic_quests: [quest],
 };
@@ -25,7 +25,8 @@ const writes: string[] = [];
 
 beforeEach(() => {
   vi.clearAllMocks();
-  rpc.mockReset().mockResolvedValue({ data: snapshot, error: null });
+  rpc.mockReset().mockImplementation(async (name: string) => name === "restore_workspace_backup"
+    ? { data: null, error: { code: "PGRST202" } } : { data: snapshot, error: null });
   destination = new Map();
   writes.length = 0;
   from.mockImplementation((table: string) => ({

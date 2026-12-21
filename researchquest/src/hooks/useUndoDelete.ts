@@ -20,7 +20,7 @@ const UNDO_WINDOW_MS = 6000;
  */
 export function useUndoDelete<T extends { id: string }>(
   deleteFn: (item: T) => Promise<boolean>,
-  restoreFn: (item: T) => Promise<unknown>,
+  restoreFn: (item: T) => Promise<unknown | null | false>,
   options?: {
     undoWindowMs?: number;
     entityLabel?: string;
@@ -58,19 +58,45 @@ export function useUndoDelete<T extends { id: string }>(
         if (success && item) {
           const expiresAt = Date.now() + undoWindowMs;
           let consumed = false;
-          const toastId = toast.success(`${entityLabel} deleted`, {
-            description: `Undo within ${undoWindowMs / 1000} seconds to restore it.`,
-            duration: undoWindowMs,
-            action: {
-              label: "Undo",
-              onClick: async () => {
-                if (consumed || Date.now() >= expiresAt) return;
-                consumed = true;
-                await restore(item);
-                toast.dismiss(toastId);
+          const toastId = `undo-${entityLabel}-${item.id}-${expiresAt}`;
+          const show = (label: string, title: string, description: string) =>
+            toast.success(title, {
+              id: toastId,
+              description,
+              duration: Math.max(expiresAt - Date.now(), 1000),
+              action: {
+                label,
+                onClick: async () => {
+                  if (consumed || Date.now() >= expiresAt) return;
+                  consumed = true;
+                  let restored: unknown;
+                  try {
+                    restored = await restore(item);
+                  } catch {
+                    restored = null;
+                  }
+                  if (restored === null || restored === false) {
+                    // The restore was not confirmed: keep Undo available as
+                    // "Retry Undo" for the rest of this deletion's window.
+                    consumed = false;
+                    if (Date.now() < expiresAt) {
+                      show(
+                        "Retry Undo",
+                        `${entityLabel} was not restored`,
+                        "Try Undo again before the window closes.",
+                      );
+                    }
+                    return;
+                  }
+                  toast.dismiss(toastId);
+                },
               },
-            },
-          });
+            });
+          show(
+            "Undo",
+            `${entityLabel} deleted`,
+            `Undo within ${undoWindowMs / 1000} seconds to restore it.`,
+          );
         }
       } finally {
         isDeletingRef.current = false;

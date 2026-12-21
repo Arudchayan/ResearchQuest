@@ -3,9 +3,10 @@ import { validTaskSubtasks } from "./taskSubtasks";
 import { validBackupGoals } from "./backupGoal";
 import { isBackupQuest } from "./backupQuest";
 import { validateFileSize } from "./security";
+import { assertBackupFormat } from "./backupFormat";
 
 export type BackupData = {
-  metadata: { appName: "ResearchQuest" | typeof PROJECT_BACKUP_APP; timestamp?: string; consistency?: unknown };
+  metadata: { appName: "ResearchQuest" | typeof PROJECT_BACKUP_APP; timestamp?: string; consistency?: unknown; manifest?: Partial<Record<"notes" | "papers" | "ideas" | "tasks" | "topics" | "researchGoals", { included: boolean; count: number }>> };
   notes: unknown[];
   papers: unknown[];
   ideas: unknown[];
@@ -60,6 +61,9 @@ export async function readBackupForPreview(file: File): Promise<BackupData> {
   try { contents = await file.text(); }
   catch { throw new Error("Could not read this backup file. Choose it again."); }
   const parsed: unknown = JSON.parse(contents);
+  const appName = (parsed as { metadata?: { appName?: unknown } } | null)?.metadata?.appName;
+  // Report an unsupported version or the exact bad row before any lookup.
+  if (appName === "ResearchQuest" || appName === PROJECT_BACKUP_APP) assertBackupFormat(parsed as Record<string, unknown>);
   if (!isBackupData(parsed)) throw new Error("This is not a valid ResearchQuest backup.");
   return parsed;
 }
