@@ -5,6 +5,7 @@ declare global {
   interface Window {
     focusRecordingTest: {
       respond?: () => void;
+      responseReady?: boolean;
       writes: number;
       ids: string[];
       rowCount: () => number;
@@ -18,6 +19,7 @@ const outcomes = [
   { outcome: "response lost", status: "Session save not confirmed", rows: 1 },
   { outcome: "two failures", status: "Session save not confirmed", rows: 1 },
   { outcome: "focus moved during retry", status: "Session save not confirmed", rows: 1 },
+  { outcome: "focus moved before success", status: "Session save not confirmed", rows: 1 },
 ] as const;
 
 for (const { outcome, status, rows } of outcomes) {
@@ -51,12 +53,19 @@ for (const { outcome, status, rows } of outcomes) {
                     control.respond = () => resolve({ error: { message: "Fixture: retry rejected" } });
                   });
                 }
-                return upsert(payload, options);
+                const saved = upsert(payload, options);
+                if (outcome === "focus moved before success") {
+                  return Promise.resolve(saved).then(result => new Promise(resolve => {
+                    control.respond = () => resolve(result);
+                    control.responseReady = true;
+                  }));
+                }
+                return saved;
               }
               const committed = outcome === "rejected" ? null : upsert(payload, options);
               return Promise.resolve(committed).then(result => new Promise((resolve, reject) => {
                 control.respond = () => {
-                  if (outcome === "response lost" || failsTwice) {
+                  if (outcome === "response lost" || failsTwice || outcome === "focus moved before success") {
                     reject(new Error("Fixture: response lost after commit"));
                   } else if (outcome === "rejected") {
                     resolve({ error: { message: "Fixture: write rejected" } });
@@ -112,6 +121,17 @@ for (const { outcome, status, rows } of outcomes) {
       await expect(retry).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(receipt).toHaveText("Session recorded");
+      await expect(reset).toBeFocused();
+    } else if (outcome === "focus moved before success") {
+      await retry.focus();
+      await page.keyboard.press("Enter");
+      await expect(receipt).toHaveText("Saving session…");
+      const elsewhere = page.getByRole("button", { name: "Start focus", exact: true });
+      await elsewhere.focus();
+      await page.waitForFunction(() => window.focusRecordingTest.responseReady);
+      await page.evaluate(() => window.focusRecordingTest.respond?.());
+      await expect(receipt).toHaveText("Session recorded");
+      await expect(elsewhere).toBeFocused();
     } else if (outcome !== "confirmed") {
       await retry.click();
       await expect(receipt).toHaveText("Session recorded");

@@ -195,7 +195,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     ? focusRecording
     : null;
   const recordingLabel = recording ? recordingLabels[recording.status] : "";
-  const recordSession = useCallback((pending: FocusRecording) => {
+  const resetButton = useRef<HTMLButtonElement>(null);
+  const recordSession = useCallback((pending: FocusRecording, onRecorded?: () => void) => {
     const { row } = pending;
     const current = useFocusRecording.getState();
     if (current?.row.id === row.id && current.status !== "unconfirmed") return;
@@ -209,6 +210,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
         const { error } = await supabase.from("focus_sessions")
           .upsert(row, { onConflict: "id", ignoreDuplicates: true });
         if (error) throw error;
+        onRecorded?.();
         finish("recorded");
         document.dispatchEvent(new CustomEvent("focus-session-recorded", { detail: pending.userId }));
       } catch (error) {
@@ -790,6 +792,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     type="button"
                     variant="outline"
                     size="lg"
+                    ref={resetButton}
                     onClick={() => {
                       setAwardedXp(null);
                       useFocusTimerStore.getState().resetRun();
@@ -941,7 +944,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
               </p>
               {(recording?.status === "unconfirmed" || recording?.status === "retrying") && (
                 <Button type="button" variant="outline" aria-disabled={recording.status === "retrying"}
-                  onClick={() => recordSession(recording)}>
+                  onClick={({ currentTarget }) => recordSession(recording, () => {
+                    if (document.activeElement === currentTarget) resetButton.current?.focus();
+                  })}>
                   Retry saving session
                 </Button>
               )}
