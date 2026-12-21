@@ -3,15 +3,15 @@ import { render, screen, act, fireEvent } from "@testing-library/react";
 import { FocusWorkspace } from "../../components/focus/FocusWorkspace";
 import { useAppStore } from "../../store/appStore";
 
-const { supabaseInsert, completeTaskMock } = vi.hoisted(() => ({
-  supabaseInsert: vi.fn().mockResolvedValue({ error: null }),
+const { supabaseUpsert, completeTaskMock } = vi.hoisted(() => ({
+  supabaseUpsert: vi.fn().mockResolvedValue({ error: null }),
   completeTaskMock: vi.fn().mockResolvedValue(true),
 }));
 
 vi.mock("../../lib/supabase", () => ({
   supabase: {
     from: () => ({
-      insert: supabaseInsert,
+      upsert: supabaseUpsert,
     }),
   },
 }));
@@ -208,14 +208,14 @@ describe("Focus timer persistence (deadline-based)", () => {
       "complete_focus_session",
       { durationMinutes: 25 },
     );
-    expect(supabaseInsert).toHaveBeenCalledTimes(1);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
 
     // No double-complete on further ticks…
     await act(async () => {
       vi.advanceTimersByTime(60 * 1000);
     });
     expect(awardXP).toHaveBeenCalledTimes(1);
-    expect(supabaseInsert).toHaveBeenCalledTimes(1);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
 
     // …nor on remount after completion.
     unmount();
@@ -224,7 +224,7 @@ describe("Focus timer persistence (deadline-based)", () => {
       vi.advanceTimersByTime(60 * 1000);
     });
     expect(awardXP).toHaveBeenCalledTimes(1);
-    expect(supabaseInsert).toHaveBeenCalledTimes(1);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
   });
 
   it("pause/resume shifts the deadline: the paused gap does not count down", async () => {
