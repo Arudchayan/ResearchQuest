@@ -9,6 +9,11 @@
  * Commit comes from --commit, GITHUB_SHA or VERCEL_GIT_COMMIT_SHA. The
  * lockfile digest is reproducible with `sha256sum researchquest/pnpm-lock.yaml`
  * at that commit.
+ *
+ * A deploy build may have no commit variable (CLI deploys, or Vercel system
+ * variables not exposed). That must not block the deploy: without --receipt a
+ * missing commit warns and writes nothing, and verify:hosts then reports the
+ * host as having no identity. A malformed commit is always an error.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -24,6 +29,10 @@ function arg(name) {
 
 try {
   const commit = arg("--commit") ?? process.env.GITHUB_SHA ?? process.env.VERCEL_GIT_COMMIT_SHA;
+  if (!commit && !process.argv.includes("--receipt")) {
+    console.warn("build identity SKIPPED: no commit variable set; dist/build-identity.json was not written");
+    process.exit(0);
+  }
   const identity = buildIdentity({
     commit,
     lockfileSha256: lockfileDigest(arg("--lockfile") ?? path.join(root, "pnpm-lock.yaml")),

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -67,8 +67,19 @@ describe("release receipt", () => {
     expect(r.build.runId).toBe("7");
   });
 
-  it("CLI fails without a commit", () => {
-    expect(() => execFileSync("node", ["scripts/write-build-identity.mjs"], {
+  it("CLI skips the identity file, without failing the deploy, when no commit is known", () => {
+    const dist = path.join(tmp(), "dist");
+    execFileSync("node", ["scripts/write-build-identity.mjs", "--dist", dist], {
+      env: { PATH: process.env.PATH }, stdio: "pipe",
+    });
+    expect(existsSync(path.join(dist, "build-identity.json"))).toBe(false);
+  });
+
+  it.each([
+    ["a receipt is requested without a commit", ["--receipt", "never-written.json"]],
+    ["the commit is malformed", ["--commit", "abc"]],
+  ])("CLI fails when %s", (_name, args) => {
+    expect(() => execFileSync("node", ["scripts/write-build-identity.mjs", ...args, "--dist", path.join(tmp(), "dist")], {
       env: { PATH: process.env.PATH }, stdio: "pipe",
     })).toThrow();
   });
