@@ -73,15 +73,13 @@ describe("aggregateInsights", () => {
     ]);
   });
 
-  it("aggregates 10,000 rows in under 50 ms of CPU time", () => {
+  it("aggregates 10,000 rows in under 50 ms", () => {
     const focus = Array.from({ length: 10_000 }, () => row("2026-11-05T12:00:00.000Z", 60, ["a"]));
     const data = { ...empty, focus, topics: [{ id: "a", name: "A" }] };
     aggregateInsights(data, 52, now);
-    // Exclude time when the runner schedules another worker instead of this one.
-    const start = process.cpuUsage();
+    const start = performance.now();
     const result = aggregateInsights(data, 52, now);
-    const { user, system } = process.cpuUsage(start);
+    expect(performance.now() - start).toBeLessThan(50);
     expect(result.week.at(-1)?.focusSeconds).toBe(600_000);
-    expect(user + system).toBeLessThan(50_000);
   });
 });
