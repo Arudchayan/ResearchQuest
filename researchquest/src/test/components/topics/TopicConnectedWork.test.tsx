@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TopicDetailView } from "../../../components/topics/TopicDetailView";
 import { useTopics } from "../../../hooks/useTopics";
 import { demoSupabase, resetDemoTablesToSeed } from "../../../lib/demoSupabase";
@@ -163,7 +163,9 @@ describe("TopicDetailView connected work", () => {
     await insert("ideas", ideas);
     await insert("topic_ideas", ideas.map((idea, i) => linkRow("topic_ideas", "idea_id", TOPIC_A, idea.id, i)));
 
-    await renderTopic(topicA);
+    // Flush auth and the linked-work effects before starting the row-count clock.
+    // The actual first-page and paging assertions below stay unchanged.
+    await act(async () => { await renderTopic(topicA); });
     const papersSection = await waitFor(() => {
       const section = category(/^Papers/);
       expect(within(section).getAllByRole("listitem")).toHaveLength(3);
