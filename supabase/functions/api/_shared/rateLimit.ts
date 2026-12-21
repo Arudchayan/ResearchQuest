@@ -56,6 +56,28 @@ export function checkRateLimit(
   };
 }
 
+/**
+ * Whole seconds until the active window frees a slot. Rounded up, so a caller
+ * that waits this long never lands inside the same window.
+ */
+export function retryAfterSeconds(
+  result: RateLimitResult,
+  now = Date.now(),
+): number {
+  return Math.max(1, Math.ceil((result.resetAt - now) / 1000));
+}
+
+/** Headers for a throttled (429) response. Both fields name the same moment. */
+export function throttledHeaders(
+  result: RateLimitResult,
+  now = Date.now(),
+): Record<string, string> {
+  return {
+    ...rateLimitHeaders(result),
+    "Retry-After": String(retryAfterSeconds(result, now)),
+  };
+}
+
 export function rateLimitHeaders(
   result: RateLimitResult,
 ): Record<string, string> {
