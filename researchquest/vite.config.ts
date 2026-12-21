@@ -62,6 +62,8 @@ export default defineConfig(({ mode, command }) => {
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "./src"),
+        // supabase-js imports Storage unconditionally; the app never calls it.
+        "@supabase/storage-js": path.resolve(__dirname, "./src/lib/storageUnavailable.ts"),
       },
       dedupe: [
         '@codemirror/state',
