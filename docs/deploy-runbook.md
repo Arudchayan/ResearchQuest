@@ -125,3 +125,62 @@ Canonical public demo: `https://research-quest-wine.vercel.app`.
 (`research-quest`). Do not delete the historical Vercel twin without checking
 aliases and DNS. `ALLOWED_ORIGINS` must include both hosts.
 
+
+## Release verification receipts
+
+Every build writes `dist/build-identity.json` (`commit`, `lockfileSha256`,
+`receiptId`; no environment values). CI uploads the matching
+`release-receipt` artifact with the run id and job. Recompute the digest with
+`sha256sum researchquest/pnpm-lock.yaml` at that commit.
+
+Compare both public hosts after a promotion (read-only, from `researchquest/`):
+
+```bash
+pnpm run verify:hosts -- --expect-commit <release sha> \
+  --host https://research-quest-wine.vercel.app --host https://rq.arudchayan.com
+```
+
+The same command checks the hosting boundary on each host: the document and a
+built `/assets/*.js` file must carry the headers from `researchquest/vercel.base.json`
+(the CSP must be present), and each `--route` deep link (for example
+`--route /topics/topic-ai-agents`) must return the SPA shell, not a plain 404.
+Failures name the host and route.
+
+A host serving another commit, or no identity, fails and the report prints
+both hosts' identities. Nothing in CI reaches these hosts; this is a manual
+step until a deploy hook can run it.
+
+## Edge function settings receipt
+
+Before promoting, compare the deployed functions with `supabase/config.toml`
+(read-only; it only prints slug, version and `verify_jwt`):
+
+```bash
+# Export the staging function list first (Management API GET, or the dashboard), then:
+pnpm run check:function-settings -- --actual functions.json
+# or let the script GET it (SUPABASE_ACCESS_TOKEN is read from the environment, never printed):
+pnpm run check:function-settings -- --url https://api.supabase.com/v1/projects/<staging-ref>/functions
+```
+
+A function whose deployed mode differs, is missing, or is deployed without
+being declared (for example the retired `create-admin-user`, which must stay
+`verify_jwt = true`) fails with the function name and current vs expected mode.
+A failing receipt blocks promotion.
+
+## Compatibility and rollback record
+
+For each promoted release, store the output of (read-only):
+
+```bash
+pnpm run release:compat-record -- --frontend-sha <release sha> --functions functions.json \
+  --previous previous-record.json --out record.json
+```
+
+It records the frontend SHA, deployed function versions and modes, the API
+contract version and the migration head. With the previous release's record it
+names the frontend to roll back to, checks the contract and function modes,
+and lists forward-only migrations added since (marked `-- rq:forward-only`, or
+containing a destructive statement such as a drop, rename, type change or
+`SET NOT NULL`); it exits 1 when that rollback is not compatible. Detection is
+a review aid: a staging rehearsal (deploy the previous frontend, run the smoke
+and the `verify-hosts` check) still has to confirm it.

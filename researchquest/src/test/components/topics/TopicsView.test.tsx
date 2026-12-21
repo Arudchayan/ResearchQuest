@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { TopicsView } from "../../../components/topics/TopicsView";
 import { useAppStore } from "../../../store/appStore";
 import { useTopics } from "../../../hooks/useTopics";
@@ -202,6 +202,60 @@ describe("TopicsView", () => {
 
     await waitFor(() => {
       expect(screen.queryByText("Machine Learning")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("pending deletion after the undo window", () => {
+    const useTopicsMock = (value: unknown) =>
+      vi.mocked(useTopics).mockReturnValue(value as ReturnType<typeof useTopics>);
+    const hook = (topics: typeof mockTopics, deleteTopic: () => Promise<boolean>) => ({
+      topics,
+      loading: false,
+      createTopic: vi.fn(),
+      updateTopic: vi.fn(),
+      deleteTopic,
+    });
+    function setup(deleteTopic: () => Promise<boolean>) {
+      useTopicsMock(hook(mockTopics, deleteTopic));
+      const view = render(<TopicsView />);
+      fireEvent.click(screen.getByLabelText("Delete Machine Learning"));
+      expect(screen.queryByText("Machine Learning")).not.toBeInTheDocument();
+      return { view, deleteTopic };
+    }
+
+    it("keeps the topic hidden while the deletion request is in flight", async () => {
+      vi.useFakeTimers();
+      try {
+        let finish!: (ok: boolean) => void;
+        const deleteTopic = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+        const { view } = setup(deleteTopic);
+        await act(async () => { await vi.advanceTimersByTimeAsync(6100); });
+        expect(deleteTopic).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText("Machine Learning")).not.toBeInTheDocument();
+        // A successful delete drops the row from the store as it resolves.
+        useTopicsMock(
+          hook(mockTopics.filter((topic) => topic.name !== "Machine Learning"), deleteTopic),
+        );
+        await act(async () => { finish(true); });
+        view.rerender(<TopicsView />);
+        expect(screen.queryByText("Machine Learning")).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("restores the topic only when the deletion fails", async () => {
+      vi.useFakeTimers();
+      try {
+        let finish!: (ok: boolean) => void;
+        setup(vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; })));
+        await act(async () => { await vi.advanceTimersByTimeAsync(6100); });
+        expect(screen.queryByText("Machine Learning")).not.toBeInTheDocument();
+        await act(async () => { finish(false); });
+        expect(screen.getByText("Machine Learning")).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });
