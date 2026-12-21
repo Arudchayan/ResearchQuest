@@ -67,6 +67,49 @@ Deno.test("fetch-paper: mismatched DOI is not returned as the requested paper", 
   await assertError(await f.send({ doi: "10.1234/other" }), 404, "NOT_FOUND");
 });
 
+Deno.test("fetch-paper: a provider work without a DOI is unverified, an equivalent DOI form is accepted", async () => {
+  const { DOI: _omitted, ...withoutDoi } = paper;
+  const missing = fixture(handleFetchPaper, () => Response.json({ message: withoutDoi }));
+  await assertError(await missing.send({ doi: "10.1234/fixture" }), 404, "NOT_FOUND");
+  const blank = fixture(handleFetchPaper, () => Response.json({ message: { ...paper, DOI: "  " } }));
+  await assertError(await blank.send({ doi: "10.1234/fixture" }), 404, "NOT_FOUND");
+
+  const equivalent = fixture(handleFetchPaper, () =>
+    Response.json({ message: { ...paper, DOI: "https://doi.org/10.1234/FIXTURE" } }));
+  const result = await equivalent.send({ doi: "doi:10.1234/fixture" });
+  strictEqual(result.status, 200);
+});
+
+Deno.test("fetch-paper: abstracts are normalized to plain text with paragraph breaks", async () => {
+  const abstract =
+    "<jats:title>Abstract</jats:title><jats:p>Cats &amp; dogs &amp;amp; <jats:italic>mice</jats:italic>.</jats:p>" +
+    "<jats:p>Second<br/>line, p &lt; 0.05.</jats:p>";
+  const f = fixture(handleFetchPaper, () => Response.json({ message: { ...paper, abstract } }));
+  const data = (await (await f.send({ doi: paper.DOI })).json()).data;
+  strictEqual(
+    data.abstract,
+    "Abstract\n\nCats & dogs &amp; mice.\n\nSecond\nline, p < 0.05.",
+  );
+});
+
+Deno.test("fetch-paper: abstract normalization never leaves tag-like or script content", async () => {
+  const cases: Array<[string, string]> = [
+    ["<jats:p></jats:p>", ""],
+    ["<script>alert(1)</script>Kept", "Kept"],
+    ["Text &lt;script&gt;alert(1)&lt;/script&gt; more", "Text alert(1) more"],
+    ["a <img src=x onerror=alert(1) b", "a"],
+    ["&amp;lt;b&amp;gt;", "&lt;b&gt;"],
+    ["<<b>script>x", "x"],
+    ["<<<b>b>script>x", "x"],
+  ];
+  for (const [input, expected] of cases) {
+    const f = fixture(handleFetchPaper, () => Response.json({ message: { ...paper, abstract: input } }));
+    const data = (await (await f.send({ doi: paper.DOI })).json()).data;
+    strictEqual(data.abstract, expected, input);
+    ok(!/<[a-zA-Z/!?]/.test(data.abstract), input);
+  }
+});
+
 Deno.test("fetch-paper: lookup 404 and search 503 retain their documented error shapes", async () => {
   const lookup = fixture(
     handleFetchPaper,
