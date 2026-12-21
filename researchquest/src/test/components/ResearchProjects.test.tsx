@@ -280,7 +280,7 @@ describe("Project and milestone editing", () => {
     expect(await screen.findByText("No milestones yet.")).toBeVisible();
 
     await undoLast();
-    expect(screen.getByRole("alert")).toHaveTextContent("Temporary failure");
+    expect(toastSuccess).toHaveBeenLastCalledWith("Milestone was not restored", expect.anything());
     const retry = (toastSuccess.mock.lastCall?.[1] as Toast).action;
     expect(retry.label).toBe("Retry Undo");
     expect(screen.queryByRole("checkbox", { name: "Submit" })).not.toBeInTheDocument();

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  createResearchProject, deleteResearchProject, renameResearchProject, restoreResearchProject, setMilestoneCompleted, setDemoProjectStatus, setDemoProjectDates, setDemoProjectBrief, setDemoMilestoneNote,
+  createResearchProject, deleteResearchProject, renameResearchProject, restoreResearchProject, restoreProjectMilestone, setMilestoneCompleted, setDemoProjectStatus, setDemoProjectDates, setDemoProjectBrief, setDemoMilestoneNote,
 } from "../../lib/researchProjects";
 
 const { from, update, eq, is, select, maybeSingle, workspace } = vi.hoisted(() => ({
@@ -104,7 +104,8 @@ describe("project and milestone writes", () => {
       builder[method] = (...args: unknown[]) => { log.push([method, ...args]); return builder; };
     }
     builder.single = builder.maybeSingle = () => Promise.resolve(result);
-    builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve);
+    builder.then = (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) =>
+      (result instanceof Error ? Promise.reject(result) : Promise.resolve(result)).then(resolve, reject);
     return builder;
   }
   const milestone = { id: "m", user_id: "owner", project_id: "project", title: "Draft", completed: false };
@@ -134,6 +135,26 @@ describe("project and milestone writes", () => {
     results.push({ data: null, error: null });
     await expect(setMilestoneCompleted("owner", milestone, false)).rejects.toThrow("changed");
   });
+
+  it.each([{ data: null, error: { message: "Lost response" } }, new Error("Lost response")])
+    ("reconciles a lost restore reply without issuing an update or another insert: %j", async (lost) => {
+    const saved = { ...milestone, description: "Keep this", xp_reward: 0, completed_at: null, created_at: "2026-01-01" };
+    results.push(lost, { data: saved, error: null });
+    await expect(restoreProjectMilestone("owner", saved)).resolves.toBeUndefined();
+    expect(calls[0]).toEqual([["insert", saved]]);
+    expect(calls[1].filter(([method]) => method === "eq")).toEqual([
+      ["eq", "id", "m"], ["eq", "user_id", "owner"], ["eq", "project_id", "project"],
+    ]);
+  });
+
+  it.each([null, { ...milestone, title: "Newer title" }, { ...milestone, user_id: "other" },
+    { ...milestone, project_id: "different" }, { ...milestone, completed: true },
+    { ...milestone, description: "New note" }])
+    ("does not report success for an absent or conflicting restore: %j", async (data) => {
+      results.push({ data: null, error: { message: "Lost response" } }, { data, error: null });
+      await expect(restoreProjectMilestone("owner", milestone)).rejects.toThrow("Could not restore");
+      expect(calls.flat().filter(([method]) => ["insert", "update"].includes(method))).toEqual([["insert", milestone]]);
+    });
 
   it("captures milestones before an owner-scoped project delete and restores both on undo", async () => {
     results.push({ data: [milestone], error: null }, { data: project, error: null });
