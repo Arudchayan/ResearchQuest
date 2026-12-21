@@ -5,6 +5,30 @@ import {
   writeAudit,
 } from "../_shared/auth.ts";
 import { errorResponse, jsonResponse } from "../_shared/http.ts";
+import {
+  afterCursorFilter,
+  CURSOR_START,
+  type CursorPosition,
+  decodeCursor,
+  encodeCursor,
+} from "../_shared/cursor.ts";
+import {
+  createOnce,
+  findKeyedOutcome,
+  hashRequest,
+  type KeyedOutcome,
+  type KeyedRequest,
+  readIdempotencyKey,
+} from "../_shared/idempotency.ts";
+import {
+  internalError,
+  logSideEffectFailure,
+} from "../_shared/requestReference.ts";
+import {
+  requiredRevision,
+  revisionHeaders,
+  staleRevisionResponse,
+} from "../_shared/revision.ts";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -601,6 +625,61 @@ function configFor(resource: EntityResource): EntityConfig {
   return ENTITY_CONFIGS[resource];
 }
 
+/** One page of a cursor traversal; see _shared/cursor.ts for the ordering. */
+async function listByCursor(
+  ctx: AuthContext,
+  route: EntityRouteMatch,
+  corsHeaders: Record<string, string>,
+  projection: string,
+  cursor: string,
+  limit: number,
+): Promise<Response> {
+  const position = cursor === CURSOR_START
+    ? null
+    : decodeCursor(route.resource, cursor);
+  if (cursor !== CURSOR_START && !position) {
+    return errorResponse(
+      "VALIDATION_ERROR",
+      `cursor must be "${CURSOR_START}" or a next_cursor from this collection`,
+      400,
+      corsHeaders,
+    );
+  }
+
+  const config = configFor(route.resource);
+  let query = ctx.supabaseAdmin
+    .from(config.table)
+    .select(projection)
+    .eq("user_id", ctx.userId);
+  if (position) query = query.or(afterCursorFilter(position));
+  // One extra row shows whether another page exists.
+  const { data, error } = await query
+    .order("created_at", { ascending: false, nullsFirst: false })
+    .order("id", { ascending: true })
+    .limit(limit + 1);
+  if (error) {
+    return internalError(
+      `list ${config.table} by cursor`,
+      error,
+      `Failed to list ${route.resource}`,
+      corsHeaders,
+    );
+  }
+
+  const rows = (data ?? []) as unknown as CursorPosition[];
+  const page = rows.slice(0, limit);
+  return jsonResponse(
+    {
+      data: page,
+      next_cursor: rows.length > limit
+        ? encodeCursor(route.resource, page[page.length - 1])
+        : null,
+    },
+    200,
+    corsHeaders,
+  );
+}
+
 async function handleList(
   ctx: AuthContext,
   req: Request,
@@ -614,6 +693,25 @@ async function handleList(
   const limit = Number.isFinite(requestedLimit)
     ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 200)
     : 100;
+  const cursor = url.searchParams.get("cursor");
+  if (cursor !== null) {
+    if (url.searchParams.has("offset")) {
+      return errorResponse(
+        "VALIDATION_ERROR",
+        "Use either cursor or offset, not both",
+        400,
+        corsHeaders,
+      );
+    }
+    return await listByCursor(
+      ctx,
+      route,
+      corsHeaders,
+      projection,
+      cursor,
+      limit,
+    );
+  }
   const requestedOffset = Number(url.searchParams.get("offset") ?? "0");
   const offset = Number.isFinite(requestedOffset)
     ? Math.max(Math.trunc(requestedOffset), 0)
@@ -630,11 +728,10 @@ async function handleList(
   const { data, error } = await query.range(offset, offset + limit - 1);
 
   if (error) {
-    console.error(`list ${config.table}`, error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      `list ${config.table}`,
+      error,
       `Failed to list ${route.resource}`,
-      500,
       corsHeaders,
     );
   }
@@ -661,11 +758,10 @@ async function handleGet(
     .maybeSingle();
 
   if (error) {
-    console.error(`get ${config.table}`, error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      `get ${config.table}`,
+      error,
       `Failed to get ${route.resource}`,
-      500,
       corsHeaders,
     );
   }
@@ -678,7 +774,11 @@ async function handleGet(
     );
   }
 
-  return jsonResponse({ data }, 200, corsHeaders);
+  const row = data as unknown as Record<string, unknown>;
+  return jsonResponse({ data }, 200, {
+    ...corsHeaders,
+    ...revisionHeaders(row),
+  });
 }
 
 async function selectOwnedRow(
@@ -700,20 +800,25 @@ async function saveIdeaWithLinks(
   ctx: AuthContext,
   payload: Record<string, unknown>,
   ideaId: string | null,
+  revision: string | null = null,
 ): Promise<{ data: unknown | null; error: unknown | null }> {
   if (ctx.authMode !== "jwt") {
     return { data: null, error: new Error("RPC requires JWT auth") };
   }
 
-  const { data, error } = await ctx.supabaseUser.rpc("save_idea_with_links", {
-    p_user_id: ctx.userId,
-    p_idea_id: ideaId,
-    p_title: payload.title,
-    p_description: payload.description ?? null,
-    p_stage: payload.stage ?? "Seed",
-    p_linked_note_ids: payload.linked_note_ids ?? [],
-    p_linked_paper_ids: payload.linked_paper_ids ?? [],
-  });
+  const { data, error } = await ctx.supabaseUser.rpc(
+    revision ? "save_idea_with_links_if_current" : "save_idea_with_links",
+    {
+      ...(revision ? { p_expected_updated_at: revision } : {}),
+      p_user_id: ctx.userId,
+      p_idea_id: ideaId,
+      p_title: payload.title,
+      p_description: payload.description ?? null,
+      p_stage: payload.stage ?? "Seed",
+      p_linked_note_ids: payload.linked_note_ids ?? [],
+      p_linked_paper_ids: payload.linked_paper_ids ?? [],
+    },
+  );
 
   return { data: data ?? null, error: error ?? null };
 }
@@ -822,9 +927,9 @@ async function createReadingTaskForPaper(
       completed: false,
     });
 
-    if (error) console.error("create reading task", error);
+    if (error) logSideEffectFailure("create reading task", error);
   } catch (err) {
-    console.error("create reading task", err);
+    logSideEffectFailure("create reading task", err);
   }
 }
 
@@ -878,6 +983,176 @@ async function createEntity(
   return { data: row, error: error ?? null };
 }
 
+/**
+ * Link ids for a keyed idea create, checked the way each unkeyed path checks
+ * them: a session create drops ids the caller does not own (as
+ * save_idea_with_links does); an API-key create is rejected.
+ */
+async function checkedIdeaLinks(
+  ctx: AuthContext,
+  payload: Record<string, unknown>,
+): Promise<{ payload: Record<string, unknown>; error: string | null }> {
+  const invalid = validateIdeaLinkFallback(payload);
+  if (invalid) return { payload, error: invalid };
+  if (ctx.authMode !== "jwt") {
+    return { payload, error: await verifyIdeaLinkOwnership(ctx, payload) };
+  }
+
+  const checked = { ...payload };
+  for (
+    const [field, table] of [
+      ["linked_note_ids", "notes"],
+      ["linked_paper_ids", "papers"],
+    ] as const
+  ) {
+    const ids = [...new Set((payload[field] ?? []) as string[])];
+    if (ids.length === 0) continue;
+    const { data, error } = await ctx.supabaseAdmin
+      .from(table)
+      .select("id")
+      .in("id", ids)
+      .eq("user_id", ctx.userId);
+    if (error) {
+      return { payload, error: `could not verify ${field} ownership` };
+    }
+    const owned = new Set((data as { id: string }[]).map((row) => row.id));
+    checked[field] = ids.filter((id) => owned.has(id.toLowerCase()));
+  }
+  return { payload: checked, error: null };
+}
+
+/** Create or batch create with an Idempotency-Key; `items` is null for one. */
+async function handleKeyedCreate(
+  ctx: AuthContext,
+  req: Request,
+  route: EntityRouteMatch,
+  corsHeaders: Record<string, string>,
+  projection: string,
+  key: string,
+  body: unknown,
+  items: unknown[] | null,
+): Promise<Response> {
+  const { resource } = route;
+  const batch = items !== null;
+  const failed = (stage: string, error: unknown, details?: string) =>
+    internalError(
+      `${stage} ${resource} with idempotency key`,
+      error,
+      `Failed to create ${resource}`,
+      corsHeaders,
+      details,
+    );
+
+  let rows: { index: number; row: Record<string, unknown> }[] = [];
+  const errors: { index: number; error: string }[] = [];
+  for (const [index, item] of (items ?? [body]).entries()) {
+    const validation = validateEntityPayload(
+      resource,
+      item,
+      "create",
+      ctx.userId,
+    );
+    if (validation.ok) rows.push({ index, row: validation.payload });
+    else errors.push({ index, error: validation.error });
+  }
+  if (!batch && errors.length > 0) {
+    return errorResponse(
+      "VALIDATION_ERROR",
+      errors[0].error,
+      400,
+      corsHeaders,
+    );
+  }
+
+  const request: KeyedRequest = {
+    key,
+    operation: `${resource}.${batch ? "batchCreate" : "create"}`,
+    requestHash: await hashRequest(body),
+  };
+  let outcome: KeyedOutcome | null = null;
+
+  if (resource === "ideas") {
+    // Linked items may have been deleted since the first request, so replay
+    // before checking them again.
+    const stored = await findKeyedOutcome(ctx, request);
+    if (stored.error) return failed("look up", stored.error);
+    outcome = stored.outcome;
+    if (!outcome) {
+      const checkedRows: typeof rows = [];
+      for (const { index, row } of rows) {
+        const links = await checkedIdeaLinks(ctx, row);
+        if (!links.error) checkedRows.push({ index, row: links.payload });
+        else if (batch) errors.push({ index, error: links.error });
+        else return failed("check links for", null, links.error);
+      }
+      rows = checkedRows;
+    }
+  }
+
+  if (!outcome) {
+    const created = await createOnce(ctx, request, {
+      table: configFor(resource).table,
+      columns: projection.split(",").map((column) => column.trim()),
+      rows,
+      errors,
+      batch,
+    });
+    // Without a definite outcome, never fall back to a create that ignores the
+    // key: the caller is relying on it.
+    if (created.error || !created.outcome) {
+      return failed("create", created.error);
+    }
+    outcome = created.outcome;
+  }
+
+  if (outcome.outcome === "mismatch") {
+    return errorResponse(
+      "CONFLICT",
+      "Idempotency-Key was already used for a different request. Use a new key for each new create.",
+      409,
+      corsHeaders,
+    );
+  }
+
+  const { data, errors: itemErrors } = outcome.result;
+  const replayed = outcome.outcome === "replayed";
+  if (!replayed && resource === "papers") {
+    for (const paper of data) await createReadingTaskForPaper(ctx, paper);
+  }
+
+  const { table } = configFor(resource);
+  const replay = replayed ? { idempotent_replay: true } : {};
+  const headers = {
+    ...corsHeaders,
+    ...(replayed ? { "Idempotency-Replayed": "true" } : {}),
+  };
+  if (batch) {
+    await writeAudit(ctx, `${resource}.batch_create`, table, 207, req, {
+      requested: items.length,
+      created: data.length,
+      errors: itemErrors.length,
+      ...replay,
+    });
+    return jsonResponse(
+      { data, errors: itemErrors },
+      itemErrors.length > 0 ? 207 : 201,
+      headers,
+    );
+  }
+  await writeAudit(
+    ctx,
+    `${resource}.create`,
+    `${table}/${data[0].id}`,
+    201,
+    req,
+    replay,
+  );
+  return jsonResponse({ data: data[0] }, 201, {
+    ...headers,
+    ...revisionHeaders(data[0]),
+  });
+}
+
 async function handleCreate(
   ctx: AuthContext,
   req: Request,
@@ -885,8 +1160,22 @@ async function handleCreate(
   corsHeaders: Record<string, string>,
   projection: string,
 ): Promise<Response> {
+  const key = readIdempotencyKey(req, corsHeaders);
+  if (key instanceof Response) return key;
   const body = await parseJsonBody(req, corsHeaders);
   if (body instanceof Response) return body;
+  if (key !== null) {
+    return await handleKeyedCreate(
+      ctx,
+      req,
+      route,
+      corsHeaders,
+      projection,
+      key,
+      body,
+      null,
+    );
+  }
 
   const validation = validateEntityPayload(
     route.resource,
@@ -910,11 +1199,10 @@ async function handleCreate(
     projection,
   );
   if (error || !data) {
-    console.error(`create ${route.resource}`, error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      `create ${route.resource}`,
+      error,
       `Failed to create ${route.resource}`,
-      500,
       corsHeaders,
       postgrestMessage(error),
     );
@@ -927,13 +1215,17 @@ async function handleCreate(
     201,
     req,
   );
-  return jsonResponse({ data }, 201, corsHeaders);
+  return jsonResponse({ data }, 201, {
+    ...corsHeaders,
+    ...revisionHeaders(data),
+  });
 }
 
 async function updateIdea(
   ctx: AuthContext,
   id: string,
   patch: Record<string, unknown>,
+  revision: string | null,
 ): Promise<
   {
     data: Record<string, unknown> | null;
@@ -951,9 +1243,12 @@ async function updateIdea(
   if (!current.data) return { data: null, error: null, notFound: true };
 
   const merged = { ...current.data, ...patch, user_id: ctx.userId };
-  const rpcResult = await saveIdeaWithLinks(ctx, merged, id);
+  const rpcResult = await saveIdeaWithLinks(ctx, merged, id, revision);
   if (!rpcResult.error && rpcResult.data) {
     return { data: rpcResult.data as Record<string, unknown>, error: null };
+  }
+  if (revision && (rpcResult.error as { code?: string })?.code === "PT412") {
+    return { data: null, error: null, notFound: true };
   }
   // PR20-84: fail closed for JWT callers (see createEntity); re-validate the
   // patch link ids before the service-role fallback update for API-key mode.
@@ -979,11 +1274,13 @@ async function updateIdea(
     };
   }
 
-  const { data, error } = await ctx.supabaseAdmin
+  let update = ctx.supabaseAdmin
     .from("ideas")
     .update(patch)
     .eq("id", id)
-    .eq("user_id", ctx.userId)
+    .eq("user_id", ctx.userId);
+  if (revision) update = update.eq("updated_at", revision);
+  const { data, error } = await update
     .select(ENTITY_CONFIGS.ideas.select)
     .maybeSingle();
 
@@ -1001,6 +1298,8 @@ async function handleUpdate(
   if (!route.id || !isValidUuid(route.id)) {
     return invalidIdResponse(corsHeaders);
   }
+  const revision = requiredRevision(req, corsHeaders);
+  if (revision instanceof Response) return revision;
   const body = await parseJsonBody(req, corsHeaders);
   if (body instanceof Response) return body;
 
@@ -1024,17 +1323,26 @@ async function handleUpdate(
   let notFound = false;
 
   if (route.resource === "ideas") {
-    const result = await updateIdea(ctx, route.id, validation.payload);
+    const result = await updateIdea(
+      ctx,
+      route.id,
+      validation.payload,
+      revision,
+    );
     data = result.data;
     error = result.error;
     notFound = Boolean(result.notFound);
   } else {
     const config = configFor(route.resource);
-    const result = await ctx.supabaseAdmin
+    let update = ctx.supabaseAdmin
       .from(config.table)
       .update(validation.payload)
       .eq("id", route.id)
-      .eq("user_id", ctx.userId)
+      .eq("user_id", ctx.userId);
+    // Part of the UPDATE itself, so two edits from the same revision cannot
+    // both match.
+    if (revision) update = update.eq("updated_at", revision);
+    const result = await update
       .select(projection)
       .maybeSingle();
     data = rowOrNull(result.data);
@@ -1043,14 +1351,31 @@ async function handleUpdate(
   }
 
   if (error) {
-    console.error(`update ${route.resource}`, error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      `update ${route.resource}`,
+      error,
       `Failed to update ${route.resource}`,
-      500,
       corsHeaders,
       postgrestMessage(error),
     );
+  }
+  if (notFound && revision) {
+    // Nothing matched: tell a stale revision apart from a missing item.
+    const current = await selectOwnedRow(
+      ctx,
+      configFor(route.resource).table,
+      route.id,
+      "id, updated_at",
+    );
+    if (current.error) {
+      return internalError(
+        `update ${route.resource} revision lookup`,
+        current.error,
+        `Failed to update ${route.resource}`,
+        corsHeaders,
+      );
+    }
+    if (current.data) return staleRevisionResponse(current.data, corsHeaders);
   }
   if (notFound || !data) {
     return errorResponse(
@@ -1068,7 +1393,10 @@ async function handleUpdate(
     200,
     req,
   );
-  return jsonResponse({ data }, 200, corsHeaders);
+  return jsonResponse({ data }, 200, {
+    ...corsHeaders,
+    ...revisionHeaders(data),
+  });
 }
 
 async function handleDelete(
@@ -1090,11 +1418,10 @@ async function handleDelete(
     .maybeSingle();
 
   if (error) {
-    console.error(`delete ${route.resource}`, error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      `delete ${route.resource}`,
+      error,
       `Failed to delete ${route.resource}`,
-      500,
       corsHeaders,
       postgrestMessage(error),
     );
@@ -1125,12 +1452,26 @@ async function handleBatchCreate(
   corsHeaders: Record<string, string>,
   projection: string,
 ): Promise<Response> {
+  const key = readIdempotencyKey(req, corsHeaders);
+  if (key instanceof Response) return key;
   const body = await parseJsonBody(req, corsHeaders);
   if (body instanceof Response) return body;
 
   const batch = validateBatchItems(body);
   if (!batch.ok) {
     return errorResponse("VALIDATION_ERROR", batch.error, 400, corsHeaders);
+  }
+  if (key !== null) {
+    return await handleKeyedCreate(
+      ctx,
+      req,
+      route,
+      corsHeaders,
+      projection,
+      key,
+      body,
+      batch.items,
+    );
   }
 
   const data: unknown[] = [];
@@ -1222,11 +1563,10 @@ async function handleTopicAttachDetach(
     const { data, error } = await selectOwnedRow(ctx, target.table, target.id);
     const label = target.label.toLowerCase();
     if (error) {
-      console.error(`topic link ${label} lookup`, error);
-      return errorResponse(
-        "INTERNAL_ERROR",
+      return internalError(
+        `topic link ${label} lookup`,
+        error,
         `Failed to lookup ${label}`,
-        500,
         corsHeaders,
       );
     }
@@ -1261,18 +1601,16 @@ async function handleTopicAttachDetach(
       .maybeSingle();
 
   if (error || (action === "attach" && !data)) {
-    console.error(`topic ${action}`, error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      `topic ${action}`,
+      error,
       `Failed to ${action} topic`,
-      500,
       corsHeaders,
     );
   }
-  if (!data) {
-    return errorResponse("NOT_FOUND", "Topic link not found", 404, corsHeaders);
-  }
 
+  // Both entities exist and belong to the caller, so a detach that removed
+  // nothing (a retry, or a concurrent detach) still ends in the asked-for state.
   await writeAudit(
     ctx,
     `topics.${action}`,
@@ -1282,6 +1620,7 @@ async function handleTopicAttachDetach(
     {
       entity_type: parsed.entityType,
       entity_id: parsed.entityId,
+      ...(data ? {} : { already_detached: true }),
     },
   );
   return jsonResponse({ data: action === "attach" ? data : { detached: true } }, 200, corsHeaders);
@@ -1315,8 +1654,12 @@ export async function handleEntityRoute(
       !(error.code === "42703" || error.code === "PGRST204") ||
       !/\bsource_idea_id\b/.test(error.message)
     ) {
-      console.error("tasks projection probe", error);
-      return errorResponse("INTERNAL_ERROR", "Could not read task schema", 500, corsHeaders);
+      return internalError(
+        "tasks projection probe",
+        error,
+        "Could not read task schema",
+        corsHeaders,
+      );
     }
   }
 
