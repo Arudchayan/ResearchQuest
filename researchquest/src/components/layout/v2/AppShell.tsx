@@ -10,6 +10,7 @@ import { installHistoryScroll } from "../../../lib/historyScroll";
 import { useShallow } from "zustand/react/shallow";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../../ui/tooltip";
 import { OnboardingGuide } from "../OnboardingGuide";
+import { DemoStorageNotice } from "../../demo/DemoWorkspaceNotices";
 import { isDemoFirstRunPath } from "../../../lib/demoData";
 
 interface AppShellProps {
@@ -228,6 +229,8 @@ export function AppShell({ children }: AppShellProps) {
             </button>
           </header>
         )}
+
+        <DemoStorageNotice />
 
         {/* Content Area */}
           <main

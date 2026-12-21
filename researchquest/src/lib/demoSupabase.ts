@@ -76,19 +76,78 @@ function assignTables(next: Record<TableName, Row[]>): void {
 
 let lastDemoSnapshot: string | null = null;
 
+/** Where an unreadable original is kept so it can still be recovered by hand. */
+export const DEMO_RECOVERY_STORAGE_KEY = "rq_demo_tables_v1_recovered";
+
+export interface DemoStorageStatus {
+  /** The last write could not be verified in storage: changes live in memory only. */
+  degraded: boolean;
+  /** The workspace holds data beyond the first-run seed. */
+  modified: boolean;
+  /** Collections (or "workspace") that were unreadable and replaced with sample data. */
+  recovered: readonly string[];
+}
+
+let storageStatus: DemoStorageStatus = { degraded: false, modified: false, recovered: [] };
+const storageListeners = new Set<() => void>();
+
+function setStorageStatus(patch: Partial<DemoStorageStatus>): void {
+  const next = { ...storageStatus, ...patch };
+  if (next.degraded === storageStatus.degraded && next.modified === storageStatus.modified
+    && next.recovered === storageStatus.recovered) return;
+  storageStatus = next;
+  storageListeners.forEach((listener) => listener());
+}
+
+export function getDemoStorageStatus(): DemoStorageStatus {
+  return storageStatus;
+}
+
+export function subscribeDemoStorage(listener: () => void): () => void {
+  storageListeners.add(listener);
+  return () => { storageListeners.delete(listener); };
+}
+
+export function dismissDemoRecoveryNotice(): void {
+  setStorageStatus({ recovered: [] });
+}
+
+function keepRecoverableOriginal(raw: string): void {
+  try {
+    if (localStorage.getItem(DEMO_RECOVERY_STORAGE_KEY) === null) localStorage.setItem(DEMO_RECOVERY_STORAGE_KEY, raw);
+  } catch {
+    // Storage is unavailable; the notice still explains what was excluded.
+  }
+}
+
+const isRowList = (value: unknown): value is Row[] =>
+  Array.isArray(value) && value.every((row) => row !== null && typeof row === "object" && !Array.isArray(row));
+
 function readPersistedTables(onlyIfChanged = false): Record<TableName, Row[]> | null {
   try {
     if (typeof localStorage === "undefined") return null;
     const raw = localStorage.getItem(DEMO_TABLES_STORAGE_KEY);
     if (!raw || (onlyIfChanged && raw === lastDemoSnapshot)) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    let parsed: unknown = null;
+    try { parsed = JSON.parse(raw); } catch { /* handled below */ }
+    const record = parsed as Record<string, unknown> | null;
+    if (!record || typeof record !== "object" || Array.isArray(record) || !isRowList(record.notes)) {
+      keepRecoverableOriginal(raw);
+      lastDemoSnapshot = raw;
+      setStorageStatus({ recovered: ["workspace"] });
       return null;
     }
-    const notes = (parsed as Record<string, unknown>).notes;
-    if (!Array.isArray(notes)) return null;
+    // Validate each collection on its own so one bad table cannot discard the rest.
+    const faulty = Object.keys(record).filter((key) => !isRowList(record[key]));
+    if (faulty.length > 0) {
+      keepRecoverableOriginal(raw);
+      const seed = buildDemoTables();
+      for (const key of faulty) record[key] = seed[key] ?? [];
+      setStorageStatus({ recovered: faulty });
+    }
     lastDemoSnapshot = raw;
-    return parsed as Record<TableName, Row[]>;
+    setStorageStatus({ modified: true });
+    return record as Record<TableName, Row[]>;
   } catch {
     return null;
   }
@@ -99,9 +158,13 @@ export function persistDemoTables(): void {
     if (typeof localStorage === "undefined") return;
     const snapshot = JSON.stringify(tables);
     localStorage.setItem(DEMO_TABLES_STORAGE_KEY, snapshot);
+    // A write only counts once it reads back, so a silent no-op store is caught.
+    if (localStorage.getItem(DEMO_TABLES_STORAGE_KEY) !== snapshot) throw new Error("unverified");
     lastDemoSnapshot = snapshot;
+    setStorageStatus({ degraded: false, modified: true });
   } catch {
     // Quota / private-mode: demo stays in-memory for this document only.
+    setStorageStatus({ degraded: true, modified: true });
   }
 }
 
@@ -110,6 +173,7 @@ export function clearPersistedDemoTables(): void {
     if (typeof localStorage === "undefined") return;
     localStorage.removeItem(DEMO_TABLES_STORAGE_KEY);
     lastDemoSnapshot = null;
+    setStorageStatus({ degraded: false, modified: false, recovered: [] });
   } catch {
     // Ignore private-mode errors.
   }
@@ -176,6 +240,7 @@ export function restoreDemoProjectBackupPair(pair: ResearchProjectBackupPair) {
     // A quota failure leaves both collections unchanged and reports failure.
     localStorage.setItem(DEMO_TABLES_STORAGE_KEY, serialized);
     lastDemoSnapshot = serialized;
+    setStorageStatus({ degraded: false, modified: true });
     assignTables(next);
     for (const row of projectAdds) emitTable("research_projects", { eventType: "INSERT", new: row });
     for (const row of milestoneAdds) emitTable("research_milestones", { eventType: "INSERT", new: row });
