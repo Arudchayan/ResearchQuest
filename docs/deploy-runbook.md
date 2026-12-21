@@ -89,6 +89,12 @@ pnpm run verify:hosts -- --expect-commit <release sha> \
   --host https://research-quest-wine.vercel.app --host https://rq.arudchayan.com
 ```
 
+The same command checks the hosting boundary on each host: the document and a
+built `/assets/*.js` file must carry the headers from `researchquest/vercel.base.json`
+(the CSP must be present), and each `--route` deep link (for example
+`--route /topics/topic-ai-agents`) must return the SPA shell, not a plain 404.
+Failures name the host and route.
+
 A host serving another commit, or no identity, fails and the report prints
 both hosts' identities. Nothing in CI reaches these hosts; this is a manual
 step until a deploy hook can run it.

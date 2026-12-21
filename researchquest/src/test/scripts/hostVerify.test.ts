@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { formatHostReport, normalizeHost, verifyHosts } from "../../../scripts/lib/host-verify.mjs";
+import { expectedHeaders, formatHostReport, normalizeHost, verifyHosting, verifyHosts } from "../../../scripts/lib/host-verify.mjs";
 
 const OLD = "1".repeat(40);
 const NEW = "2".repeat(40);
@@ -66,5 +67,64 @@ describe("verifyHosts (build identity)", () => {
     expect(() => normalizeHost("ftp://x")).toThrow(/http/);
     expect(() => normalizeHost("https://u:p@example.com")).toThrow(/credentials/);
     expect(() => normalizeHost("not a url")).toThrow(/invalid host/);
+  });
+});
+
+describe("verifyHosts (hosting boundary)", () => {
+  const config = JSON.parse(readFileSync("vercel.base.json", "utf8"));
+  const shell = '<!doctype html><div id="root"></div><script type="module" src="/assets/index-abc.js"></script>';
+  const site = (opts: { missing?: string; spa404?: boolean } = {}) =>
+    host((req, res) => {
+      const url = req.url ?? "/";
+      if (url === "/build-identity.json") {
+        res.setHeader("content-type", "application/json");
+        return void res.end(JSON.stringify({ commit: NEW, lockfileSha256: LOCK, receiptId: "r" }));
+      }
+      const isAsset = url.startsWith("/assets/");
+      if (!isAsset && opts.spa404 && url !== "/") {
+        res.statusCode = 404;
+        return void res.end("Not Found");
+      }
+      for (const [key, value] of Object.entries(expectedHeaders(config, url).exact)) {
+        if (key !== opts.missing) res.setHeader(key, value);
+      }
+      res.setHeader("content-security-policy", "default-src 'self'");
+      res.setHeader("content-type", isAsset ? "text/javascript" : "text/html");
+      res.end(isAsset ? "console.log(1)" : shell);
+    });
+  const deepLink = "/topics/topic-ai-agents";
+
+  it("passes a host with correct headers, rewrite and asset caching", async () => {
+    const h = await site();
+    const report = await verifyHosts([h], { expectCommit: NEW, config, routes: ["/", deepLink] });
+    expect(report.hosts[0].checks.map((c) => c.status)).toEqual(["pass", "pass", "pass", "pass"]);
+    expect(report.status).toBe("pass");
+  });
+
+  it("fails an unexpected plain 404 naming the host and route", async () => {
+    const h = await site({ spa404: true });
+    const report = await verifyHosts([h], { expectCommit: NEW, config, routes: ["/", deepLink] });
+    expect(report.status).toBe("fail");
+    const failed = report.hosts[0].checks.find((c) => c.status === "fail")!;
+    expect(failed.route).toBe(deepLink);
+    expect(failed.detail).toContain(`${h}${deepLink}`);
+    expect(failed.detail).toContain("HTTP 404");
+  });
+
+  it("fails a missing header with host and route", async () => {
+    const h = await site({ missing: "x-frame-options" });
+    const report = await verifyHosts([h], { expectCommit: NEW, config, routes: [deepLink] });
+    const failed = report.hosts[0].checks.find((c) => c.status === "fail")!;
+    expect(failed.detail).toContain(`${h}${deepLink}`);
+    expect(failed.detail).toContain("missing x-frame-options");
+  });
+
+  it("skips asset checks when no asset is discoverable", async () => {
+    const h = await host((_req, res) => {
+      res.setHeader("content-type", "text/html");
+      res.end('<div id="root"></div>');
+    });
+    const checks = await verifyHosting(h, { config, routes: ["/"] });
+    expect(checks.at(-1)).toMatchObject({ name: "asset", status: "skipped" });
   });
 });

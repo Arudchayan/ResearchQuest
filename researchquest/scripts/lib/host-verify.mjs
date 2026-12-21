@@ -85,11 +85,12 @@ export async function verifyIdentity(host, { expectCommit, fetchImpl } = {}) {
 }
 
 /** Verify every host and compare identities across hosts. */
-export async function verifyHosts(hosts, { expectCommit, fetchImpl } = {}) {
+export async function verifyHosts(hosts, { expectCommit, fetchImpl, config, routes } = {}) {
   const origins = [...new Set(hosts.map(normalizeHost))];
   const results = [];
   for (const host of origins) {
     const { identity, checks } = await verifyIdentity(host, { expectCommit, fetchImpl });
+    if (config) checks.push(...(await verifyHosting(host, { config, routes, fetchImpl })));
     results.push({ host, identity, checks });
   }
   const crossChecks = [];
@@ -122,4 +123,67 @@ export function formatHostReport(report) {
   }
   for (const c of report.checks) lines.push(`  [${c.status}] ${c.name}: ${c.detail}`);
   return lines.join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// Hosting boundary: response headers and SPA rewrites (vercel.base.json).
+// ---------------------------------------------------------------------------
+
+/**
+ * Expected headers for a path, from the checked-in Vercel rules. Rules whose
+ * value depends on the deployment (the CSP) are listed in `present`: the
+ * header must exist but its value is not compared.
+ */
+export function expectedHeaders(config, requestPath) {
+  const exact = {};
+  for (const { source, headers } of config.headers) {
+    if (!new RegExp(`^${source}$`).test(requestPath)) continue;
+    for (const { key, value } of headers) exact[key.toLowerCase()] = value;
+  }
+  return { exact, present: ["content-security-policy"] };
+}
+
+function compareHeaders(res, expected) {
+  const problems = [];
+  for (const [key, value] of Object.entries(expected.exact)) {
+    const actual = res.headers[key];
+    if (actual === undefined) problems.push(`missing ${key}`);
+    else if (actual !== value) problems.push(`${key} is "${actual.slice(0, 120)}", expected "${value}"`);
+  }
+  for (const key of expected.present) if (res.headers[key] === undefined) problems.push(`missing ${key}`);
+  return problems;
+}
+
+const looksLikeShell = (res) =>
+  /text\/html/i.test(res.headers["content-type"] ?? "") && /<div[^>]+id=["']root["']/.test(res.body);
+
+/** Check document headers, the SPA deep link and one built asset on a host. */
+export async function verifyHosting(host, { config, routes = ["/"], fetchImpl } = {}) {
+  const checks = [];
+  let assetPath = null;
+  for (const route of routes) {
+    const res = await fetchResource(`${host}${route}`, { fetchImpl });
+    if (!res.ok || res.status !== 200) {
+      checks.push(check("document", "fail", `${host}${route} -> ${res.ok ? `HTTP ${res.status}` : `error: ${res.error}`} (expected the SPA shell)`, { route }));
+      continue;
+    }
+    if (!looksLikeShell(res)) {
+      checks.push(check("document", "fail", `${host}${route} returned 200 but not the SPA shell (content-type "${res.headers["content-type"] ?? "none"}")`, { route }));
+      continue;
+    }
+    const problems = compareHeaders(res, expectedHeaders(config, route));
+    checks.push(
+      check("document", problems.length ? "fail" : "pass", problems.length ? `${host}${route}: ${problems.join("; ")}` : "SPA shell with expected headers", { route }),
+    );
+    assetPath ??= /\/assets\/[^"'\s>]+\.js/.exec(res.body)?.[0] ?? null;
+  }
+  if (!assetPath) {
+    checks.push(check("asset", "skipped", "no built /assets/*.js reference found in a passing document, asset headers not checked"));
+  } else {
+    const res = await fetchResource(`${host}${assetPath}`, { fetchImpl });
+    const problems = res.ok && res.status === 200 ? compareHeaders(res, expectedHeaders(config, assetPath)) : [`HTTP ${res.status || res.error}`];
+    if (res.ok && res.status === 200 && looksLikeShell(res)) problems.push("served the SPA shell instead of the asset");
+    checks.push(check("asset", problems.length ? "fail" : "pass", problems.length ? `${host}${assetPath}: ${problems.join("; ")}` : "immutable asset headers as expected", { route: assetPath }));
+  }
+  return checks;
 }
