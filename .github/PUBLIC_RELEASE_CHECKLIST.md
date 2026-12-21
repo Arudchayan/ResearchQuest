@@ -14,6 +14,7 @@ blocking item is complete.
 
 - [ ] CI `build` job passes on the release commit.
 - [ ] CI `edge-api` job passes on the release commit.
+- [ ] The `release-receipt` artifact of the release commit records `databaseVerification.status` as `completed` (not `skipped`) with the release revision and migration head when the release includes migrations. A `skipped` receipt means no database dry run happened; run it against staging before releasing.
 - [ ] Vercel production deployment succeeds.
 - [ ] Demo workspace completes the documented first-run flow.
 
