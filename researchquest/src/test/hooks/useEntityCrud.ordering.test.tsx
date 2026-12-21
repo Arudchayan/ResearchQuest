@@ -79,6 +79,33 @@ describe("overlapping saves to one record", () => {
     expect(useAppStore.getState().selectedNote).toMatchObject({ title: "Draft", markdown_body: "Body B" });
   });
 
+  it.each([false, true])("rolls two rejected writes back to the confirmed title (older response first: %s)", async (olderFirst) => {
+    const release = heldUpdates();
+    const { result } = renderHook(() => useNotes("user-1"));
+    let a!: Promise<boolean>, b!: Promise<boolean>;
+    act(() => { a = result.current.updateNote("note-1", { title: "A" }); });
+    act(() => { b = result.current.updateNote("note-1", { title: "B" }); });
+    const fail = { data: null, error: { message: "rejected" } };
+    for (const i of olderFirst ? [0, 1] : [1, 0]) {
+      await act(async () => { release[i]!(fail); await [a, b][i]; });
+    }
+    expect(useAppStore.getState().notes[0]?.title).toBe("Draft");
+    expect(useAppStore.getState().selectedNote?.title).toBe("Draft");
+  });
+
+  it("restores the older confirmed write when the newer write fails", async () => {
+    const release = heldUpdates();
+    const { result } = renderHook(() => useNotes("user-1"));
+    let a!: Promise<boolean>, b!: Promise<boolean>;
+    act(() => { a = result.current.updateNote("note-1", { title: "A" }); });
+    act(() => { b = result.current.updateNote("note-1", { title: "B" }); });
+    await act(async () => { release[0]!({ data: [{ id: "note-1" }], error: null }); await a; });
+    expect(useAppStore.getState().notes[0]?.title).toBe("B");
+    await act(async () => { release[1]!({ data: null, error: { message: "rejected" } }); await b; });
+    expect(useAppStore.getState().notes[0]?.title).toBe("A");
+    expect(useAppStore.getState().selectedNote?.title).toBe("A");
+  });
+
   it("still rolls back a lone failed save", async () => {
     const resolvers = heldUpdates();
     const { result } = renderHook(() => useNotes("user-1"));
