@@ -62,6 +62,11 @@ export default defineConfig(({ mode, command }) => {
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "./src"),
+        // supabase-js imports Storage unconditionally; the app never calls it.
+        "@supabase/storage-js": path.resolve(__dirname, "./src/lib/storageUnavailable.ts"),
+        // @uiw/react-codemirror imports both; the note editor uses neither.
+        "@codemirror/lint": path.resolve(__dirname, "./src/lib/codemirrorUnused.ts"),
+        "@codemirror/theme-one-dark": path.resolve(__dirname, "./src/lib/codemirrorUnused.ts"),
       },
       dedupe: [
         '@codemirror/state',
@@ -95,6 +100,8 @@ export default defineConfig(({ mode, command }) => {
       // Compress the same production chunks without changing browser targets or lazy routes.
       minify: "terser",
       terserOptions: {
+        // Vite defaults this on, but the build target already excludes Safari 10.
+        safari10: false,
         compress: { passes: 2 },
         format: { comments: /^!|@preserve|@license|@cc_on/i },
         maxWorkers: 2,

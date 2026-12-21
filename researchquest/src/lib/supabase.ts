@@ -117,4 +117,4 @@ const liveClient = createClient(
 
 export const supabase = (
   isDemoMode ? demoSupabase : liveClient
-) as unknown as SupabaseClient;
+) as unknown as Omit<SupabaseClient, "storage">;
