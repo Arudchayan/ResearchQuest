@@ -79,6 +79,14 @@ export function TopicDetailView({
   const [name, setName] = useState(topic.name);
   const [description, setDescription] = useState(topic.description || "");
   const [isEditing, setIsEditing] = useState(false);
+  // The saved values the current draft started from; a field is dirty when the
+  // draft differs from it.
+  const [base, setBase] = useState({
+    id: topic.id,
+    name: topic.name,
+    description: topic.description || "",
+  });
+  const [remote, setRemote] = useState<{ name?: string; description?: string }>({});
   const { confirm: confirmDialog, isOpen, config } = useConfirmDialog();
   const [userId, setUserId] = useState<string | null>(null);
   const [addKind, setAddKind] = useState<{ scope: string; kind: ConnectedKind } | null>(null);
@@ -150,10 +158,28 @@ export function TopicDetailView({
   }, []);
 
   useEffect(() => {
-    setName(topic.name);
-    setDescription(topic.description || "");
-    setIsEditing(false);
-  }, [topic.id, topic.name, topic.description]);
+    const savedDescription = topic.description || "";
+    if (base.id !== topic.id) {
+      setName(topic.name);
+      setDescription(savedDescription);
+      setIsEditing(false);
+      setRemote({});
+      setBase({ id: topic.id, name: topic.name, description: savedDescription });
+      return;
+    }
+    if (base.name === topic.name && base.description === savedDescription) return;
+    // Saved metadata changed for the same topic: adopt it for untouched fields
+    // and keep whatever the user is still typing.
+    if (name !== base.name && topic.name !== base.name) {
+      setRemote((previous) => ({ ...previous, name: topic.name }));
+    }
+    if (description !== base.description && savedDescription !== base.description) {
+      setRemote((previous) => ({ ...previous, description: savedDescription }));
+    }
+    setName((draft) => (draft === base.name ? topic.name : draft));
+    setDescription((draft) => (draft === base.description ? savedDescription : draft));
+    setBase({ id: topic.id, name: topic.name, description: savedDescription });
+  }, [base, description, name, topic.id, topic.name, topic.description]);
 
   useEffect(() => { setBriefScope(null); setAddKind(null); setMatrixOpen(null); }, [scope]);
 
@@ -162,9 +188,23 @@ export function TopicDetailView({
     isDemoMode && topic.id === DEMO_FIRST_RUN_TOPIC_ID;
 
   const handleSave = async () => {
-    const success = await onUpdate(topic.id, { name, description });
+    // Send only the fields this draft changed so another session's edit to the
+    // other field is not reverted.
+    const updates: { name?: string; description?: string } = {};
+    if (name !== base.name) updates.name = name;
+    if (description !== base.description) updates.description = description;
+    if (Object.keys(updates).length === 0) {
+      setIsEditing(false);
+      setRemote({});
+      return;
+    }
+    const success = await onUpdate(topic.id, updates);
     if (success) {
       setIsEditing(false);
+      setRemote({});
+      // The stored value is trimmed; keep the draft in step with it.
+      setName((draft) => (updates.name !== undefined ? draft.trim() : draft));
+      setDescription((draft) => (updates.description !== undefined ? draft.trim() : draft));
     }
   };
 
@@ -357,6 +397,11 @@ export function TopicDetailView({
                 {topic.name}
               </h2>
             )}
+            {isEditing && remote.name !== undefined && remote.name !== name && (
+              <p role="status" className="text-caption text-text-secondary">
+                The saved name changed elsewhere to “{remote.name}”. Your draft is kept; saving will replace it.
+              </p>
+            )}
             {isEditing ? (
               <textarea
                 value={description}
@@ -373,6 +418,11 @@ export function TopicDetailView({
                   "Add a description to guide your future self."}
               </p>
             )}
+            {isEditing && remote.description !== undefined && remote.description !== description && (
+              <p role="status" className="text-caption text-text-secondary">
+                The saved description changed elsewhere. Your draft is kept; saving will replace it.
+              </p>
+            )}
           </div>
           <div className="flex flex-col gap-2 md:w-auto">
             {isEditing ? (
@@ -387,6 +437,7 @@ export function TopicDetailView({
                 <button
                   onClick={() => {
                     setIsEditing(false);
+                    setRemote({});
                     setName(topic.name);
                     setDescription(topic.description || "");
                   }}
