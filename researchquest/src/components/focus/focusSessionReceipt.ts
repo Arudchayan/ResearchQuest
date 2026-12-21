@@ -17,17 +17,22 @@ type Receipt = { runId: string; row: SessionRow; status: "saving" | "recorded" |
 // Only the active completed run needs a receipt, and it never goes into browser storage.
 export const useFocusSessionReceipt = create<{ receipt: Receipt | null }>(() => ({ receipt: null }));
 const clearReceipt = () => useFocusSessionReceipt.setState({ receipt: null });
-useShellStore.subscribe((next, prior) => { if (next.user?.id !== prior.user?.id) clearReceipt(); });
+let ownerGeneration = 0;
+useShellStore.subscribe((next, prior) => {
+  if (next.user?.id !== prior.user?.id) {
+    ownerGeneration += 1;
+    clearReceipt();
+  }
+});
 useFocusTimerStore.subscribe((next, prior) => {
   if (next.runId !== prior.runId || (prior.status === "complete" && next.status !== "complete")) clearReceipt();
 });
 
 async function send(receipt: Receipt, retry: boolean) {
+  const generation = ownerGeneration;
   const settle = (status: Receipt["status"]) => {
-    if (useFocusSessionReceipt.getState().receipt !== receipt) return;
-    useFocusSessionReceipt.setState({ receipt: { ...receipt, status } });
-    if (status === "recorded") {
-      document.dispatchEvent(new CustomEvent("focus-session-recorded", { detail: receipt.row.user_id }));
+    if (useFocusSessionReceipt.getState().receipt === receipt) {
+      useFocusSessionReceipt.setState({ receipt: { ...receipt, status } });
     }
   };
   try {
@@ -37,6 +42,10 @@ async function send(receipt: Receipt, retry: boolean) {
       : await table.insert(receipt.row);
     if (error) throw error;
     settle("recorded");
+    // Reset dismisses the receipt, not a successful history write.
+    if (generation === ownerGeneration && useShellStore.getState().user?.id === receipt.row.user_id) {
+      document.dispatchEvent(new CustomEvent("focus-session-recorded", { detail: receipt.row.user_id }));
+    }
   } catch (error) {
     logger.error("[RQ] focus_sessions insert failed", error);
     settle("unconfirmed");

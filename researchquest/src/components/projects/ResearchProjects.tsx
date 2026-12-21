@@ -26,6 +26,11 @@ function useRead<T>(load: () => Promise<T>) {
   }, [load, revision]);
   return {
     state,
+    update(edit: (data: T) => T) {
+      setState((current) => current.status === "ready"
+        ? { ...current, data: edit(current.data) }
+        : current);
+    },
     retry() {
       setState({ status: "loading" });
       setRevision((value) => value + 1);
@@ -203,22 +208,28 @@ function Milestones({ owner, project, editable }: { owner: string; project: stri
     editable={editable} />;
 }
 
-function ProjectStatusEditor({ owner, project }: { owner: string; project: ResearchProject }) {
+type ProjectStatus = keyof typeof projectStatusLabels;
+
+function ProjectStatusEditor({ owner, project, onSaved }: {
+  owner: string;
+  project: ResearchProject;
+  onSaved: (status: ProjectStatus) => void;
+}) {
   const id = useId();
   const field = useRef<HTMLSelectElement>(null);
-  const [saved, setSaved] = useState(project.status ?? null);
+  const saved = project.status ?? null;
   const [draft, setDraft] = useState(isProjectStatus(saved) ? saved : "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [problem, setProblem] = useState("");
   async function save() {
-    if (saving || !draft || draft === saved) return;
+    if (saving || !isProjectStatus(draft) || draft === saved) return;
     setSaving(true);
     setMessage("");
     setProblem("");
     try {
       await setDemoProjectStatus(owner, { ...project, status: saved }, draft);
-      setSaved(draft);
+      onSaved(draft);
       setMessage("Project status saved.");
     } catch (error) {
       setProblem(failure(error, "Could not save the project status. Try again."));
@@ -344,18 +355,19 @@ function OptionalNote({ initial, label, action, notice, onSave }: {
   </form>;
 }
 
-function ProjectDetails({ owner, project, reload, onDelete, deleting }: {
+function ProjectDetails({ owner, project, reload, onDelete, onStatusSaved, deleting }: {
   owner: string;
   project: ResearchProject;
   reload: () => void;
   onDelete: () => void;
+  onStatusSaved: (status: ProjectStatus) => void;
   deleting: boolean;
 }) {
   const editable = canEditResearchProjects();
   return <div className="space-y-2 rounded-control border border-border-subtle p-2">
     <h3 className="break-words font-semibold">{project.name}</h3>
     {isDemoMode && editable
-      ? <ProjectStatusEditor key={project.id} owner={owner} project={project} />
+      ? <ProjectStatusEditor key={project.id} owner={owner} project={project} onSaved={onStatusSaved} />
       : <p>{isProjectStatus(project.status)
         ? projectStatusLabels[project.status] : "Status unavailable"}</p>}
     {isDemoMode && editable ? <ProjectDateEditor key={project.id} owner={owner} project={project} /> : <>
@@ -377,9 +389,10 @@ function ProjectList({ owner }: { owner: string }) {
   const projectLabel = useId();
   const editable = canEditResearchProjects();
   const [selected, setSelected] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [problem, setProblem] = useState("");
   const [load] = useState(() => () => readResearchProjects(owner));
-  const { state, retry } = useRead(load);
+  const { state, retry, update } = useRead(load);
   const projectPicker = useRef<HTMLSelectElement>(null);
   const addInput = useRef<HTMLInputElement>(null);
   const restoreFocus = useRef(false);
@@ -425,19 +438,37 @@ function ProjectList({ owner }: { owner: string }) {
   if (state.status === "error") return <LoadProblem resource="projects" retry={retry} />;
   const { rows, more } = state.data;
   const project = rows.find((item) => item.id === selected);
+  const filtered = statusFilter ? rows.filter((item) => item.status === statusFilter) : rows;
+  const keepOpen = project && !filtered.includes(project);
   return <>
     {rows.length ? <>
+      {isDemoMode && <>
+        <label>Filter projects by status <select value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value)}
+          className="rounded-control border border-border-moderate bg-bg-surface px-2 py-1">
+          <option value="">All statuses</option>
+          {Object.entries(projectStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select></label>
+        {statusFilter && !filtered.length && <p role="status">No matches in this list.</p>}
+      </>}
       <label className="block font-medium" htmlFor={projectLabel}>Research project</label>
       <select ref={projectPicker} id={projectLabel} className="w-full rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
         value={project?.id ?? ""} onChange={(event) => setSelected(event.target.value)}>
         <option value="">Choose a project</option>
-        {rows.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        {filtered.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        {keepOpen && <optgroup label="Open project outside the filter">
+          <option value={project.id}>{project.name}</option>
+        </optgroup>}
       </select>
       {more && <p>Showing the first {rows.length} projects by name.</p>}
     </> : <p>No research projects yet.</p>}
     {problem && <p role="alert">{problem}</p>}
     {project && <ProjectDetails key={project.id} owner={owner} project={project} reload={reload}
-      deleting={isDeleting} onDelete={() => { void handleDeleteWithUndo(project); }} />}
+      deleting={isDeleting} onDelete={() => { void handleDeleteWithUndo(project); }}
+      onStatusSaved={(status) => update((data) => ({
+        ...data,
+        rows: data.rows.map((item) => item.id === project.id ? { ...item, status } : item),
+      }))} />}
     {editable && <AddForm label="New project" action="Add project" maxLength={160} inputRef={addInput}
       onAdd={async (draft) => {
         const created = await createResearchProject(owner, draft);
