@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readBackupForPreview, summarizeBackup } from "../../utils/backupHealth";
 
-const task = { id: "fixture" };
+const task = { id: "fixture", title: "Fixture" };
 const backup = {
-  metadata: { appName: "ResearchQuest", consistency: "verified" },
-  notes: [task, task], papers: [task], tasks: [task], ideas: [], topics: [],
+  metadata: { appName: "ResearchQuest", version: "1.0", consistency: "verified" },
+  notes: [task, { id: "second", title: "Second" }], papers: [task], tasks: [task], ideas: [], topics: [],
 };
 const file = (contents: unknown, name = "backup.json") => new File([JSON.stringify(contents)], name);
 

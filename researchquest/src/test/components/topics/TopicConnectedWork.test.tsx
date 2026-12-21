@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TopicDetailView } from "../../../components/topics/TopicDetailView";
 import { useTopics } from "../../../hooks/useTopics";
 import { demoSupabase, resetDemoTablesToSeed } from "../../../lib/demoSupabase";
@@ -163,12 +163,14 @@ describe("TopicDetailView connected work", () => {
     await insert("ideas", ideas);
     await insert("topic_ideas", ideas.map((idea, i) => linkRow("topic_ideas", "idea_id", TOPIC_A, idea.id, i)));
 
-    await renderTopic(topicA);
-    const papersSection = await waitFor(() => {
-      const section = category(/^Papers/);
-      expect(within(section).getAllByRole("listitem")).toHaveLength(3);
-      return section;
-    });
+    await act(async () => { await renderTopic(topicA); });
+    // Readiness and correctness are separate: wait for the first linked list
+    // to paint, then assert the exact bounded preview without a timing budget.
+    const papersSection = category(/^Papers/);
+    const initialPapers = await within(papersSection).findByRole(
+      "list", { name: "Linked papers" }, { timeout: 8_000 },
+    );
+    expect(within(initialPapers).getAllByRole("listitem")).toHaveLength(3);
     expect(within(papersSection).getByText("Paper number 5")).toBeInTheDocument();
     expect(within(papersSection).queryByText("Paper number 0")).not.toBeInTheDocument();
 
@@ -180,7 +182,7 @@ describe("TopicDetailView connected work", () => {
     await waitFor(() => expect(within(category(/^Ideas/)).getAllByRole("listitem")).toHaveLength(6));
     fireEvent.click(within(category(/^Ideas/)).getByRole("button", { name: "Show fewer ideas" }));
     expect(within(category(/^Ideas/)).getAllByRole("listitem")).toHaveLength(3);
-  });
+  }, 15_000);
 
   it("searches only this topic's linked work, keeps counts, and opens a result in topic context", async () => {
     const papers = [

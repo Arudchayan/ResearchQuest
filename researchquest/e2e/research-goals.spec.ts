@@ -123,7 +123,7 @@ test("restore receipt counts only goals actually inserted", async ({ context, pa
   await data.getByRole("tab", { name: "Import Data" }).click();
   await data.getByLabel("Select a ResearchQuest JSON backup").setInputFiles({
     name: "goals.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
-      metadata: { appName: "ResearchQuest" }, notes: [], ideas: [], papers: [], tasks: [], topics: [],
+      metadata: { appName: "ResearchQuest", version: "1.0" }, notes: [], ideas: [], papers: [], tasks: [], topics: [],
       researchGoals: [record(alreadyUsedId, "Collision must not appear"), record(newId, "New imported goal")],
     })),
   });
