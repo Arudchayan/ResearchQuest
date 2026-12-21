@@ -307,18 +307,37 @@ export interface GlobalSearchRow {
   snippet: string | null;
   rank: number;
   updated_at: string;
+  /** Which field matched; absent on servers that predate the label. */
+  matched_field?: "title" | "tag" | "author" | "body";
+}
+
+/** Optional narrowing for workspace search; omitted keys keep the global default. */
+export interface GlobalSearchScope {
+  entityTypes?: GlobalSearchRow["entity_type"][];
+  taskState?: "open" | "completed";
+  topicId?: string;
+  publishedFrom?: number;
+  publishedTo?: number;
+  sort?: "recent";
 }
 
 /** Null means the RPC is unavailable and the caller can show local matches. */
 export async function serverSearch(
   userId: string,
   query: string,
+  scope: GlobalSearchScope = {},
 ): Promise<GlobalSearchRow[] | null> {
   try {
     const result = await supabase.rpc(GLOBAL_SEARCH_RPC, {
       search_user_id: userId,
       search_query: query,
       limit_count: 20,
+      ...(scope.entityTypes && { p_entity_types: scope.entityTypes }),
+      ...(scope.taskState && { p_task_state: scope.taskState }),
+      ...(scope.topicId && { p_topic_id: scope.topicId }),
+      ...(scope.publishedFrom != null && { p_published_from: scope.publishedFrom }),
+      ...(scope.publishedTo != null && { p_published_to: scope.publishedTo }),
+      ...(scope.sort && { p_sort: scope.sort }),
     });
     return result?.error || !Array.isArray(result?.data) ? null : result.data;
   } catch {
@@ -336,7 +355,17 @@ export const GATEWAY_SURFACE = {
   rpc: [
     {
       name: GLOBAL_SEARCH_RPC,
-      args: ["search_user_id", "search_query", "limit_count"],
+      args: [
+        "search_user_id",
+        "search_query",
+        "limit_count",
+        "p_entity_types",
+        "p_task_state",
+        "p_topic_id",
+        "p_published_from",
+        "p_published_to",
+        "p_sort",
+      ],
     },
     {
       name: "save_idea_with_links",
