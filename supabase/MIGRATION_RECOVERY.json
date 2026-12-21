@@ -77,6 +77,10 @@
     "1796913503_paper_work_type.sql": {
       "decision": "forward-only",
       "recovery": "Adds one nullable column. Drop it in a new forward migration once no client sends it."
+    },
+    "1796913504_restore_workspace_backup.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds one function. DROP FUNCTION public.restore_workspace_backup(jsonb) in a new forward migration once no client calls it; restored rows are user data, so use the project backup rather than deleting them."
     }
   }
 }
