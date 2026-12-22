@@ -51,3 +51,27 @@ describe("repeat the last Focus session (#1215)", () => {
     expect(timer()).toMatchObject({ status: "idle", sessionLength: 2700, selectedTarget: null });
   });
 });
+
+describe("hide countdown seconds (#1216)", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    useFocusTimerStore.setState(initialFocusTimerData);
+  });
+
+  it("shows whole minutes and the end time while live, without moving the deadline", () => {
+    timer().start({ selectedTarget: { type: "note", id: "n1" }, sessionLength: 1500 });
+    const { deadlineMs } = timer();
+    render(<FocusWorkspace userId="user-123" />);
+    const toggle = screen.getByRole("button", { name: "Hide seconds", hidden: true });
+
+    fireEvent.click(toggle);
+    expect(screen.getByText("25 min", { selector: "div" })).toBeInTheDocument();
+    expect(screen.getByText(/^Ends at /)).toBeInTheDocument();
+    expect(screen.queryByText("25:00")).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(screen.getByText(/^(25:00|24:59)$/)).toBeInTheDocument();
+    expect(timer().deadlineMs).toBe(deadlineMs);
+    act(() => timer().resetRun());
+  });
+});

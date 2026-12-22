@@ -227,6 +227,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const [customDurationTouched, setCustomDurationTouched] = useState(false);
   const runXp = useFocusTimerStore((state) => state.runXp);
   const hideTitle = useFocusTimerStore((state) => state.hideNotificationTitle);
+  const hideSeconds = useFocusTimerStore((state) => state.hideSeconds);
   const focusRecording = useFocusRecording((state) => state.receipt);
   const recording = hasCompletedSession &&
     focusRecording?.runId === storeRunId && focusRecording.userId === userId
@@ -433,6 +434,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const elapsedSec = isLive ? Math.max(0, sessionLength - effectiveTimeLeft) : 0;
   const receiptSec = focusedSec ?? sessionLength;
   const elapsedMinutes = Math.floor(elapsedSec / 60);
+  const subdued = hideSeconds && isLive;
 
   // The run can end (or be ended from another tab) while its dialog is open.
   useEffect(() => {
@@ -945,7 +947,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
               <div className="flex flex-col items-center gap-4 sm:gap-6">
                 <div className="w-full rounded-control border border-border-subtle bg-bg-elevated bg-[repeating-linear-gradient(to_right,var(--border-subtle)_0_1px,transparent_1px_8px),repeating-linear-gradient(to_bottom,var(--border-subtle)_0_1px,transparent_1px_8px)] px-4 py-4 text-center sm:px-8 sm:py-8">
                   <div className="font-mono text-hero font-bold leading-none tabular-nums text-text-primary">
-                    {formatTime(effectiveTimeLeft)}
+                    {subdued ? `${Math.ceil(effectiveTimeLeft / 60)} min` : formatTime(effectiveTimeLeft)}
                   </div>
 
                   <p className="mt-4 font-mono text-caption tabular-nums tracking-[0.14em] text-text-secondary">
@@ -958,7 +960,11 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     <div className="flex items-center justify-between gap-4 text-caption text-text-secondary">
                       <span>Time remaining</span>
                       <span className="font-mono tabular-nums">
-                        {Math.round(progress * 100)}% complete
+                        {!subdued
+                          ? `${Math.round(progress * 100)}% complete`
+                          : storeDeadlineMs !== null
+                            ? `Ends at ${new Date(storeDeadlineMs).toLocaleTimeString([], { timeStyle: "short" })}`
+                            : "Paused"}
                       </span>
                     </div>
                     <div
@@ -1208,55 +1214,69 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                   </div>
                 </form>
 
-                <div className="flex w-full max-w-sm flex-wrap items-center justify-center gap-2 border-t border-border-subtle pt-4">
-                  <Button
-                    type="button"
-                    variant={isSoundEnabled ? "secondary" : "ghost"}
-                    aria-pressed={isSoundEnabled}
-                    onClick={() => setIsSoundEnabled(!isSoundEnabled)}
-                    title={isSoundEnabled ? "Sound enabled" : "Sound disabled"}
-                  >
-                    {isSoundEnabled ? (
-                      <Volume2 aria-hidden="true" />
-                    ) : (
-                      <VolumeX aria-hidden="true" />
-                    )}
-                    {isSoundEnabled ? "Sound on" : "Sound off"}
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant={isNotificationEnabled ? "secondary" : "ghost"}
-                    aria-pressed={isNotificationEnabled}
-                    onClick={() =>
-                      setIsNotificationEnabled(!isNotificationEnabled)
-                    }
-                    title={
-                      isNotificationEnabled
-                        ? "Notifications enabled"
-                        : "Notifications disabled"
-                    }
-                  >
-                    {isNotificationEnabled ? (
-                      <Bell aria-hidden="true" />
-                    ) : (
-                      <BellOff aria-hidden="true" />
-                    )}
-                    {isNotificationEnabled ? "Notifications on" : "Notifications off"}
-                  </Button>
-
-                  {isNotificationEnabled && (
+                <details className="w-full border-t border-border-subtle pt-2 text-center">
+                  <summary className="min-h-11 cursor-pointer content-center rounded-sm text-small font-semibold text-text-secondary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">
+                    Timer preferences
+                  </summary>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
                     <Button
                       type="button"
-                      variant={hideTitle ? "secondary" : "ghost"}
-                      aria-pressed={hideTitle}
-                      onClick={() => useFocusTimerStore.setState({ hideNotificationTitle: !hideTitle })}
+                      variant={isSoundEnabled ? "secondary" : "ghost"}
+                      aria-pressed={isSoundEnabled}
+                      onClick={() => setIsSoundEnabled(!isSoundEnabled)}
+                      title={isSoundEnabled ? "Sound enabled" : "Sound disabled"}
                     >
-                      {hideTitle ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-                      Hide title in alerts
+                      {isSoundEnabled ? (
+                        <Volume2 aria-hidden="true" />
+                      ) : (
+                        <VolumeX aria-hidden="true" />
+                      )}
+                      {isSoundEnabled ? "Sound on" : "Sound off"}
                     </Button>
-                  )}
-                </div>
+
+                    <Button
+                      type="button"
+                      variant={isNotificationEnabled ? "secondary" : "ghost"}
+                      aria-pressed={isNotificationEnabled}
+                      onClick={() =>
+                        setIsNotificationEnabled(!isNotificationEnabled)
+                      }
+                      title={
+                        isNotificationEnabled
+                          ? "Notifications enabled"
+                          : "Notifications disabled"
+                      }
+                    >
+                      {isNotificationEnabled ? (
+                        <Bell aria-hidden="true" />
+                      ) : (
+                        <BellOff aria-hidden="true" />
+                      )}
+                      {isNotificationEnabled ? "Notifications on" : "Notifications off"}
+                    </Button>
+
+                    {isNotificationEnabled && (
+                      <Button
+                        type="button"
+                        variant={hideTitle ? "secondary" : "ghost"}
+                        aria-pressed={hideTitle}
+                        onClick={() => useFocusTimerStore.setState({ hideNotificationTitle: !hideTitle })}
+                      >
+                        {hideTitle ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                        Hide title in alerts
+                      </Button>
+                    )}
+
+                    <Button
+                      type="button"
+                      variant={hideSeconds ? "secondary" : "ghost"}
+                      aria-pressed={hideSeconds}
+                      onClick={() => useFocusTimerStore.setState({ hideSeconds: !hideSeconds })}
+                    >
+                      <Clock aria-hidden="true" /> Hide seconds
+                    </Button>
+                  </div>
+                </details>
               </div>
 
               <p role="status" className="empty:sr-only text-small text-text-secondary">
