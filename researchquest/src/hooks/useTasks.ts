@@ -8,7 +8,7 @@
  * No other hook should subscribe to "tasks" for data ownership purposes.
  * Sidebar stats (right_sidebar_tasks) refresh deadline counts only.
  */
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 import { XP_REWARDS } from "../utils/gamification";
@@ -25,6 +25,8 @@ import {
 import {
   listWithGatewayFallback,
 } from "../lib/apiGateway";
+import { afterGap, GAP_AWARE_CHANNEL } from "../lib/realtimeGap";
+import { preferNewerByUpdatedAt } from "../utils/collections";
 import { useAppStore } from "../store/appStore";
 import { completionActionDay, useTodayPlanStore } from "../store/todayPlanStore";
 import { useEntityCrud, awardXPAndNotify, type AppStoreState } from "./useEntityCrud";
@@ -99,6 +101,20 @@ function applyTasksRealtimePayload(payload: {
 let tasksRealtimeChannel: RealtimeChannel | null = null;
 let tasksRealtimeUserId: string | null = null;
 let tasksRealtimeRefCount = 0;
+let tasksRecoveryTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** A flapping connection is read back once. The owner hook does the read. */
+function recoverTasks() {
+  clearTimeout(tasksRecoveryTimer);
+  tasksRecoveryTimer = setTimeout(() => useAppStore.getState().retryDataSync("tasks"), 500);
+}
+
+function dropTasksChannel() {
+  clearTimeout(tasksRecoveryTimer);
+  void tasksRealtimeChannel?.unsubscribe();
+  tasksRealtimeChannel = null;
+  tasksRealtimeUserId = null;
+}
 
 function acquireTasksRealtimeSubscription(userId: string) {
   if (
@@ -106,9 +122,7 @@ function acquireTasksRealtimeSubscription(userId: string) {
     tasksRealtimeUserId &&
     tasksRealtimeUserId !== userId
   ) {
-    void tasksRealtimeChannel.unsubscribe();
-    tasksRealtimeChannel = null;
-    tasksRealtimeUserId = null;
+    dropTasksChannel();
     tasksRealtimeRefCount = 0;
   }
 
@@ -118,15 +132,11 @@ function acquireTasksRealtimeSubscription(userId: string) {
     return;
   }
 
-  if (tasksRealtimeChannel) {
-    void tasksRealtimeChannel.unsubscribe();
-    tasksRealtimeChannel = null;
-    tasksRealtimeUserId = null;
-  }
+  if (tasksRealtimeChannel) dropTasksChannel();
 
   tasksRealtimeUserId = userId;
   tasksRealtimeChannel = supabase
-    .channel(`tasks_realtime_${userId}`)
+    .channel(`tasks_realtime_${userId}`, GAP_AWARE_CHANNEL)
     .on(
       "postgres_changes",
       {
@@ -143,7 +153,7 @@ function acquireTasksRealtimeSubscription(userId: string) {
         });
       },
     )
-    .subscribe();
+    .subscribe(afterGap(recoverTasks));
 }
 
 function releaseTasksRealtimeSubscription() {
@@ -153,11 +163,22 @@ function releaseTasksRealtimeSubscription() {
     return;
   }
 
-  if (tasksRealtimeChannel) {
-    void tasksRealtimeChannel.unsubscribe();
-    tasksRealtimeChannel = null;
-    tasksRealtimeUserId = null;
-  }
+  dropTasksChannel();
+}
+
+/**
+ * Lay a server read over the rows on screen, which may have changed since it
+ * began. `known` holds the ids shown then: one gone since was deleted, one new
+ * since was created, and a newer or saving copy is kept.
+ */
+function mergeTaskRead(rows: Task[], known: Set<string>, userId: string): Task[] {
+  const current = useAppStore.getState().tasks.filter((task) => task.user_id === userId);
+  const shown = new Set(current.map((task) => task.id));
+  const read = new Set(rows.map((task) => task.id));
+  return [
+    ...preferNewerByUpdatedAt(rows.filter((task) => shown.has(task.id) || !known.has(task.id)), current),
+    ...current.filter((task) => !known.has(task.id) && !read.has(task.id)),
+  ];
 }
 
 function normalizeDate(value: string): string {
@@ -274,26 +295,32 @@ export function useTasks(
         awardXPAndNotify(uid, XP_REWARDS.COMPLETE_TASK, "complete_task");
       }
     },
-    onError: (op, _err, setError) => {
+    onError: (op, _err, setError, toastOptions) => {
       const message = TASK_ERROR_MESSAGE[op];
       setError(message);
-      toast.error(message);
+      toast.error(message, toastOptions);
     },
   });
 
-  const fetchTasks = useCallback(async () => {
+  const taskRead = useRef(0);
+  /** Only the first read on mount shows the saved copy; later reads keep the live rows. */
+  const fetchTasks = useCallback(async (initial = false) => {
     if (!owner || !userId) return;
 
-    setGlobalTasksLoading(true);
+    const request = ++taskRead.current;
+    const isCurrent = () => request === taskRead.current;
+    // A background reread must not swap a filled screen for a loading state.
+    if (initial || useAppStore.getState().tasks.length === 0) setGlobalTasksLoading(true);
     setFetchError(null);
+    useAppStore.getState().beginDataSync("tasks");
 
     try {
       const cacheKey = cacheKeyForList("tasks", userId);
 
       // Read-through cache: render cached rows instantly while revalidating.
       try {
-        const cached = await readListCache<Task>(cacheKey);
-        if (cached) {
+        const cached = initial ? await readListCache<Task>(cacheKey) : null;
+        if (cached && isCurrent()) {
           setGlobalTasks(sortTasksByDueDate(cached.data));
           if (cached.stale) {
             markStaleKeys(cacheKey);
@@ -315,6 +342,7 @@ export function useTasks(
         return (data || []) as Task[];
       };
 
+      const known = new Set(useAppStore.getState().tasks.map((task) => task.id));
       let rows: Task[];
       try {
         const result = await retryOnRateLimit(() =>
@@ -322,6 +350,7 @@ export function useTasks(
         );
         rows = result.data;
       } catch (fetchError) {
+        if (!isCurrent()) return;
         logger.error("Failed to fetch tasks", fetchError);
         // Throttled while rows are already on screen: keep them and say so.
         const message =
@@ -332,7 +361,9 @@ export function useTasks(
         setDataSyncError("tasks", message);
         return;
       }
-      setGlobalTasks(sortTasksByDueDate(rows));
+      if (!isCurrent()) return;
+      setGlobalTasks(sortTasksByDueDate(mergeTaskRead(rows, known, userId)));
+      useAppStore.getState().markDataSynced("tasks");
       try {
         await writeListCache(cacheKey, rows);
       } catch {
@@ -340,11 +371,12 @@ export function useTasks(
       }
       clearStaleKeys(cacheKey);
     } catch (fetchError) {
+      if (!isCurrent()) return;
       logger.error("Failed to fetch tasks", fetchError);
       setFetchError("Failed to fetch tasks");
       setDataSyncError("tasks", "Failed to fetch tasks");
     } finally {
-      setGlobalTasksLoading(false);
+      if (isCurrent()) setGlobalTasksLoading(false);
     }
   }, [
     owner,
@@ -374,7 +406,7 @@ export function useTasks(
       return;
     }
 
-    void fetchTasks();
+    void fetchTasks(true);
 
     // Retry signal: Dashboard may trigger a tasks retry without mounting this
     // hook, so listen to the store-level counter and refetch when it bumps.

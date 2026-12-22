@@ -57,7 +57,9 @@ describe("useTasks realtime subscription", () => {
     });
 
     expect(supabase.channel).toHaveBeenCalledTimes(1);
-    expect(supabase.channel).toHaveBeenCalledWith(`tasks_realtime_${userId}`);
+    expect(supabase.channel).toHaveBeenCalledWith(`tasks_realtime_${userId}`, {
+      config: { postgres_changes_options: { wait: true } },
+    });
     expect(channelOn).toHaveBeenCalledTimes(1);
     expect(channelSubscribe).toHaveBeenCalledTimes(1);
 
@@ -66,6 +68,61 @@ describe("useTasks realtime subscription", () => {
 
     second.unmount();
     expect(channelUnsubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it("rereads tasks once after the channel drops and rejoins", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const missed = { id: "missed", user_id: userId, title: "Created during the gap", completed: false,
+      created_at: "2026-09-23T12:00:00Z", updated_at: "2026-09-23T12:00:00Z" };
+    let rows: unknown[] = [];
+    const order = vi.fn(async () => ({ data: rows, error: null }));
+    vi.mocked(supabase.from).mockReturnValue({ select: () => ({ eq: () => ({ order }) }) } as never);
+    const hook = renderHook(() => useTasks(userId));
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    const status = channelSubscribe.mock.calls[0]![0] as (status: string) => void;
+
+    // The first join is not a gap.
+    await act(async () => { status("SUBSCRIBED"); await vi.advanceTimersByTimeAsync(1_000); });
+    expect(order).toHaveBeenCalledTimes(1);
+
+    rows = [missed];
+    await act(async () => {
+      for (const next of ["CHANNEL_ERROR", "SUBSCRIBED", "TIMED_OUT", "SUBSCRIBED"]) status(next);
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(order).toHaveBeenCalledTimes(2);
+    expect(useAppStore.getState().tasks.map(({ id }) => id)).toEqual(["missed"]);
+    hook.unmount();
+    vi.useRealTimers();
+  });
+
+  it("keeps changes that arrive while the reread is in flight", async () => {
+    const task = (id: string, updated_at: string, title = id) => ({ id, user_id: userId, title,
+      completed: false, created_at: "2026-09-23T12:00:00Z", updated_at });
+    let finish: (value: unknown) => void = () => {};
+    const order = vi.fn().mockResolvedValueOnce({ data: [], error: null })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    vi.mocked(supabase.from).mockReturnValue({ select: () => ({ eq: () => ({ order }) }) } as never);
+    const hook = renderHook(() => useTasks(userId));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    const handler = channelOn.mock.calls[0]![2];
+    act(() => useAppStore.setState({ tasks: [
+      task("edited", "2026-09-23T12:00:00Z"), task("deleted", "2026-09-23T12:00:00Z"),
+    ] as never }));
+
+    await act(async () => { void hook.result.current.refreshTasks(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    act(() => {
+      handler({ eventType: "UPDATE", old: {}, new: task("edited", "2026-09-24T12:00:00Z", "Newer") });
+      handler({ eventType: "DELETE", old: { id: "deleted" }, new: {} });
+      handler({ eventType: "INSERT", old: {}, new: task("created", "2026-09-24T12:00:00Z") });
+    });
+    await act(async () => {
+      finish({ data: [task("edited", "2026-09-23T12:00:00Z"), task("deleted", "2026-09-23T12:00:00Z")], error: null });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(useAppStore.getState().tasks.map(({ title }) => title).sort()).toEqual(["Newer", "created"]);
+    hook.unmount();
   });
 
   it("does not duplicate a task when realtime INSERT echoes an existing id", async () => {

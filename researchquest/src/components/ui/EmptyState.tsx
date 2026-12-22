@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 export type EmptyStateProps = Omit<
   ComponentPropsWithoutRef<"div">,
-  "children"
+  "children" | "title"
 > & {
   readonly icon?: ReactNode;
   readonly title: ReactNode;

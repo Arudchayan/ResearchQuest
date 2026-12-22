@@ -337,3 +337,31 @@ test("Feeds repromotes an undone lead by reusing the same note, or creating anot
   expect(await countRows(page, "notes")).toBe(notesBefore + 2);
   expect((await notePayload()).noteId).not.toBe(first.noteId);
 });
+
+test("Removing a source keeps its lead, which reloads as Unattributed and triages", async ({ page, context }) => {
+  const inbox = await openFeeds(page, context, {
+    sources: [{ id: "src-gamma", name: "Gamma feed" }],
+    leads: [{ id: "lead-gamma", title: "Gamma lead", source_id: "src-gamma" }],
+  });
+  await expect(inbox.getByRole("heading", { name: "Gamma lead" })).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Remove Gamma feed" }).click();
+  await expect(page.getByRole("button", { name: "Remove Gamma feed" })).toHaveCount(0);
+
+  await gotoDemoView(page, "/tasks");
+  const library = page.getByRole("button", { name: "Library", exact: true });
+  if (await library.isVisible()) await library.click();
+  await page.getByRole("link", { name: "Feeds", exact: true }).click();
+  const reloaded = page.getByRole("region", { name: "Feed items", exact: true });
+  await expect(reloaded.getByRole("heading", { name: "Gamma lead" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Mark Gamma lead as triaged" }).click();
+  await expect(reloaded.getByRole("heading", { name: "Gamma lead" })).toHaveCount(0);
+  const stored = await page.evaluate(async (path) => {
+    const { demoSupabase } = await import(path);
+    const { data } = await demoSupabase.from("feed_items").select("id,status,source_id").eq("id", "lead-gamma");
+    return data;
+  }, MODULE_PATH);
+  expect(stored).toEqual([{ id: "lead-gamma", status: "triaged", source_id: null }]);
+});

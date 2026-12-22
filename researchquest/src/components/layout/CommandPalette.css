@@ -188,3 +188,8 @@
 [data-search-scope] span {
   flex-basis: 100%;
 }
+
+.command-palette-status {
+  padding: 8px 12px;
+  white-space: normal;
+}

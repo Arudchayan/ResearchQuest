@@ -113,7 +113,7 @@ describe("RightSidebar related items failures", () => {
     );
 
     expect(
-      await screen.findByRole("button", {
+      await screen.findByRole("link", {
         name: "Navigate to note Sibling note",
       }),
     ).toBeInTheDocument();
@@ -135,7 +135,7 @@ describe("RightSidebar related items failures", () => {
     renderSidebar();
 
     expect(
-      await screen.findByRole("button", {
+      await screen.findByRole("link", {
         name: "Navigate to note Sibling note",
       }),
     ).toBeInTheDocument();
@@ -156,7 +156,7 @@ describe("RightSidebar related items failures", () => {
       expect(screen.queryByText("Papers unavailable.")).not.toBeInTheDocument(),
     );
     expect(
-      screen.getByRole("button", { name: "Navigate to note Sibling note" }),
+      screen.getByRole("link", { name: "Navigate to note Sibling note" }),
     ).toBeInTheDocument();
   });
 

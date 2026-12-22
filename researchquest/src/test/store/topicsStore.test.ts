@@ -12,10 +12,10 @@ describe("topicsStore", () => {
     expect(state()).toMatchObject({ topics: [], selectedTopic: null, topicsLoading: false });
   });
 
-  it("sorts newest first and preserves the order of exact ties", () => {
+  it("sorts newest first and breaks exact ties by id", () => {
     const rows = [topic("old", older), topic("second"), topic("first")];
     state().setTopics(rows);
-    expect(state().topics.map(({ id }) => id)).toEqual(["second", "first", "old"]);
+    expect(state().topics.map(({ id }) => id)).toEqual(["first", "second", "old"]);
     expect(rows.map(({ id }) => id)).toEqual(["old", "second", "first"]);
   });
 

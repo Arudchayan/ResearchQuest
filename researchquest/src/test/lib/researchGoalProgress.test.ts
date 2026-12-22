@@ -29,12 +29,12 @@ it("counts more than a screen page, only for this owner and since creation", asy
 it("keeps focus minutes across midnight and reads the final page", async () => {
   await demoSupabase.from("focus_sessions").insert([
     ...Array.from({ length: 500 }, (_, i) => ({
-      id: `focus-${String(i).padStart(4, "0")}`, user_id: owner,
+      id: `goal-focus-${String(i).padStart(4, "0")}`, user_id: owner,
       completed_at: "2026-12-10T23:59:59Z", duration_seconds: 3,
     })),
-    { id: "focus-0500", user_id: owner, completed_at: "2026-12-11T00:00:01Z", duration_seconds: 1080 },
-    { id: "focus-0501", user_id: "other", completed_at: first, duration_seconds: 600 },
-    { id: "focus-0502", user_id: owner, completed_at: "2026-12-09T11:00:00Z", duration_seconds: 600 },
+    { id: "goal-focus-0500", user_id: owner, completed_at: "2026-12-11T00:00:01Z", duration_seconds: 1080 },
+    { id: "goal-focus-0501", user_id: "other", completed_at: first, duration_seconds: 600 },
+    { id: "goal-focus-0502", user_id: owner, completed_at: "2026-12-09T11:00:00Z", duration_seconds: 600 },
   ]);
   await expect(readLinkedGoalProgress(owner, "focus_minutes", first, end)).resolves.toBe(43);
 });
