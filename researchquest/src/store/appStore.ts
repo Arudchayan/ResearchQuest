@@ -53,12 +53,37 @@ export type AppSetStateAction =
 
 type FacadeListener = (state: AppState, prevState: AppState) => void;
 
-const domainStores = [
-  useShellStore,
-  useLibraryStore,
-  useTopicsStore,
-  useTasksStore,
-] as const;
+/** The source of truth for which domain store owns which facade key. */
+const storeRegistry = {
+  shellStore: useShellStore,
+  libraryStore: useLibraryStore,
+  topicsStore: useTopicsStore,
+  tasksStore: useTasksStore,
+};
+const domainStores = Object.values(storeRegistry);
+
+/**
+ * Reads pick the last store with a key and writes pick the first, so a field
+ * declared by two stores would silently split into two values.
+ */
+export function assertUniqueOwnedKeys(stores: Record<string, object>): void {
+  const owners = new Map<string, string>();
+  for (const [name, state] of Object.entries(stores)) {
+    for (const key of Object.keys(state)) {
+      const owner = owners.get(key);
+      if (owner) {
+        throw new Error(`Store field "${key}" is owned by both ${owner} and ${name}. Rename one of them.`);
+      }
+      owners.set(key, name);
+    }
+  }
+}
+
+if (import.meta.env.DEV) {
+  assertUniqueOwnedKeys(
+    Object.fromEntries(Object.entries(storeRegistry).map(([name, store]) => [name, store.getState()])),
+  );
+}
 
 function normalizeTopicsInput(value: TopicsStateInput): TopicWithCounts[] {
   if (Array.isArray(value)) return value;
