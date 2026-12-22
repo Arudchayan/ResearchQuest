@@ -43,6 +43,8 @@ export interface FocusTimerData {
   /** Display value while idle/paused/complete. */
   remainingSec: number;
   startedAtMs: number | null;
+  /** When the paused run stopped counting; null if not paused or not known. */
+  pausedAtMs: number | null;
   /** Stable id for the live run; completion XP is awarded once per run. */
   runId: string | null;
   sessionCount: number;
@@ -68,6 +70,7 @@ export const initialFocusTimerData: FocusTimerData = {
   endsAt: null,
   remainingSec: DEFAULT_FOCUS_SESSION_SECONDS,
   startedAtMs: null,
+  pausedAtMs: null,
   runId: null,
   sessionCount: 0,
   awardedRunId: null,
@@ -133,6 +136,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
           nextSessionLength: null,
           status: "running",
           startedAtMs: nowMs,
+          pausedAtMs: null,
           deadlineMs,
           endsAt: deadlineMs,
           remainingSec: sessionLength,
@@ -147,6 +151,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
         if (snapshot.status !== "running") return;
         set({
           status: "paused",
+          pausedAtMs: nowMs,
           remainingSec: remainingSecondsForRun(snapshot, nowMs),
           deadlineMs: null,
           endsAt: null,
@@ -160,6 +165,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
         const deadlineMs = nowMs + remainingSec * 1000;
         set({
           status: "running",
+          pausedAtMs: null,
           deadlineMs,
           endsAt: deadlineMs,
           remainingSec,
@@ -180,6 +186,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
             endsAt: null,
             runId: null,
             startedAtMs: null,
+            pausedAtMs: null,
             focusedSec: null,
             runXp: null,
             remainingSec: sessionLength,
@@ -197,6 +204,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
             endsAt: null,
             runId: null,
             startedAtMs: null,
+            pausedAtMs: null,
             focusedSec: null,
             runXp: null,
             remainingSec: sessionLength,
@@ -257,6 +265,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
         endsAt: snapshot.endsAt,
         remainingSec: snapshot.remainingSec,
         startedAtMs: snapshot.startedAtMs,
+        pausedAtMs: snapshot.pausedAtMs,
         runId: snapshot.runId,
         sessionCount: snapshot.sessionCount,
         awardedRunId: snapshot.awardedRunId,

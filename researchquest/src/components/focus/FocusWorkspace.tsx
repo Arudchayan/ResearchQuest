@@ -102,6 +102,14 @@ type PendingStep =
   | { kind: "finish" }
   | { kind: "start"; minutes: number };
 
+/** Time of day, with the date once it is no longer today. */
+function formatPausedAt(ms: number): string {
+  const at = new Date(ms);
+  return at.toDateString() === new Date().toDateString()
+    ? at.toLocaleTimeString([], { timeStyle: "short" })
+    : at.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
+
 /** Only the server's answer is shown as earned; anything else says what it is. */
 function receiptXpLabel(minutes: number, runXp: number | "pending" | null): string {
   const nominal = xpForFocusSession(minutes);
@@ -150,6 +158,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const sessionLength = useFocusTimerStore((state) => state.sessionLength);
   const nextSessionLength = useFocusTimerStore((state) => state.nextSessionLength);
   const focusedSec = useFocusTimerStore((state) => state.focusedSec);
+  const pausedAtMs = useFocusTimerStore((state) => state.pausedAtMs);
   const isRunning = timerStatus === "running";
   const hasCompletedSession = timerStatus === "complete";
   // Only one tab drives a live run; others follow read-only until take-over.
@@ -991,6 +1000,11 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                   </Button>
                 </div>
                 <FocusStatusAnnouncer status={timerStatus} />
+                {isPaused && pausedAtMs !== null && (
+                  <p className="text-center text-small text-text-secondary">
+                    Paused at {formatPausedAt(pausedAtMs)}. Press Continue to resume.
+                  </p>
+                )}
                 {following && (
                   <div
                     role="status"
@@ -1024,7 +1038,10 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                 <p id="focus-tips" hidden={!showOnboarding} className="w-full rounded-control bg-bg-elevated p-3 text-small text-text-secondary">
                   Pick one thing to work on. Use a preset or set your own duration.
                   Open the target in your workspace to take notes. Sessions of{" "}
-                  {FOCUS_MIN_SESSION_MINUTES} minutes or more can earn XP.
+                  {FOCUS_MIN_SESSION_MINUTES} minutes or more can earn XP. The timer
+                  keeps counting when you switch tabs or views. Reloading or reopening
+                  the page pauses the run: time up to then counts, and nothing more
+                  until you press Continue.
                 </p>
 
                 <div
