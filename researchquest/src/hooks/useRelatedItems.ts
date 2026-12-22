@@ -9,13 +9,15 @@ export interface RelatedItem {
   title: string;
   type: "note" | "paper" | "idea";
   sharedTopics: number;
+  /** The shared topics that are loaded, ordered by name. */
+  topics: Array<{ id: string; name: string }>;
   updated_at: string;
 }
 
 interface RelatedLink {
   id: string;
   type: "note" | "paper" | "idea";
-  topicCount: number;
+  topicIds: string[];
 }
 
 const LINK_CONFIG = [
@@ -98,8 +100,8 @@ async function loadRelatedLinks(
     for (const link of data as { [key: string]: string }[]) {
       const key = `${type}-${link[idColumn]}`;
       const existing = linkMap.get(key);
-      if (existing) existing.topicCount++;
-      else linkMap.set(key, { id: link[idColumn], type, topicCount: 1 });
+      if (existing) existing.topicIds.push(link.topic_id!);
+      else linkMap.set(key, { id: link[idColumn]!, type, topicIds: [link.topic_id!] });
     }
   }
 
@@ -134,6 +136,7 @@ export function useRelatedItems(
   const notes = useAppStore((state) => state.notes);
   const papers = useAppStore((state) => state.papers);
   const ideas = useAppStore((state) => state.ideas);
+  const topics = useAppStore((state) => state.topics);
 
   const fetchRelatedLinks = useCallback(async () => {
     const requestId = ++latestRequest.current;
@@ -179,6 +182,7 @@ export function useRelatedItems(
     if (relatedLinks.length === 0) return [];
 
     const results: RelatedItem[] = [];
+    const topicsMap = new Map((topics ?? []).map((topic) => [topic.id, topic.name]));
 
     // ⚡ PERFORMANCE OPTIMIZATION:
     // Pre-compute Map lookups (O(1)) instead of repeated array scans (O(N*M)) when hydrating links from the store.
@@ -224,7 +228,13 @@ export function useRelatedItems(
           id: link.id,
           title,
           type: link.type,
-          sharedTopics: link.topicCount,
+          sharedTopics: link.topicIds.length,
+          topics: link.topicIds
+            .flatMap((id) => {
+              const name = topicsMap.get(id);
+              return name ? [{ id, name }] : [];
+            })
+            .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
           updated_at,
         });
       }
@@ -240,7 +250,7 @@ export function useRelatedItems(
       if (b.updated_at < a.updated_at) return -1;
       return 0;
     });
-  }, [relatedLinks, notes, papers, ideas]);
+  }, [relatedLinks, notes, papers, ideas, topics]);
 
   return {
     relatedItems,

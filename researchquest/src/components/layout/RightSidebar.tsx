@@ -12,7 +12,7 @@ import {
   BookOpen,
 } from "lucide-react";
 import { useAppStore } from "../../store/appStore";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type MouseEvent } from "react";
 import { isDemoMode, supabase } from "../../lib/supabase";
 import { useGamificationStore } from "../../store/gamificationStore";
 import { logger } from "../../utils/logger";
@@ -187,6 +187,15 @@ export function RightSidebar() {
 
   const hasSelection = viewedEntity !== null;
   const nextDeadline = upcomingDeadlines[0];
+
+  const openTopic = (event: MouseEvent, topicId: string) => {
+    // Modified clicks keep the browser's open-in-new-tab behaviour.
+    if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    const { topics, setSelectedTopic } = useAppStore.getState();
+    setSelectedTopic(topics.find((topic) => topic.id === topicId) ?? null);
+    navigateToView("topics", `/topics/${topicId}`);
+  };
 
   const handleNavigateToItem = (
     itemId: string,
@@ -464,7 +473,8 @@ export function RightSidebar() {
                     </div>
                   )}
                   {relatedItems.slice(0, 5).map((item) => (
-                    <Tooltip key={item.id}>
+                    <div key={`${item.type}-${item.id}`}>
+                    <Tooltip>
                       <TooltipTrigger asChild>
                         <button
                           onClick={() => handleNavigateToItem(item.id, item.type)}
@@ -484,7 +494,7 @@ export function RightSidebar() {
                                   {getItemTypeLabel(item.type)}
                                 </span>
                                 <span className="text-xs text-primary-600 dark:text-primary-400">
-                                  {item.sharedTopics} topic
+                                  {item.sharedTopics} shared topic
                                   {item.sharedTopics === 1 ? "" : "s"}
                                 </span>
                               </div>
@@ -496,6 +506,25 @@ export function RightSidebar() {
                         <p>Navigate to {item.type} "{item.title}"</p>
                       </TooltipContent>
                     </Tooltip>
+                    {item.topics.length > 0 && (
+                      <ul
+                        aria-label={`Topics shared with ${item.title}`}
+                        className="mt-1 flex flex-wrap gap-1 px-2"
+                      >
+                        {item.topics.map((topic) => (
+                          <li key={topic.id}>
+                            <a
+                              href={`/topics/${topic.id}`}
+                              onClick={(event) => openTopic(event, topic.id)}
+                              className="inline-block rounded-full bg-primary-500/10 px-2 py-0.5 text-xs text-text-primary hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
+                            >
+                              {topic.name}
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    </div>
                   ))}
                   {relatedItems.length > 5 && (
                     <div className="text-xs text-text-tertiary text-center pt-1">
