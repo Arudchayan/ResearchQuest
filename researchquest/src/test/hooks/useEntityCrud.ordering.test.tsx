@@ -2,9 +2,13 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useNotes } from "../../hooks/useNotes";
 import { usePapers } from "../../hooks/usePapers";
+import { useTasks } from "../../hooks/useTasks";
+import { resolveCompletedToday, useTodayPlanStore } from "../../store/todayPlanStore";
+import { todayKey } from "../../utils/time";
 import { useAppStore } from "../../store/appStore";
+import { useShellStore } from "../../store/shellStore";
 import { mockSupabaseClient } from "../mocks/supabase";
-import type { Note, Paper } from "../../types/database";
+import type { Note, Paper, Task, UserProfile } from "../../types/database";
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), loading: vi.fn() },
@@ -13,7 +17,7 @@ vi.mock("sonner", () => ({
 vi.mock("../../utils/gamification", () => ({
   awardXP: vi.fn().mockResolvedValue(true),
   notifyGamificationResult: vi.fn(),
-  XP_REWARDS: { CREATE_NOTE: 5, UPDATE_NOTE: 2, CREATE_PAPER: 5, UPDATE_PAPER_STATUS: 5 },
+  XP_REWARDS: { CREATE_NOTE: 5, UPDATE_NOTE: 2, CREATE_PAPER: 5, UPDATE_PAPER_STATUS: 5, COMPLETE_TASK: 5 },
 }));
 
 const note: Note = {
@@ -181,5 +185,66 @@ describe("overlapping saves to one record", () => {
     await act(async () => { resolvers[1]!({ error: { message: "nope" } }); await second; });
     expect(useAppStore.getState().selectedPaper?.id).toBe("paper-2");
     expect(useAppStore.getState().papers.map((p) => p.id).sort()).toEqual(["paper-1", "paper-2"]);
+  });
+});
+
+describe("Today completion receipts", () => {
+  const task: Task = {
+    id: "today-task", user_id: "user-1", title: "A planned task",
+    priority: "medium", completed: false, due_date: "2026-06-09",
+    created_at: "2026-06-08T09:00:00Z", updated_at: "2026-06-08T09:00:00Z",
+  };
+  function startPlan() {
+    localStorage.clear();
+    useShellStore.setState({ user: null });
+    useShellStore.setState({ user: { id: "user-1" } as UserProfile });
+    useTodayPlanStore.getState().pin(task.id);
+    useAppStore.setState({ tasks: [task], tasksLoading: false, selectedTask: task });
+  }
+  const history = () => resolveCompletedToday(useAppStore.getState().tasks, useTodayPlanStore.getState());
+
+  it("does not credit a Monday completion whose successful reply arrives Tuesday", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 5, 8, 23, 59));
+      startPlan();
+      const release = heldUpdates();
+      const { result } = renderHook(() => useTasks("user-1", { owner: false }));
+      let completion!: Promise<boolean>;
+      act(() => { completion = result.current.completeTask(task.id); });
+      expect(useAppStore.getState().tasks[0]?.completed).toBe(true);
+      vi.setSystemTime(new Date(2026, 5, 9, 8));
+      await act(async () => { release[0]!({ data: [{ id: task.id }], error: null }); expect(await completion).toBe(true); });
+      expect(useAppStore.getState().tasks[0]?.completed).toBe(true);
+      expect(history()).toEqual([]);
+      useTodayPlanStore.getState().setOwner(undefined);
+      useTodayPlanStore.getState().setOwner("user-1");
+      expect(history()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the new completion receipt when an older Reopen success arrives last", async () => {
+    startPlan();
+    const initial = { ...task, completed: true };
+    useAppStore.setState({ tasks: [initial], selectedTask: initial });
+    useTodayPlanStore.getState().recordCompletion(initial, true, todayKey());
+    expect(history().map(({ id }) => id)).toEqual([task.id]);
+    const release = heldUpdates();
+    const { result } = renderHook(() => useTasks("user-1", { owner: false }));
+    let reopen!: Promise<boolean>, complete!: Promise<boolean>;
+    act(() => { reopen = result.current.completeTask(task.id); });
+    expect(useAppStore.getState().tasks[0]?.completed).toBe(false);
+    act(() => { complete = result.current.completeTask(task.id); });
+    expect(release).toHaveLength(2);
+    const success = { data: [{ id: task.id }], error: null };
+    await act(async () => { release[1]!(success); expect(await complete).toBe(true); });
+    await act(async () => { release[0]!(success); expect(await reopen).toBe(true); });
+    expect(useAppStore.getState().tasks[0]?.completed).toBe(true);
+    expect(history().map(({ id }) => id)).toEqual([task.id]);
+    useTodayPlanStore.getState().setOwner(undefined);
+    useTodayPlanStore.getState().setOwner("user-1");
+    expect(history().map(({ id }) => id)).toEqual([task.id]);
   });
 });
