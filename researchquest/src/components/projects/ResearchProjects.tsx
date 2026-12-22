@@ -434,7 +434,7 @@ function ProjectList({ owner }: { owner: string }) {
       setProblem("");
       reload();
     },
-    { entityLabel: "Project" },
+    { entityLabel: "Project", retryFromFailure: true },
   );
   if (state.status === "loading") return <p role="status">Loading projects…</p>;
   if (state.status === "error") return <LoadProblem resource="projects" retry={retry} />;

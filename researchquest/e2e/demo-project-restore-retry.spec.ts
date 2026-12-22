@@ -33,6 +33,8 @@ for (const width of [390, 1280]) {
           milestones: db.research_milestones.filter((x: { project_id: string }) => x.project_id === id) };
       }, { key, id: snapshot.project.id });
 
+      const deletedAt = await page.evaluate(() => Date.now());
+      if (partial) await page.clock.setFixedTime(deletedAt);
       await page.getByRole("button", { name: "Delete project" }).press("Enter");
       await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
       expect(await read()).toEqual({ projects: [], milestones: [] });
@@ -48,6 +50,7 @@ for (const width of [390, 1280]) {
         }, { key, conflicting });
       }
       const conflictBefore = partial ? await readConflict() : [];
+      if (partial) await page.clock.setFixedTime(deletedAt + 5900);
       await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
       const retry = page.getByRole("button", { name: "Retry Undo", exact: true });
       if (partial) {
@@ -57,6 +60,7 @@ for (const width of [390, 1280]) {
         expect(first.projects).toHaveLength(1);
         expect(first.milestones.map((x: { id: string }) => x.id)).toEqual([snapshot.milestones[0].id]);
         expect(await readConflict()).toEqual(conflictBefore);
+        await page.clock.setFixedTime(deletedAt + 6100);
         await retry.press("Enter");
         await expect(retry).toBeVisible();
         expect(await read()).toEqual(first);
