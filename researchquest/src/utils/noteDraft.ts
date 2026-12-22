@@ -9,7 +9,8 @@ export interface NoteDraft {
 
 export type StoredNoteDraft = NoteDraft & { readonly token: string };
 
-const draftKey = (userId: string, noteId: string) => `rq:note-draft:${userId}:${noteId}`;
+const draftPrefix = (userId: string) => `rq:note-draft:${userId}:`;
+const draftKey = (userId: string, noteId: string) => `${draftPrefix(userId)}${noteId}`;
 
 export function readNoteDraft(userId: string, noteId: string): StoredNoteDraft | null {
   try {
@@ -45,5 +46,13 @@ export function clearNoteDraft(userId: string, noteId: string, token: string | n
     if (localStorage.getItem(key) === token) localStorage.removeItem(key);
   } catch {
     // Nothing to clear.
+  }
+}
+
+/** Remove every draft one account left on this device. Throws if storage does. */
+export function removeAllNoteDrafts(userId: string): void {
+  for (let index = localStorage.length - 1; index >= 0; index--) {
+    const key = localStorage.key(index);
+    if (key?.startsWith(draftPrefix(userId))) localStorage.removeItem(key);
   }
 }
