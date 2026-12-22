@@ -8,6 +8,7 @@ import { useTasksStore } from "../../store/tasksStore";
 import { useShellStore } from "../../store/shellStore";
 import {
   isLocalDueToday,
+  resolveCompletedToday,
   resolveTodayTasks,
   useTodayPlanStore,
 } from "../../store/todayPlanStore";
@@ -94,6 +95,10 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
 
   const todayTasks = useMemo(
     () => resolveTodayTasks(tasks, { dayKey, orderedIds, displayOrder }),
+    [tasks, dayKey, orderedIds, displayOrder, localDay],
+  );
+  const completedTasks = useMemo(
+    () => resolveCompletedToday(tasks, { dayKey, orderedIds, displayOrder }),
     [tasks, dayKey, orderedIds, displayOrder, localDay],
   );
   const pinnedIds = useMemo(() => new Set(orderedIds), [orderedIds]);
@@ -253,12 +258,16 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
         {todayTasks.length === 0 ? (
           tasksLoading ? (
             <ListSkeleton count={3} itemType="task" />
-          ) : !tasksSyncError && (
+          ) : !tasksSyncError && (completedTasks.length > 0 ? (
+            <p className="text-small font-medium text-text-primary">
+              Today&apos;s plan is finished. Add more if you like.
+            </p>
+          ) : (
             <p className="text-small text-text-tertiary">
               Add what you&apos;ll do today. Due-today tasks land here
               automatically.
             </p>
-          )
+          ))
         ) : (
           <ol className="space-y-2">
             {todayTasks.map((task, index) => (
@@ -373,6 +382,33 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
               </li>
             ))}
           </ol>
+        )}
+
+        {completedTasks.length > 0 && (
+          <details className="mt-3">
+            <summary className="min-h-11 cursor-pointer py-3 text-small text-text-secondary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">
+              Completed today ({completedTasks.length})
+            </summary>
+            <ul className="space-y-1">
+              {completedTasks.map((task) => (
+                <li key={task.id} className="flex items-center justify-between gap-2 px-2">
+                  <span className="min-w-0 truncate text-small text-text-tertiary line-through">
+                    {task.title}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => reopenTask(task.id)}
+                    aria-label={`Reopen ${task.title}`}
+                    className="shrink-0"
+                  >
+                    Reopen
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
 
         {overdueTasks.length > 0 && (

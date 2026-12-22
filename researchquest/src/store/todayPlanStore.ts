@@ -193,3 +193,11 @@ export function resolveTodayTasks(tasks: Task[], plan: TodayPlanDay): Task[] {
 
   return [...result, ...eligible.values()];
 }
+
+/** Planned for today and already done: the day's history. */
+export function resolveCompletedToday(tasks: Task[], plan: TodayPlanDay): Task[] {
+  const pins = new Set(rollDay(plan).orderedIds);
+  return tasks.filter(
+    (task) => task.completed && (pins.has(task.id) || isLocalDueToday(task.due_date)),
+  );
+}

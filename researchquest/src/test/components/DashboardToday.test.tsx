@@ -442,4 +442,29 @@ describe("Dashboard Today plan behaviours", () => {
     await act(async () => action.onClick());
     expect(rows()).toEqual(["C", "B", "A"]);
   });
+
+  it("shows a finished day with its history, and a new day next morning (#1031)", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      vi.setSystemTime(new Date(2026, 5, 10, 18, 0, 0));
+      resetStore({ tasks: ["a", "b", "c"].map((id) => fakeTask({ id, title: id.toUpperCase() })) });
+      useTodayPlanStore.setState({ dayKey: "2026-06-10", orderedIds: ["a", "b", "c"], displayOrder: [] });
+      render(<Dashboard />);
+      for (const title of ["A", "B", "C"]) {
+        await act(async () => fireEvent.click(screen.getByRole("checkbox", { name: `Mark complete: ${title}` })));
+      }
+      expect(screen.getByText(/Today's plan is finished/)).toBeInTheDocument();
+      const summary = screen.getByText("Completed today (3)");
+      expect(summary.closest("details")).not.toHaveAttribute("open");
+      expect(screen.getAllByRole("button", { name: /^Reopen /, hidden: true })).toHaveLength(3);
+      act(() => {
+        vi.setSystemTime(new Date(2026, 5, 11, 8, 0, 0));
+        vi.advanceTimersByTime(14 * 60 * 60 * 1000);
+      });
+      expect(screen.queryByText(/^Completed today/)).toBeNull();
+      expect(screen.getByText(/Add what you'll do today/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
