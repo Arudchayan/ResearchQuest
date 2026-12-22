@@ -147,6 +147,16 @@ Deno.test("validateFeedItemCreate normalizes item input", () => {
   assertEquals(result.value?.published_at, "2025-01-02T03:04:05.000Z");
 });
 
+Deno.test("validateFeedItemCreate records that the lead came through the API", () => {
+  const result = validateFeedItemCreate({
+    type: "news",
+    title: "Claimed to be typed in",
+    payload: { captured_manually: true, submitted_via: "form", note: "kept" },
+  });
+
+  assertEquals(result.value?.payload, { note: "kept", submitted_via: "api" });
+});
+
 Deno.test("feed URL validation only allows http(s) URLs", () => {
   assertEquals(isHttpUrl("https://example.com/paper"), true);
   assertEquals(isHttpUrl("http://example.com/paper"), true);

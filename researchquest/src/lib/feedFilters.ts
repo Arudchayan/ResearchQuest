@@ -4,6 +4,7 @@
  * new filter is added here and nowhere else.
  */
 import type { FeedItem, FeedItemStatus, FeedItemType } from "../types/database";
+import { todayKey } from "../utils/time";
 
 export const FEED_ITEM_TYPES = ["paper", "job", "news", "custom"] as const;
 export const FEED_ITEM_STATUSES = [
@@ -20,7 +21,11 @@ export type FeedSourceFilter = string;
 export const FEED_SOURCE_ALL = "all";
 export const FEED_SOURCE_UNATTRIBUTED = "unattributed";
 
+/** The inbox leaves snoozed leads out; the other two show only those kinds. */
+export type FeedView = "inbox" | "pinned" | "snoozed";
+
 export interface FeedFilters {
+  view: FeedView;
   type: FeedTypeFilter;
   status: FeedStatusFilter;
   source: FeedSourceFilter;
@@ -32,6 +37,7 @@ export interface FeedFilters {
 }
 
 export const DEFAULT_FEED_FILTERS: FeedFilters = {
+  view: "inbox",
   type: "all",
   status: "new",
   source: FEED_SOURCE_ALL,
@@ -61,6 +67,7 @@ export function loadFeedFilters(userId: string | undefined): FeedFilters {
       if (typeof value === "string") (filters as Record<string, string>)[key] = value;
     }
     // A value this build does not know would hide everything with no control pressed.
+    if (!["inbox", "pinned", "snoozed"].includes(filters.view)) filters.view = DEFAULT_FEED_FILTERS.view;
     if (!["all", ...FEED_ITEM_TYPES].includes(filters.type)) filters.type = DEFAULT_FEED_FILTERS.type;
     if (!["all", ...FEED_ITEM_STATUSES].includes(filters.status)) filters.status = DEFAULT_FEED_FILTERS.status;
   } catch {
@@ -108,14 +115,37 @@ export function quotePostgrestValue(value: string): string {
 
 type FilterChain = {
   eq: (column: string, value: string) => FilterChain;
+  neq: (column: string, value: string) => FilterChain;
+  gt: (column: string, value: string) => FilterChain;
+  not: (column: string, operator: "is", value: null) => FilterChain;
   is: (column: string, value: null) => FilterChain;
   or: (filters: string) => FilterChain;
 };
 
-export type FeedScope = Partial<FeedFilters> & { userId: string };
+export type FeedScope = Partial<FeedFilters> & {
+  userId: string;
+  /** The database has the pin and snooze columns, so they can be filtered on. */
+  triage?: boolean;
+};
+
+/** A snooze only holds back a lead that is still waiting for a decision. */
+export const isSnoozed = (item: Pick<FeedItem, "snoozed_until" | "status">) =>
+  !!item.snoozed_until && item.snoozed_until > todayKey() &&
+  item.status !== "archived" && item.status !== "promoted";
 
 export function applyFeedItemListFilters<Q>(query: Q, params: FeedScope): Q {
   let next = (query as unknown as FilterChain).eq("user_id", params.userId);
+  if (params.triage) {
+    if (params.view === "pinned") {
+      next = next.not("pinned_at", "is", null);
+    } else if (params.view === "snoozed") {
+      next = next.gt("snoozed_until", todayKey()).neq("status", "archived").neq("status", "promoted");
+    } else {
+      next = next.or(
+        `snoozed_until.is.null,snoozed_until.lte.${todayKey()},status.eq.archived,status.eq.promoted`,
+      );
+    }
+  }
   if (params.type && params.type !== "all") next = next.eq("type", params.type);
   if (params.status && params.status !== "all") next = next.eq("status", params.status);
   if (params.source === FEED_SOURCE_UNATTRIBUTED) {
@@ -155,6 +185,11 @@ function matchesTerm(item: FeedItem, q: string) {
   return pattern.test(item.title) || pattern.test(item.summary ?? "");
 }
 
+function matchesView(item: FeedItem, view: FeedView) {
+  if (view === "pinned") return !!item.pinned_at;
+  return view === "snoozed" ? isSnoozed(item) : !isSnoozed(item);
+}
+
 function matchesDates(item: FeedItem, from: string, to: string) {
   const dated = Date.parse(item.published_at ?? item.created_at);
   const start = dayStart(from);
@@ -164,8 +199,9 @@ function matchesDates(item: FeedItem, from: string, to: string) {
 
 /** The same predicate as `applyFeedItemListFilters`, for rows already here. */
 export function feedItemMatchesFilters(item: FeedItem, filters: Partial<FeedFilters>): boolean {
-  const { type = "all", status = "all", source = FEED_SOURCE_ALL, q = "", from = "", to = "" } = filters;
-  return (type === "all" || item.type === type) &&
+  const { view = "inbox", type = "all", status = "all", source = FEED_SOURCE_ALL, q = "", from = "", to = "" } = filters;
+  return matchesView(item, view) &&
+    (type === "all" || item.type === type) &&
     (status === "all" || item.status === status) &&
     matchesSource(item, source) &&
     matchesTerm(item, q) &&
@@ -173,7 +209,7 @@ export function feedItemMatchesFilters(item: FeedItem, filters: Partial<FeedFilt
 }
 
 /** Words for every filter a write will apply, for the confirmation. */
-export function describeFeedFilters({ type = "all", status = "all", source, q = "", from = "", to = "" }: Partial<FeedFilters>) {
+export function describeFeedFilters({ view, type = "all", status = "all", source, q = "", from = "", to = "" }: Partial<FeedFilters>) {
   const sourceText = !source || source === FEED_SOURCE_ALL
     ? "any source"
     : source === FEED_SOURCE_UNATTRIBUTED
@@ -187,6 +223,7 @@ export function describeFeedFilters({ type = "all", status = "all", source, q = 
         ? `dated ${to} or earlier`
         : "of any date";
   return [
+    ...(view === "pinned" ? ["pinned only"] : view === "snoozed" ? ["snoozed only"] : []),
     type === "all" ? "any type" : `type ${type}`,
     status === "all" ? "any status except archived or promoted" : `status ${status}`,
     sourceText,
