@@ -231,7 +231,8 @@ export interface EntityCrudConfig<
     userId: string,
     payload: Partial<T>,
     snapshot: T | null,
-    extra?: Extra,
+    extra: Extra | undefined,
+    confirmedField: (field: keyof T) => boolean,
   ) => void;
 
   /** Skip the update XP award for payloads this returns false for (e.g. archiving). */
@@ -642,7 +643,8 @@ export function useEntityCrud<
       }
 
       recordBackupChange(cfg.userId);
-      cfg.afterUpdateSuccess?.(cfg.userId, payload, current, extra);
+      cfg.afterUpdateSuccess?.(cfg.userId, payload, current, extra,
+        (field) => tracker.fields.get(String(field))?.confirmed.seq === seq);
       // Pending prepare warning fires after the success path, on success only.
       if (pendingWarning) toast.warning(pendingWarning);
       if (cfg.xpUpdate && (cfg.xpUpdateApplies?.(payload) ?? true)) {

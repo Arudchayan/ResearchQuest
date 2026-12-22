@@ -347,7 +347,7 @@ describe("Project and milestone editing", () => {
 });
 
 describe("demo project note save focus", () => {
-  it.each(["success", "failure", "stay"] as const)("preserves the user's next focus during a delayed save (%s)", async (result) => {
+  it.each(["success", "failure", "leave to body", "leave to body on error", "stay"] as const)("preserves the user's next focus during a delayed save (%s)", async (result) => {
     mode.demo = true;
     projects.mockResolvedValue({ rows: [project("one", "Thesis")], more: false });
     milestones.mockResolvedValue({ rows: [], more: false });
@@ -367,12 +367,22 @@ describe("demo project note save focus", () => {
     save.focus();
     fireEvent.click(save);
     await waitFor(() => expect(lib.setDemoProjectBrief).toHaveBeenCalledTimes(1));
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    expect(save).toHaveFocus();
+    fireEvent.click(save);
+    expect(lib.setDemoProjectBrief).toHaveBeenCalledTimes(1);
+    const leavesToBody = result.startsWith("leave to body");
+    const rejected = result === "failure" || result === "leave to body on error";
     if (result !== "stay") picker.focus();
+    if (leavesToBody) {
+      picker.blur();
+      expect(document.body).toHaveFocus();
+    }
     await act(async () => {
-      if (result === "failure") fail(new Error("Brief save failed"));
+      if (rejected) fail(new Error("Brief save failed"));
       else finish("Draft");
     });
-    expect(screen.getByText(result === "failure" ? "Brief save failed" : "Project brief saved.")).toBeVisible();
-    expect(result === "stay" ? brief : picker).toHaveFocus();
+    expect(screen.getByText(rejected ? "Brief save failed" : "Project brief saved.")).toBeVisible();
+    expect(result === "stay" ? brief : leavesToBody ? document.body : picker).toHaveFocus();
   });
 });

@@ -344,7 +344,7 @@ function OptionalNote({ initial, label, action, notice, onSave }: {
       pending.current = false;
       setSaving(false);
       // A delayed save must not pull focus back from another control.
-      if (form.contains(origin) && (document.activeElement === origin || document.activeElement === document.body)) {
+      if (form.contains(origin) && document.activeElement === origin) {
         input.current?.focus();
       }
     }
@@ -354,7 +354,8 @@ function OptionalNote({ initial, label, action, notice, onSave }: {
     <textarea id={id} ref={input} rows={2} maxLength={PROJECT_BRIEF_LIMIT} readOnly={saving}
       className="w-full rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
       value={draft} onChange={(event) => { setDraft(event.target.value); setFeedback({}); }} />
-    <Button type="submit" size="sm" disabled={saving || !changed}>{action}</Button>
+    <Button type="submit" size="sm" disabled={!saving && !changed} aria-disabled={saving || undefined}
+      className="aria-disabled:opacity-50">{action}</Button>
     {feedback.problem && <p role="alert">{feedback.problem}</p>}
     <p role="status">{feedback.notice}</p>
   </form>;
