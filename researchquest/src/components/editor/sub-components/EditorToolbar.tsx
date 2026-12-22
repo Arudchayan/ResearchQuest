@@ -21,7 +21,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ViewMode } from "../hooks/useMarkdownEditor";
 
 type FormattingOption = "bold" | "italic" | "code" | "list" | "heading";
@@ -250,8 +250,10 @@ function MoreMenu({
   isZenMode,
   toggleZenMode,
 }: MoreMenuProps) {
+  // The languages replace the menu's items: a side submenu does not fit a phone.
+  const [pickingLanguage, setPickingLanguage] = useState(false);
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root onOpenChange={() => setPickingLanguage(false)}>
       <DropdownMenu.Trigger asChild>
         <button
           type="button"
@@ -262,25 +264,29 @@ function MoreMenu({
           <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
         </button>
       </DropdownMenu.Trigger>
-      <ActionMenuContent className="min-w-[220px]">
-        {(later) => (
+      <ActionMenuContent className={pickingLanguage ? CODE_MENU_SIZE : "min-w-[220px]"}>
+        {(later) => pickingLanguage ? (
           <>
-            <MoreMenuItem icon={Link2} label="Insert link" shortcut="Ctrl/Cmd+Shift+K" onSelect={openLinkDialog} />
+            <DropdownMenu.Label className="px-3 py-2 text-caption text-text-tertiary">Code block language</DropdownMenu.Label>
+            <CodeLanguageItems onPick={(language) => later(() => insertCodeBlock(language))()} />
+          </>
+        ) : (
+          <>
+            <MoreMenuItem icon={Link2} label="Insert link" shortcut="Ctrl/Cmd+Shift+K" onSelect={later(openLinkDialog)} />
             <MoreMenuItem icon={Copy} label="Copy Markdown" onSelect={handleCopyMarkdown} />
             <MoreMenuItem icon={ClipboardList} label="Copy Rich Text" onSelect={handleCopyRichText} />
-            <MoreMenuItem icon={Quote} label="Insert Citation" shortcut="Ctrl/Cmd+Shift+R" onSelect={() => setCitationPickerOpen(true)} />
-            <DropdownMenu.Sub>
-              <DropdownMenu.SubTrigger className={MENU_ITEM}>
-                <SquareCode className="h-4 w-4" aria-hidden="true" />
-                <span className="flex-1">Insert code block</span>
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </DropdownMenu.SubTrigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.SubContent className={`${MENU_SURFACE} ${CODE_MENU_SIZE}`}>
-                  <CodeLanguageItems onPick={(language) => later(() => insertCodeBlock(language))()} />
-                </DropdownMenu.SubContent>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Sub>
+            <MoreMenuItem icon={Quote} label="Insert Citation" shortcut="Ctrl/Cmd+Shift+R" onSelect={later(() => setCitationPickerOpen(true))} />
+            <DropdownMenu.Item
+              className={MENU_ITEM}
+              onSelect={(event) => {
+                event.preventDefault();
+                setPickingLanguage(true);
+              }}
+            >
+              <SquareCode className="h-4 w-4" aria-hidden="true" />
+              <span className="flex-1">Insert code block</span>
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </DropdownMenu.Item>
             <MoreMenuItem icon={Search} label="Find and replace" shortcut="Ctrl/Cmd+F" onSelect={later(handleFind)} />
             <MoreMenuItem icon={Download} label="Export to Markdown" onSelect={handleExport} />
             <MoreMenuItem icon={Printer} label="Print Note" onSelect={handlePrint} />

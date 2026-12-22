@@ -8,6 +8,8 @@ import { useAppStore } from "../../store/appStore";
 import { extractYear } from "../../utils/citation";
 import { displayAuthors, parseAuthorName } from "../../utils/authorName";
 import type { Paper } from "../../types/database";
+// The dialog's styles; otherwise only present once the command palette has loaded.
+import "../layout/CommandPalette.css";
 
 interface CitationPickerProps {
   open: boolean;

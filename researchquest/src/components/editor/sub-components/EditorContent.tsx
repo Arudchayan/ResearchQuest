@@ -47,7 +47,8 @@ export default function EditorContent({
       markdown(),
       // Registered up front: the panel would otherwise be appended on first
       // use, and lost on the next render's reconfigure.
-      search(),
+      // At the top, clear of the phone's bottom navigation.
+      search({ top: true }),
       EditorView.contentAttributes.of({ "aria-label": "Note editor" }),
       EditorView.lineWrapping,
       keymap.of([

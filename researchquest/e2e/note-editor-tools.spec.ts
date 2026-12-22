@@ -153,3 +153,20 @@ test("the mobile overflow menu reaches code blocks and find", async ({ page }) =
   await page.getByRole("menuitem", { name: "Find and replace" }).click();
   await expect(page.getByRole("textbox", { name: "Find" })).toBeFocused();
 });
+
+test("dialogs opened from the mobile overflow menu keep the focus", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openNote(page);
+
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Insert link" }).click();
+  await expect(page.getByLabel("URL")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Insert Citation" }).click();
+  const picker = page.getByRole("dialog", { name: "Insert Citation" });
+  await expect(picker.getByRole("combobox")).toBeFocused();
+  await expect(picker).toBeInViewport();
+});

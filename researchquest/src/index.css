@@ -624,3 +624,19 @@ html {
 .prose pre :is(.hljs-number, .hljs-built_in, .hljs-symbol, .hljs-attr) { color: #fcd34d; }
 .prose pre :is(.hljs-title, .hljs-section, .hljs-name) { color: #93c5fd; }
 .prose pre :is(.hljs-comment, .hljs-quote, .hljs-deletion) { color: #a8b3c2; }
+
+/* CodeMirror's find and replace panel: app colours and usable target sizes. */
+.cm-editor .cm-panels { background: var(--bg-elevated); color: var(--text-primary); border-color: var(--border-subtle); }
+.cm-editor .cm-panel.cm-search { font-family: var(--font-sans); font-size: 0.875rem; }
+.cm-editor .cm-panel.cm-search :is(.cm-textfield, .cm-button) {
+  min-height: 2rem;
+  border: 1px solid var(--border-moderate);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: inherit;
+}
+.cm-editor .cm-panel.cm-search [name="close"] { min-width: 2rem; min-height: 2rem; font-size: 1.25rem; }
+@media (pointer: coarse) {
+  .cm-editor .cm-panel.cm-search :is(.cm-textfield, .cm-button, [name="close"]) { min-height: 2.75rem; }
+}
