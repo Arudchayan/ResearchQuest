@@ -25,6 +25,14 @@ import { getTopN } from "../../utils/collections";
 import { navigateToView } from "../../lib/softNavigation";
 import { resolveViewedEntity } from "../../lib/viewedEntity";
 
+const RELATED_TYPE_PLURAL = {
+  note: "Notes",
+  paper: "Papers",
+  idea: "Ideas",
+} as const;
+const RELATED_RETRY_CLASS =
+  "inline-flex min-h-11 shrink-0 items-center rounded-control border border-border-moderate px-3 text-caption font-medium text-text-primary transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 md:min-h-0 md:py-1";
+
 export function RightSidebar() {
   const {
     selectedNote,
@@ -138,7 +146,13 @@ export function RightSidebar() {
     user?.id,
     { enabled: isRightSidebarOpen },
   );
-  const { relatedItems, loading: relatedLoading } = useRelatedItems(
+  const {
+    relatedItems,
+    loading: relatedLoading,
+    error: relatedError,
+    unavailableTypes: relatedUnavailable,
+    refresh: refreshRelated,
+  } = useRelatedItems(
     currentEntityId,
     currentEntityType,
     user?.id,
@@ -410,12 +424,45 @@ export function RightSidebar() {
                 <div className="text-caption text-text-tertiary">
                   Loading...
                 </div>
-              ) : relatedItems.length === 0 ? (
+              ) : relatedError ? (
+                <div className="space-y-2" role="alert">
+                  <p className="text-caption text-text-secondary">
+                    Related items could not be loaded.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void refreshRelated()}
+                    className={RELATED_RETRY_CLASS}
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : relatedItems.length === 0 && relatedUnavailable.length === 0 ? (
                 <div className="text-caption text-text-tertiary" role="status" aria-live="polite">
                   No related items found. Add topics to discover connections.
                 </div>
               ) : (
                 <div className="space-y-2">
+                  {relatedUnavailable.length > 0 && (
+                    <div
+                      className="flex items-center justify-between gap-2 text-caption text-text-secondary"
+                      role="alert"
+                    >
+                      <span>
+                        {relatedUnavailable
+                          .map((type) => RELATED_TYPE_PLURAL[type])
+                          .join(", ")}{" "}
+                        unavailable.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void refreshRelated()}
+                        className={RELATED_RETRY_CLASS}
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
                   {relatedItems.slice(0, 5).map((item) => (
                     <Tooltip key={item.id}>
                       <TooltipTrigger asChild>

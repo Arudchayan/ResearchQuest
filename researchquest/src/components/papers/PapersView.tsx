@@ -35,7 +35,9 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { cn } from "../../lib/utils";
 import * as Dialog from "@radix-ui/react-dialog";
-import type { Paper } from "../../types/database";
+import type { Paper, ReadingStatus } from "../../types/database";
+import { useTopicsStore } from "../../store/topicsStore";
+import { usePaperTopicLinks } from "../../hooks/usePaperTopicLinks";
 import { toast } from "sonner";
 import {
   convertPapersToMarkdown,
@@ -91,6 +93,15 @@ export function PapersView() {
   const [searchInput, setSearchInput] = useState("");
   const [yearFilter, setYearFilter] = useState<PaperYearFilter>(EMPTY_YEAR_FILTER);
   const yearFilterActive = isYearFilterActive(yearFilter);
+  const [statusFilter, setStatusFilter] = useState<ReadingStatus | "all">("all");
+  // "all", "unassigned", or a topic id.
+  const [topicFilter, setTopicFilter] = useState("all");
+  const topics = useTopicsStore((state) => state.topics);
+  const topicVersion = topics.map((t) => `${t.id}:${t.paper_count}`).join(",");
+  const paperTopicLinks = usePaperTopicLinks(userId, topicFilter !== "all", topicVersion);
+  const topicFilterActive = topicFilter !== "all";
+  const statusFilterActive = statusFilter !== "all";
+  const anyFilterActive = yearFilterActive || topicFilterActive || statusFilterActive;
   const [sortOption, setSortOption] = useState<SortOption>("updated_desc");
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [shareDraft, setShareDraft] = useState<PaperShareDraft>();
@@ -227,8 +238,15 @@ export function PapersView() {
       }
     }, [sortOption]),
     useCallback(
-      (paper: Paper) => matchesYearFilter(paper, yearFilter),
-      [yearFilter],
+      (paper: Paper) => {
+        if (!matchesYearFilter(paper, yearFilter)) return false;
+        if (statusFilter !== "all" && paper.status !== statusFilter) return false;
+        if (topicFilter === "all") return true;
+        const memberOf = paperTopicLinks?.get(paper.id);
+        if (topicFilter === "unassigned") return !!paperTopicLinks && !memberOf?.size;
+        return !!memberOf?.has(topicFilter);
+      },
+      [yearFilter, statusFilter, topicFilter, paperTopicLinks],
     ),
   );
 
@@ -254,7 +272,7 @@ export function PapersView() {
     }
 
     const timestamp = new Date().toISOString().split("T")[0];
-    const exportScope = searchQuery.trim() || yearFilterActive ? "filtered" : "all";
+    const exportScope = searchQuery.trim() || anyFilterActive ? "filtered" : "all";
     let content = "";
     let filename = "";
     let type = "";
@@ -309,7 +327,7 @@ export function PapersView() {
           actions={
             <>
               <CollectionExportMenu
-                paperScope={searchQuery.trim() || yearFilterActive ? "filtered" : "all"}
+                paperScope={searchQuery.trim() || anyFilterActive ? "filtered" : "all"}
                 onExport={handleExport}
               />
 
@@ -374,6 +392,44 @@ export function PapersView() {
               <option value="year_asc">Publication Year (Oldest)</option>
             </select>
           </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as ReadingStatus | "all")}
+            className="min-h-11 cursor-pointer rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
+            aria-label="Filter by reading status"
+          >
+            <option value="all">All statuses</option>
+            <option value="To Read">To Read</option>
+            <option value="Reading">Reading</option>
+            <option value="Read">Read</option>
+          </select>
+          <div className="flex items-center gap-1">
+            <select
+              value={topicFilter}
+              onChange={(e) => setTopicFilter(e.target.value)}
+              className="min-h-11 max-w-[200px] cursor-pointer rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
+              aria-label="Filter by topic"
+            >
+              <option value="all">All topics</option>
+              <option value="unassigned">Unassigned</option>
+              {topics.map((topic) => (
+                <option key={topic.id} value={topic.id}>
+                  {topic.name}
+                </option>
+              ))}
+            </select>
+            {topicFilterActive && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setTopicFilter("all")}
+                aria-label="Clear topic filter"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            )}
+          </div>
           <PaperYearFilterControls value={yearFilter} onChange={setYearFilter} />
         </div>
 
@@ -393,19 +449,21 @@ export function PapersView() {
             <EmptyState
               className="py-20"
               icon={<BookOpen className="h-6 w-6" />}
-              title={searchQuery.trim() || yearFilterActive ? "No matches found" : "No papers found"}
+              title={searchQuery.trim() || anyFilterActive ? "No matches found" : "No papers found"}
               description={
-                searchQuery.trim() || yearFilterActive
+                searchQuery.trim() || anyFilterActive
                   ? "Try a different keyword, widen the year range, or clear your filters."
                   : "Start building your library by adding your first research paper."
               }
               action={
-                searchQuery.trim() || yearFilterActive ? (
+                searchQuery.trim() || anyFilterActive ? (
                   <Button
                     type="button"
                     variant="outline"
                     onClick={() => {
                       setYearFilter(EMPTY_YEAR_FILTER);
+                      setStatusFilter("all");
+                      setTopicFilter("all");
                       setSearchInput("");
                       searchInputRef.current?.focus();
                     }}
