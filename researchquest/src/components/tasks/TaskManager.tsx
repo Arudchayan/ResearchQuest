@@ -220,6 +220,13 @@ export function TaskManager() {
     setFilters((current) => ({ ...current, ...patch }));
   }
 
+  const filtered = hasActiveTaskFilters(filters);
+  // The button unmounts with the empty state, so hand focus to the search box.
+  function clearFilters() {
+    changeFilters(DEFAULT_TASK_FILTERS);
+    document.getElementById("task-search-input")?.focus();
+  }
+
   const projectIdsInUse = useMemo(() => {
     const ids = new Set<string>();
     for (const t of tasks) {
@@ -469,7 +476,7 @@ export function TaskManager() {
       />
 
       <div className="border-b border-border-subtle bg-bg-surface p-4 sm:p-6">
-        <TaskProgress tasks={tasks} visible={sortedTasks} filtered={hasActiveTaskFilters(filters)} />
+        <TaskProgress tasks={tasks} visible={sortedTasks} filtered={filtered} />
 
         <TaskToolbar
           filters={filters}
@@ -503,6 +510,7 @@ export function TaskManager() {
           pinnedTodayIds={pinnedTodayIds}
           hasSyncError={Boolean(tasksSyncError)}
           onNewTask={openNewTask}
+          onClearFilters={filtered ? clearFilters : undefined}
           onToggleComplete={handleToggleComplete}
           onEdit={handleEditClick}
           onAssignCategory={(t, category) => void updateTask(t.id, { category })}

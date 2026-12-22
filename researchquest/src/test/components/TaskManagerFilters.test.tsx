@@ -130,3 +130,22 @@ describe("TaskManager export scope", () => {
     expect(toastSuccess).toHaveBeenCalledWith(message);
   });
 });
+
+describe("TaskManager clear filters", () => {
+  it("restores the whole list from a no-results state and focuses search", () => {
+    mount(mixed);
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+    press("completed");
+    fireEvent.change(screen.getByLabelText("Filter by category"), { target: { value: "Writing" } });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search tasks" }), { target: { value: "zzz" } });
+    expect(titles()).toEqual([]);
+
+    press("Clear filters");
+
+    expect(titles()).toEqual(["Task done", "Task h", "Task l", "Task m"]);
+    expect(screen.getByRole("searchbox", { name: "Search tasks" })).toHaveFocus();
+    expect(screen.getByRole("searchbox", { name: "Search tasks" })).toHaveValue("");
+    expect(screen.getByLabelText("Filter by category")).toHaveValue("all");
+    expect(window.location.search).toBe("");
+  });
+});

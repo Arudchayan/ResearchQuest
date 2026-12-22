@@ -15,9 +15,11 @@ export type TaskListProps = Pick<TaskCardProps,
   /** A sync failure has its own notice, so the empty state stays out of its way. */
   hasSyncError: boolean;
   onNewTask: (opener: HTMLElement) => void;
+  /** Set only while a filter or query is narrowing the list. */
+  onClearFilters?: (() => void) | undefined;
 };
 
-export function TaskList({ tasks, query, selectedTaskId, pinnedTodayIds, hasSyncError, onNewTask, onDelete, ...cardProps }: TaskListProps) {
+export function TaskList({ tasks, query, selectedTaskId, pinnedTodayIds, hasSyncError, onNewTask, onClearFilters, onDelete, ...cardProps }: TaskListProps) {
   // Scrolls the deep-linked (selected) task card into view whenever it is
   // attached to the list — covers both initial navigation and re-appearing
   // after a filter/search change. Stable callback: only fires on attach.
@@ -38,10 +40,15 @@ export function TaskList({ tasks, query, selectedTaskId, pinnedTodayIds, hasSync
             : "Create a new task or adjust filters to see more items."
         }
         action={
-          <Button type="button" onClick={(event) => onNewTask(event.currentTarget)}>
-            <Plus aria-hidden="true" />
-            New Task
-          </Button>
+          <>
+            {onClearFilters && (
+              <Button type="button" onClick={onClearFilters}>Clear filters</Button>
+            )}
+            <Button type="button" variant={onClearFilters ? "outline" : "default"} onClick={(event) => onNewTask(event.currentTarget)}>
+              <Plus aria-hidden="true" />
+              New Task
+            </Button>
+          </>
         }
       />
     );
