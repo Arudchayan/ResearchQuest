@@ -162,6 +162,10 @@
         "updated_at": {
           "type": "timestamptz",
           "notNull": false
+        },
+        "archived_at": {
+          "type": "timestamptz",
+          "notNull": false
         }
       },
       "clientOnly": []
@@ -277,6 +281,10 @@
         },
         "updated_at": {
           "type": "timestamptz",
+          "notNull": false
+        },
+        "kind": {
+          "type": "text",
           "notNull": false
         }
       },

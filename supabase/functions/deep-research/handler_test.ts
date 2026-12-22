@@ -49,6 +49,7 @@ Deno.test("deep-research: trims search input and bounds the returned metadata", 
     citationCount: paper.citationCount,
     authors: ["One", "Two", "Three"],
     abstract: "a".repeat(400),
+    abstractStatus: "partial",
   }]);
   ok(data.suggestedKeywords.length > 0);
 });

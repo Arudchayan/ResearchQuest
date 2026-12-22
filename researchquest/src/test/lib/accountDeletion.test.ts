@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteOwnAccount } from "../../lib/accountDeletion";
+import { readNoteDraft, writeNoteDraft } from "../../utils/noteDraft";
 import { cacheKeyForList, readListCache, writeListCache } from "../../lib/idbCache";
 
 const auth = vi.hoisted(() => ({
@@ -58,5 +59,25 @@ describe("account deletion client", () => {
     await expect(deleteOwnAccount("old-user", "DELETE", "synthetic")).rejects.toThrow("session changed");
     expect(auth.invoke).not.toHaveBeenCalled();
     expect(auth.signOut).not.toHaveBeenCalled();
+  });
+
+  it("removes only the deleted owner's unsaved note drafts, even if sign-out fails", async () => {
+    writeNoteDraft("owner", "note-1", { title: "Mine", content: "private text" });
+    writeNoteDraft("owner", "note-2", { title: "Mine too", content: "private text" });
+    writeNoteDraft("owner-2", "note-1", { title: "Theirs", content: "keep" });
+    auth.getSession.mockResolvedValue(session("owner"));
+    auth.signOut.mockImplementation(async () => {
+      // An editor closing during sign-out writes one more draft.
+      writeNoteDraft("owner", "note-3", { title: "Late", content: "private text" });
+      return { error: new Error("offline") };
+    });
+    auth.invoke.mockResolvedValueOnce({ data: null, error: new Error("not confirmed") });
+    await expect(deleteOwnAccount("owner", "DELETE", "synthetic")).rejects.toThrow("could not be confirmed");
+    expect(readNoteDraft("owner", "note-1")?.content).toBe("private text");
+
+    auth.invoke.mockResolvedValue({ data: { deleted: true }, error: null });
+    await expect(deleteOwnAccount("owner", "DELETE", "synthetic")).resolves.toEqual({ localCleanupFailed: true });
+    expect(Object.keys(localStorage).filter((key) => key.includes(":owner:"))).toEqual([]);
+    expect(readNoteDraft("owner-2", "note-1")?.content).toBe("keep");
   });
 });

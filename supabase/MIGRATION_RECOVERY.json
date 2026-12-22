@@ -101,6 +101,14 @@
     "1796914100_promote_feed_item_transaction.sql": {
       "decision": "forward-only",
       "recovery": "Adds one function, promote_feed_item. Deploy an API gateway that no longer calls it, then DROP FUNCTION in a new forward migration; rows it promoted are user data and stay."
+    },
+    "1796914300_notes_archived_at.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds the nullable notes.archived_at column. To undo, deploy a client that does not write it, then DROP COLUMN in a new forward migration; archived notes become active again and no note is removed."
+    },
+    "1796914600_topic_kind_memo_pins.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds nullable columns only: topics.kind, topic_papers.memo, and pinned_at on topic_papers, topic_notes and topic_ideas, with two CHECK constraints. Older clients ignore them and the current client falls back without them, so deploy the previous client to back out. Dropping the columns in a new forward migration would delete the kinds, rationales and pins users saved."
     }
   }
 }
