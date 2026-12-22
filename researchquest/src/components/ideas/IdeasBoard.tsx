@@ -1,8 +1,11 @@
 import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useAppStore } from "../../store/appStore";
 import { cn } from "../../lib/utils";
+import { consumeComposeIntent } from "../../lib/composeIntent";
+import { subscribeSoftNavigation } from "../../lib/softNavigation";
+import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { IdeaBoardLayout } from "./IdeaBoardLayout";
 import { IdeaBulkBar, IdeaPinnedShortlist } from "./IdeaBoardExtras";
@@ -60,6 +63,22 @@ export function IdeasBoard() {
 
   const actions = useIdeaBoardActions(userId);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
+  const createFocus = useDialogFocusReturn();
+  const { remember: rememberCreateOpener } = createFocus;
+  useEffect(() => {
+    const openRequestedComposer = () => {
+      if (!consumeComposeIntent()) return;
+      rememberCreateOpener(null);
+      setIsCreateDialogOpen(true);
+    };
+    openRequestedComposer();
+    const unsubscribe = subscribeSoftNavigation(openRequestedComposer);
+    window.addEventListener("popstate", openRequestedComposer);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("popstate", openRequestedComposer);
+    };
+  }, [rememberCreateOpener]);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortOption, setSortOption] = useState<IdeaSortOption>("updated_desc");
   const searchableIdeas = useMemo(() => buildSearchIndex(ideas), [ideas]);
@@ -112,7 +131,10 @@ export function IdeasBoard() {
           actions={
             <IdeaBoardHeaderActions
               onExport={(format) => exportBoardIdeas(exportIdeas, format)}
-              onCreate={() => setIsCreateDialogOpen(true)}
+              onCreate={(event) => {
+                createFocus.remember(event.currentTarget);
+                setIsCreateDialogOpen(true);
+              }}
             />
           }
         />
@@ -201,6 +223,7 @@ export function IdeasBoard() {
       <IdeaBoardCreateDialog
         isCreateDialogOpen={isCreateDialogOpen}
         setIsCreateDialogOpen={setIsCreateDialogOpen}
+        onCloseAutoFocus={createFocus.restore}
         createIdea={actions.createIdea}
       />
       <IdeaStageReviewDialog

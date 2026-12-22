@@ -185,6 +185,21 @@ export function clearPersistedDemoTables(): void {
 /** Replace in-memory tables with the first-run seed without touching storage. */
 export function resetDemoTablesToSeed(): void {
   assignTables(buildDemoTables());
+  // The reset is deliberate, so do not re-adopt whatever storage still holds.
+  try {
+    lastDemoSnapshot = typeof localStorage === "undefined" ? null : localStorage.getItem(DEMO_TABLES_STORAGE_KEY);
+  } catch {
+    lastDemoSnapshot = null;
+  }
+}
+
+/**
+ * Adopt a snapshot another same-profile tab saved since this tab last read or
+ * wrote storage, so a stale tab never overwrites that work with its old copy.
+ */
+function syncTablesFromNewerSnapshot(): void {
+  const newer = readPersistedTables(true);
+  if (newer) assignTables(newer);
 }
 
 /** Simulate a document reload: hydrate in-memory tables from localStorage. */
@@ -859,7 +874,9 @@ class DemoQuery {
           id: input.id ?? generateId(this.tableName),
           ...(this.tableName === "focus_sessions" ? { completed_at: input.completed_at ?? now } : {}),
           created_at: input.created_at ?? now,
-          updated_at: now,
+          // Like the database: only the UPDATE trigger stamps updated_at, so an
+          // inserted row (for example a backup restore) keeps the value it carries.
+          updated_at: existing ? now : typeof input.updated_at === "string" ? input.updated_at : now,
         };
 
         if (existing) {
@@ -953,6 +970,7 @@ class DemoQuery {
   ): Promise<TResult1 | TResult2> {
     return new Promise((resolve, reject) => {
       try {
+        syncTablesFromNewerSnapshot();
         const result = this.execute();
         if (this.operation !== "read") persistDemoTables();
         resolve(result as QueryResult);
@@ -1294,6 +1312,7 @@ export const demoSupabase = {
     return new DemoQuery(tableName);
   },
   rpc(functionName: string, args: Record<string, unknown> = {}) {
+    syncTablesFromNewerSnapshot();
     const permissionDenied = {
       data: null,
       error: { message: "permission denied", code: "42501" },
@@ -1473,11 +1492,6 @@ export const demoSupabase = {
     if (functionName === "save_idea_with_links") {
       if (String(args.p_user_id ?? "") !== DEMO_USER_ID) {
         return Promise.resolve(permissionDenied);
-      }
-      if (args.p_idea_id) {
-        // Merge an edit into the latest demo snapshot, not the tab’s stale copy.
-        const newerTables = readPersistedTables(true);
-        if (newerTables) assignTables(newerTables);
       }
       const ideas = (tables.ideas ??= []);
       const now = new Date().toISOString();
