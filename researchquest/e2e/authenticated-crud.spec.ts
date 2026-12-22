@@ -155,6 +155,9 @@ test.describe("ideas CRUD", () => {
 
   test("capture, advance, and delete an idea", async ({ page }) => {
     const title = `E2E Idea ${Date.now()}`;
+    // The board also announces moves by title in a visually hidden status, so
+    // target the card heading rather than any text match.
+    const card = page.getByRole("heading", { name: title });
 
     await gotoDemoView(page, "/ideas");
     await page.getByRole("button", { name: "Create a new idea" }).click();
@@ -164,7 +167,7 @@ test.describe("ideas CRUD", () => {
       .fill("Hypothesis created by the PR22 e2e suite.");
     await page.getByRole("button", { name: "Create Idea" }).click();
 
-    await expect(page.getByText(title).first()).toBeVisible({
+    await expect(card.first()).toBeVisible({
       timeout: 15_000,
     });
 
@@ -175,7 +178,7 @@ test.describe("ideas CRUD", () => {
       .getByRole("button", { name: "Advance idea to next stage" })
       .first()
       .click();
-    await expect(page.getByText(title).first()).toBeVisible({
+    await expect(card.first()).toBeVisible({
       timeout: 15_000,
     });
 
@@ -183,7 +186,7 @@ test.describe("ideas CRUD", () => {
     for (let index = 0; index < 3; index++) {
       const deletes = page.getByRole("button", { name: `Delete ${title}` });
       if ((await deletes.count()) === 0) break;
-      await page.getByText(title).first().hover();
+      await card.first().hover();
       await deletes.first().click();
       await expect(
         page.getByRole("heading", { name: "Delete idea" }),
@@ -193,7 +196,7 @@ test.describe("ideas CRUD", () => {
     await expect(page.getByText("Idea deleted").first()).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page.getByText(title)).toHaveCount(0);
+    await expect(card).toHaveCount(0);
   });
 });
 

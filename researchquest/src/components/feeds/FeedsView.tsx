@@ -236,12 +236,14 @@ function FeedHeaderActions({
 function FeedArchiveMatching({
   olderThanDays,
   onOlderThanDaysChange,
+  invalid,
   onArchive,
   disabled,
   archiving,
 }: {
   olderThanDays: string;
   onOlderThanDaysChange: (next: string) => void;
+  invalid: boolean;
   onArchive: () => void;
   disabled: boolean;
   archiving: boolean;
@@ -258,6 +260,8 @@ function FeedArchiveMatching({
           onChange={(event) => onOlderThanDaysChange(event.target.value)}
           placeholder="days"
           aria-label="Archive items older than N days"
+          aria-invalid={invalid}
+          aria-describedby={invalid ? "feed-archive-age-error" : undefined}
           className="w-16 rounded-lg border border-border-moderate bg-bg-surface px-2 py-1 text-caption text-text-primary shadow-sm"
         />
         days
@@ -271,6 +275,11 @@ function FeedArchiveMatching({
         <Archive className="h-3.5 w-3.5" aria-hidden="true" />
         {archiving ? "Archiving…" : "Archive all matching"}
       </button>
+      {invalid && (
+        <p id="feed-archive-age-error" role="alert" className="basis-full text-caption text-destructive">
+          Enter a whole number of days, 1 or more, or clear the field to archive matching items of any age.
+        </p>
+      )}
     </div>
   );
 }
@@ -321,9 +330,18 @@ function FeedItemsFooter({
   );
 }
 
-function parseOlderThanDays(text: string): number | null {
-  const parsed = text.trim() === "" ? null : Number(text);
-  return parsed != null && Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+type OlderThanDays =
+  | { kind: "any" }
+  | { kind: "days"; days: number }
+  | { kind: "invalid" };
+
+/** A blank field means every age; anything else must be a whole number of days >= 1. */
+function parseOlderThanDays(text: string): OlderThanDays {
+  if (text.trim() === "") return { kind: "any" };
+  const parsed = Number(text);
+  return Number.isInteger(parsed) && parsed >= 1
+    ? { kind: "days", days: parsed }
+    : { kind: "invalid" };
 }
 
 export function FeedsView() {
@@ -346,6 +364,7 @@ export function FeedsView() {
     refreshFeedItems,
     retryFeedItems,
     archiveFeedItem,
+    restoreFeedItem,
     markFeedItemTriaged,
     promoteFeedItem,
     previewFeedPromotion,
@@ -363,8 +382,10 @@ export function FeedsView() {
     useFeedPromotionFlow({ previewFeedPromotion, promoteFeedItem });
   const missingDestinations = useFeedPromotionDestinations(userId, items);
 
+  const olderThan = parseOlderThanDays(olderThanDays);
   const handleArchiveAllMatching = () => {
-    void archiveMatchingFeedItems(parseOlderThanDays(olderThanDays));
+    if (olderThan.kind === "invalid") return;
+    void archiveMatchingFeedItems(olderThan.kind === "days" ? olderThan.days : null);
   };
 
   const canArchiveMatching =
@@ -438,8 +459,9 @@ export function FeedsView() {
               <FeedArchiveMatching
                 olderThanDays={olderThanDays}
                 onOlderThanDaysChange={setOlderThanDays}
+                invalid={olderThan.kind === "invalid"}
                 onArchive={handleArchiveAllMatching}
-                disabled={archiving || loading}
+                disabled={archiving || loading || olderThan.kind === "invalid"}
                 archiving={archiving}
               />
             )}
@@ -474,6 +496,7 @@ export function FeedsView() {
                     sourcesLoaded,
                   )}
                   onArchive={archiveFeedItem}
+                  onRestore={restoreFeedItem}
                   onMarkTriaged={markFeedItemTriaged}
                   destination={feedDestinationOf(item, missingDestinations)}
                   onPromote={(itemId, target) => void requestPromotion({ id: itemId }, target)}
