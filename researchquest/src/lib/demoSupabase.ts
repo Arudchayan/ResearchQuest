@@ -945,7 +945,7 @@ const demoAuth = {
 };
 
 const demoFunctions = {
-  async invoke(functionName: string, options?: { body?: unknown }) {
+  async invoke(functionName: string, options?: { body?: unknown; signal?: AbortSignal }) {
     const body = (options?.body ?? {}) as Record<string, unknown>;
 
     if (functionName === "fetch-paper") {
@@ -996,7 +996,9 @@ const demoFunctions = {
         }
         let paper;
         try {
-          paper = await lookupDoiFromCrossref(doi);
+          paper = await lookupDoiFromCrossref(doi, (url, init) =>
+            fetch(url, { ...init, signal: options?.signal }),
+          );
         } catch (err) {
           if (!(err instanceof PaperLookupError)) throw err;
           return {

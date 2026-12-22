@@ -104,8 +104,9 @@ async function readFunctionError(error: unknown) {
  */
 async function invokeFetchPaper<T>(
   body: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<FunctionErrorPayload<T> | null> {
-  const response = await supabase.functions.invoke("fetch-paper", { body });
+  const response = await supabase.functions.invoke("fetch-paper", { body, signal });
   const payload = getFunctionPayload<T>(response.data);
   const failure = response.error
     ? await readFunctionError(response.error)
@@ -512,7 +513,7 @@ export function usePapers(userId: string | undefined) {
   const { error, setError, setItems } = crud;
 
   const searchPaperByDOI = useCallback(
-    async (doi: string): Promise<CrossrefPaper | null> => {
+    async (doi: string, signal?: AbortSignal): Promise<CrossrefPaper | null> => {
       if (!doi.trim()) {
         setError("Please enter a DOI to search");
         return null;
@@ -521,7 +522,7 @@ export function usePapers(userId: string | undefined) {
       const requestedDoi = normalizeDoi(doi);
       const payload = await invokeFetchPaper<CrossrefPaper>({
         doi: requestedDoi || doi.trim(),
-      });
+      }, signal);
       const paper = payload?.data ?? null;
       if (paper?.doi && requestedDoi && !doisMatch(paper.doi, requestedDoi)) {
         throw new Error("DOI lookup returned a different paper");
@@ -535,6 +536,7 @@ export function usePapers(userId: string | undefined) {
     async (
       query: string,
       options: PaperSearchOptions = {},
+      signal?: AbortSignal,
     ): Promise<CrossrefPaper[]> => {
       if (!query.trim()) {
         setError("Please enter a search query");
@@ -546,7 +548,7 @@ export function usePapers(userId: string | undefined) {
         rows: options.rows,
         sort: options.sort,
         order: options.order,
-      });
+      }, signal);
       return payload?.data ?? [];
     },
     [setError],

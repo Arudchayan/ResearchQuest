@@ -211,9 +211,36 @@ describe("AddPaperView Component", () => {
       await userEvent.click(searchButton);
 
       await waitFor(() => {
-        expect(mockSearchByDOI).toHaveBeenCalledWith("10.1234/test.doi");
+        expect(mockSearchByDOI).toHaveBeenCalledWith("10.1234/test.doi", expect.any(AbortSignal));
         expect(screen.getByText(mockCrossrefPaper.title)).toBeInTheDocument();
       });
+    });
+
+    it("cancels a stalled lookup, keeps the query and takes only the next answer", async () => {
+      const resolvers: Array<(paper: CrossrefPaper) => void> = [];
+      mockSearchByDOI.mockImplementation(
+        () => new Promise<CrossrefPaper>((resolve) => resolvers.push(resolve)),
+      );
+      const user = userEvent.setup();
+      render(
+        <TooltipProvider>
+          <AddPaperView onAdd={mockOnAdd} searchByDOI={mockSearchByDOI} searchByQuery={mockSearchByQuery} />
+        </TooltipProvider>,
+      );
+      const input = screen.getByLabelText(/enter doi/i);
+
+      await user.type(input, "10.1234/stalled{Enter}");
+      await user.click(screen.getByRole("button", { name: "Cancel lookup" }));
+      expect(mockSearchByDOI.mock.calls[0]![1].aborted).toBe(true);
+      expect(input).toHaveValue("10.1234/stalled");
+      expect(input).toHaveFocus();
+      expect(screen.queryByText(/no paper matched/i)).not.toBeInTheDocument();
+
+      await user.keyboard("{Enter}");
+      await act(async () => resolvers[0]!({ ...mockCrossrefPaper, title: "Late answer" }));
+      expect(screen.queryByText("Late answer")).not.toBeInTheDocument();
+      await act(async () => resolvers[1]!(mockCrossrefPaper));
+      expect(screen.getByText(mockCrossrefPaper.title)).toBeInTheDocument();
     });
 
     it("should handle Enter key for DOI search", async () => {
@@ -231,7 +258,7 @@ describe("AddPaperView Component", () => {
       await userEvent.type(doiInput, "10.1234/test.doi{Enter}");
 
       await waitFor(() => {
-        expect(mockSearchByDOI).toHaveBeenCalledWith("10.1234/test.doi");
+        expect(mockSearchByDOI).toHaveBeenCalledWith("10.1234/test.doi", expect.any(AbortSignal));
       });
     });
 
@@ -445,7 +472,7 @@ describe("AddPaperView Component", () => {
           rows: 10,
           sort: "score",
           order: "desc",
-        });
+        }, expect.any(AbortSignal));
         expect(screen.getAllByText(mockCrossrefPaper.title)).not.toHaveLength(
           0,
         );
