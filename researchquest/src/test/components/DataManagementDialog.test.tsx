@@ -51,6 +51,8 @@ const mockCount = vi.fn<(table: string, ids: string[]) => Promise<{
 vi.mock("../../lib/supabase", () => ({
   get isDemoMode() { return modes.demo; },
   supabase: {
+    // No restore RPC on this mock, so imports take the per-table writer.
+    rpc: async () => ({ data: null, error: { code: "PGRST202" } }),
     from: (table: string) => ({
       select: () => ({
         in: (_column: string, ids: string[]) => mockCount(table, ids),
@@ -562,6 +564,24 @@ describe("DataManagementDialog", () => {
     expect(screen.getByText("Upload Backup File")).toBeVisible();
     expect(screen.queryByText(/Checking the backup/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Select backup file" })).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("parses the chosen file once and writes the selected rows without building a second file", async () => {
+    const parse = vi.spyOn(JSON, "parse");
+    mockUpsert.mockImplementation(async (rows: unknown[]) => ({ error: null, count: rows.length }));
+    const user = await uploadBackup({ notes: [{ id: "new-note" }, { id: "other-note" }], papers: [{ id: "left-out", title: "x" }] });
+    const importButton = await screen.findByRole("button", { name: "Import 3 new records" });
+    await user.click(screen.getByRole("checkbox", { name: /Papers/ }));
+    const OriginalFile = globalThis.File;
+    const built = vi.fn();
+    vi.stubGlobal("File", class extends OriginalFile { constructor(...args: ConstructorParameters<typeof OriginalFile>) { super(...args); built(); } });
+    await user.click(importButton);
+    expect(await screen.findByText("Import complete")).toBeVisible();
+    vi.unstubAllGlobals();
+    expect(parse.mock.calls.filter(([text]) => String(text).includes('"appName"'))).toHaveLength(1);
+    expect(built).not.toHaveBeenCalled();
+    expect(mockUpsert.mock.calls.map(([rows]) => rows.map(({ id }: { id: string }) => id))).toEqual([["new-note", "other-note"]]);
+    parse.mockRestore();
   });
 
   it("checks a copied file on the health tab without asking the workspace anything", async () => {

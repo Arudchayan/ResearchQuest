@@ -14,7 +14,7 @@ import { clearBackedUpResearchData, downloadClearBackup, type ClearBackupReceipt
 import { checkBackupIntegrity, type BackupIntegrity } from "../../utils/backupIntegrity";
 import { countBackupConflicts } from "../../utils/backupConflictCount";
 import { findEligibleTopicLinks } from "../../utils/backupTopicLinks";
-import { importData } from "../../utils/import";
+import { importBackup } from "../../utils/import";
 import { readBackupForPreview, summarizeBackup, type BackupData, type BackupHealth } from "../../utils/backupHealth";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ErrorFallback } from "../ui/ErrorFallback";
@@ -350,7 +350,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
         payload.researchProjects = [];
         payload.researchMilestones = [];
       }
-      const result = await importData(new File([JSON.stringify(payload)], "import.json", { type: "application/json" }), user.id);
+      const result = await importBackup(payload, user.id);
       if (generation !== ownerGeneration.current) return;
       if (!result.success) {
         setValidationMessage(result.error ?? "Backup import failed.");

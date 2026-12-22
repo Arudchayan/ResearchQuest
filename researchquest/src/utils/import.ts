@@ -98,6 +98,7 @@ async function prepareImportedTasks(data: ExportData, userId: string, canWriteCh
   });
 }
 
+/** Raw-file adapter: size limit, read and parse, then the same writer. */
 export async function importData(
   file: File,
   userId: string,
@@ -124,6 +125,17 @@ export async function importData(
     return { success: false, error: "Invalid JSON file" };
   }
 
+  return importBackup(parsed, userId);
+}
+
+/**
+ * Validate an already parsed backup and write it. The rows are only read, so a
+ * caller can pass the preview's objects without serialising them again.
+ */
+export async function importBackup(
+  parsed: unknown,
+  userId: string,
+): Promise<ImportDataResult> {
   const validated = validateImportPayload(parsed);
   if (validated.ok === false) {
     toast.error(validated.error);
