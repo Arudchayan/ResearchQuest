@@ -390,6 +390,7 @@ function ProjectList({ owner }: { owner: string }) {
   const editable = canEditResearchProjects();
   const [selected, setSelected] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [nameFilter, setNameFilter] = useState("");
   const [problem, setProblem] = useState("");
   const [load] = useState(() => () => readResearchProjects(owner));
   const { state, retry, update } = useRead(load);
@@ -438,18 +439,25 @@ function ProjectList({ owner }: { owner: string }) {
   if (state.status === "error") return <LoadProblem resource="projects" retry={retry} />;
   const { rows, more } = state.data;
   const project = rows.find((item) => item.id === selected);
-  const filtered = statusFilter ? rows.filter((item) => item.status === statusFilter) : rows;
+  const query = nameFilter.trim().toLowerCase();
+  const filtered = rows.filter((item) =>
+    (!statusFilter || item.status === statusFilter) && (!query || item.name.toLowerCase().includes(query)),
+  );
   const keepOpen = project && !filtered.includes(project);
   return <>
     {rows.length ? <>
       {isDemoMode && <>
+        <label className="block">Filter projects by name
+          <input type="search" maxLength={160} value={nameFilter} onChange={(event) => setNameFilter(event.target.value)}
+            className="block w-full rounded-control border border-border-moderate bg-bg-surface px-2 py-1" />
+        </label>
         <label>Filter projects by status <select value={statusFilter}
           onChange={(event) => setStatusFilter(event.target.value)}
           className="rounded-control border border-border-moderate bg-bg-surface px-2 py-1">
           <option value="">All statuses</option>
           {Object.entries(projectStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        {statusFilter && !filtered.length && <p role="status">No matches in this list.</p>}
+        {(statusFilter || query) && !filtered.length && <p role="status">No matches in this list.</p>}
       </>}
       <label className="block font-medium" htmlFor={projectLabel}>Research project</label>
       <select ref={projectPicker} id={projectLabel} className="w-full rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
