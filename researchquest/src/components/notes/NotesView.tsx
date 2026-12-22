@@ -12,6 +12,7 @@ import { parseRoute } from "../../lib/router";
 import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { NotesSidebar, type NoteFocusRequest } from "./NotesSidebar";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
+import { PinOffline } from "../offline/OfflinePins";
 
 export function NotesView() {
   const { selectedNote, setSelectedNote, userId, notesSyncError } = useAppStore(
@@ -169,7 +170,11 @@ export function NotesView() {
       <section ref={editorRef} tabIndex={-1} className={`min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-bg-base lg:flex ${isMobileEditorOpen ? "flex" : "hidden"}`} aria-label="Note editor">
         {!selectedNote && <SyncErrorNotice error={notesSyncError} className="m-4 shrink-0 lg:hidden" />}
         {selectedNote ? (
-          <MarkdownEditor key={selectedNote.id} onBackToList={handleBackToList} />
+          <>
+            <MarkdownEditor key={selectedNote.id} onBackToList={handleBackToList} />
+            {/* After the editor, so keyboard order into it is unchanged. */}
+            <div className="shrink-0 px-4 py-1"><PinOffline kind="note" record={selectedNote} /></div>
+          </>
         ) : (
           <EditorPlaceholder onBackToList={handleBackToList} unavailable={noteUnavailable && isMobileEditorOpen} />
         )}
