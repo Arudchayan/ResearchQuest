@@ -6,7 +6,7 @@ import { BookOpen, Search } from "lucide-react";
 import { usePapers } from "../../hooks/usePapers";
 import { useAppStore } from "../../store/appStore";
 import { extractYear } from "../../utils/citation";
-import { parseAuthorName } from "../../utils/authorName";
+import { displayAuthors, parseAuthorName } from "../../utils/authorName";
 import type { Paper } from "../../types/database";
 
 interface CitationPickerProps {
@@ -100,14 +100,14 @@ export function CitationPicker({
           {papers.map((paper) => (
             <Command.Item
               key={paper.id}
-              value={`${paper.title} ${paper.authors?.join(" ") || ""} ${extractYear(paper.publication_date)}`}
+              value={`${paper.title} ${displayAuthors(paper.authors ?? [])} ${extractYear(paper.publication_date)}`}
               onSelect={() => handleSelect(paper)}
             >
               <BookOpen className="w-4 h-4 text-primary-500 shrink-0" />
               <div className="flex flex-col overflow-hidden">
                 <span className="truncate font-medium">{paper.title}</span>
                 <span className="text-xs text-text-tertiary truncate">
-                  {paper.authors?.join(", ") || "Unknown Author"} •{" "}
+                  {displayAuthors(paper.authors ?? []) || "Unknown Author"} •{" "}
                   {extractYear(paper.publication_date)}
                 </span>
               </div>

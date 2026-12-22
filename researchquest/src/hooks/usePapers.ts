@@ -19,6 +19,7 @@ import {
   PAPER_DOI_ALREADY_IN_LIBRARY,
 } from "../utils/paperUtils";
 import { normalizePaperWorkType } from "../utils/paperWorkType";
+import { displayAuthors } from "../utils/authorName";
 import { LOOKUP_UNAVAILABLE } from "../utils/paperLookupError";
 import { logger } from "../utils/logger";
 import { useAppStore } from "../store/appStore";
@@ -155,7 +156,7 @@ async function createReadingTaskForPaper(
     const { error } = await supabase.from("tasks").insert({
       user_id: userId,
       title: `Read: ${paperTitle}`,
-      description: `Review and take notes on this paper. ${paper.authors.length > 0 ? `Authors: ${paper.authors.slice(0, 3).join(", ")}${paper.authors.length > 3 ? ", et al." : ""}` : ""}`,
+      description: `Review and take notes on this paper. ${paper.authors.length > 0 ? `Authors: ${displayAuthors(paper.authors.slice(0, 3))}${paper.authors.length > 3 ? ", et al." : ""}` : ""}`,
       priority: "medium",
       category: "Reading",
       due_date: dueDateString,
