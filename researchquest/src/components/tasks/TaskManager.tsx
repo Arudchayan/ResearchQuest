@@ -22,6 +22,8 @@ import type { TaskFilter, SortOption } from "./taskTypes";
 import { DEFAULT_TASK_FILTERS, hasActiveTaskFilters, matchesTaskFilters, type TaskFilters } from "./taskFilters";
 import { EMPTY_TASK_FORM, duplicateTaskForm, taskFormValues, type TaskFormValues } from "./taskForm";
 import { TaskFormFields } from "./TaskFormFields";
+import { ComposerNotices, SaveAndAddAnother } from "./ComposerExtras";
+import { LessonNotice } from "./LessonNotice";
 import { TaskToolbar } from "./TaskToolbar";
 import { TaskProgress } from "./TaskProgress";
 import { TaskExportMenu } from "./TaskExportMenu";
@@ -51,21 +53,6 @@ const NO_PINS: string[] = [];
 function taskFilterFromUrl(url: URL): TaskFilter {
   const value = url.searchParams.get("filter");
   return value === "pending" || value === "completed" || value === "overdue" ? value : "all";
-}
-
-function LessonNotice({ text, actions, className = "" }: {
-  text: string;
-  actions: ReadonlyArray<readonly [string, () => void]>;
-  className?: string;
-}) {
-  return (
-    <div role="status" className={`flex flex-wrap items-center gap-2 rounded-control border border-border-moderate bg-bg-elevated px-3 py-2 text-small text-text-secondary ${className}`}>
-      <p className="min-w-0 flex-1">{text}</p>
-      {actions.map(([label, onClick], index) => (
-        <Button key={label} type="button" size="sm" variant={index ? "outline" : "default"} onClick={onClick}>{label}</Button>
-      ))}
-    </div>
-  );
 }
 
 export function TaskManager() {
@@ -584,39 +571,16 @@ export function TaskManager() {
           {taskSaveError && (
             <p role="alert" className="text-small text-destructive">{taskSaveError}</p>
           )}
-          {pendingHandoff && (
-            <LessonNotice
-              text={`New lesson waiting: ${pendingHandoff.title}`}
-              actions={[["Replace my draft", () => openHandoff(pendingHandoff)], ["Keep my draft", () => setPendingHandoff(null)]]}
-            />
-          )}
-          {existingLessonTask && (
-            <LessonNotice
-              text={`Already queued: ${existingLessonTask.title}`}
-              actions={[
-                ["Open existing task", () => { setShowAddModal(false); handleEditClick(existingLessonTask); }],
-                ...(duplicateBlocked ? [["Create another anyway", () => setAllowDuplicateLesson(true)] as const] : []),
-              ]}
-            />
-          )}
-          {isLearningHandoff && !editingTask && (
-            <p className="rounded-control border border-border-subtle bg-bg-elevated px-3 py-2 text-small text-text-secondary">
-              Started from Learning Atlas.{" "}
-              <a
-                href={learningReturnUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-medium text-primary-500 underline underline-offset-2"
-              >
-                Back to lesson
-              </a>
-            </p>
-          )}
-          {duplicateOf !== null && (
-            <p className="text-small text-text-secondary">
-              Copy of “{duplicateOf}”. It starts incomplete with no due date.
-            </p>
-          )}
+          <ComposerNotices
+            pendingHandoff={pendingHandoff}
+            onReplaceDraft={openHandoff}
+            onKeepDraft={() => setPendingHandoff(null)}
+            existingLessonTask={existingLessonTask}
+            onOpenExisting={(task) => { setShowAddModal(false); handleEditClick(task); }}
+            onCreateAnyway={duplicateBlocked ? () => setAllowDuplicateLesson(true) : undefined}
+            lessonLink={isLearningHandoff && !editingTask ? learningReturnUrl : null}
+            duplicateOf={duplicateOf}
+          />
           <TaskFormFields
             values={form}
             onChange={changeForm}
@@ -628,20 +592,11 @@ export function TaskManager() {
           />
           {checklistAvailable && <SubtaskEditor value={form.subtasks} onChange={(subtasks) => changeForm({ subtasks })} disabled={isSubmitting} />}
           {!editingTask && (
-            <>
-              <p role="status" className="text-small text-text-secondary empty:sr-only">
-                {savedTitle && `Saved “${savedTitle}”. Add the next task.`}
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full"
-                disabled={!form.title.trim() || isSubmitting || duplicateBlocked}
-                onClick={() => void handleAddTask(true)}
-              >
-                Save and add another
-              </Button>
-            </>
+            <SaveAndAddAnother
+              savedTitle={savedTitle}
+              disabled={!form.title.trim() || isSubmitting || duplicateBlocked}
+              onClick={() => void handleAddTask(true)}
+            />
           )}
         </div>
       </FormDialog>
