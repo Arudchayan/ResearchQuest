@@ -10,8 +10,7 @@ import type {
   TopicQuestWithTopic,
 } from "../types/database";
 import { useShallow } from "zustand/react/shallow";
-import { isMissingColumn } from "../lib/topicConnectedWork";
-import { isTopicKind, useTopicKindStore, type TopicKind } from "../store/topicKindStore";
+import { isMissingColumn, isTopicKind, useTopicKindStore, type TopicKind } from "../store/topicKindStore";
 
 interface TopicRow extends TopicWithCounts {
   topic_notes?: { count: number | null }[];

@@ -1,5 +1,6 @@
 import { supabase } from "./supabase";
 import { logger } from "../utils/logger";
+import { isMissingColumn } from "../store/topicKindStore";
 import { deriveTitleFromMarkdown } from "../utils/text";
 import type {
   Idea,
@@ -44,11 +45,6 @@ export const PAPER_ROLES = Object.keys(PAPER_ROLE_LABELS) as TopicPaperRole[];
 
 export function isPaperRole(value: unknown): value is TopicPaperRole {
   return typeof value === "string" && value in PAPER_ROLE_LABELS;
-}
-
-/** PostgREST's answers for a column the database does not have yet. */
-export function isMissingColumn(error: { code?: string } | null | undefined): boolean {
-  return error?.code === "42703" || error?.code === "PGRST204";
 }
 
 /** Pins per category; no more than the preview shows, so every pin stays visible. */

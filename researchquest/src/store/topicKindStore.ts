@@ -17,6 +17,11 @@ export const TOPIC_KIND_LABELS: Record<TopicKind, string> = {
   subject: "Subject",
 };
 
+/** PostgREST's answers for a column the database does not have yet. */
+export function isMissingColumn(error: { code?: string } | null | undefined): boolean {
+  return error?.code === "42703" || error?.code === "PGRST204";
+}
+
 export function isTopicKind(value: unknown): value is TopicKind {
   return TOPIC_KINDS.includes(value as TopicKind);
 }
