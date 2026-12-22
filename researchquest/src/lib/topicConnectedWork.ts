@@ -46,12 +46,30 @@ export function isPaperRole(value: unknown): value is TopicPaperRole {
   return typeof value === "string" && value in PAPER_ROLE_LABELS;
 }
 
+/** PostgREST's answers for a column the database does not have yet. */
+export function isMissingColumn(error: { code?: string } | null | undefined): boolean {
+  return error?.code === "42703" || error?.code === "PGRST204";
+}
+
+/** Pins per category; no more than the preview shows, so every pin stays visible. */
+export const PIN_LIMIT = PREVIEW_SIZE;
+export const MEMO_LIMIT = 500;
+
+/** Topic-local data stored on a junction row. */
+export interface LinkMeta {
+  role?: TopicPaperRole | undefined;
+  memo?: string | undefined;
+  pinnedAt?: string | undefined;
+}
+
 export interface LinkPage {
   items: ConnectedItem[];
   /** Exact number of links this topic has in the category. */
   total: number;
-  /** Topic-local roles of the returned papers (papers only). */
-  roles: Record<string, TopicPaperRole>;
+  /** Topic-local data of the returned links. */
+  meta: Record<string, LinkMeta>;
+  /** False before the rationale and pin columns exist in the database. */
+  extended: boolean;
 }
 
 function failure(label: string, error: { message: string }): Error {
@@ -68,37 +86,62 @@ export async function fetchLinkPage(
   topicId: string,
   offset: number,
   limit: number,
+  pinsFirst = true,
 ): Promise<LinkPage> {
   const { junction, column, table } = KIND_CONFIG[kind];
   const columns = kind === "papers" ? `${column}, role, created_at` : `${column}, created_at`;
-  const { data, error, count } = await supabase
-    .from(junction)
-    .select(columns, { count: "exact" })
-    .eq("topic_id", topicId)
-    .order("created_at", { ascending: false, nullsFirst: false })
-    .order(column, { ascending: true })
-    .range(offset, offset + limit - 1);
+  const read = (extended: boolean, ordered: boolean) => {
+    const query = supabase
+      .from(junction)
+      .select(
+        extended ? `${columns}, pinned_at${kind === "papers" ? ", memo" : ""}` : columns,
+        { count: "exact" },
+      )
+      .eq("topic_id", topicId);
+    // Pinned links first, in the order they were pinned.
+    if (extended && ordered) query.order("pinned_at", { ascending: true, nullsFirst: false });
+    return query
+      .order("created_at", { ascending: false, nullsFirst: false })
+      .order(column, { ascending: true })
+      .range(offset, offset + limit - 1);
+  };
+  let extended = true;
+  let { data, error, count } = await read(extended, pinsFirst);
+  if (isMissingColumn(error)) {
+    extended = false;
+    ({ data, error, count } = await read(extended, pinsFirst));
+  }
   if (error) throw failure(junction, error);
 
+  const time = (value: unknown, missing: number) =>
+    typeof value === "string" ? Date.parse(value) : missing;
   const links = ((data ?? []) as unknown as Record<string, unknown>[]).flatMap((row) => {
     const id = row[column];
-    const linkedAt = typeof row["created_at"] === "string" ? Date.parse(row["created_at"]) : NaN;
-    return typeof id === "string" ? [{ id, role: row["role"], linkedAt }] : [];
+    return typeof id === "string"
+      ? [{ id, row, pinned: time(row["pinned_at"], Infinity), linked: time(row["created_at"], -Infinity) }]
+      : [];
   });
-  // "Latest" is the junction's created_at (newest link first, id as tiebreak).
-  // The query is ordered the same way; sorting again keeps the page stable if
-  // a response arrives reordered.
-  links.sort(
-    (a, b) =>
-      (Number.isNaN(b.linkedAt) ? -Infinity : b.linkedAt) -
-        (Number.isNaN(a.linkedAt) ? -Infinity : a.linkedAt) || a.id.localeCompare(b.id),
+  // Pins, then "latest": the junction's created_at (newest link first, id as
+  // tiebreak). The query is ordered the same way; sorting again keeps the page
+  // stable if a response arrives reordered.
+  links.sort((a, b) =>
+    pinsFirst && a.pinned !== b.pinned
+      ? a.pinned < b.pinned ? -1 : 1
+      : b.linked !== a.linked
+        ? b.linked > a.linked ? 1 : -1
+        : a.id.localeCompare(b.id),
   );
   const total = typeof count === "number" ? count : offset + links.length;
-  const roles: Record<string, TopicPaperRole> = {};
-  for (const link of links) {
-    if (isPaperRole(link.role)) roles[link.id] = link.role;
+  const meta: Record<string, LinkMeta> = {};
+  for (const { id, row } of links) {
+    const { role, memo, pinned_at: pinnedAt } = row;
+    meta[id] = {
+      role: isPaperRole(role) ? role : undefined,
+      memo: typeof memo === "string" && memo ? memo : undefined,
+      pinnedAt: typeof pinnedAt === "string" ? pinnedAt : undefined,
+    };
   }
-  if (links.length === 0) return { items: [], total, roles };
+  if (links.length === 0) return { items: [], total, meta, extended };
 
   const { data: rows, error: rowsError } = await supabase
     .from(table)
@@ -113,7 +156,7 @@ export async function fetchLinkPage(
     const row = byId.get(link.id);
     return row ? [row] : [];
   });
-  return { items, total, roles };
+  return { items, total, meta, extended };
 }
 
 export function connectedItemTitle(kind: ConnectedKind, item: ConnectedItem): string {
@@ -254,21 +297,25 @@ export async function searchExistingItems(
   return items.map((item) => ({ item, linked: linked.has(item.id) }));
 }
 
-/** Persists a topic-local paper role (null clears it). */
-export async function updateTopicPaperRole(
+/** Persists a link's topic-local role, rationale or pin (null clears a value). */
+export async function updateTopicLink(
+  kind: ConnectedKind,
   topicId: string,
-  paperId: string,
+  itemId: string,
   userId: string,
-  role: TopicPaperRole | null,
+  patch: { role?: TopicPaperRole | null; memo?: string | null; pinned_at?: string | null },
 ): Promise<void> {
-  const { error } = await supabase
-    .from("topic_papers")
-    .update({ role })
+  const { junction, column } = KIND_CONFIG[kind];
+  const { data, error } = await supabase
+    .from(junction)
+    .update(patch)
     .eq("topic_id", topicId)
-    .eq("paper_id", paperId)
-    .eq("user_id", userId);
+    .eq(column, itemId)
+    .eq("user_id", userId)
+    .select(column);
   if (error) {
-    logger.error("Failed to update paper role", error);
+    logger.error("Failed to update topic link", error);
     throw new Error(error.message);
   }
+  if (!data?.length) throw new Error("This link was removed elsewhere. Refresh the topic.");
 }

@@ -7,8 +7,9 @@ import {
   PREVIEW_SIZE,
   fetchLinkPage,
   fetchTopicPaperReferences,
-  updateTopicPaperRole,
+  updateTopicLink,
   type ConnectedItem,
+  type LinkMeta,
   type ConnectedKind,
   type PaperReference,
 } from "../lib/topicConnectedWork";
@@ -23,7 +24,9 @@ export interface ConnectedCategory {
   /** True while an extra page is being appended to an already-shown list. */
   loadingMore: boolean;
   moreError: string | null;
-  roles: Record<string, TopicPaperRole>;
+  meta: Record<string, LinkMeta>;
+  /** False before the database can store rationales and pins. */
+  extended: boolean;
 }
 
 export type ConnectedWorkState = Record<ConnectedKind, ConnectedCategory>;
@@ -41,7 +44,8 @@ const LOADING: ConnectedCategory = {
   error: null,
   loadingMore: false,
   moreError: null,
-  roles: {},
+  meta: {},
+  extended: false,
 };
 
 const INITIAL_REFERENCES: PaperReferenceState = { status: "idle", byPaper: {} };
@@ -135,18 +139,20 @@ export function useTopicConnectedWork({ topicId, userId, counts }: Options) {
   const fetchHead = useCallback(
     async (kind: ConnectedKind, target: number) => {
       const items: ConnectedItem[] = [];
-      const roles: Record<string, TopicPaperRole> = {};
+      const meta: Record<string, LinkMeta> = {};
       let total = 0;
+      let extended = true;
       while (items.length < Math.max(target, 1)) {
         const wanted = Math.min(BULK_PAGE_SIZE, Math.max(target, 1) - items.length);
         const page = await fetchLinkPage(kind, topicId, items.length, wanted);
         total = page.total;
-        Object.assign(roles, page.roles);
+        extended = page.extended;
+        Object.assign(meta, page.meta);
         const seen = new Set(items.map((item) => item.id));
         items.push(...page.items.filter((item) => !seen.has(item.id)));
         if (page.items.length === 0 || items.length >= total) break;
       }
-      return { items, total, roles };
+      return { items, total, meta, extended };
     },
     [topicId],
   );
@@ -171,7 +177,8 @@ export function useTopicConnectedWork({ topicId, userId, counts }: Options) {
           status: "ready",
           items: head.items,
           total: head.total,
-          roles: head.roles,
+          meta: head.meta,
+          extended: head.extended,
           error: null,
           loadingMore: false,
           moreError: null,
@@ -200,7 +207,7 @@ export function useTopicConnectedWork({ topicId, userId, counts }: Options) {
       patch(requestScope, kind, { loadingMore: true, moreError: null });
       try {
         const items = [...current.items];
-        const roles = { ...current.roles };
+        const meta = { ...current.meta };
         let total = current.total;
         do {
           const page = await fetchLinkPage(
@@ -211,13 +218,13 @@ export function useTopicConnectedWork({ topicId, userId, counts }: Options) {
           );
           if (request !== requests.current[kind]) return;
           total = page.total;
-          Object.assign(roles, page.roles);
+          Object.assign(meta, page.meta);
           const seen = new Set(items.map((item) => item.id));
           const fresh = page.items.filter((item) => !seen.has(item.id));
           items.push(...fresh);
           if (page.items.length === 0) break;
         } while (all && items.length < total);
-        patch(requestScope, kind, { items, total, roles, loadingMore: false });
+        patch(requestScope, kind, { items, total, meta, loadingMore: false });
       } catch (error) {
         if (request !== requests.current[kind]) return;
         patch(requestScope, kind, { loadingMore: false, moreError: messageOf(error) });
@@ -232,36 +239,53 @@ export function useTopicConnectedWork({ topicId, userId, counts }: Options) {
   const removeItem = useCallback(
     (kind: ConnectedKind, itemId: string) => {
       const current = stateRef.current[kind];
-      const roles = { ...current.roles };
-      delete roles[itemId];
+      const meta = { ...current.meta };
+      delete meta[itemId];
       patch(scopeRef.current, kind, {
         items: current.items.filter((item) => item.id !== itemId),
         total: Math.max(0, current.total - (current.items.some((item) => item.id === itemId) ? 1 : 0)),
-        roles,
+        meta,
       });
     },
     [patch],
   );
 
-  const setPaperRole = useCallback(
-    async (paperId: string, role: TopicPaperRole | null) => {
+  /** Saves a link's role or rationale, showing it at once and rolling back on failure. */
+  const setLink = useCallback(
+    async (itemId: string, change: { role?: TopicPaperRole | null; memo?: string | null }) => {
       if (!userId) return false;
       const requestScope = scopeRef.current;
-      const previous = stateRef.current.papers.roles;
-      const next = { ...previous };
-      if (role) next[paperId] = role;
-      else delete next[paperId];
-      patch(requestScope, "papers", { roles: next });
+      const previous = stateRef.current.papers.meta;
+      const next: LinkMeta = { ...previous[itemId] };
+      if (change.role !== undefined) next.role = change.role ?? undefined;
+      if (change.memo !== undefined) next.memo = change.memo ?? undefined;
+      patch(requestScope, "papers", { meta: { ...previous, [itemId]: next } });
       try {
-        await updateTopicPaperRole(topicId, paperId, userId, role);
+        await updateTopicLink("papers", topicId, itemId, userId, change);
         return true;
       } catch (error) {
-        patch(requestScope, "papers", { roles: previous });
+        patch(requestScope, "papers", { meta: previous });
         toast.error(messageOf(error));
         return false;
       }
     },
     [patch, topicId, userId],
+  );
+
+  /** Pins or unpins a link, then re-reads the category so it takes its stored place. */
+  const setPin = useCallback(
+    async (kind: ConnectedKind, itemId: string, pinnedAt: string | null) => {
+      if (!userId) return false;
+      try {
+        await updateTopicLink(kind, topicId, itemId, userId, { pinned_at: pinnedAt });
+      } catch (error) {
+        toast.error(messageOf(error));
+        return false;
+      }
+      await reload(kind, { quiet: true });
+      return true;
+    },
+    [reload, topicId, userId],
   );
 
   // Initial load for a topic/user: every category starts independently.
@@ -295,7 +319,8 @@ export function useTopicConnectedWork({ topicId, userId, counts }: Options) {
     loadMore,
     loadAll,
     removeItem,
-    setPaperRole,
+    setLink,
+    setPin,
     loading: Boolean(userId) && CONNECTED_KINDS.some((kind) => state[kind].status === "loading"),
   };
 }

@@ -26,6 +26,7 @@ import {
   type PaperIdentifierErrors,
 } from "../../utils/paperIdentifierEdit";
 import { PaperIdentifierFields } from "./PaperIdentifierFields";
+import { TopicReturn } from "../topics/TopicReturn";
 import { TopicSelector } from "../topics/TopicSelector";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { CitationDialog } from "../papers/CitationDialog";
@@ -277,6 +278,7 @@ export function PaperDetailView({
   return (
     <>
       <div ref={detailContainerRef} className="p-6 max-w-4xl mx-auto">
+        <TopicReturn view="papers" itemId={paper.id} />
         <div className="bg-bg-surface rounded-lg border border-border-subtle shadow-sm">
           {/* Header */}
           <div className="p-6 border-b border-border-subtle">

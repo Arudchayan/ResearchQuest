@@ -18,6 +18,7 @@ import { navigateToView } from "../../lib/softNavigation";
 import {
   TOPIC_KIND_LABELS,
   TOPIC_KINDS,
+  topicKindOf,
   useTopicKindStore,
   type TopicKind,
 } from "../../store/topicKindStore";
@@ -72,7 +73,8 @@ export function TopicsView() {
   const [isSubmittingTopic, setIsSubmittingTopic] = useState(false);
   const [newTopicName, setNewTopicName] = useState("");
   const [newTopicKind, setNewTopicKind] = useState<TopicKind>("research");
-  const setTopicKind = useTopicKindStore((state) => state.setKind);
+  const localKinds = useTopicKindStore((state) => state.kinds);
+  const [kindFilter, setKindFilter] = useState<TopicKind | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortOption, setSortOption] = useState<SortOption>("updated_desc");
   const [hiddenTopicIds, setHiddenTopicIds] = useState<Set<string>>(new Set());
@@ -111,7 +113,7 @@ export function TopicsView() {
   const trimmedQuery = searchQuery.trim();
   const filteredTopics = useMemo(() => {
     // Optimization: Skip filtering if query is empty, no hidden topics, and sort order matches default
-    if (!trimmedQuery && hiddenTopicIds.size === 0 && sortOption === "updated_desc") {
+    if (!trimmedQuery && kindFilter === "all" && hiddenTopicIds.size === 0 && sortOption === "updated_desc") {
       return topics || [];
     }
 
@@ -125,10 +127,11 @@ export function TopicsView() {
         .map((st) => st.topic);
     }
 
-    const visibleTopics =
-      hiddenTopicIds.size > 0
-        ? resultTopics.filter((topic) => !hiddenTopicIds.has(topic.id))
-        : resultTopics;
+    const visibleTopics = resultTopics.filter(
+      (topic) =>
+        !hiddenTopicIds.has(topic.id) &&
+        (kindFilter === "all" || topicKindOf(topic, localKinds) === kindFilter),
+    );
 
     return [...visibleTopics].sort((a, b) => {
       switch (sortOption) {
@@ -155,16 +158,15 @@ export function TopicsView() {
         }
       }
     });
-  }, [topics, trimmedQuery, sortOption, hiddenTopicIds, searchableTopics]);
+  }, [topics, trimmedQuery, sortOption, hiddenTopicIds, searchableTopics, kindFilter, localKinds]);
 
   const handleCreateTopic = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTopicName.trim() || isSubmittingTopic) return;
     setIsSubmittingTopic(true);
     try {
-      const topic = await createTopic({ name: newTopicName.trim() });
+      const topic = await createTopic({ name: newTopicName.trim(), kind: newTopicKind });
       if (topic) {
-        setTopicKind(topic.id, newTopicKind);
         setNewTopicName("");
         setNewTopicKind("research");
         setIsCreating(false);
@@ -174,7 +176,7 @@ export function TopicsView() {
     }
   };
 
-  const handleUpdateTopic = async (topicId: string, updates: { name?: string; description?: string }) => {
+  const handleUpdateTopic = async (topicId: string, updates: { name?: string; description?: string; kind?: TopicKind }) => {
     return await updateTopic(topicId, updates);
   };
 
@@ -423,6 +425,33 @@ export function TopicsView() {
             </div>
 
             <div className="flex items-center gap-2">
+              <select
+                value={kindFilter}
+                onChange={(e) => setKindFilter(e.target.value as TopicKind | "all")}
+                className="min-h-11 w-full cursor-pointer rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
+                aria-label="Filter topics by kind"
+              >
+                <option value="all">All kinds</option>
+                {TOPIC_KINDS.map((kind) => (
+                  <option key={kind} value={kind}>{TOPIC_KIND_LABELS[kind]}</option>
+                ))}
+              </select>
+              {(kindFilter !== "all" || searchQuery) && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setKindFilter("all");
+                    setSearchQuery("");
+                  }}
+                >
+                  Reset
+                </Button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
               <ArrowUpDown className="h-4 w-4 shrink-0 text-text-tertiary" aria-hidden="true" />
               <select
                 value={sortOption}
@@ -452,6 +481,7 @@ export function TopicsView() {
               topics={filteredTopics}
               loading={loading && topics.length === 0}
               highlightQuery={trimmedQuery}
+              filtered={kindFilter !== "all"}
               onSelectTopic={handleSelectTopic}
               onDeleteTopic={handleDeleteWithUndo}
             />

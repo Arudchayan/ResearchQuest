@@ -10,6 +10,8 @@ import type {
   TopicQuestWithTopic,
 } from "../types/database";
 import { useShallow } from "zustand/react/shallow";
+import { isMissingColumn } from "../lib/topicConnectedWork";
+import { isTopicKind, useTopicKindStore, type TopicKind } from "../store/topicKindStore";
 
 interface TopicRow extends TopicWithCounts {
   topic_notes?: { count: number | null }[];
@@ -67,12 +69,37 @@ function mapTopicRow(row: TopicRow): TopicWithCounts {
     user_id: row.user_id,
     name: row.name,
     ...(row.description !== undefined ? { description: row.description } : {}),
+    ...(row.kind !== undefined ? { kind: isTopicKind(row.kind) ? row.kind : null } : {}),
     created_at: row.created_at,
     updated_at: row.updated_at,
     note_count: coerceCount(row.topic_notes),
     paper_count: coerceCount(row.topic_papers),
     idea_count: coerceCount(row.topic_ideas),
   };
+}
+
+/**
+ * Copies kinds chosen before `topics.kind` existed to the account. Only rows the
+ * server still has unclassified are written, so an explicit server choice wins.
+ */
+async function adoptLocalKinds(userId: string, topics: TopicWithCounts[]) {
+  const { kinds } = useTopicKindStore.getState();
+  for (const { id, kind } of topics) {
+    const local = kinds[id];
+    // `undefined` means the column does not exist yet; keep the local value.
+    if (kind !== null || !local || local === "research") continue;
+    const { data, error } = await supabase
+      .from("topics")
+      .update({ kind: local })
+      .eq("id", id)
+      .eq("user_id", userId)
+      .is("kind", null)
+      .select("id");
+    const current = useAppStore.getState().topics.find((topic) => topic.id === id);
+    if (!error && data?.length && current && !current.kind) {
+      useAppStore.getState().upsertTopic({ ...current, kind: local });
+    }
+  }
 }
 
 function isTopicRow(value: unknown): value is TopicRow {
@@ -252,6 +279,7 @@ export function useTopics(
         setTopics(mapped);
         fetchedUsers.add(userId);
         setError(null);
+        void adoptLocalKinds(userId, mapped);
       } else {
         setTopics([]);
         fetchedUsers.add(userId);
@@ -397,7 +425,7 @@ export function useTopics(
   }, [ensureActiveQuest, owner]);
 
   const createTopic = useCallback(
-    async (topicData: { name: string; description?: string }) => {
+    async (topicData: { name: string; description?: string; kind?: TopicKind }) => {
       if (!userId) {
         toast.error("You must be logged in to create topics");
         return null;
@@ -419,11 +447,14 @@ export function useTopics(
         description: topicData.description?.trim() || null,
       };
 
-      const { data, error: insertError } = await supabase
-        .from("topics")
-        .insert(payload)
-        .select("*")
-        .single();
+      const insert = (row: Record<string, unknown>) =>
+        supabase.from("topics").insert(row).select("*").single();
+      const { kind } = topicData;
+      let { data, error: insertError } = await insert(kind ? { ...payload, kind } : payload);
+      if (kind && isMissingColumn(insertError)) {
+        ({ data, error: insertError } = await insert(payload));
+        if (data) useTopicKindStore.getState().setKind(data.id, kind);
+      }
 
       if (insertError) {
         logger.error(
@@ -537,7 +568,7 @@ export function useTopics(
   const updateTopic = useCallback(
     async (
       topicId: string,
-      updates: { name?: string; description?: string },
+      updates: { name?: string; description?: string; kind?: TopicKind },
     ) => {
       if (!userId) {
         toast.error("You must be logged in to update topics");
@@ -562,11 +593,16 @@ export function useTopics(
         payload["description"] = updates.description.trim() || null;
       }
 
-      const { error: updateError } = await supabase
-        .from("topics")
-        .update(payload)
-        .eq("id", topicId)
-        .eq("user_id", userId);
+      const update = () =>
+        supabase.from("topics").update(payload).eq("id", topicId).eq("user_id", userId);
+      if (updates.kind) payload["kind"] = updates.kind;
+      let { error: updateError } = await update();
+      if (updates.kind && isMissingColumn(updateError)) {
+        // Before the column exists the kind stays on this device, as before.
+        useTopicKindStore.getState().setKind(topicId, updates.kind);
+        delete payload["kind"];
+        updateError = Object.keys(payload).length > 0 ? (await update()).error : null;
+      }
 
       if (updateError) {
         logger.error(
