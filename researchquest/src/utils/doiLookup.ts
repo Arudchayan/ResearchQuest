@@ -1,4 +1,5 @@
 import type { CrossrefPaper } from "../types/database";
+import { storedAuthorName } from "./authorName";
 import { PaperLookupError } from "./paperLookupError";
 import { doisMatch, normalizeDoi } from "./paperUtils";
 
@@ -7,6 +8,7 @@ const CROSSREF_WORKS_BASE = "https://api.crossref.org/works";
 interface CrossrefAuthor {
   given?: string;
   family?: string;
+  name?: string;
 }
 
 interface CrossrefDateParts {
@@ -69,9 +71,7 @@ export function formatCrossrefWork(
     doi,
     title: title || "Untitled",
     authors:
-      work.author?.map((author) =>
-        `${author.given || ""} ${author.family || ""}`.trim(),
-      ).filter(Boolean) || [],
+      work.author?.map(storedAuthorName).filter(Boolean) || [],
     abstract: typeof work.abstract === "string" ? work.abstract : "",
     publicationDate:
       yearFromDateParts(work.published) ?? yearFromDateParts(work.issued),

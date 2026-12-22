@@ -6,6 +6,7 @@ import { BookOpen, Search } from "lucide-react";
 import { usePapers } from "../../hooks/usePapers";
 import { useAppStore } from "../../store/appStore";
 import { extractYear } from "../../utils/citation";
+import { parseAuthorName } from "../../utils/authorName";
 import type { Paper } from "../../types/database";
 
 interface CitationPickerProps {
@@ -31,22 +32,8 @@ export function CitationPicker({
     }
     const year = extractYear(paper.publication_date);
 
-    let firstAuthor = "Anonymous";
-    if (paper.authors && paper.authors.length > 0) {
-      // Parse "Last, First" or "First Last"
-      // Simple heuristic: split by comma if exists, else space
-      const author = paper.authors[0];
-      if (author) {
-        if (author.includes(",")) {
-          const commaParts = author.split(",");
-          firstAuthor = commaParts[0] ? commaParts[0].trim() : "Anonymous";
-        } else {
-          const parts = author.split(" ");
-          const lastName = parts[parts.length - 1];
-          firstAuthor = lastName ?? "Anonymous";
-        }
-      }
-    }
+    const first = paper.authors?.[0];
+    const firstAuthor = (first && parseAuthorName(first).family) || "Anonymous";
 
     const authorText =
       paper.authors?.length > 1 ? `${firstAuthor} et al.` : firstAuthor;

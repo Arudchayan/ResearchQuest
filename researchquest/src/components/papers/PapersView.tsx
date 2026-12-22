@@ -50,6 +50,7 @@ import {
 } from "../../utils/export";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
 import { clearPaperTopicOrigin, getPaperTopicOrigin } from "../../lib/paperTopicOrigin";
+import { displayAuthor } from "../../utils/authorName";
 
 type SortOption =
   | "updated_desc"
@@ -205,7 +206,7 @@ export function PapersView() {
       (paper: Paper) =>
         [
           paper.title || "",
-          ...(paper.authors || []),
+          ...(paper.authors || []).map(displayAuthor),
           paper.doi || "",
           paper.abstract || "",
         ].join(" "),

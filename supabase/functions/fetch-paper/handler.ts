@@ -30,6 +30,7 @@ const PRODUCTION_APP_ORIGINS = [
 interface CrossrefAuthor {
   given?: string;
   family?: string;
+  name?: string;
 }
 
 interface CrossrefWork {
@@ -175,13 +176,26 @@ function dateTextFromWork(work: CrossrefWork | null | undefined): string | undef
   return `${withMonth}-${String(day).padStart(2, "0")}`;
 }
 
+/**
+ * The app stores names as strings: "Family, Given" keeps a multiword surname
+ * together and "{Name}" marks an organization. Mirrors `storedAuthorName`.
+ */
+function authorName(author: CrossrefAuthor | undefined): string {
+  const given = author?.given?.trim() ?? "";
+  const family = author?.family?.trim() ?? "";
+  const whole = family ? (given ? "" : family) : (author?.name?.trim() ?? "");
+  if (whole) return whole.includes(" ") ? `{${whole}}` : whole;
+  if (family.includes(" ") && !/^\p{Ll}/u.test(family)) return `${family}, ${given}`;
+  return `${given} ${family}`.trim();
+}
+
 function formatCrossrefWork(work: CrossrefWork | null | undefined) {
   return {
     doi: work?.DOI || "",
     title: work?.title?.[0] || "Untitled",
     authors:
       work?.author?.map((author) =>
-        `${author?.given || ""} ${author?.family || ""}`.trim(),
+        authorName(author),
       ) || [],
     abstract: work?.abstract || "",
     publicationDate: work?.published?.["date-parts"]?.[0]?.[0] || null,

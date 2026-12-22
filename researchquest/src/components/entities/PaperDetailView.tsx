@@ -42,6 +42,7 @@ import {
 } from "../../utils/export";
 import { logger } from "../../utils/logger";
 import { parseManualAuthors } from "../../utils/paperUtils";
+import { displayAuthors } from "../../utils/authorName";
 
 const joinAuthors = (authors: string[]) => authors.join("; ");
 
@@ -458,7 +459,7 @@ export function PaperDetailView({
                 />
               ) : (
                 <p className="text-lg text-text-secondary">
-                  {paper.authors.join(", ")}
+                  {displayAuthors(paper.authors)}
                 </p>
               )}
             </div>

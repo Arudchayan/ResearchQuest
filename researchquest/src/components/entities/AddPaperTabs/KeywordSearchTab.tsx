@@ -4,6 +4,7 @@ import type { CrossrefPaper } from "../../../types/database";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../../ui/tooltip";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
+import { displayAuthors } from "../../../utils/authorName";
 
 interface KeywordSearchTabProps {
   searchQuery: string;
@@ -178,7 +179,7 @@ export function KeywordSearchTab({
                 className={`w-full text-left p-4 border rounded-xl transition-all hover:bg-bg-elevated/50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2 ${selectedResult === result ? "border-primary-500 ring-1 ring-primary-500 bg-bg-elevated/50" : "border-border-subtle"}`}
               >
                 <h4 className="font-semibold text-text-primary line-clamp-2">{result.title}</h4>
-                <p className="text-sm text-text-secondary truncate">{result.authors.join(", ")}</p>
+                <p className="text-sm text-text-secondary truncate">{displayAuthors(result.authors)}</p>
               </button>
             ))}
             {hasMore ? (
@@ -199,7 +200,7 @@ export function KeywordSearchTab({
             {selectedResult ? (
               <div className="space-y-4">
                 <h3 className="text-xl font-semibold">{selectedResult.title}</h3>
-                <p className="text-sm text-text-secondary">{selectedResult.authors.join(", ")}</p>
+                <p className="text-sm text-text-secondary">{displayAuthors(selectedResult.authors)}</p>
                 <p className="text-sm text-text-tertiary line-clamp-4">{selectedResult.abstract}</p>
                 {selectedResult.sourceUrl && isValidUrl(selectedResult.sourceUrl) && (
                   <a

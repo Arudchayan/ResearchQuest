@@ -339,7 +339,8 @@ describe("generateBibTeX round-trip (generate -> parseBibTeX)", () => {
     );
     const parsed = parseBibTeX(bib);
     expect(parsed).toHaveLength(1);
-    expect(parsed[0]!.authors).toContain("Rock and Roll Band");
+    // Comes back marked as one literal name.
+    expect(parsed[0]!.authors).toContain("{Rock and Roll Band}");
   });
 
   it("yields non-empty anon/untitled keys for non-Latin papers", () => {

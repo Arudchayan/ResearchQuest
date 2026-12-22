@@ -200,3 +200,20 @@ Deno.test("fetch-paper: publication years become inclusive provider filters", as
     strictEqual(f.calls.length, 0);
   }
 });
+
+Deno.test("fetch-paper: keeps multiword surnames and organizations recognisable", async () => {
+  const author = [
+    { given: "Gabriel", family: "García Márquez" },
+    { given: "Vincent", family: "van Gogh" },
+    { name: "ATLAS Collaboration" },
+    { family: "Sukarno" },
+  ];
+  const f = fixture(handleFetchPaper, () => Response.json({ message: { ...paper, author } }));
+  const data = (await (await f.send({ doi: paper.DOI })).json()).data;
+  deepStrictEqual(data.authors, [
+    "García Márquez, Gabriel",
+    "Vincent van Gogh",
+    "{ATLAS Collaboration}",
+    "Sukarno",
+  ]);
+});
