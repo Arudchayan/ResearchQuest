@@ -423,17 +423,19 @@ function ProjectList({ owner }: { owner: string }) {
     },
     async (project) => {
       const snapshot = deleted.current.get(project.id);
-      if (!snapshot) return;
+      if (!snapshot) return false;
       try {
         await restoreResearchProject(owner, snapshot);
         deleted.current.delete(project.id);
         setSelected(project.id);
       } catch (error) {
         setProblem(failure(error, "Could not restore the project."));
+        return false;
       }
+      setProblem("");
       reload();
     },
-    { entityLabel: "Project" },
+    { entityLabel: "Project", retryFromFailure: true },
   );
   if (state.status === "loading") return <p role="status">Loading projects…</p>;
   if (state.status === "error") return <LoadProblem resource="projects" retry={retry} />;
