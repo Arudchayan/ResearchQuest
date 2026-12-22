@@ -285,7 +285,11 @@ function ProjectDateEditor({ owner, project }: { owner: string; project: Researc
       setProblem(failure(error, "Could not save the project dates. Try again."));
     } finally {
       setSaving(false);
-      requestAnimationFrame(() => startInput.current?.focus());
+      requestAnimationFrame(() => {
+        const input = startInput.current;
+        const focused = document.activeElement;
+        if (input && (focused === document.body || input.form?.contains(focused))) input.focus();
+      });
     }
   }
   return <form className="space-y-1" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
