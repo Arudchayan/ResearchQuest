@@ -41,6 +41,82 @@ function envelope(schemaName: string, list = false): Record<string, unknown> {
   };
 }
 
+function cursorEnvelope(schemaName: string): Record<string, unknown> {
+  const list = envelope(schemaName, true);
+  return {
+    ...list,
+    properties: {
+      ...list.properties as Record<string, unknown>,
+      next_cursor: {
+        type: ["string", "null"],
+        description:
+          "Only present when the request used cursor. Null on the last page.",
+      },
+    },
+  };
+}
+
+const LIST_PARAMETERS = [
+  {
+    name: "limit",
+    in: "query",
+    required: false,
+    schema: { type: "integer", minimum: 1, maximum: 200, default: 100 },
+  },
+  {
+    name: "offset",
+    in: "query",
+    required: false,
+    schema: { type: "integer", minimum: 0, default: 0 },
+  },
+  {
+    name: "cursor",
+    in: "query",
+    required: false,
+    schema: { type: "string" },
+    description:
+      "Opt-in stable paging: send `start`, then each next_cursor until it is null. Cannot be combined with offset.",
+  },
+];
+
+const ETAG_HEADER = {
+  ETag: {
+    description: "The item's revision: its updated_at in quotes.",
+    schema: { type: "string" },
+  },
+};
+
+const REPLAYED_HEADER = {
+  "Idempotency-Replayed": {
+    description:
+      "`true` when this is the stored result of an earlier request with the same Idempotency-Key.",
+    schema: { type: "string", enum: ["true"] },
+  },
+};
+
+const IDEMPOTENCY_KEY_PARAMETER = {
+  name: "Idempotency-Key",
+  in: "header",
+  required: false,
+  schema: { type: "string", minLength: 1, maxLength: 255 },
+  description:
+    "Opt-in safe retry: repeat the same request with the same key within 24 hours to get the original result without creating anything again.",
+};
+
+const IDEMPOTENCY_CONFLICT_RESPONSE = {
+  description: "Idempotency-Key was already used for a different request",
+  ...jsonContent({ $ref: "#/components/schemas/Error" }),
+};
+
+const IF_MATCH_PARAMETER = {
+  name: "If-Match",
+  in: "header",
+  required: false,
+  schema: { type: "string" },
+  description:
+    "Opt-in: the ETag (or updated_at) you last read. The update is applied only if the item is still at that revision.",
+};
+
 const entitySchemas: Record<string, unknown> = {
   Note: {
     type: "object",
@@ -370,10 +446,15 @@ function entityPaths(
         operationId: `list${operationName}`,
         summary: `List ${pathName}`,
         security: [{ BearerAuth: [] }],
+        parameters: LIST_PARAMETERS,
         responses: {
           "200": {
             description: "OK",
-            ...jsonContent(envelope(schemaName, true)),
+            ...jsonContent(cursorEnvelope(schemaName)),
+          },
+          "400": {
+            description: "Invalid cursor, or cursor combined with offset",
+            ...jsonContent({ $ref: "#/components/schemas/Error" }),
           },
           "403": {
             description: "Forbidden",
@@ -385,6 +466,7 @@ function entityPaths(
         operationId: `create${operationName}`,
         summary: `Create ${pathName}`,
         security: [{ BearerAuth: [] }],
+        parameters: [IDEMPOTENCY_KEY_PARAMETER],
         requestBody: {
           required: true,
           content: { [JSON_MEDIA]: { schema: { $ref: inputRef } } },
@@ -392,12 +474,14 @@ function entityPaths(
         responses: {
           "201": {
             description: "Created",
+            headers: { ...ETAG_HEADER, ...REPLAYED_HEADER },
             ...jsonContent(envelope(schemaName)),
           },
           "400": {
             description: "Validation error",
             ...jsonContent({ $ref: "#/components/schemas/Error" }),
           },
+          "409": IDEMPOTENCY_CONFLICT_RESPONSE,
         },
       },
     },
@@ -408,7 +492,11 @@ function entityPaths(
         security: [{ BearerAuth: [] }],
         parameters: [idParam()],
         responses: {
-          "200": { description: "OK", ...jsonContent(envelope(schemaName)) },
+          "200": {
+            description: "OK",
+            headers: ETAG_HEADER,
+            ...jsonContent(envelope(schemaName)),
+          },
           "404": {
             description: "Not found",
             ...jsonContent({ $ref: "#/components/schemas/Error" }),
@@ -419,7 +507,7 @@ function entityPaths(
         operationId: `update${operationName}`,
         summary: `Update ${pathName}`,
         security: [{ BearerAuth: [] }],
-        parameters: [idParam()],
+        parameters: [idParam(), IF_MATCH_PARAMETER],
         requestBody: {
           required: true,
           content: { [JSON_MEDIA]: { schema: { $ref: inputRef } } },
@@ -427,6 +515,7 @@ function entityPaths(
         responses: {
           "200": {
             description: "Updated",
+            headers: ETAG_HEADER,
             ...jsonContent(envelope(schemaName)),
           },
           "400": {
@@ -435,6 +524,11 @@ function entityPaths(
           },
           "404": {
             description: "Not found",
+            ...jsonContent({ $ref: "#/components/schemas/Error" }),
+          },
+          "412": {
+            description:
+              "The item changed after the If-Match revision; nothing was written. details.current_revision names the current one.",
             ...jsonContent({ $ref: "#/components/schemas/Error" }),
           },
         },
@@ -458,6 +552,7 @@ function entityPaths(
         operationId: `batchCreate${operationName}`,
         summary: `Batch create ${pathName}`,
         security: [{ BearerAuth: [] }],
+        parameters: [IDEMPOTENCY_KEY_PARAMETER],
         requestBody: {
           required: true,
           content: {
@@ -489,12 +584,14 @@ function entityPaths(
         responses: {
           "201": {
             description: "Created",
+            headers: REPLAYED_HEADER,
             ...jsonContent({
               $ref: "#/components/schemas/BatchCreateResponse",
             }),
           },
           "207": {
             description: "Partial success",
+            headers: REPLAYED_HEADER,
             ...jsonContent({
               $ref: "#/components/schemas/BatchCreateResponse",
             }),
@@ -503,6 +600,7 @@ function entityPaths(
             description: "Validation error",
             ...jsonContent({ $ref: "#/components/schemas/Error" }),
           },
+          "409": IDEMPOTENCY_CONFLICT_RESPONSE,
         },
       },
     },
@@ -539,13 +637,28 @@ function topicLinkPath(
         },
       },
       responses: {
-        "200": { description: "OK", ...jsonContent({ type: "object" }) },
+        "200": {
+          description: operationId === "attachTopic"
+            ? "OK"
+            : "Detached, or already detached before this request",
+          ...jsonContent(
+            operationId === "attachTopic" ? { type: "object" } : {
+              type: "object",
+              properties: {
+                data: {
+                  type: "object",
+                  properties: { detached: { type: "boolean", enum: [true] } },
+                },
+              },
+            },
+          ),
+        },
         "400": {
           description: "Validation error",
           ...jsonContent({ $ref: "#/components/schemas/Error" }),
         },
         "404": {
-          description: "Not found",
+          description: "Topic or entity not found",
           ...jsonContent({ $ref: "#/components/schemas/Error" }),
         },
       },
@@ -777,6 +890,60 @@ function feedPaths(): Record<string, unknown> {
   };
 }
 
+const RATE_LIMITED_RESPONSE = {
+  description:
+    "Rate limited. Wait Retry-After seconds, or until the X-RateLimit-Reset time; both describe the same moment.",
+  headers: {
+    "Retry-After": {
+      description: "Whole seconds to wait before the next request.",
+      schema: { type: "integer", minimum: 1 },
+    },
+    "X-RateLimit-Reset": {
+      description: "Unix time in seconds when a slot frees up.",
+      schema: { type: "integer" },
+    },
+    "X-RateLimit-Limit": {
+      description: "Requests allowed per window.",
+      schema: { type: "integer" },
+    },
+    "X-RateLimit-Remaining": {
+      description: "Requests left in the window.",
+      schema: { type: "integer" },
+    },
+  },
+  ...jsonContent({ $ref: "#/components/schemas/Error" }),
+};
+
+type PathItems = Record<
+  string,
+  Record<string, { security?: unknown[]; responses: Record<string, unknown> }>
+>;
+
+/** Every authenticated operation shares one quota, so each documents 429. */
+function withRateLimitResponses(
+  paths: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(paths as PathItems).map(([path, item]) => [
+      path,
+      Object.fromEntries(
+        Object.entries(item).map(([method, operation]) => [
+          method,
+          operation.security?.length
+            ? {
+              ...operation,
+              responses: {
+                ...operation.responses,
+                "429": { $ref: "#/components/responses/RateLimited" },
+              },
+            }
+            : operation,
+        ]),
+      ),
+    ]),
+  );
+}
+
 /** OpenAPI 3.1 document for the ResearchQuest agent REST gateway. */
 export function getOpenApiDocument(baseUrl: string): Record<string, unknown> {
   return {
@@ -797,6 +964,7 @@ export function getOpenApiDocument(baseUrl: string): Record<string, unknown> {
             "User JWT (for key minting) or API key starting with rq_ (for agent calls).",
         },
       },
+      responses: { RateLimited: RATE_LIMITED_RESPONSE },
       schemas: {
         Error: {
           type: "object",
@@ -809,6 +977,12 @@ export function getOpenApiDocument(baseUrl: string): Record<string, unknown> {
                 code: { type: "string" },
                 message: { type: "string" },
                 details: {},
+                request_id: {
+                  type: "string",
+                  format: "uuid",
+                  description:
+                    "Opaque reference for support; also sent as X-Request-Id. Generated by the gateway for each failed request.",
+                },
               },
             },
           },
@@ -882,7 +1056,7 @@ export function getOpenApiDocument(baseUrl: string): Record<string, unknown> {
         ...feedSchemas,
       },
     },
-    paths: {
+    paths: withRateLimitResponses({
       "/health": {
         get: {
           operationId: "getHealth",
@@ -1050,6 +1224,6 @@ export function getOpenApiDocument(baseUrl: string): Record<string, unknown> {
       ...allEntityPaths(),
       "/topics/{id}/attach": topicLinkPath("attachTopic"),
       "/topics/{id}/detach": topicLinkPath("detachTopic"),
-    },
+    }),
   };
 }
