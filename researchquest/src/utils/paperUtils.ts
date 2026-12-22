@@ -2,6 +2,7 @@ import type { CrossrefPaper, Paper, PaperDraft } from "../types/database";
 import { isValidUrl } from "../utils/security";
 import type { BibTeXEntry } from "../utils/bibtexParser";
 import { normalizePaperWorkType } from "./paperWorkType";
+import { parseAuthorName } from "./authorName";
 
 /** Shared DOI shape: `10.<registrant>/<suffix>`, tested after normalization. */
 export const DOI_PATTERN = /^10\.\d{4,}\/\S+$/;
@@ -30,6 +31,48 @@ export function findLibraryPaperByDoi<T extends Pick<Paper, "doi">>(
     if (!paper.doi) return false;
     return doisMatch(paper.doi, doi);
   });
+}
+
+type PaperIdentity = Pick<Paper, "title" | "authors"> &
+  Partial<Pick<Paper, "doi" | "publication_date">>;
+
+const foldText = (text: string) =>
+  text
+    .normalize("NFKD")
+    .replace(/[\p{M}{}]/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+// Records are replaced, not edited, so a key stays right for its object.
+const identityKeys = new WeakMap<object, string | null>();
+
+/** Title, first author's family name and year; null unless all three are known. */
+function identityKey(paper: PaperIdentity): string | null {
+  const known = identityKeys.get(paper);
+  if (known !== undefined) return known;
+  const title = foldText(paper.title ?? "");
+  const family = foldText(parseAuthorName(paper.authors?.[0] ?? "").family);
+  const year = paper.publication_date?.slice(0, 4);
+  const key = title && family && year ? `${title}|${family}|${year}` : null;
+  identityKeys.set(paper, key);
+  return key;
+}
+
+/**
+ * A paper that is probably the same work when DOIs cannot settle it. Two DOIs
+ * are compared by `findLibraryPaperByDoi` instead: different ones are different
+ * works. A match is only ever a prompt to review, never a reason to merge.
+ */
+export function findLikelyDuplicate<T extends PaperIdentity>(
+  candidate: PaperIdentity,
+  papers: readonly T[],
+): T | undefined {
+  const key = identityKey(candidate);
+  if (!key) return undefined;
+  return papers.find(
+    (paper) => !(candidate.doi?.trim() && paper.doi) && identityKey(paper) === key,
+  );
 }
 
 export const PAPER_DOI_ALREADY_IN_LIBRARY =
