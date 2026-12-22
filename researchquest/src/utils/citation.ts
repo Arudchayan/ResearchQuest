@@ -1,6 +1,6 @@
 import type { Paper } from "../types/database";
 import { displayAuthor, parseAuthorName } from "./authorName";
-import { bibtexShapeForWorkType } from "./paperWorkType";
+import { bibtexShapeForWorkType, normalizePaperWorkType } from "./paperWorkType";
 
 /**
  * Extracts the year from a date string or year string.
@@ -263,6 +263,59 @@ function sourceSegments(paper: Paper): string {
   return parts.length ? ` ${parts.join(" ")}` : "";
 }
 
+export type CitationStyle = "apa" | "mla" | "chicago" | "harvard";
+
+/**
+ * Whether the style italicises the work's own title (it stands alone) rather
+ * than quoting or leaving it plain inside a container.
+ */
+function hasStandaloneTitle(paper: Paper, style: CitationStyle): boolean {
+  const type = normalizePaperWorkType(paper.work_type);
+  if (type === "book" || type === "report") return true;
+  if (type === "dissertation") return style !== "chicago";
+  return type === "preprint" && style === "apa";
+}
+
+/**
+ * Splits a generated citation around the one span its style italicises: a
+ * standalone title, otherwise the journal, proceedings or book containing the
+ * work. `emphasis` is empty when there is neither.
+ */
+export function splitCitationEmphasis(
+  paper: Paper,
+  style: CitationStyle,
+  citation: string,
+): { before: string; emphasis: string; after: string } {
+  const type = normalizePaperWorkType(paper.work_type) ?? "journal-article";
+  const title = paper.title || "Untitled";
+  const titleAt = citation.indexOf(title);
+  let emphasis = "";
+  let at = -1;
+  if (hasStandaloneTitle(paper, style)) {
+    emphasis = title;
+    at = titleAt;
+  } else if (
+    ["journal-article", "proceedings-article", "book-chapter"].includes(type) ||
+    (type === "preprint" && style === "mla")
+  ) {
+    emphasis = paper.venue?.trim() ?? "";
+    if (emphasis) at = citation.indexOf(emphasis, titleAt + title.length);
+  }
+  if (at < 0) return { before: citation, emphasis: "", after: "" };
+  return {
+    before: citation.slice(0, at),
+    emphasis,
+    after: citation.slice(at + emphasis.length),
+  };
+}
+
+/** A title in the quotes its style uses, or bare when it stands alone. */
+function quotedTitle(paper: Paper, style: CitationStyle, mark: string): string {
+  const title = paper.title || "Untitled";
+  if (hasStandaloneTitle(paper, style)) return `${title}.`;
+  return mark === '"' ? `"${title}."` : `${mark}${title}${mark}.`;
+}
+
 /**
  * Generates an APA 7th edition citation.
  */
@@ -287,7 +340,7 @@ export function generateAPA(paper: Paper): string {
  */
 export function generateMLA(paper: Paper): string {
   const authorText = formatAuthorsMLA(paper.authors);
-  const title = paper.title ? `"${paper.title}."` : '"Untitled."';
+  const title = quotedTitle(paper, "mla", '"');
   const year = extractYear(paper.publication_date);
 
   let citation = `${authorText} ${title}`;
@@ -312,7 +365,7 @@ export function generateMLA(paper: Paper): string {
  */
 export function generateChicago(paper: Paper): string {
   const authorText = formatAuthorsChicago(paper.authors);
-  const title = paper.title ? `"${paper.title}."` : '"Untitled."';
+  const title = quotedTitle(paper, "chicago", '"');
   const year = extractYear(paper.publication_date);
 
   let citation = `${authorText} ${title}`;
@@ -338,9 +391,9 @@ export function generateChicago(paper: Paper): string {
 export function generateHarvard(paper: Paper): string {
   const authorText = formatAuthorsHarvard(paper.authors);
   const year = extractYear(paper.publication_date);
-  const title = paper.title ? `'${paper.title}'` : `'Untitled'`;
+  const title = quotedTitle(paper, "harvard", "'");
 
-  let citation = `${authorText} (${year}) ${title}.${sourceSegments(paper)}`;
+  let citation = `${authorText} (${year}) ${title}${sourceSegments(paper)}`;
 
   if (paper.doi) {
     citation += ` doi: ${paper.doi}`;

@@ -7,6 +7,7 @@ import {
   generateHarvard,
   escapeBibTeX,
   makeKey,
+  splitCitationEmphasis,
 } from "../../utils/citation";
 import { parseBibTeX } from "../../utils/bibtexParser";
 import { convertPapersToBibTeX } from "../../utils/export";
@@ -365,5 +366,47 @@ describe("generateBibTeX round-trip (generate -> parseBibTeX)", () => {
       "Doe2023Same",
       "Doe2023Same-a",
     ]);
+  });
+});
+
+describe("splitCitationEmphasis", () => {
+  const work = (overrides: Partial<Paper>): Paper => ({
+    id: "1",
+    user_id: "u",
+    title: "Fixtures",
+    authors: ["Ada Fixture"],
+    publication_date: "2020",
+    venue: "Proceedings of Fixtures",
+    status: "To Read",
+    created_at: "2020-01-01",
+    updated_at: "2020-01-01",
+    ...overrides,
+  });
+
+  it("italicises the container of a contained work, not a same-named title", () => {
+    const paper = work({ work_type: "proceedings-article" });
+    const split = splitCitationEmphasis(paper, "apa", generateAPA(paper));
+    expect(split.emphasis).toBe("Proceedings of Fixtures");
+    expect(split.before).toBe("Fixture, A. (2020). Fixtures. ");
+  });
+
+  it("italicises an unquoted title for a standalone work", () => {
+    const book = work({ work_type: "book", venue: undefined });
+    for (const [style, generate] of [
+      ["apa", generateAPA],
+      ["mla", generateMLA],
+      ["chicago", generateChicago],
+      ["harvard", generateHarvard],
+    ] as const) {
+      const text = generate(book);
+      expect(text).not.toMatch(/["']Fixtures/);
+      expect(splitCitationEmphasis(book, style, text).emphasis).toBe("Fixtures");
+    }
+  });
+
+  it("leaves a citation with nothing to italicise whole", () => {
+    const paper = work({ work_type: "other", venue: undefined });
+    const text = generateMLA(paper);
+    expect(splitCitationEmphasis(paper, "mla", text)).toEqual({ before: text, emphasis: "", after: "" });
   });
 });
