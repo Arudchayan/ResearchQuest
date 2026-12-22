@@ -240,7 +240,7 @@ tables). Apply `supabase/migrations/` in filename order for the live schema.
 
 Edge functions in `supabase/functions/` (Deno runtime):
 - `api` — Agent API gateway for scoped entity, feed, and key management
-- `fetch-paper` — Crossref DOI/query search
+- `fetch-paper` — Crossref DOI/query search; arXiv DOIs resolve through DataCite
 - `deep-research` — Deep research orchestration
 - `create-admin-user` — **410 Gone stub** (keep deployed; `verify_jwt = true`)
 

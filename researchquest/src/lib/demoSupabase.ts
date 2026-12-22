@@ -467,6 +467,25 @@ function countTopicLinks(table: string, row: Row): number {
   ).length;
 }
 
+/** Mirrors the schema's ON DELETE CASCADE foreign keys: child table and column. */
+const DELETE_CASCADES: Partial<Record<string, readonly (readonly [string, string])[]>> = {
+  research_projects: [["research_milestones", "project_id"]],
+  topics: [["topic_notes", "topic_id"], ["topic_papers", "topic_id"], ["topic_ideas", "topic_id"], ["topic_quests", "topic_id"]],
+  notes: [["topic_notes", "note_id"]],
+  papers: [["topic_papers", "paper_id"]],
+  ideas: [["topic_ideas", "idea_id"]],
+};
+
+function cascadeDelete(parent: string, removed: Row[]) {
+  for (const [table, column] of DELETE_CASCADES[parent] ?? []) {
+    const gone = (row: Row) =>
+      removed.some((item) => item.id === row[column] && item.user_id === row.user_id);
+    const rows = tables[table] ?? [];
+    rows.filter(gone).forEach((row) => emitTable(table, { eventType: "DELETE", old: row }));
+    tables[table] = rows.filter((row) => !gone(row));
+  }
+}
+
 function projectRow(row: Row, select: string): Row {
   const parsed = parseSelect(select);
   if (parsed.all && parsed.relationships.length === 0 && parsed.scalarColumns.length === 0) {
@@ -953,15 +972,7 @@ class DemoQuery {
       emitTable(this.tableName, { eventType: "DELETE", old: row }),
     );
     if (this.tableName === "feed_sources") nullRemovedSourceLinks(matching);
-    if (this.tableName === "research_projects" && matching.length) {
-      // Mirror ON DELETE CASCADE from research_milestones_project_owner_fkey.
-      const gone = (row: Row) => matching.some(project =>
-        project.id === row.project_id && project.user_id === row.user_id);
-      const milestones = tables.research_milestones ?? [];
-      milestones.filter(gone).forEach((row) =>
-        emitTable("research_milestones", { eventType: "DELETE", old: row }));
-      tables.research_milestones = milestones.filter((row) => !gone(row));
-    }
+    if (matching.length) cascadeDelete(this.tableName, matching);
     const data = this.returnSelected
       ? matching.map((row) => projectRow(row, this.selectColumns))
       : null;
@@ -1158,11 +1169,48 @@ const demoFunctions = {
           error: null,
         };
       }
+      const fromYear = Number(body.fromYear) || null;
+      const toYear = Number(body.toYear) || null;
+      const offset = Number(body.offset) || 0;
+      // Two pages, the second repeating one work, so paging behaves as it does live.
+      const demoSources = (
+        [
+          [
+            "demo-rag", "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks", 2020, 12000, "Patrick Lewis",
+            "RAG combines parametric and non-parametric memory for knowledge-intensive tasks.", "10.48550/arxiv.2005.11401",
+          ],
+          [
+            "demo-attention", "Attention Is All You Need", 2017, 150000, "Ashish Vaswani",
+            "The Transformer architecture relies entirely on attention mechanisms.", "10.48550/arxiv.1706.03762",
+          ],
+          ["demo-missing", "Demo record with missing metadata", null, null, null, null, null],
+          ["demo-dense", "Demo record: dense passage retrieval", 2021, 40, "Demo Author", null, "10.5555/demo.dense"],
+          ["demo-reproducibility", "Demo record: reproducibility checklist", 2019, 12, "Demo Author", null, null],
+        ] as const
+      ).map(([sourceKey, title, year, citationCount, author, abstract, doi], i) => ({
+        id: `S${i + 1}`,
+        sourceKey,
+        title,
+        year,
+        citationCount,
+        authors: author ? [author] : [],
+        abstract,
+        doi,
+        url: null,
+        usedForSynthesis: i < 2,
+      }));
+      const page = (offset ? [demoSources[1], ...demoSources.slice(3)] : demoSources.slice(0, 3)).filter(
+        ({ year }) =>
+          (!fromYear || (year !== null && year >= fromYear)) && (!toYear || (year !== null && year <= toYear)),
+      );
       return {
         data: {
           data: {
             query,
             synthesisAvailable: true,
+            filters: { fromYear, toYear },
+            offset,
+            nextOffset: offset ? null : 3,
             reasoningSteps: [
               "Parsed the query into key concepts and scope.",
               "Searched the seeded literature for high-signal sources.",
@@ -1197,40 +1245,7 @@ const demoFunctions = {
                 supported: true,
               },
             ],
-            papers: [
-              {
-                id: "S1",
-                title: "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
-                year: 2020,
-                citationCount: 12000,
-                authors: ["Patrick Lewis"],
-                abstract:
-                  "RAG combines parametric and non-parametric memory for knowledge-intensive tasks.",
-                url: null,
-                usedForSynthesis: true,
-              },
-              {
-                id: "S2",
-                title: "Attention Is All You Need",
-                year: 2017,
-                citationCount: 150000,
-                authors: ["Ashish Vaswani"],
-                abstract:
-                  "The Transformer architecture relies entirely on attention mechanisms.",
-                url: null,
-                usedForSynthesis: true,
-              },
-              {
-                id: "S3",
-                title: "Demo record with missing metadata",
-                year: null,
-                citationCount: null,
-                authors: [],
-                abstract: null,
-                url: null,
-                usedForSynthesis: false,
-              },
-            ],
+            papers: page,
           },
         },
         error: null,

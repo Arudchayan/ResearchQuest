@@ -46,6 +46,7 @@ import {
 import { Skeleton } from "../ui/Skeleton";
 import { TopicBriefDialog } from "./TopicBriefDialog";
 import { ConnectedWork } from "./ConnectedWork";
+import { ReadingBreakdown } from "./ReadingBreakdown";
 import {
   TOPIC_KIND_LABELS,
   TOPIC_KINDS,
@@ -256,21 +257,6 @@ export function TopicDetailView({
       // The stored value is trimmed; keep the draft in step with it.
       setName((draft) => (updates.name !== undefined ? draft.trim() : draft));
       setDescription((draft) => (updates.description !== undefined ? draft.trim() : draft));
-    }
-  };
-
-  const handleDelete = async () => {
-    const shouldDelete = await confirmDialog({
-      title: "Delete Topic",
-      message: "Delete this topic? This will remove its links to notes, papers, and ideas.",
-      confirmText: "Delete",
-      variant: "danger",
-    });
-    if (!shouldDelete) return;
-
-    const success = await onDelete(topic.id);
-    if (success) {
-      toast.success("Topic deleted");
     }
   };
 
@@ -600,7 +586,7 @@ export function TopicDetailView({
                   Edit
                 </button>
                 <button
-                  onClick={handleDelete}
+                  onClick={() => void onDelete(topic.id)}
                   className="inline-flex items-center gap-2 rounded-control bg-destructive-bg px-3 py-2 text-destructive transition-colors hover:bg-destructive/20 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -630,6 +616,7 @@ export function TopicDetailView({
             </p>
           </div>
         </div>
+        {userId && <ReadingBreakdown topicId={topic.id} userId={userId} links={papersState.items} />}
       </div>
 
       {userId && (
