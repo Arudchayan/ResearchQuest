@@ -101,6 +101,41 @@ export type ExportDataInput = Omit<
 >;
 
 /**
+ * Every record type, read by the complete server reader. A copy without the
+ * profile is not a full backup, so it is never marked verified and never
+ * clears the reminder.
+ */
+async function exportSignedInWorkspace({ userId, profile, omitProfile, includeResearchGoals, manifestOptions, onStep }: {
+  userId: string;
+  profile: ExportData["user"];
+  omitProfile: boolean;
+  includeResearchGoals: boolean;
+  manifestOptions: { included: Partial<Record<ManifestKey, boolean>> };
+  onStep?: () => void;
+}) {
+  const withProfile = !omitProfile;
+  const scoped = <T extends { user: ExportData["user"] }>(rows: T) => withProfile ? rows : { ...rows, user: null };
+  const started = beginBackup(userId);
+  // Project data can survive a UI rollback or be restored with editing off.
+  // Only the inclusive atomic snapshot can verify a complete workspace copy.
+  const snapshot = await readCompleteBackupSnapshot(userId, withProfile);
+  if (!snapshot || (includeResearchGoals && snapshot.researchGoals === undefined)) {
+    const rows = snapshot
+      ?? (withProfile ? await readCompleteBackupSnapshot(userId) : null)
+      // The reader checks the rows belong to this account; the stub is dropped by scoped().
+      ?? await readUnverifiedWorkspaceBackup(userId, profile ?? { id: userId } as UserProfile);
+    const goals = includeResearchGoals && rows.researchGoals === undefined ? await readBackupGoals(userId) : null;
+    onStep?.();
+    const health = await downloadBackup(scoped({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }), { requireRestorable: true, unverified: true, ...manifestOptions });
+    return { unverified: true, health };
+  }
+  onStep?.();
+  const health = await downloadBackup(scoped(snapshot), { requireRestorable: true, verified: withProfile, ...manifestOptions });
+  if (withProfile) recordBackupDownload(userId, started);
+  return { unverified: false, health };
+}
+
+/**
  * Builds a full backup JSON and triggers download, including topic junction rows.
  */
 export const UNVERIFIED_BACKUP_NOTICE =
@@ -112,29 +147,9 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
   const manifestOptions = { included: { ...included, researchGoals: includeResearchGoals } };
   // completeWorkspace means every record type. omitProfile leaves the profile
   // out, and with it Projects and Milestones: the file format ties that pair to
-  // the profile's account. Such a copy is not a full backup, so it is never
-  // marked verified and never clears the reminder.
-  const withProfile = !omitProfile;
+  // the profile's account.
   if (completeWorkspace && userId !== DEMO_USER_ID) {
-    const started = beginBackup(userId);
-    // Project data can survive a UI rollback or be restored with editing off.
-    // Only the inclusive atomic snapshot can verify a complete workspace copy.
-    const snapshot = await readCompleteBackupSnapshot(userId, withProfile);
-    const profile = <T extends { user: ExportData["user"] }>(rows: T) => withProfile ? rows : { ...rows, user: null };
-    if (!snapshot || (includeResearchGoals && snapshot.researchGoals === undefined)) {
-      const rows = snapshot
-        ?? (withProfile ? await readCompleteBackupSnapshot(userId) : null)
-        // The reader checks the rows belong to this account; the stub is dropped below.
-        ?? await readUnverifiedWorkspaceBackup(userId, entityPayload.user ?? { id: userId } as UserProfile);
-      const goals = includeResearchGoals && rows.researchGoals === undefined ? await readBackupGoals(userId) : null;
-      onStep?.();
-      const health = await downloadBackup(profile({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }), { requireRestorable: true, unverified: true, ...manifestOptions });
-      return { unverified: true, health };
-    }
-    onStep?.();
-    const health = await downloadBackup(profile(snapshot), { requireRestorable: true, verified: withProfile, ...manifestOptions });
-    if (withProfile) recordBackupDownload(userId, started);
-    return { unverified: false, health };
+    return exportSignedInWorkspace({ userId, profile: entityPayload.user, omitProfile, includeResearchGoals, manifestOptions, onStep });
   }
 
   const [topicNotesRes, topicPapersRes, topicIdeasRes, quests, researchGoals] = await Promise.all([
@@ -157,7 +172,7 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
   onStep?.();
   const topicIds = new Set(input.topics.map(({ id }) => id));
   const unverified = includeResearchGoals && researchGoals === null;
-  const demoPair = completeWorkspace && withProfile && userId === DEMO_USER_ID && isDemoMode
+  const demoPair = completeWorkspace && !omitProfile && userId === DEMO_USER_ID && isDemoMode
     ? readDemoProjectBackupPair() : null;
   const health = await downloadBackup({
     ...entityPayload,
@@ -205,9 +220,7 @@ export async function downloadBackup(data: Omit<ExportData, "metadata">, { requi
     ...(projectPair ? { researchProjects: projectPair.researchProjects, researchMilestones: projectPair.researchMilestones } : {}),
   };
 
-  // Hash what will be read back: JSON drops undefined values and applies toJSON.
-  const digest = await backupDigest(JSON.parse(JSON.stringify(exportPayload)) as ExportData);
-  if (digest) exportPayload.metadata.integrity = { algorithm: "SHA-256", digest };
+  await addDigest(exportPayload);
 
   const jsonString = requireRestorable ? JSON.stringify(exportPayload) : JSON.stringify(exportPayload, null, 2);
   const dateStr = new Date().toISOString().split("T")[0];
@@ -219,6 +232,12 @@ export async function downloadBackup(data: Omit<ExportData, "metadata">, { requi
   }
   downloadFile(blob, filename, "application/json");
   return { ...summarizeBackup(exportPayload), totals: backupTotals(exportPayload) };
+}
+
+async function addDigest(payload: ExportData) {
+  // Hash what will be read back: JSON drops undefined values and applies toJSON.
+  const digest = await backupDigest(JSON.parse(JSON.stringify(payload)) as ExportData);
+  if (digest) payload.metadata.integrity = { algorithm: "SHA-256", digest };
 }
 
 /** What is in a finished backup file, counted from the rows written to it. */

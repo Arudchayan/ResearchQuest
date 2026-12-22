@@ -1,7 +1,7 @@
 import { Download, Loader2 } from "lucide-react";
 import { isDemoMode } from "../../lib/supabase";
 import { EntityCheckboxes } from "./EntityCheckboxes";
-import { countLabel, ENTITY_KEYS, labels, type Counts } from "./backupEntities";
+import { countLabel, ENTITY_KEYS, labels, type Counts, type EntityKey } from "./backupEntities";
 import { EVERYTHING, type useBackupExport } from "./useBackupExport";
 
 interface BackupExportPanelProps {
@@ -11,15 +11,18 @@ interface BackupExportPanelProps {
   connections: number | null;
 }
 
-export function BackupExportPanel({ backup, counts, connections }: BackupExportPanelProps) {
-  const { selection, setSelection, busy } = backup;
-  const records = ENTITY_KEYS.reduce((total, key) => total + (selection[key] ? counts[key] ?? 0 : 0), 0);
-  const unknown = ENTITY_KEYS.filter((key) => selection[key] && counts[key] === null);
-  const nothingElse = records === 0 && unknown.length === 0 && !selection.user;
-  const empty = nothingElse && connections === 0;
-  const linksOnly = nothingElse && (connections ?? 0) > 0;
-  const everyRecordType = ENTITY_KEYS.every((key) => selection[key]);
-  const full = everyRecordType && selection.user;
+interface SummaryProps {
+  backup: ReturnType<typeof useBackupExport>;
+  records: number;
+  unknown: readonly EntityKey[];
+  connections: number | null;
+  linksOnly: boolean;
+}
+
+/** What the next download will and will not hold. */
+function BackupSummary({ backup, records, unknown, connections, linksOnly }: SummaryProps) {
+  const { selection, setSelection } = backup;
+  const full = selection.user && ENTITY_KEYS.every((key) => selection[key]);
   const leftOut = [
     ...ENTITY_KEYS.filter((key) => !selection[key]).map((key) => labels[key]),
     ...(selection.user ? [] : ["your profile and progress"]),
@@ -30,25 +33,37 @@ export function BackupExportPanel({ backup, counts, connections }: BackupExportP
     const active = Object.entries(value).every(([key, on]) => selection[key as keyof typeof EVERYTHING] === on);
     return <button type="button" aria-pressed={active} onClick={() => setSelection(value)} className="min-h-10 rounded-control border border-border-moderate px-3 text-small text-text-primary hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus aria-pressed:border-border-strong aria-pressed:font-medium">{label}</button>;
   };
+  return (
+    <section className="rounded-surface border border-border-subtle bg-bg-elevated p-4">
+      <p className="text-small font-medium text-text-primary">Backup contents</p>
+      <div role="group" aria-label="Backup presets" className="my-2 flex flex-wrap gap-2">
+        {preset("Everything", EVERYTHING)}
+        {preset("Research data only", { ...EVERYTHING, user: false })}
+      </div>
+      <p className="mt-1 text-small text-text-secondary">
+        Your download contains the selected records below{selection.user ? ", your profile and progress" : ""}, plus all topic connections stored for this account.{isDemoMode && full ? " Full demo backups also include Projects and Milestones." : ""}
+      </p>
+      <p className="mt-1 text-small text-text-secondary">Left out: {leftOut.join("; ")}.</p>
+      {!selection.user && <p className="mt-1 text-small text-text-secondary">Records still carry your account ID and their full text, so check the file before sharing it. It does not count as a full backup.</p>}
+      <p className="mt-3 font-mono text-small tabular-nums text-text-primary">
+        {records} selected research records · {connections === null ? "topic connection count unavailable" : countLabel(connections, "topic connection", "topic connections")}
+      </p>
+      {unknown.length > 0 && <p className="mt-1 text-small text-text-secondary">Count unavailable, so not in the total: {unknown.map((key) => labels[key]).join(", ")}.</p>}
+      {linksOnly && <p className="mt-1 text-small text-text-primary">Connections only: no records or profile. They restore only where the topic and the linked record already exist.</p>}
+    </section>
+  );
+}
+
+export function BackupExportPanel({ backup, counts, connections }: BackupExportPanelProps) {
+  const { selection, setSelection, busy } = backup;
+  const records = ENTITY_KEYS.reduce((total, key) => total + (selection[key] ? counts[key] ?? 0 : 0), 0);
+  const unknown = ENTITY_KEYS.filter((key) => selection[key] && counts[key] === null);
+  const nothingElse = records === 0 && unknown.length === 0 && !selection.user;
+  const empty = nothingElse && connections === 0;
+  const linksOnly = nothingElse && (connections ?? 0) > 0;
   return <>
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
-      <section className="rounded-surface border border-border-subtle bg-bg-elevated p-4">
-        <p className="text-small font-medium text-text-primary">Backup contents</p>
-        <div role="group" aria-label="Backup presets" className="my-2 flex flex-wrap gap-2">
-          {preset("Everything", EVERYTHING)}
-          {preset("Research data only", { ...EVERYTHING, user: false })}
-        </div>
-        <p className="mt-1 text-small text-text-secondary">
-          Your download contains the selected records below{selection.user ? ", your profile and progress" : ""}, plus all topic connections stored for this account.{isDemoMode && full ? " Full demo backups also include Projects and Milestones." : ""}
-        </p>
-        <p className="mt-1 text-small text-text-secondary">Left out: {leftOut.join("; ")}.</p>
-        {!selection.user && <p className="mt-1 text-small text-text-secondary">Records still carry your account ID and their full text, so check the file before sharing it. It does not count as a full backup.</p>}
-        <p className="mt-3 font-mono text-small tabular-nums text-text-primary">
-          {records} selected research records · {connections === null ? "topic connection count unavailable" : countLabel(connections, "topic connection", "topic connections")}
-        </p>
-        {unknown.length > 0 && <p className="mt-1 text-small text-text-secondary">Count unavailable, so not in the total: {unknown.map((key) => labels[key]).join(", ")}.</p>}
-        {linksOnly && <p className="mt-1 text-small text-text-primary">Connections only: no records or profile. They restore only where the topic and the linked record already exist.</p>}
-      </section>
+      <BackupSummary backup={backup} records={records} unknown={unknown} connections={connections} linksOnly={linksOnly} />
       <EntityCheckboxes counts={counts} selection={selection} suffix="included" onChange={(key, checked) => setSelection((current) => ({ ...current, [key]: checked }))} />
       <label className="flex min-h-12 items-center gap-3 rounded-control border border-border-subtle bg-bg-base p-3 text-small has-checked:border-border-strong has-checked:bg-bg-elevated">
         <input

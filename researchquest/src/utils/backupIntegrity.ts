@@ -23,7 +23,8 @@ type BackupFile = { metadata: object };
 /** `null` where Web Crypto is missing (a page served over plain HTTP). */
 export async function backupDigest({ metadata, ...rest }: BackupFile): Promise<string | null> {
   if (!globalThis.crypto?.subtle) return null;
-  const { integrity: _integrity, ...described } = metadata as Record<string, unknown>;
+  const described: Record<string, unknown> = { ...metadata };
+  delete described.integrity;
   const bytes = new TextEncoder().encode(canonicalJson({ ...rest, metadata: described }));
   const hash = await globalThis.crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
