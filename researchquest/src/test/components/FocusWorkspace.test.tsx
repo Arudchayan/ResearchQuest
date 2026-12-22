@@ -1277,7 +1277,22 @@ describe("FocusWorkspace", () => {
     expect(next.getByText(/SESSION 02 · 25 MIN · NOTE/)).toBeInTheDocument();
   });
 
-  it("renders the completion colophon with the estimated XP when the award fails", async () => {
+  const credited = (xpEarned: number) => ({
+    xpEarned,
+    level: 1,
+    leveledUp: false,
+    streak: 1,
+    achievementsEarned: [],
+  });
+
+  it.each([
+    ["the award fails", () => Promise.resolve(null), "XP not confirmed"],
+    ["the award rejects", () => Promise.reject(new Error("offline")), "XP not confirmed"],
+    ["the award is still in flight", () => new Promise<never>(() => {}), "XP pending"],
+    ["the daily cap is reached", () => Promise.resolve(credited(0)), "No XP added (daily cap reached)"],
+    ["the cap clips the award", () => Promise.resolve(credited(10)), "+10 XP (daily cap)"],
+  ])("never shows the nominal XP as earned when %s", async (_name, answer, label) => {
+    vi.mocked(awardXP).mockImplementationOnce(answer);
     render(<FocusWorkspace userId={userId} />);
     fireEvent.click(screen.getByText("My Note"));
     fireEvent.click(screen.getByText("Start focus"));
@@ -1286,8 +1301,24 @@ describe("FocusWorkspace", () => {
       vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
     });
 
-    expect(screen.getByText("Colophon")).toBeInTheDocument();
-    expect(screen.getByText(/25 MIN · \+50 XP/)).toBeInTheDocument();
+    expect(screen.getByText(`25 MIN · ${label}`)).toBeInTheDocument();
+    expect(screen.queryByText(/\+50 XP/)).toBeNull();
+  });
+
+  it("keeps the awarded XP on the receipt across a remount and a rehydrate", async () => {
+    vi.mocked(awardXP).mockResolvedValueOnce(credited(50));
+    const first = render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByText("Start focus"));
+    await act(async () => {
+      vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
+    });
+    first.unmount();
+    await act(async () => {
+      await useFocusTimerStore.persist.rehydrate();
+    });
+    render(<FocusWorkspace userId={userId} />);
+    expect(screen.getByText("25 MIN · +50 XP")).toBeInTheDocument();
   });
 
   it("renders the completion colophon with the actually awarded (boosted) XP", async () => {
@@ -1779,7 +1810,7 @@ describe("FocusWorkspace", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: /60 min/ }));
-    expect(screen.getByText(/25 MIN · \+/)).toBeInTheDocument();
+    expect(screen.getByText(/25 MIN · XP not confirmed/)).toBeInTheDocument();
     expect(screen.getByText(/Next run: 60 min. The finished 25-minute run/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
     expect(useFocusTimerStore.getState()).toMatchObject({ status: "running", sessionLength: 60 * 60 });

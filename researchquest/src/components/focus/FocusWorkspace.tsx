@@ -97,6 +97,16 @@ type PendingStep =
   | { kind: "finish" }
   | { kind: "start"; minutes: number };
 
+/** Only the server's answer is shown as earned; anything else says what it is. */
+function receiptXpLabel(minutes: number, runXp: number | "pending" | null): string {
+  const nominal = xpForFocusSession(minutes);
+  if (!nominal) return `No XP under ${FOCUS_MIN_SESSION_MINUTES} min`;
+  if (runXp === "pending") return "XP pending";
+  if (runXp === null) return "XP not confirmed";
+  if (runXp === 0) return "No XP added (daily cap reached)";
+  return runXp < nominal ? `+${runXp} XP (daily cap)` : `+${runXp} XP`;
+}
+
 const recordingLabels = {
   saving: "Saving session…",
   retrying: "Saving session…",
@@ -144,7 +154,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   followingRef.current = following;
 
   const applyTargetSelection = useCallback((target: SelectedTarget) => {
-    setAwardedXp(null);
     useFocusTimerStore.getState().selectTarget(target);
   }, []);
 
@@ -199,8 +208,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   );
   const [customMinutes, setCustomMinutes] = useState("");
   const [customDurationTouched, setCustomDurationTouched] = useState(false);
-  // Completion XP display (lands async after the colophon first renders).
-  const [awardedXp, setAwardedXp] = useState<number | null>(null);
+  const runXp = useFocusTimerStore((state) => state.runXp);
   const focusRecording = useFocusRecording((state) => state.receipt);
   const recording = hasCompletedSession &&
     focusRecording?.runId === storeRunId && focusRecording.userId === userId
@@ -279,18 +287,21 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       const xpEarned = xpForFocusSession(durationMinutes);
 
       if (xpEarned > 0) {
+        const { setRunXp } = useFocusTimerStore.getState();
+        setRunXp(runId, "pending");
         awardXP(userId, xpEarned, "complete_focus_session", {
           durationMinutes,
           // One award per run, even if two documents both complete it.
           idempotencyKey: `focus:${userId}:${runId}`,
         })
           .then((result) => {
-            if (useFocusTimerStore.getState().runId === runId) {
-              setAwardedXp(result?.xpEarned ?? null);
-            }
+            setRunXp(runId, result?.xpEarned ?? null);
             notifyGamificationResult(result);
           })
-          .catch((err) => logger.error("Failed to award XP", err));
+          .catch((err) => {
+            setRunXp(runId, null);
+            logger.error("Failed to award XP", err);
+          });
         toast.success("Focus session complete!", {
           description: `You completed ${durationMinutes} minutes of focus.`,
           ...(completedTarget?.type === "task"
@@ -611,10 +622,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
 
   const handleTargetSelection = requestTargetSelection;
 
-  const resetRun = () => {
-    setAwardedXp(null);
-    useFocusTimerStore.getState().resetRun();
-  };
+  const resetRun = () => useFocusTimerStore.getState().resetRun();
 
   const requestReset = () => {
     const timer = useFocusTimerStore.getState();
@@ -700,7 +708,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     if (hasCompletedSession || timeLeft <= 0) {
       setTimeLeft(seconds);
     }
-    setAwardedXp(null);
     warmupAudio();
     if (isNotificationEnabled) {
       requestNotificationPermission();
@@ -1142,8 +1149,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                   </span>
                   <span className="font-mono text-caption font-semibold tabular-nums text-success">
                     {Math.floor(receiptSec / 60)} MIN
-                    {receiptSec < sessionLength && ` of ${durationMinutes}`} · +
-                    {awardedXp ?? xpForFocusSession(Math.floor(receiptSec / 60))} XP
+                    {receiptSec < sessionLength && ` of ${durationMinutes}`} ·{" "}
+                    {receiptXpLabel(Math.floor(receiptSec / 60), runXp)}
                   </span>
                   {selectedTarget?.type === "task" &&
                     ((selectedItem as Task | null)?.completed ? (

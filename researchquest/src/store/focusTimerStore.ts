@@ -50,6 +50,11 @@ export interface FocusTimerData {
   awardedRunId: string | null;
   /** Active seconds of the completed run (pauses excluded), else null. */
   focusedSec: number | null;
+  /**
+   * XP the server credited for the completed run. "pending" while this document
+   * waits for the answer; null when it is not known (failed, or reloaded).
+   */
+  runXp: number | "pending" | null;
 }
 
 export const initialFocusTimerData: FocusTimerData = {
@@ -65,6 +70,7 @@ export const initialFocusTimerData: FocusTimerData = {
   sessionCount: 0,
   awardedRunId: null,
   focusedSec: null,
+  runXp: null,
 };
 
 /** Deadline-derived remaining. Pure + unit-testable. */
@@ -107,6 +113,8 @@ interface FocusTimerActions {
    * and return its snapshot only to the first caller.
    */
   completeRun: (early?: boolean) => FocusTimerData | null;
+  /** Record the award outcome, only on the completed run it belongs to. */
+  setRunXp: (runId: string | null, runXp: FocusTimerData["runXp"]) => void;
 }
 
 export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
@@ -128,6 +136,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
           runId,
           sessionCount: get().sessionCount + 1,
           focusedSec: null,
+          runXp: null,
         });
       },
       pause: (nowMs = Date.now()) => {
@@ -169,6 +178,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
             runId: null,
             startedAtMs: null,
             focusedSec: null,
+            runXp: null,
             remainingSec: sessionLength,
           };
         }),
@@ -185,6 +195,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
             runId: null,
             startedAtMs: null,
             focusedSec: null,
+            runXp: null,
             remainingSec: sessionLength,
           };
         }),
@@ -223,8 +234,13 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
           runId,
           awardedRunId: runId,
           focusedSec,
+          runXp: null,
         });
         return awardedRunId === runId ? null : snapshot;
+      },
+      setRunXp: (runId, runXp) => {
+        const snapshot = get();
+        if (snapshot.status === "complete" && snapshot.runId === runId) set({ runXp });
       },
     }),
     {
@@ -242,6 +258,8 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
         sessionCount: snapshot.sessionCount,
         awardedRunId: snapshot.awardedRunId,
         focusedSec: snapshot.focusedSec,
+        // A request does not outlive its document, so never persist "pending".
+        runXp: snapshot.runXp === "pending" ? null : snapshot.runXp,
       }),
     },
   ),
