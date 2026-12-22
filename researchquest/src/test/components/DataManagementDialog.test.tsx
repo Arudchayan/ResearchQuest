@@ -4,6 +4,7 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 import { DataManagementDialog } from "../../components/settings/DataManagementDialog";
 import { useAppStore } from "../../store/appStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
+import { backupDigest } from "../../utils/backupIntegrity";
 
 // Mock dependencies
 const mockExportData = vi.fn();
@@ -535,5 +536,26 @@ describe("DataManagementDialog", () => {
     await user.click(screen.getByRole("button", { name: /Download Backup/ }));
     await waitFor(() => expect(mockExportData).toHaveBeenCalled());
     expect(mockExportData.mock.calls[0][0]).toMatchObject({ user: null, omitProfile: true, completeWorkspace: true, includeResearchGoals: true });
+  });
+
+  it("checks a copied file on the health tab without asking the workspace anything", async () => {
+    const backup = { metadata: { appName: "ResearchQuest", version: "1.0" }, notes: [{ id: "existing-n", markdown_body: "kept" }], papers: [], ideas: [], tasks: [], topics: [] };
+    const digest = await backupDigest(backup);
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+    await user.click(screen.getByRole("tab", { name: "Backup health" }));
+    const check = (notes: unknown[], integrity: object | undefined) => user.upload(
+      screen.getByLabelText("Backup file to check"),
+      new File([JSON.stringify({ ...backup, notes, metadata: { ...backup.metadata, integrity } })], "copy.json", { type: "application/json" }),
+    );
+    const saved = { algorithm: "SHA-256", digest };
+    await check(backup.notes, saved);
+    expect(await screen.findByText(/^Integrity check passed/)).toBeInTheDocument();
+    await check([{ id: "existing-n", markdown_body: "altered" }], saved);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Integrity check failed");
+    await check(backup.notes, undefined);
+    expect(await screen.findByText(/^Integrity cannot be checked/)).toBeInTheDocument();
+    expect(mockCount).not.toHaveBeenCalled();
+    expect(mockUpsert).not.toHaveBeenCalled();
   });
 });

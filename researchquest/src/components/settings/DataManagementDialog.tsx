@@ -11,6 +11,7 @@ import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { resetTopicsCache } from "../../hooks/useTopics";
 import { invalidateWorkspaceListCache } from "../../lib/idbCache";
 import { clearBackedUpResearchData, downloadClearBackup, type ClearBackupReceipt } from "../../utils/clearBackup";
+import { checkBackupIntegrity, type BackupIntegrity } from "../../utils/backupIntegrity";
 import { countBackupConflicts } from "../../utils/backupConflictCount";
 import { findEligibleTopicLinks } from "../../utils/backupTopicLinks";
 import { importData } from "../../utils/import";
@@ -20,6 +21,7 @@ import { ErrorFallback } from "../ui/ErrorFallback";
 import { DeviceCopies } from "./DeviceCopies";
 import { BackupExportPanel } from "./BackupExportPanel";
 import { ClearCounts } from "./ClearCounts";
+import { IntegrityNote } from "./IntegrityNote";
 import { EntityCheckboxes } from "./EntityCheckboxes";
 import { useBackupExport, useConnectionCount } from "./useBackupExport";
 import { countLabel, ENTITY_KEYS, labels, type Counts, type EntityKey, type Selection } from "./backupEntities";
@@ -145,7 +147,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const fileInputRef = useRef<HTMLInputElement>(null);
   const healthSequence = useRef(0);
   const ownerGeneration = useRef(0);
-  const [health, setHealth] = useState<{ owner: string; summary?: BackupHealth; finding?: string; error?: string }>();
+  const [health, setHealth] = useState<{ owner: string; summary?: BackupHealth; integrity?: BackupIntegrity; finding?: string; error?: string }>();
   useLayoutEffect(() => { ++healthSequence.current; ++ownerGeneration.current; }, [user?.id]);
   const currentHealth = health?.owner === user?.id ? health : undefined;
   const [activeTab, setActiveTab] = useState("export");
@@ -155,6 +157,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   });
   const [backup, setBackup] = useState<BackupData | null>(null);
   const [importFile, setImportFile] = useState<File | null>(null);
+  const [importIntegrity, setImportIntegrity] = useState<BackupIntegrity>();
   const [includeProjectRestore, setIncludeProjectRestore] = useState(true);
   const [importSelection, setImportSelection] = useState<Selection>({ ...EMPTY_COUNTS, notes: true, papers: true, ideas: true, tasks: true, topics: true, researchGoals: true });
   const [conflictPreview, setConflictPreview] = useState<{ ownerId?: string; counts: ConflictCounts } | null>(null);
@@ -291,20 +294,26 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
     }
     try {
       const parsed = await readBackupForPreview(file);
+      const integrity = await checkBackupIntegrity(parsed);
+      // The health check stops here: it reads the file on this device and
+      // sends nothing to the workspace.
+      if (!restorePreview) {
+        if (sequence === healthSequence.current) setHealth({ owner, summary: summarizeBackup(parsed), integrity, finding: "Checked on this device only. Use Import Data to compare it with your workspace." });
+        return;
+      }
       const selection = Object.fromEntries(ENTITY_KEYS.map(key => [key, (parsed[key] ?? []).length > 0])) as Selection;
-      const checks = getConflictChecks(parsed).filter(check => !restorePreview || selection[check.category]);
+      const checks = getConflictChecks(parsed).filter(check => selection[check.category]);
       const result = await readConflictCounts(checks, owner);
       if (generation !== ownerGeneration.current) return;
       const unavailable = Object.values(result).includes(null);
       const duplicates = Object.values(result).reduce<number>((sum, count) => sum + (count ?? 0), 0);
       const finding = unavailable ? "Some preview checks failed." : `Restore Preview: ${duplicates} matching records.`;
-      if (sequence === healthSequence.current) setHealth({ owner, summary: summarizeBackup(parsed), finding });
-      if (restorePreview) {
-        setConflictPreview({ ownerId: owner, counts: result });
-        setImportFile(file);
-        setBackup(parsed);
-        setImportSelection(selection);
-      }
+      if (sequence === healthSequence.current) setHealth({ owner, summary: summarizeBackup(parsed), integrity, finding });
+      setConflictPreview({ ownerId: owner, counts: result });
+      setImportIntegrity(integrity);
+      setImportFile(file);
+      setBackup(parsed);
+      setImportSelection(selection);
     } catch (caught) {
       if (generation !== ownerGeneration.current) return;
       const message = caught instanceof SyntaxError ? "This file is not valid JSON." : (caught as Error).message;
@@ -453,6 +462,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
             <p role="alert" className="empty:sr-only text-small text-destructive">{validationMessage}</p>
             {isCheckingBackup && <p role="status" className="text-small text-text-secondary">Checking the backup for matching records…</p>}
             {!backup ? <div role="button" tabIndex={0} aria-disabled={isCheckingBackup} onClick={(event) => { if (event.target === event.currentTarget) chooseBackupFile(); }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); chooseBackupFile(); } }} onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)} onDrop={(event) => { event.preventDefault(); setIsDragging(false); const [file] = event.dataTransfer.files; if (file) void inspectBackup(file, true); }} aria-describedby="backup-upload-help" className={`flex min-h-72 flex-col items-center justify-center rounded-surface border-2 border-dashed p-6 text-center transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus ${isDragging ? "border-border-strong bg-bg-elevated" : "border-border-moderate bg-bg-base"}`}><Upload className="mb-4 h-8 w-8 text-text-secondary" aria-hidden="true" /><h3 className="font-serif text-subtitle text-text-primary">Upload Backup File</h3><p id="backup-upload-help" className="mt-2 max-w-md text-small text-text-secondary">Drag a ResearchQuest JSON backup here, or use the button below. Press Enter or Space when this area is focused to select a file.</p><button type="button" aria-disabled={isCheckingBackup} onClick={chooseBackupFile} className="mt-5 min-h-10 rounded-control border border-border-moderate bg-bg-surface px-4 py-2 text-small font-medium text-text-primary transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Select backup file</button></div> : <div className="space-y-5"><section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><div className="flex items-start justify-between gap-3"><div className="flex gap-3"><FileJson className="mt-0.5 h-5 w-5 shrink-0 text-info" aria-hidden="true" /><div><h3 className="text-small font-medium text-text-primary">{importFile?.name}</h3><p className="mt-1 text-caption text-text-secondary">Backup from {backup.metadata.timestamp ? new Date(backup.metadata.timestamp).toLocaleDateString() : "an unknown date"}</p></div></div><button onClick={resetImport} disabled={isCheckingBackup} className="text-caption font-medium text-text-secondary underline hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Remove</button></div></section>
+            {!importResult && importIntegrity === "mismatch" && <IntegrityNote result="mismatch" />}
             {!importResult && backup.metadata.consistency === "unverified" && (
               <p role="status" className="rounded-surface border border-warning bg-warning-bg p-4 text-small text-warning">
                 This backup may be incomplete. You can restore the records it contains.
@@ -488,7 +498,8 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
           <Tabs.Content value="health" className="space-y-3">
             <button type="button" onClick={chooseBackupFile} className="min-h-10 underline">Check a backup file</button>
             {currentHealth?.error ? <p role="alert">{currentHealth.error}</p> : currentHealth?.summary ? <div role="status" className="space-y-2">
-              <p><strong>{currentHealth.summary.verified ? "Verified" : "Unverified"}</strong>{currentHealth.summary.verified ? " · Full snapshot" : " · Completeness unknown"}</p>
+              {currentHealth.integrity !== "mismatch" && <p><strong>{currentHealth.summary.verified ? "Verified" : "Unverified"}</strong>{currentHealth.summary.verified ? " · Full snapshot" : " · Completeness unknown"}</p>}
+              {currentHealth.integrity && <IntegrityNote result={currentHealth.integrity} />}
               <dl className="text-small">{(["tasks", "notes", "papers", "researchGoals"] as const).map((key, i) => <div key={key}><dt>{labels[key]}</dt><dd>{currentHealth.summary?.counts[i]}</dd></div>)}</dl>
               {currentHealth.summary?.projectCounts && <p>{currentHealth.summary.projectCounts.projects} projects · {currentHealth.summary.projectCounts.milestones} milestones</p>}
               <p>{currentHealth.finding ?? "Check the saved file for preview findings."}</p>

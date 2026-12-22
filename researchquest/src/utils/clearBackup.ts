@@ -42,7 +42,7 @@ export async function downloadClearBackup(userId: string): Promise<ClearBackupRe
     || rows.topicIdeas.some(({ topic_id, idea_id }) => !topicIds.has(topic_id) || !ideaIds.has(idea_id))) {
     throw new Error("Some related records changed while the backup loaded. Try again.");
   }
-  downloadBackup({ ...rows, user: null }, { requireRestorable: true });
+  await downloadBackup({ ...rows, user: null }, { requireRestorable: true });
   const counts = {
     notes: rows.notes.length, papers: rows.papers.length, ideas: rows.ideas.length,
     tasks: rows.tasks.length, topics: rows.topics.length,

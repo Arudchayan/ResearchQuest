@@ -320,7 +320,7 @@ it("downloads only the backup collections even if a caller includes API key fiel
       topicNotes: [], topicPapers: [], topicIdeas: [], topicQuests: [],
       api_keys: [{ key_hash: "synthetic-hash", secret: "synthetic-raw-key" }],
     };
-    downloadBackup(data);
+    await downloadBackup(data);
     const json = await (createObjectURL.mock.calls[0][0] as Blob).text();
     expect(JSON.parse(json).notes).toEqual(mockNotes);
     expect(JSON.parse(json).topicQuests).toEqual([]);
@@ -366,7 +366,7 @@ it("reports totals that agree with the sections written to the file", async () =
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   try {
     const link = (id: string) => ({ id, user_id: "u", topic_id: "t" });
-    const health = downloadBackup({
+    const health = await downloadBackup({
       user: null, notes: mockNotes, papers: [], ideas: [], tasks: [], topics: [],
       topicNotes: ["a", "b", "c", "d"].map((id) => ({ ...link(id), note_id: id })),
       topicPapers: ["e", "f"].map((id) => ({ ...link(id), paper_id: id })),

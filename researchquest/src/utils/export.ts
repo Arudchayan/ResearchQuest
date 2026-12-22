@@ -1,5 +1,6 @@
 import { parseProjectBackupPair, PROJECT_BACKUP_APP, PROJECT_BACKUP_VERSION, type ResearchProjectBackupPair } from "./projectBackup";
 import { summarizeBackup } from "./backupHealth";
+import { backupDigest } from "./backupIntegrity";
 import { beginBackup, recordBackupDownload } from "../store/backupStore";
 import { readCompleteBackupSnapshot, readBackupGoals, readOwnedRows, readUnverifiedWorkspaceBackup } from "./backupRows";
 import { DEMO_USER_ID } from "../lib/demoData";
@@ -54,6 +55,8 @@ export interface ExportData {
     timestamp: string;
     appName: string;
     consistency?: "verified" | "unverified";
+    /** Accidental-corruption digest; see backupIntegrity. Older files have none. */
+    integrity?: { algorithm: "SHA-256"; digest: string };
     /** Which collections the user chose to include, with their row counts. */
     manifest?: BackupManifest;
   };
@@ -125,11 +128,11 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
         ?? await readUnverifiedWorkspaceBackup(userId, entityPayload.user ?? { id: userId } as UserProfile);
       const goals = includeResearchGoals && rows.researchGoals === undefined ? await readBackupGoals(userId) : null;
       onStep?.();
-      const health = downloadBackup(profile({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }), { requireRestorable: true, unverified: true, ...manifestOptions });
+      const health = await downloadBackup(profile({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }), { requireRestorable: true, unverified: true, ...manifestOptions });
       return { unverified: true, health };
     }
     onStep?.();
-    const health = downloadBackup(profile(snapshot), { requireRestorable: true, verified: withProfile, ...manifestOptions });
+    const health = await downloadBackup(profile(snapshot), { requireRestorable: true, verified: withProfile, ...manifestOptions });
     if (withProfile) recordBackupDownload(userId, started);
     return { unverified: false, health };
   }
@@ -156,7 +159,7 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
   const unverified = includeResearchGoals && researchGoals === null;
   const demoPair = completeWorkspace && withProfile && userId === DEMO_USER_ID && isDemoMode
     ? readDemoProjectBackupPair() : null;
-  const health = downloadBackup({
+  const health = await downloadBackup({
     ...entityPayload,
     ...(demoPair ? { researchProjects: demoPair.researchProjects, researchMilestones: demoPair.researchMilestones } : {}),
     ...(researchGoals === null ? {} : { researchGoals }),
@@ -177,7 +180,7 @@ export function buildManifest(data: Omit<ExportData, "metadata">, included: Part
   })) as BackupManifest;
 }
 
-export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false, unverified = false, verified = false, included }: { requireRestorable?: boolean; unverified?: boolean; verified?: boolean; included?: Partial<Record<ManifestKey, boolean>> } = {}) {
+export async function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false, unverified = false, verified = false, included }: { requireRestorable?: boolean; unverified?: boolean; verified?: boolean; included?: Partial<Record<ManifestKey, boolean>> } = {}) {
   const projectPair = data.researchProjects === undefined && data.researchMilestones === undefined
     ? null : parseProjectBackupPair(data as unknown as Record<string, unknown>, data.user?.id);
   const exportPayload: ExportData = {
@@ -201,6 +204,10 @@ export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRest
     ...(data.researchGoals === undefined ? {} : { researchGoals: data.researchGoals }),
     ...(projectPair ? { researchProjects: projectPair.researchProjects, researchMilestones: projectPair.researchMilestones } : {}),
   };
+
+  // Hash what will be read back: JSON drops undefined values and applies toJSON.
+  const digest = await backupDigest(JSON.parse(JSON.stringify(exportPayload)) as ExportData);
+  if (digest) exportPayload.metadata.integrity = { algorithm: "SHA-256", digest };
 
   const jsonString = requireRestorable ? JSON.stringify(exportPayload) : JSON.stringify(exportPayload, null, 2);
   const dateStr = new Date().toISOString().split("T")[0];
