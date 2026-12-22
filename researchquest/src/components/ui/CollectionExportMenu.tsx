@@ -1,5 +1,6 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Download, FileJson, FileText, Table } from "lucide-react";
+import { useState } from "react";
+import { Check, Download, FileJson, FileText, Table } from "lucide-react";
 import { Button } from "./button";
 import { cn } from "../../lib/utils";
 
@@ -16,13 +17,20 @@ const entries = {
 };
 
 type Props =
-  | { iconLabel?: string; paperScope?: never; onExport: (format: StandardFormat) => void }
-  | { iconLabel?: never; paperScope: "all" | "filtered"; onExport: (format: ExportFormat) => void };
+  | {
+      iconLabel?: string;
+      paperScope?: never;
+      /** Row sets to choose between; the first is preselected each time the menu opens. */
+      scopes?: { label: string; count: number }[];
+      onExport: (format: StandardFormat, scope: number) => void;
+    }
+  | { iconLabel?: never; paperScope: "all" | "filtered"; scopes?: never; onExport: (format: ExportFormat) => void };
 
 export function CollectionExportMenu(props: Props) {
-  const { iconLabel, paperScope } = props;
+  const { iconLabel, paperScope, scopes } = props;
+  const [scope, setScope] = useState(0);
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root onOpenChange={(open) => open && setScope(0)}>
       <DropdownMenu.Trigger asChild>
         <Button type="button" variant="outline" size={iconLabel ? "icon" : undefined}
           title={iconLabel} aria-label={iconLabel}>
@@ -37,13 +45,36 @@ export function CollectionExportMenu(props: Props) {
           align={iconLabel ? "start" : "end"}
           sideOffset={5}
         >
+          {scopes && (
+            <DropdownMenu.RadioGroup
+              aria-label="Rows to export"
+              value={String(scope)}
+              onValueChange={(value) => setScope(Number(value))}
+              className="mb-1 border-b border-border-subtle pb-1"
+            >
+              {scopes.map(({ label, count }, index) => (
+                <DropdownMenu.RadioItem
+                  key={label}
+                  value={String(index)}
+                  // Choosing rows keeps the menu open for the format.
+                  onSelect={(event) => event.preventDefault()}
+                  className="relative cursor-pointer rounded-control py-2 pl-9 pr-3 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus"
+                >
+                  <DropdownMenu.ItemIndicator className="absolute left-3 top-2.5">
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                  </DropdownMenu.ItemIndicator>
+                  {label} ({count})
+                </DropdownMenu.RadioItem>
+              ))}
+            </DropdownMenu.RadioGroup>
+          )}
           {(paperScope ? paperFormats : standardFormats).map((format) => {
             const { label, Icon } = entries[format];
             return (
               <DropdownMenu.Item
                 key={format}
                 onSelect={() => {
-                  if (format !== "bibtex") props.onExport(format);
+                  if (format !== "bibtex") props.onExport(format, scope);
                   else if (props.paperScope) props.onExport(format);
                 }}
                 className={cn(

@@ -204,6 +204,38 @@ describe("IdeasBoard interactions", () => {
     },
   );
 
+  it("exports the current results or every active idea, with each count shown", async () => {
+    const user = userEvent.setup();
+    render(<IdeasBoard />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search ideas" }), {
+      target: { value: "study" },
+    });
+    const exportIds = async (scope?: RegExp) => {
+      mocks.downloadFile.mockClear();
+      screen.getByRole("button", { name: "Export" }).focus();
+      await user.keyboard("{Enter}");
+      if (scope) await user.click(await screen.findByRole("menuitemradio", { name: scope }));
+      await user.click(await screen.findByRole("menuitem", { name: "JSON (.json)" }));
+      const file = JSON.parse(String(mocks.downloadFile.mock.calls[0]?.[0]));
+      return (file.ideas ?? file).map((row: { title: string }) => row.title).sort();
+    };
+
+    const current = await exportIds();
+    const all = await exportIds(/^All active ideas \(\d+\)$/);
+    expect(current).not.toContain(unmatched.title);
+    expect(all).toContain(unmatched.title);
+    expect(all).toEqual(expect.arrayContaining(current));
+    // The menu reopens on the board's current results, and the filter is untouched.
+    await expect(exportIds()).resolves.toEqual(current);
+    expect(screen.getByRole("textbox", { name: "Search ideas" })).toHaveValue("study");
+
+    screen.getByRole("button", { name: "Export" }).focus();
+    await user.keyboard("{Enter}");
+    expect(
+      await screen.findByRole("menuitemradio", { name: `Current results (${current.length})` }),
+    ).toBeChecked();
+  });
+
   it("does not download an empty result and restores search focus when clearing", async () => {
     const user = userEvent.setup();
     render(<IdeasBoard />);

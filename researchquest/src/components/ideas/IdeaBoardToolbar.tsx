@@ -13,17 +13,19 @@ import type { IdeaBoardView } from "./IdeaBoardViews";
 import { cn } from "../../lib/utils";
 
 interface HeaderActionsProps {
-  onExport: (format: IdeaExportFormat) => void;
+  exportScopes: { label: string; count: number }[];
+  onExport: (format: IdeaExportFormat, scope: number) => void;
   onCreate: (event: MouseEvent<HTMLButtonElement>) => void;
 }
 
 export function IdeaBoardHeaderActions({
+  exportScopes,
   onExport,
   onCreate,
 }: HeaderActionsProps) {
   return (
     <>
-      <CollectionExportMenu onExport={onExport} />
+      <CollectionExportMenu scopes={exportScopes} onExport={onExport} />
       <Button type="button" onClick={onCreate} aria-label="Create a new idea">
         <Plus aria-hidden="true" />
         New Idea
