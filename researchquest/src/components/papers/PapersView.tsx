@@ -11,7 +11,8 @@ import {
   ArrowUpDown,
   ArrowLeft,
 } from "lucide-react";
-import { CollectionExportMenu } from "../ui/CollectionExportMenu";
+import { CollectionExportMenu, type PaperExportScope } from "../ui/CollectionExportMenu";
+import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { usePapers } from "../../hooks/usePapers";
@@ -289,14 +290,29 @@ export function PapersView() {
     rowVirtualizer.measure();
   }, [columnCount, rowVirtualizer]);
 
-  const handleExport = (format: "markdown" | "bibtex" | "csv" | "json") => {
-    if (filteredPapers.length === 0) {
+  const olderPage = useLibraryPagingStore((state) => state.pages.papers);
+  const activeFilters = [
+    searchQuery.trim() && `search “${searchQuery.trim()}”`,
+    statusFilterActive && `status ${statusFilter}`,
+    topicFilterActive &&
+      `topic ${topicFilter === "unassigned" ? "Unassigned" : (topics.find((t) => t.id === topicFilter)?.name ?? "")}`,
+    yearFilterActive &&
+      (yearFilter.undated === "only"
+        ? "undated only"
+        : `years ${yearFilter.from.trim() || "any"}–${yearFilter.to.trim() || "any"}${yearFilter.undated === "include" ? " and undated" : ""}`),
+  ].filter((part): part is string => Boolean(part));
+
+  const handleExport = (
+    format: "markdown" | "bibtex" | "csv" | "json",
+    exportScope: PaperExportScope,
+  ) => {
+    const exported = exportScope === "all" ? papers : filteredPapers;
+    if (exported.length === 0) {
       toast.error("No papers to export");
       return;
     }
 
     const timestamp = new Date().toISOString().split("T")[0];
-    const exportScope = searchQuery.trim() || anyFilterActive ? "filtered" : "all";
     let content = "";
     let filename = "";
     let type = "";
@@ -304,22 +320,22 @@ export function PapersView() {
     try {
       switch (format) {
         case "markdown":
-          content = convertPapersToMarkdown(filteredPapers);
+          content = convertPapersToMarkdown(exported);
           filename = `research-library-${exportScope}-${timestamp}.md`;
           type = "text/markdown";
           break;
         case "bibtex":
-          content = convertPapersToBibTeX(filteredPapers);
+          content = convertPapersToBibTeX(exported);
           filename = `research-library-${exportScope}-${timestamp}.bib`;
           type = "text/plain";
           break;
         case "csv":
-          content = convertPapersToCSV(filteredPapers);
+          content = convertPapersToCSV(exported);
           filename = `research-library-${exportScope}-${timestamp}.csv`;
           type = "text/csv";
           break;
         case "json":
-          content = convertPapersToJSON(filteredPapers);
+          content = convertPapersToJSON(exported);
           filename = `research-library-${exportScope}-${timestamp}.json`;
           type = "application/json";
           break;
@@ -327,7 +343,7 @@ export function PapersView() {
 
       downloadFile(content, filename, type);
       toast.success(
-        `Exported ${filteredPapers.length} ${exportScope} papers as ${format.toUpperCase()}`,
+        `Exported ${exported.length} ${exportScope} papers as ${format.toUpperCase()}`,
       );
     } catch (err) {
       logger.error("Export failed", err);
@@ -351,7 +367,12 @@ export function PapersView() {
           actions={
             <>
               <CollectionExportMenu
-                paperScope={searchQuery.trim() || anyFilterActive ? "filtered" : "all"}
+                papers={{
+                  filters: activeFilters,
+                  filteredCount: filteredPapers.length,
+                  totalCount: papers.length,
+                  partial: !!olderPage && !olderPage.done,
+                }}
                 onExport={handleExport}
               />
 

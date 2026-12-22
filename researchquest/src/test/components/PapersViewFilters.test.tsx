@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { PapersView } from "../../components/papers/PapersView";
 import { useTopicsStore } from "../../store/topicsStore";
 import type { PaperTopicLinks } from "../../hooks/usePaperTopicLinks";
@@ -179,5 +180,41 @@ describe("PapersView publication-year sorting", () => {
 
     fireEvent.change(sort, { target: { value: "title_asc" } });
     expect(screen.queryByRole("heading", { name: /Unknown publication year/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("PapersView export preview", () => {
+  const original = mockState.papers;
+  afterEach(() => {
+    mockState.papers = original;
+  });
+
+  it("previews each scope's count and exports exactly that many papers", async () => {
+    mockState.papers = Array.from({ length: 100 }, (_, i) => ({
+      ...original[0]!,
+      id: `p${i}`,
+      title: i < 7 ? `Match ${i}` : `Filler ${i}`,
+      status: i < 7 ? "Read" : "To Read",
+    }));
+    const user = userEvent.setup();
+    render(<PapersView />);
+    fireEvent.change(screen.getByLabelText("Filter by reading status"), {
+      target: { value: "Read" },
+    });
+    const exportJson = async (scopeLabel?: string) => {
+      await user.click(screen.getByRole("button", { name: "Export" }));
+      expect(screen.getByText("Filtered by status Read")).toBeInTheDocument();
+      if (scopeLabel) {
+        await user.click(screen.getByRole("menuitemradio", { name: scopeLabel }));
+      }
+      await user.click(screen.getByRole("menuitem", { name: /^JSON/ }));
+      return JSON.parse(download.mock.calls.at(-1)![0] as string) as unknown[];
+    };
+
+    expect(await exportJson()).toHaveLength(7);
+    expect(await exportJson("Full library: 100 papers")).toHaveLength(100);
+    // Reopening starts from the current results again.
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    expect(screen.getByRole("menuitemradio", { name: "Current results: 7 papers" })).toBeChecked();
   });
 });
