@@ -102,3 +102,90 @@ test("ordinary demo entry still opens the seeded topic", async ({ page }) => {
   await expect(page).toHaveURL(/\/topics\/topic-ai-agents$/);
   await expect(seededTopicDetailHeading(page)).toBeVisible();
 });
+
+const otherLessonUrl = "https://lp.arudchayan.com/learn/analysis-2/12-5/";
+const otherHandoff = `/tasks?source=learning-platform&title=Second%20lesson&lessonUrl=${encodeURIComponent(otherLessonUrl)}`;
+
+async function enterDemo(page: import("@playwright/test").Page, path: string) {
+  await page.goto(path);
+  await page.locator("[data-rq-demo-entry]").first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+}
+
+test("a reloaded unsubmitted handoff can be resumed and discarded for good", async ({ page }) => {
+  await enterDemo(page, handoff);
+  await page.getByLabel("Title", { exact: true }).fill("Edited before reload");
+  await page.reload();
+  const notice = page.getByRole("status").filter({ hasText: "Unfinished Learning Atlas task: Edited before reload" });
+  await expect(notice).toBeVisible();
+  await notice.getByRole("button", { name: "Resume" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Edited before reload");
+  await expect(dialog.getByRole("link", { name: "Back to lesson" })).toHaveAttribute("href", lessonUrl);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  await expect(page.getByText("Unfinished Learning Atlas task")).toHaveCount(0);
+
+});
+
+test("a second handoff for a queued lesson offers the first task before any duplicate", async ({ page }) => {
+  await enterDemo(page, handoff);
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.evaluate((path) => {
+    window.history.pushState({}, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, handoff);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(/Already queued: Review cells/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Create", exact: true })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Open existing task" }).click();
+  await expect(page.getByRole("heading", { name: "Edit Task" })).toBeVisible();
+  await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Review cells");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("heading", { name: "Review cells", exact: true })).toHaveCount(1);
+});
+
+test("a new handoff is staged while the composer holds unsaved edits", async ({ page }) => {
+  await enterDemo(page, handoff);
+  await page.getByLabel("Title", { exact: true }).fill("My unsaved edit");
+  await page.evaluate((path) => {
+    window.history.pushState({}, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, otherHandoff);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(/New lesson waiting: Second lesson/)).toBeVisible();
+  await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("My unsaved edit");
+  await dialog.getByRole("button", { name: "Replace my draft" }).click();
+  await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Second lesson");
+});
+
+test("lesson tasks group by course with counts and a manual Study task stays outside", async ({ page }) => {
+  await enterDemo(page, handoff);
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  for (const [title, url] of [
+    ["Analysis A", otherLessonUrl],
+    ["Analysis B", "https://lp.arudchayan.com/learn/analysis-2/12-6/"],
+  ]) {
+    await page.evaluate((path) => {
+      window.history.pushState({}, "", path);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }, `/tasks?source=learning-platform&title=${encodeURIComponent(title)}&lessonUrl=${encodeURIComponent(url)}`);
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+  await page.getByRole("button", { name: "New Task" }).first().click();
+  await page.getByLabel("Title", { exact: true }).fill("Manual study");
+  await page.getByLabel("Category", { exact: true }).selectOption("Study");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  const course = page.getByLabel("Filter by course");
+  await expect(course.locator("option")).toHaveText(["All courses", "Analysis 2 (2)", "Bioinformatics algorithms lab (1)"]);
+  await course.selectOption({ label: "Analysis 2 (2)" });
+  await expect(page.getByRole("heading", { name: /^Analysis [AB]$/ })).toHaveCount(2);
+  await expect(page.getByRole("heading", { name: "Manual study" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Review cells", exact: true })).toHaveCount(0);
+});

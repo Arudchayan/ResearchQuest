@@ -52,6 +52,57 @@ status code matching the failure (`401` auth, `403` scope, `400` validation,
 `extractApiErrorMessage` reads `error.message` with a fallback — tests assert
 this shape, not exact copy.
 
+### Tracing a reported API failure
+
+Every error from the `api` function also carries `error.request_id`, repeated in
+the `X-Request-Id` header. Search the function's logs for that id. It matches
+exactly one structured event:
+
+```json
+{"event":"api_error","request_id":"…","method":"GET","route":"/notes/:param","status":500,"code":"INTERNAL_ERROR","stage":"get notes","cause_code":"57014"}
+```
+
+`cause_code` is the database (SQLSTATE or PostgREST) code or the runtime error's
+class name; `stage` names the step that failed. The event deliberately omits
+error messages, raw paths, request bodies, user ids and tokens, because those
+can hold research content or credentials. Keep it that way: log failures through
+`_shared/requestReference.ts`, not `console.error(error)`.
+
+Failures that did not change the response (an audit row or a reading task that
+could not be written) are logged as `api_side_effect_failed` without a
+reference.
+
+## Migrations the `api` function depends on
+
+Apply these before deploying a gateway version that uses them. Until they are
+applied, only the opt-in feature in the last column fails (closed, with a
+`500`); requests that do not use it are unaffected.
+
+| Migration | Used by |
+| --- | --- |
+| `1796913700_save_idea_if_current.sql` | `If-Match` on `PATCH /ideas/:id` with a user session |
+| `1796913701_api_idempotent_create.sql` | `Idempotency-Key` on entity creates |
+
+## Check the deployed API contract
+
+CI proves that the checkout's OpenAPI fixture matches its generator. It cannot
+see whether staging still serves an older function. After deploying `api` to
+staging, run this from the commit you released:
+
+```bash
+deno run --no-lock --allow-net supabase/functions/api/check_deployed_contract.ts \
+  "https://<staging-ref>.supabase.co/functions/v1/api/v1/openapi.json"
+```
+
+- Exit `0`: the deployed contract matches the release.
+- Exit `1`: it differs. Each line names a method and path and where it differs.
+  Redeploy the function, or run the check from the commit that is deployed.
+- Exit `2`: the check could not run (unreachable, not JSON, not an OpenAPI
+  document). Treat this as not verified.
+
+Server URLs, key order, descriptions and examples are ignored. The endpoint is
+public, so no key is needed.
+
 ## `create-admin-user` (retired 410)
 
 Production already serves this function as **410 Gone** with `verify_jwt =
@@ -74,3 +125,62 @@ Canonical public demo: `https://research-quest-wine.vercel.app`.
 (`research-quest`). Do not delete the historical Vercel twin without checking
 aliases and DNS. `ALLOWED_ORIGINS` must include both hosts.
 
+
+## Release verification receipts
+
+Every build writes `dist/build-identity.json` (`commit`, `lockfileSha256`,
+`receiptId`; no environment values). CI uploads the matching
+`release-receipt` artifact with the run id and job. Recompute the digest with
+`sha256sum researchquest/pnpm-lock.yaml` at that commit.
+
+Compare both public hosts after a promotion (read-only, from `researchquest/`):
+
+```bash
+pnpm run verify:hosts -- --expect-commit <release sha> \
+  --host https://research-quest-wine.vercel.app --host https://rq.arudchayan.com
+```
+
+The same command checks the hosting boundary on each host: the document and a
+built `/assets/*.js` file must carry the headers from `researchquest/vercel.base.json`
+(the CSP must be present), and each `--route` deep link (for example
+`--route /topics/topic-ai-agents`) must return the SPA shell, not a plain 404.
+Failures name the host and route.
+
+A host serving another commit, or no identity, fails and the report prints
+both hosts' identities. Nothing in CI reaches these hosts; this is a manual
+step until a deploy hook can run it.
+
+## Edge function settings receipt
+
+Before promoting, compare the deployed functions with `supabase/config.toml`
+(read-only; it only prints slug, version and `verify_jwt`):
+
+```bash
+# Export the staging function list first (Management API GET, or the dashboard), then:
+pnpm run check:function-settings -- --actual functions.json
+# or let the script GET it (SUPABASE_ACCESS_TOKEN is read from the environment, never printed):
+pnpm run check:function-settings -- --url https://api.supabase.com/v1/projects/<staging-ref>/functions
+```
+
+A function whose deployed mode differs, is missing, or is deployed without
+being declared (for example the retired `create-admin-user`, which must stay
+`verify_jwt = true`) fails with the function name and current vs expected mode.
+A failing receipt blocks promotion.
+
+## Compatibility and rollback record
+
+For each promoted release, store the output of (read-only):
+
+```bash
+pnpm run release:compat-record -- --frontend-sha <release sha> --functions functions.json \
+  --previous previous-record.json --out record.json
+```
+
+It records the frontend SHA, deployed function versions and modes, the API
+contract version and the migration head. With the previous release's record it
+names the frontend to roll back to, checks the contract and function modes,
+and lists forward-only migrations added since (marked `-- rq:forward-only`, or
+containing a destructive statement such as a drop, rename, type change or
+`SET NOT NULL`); it exits 1 when that rollback is not compatible. Detection is
+a review aid: a staging rehearsal (deploy the previous frontend, run the smoke
+and the `verify-hosts` check) still has to confirm it.

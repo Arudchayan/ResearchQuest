@@ -24,7 +24,23 @@ const LINK_CONFIG = [
   { type: "idea", table: "topic_ideas", idColumn: "idea_id" },
 ] as const;
 
+export type RelatedItemType = RelatedItem["type"];
+
+interface RelatedLinksResult {
+  links: RelatedLink[];
+  /** The record's own topic lookup failed, so nothing is known about its connections. */
+  failed: boolean;
+  /** Types whose connection read failed while other types loaded. */
+  unavailableTypes: RelatedItemType[];
+}
+
 const EMPTY_LINKS: RelatedLink[] = [];
+const EMPTY_TYPES: RelatedItemType[] = [];
+const EMPTY_RESULT: RelatedLinksResult = {
+  links: EMPTY_LINKS,
+  failed: false,
+  unavailableTypes: EMPTY_TYPES,
+};
 
 const PLACEHOLDER_UUID = "00000000-0000-0000-0000-000000000000";
 
@@ -32,7 +48,7 @@ async function loadRelatedLinks(
   entityId: string,
   entityType: "note" | "paper" | "idea",
   userId: string,
-): Promise<RelatedLink[]> {
+): Promise<RelatedLinksResult> {
   // First, get the topics for the current entity
   const { table: topicTable, idColumn: entityColumn } = LINK_CONFIG.find(
     (c) => c.type === entityType,
@@ -44,7 +60,11 @@ async function loadRelatedLinks(
     .eq(entityColumn, entityId)
     .eq("user_id", userId);
 
-  if (topicsError || !currentTopics || currentTopics.length === 0) return [];
+  // A failed lookup is not "no topics": report it so the panel can offer a retry.
+  if (topicsError || !currentTopics) {
+    return { links: [], failed: true, unavailableTypes: [] };
+  }
+  if (currentTopics.length === 0) return EMPTY_RESULT;
 
   const topicIds = currentTopics.map((t) => t.topic_id);
 
@@ -66,10 +86,14 @@ async function loadRelatedLinks(
     ),
   );
 
+  const unavailableTypes: RelatedItemType[] = [];
   for (let i = 0; i < LINK_CONFIG.length; i++) {
     const { type, idColumn } = LINK_CONFIG[i]!;
     const { data, error } = results[i]!;
-    if (error || !data) continue;
+    if (error || !data) {
+      unavailableTypes.push(type);
+      continue;
+    }
     // ponytail: rows are typed per-table by the dynamic select string; index by column name
     for (const link of data as { [key: string]: string }[]) {
       const key = `${type}-${link[idColumn]}`;
@@ -79,7 +103,11 @@ async function loadRelatedLinks(
     }
   }
 
-  return Array.from(linkMap.values());
+  return {
+    links: Array.from(linkMap.values()),
+    failed: false,
+    unavailableTypes,
+  };
 }
 
 export function useRelatedItems(
@@ -93,14 +121,13 @@ export function useRelatedItems(
   // Results and loading are tagged with the identity they were requested for,
   // so a late response for a previous record can never be shown for the current one.
   const requestKey = `${entityType ?? ""}:${entityId ?? ""}:${userId ?? ""}`;
-  const [linkState, setLinkState] = useState<{
-    key: string;
-    links: RelatedLink[];
-  }>({ key: "", links: [] });
+  const [linkState, setLinkState] = useState<
+    RelatedLinksResult & { key: string }
+  >({ key: "", ...EMPTY_RESULT });
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const latestRequest = useRef(0);
-  const relatedLinks =
-    linkState.key === requestKey ? linkState.links : EMPTY_LINKS;
+  const current = linkState.key === requestKey ? linkState : EMPTY_RESULT;
+  const relatedLinks = current.links;
   const loading = enabled && loadingKey === requestKey;
 
   // Subscribe to store updates for hydration
@@ -111,9 +138,9 @@ export function useRelatedItems(
   const fetchRelatedLinks = useCallback(async () => {
     const requestId = ++latestRequest.current;
     const isCurrent = () => latestRequest.current === requestId;
-    const publish = (links: RelatedLink[]) => {
+    const publish = (result: RelatedLinksResult) => {
       if (!isCurrent()) return;
-      setLinkState({ key: requestKey, links });
+      setLinkState({ key: requestKey, ...result });
       setLoadingKey(null);
     };
 
@@ -123,19 +150,18 @@ export function useRelatedItems(
     }
 
     if (!entityId || !entityType || !userId) {
-      publish([]);
+      publish(EMPTY_RESULT);
       return;
     }
 
     setLoadingKey(requestKey);
 
     try {
-      const links = await loadRelatedLinks(entityId, entityType, userId);
-      publish(links);
+      publish(await loadRelatedLinks(entityId, entityType, userId));
     } catch (error) {
       if (!isCurrent()) return;
       logger.error("Error fetching related items", error);
-      publish([]);
+      publish({ links: [], failed: true, unavailableTypes: [] });
     }
   }, [entityId, entityType, userId, enabled, requestKey]); // No dependencies on store data!
 
@@ -219,6 +245,10 @@ export function useRelatedItems(
   return {
     relatedItems,
     loading,
+    /** True when the connection lookup failed outright; nothing can be shown for this record. */
+    error: current.failed,
+    /** Types that could not be read while the rest loaded (a partial result). */
+    unavailableTypes: current.unavailableTypes,
     refresh: fetchRelatedLinks,
   };
 }
