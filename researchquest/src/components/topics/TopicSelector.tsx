@@ -5,6 +5,7 @@ import { supabase } from "../../lib/supabase";
 import { useTopics } from "../../hooks/useTopics";
 import type { TopicEntityType, TopicWithCounts } from "../../types/database";
 import { useAppStore } from "../../store/appStore";
+import { TopicPicker, useTopicContext } from "./TopicPicker";
 
 interface TopicSelectorProps {
   entityId: string | null;
@@ -106,6 +107,8 @@ function ScopedTopicSelector({ entityId, entityType, userId }: TopicSelectorProp
     [pendingTopic?.id, selectedIdsSet, topics],
   );
 
+  const context = useTopicContext(topics);
+
   const handleAttach = async (topic: Pick<TopicWithCounts, "id">) => {
     if (!entityId) {
       toast.error("Save this item before adding topics");
@@ -178,6 +181,7 @@ function ScopedTopicSelector({ entityId, entityType, userId }: TopicSelectorProp
                 className="inline-flex items-center gap-2 rounded-full bg-primary-50 px-3 py-1 text-caption text-primary-600"
               >
                 {topic.name}
+                {context.ambiguous(topic) && ` (${context.describe(topic)})`}
                 <button
                   type="button"
                   aria-label={`Remove ${topic.name}`}
@@ -193,32 +197,12 @@ function ScopedTopicSelector({ entityId, entityType, userId }: TopicSelectorProp
       )}
 
       {availableTopics.length > 0 && (
-        <div>
-          <label className="block text-caption text-text-secondary mb-1">
-            Add an existing topic
-          </label>
-          <div className="flex gap-2">
-            <select
-              aria-label="Add an existing topic"
-              disabled={working || loadingLinks}
-              className="flex-1 rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
-              onChange={(event) => {
-                const topic = topicsMap.get(event.target.value);
-                if (topic) {
-                  void handleAttach(topic);
-                  event.target.value = "";
-                }
-              }}
-            >
-              <option value="">Select topic...</option>
-              {availableTopics.map((topic) => (
-                <option key={topic.id} value={topic.id}>
-                  {topic.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+        <TopicPicker
+          topics={availableTopics}
+          describe={context.describe}
+          busy={working || loadingLinks}
+          onPick={(topic) => void handleAttach(topic)}
+        />
       )}
 
       <div className="pt-3 border-t border-border-subtle">
