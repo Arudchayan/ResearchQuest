@@ -10,6 +10,16 @@ describe("ErrorFallback", () => {
     expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument();
   });
 
+  it("never claims a report was sent and offers a prefilled support email", () => {
+    render(<ErrorFallback error={new Error("Render exploded")} />);
+
+    expect(screen.queryByText(/notified/i)).toBeNull();
+    expect(screen.getByText(/has not been reported automatically/i)).toBeInTheDocument();
+    const href = screen.getByRole("link", { name: /contact support/i }).getAttribute("href") ?? "";
+    expect(href.startsWith("mailto:support@researchquest.com?")).toBe(true);
+    expect(decodeURIComponent(href)).toContain("Error: Render exploded");
+  });
+
   it("names stale chunks honestly and hard-reloads instead of resetError-looping", () => {
     const reload = vi.fn();
     const descriptor = Object.getOwnPropertyDescriptor(window, "location");
