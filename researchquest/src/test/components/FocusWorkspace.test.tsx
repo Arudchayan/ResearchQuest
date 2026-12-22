@@ -1734,4 +1734,39 @@ describe("FocusWorkspace", () => {
     expect(screen.getByText("25:00")).toBeInTheDocument();
     expect(supabaseUpsert).not.toHaveBeenCalled();
   });
+
+  it("resolves a typed but unapplied custom duration before starting", () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    const input = screen.getByRole("textbox", { name: "Custom duration" });
+    const start = () => fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+    fireEvent.change(input, { target: { value: "35" } });
+    expect(screen.getByText(/35 min typed, not applied yet/)).toBeInTheDocument();
+
+    start();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(useFocusTimerStore.getState().status).toBe("idle");
+
+    start();
+    fireEvent.click(screen.getByRole("button", { name: "Start 25 min instead" }));
+    expect(useFocusTimerStore.getState()).toMatchObject({ status: "running", sessionLength: 25 * 60 });
+    expect(input).toHaveValue("");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    fireEvent.change(input, { target: { value: "35" } });
+    start();
+    fireEvent.click(screen.getByRole("button", { name: "Start 35 min" }));
+    expect(useFocusTimerStore.getState()).toMatchObject({ status: "running", sessionLength: 35 * 60 });
+  });
+
+  it("starts without a prompt once the custom duration is applied", () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    const input = screen.getByRole("textbox", { name: "Custom duration" });
+    fireEvent.change(input, { target: { value: "35" } });
+    fireEvent.submit(input.closest("form")!);
+    fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(useFocusTimerStore.getState()).toMatchObject({ status: "running", sessionLength: 35 * 60 });
+  });
 });

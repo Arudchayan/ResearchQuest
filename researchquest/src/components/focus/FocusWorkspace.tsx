@@ -91,7 +91,8 @@ function validateCustomDuration(raw: string): string | null {
 
 type PendingStep =
   | { kind: "switch"; target: SelectedTarget }
-  | { kind: "reset" };
+  | { kind: "reset" }
+  | { kind: "start"; minutes: number };
 
 const recordingLabels = {
   saving: "Saving session…",
@@ -553,6 +554,15 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const customDurationError = validateCustomDuration(customMinutes);
   const showCustomDurationError = customDurationTouched && customDurationError !== null;
 
+  // What the presets show as selected: the queued next-run length while a run
+  // is live, otherwise the active one.
+  const chosenLength = nextSessionLength ?? sessionLength;
+  const unappliedMinutes =
+    customMinutes.trim() && customDurationError === null &&
+    Number(customMinutes) * 60 !== chosenLength
+      ? Number(customMinutes)
+      : null;
+
   const applyCustomDuration = () => {
     setCustomDurationTouched(true);
     if (validateCustomDuration(customMinutes) !== null) {
@@ -606,10 +616,33 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     if (followingRef.current) return;
     if (pending?.kind === "switch") applyTargetSelection(pending.target);
     else if (pending?.kind === "reset") resetRun();
+    else if (pending?.kind === "start") startWith(pending.minutes * 60);
   };
 
+  const appliedMinutes = Math.floor(chosenLength / 60);
   const dialog =
-    pending?.kind === "reset"
+    pending?.kind === "start"
+      ? {
+          title: "Which duration?",
+          message: `You typed ${pending.minutes} minutes but have not applied it. The timer is set to ${appliedMinutes} minutes.`,
+          confirmText: `Start ${pending.minutes} min`,
+          cancelText: "Cancel",
+          variant: "info" as const,
+          supplementalAction: (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              onClick={() => {
+                setPending(null);
+                startWith(chosenLength);
+              }}
+            >
+              Start {appliedMinutes} min instead
+            </Button>
+          ),
+        }
+      : pending?.kind === "reset"
       ? {
           title: "Discard this run?",
           message: `Resetting discards ${formatTime(elapsedSec)} of focused time. No session is recorded.`,
@@ -628,6 +661,34 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     // A live run keeps its frozen length and deadline; the store queues the
     // choice for the next run. Reset applies it immediately.
     useFocusTimerStore.getState().setSessionLength(seconds);
+  };
+
+  const startRun = (seconds: number) => {
+    const timerState = useFocusTimerStore.getState();
+    if (following || !selectedTarget) return;
+    if (isFocusLeaseHeldByOtherTab()) {
+      toast.info("Another tab is running a Focus session. Take over there first.");
+      return;
+    }
+    if (hasCompletedSession || timeLeft <= 0) {
+      setTimeLeft(seconds);
+    }
+    setAwardedXp(null);
+    warmupAudio();
+    if (isNotificationEnabled) {
+      requestNotificationPermission();
+    }
+    claimFocusLease(null);
+    timerState.start({ selectedTarget, sessionLength: seconds });
+    dismissOnboarding();
+  };
+
+  /** Start with the typed custom value, or keep the applied one; the field is spent either way. */
+  const startWith = (seconds: number) => {
+    setCustomMinutes("");
+    setCustomDurationTouched(false);
+    useFocusTimerStore.getState().setSessionLength(seconds);
+    startRun(seconds);
   };
 
   const toggleTimer = () => {
@@ -658,20 +719,12 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       dismissOnboarding();
       return;
     }
-    if (hasCompletedSession || timeLeft <= 0) {
-      setTimeLeft(timerState.nextSessionLength ?? sessionLength);
+    // A typed but unapplied custom duration is resolved before starting.
+    if (unappliedMinutes !== null) {
+      askFirst({ kind: "start", minutes: unappliedMinutes });
+      return;
     }
-    setAwardedXp(null);
-    warmupAudio();
-    if (isNotificationEnabled) {
-      requestNotificationPermission();
-    }
-    claimFocusLease(null);
-    timerState.start({
-      selectedTarget,
-      sessionLength: timerState.nextSessionLength ?? sessionLength,
-    });
-    dismissOnboarding();
+    startRun(chosenLength);
   };
 
   const handleOpenInWorkspace = () => {
@@ -708,10 +761,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const canStartFocus =
     sessionLength !== 0 &&
     (Boolean(selectedItem) || selectedTarget?.type === "freeform");
-
-  // What the presets show as selected: the queued next-run length while a run
-  // is live, otherwise the active one.
-  const chosenLength = nextSessionLength ?? sessionLength;
 
   const presets = [
     { label: "warm-up", minutes: 15, value: 15 * 60 },
@@ -971,6 +1020,11 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                       }
                       className="mt-1 font-mono tabular-nums"
                     />
+                    {unappliedMinutes !== null && !isLive && (
+                      <p role="status" className="mt-1 text-caption text-text-secondary">
+                        {unappliedMinutes} min typed, not applied yet. Timer: {appliedMinutes} min.
+                      </p>
+                    )}
                     {showCustomDurationError && (
                       <p
                         id="custom-duration-error"
@@ -1168,9 +1222,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
           isOpen={pending !== null}
           onClose={() => setPending(null)}
           onConfirm={confirmPending}
-          {...dialog}
           cancelText="Keep working"
           variant="warning"
+          {...dialog}
           // The control that asked may be gone or disabled by the time it closes.
           onCloseAutoFocus={(event) => {
             event.preventDefault();
