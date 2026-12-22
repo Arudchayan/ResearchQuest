@@ -8,7 +8,7 @@ import type { TaskCardProps } from "./TaskCard";
 import { groupTasks, type TaskGrouping } from "./taskGroups";
 
 export type TaskListProps = Pick<TaskCardProps,
-  "onToggleComplete" | "onEdit" | "onDelete" | "onFocus" | "onAssignCategory" | "onPinToday" | "compact"> & {
+  "onToggleComplete" | "onEdit" | "onDuplicate" | "onDelete" | "onFocus" | "onAssignCategory" | "onPinToday" | "compact"> & {
   tasks: Task[];
   groupBy: TaskGrouping;
   query: string;

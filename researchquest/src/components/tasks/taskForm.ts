@@ -34,3 +34,9 @@ export function taskFormValues(task: Task): TaskFormValues {
     subtasks: taskSubtasks(task),
   };
 }
+
+/** A fresh, unsaved copy: nothing done yet, and no inherited deadline. */
+export function duplicateTaskForm(task: Task): TaskFormValues {
+  const values = taskFormValues(task);
+  return { ...values, dueDate: "", subtasks: values.subtasks.map((item) => ({ ...item, done: false })) };
+}

@@ -20,7 +20,7 @@ import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { PageHeader } from "../ui/PageHeader";
 import type { TaskFilter, SortOption } from "./taskTypes";
 import { DEFAULT_TASK_FILTERS, hasActiveTaskFilters, matchesTaskFilters, type TaskFilters } from "./taskFilters";
-import { EMPTY_TASK_FORM, taskFormValues, type TaskFormValues } from "./taskForm";
+import { EMPTY_TASK_FORM, duplicateTaskForm, taskFormValues, type TaskFormValues } from "./taskForm";
 import { TaskFormFields } from "./TaskFormFields";
 import { TaskToolbar } from "./TaskToolbar";
 import { TaskProgress } from "./TaskProgress";
@@ -130,6 +130,8 @@ export function TaskManager() {
   const [resumableDraft, setResumableDraft] = useState<LearningTaskDraft | null>(null);
   const [allowDuplicateLesson, setAllowDuplicateLesson] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  // Title of the task the new composer was copied from.
+  const [duplicateOf, setDuplicateOf] = useState<string | null>(null);
   const [sortOption, setSortOption] = useState<SortOption>("due_date");
   const [groupBy, setGroupBy] = useState<TaskGrouping>("none");
   const [compactView, setCompactView] = useState(false);
@@ -156,6 +158,7 @@ export function TaskManager() {
 
   const openHandoff = useCallback((draft: LearningTaskDraft) => {
     setEditingTask(null);
+    setDuplicateOf(null);
     setForm({ ...EMPTY_TASK_FORM, title: draft.title, description: draft.description, category: "Study" });
     setIsLearningHandoff(true);
     setLearningReturnUrl(draft.lessonUrl || `${ATLAS_ORIGIN}/`);
@@ -386,6 +389,17 @@ export function TaskManager() {
     setForm(taskFormValues(task));
   };
 
+  // Nothing is written until the composer is submitted.
+  const handleDuplicate = (task: Task, opener?: HTMLElement) => {
+    taskFocus.remember(opener);
+    openedSnapshotRef.current = null;
+    setFieldErrors({});
+    setTaskSaveError(null);
+    setDuplicateOf(task.title);
+    setForm(duplicateTaskForm(task));
+    setShowAddModal(true);
+  };
+
   const handleToggleComplete = async (task: Task) => {
     await completeTask(task.id);
   };
@@ -450,6 +464,7 @@ export function TaskManager() {
   const handleCancelEdit = () => {
     setFieldErrors({});
     setEditingTask(null);
+    setDuplicateOf(null);
     setForm(EMPTY_TASK_FORM);
   };
 
@@ -518,6 +533,7 @@ export function TaskManager() {
           onClearFilters={filtered ? clearFilters : undefined}
           onToggleComplete={handleToggleComplete}
           onEdit={handleEditClick}
+          onDuplicate={handleDuplicate}
           onAssignCategory={(t, category) => void updateTask(t.id, { category })}
           onDelete={handleDeleteById}
           onFocus={handleStartFocus}
@@ -539,7 +555,7 @@ export function TaskManager() {
             handleAddTask();
           }
         }}
-        title={editingTask ? "Edit Task" : "New Task"}
+        title={editingTask ? "Edit Task" : duplicateOf !== null ? "Duplicate Task" : "New Task"}
         fitVisibleViewport
         icon={
           <CheckCircle2
@@ -581,6 +597,11 @@ export function TaskManager() {
               >
                 Back to lesson
               </a>
+            </p>
+          )}
+          {duplicateOf !== null && (
+            <p className="text-small text-text-secondary">
+              Copy of “{duplicateOf}”. It starts incomplete with no due date.
             </p>
           )}
           <TaskFormFields

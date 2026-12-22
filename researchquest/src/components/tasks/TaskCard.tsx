@@ -20,6 +20,7 @@ import type { TaskCategory, TaskPriority } from "./taskTypes";
 import { CATEGORIES } from "./taskTypes";
 import { savedAtlasLessonUrl } from "./savedLessonLink";
 import { deadlineOf } from "./taskDates";
+import { TaskCardMenu } from "./TaskCardMenu";
 
 const priorityBadgeVariants: Record<TaskPriority, BadgeVariant> = {
   high: "priority-high",
@@ -40,6 +41,7 @@ export interface TaskCardProps {
   onToggleComplete: (task: Task) => Promise<void>;
   onEdit: (task: Task, opener?: HTMLElement) => void;
   onDelete: (id: string) => void;
+  onDuplicate?: (task: Task, opener?: HTMLElement) => void;
   onFocus?: (task: Task) => void;
   onAssignCategory?: (task: Task, category: TaskCategory) => void;
   onPinToday?: (task: Task) => void;
@@ -55,6 +57,7 @@ export function TaskCard({
   onToggleComplete,
   onEdit,
   onDelete,
+  onDuplicate,
   onFocus,
   onAssignCategory,
   onPinToday,
@@ -211,6 +214,7 @@ export function TaskCard({
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
               </Button>
+              {onDuplicate && <TaskCardMenu task={task} onDuplicate={onDuplicate} />}
             </div>
           </div>
 
