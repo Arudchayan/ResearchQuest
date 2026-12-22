@@ -16,6 +16,8 @@ import {
   VolumeX,
   Bell,
   BellOff,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { useNotes } from "../../hooks/useNotes";
 import { usePapers } from "../../hooks/usePapers";
@@ -72,6 +74,8 @@ import {
 } from "../../store/focusTimerStore";
 import { saveFocusRecording, useFocusRecording, type FocusSessionRow } from "./focusRecording";
 import { FocusTargetAside } from "./FocusTargetAside";
+import { FocusStatusAnnouncer } from "./FocusStatusAnnouncer";
+import { useChooseTarget } from "./useChooseTarget";
 import { isArchivedNote } from "../../utils/noteArchive";
 import { claimFocusLease, isFocusLeaseHeldByOtherTab, useFocusTabLease } from "./focusTabLease";
 
@@ -97,6 +101,14 @@ type PendingStep =
   | { kind: "reset" }
   | { kind: "finish" }
   | { kind: "start"; minutes: number };
+
+/** Time of day, with the date once it is no longer today. */
+function formatPausedAt(ms: number): string {
+  const at = new Date(ms);
+  return at.toDateString() === new Date().toDateString()
+    ? at.toLocaleTimeString([], { timeStyle: "short" })
+    : at.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
 
 /** Only the server's answer is shown as earned; anything else says what it is. */
 function receiptXpLabel(minutes: number, runXp: number | "pending" | null): string {
@@ -146,6 +158,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const sessionLength = useFocusTimerStore((state) => state.sessionLength);
   const nextSessionLength = useFocusTimerStore((state) => state.nextSessionLength);
   const focusedSec = useFocusTimerStore((state) => state.focusedSec);
+  const pausedAtMs = useFocusTimerStore((state) => state.pausedAtMs);
   const isRunning = timerStatus === "running";
   const hasCompletedSession = timerStatus === "complete";
   // Only one tab drives a live run; others follow read-only until take-over.
@@ -210,6 +223,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const [customMinutes, setCustomMinutes] = useState("");
   const [customDurationTouched, setCustomDurationTouched] = useState(false);
   const runXp = useFocusTimerStore((state) => state.runXp);
+  const hideTitle = useFocusTimerStore((state) => state.hideNotificationTitle);
   const focusRecording = useFocusRecording((state) => state.receipt);
   const recording = hasCompletedSession &&
     focusRecording?.runId === storeRunId && focusRecording.userId === userId
@@ -273,12 +287,32 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     }
 
     if (!early && isNotificationEnabled) {
-      const targetName = resolveFocusTitle(completedTarget, selectedItem as Note | Paper | Task | null);
+      // Lock screens can show the body, so the title is only there if wanted.
+      const body = useFocusTimerStore.getState().hideNotificationTitle
+        ? "Your focus session is complete."
+        : `You completed your session on ${resolveFocusTitle(completedTarget, selectedItem as Note | Paper | Task | null)}.`;
 
-      showTimerCompleteNotification("Focus session complete!", {
-        body: `You completed your session on ${targetName}.`,
-      });
+      showTimerCompleteNotification("Focus session complete!", { body });
     }
+
+    // The one in-app finish signal (sonner announces it): it does not depend on
+    // sound, notification permission, XP, or Focus being the view on screen.
+    const focusedMinutes = Math.floor(completedLength / 60);
+    toast.success("Focus session complete!", {
+      description: `You completed ${focusedMinutes} ${focusedMinutes === 1 ? "minute" : "minutes"} of focus.`,
+      // Longer than the app's default: the run may have ended on another view.
+      duration: 8000,
+      ...(completedTarget?.type === "task"
+        ? {
+            action: {
+              label: "Mark task done?",
+              onClick: () => {
+                void markTaskDone(completedTarget.id);
+              },
+            },
+          }
+        : {}),
+    });
 
     if (userId) {
       const durationMinutes = Math.floor(completedLength / 60);
@@ -303,19 +337,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
             setRunXp(runId, null);
             logger.error("Failed to award XP", err);
           });
-        toast.success("Focus session complete!", {
-          description: `You completed ${durationMinutes} minutes of focus.`,
-          ...(completedTarget?.type === "task"
-            ? {
-                action: {
-                  label: "Mark task done?",
-                  onClick: () => {
-                    void markTaskDone(completedTarget.id);
-                  },
-                },
-              }
-            : {}),
-        });
       }
 
       const row: FocusSessionRow = {
@@ -486,6 +507,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
         id: task.id,
         title: task.title,
         meta: task.due_date ? formatDueDate(task.due_date) : "Today",
+        planned: true,
       });
     }
     for (let i = 0; i < tasks.length; i++) {
@@ -516,8 +538,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       },
       {
         type: "task" as FocusEntityType,
-        title: "Today",
-        description: "Your Today list, then other open tasks",
+        title: "Tasks",
+        description: "Your Today list and other open tasks",
         icon: CheckSquare,
         items: taskItems,
       },
@@ -800,6 +822,10 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     sessionLength !== 0 &&
     (Boolean(selectedItem) || selectedTarget?.type === "freeform");
 
+  const { startRef, chooseTarget } = useChooseTarget(canStartFocus, () =>
+    setCollapsedGroups((prev) => ({ ...prev, task: false })),
+  );
+
   const presets = [
     { label: "warm-up", minutes: 15, value: 15 * 60 },
     { label: "pomodoro", minutes: 25, value: 25 * 60 },
@@ -907,6 +933,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
 
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <Button
+                    ref={startRef}
                     type="button"
                     size="lg"
                     onClick={toggleTimer}
@@ -928,6 +955,17 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                           ? "Continue"
                           : "Start focus"}
                   </Button>
+                  {!selectedTarget && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="lg"
+                      className="xl:hidden"
+                      onClick={chooseTarget}
+                    >
+                      <Target className="h-4 w-4" aria-hidden="true" /> Choose target
+                    </Button>
+                  )}
                   {isLive && (
                     <Button
                       type="button"
@@ -961,6 +999,12 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     <Info className="h-4 w-4" aria-hidden="true" /> Tips
                   </Button>
                 </div>
+                <FocusStatusAnnouncer status={timerStatus} />
+                {isPaused && pausedAtMs !== null && (
+                  <p className="text-center text-small text-text-secondary">
+                    Paused at {formatPausedAt(pausedAtMs)}. Press Continue to resume.
+                  </p>
+                )}
                 {following && (
                   <div
                     role="status"
@@ -994,7 +1038,10 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                 <p id="focus-tips" hidden={!showOnboarding} className="w-full rounded-control bg-bg-elevated p-3 text-small text-text-secondary">
                   Pick one thing to work on. Use a preset or set your own duration.
                   Open the target in your workspace to take notes. Sessions of{" "}
-                  {FOCUS_MIN_SESSION_MINUTES} minutes or more can earn XP.
+                  {FOCUS_MIN_SESSION_MINUTES} minutes or more can earn XP. The timer
+                  keeps counting when you switch tabs or views. Reloading or reopening
+                  the page pauses the run: time up to then counts, and nothing more
+                  until you press Continue.
                 </p>
 
                 <div
@@ -1132,6 +1179,17 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     {isNotificationEnabled ? "Notifications on" : "Notifications off"}
                   </Button>
 
+                  {isNotificationEnabled && (
+                    <Button
+                      type="button"
+                      variant={hideTitle ? "secondary" : "ghost"}
+                      aria-pressed={hideTitle}
+                      onClick={() => useFocusTimerStore.setState({ hideNotificationTitle: !hideTitle })}
+                    >
+                      {hideTitle ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                      Hide title in alerts
+                    </Button>
+                  )}
                 </div>
               </div>
 

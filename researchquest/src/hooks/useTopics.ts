@@ -14,6 +14,7 @@ import type {
   TopicQuestWithTopic,
 } from "../types/database";
 import { useShallow } from "zustand/react/shallow";
+import type { TopicLookup } from "../components/topics/useTopicRoute";
 import { isMissingColumn, isTopicKind, useTopicKindStore, type TopicKind } from "../store/topicKindStore";
 
 interface TopicRow extends TopicWithCounts {
@@ -303,7 +304,7 @@ export function useTopics(
   );
 
   const fetchTopicById = useCallback(
-    async (topicId: string) => {
+    async (topicId: string): Promise<TopicLookup | undefined> => {
       if (!userId) return;
 
       const { data, error: fetchError } = await supabase
@@ -318,7 +319,7 @@ export function useTopics(
           "Failed to refresh topic:",
           fetchError.message || "Unknown error",
         );
-        return;
+        return "error";
       }
 
       if (data && isTopicRow(data)) {
@@ -328,7 +329,9 @@ export function useTopics(
         if (currentSelected?.id === mapped.id) {
           setSelectedTopic(mapped);
         }
+        return "found";
       }
+      return "missing";
     },
     [setSelectedTopic, upsertTopic, userId],
   );

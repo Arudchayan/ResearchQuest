@@ -220,6 +220,7 @@ export interface EntityCrudConfig<
     error: CrudError | null,
     setError: (message: string | null) => void,
     toastOptions?: CrudErrorToast,
+    extra?: Extra,
   ) => void;
 
   /** Insert succeeded but returned no row (ideas RPC). */
@@ -328,10 +329,10 @@ export function useEntityCrud<
   }, []);
 
   const handleError = useCallback(
-    (op: CrudOp, crudError: CrudError | null, toastOptions?: CrudErrorToast) => {
+    (op: CrudOp, crudError: CrudError | null, toastOptions?: CrudErrorToast, extra?: Extra) => {
       const custom = configRef.current.onError;
       if (custom) {
-        custom(op, crudError, setError, toastOptions);
+        custom(op, crudError, setError, toastOptions, extra);
         return;
       }
       if (op === "restore") {
@@ -634,7 +635,7 @@ export function useEntityCrud<
           const rolledBack = currentItems().find((item) => item.id === id)?.updated_at;
           handleError("update", error, result.rejected ? { action: { label: "Retry", onClick: () => {
             if (currentItems().find((item) => item.id === id)?.updated_at === rolledBack) void save(id, updates, extra);
-          } } } : undefined);
+          } } } : undefined, extra);
           if (!current) cfg.onSnapshotMissing?.(setError);
           return false;
         }

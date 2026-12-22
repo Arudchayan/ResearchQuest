@@ -2,6 +2,9 @@ import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { TopicList } from "./TopicList";
 import { TopicDetailView } from "./TopicDetailView";
+import { NewTopicForm } from "./NewTopicForm";
+import { useTopicRoute } from "./useTopicRoute";
+import { UnavailableBanner } from "../ui/RouteUnavailable";
 import { ArrowLeft, ArrowUpDown, Hash, Plus, Search, X } from "lucide-react";
 import { CollectionExportMenu } from "../ui/CollectionExportMenu";
 import { useState, useMemo, useRef, useCallback, useEffect, lazy, Suspense } from "react";
@@ -10,9 +13,10 @@ import { toast } from "sonner";
 import { convertTopicsToCSV, convertTopicsToJSON, convertTopicsToMarkdown, downloadFile } from "../../utils/export";
 import { logger } from "../../utils/logger";
 import { Button } from "../ui/button";
+import { ConfirmDialog, useConfirmDialog } from "../ui/ConfirmDialog";
+import type { TopicWithCounts } from "../../types/database";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { PageHeader } from "../ui/PageHeader";
-import { parseRoute } from "../../lib/router";
 import { isDemoMode } from "../../lib/supabase";
 import { DemoExitButton } from "../demo/DemoWorkspaceNotices";
 import { navigateToView } from "../../lib/softNavigation";
@@ -27,6 +31,13 @@ import {
 const ResearchProjects = lazy(() => import("../projects/ResearchProjects"));
 
 const UNDO_WINDOW_MS = 6000;
+
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+/** Says what goes (links) and what stays (the linked records themselves). */
+function deletionSummary({ name, note_count, paper_count, idea_count }: TopicWithCounts) {
+  return `Delete “${name}”? This removes its links to ${count(note_count, "note")}, ${count(paper_count, "paper")} and ${count(idea_count, "idea")}. The notes, papers and ideas themselves are kept. The topic’s quests and link rationales are deleted with it. You can undo for ${UNDO_WINDOW_MS / 1000} seconds.`;
+}
 
 type SortOption =
   | "name_asc"
@@ -94,11 +105,10 @@ export function TopicsView() {
     }))
   );
 
-  const { topics, loading, createTopic, updateTopic, deleteTopic } = useTopics(user?.id, { owner: false });
+  const { topics, loading, createTopic, updateTopic, deleteTopic, fetchTopicById } = useTopics(user?.id, { owner: false });
+  const { confirm: confirmDialog, isOpen: confirming, config } = useConfirmDialog();
+  const askingRef = useRef(false);
   const [isCreating, setIsCreating] = useState(false);
-  const [isSubmittingTopic, setIsSubmittingTopic] = useState(false);
-  const [newTopicName, setNewTopicName] = useState("");
-  const [newTopicKind, setNewTopicKind] = useState<TopicKind>("research");
   const localKinds = useTopicKindStore((state) => state.kinds);
   const [kindFilter, setKindFilter] = useState<TopicKind | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -106,25 +116,7 @@ export function TopicsView() {
   const [hiddenTopicIds, setHiddenTopicIds] = useState<Set<string>>(new Set());
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const syncTopicsRoute = () => {
-      const pathname = window.location.pathname;
-      const route = parseRoute(pathname);
-      if (route.view !== "topics") return;
-      if (!route.itemId) {
-        setSelectedTopic(null);
-        return;
-      }
-      const match = useAppStore
-        .getState()
-        .topics.find((topic) => topic.id === route.itemId);
-      setSelectedTopic(match ?? null);
-    };
-
-    syncTopicsRoute();
-    window.addEventListener("popstate", syncTopicsRoute);
-    return () => window.removeEventListener("popstate", syncTopicsRoute);
-  }, [setSelectedTopic]);
+  const unavailable = useTopicRoute(user?.id, fetchTopicById);
 
   // ⚡ PERFORMANCE OPTIMIZATION: Pre-compute derived text fields for faster searching
   const searchableTopics = useMemo(() => {
@@ -186,43 +178,47 @@ export function TopicsView() {
     });
   }, [topics, trimmedQuery, sortOption, hiddenTopicIds, searchableTopics, kindFilter, localKinds]);
 
-  const handleCreateTopic = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTopicName.trim() || isSubmittingTopic) return;
-    setIsSubmittingTopic(true);
-    try {
-      const topic = await createTopic({ name: newTopicName.trim(), kind: newTopicKind });
-      if (topic) {
-        setNewTopicName("");
-        setNewTopicKind("research");
-        setIsCreating(false);
-      }
-    } finally {
-      setIsSubmittingTopic(false);
-    }
-  };
-
   const handleUpdateTopic = async (topicId: string, updates: { name?: string; description?: string; kind?: TopicKind }) => {
     return await updateTopic(topicId, updates);
   };
 
-  const pendingDeletionsRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const pendingDeletionsRef = useRef<Map<string, { timer: ReturnType<typeof setTimeout>; toastId: string | number }>>(new Map());
+  // Read at unmount only: deleteTopic changes identity whenever topics or
+  // quests do, which must not cut a pending undo window short.
+  const deleteTopicRef = useRef(deleteTopic);
+  deleteTopicRef.current = deleteTopic;
 
   useEffect(() => {
+    const pending = pendingDeletionsRef.current;
     return () => {
-      // Clear all timeouts on unmount and execute the deletions immediately
-      pendingDeletionsRef.current.forEach((timeoutId, topicId) => {
-        clearTimeout(timeoutId);
-        void deleteTopic(topicId);
+      // Leaving the view ends the undo window: delete now and drop the offer.
+      pending.forEach(({ timer, toastId }, topicId) => {
+        clearTimeout(timer);
+        toast.dismiss(toastId);
+        void deleteTopicRef.current(topicId);
       });
+      pending.clear();
     };
-  }, [deleteTopic]);
+  }, []);
 
   const handleDeleteWithUndo = useCallback(
     async (topicId: string) => {
-      const currentTopics = Object.values(useAppStore.getState().topics);
-      const topic = currentTopics.find((t) => t.id === topicId);
-      if (!topic) return false;
+      if (askingRef.current || pendingDeletionsRef.current.has(topicId)) return false;
+      askingRef.current = true;
+      let topic: TopicWithCounts | undefined;
+      try {
+        // Count the links as they are now, not as they were last listed.
+        await fetchTopicById(topicId);
+        topic = Object.values(useAppStore.getState().topics).find((t) => t.id === topicId);
+        if (!topic || !(await confirmDialog({
+          title: "Delete Topic",
+          message: deletionSummary(topic),
+          confirmText: "Delete",
+          variant: "danger",
+        }))) return false;
+      } finally {
+        askingRef.current = false;
+      }
 
       // Optimistically hide the topic
       setHiddenTopicIds((prev) => {
@@ -235,12 +231,7 @@ export function TopicsView() {
         useAppStore.getState().selectedTopic?.id === topicId;
       if (shouldRestoreSelection) {
         setSelectedTopic(null);
-      }
-
-      // If there's an existing pending deletion for this topic (shouldn't happen, but safe), clear it
-      const existingTimeout = pendingDeletionsRef.current.get(topicId);
-      if (existingTimeout !== undefined) {
-        clearTimeout(existingTimeout);
+        navigateToView("topics", "/topics");
       }
 
       const toastId = toast.success("Topic deleted", {
@@ -250,9 +241,9 @@ export function TopicsView() {
           label: "Undo",
           onClick: () => {
             // Cancel deletion
-            const timeoutId = pendingDeletionsRef.current.get(topicId);
-            if (timeoutId !== undefined) {
-              clearTimeout(timeoutId);
+            const pending = pendingDeletionsRef.current.get(topicId);
+            if (pending) {
+              clearTimeout(pending.timer);
               pendingDeletionsRef.current.delete(topicId);
             }
 
@@ -265,6 +256,7 @@ export function TopicsView() {
 
             if (shouldRestoreSelection) {
               setSelectedTopic(topic);
+              navigateToView("topics", `/topics/${topic.id}`);
             }
             toast.dismiss(toastId);
           },
@@ -287,11 +279,11 @@ export function TopicsView() {
         void deleteTopic(topicId).then(release, release);
       }, UNDO_WINDOW_MS);
 
-      pendingDeletionsRef.current.set(topicId, timeoutId);
+      pendingDeletionsRef.current.set(topicId, { timer: timeoutId, toastId });
 
       return true; // Optimistic success
     },
-    [deleteTopic, setSelectedTopic],
+    [confirmDialog, deleteTopic, fetchTopicById, setSelectedTopic],
   );
 
   const handleExport = (format: "markdown" | "csv" | "json") => {
@@ -342,6 +334,15 @@ export function TopicsView() {
     [setSelectedTopic],
   );
 
+  const handleCreateTopic = async (input: { name: string; description?: string; kind: TopicKind }) => {
+    const topic = await createTopic(input);
+    if (!topic) return false;
+    setIsCreating(false);
+    // Give the new topic its own address so a reload returns to it.
+    if (useAppStore.getState().selectedTopic?.id === topic.id) handleSelectTopic(topic);
+    return true;
+  };
+
   const handleBackToIndex = useCallback(() => {
     setSelectedTopic(null);
     navigateToView("topics", "/topics");
@@ -379,46 +380,15 @@ export function TopicsView() {
         />
 
         <div className="space-y-4 border-b border-border-subtle p-4">
-          {isCreating && (
-            <form onSubmit={handleCreateTopic} className="flex min-w-0 flex-wrap gap-2" aria-busy={isSubmittingTopic}>
-              <input
-                type="text"
-                value={newTopicName}
-                onChange={(e) => setNewTopicName(e.target.value)}
-                placeholder="Topic name..."
-                aria-label="Topic name"
-                className="min-h-11 min-w-0 flex-1 rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm placeholder:text-text-tertiary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-60 md:min-h-0"
-                autoFocus
-                disabled={isSubmittingTopic}
-              />
-              <label htmlFor="topic-kind" className="sr-only">
-                Topic kind
-              </label>
-              <select
-                id="topic-kind"
-                value={newTopicKind}
-                onChange={(event) =>
-                  setNewTopicKind(event.target.value as TopicKind)
-                }
-                className="min-h-11 rounded-control border border-border-moderate bg-bg-surface px-3 text-small text-text-primary"
-              >
-                {TOPIC_KINDS.map((kind) => (
-                  <option key={kind} value={kind}>
-                    {TOPIC_KIND_LABELS[kind]}
-                  </option>
-                ))}
-              </select>
-              <Button
-                type="submit"
-                variant="default"
-                size="sm"
-                disabled={!newTopicName.trim() || isSubmittingTopic}
-                className="shrink-0"
-              >
-                {isSubmittingTopic ? "Adding…" : "Add"}
-              </Button>
-            </form>
-          )}
+          <NewTopicForm
+            open={isCreating}
+            topics={topics}
+            onCreate={handleCreateTopic}
+            onOpenExisting={(topic) => {
+              setIsCreating(false);
+              handleSelectTopic(topic);
+            }}
+          />
           <div className="flex flex-col gap-2">
             <div className="relative">
               <label htmlFor="topics-search-input" className="sr-only">Search topics</label>
@@ -484,6 +454,7 @@ export function TopicsView() {
           {user && !selectedTopic && (
             <Suspense fallback={null}><ResearchProjects key={user.id} owner={user.id} /></Suspense>
           )}
+          {unavailable && <UnavailableBanner noun="topic" onBack={handleBackToIndex} />}
           <SyncErrorNotice error={topicsSyncError} resource="topics" className="mb-4" />
           {(!topicsSyncError || filteredTopics.length > 0 || loading) && (
             <TopicList
@@ -553,6 +524,15 @@ export function TopicsView() {
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg-base">
       {isDemoMode && <TopicsDemoBanner />}
       {topicPanes}
+      <ConfirmDialog
+        isOpen={confirming}
+        title={config.title ?? ""}
+        message={config.message ?? ""}
+        confirmText="Delete"
+        variant="danger"
+        onConfirm={config.onConfirm ?? (() => {})}
+        onClose={config.onClose ?? (() => {})}
+      />
     </div>
   );
 }
