@@ -43,7 +43,7 @@ test.describe("nightly cross-browser matrix", () => {
 
   test("a Today task hands off to Focus and its run can be finished", async ({ page }) => {
     await page.clock.install();
-    await gotoDemoView(page, "/");
+    await gotoDemoView(page, "/dashboard");
     const handoff = page.getByRole("button", { name: /^Open in Focus: / }).first();
     await expect(handoff).toBeVisible({ timeout: 30_000 });
     const title = (await handoff.getAttribute("aria-label"))!.replace("Open in Focus: ", "");
