@@ -1306,12 +1306,14 @@ function restoreDemoWorkspaceBackup(payload: unknown) {
   let skipped = 0;
   let notRestored = 0;
   const added: { table: string; row: Row }[] = [];
+  const perTable: Record<string, { imported: number; skipped: number; notRestored: number }> = {};
   try {
     for (const table of RESTORE_ORDER) {
       const rows = input[table];
       if (rows === undefined || rows === null) continue;
       if (!Array.isArray(rows)) throw Object.assign(new Error(`Collection ${table} must be an array`), { code: "22023" });
       const target = (tables[table] ??= []);
+      const start = { imported, skipped, notRestored };
       for (const row of [...rows as Row[]].sort((a, b) => String(a?.id).localeCompare(String(b?.id)))) {
         assertDemoRestoreRow(table, row);
         const pair = UNIQUE_PAIRS[table];
@@ -1328,6 +1330,7 @@ function restoreDemoWorkspaceBackup(payload: unknown) {
         added.push({ table, row: stored });
         imported++;
       }
+      if (rows.length) perTable[table] = { imported: imported - start.imported, skipped: skipped - start.skipped, notRestored: notRestored - start.notRestored };
     }
   } catch (caught) {
     for (const table of Object.keys(before)) tables[table] = before[table]!;
@@ -1336,7 +1339,7 @@ function restoreDemoWorkspaceBackup(payload: unknown) {
   }
   persistDemoTables();
   for (const { table, row } of added) emitTable(table as TableName, { eventType: "INSERT", new: row });
-  return { data: { imported, skipped, notRestored }, error: null };
+  return { data: { imported, skipped, notRestored, tables: perTable }, error: null };
 }
 
 /** Mirror ON DELETE SET NULL on feed_items.source_id: removed sources' leads stay, unattributed. */

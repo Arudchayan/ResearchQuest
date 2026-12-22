@@ -14,7 +14,9 @@ import { clearBackedUpResearchData, downloadClearBackup, type ClearBackupReceipt
 import { checkBackupIntegrity, type BackupIntegrity } from "../../utils/backupIntegrity";
 import { countBackupConflicts } from "../../utils/backupConflictCount";
 import { findEligibleTopicLinks } from "../../utils/backupTopicLinks";
-import { importBackup } from "../../utils/import";
+import { importBackup, type ImportDataResult } from "../../utils/import";
+import { downloadFile } from "../../utils/export";
+import { buildRestoreReceipt } from "../../utils/restoreReceipt";
 import { readBackupForPreview, summarizeBackup, type BackupData, type BackupHealth } from "../../utils/backupHealth";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ErrorFallback } from "../ui/ErrorFallback";
@@ -185,7 +187,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const deletingAccount = useRef(false);
   const deletionConfirmed = useRef(false);
-  const [importResult, setImportResult] = useState<{ readonly imported: number; readonly skipped: number; readonly notRestored?: number; readonly connections?: number; readonly skippedConnections?: number } | null>(null);
+  const [importResult, setImportResult] = useState<(Extract<ImportDataResult, { success: true }> & { restoredAt: string }) | null>(null);
   const [validationMessage, setValidationMessage] = useState("");
   const [error, setError] = useState<Error | null>(null);
 
@@ -358,7 +360,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
         return;
       }
       resetTopicsCache();
-      setImportResult(result);
+      setImportResult({ ...result, restoredAt: new Date().toISOString() });
     } catch (caught) { setError(caught instanceof Error ? caught : new Error("Backup import failed.")); } finally { setIsImporting(false); }
   };
 
@@ -485,7 +487,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
               <p className="font-medium text-text-primary">What this backup contains</p>
               <ul className="mt-2 space-y-1 text-text-secondary">{ENTITY_KEYS.map((key) => <li key={key}>{labels[key]}: {manifestState(backup, key)}</li>)}</ul>
             </section>}
-            {importResult ? <section className="rounded-surface border border-success bg-success-bg p-4"><p className="text-small font-medium text-success">Import complete</p><p className="mt-1 text-small text-text-secondary">Added {countLabel(importResult.imported - (importResult.connections ?? 0), "record", "records")}{(importResult.connections ?? 0) > 0 && <> and {countLabel(importResult.connections ?? 0, "topic connection", "topic connections")}</>}. Skipped {countLabel(importResult.skipped, "record", "records")} with IDs already in use.</p>{(importResult.skippedConnections ?? 0) > 0 && <p role="status" className="mt-1 text-small text-text-primary">{countLabel(importResult.skippedConnections ?? 0, "topic connection was", "topic connections were")} skipped because a related record was not imported.</p>}{(importResult.notRestored ?? 0) > 0 && <p role="status" className="mt-1 text-small text-text-primary">{countLabel(importResult.notRestored ?? 0, "research goal was", "research goals were")} not restored.</p>}<div className="mt-4 flex justify-end"><button onClick={onClose} className="min-h-10 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Done</button></div></section> : <><section><h3 className="text-small font-medium text-text-primary">Import preview</h3><p className="mt-1 text-small text-text-secondary">Choose exactly what to add. {countLabel(selectedRecords + projectRecords, "record", "records")} selected.</p><div className="mt-3"><EntityCheckboxes counts={importCounts} selection={importSelection} suffix="found" onChange={(key, checked) => setImportSelection((current) => ({ ...current, [key]: checked }))} /></div>{pairCount > 0 && <label className="mt-3 flex items-center gap-3 text-small">
+            {importResult ? <section className="rounded-surface border border-success bg-success-bg p-4"><p className="text-small font-medium text-success">Import complete</p><p className="mt-1 text-small text-text-secondary">Added {countLabel(importResult.imported - (importResult.connections ?? 0), "record", "records")}{(importResult.connections ?? 0) > 0 && <> and {countLabel(importResult.connections ?? 0, "topic connection", "topic connections")}</>}. Skipped {countLabel(importResult.skipped, "record", "records")} with IDs already in use.</p>{(importResult.skippedConnections ?? 0) > 0 && <p role="status" className="mt-1 text-small text-text-primary">{countLabel(importResult.skippedConnections ?? 0, "topic connection was", "topic connections were")} skipped because a related record was not imported.</p>}{(importResult.notRestored ?? 0) > 0 && <p role="status" className="mt-1 text-small text-text-primary">{countLabel(importResult.notRestored ?? 0, "research goal was", "research goals were")} not restored.</p>}<div className="mt-4 flex flex-wrap justify-end gap-3">{backup && <button type="button" onClick={() => downloadFile(JSON.stringify(buildRestoreReceipt(backup, importResult, importResult.restoredAt), null, 2), `researchquest_restore_receipt_${importResult.restoredAt.slice(0, 10)}.json`, "application/json")} className="min-h-10 rounded-control border border-border-moderate px-4 py-2 text-small font-medium text-text-primary hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Download receipt</button>}<button onClick={onClose} className="min-h-10 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Done</button></div></section> : <><section><h3 className="text-small font-medium text-text-primary">Import preview</h3><p className="mt-1 text-small text-text-secondary">Choose exactly what to add. {countLabel(selectedRecords + projectRecords, "record", "records")} selected.</p><div className="mt-3"><EntityCheckboxes counts={importCounts} selection={importSelection} suffix="found" onChange={(key, checked) => setImportSelection((current) => ({ ...current, [key]: checked }))} /></div>{pairCount > 0 && <label className="mt-3 flex items-center gap-3 text-small">
               <input type="checkbox" checked={includeProjectRestore} onChange={(event) => setIncludeProjectRestore(event.target.checked)} />
               Projects and Milestones ({countLabel(backup.researchProjects?.length ?? 0, "project", "projects")}, {countLabel(backup.researchMilestones?.length ?? 0, "milestone", "milestones")})
             </label>}</section><section className="rounded-surface border border-warning bg-warning-bg p-4"><div className="flex gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" /><div><p className="text-small font-medium text-warning">Conflict policy: preserve existing on conflict</p><p className="mt-1 text-small text-text-secondary">{verified && `${countLabel(skippedRecords, "matching-ID record", "matching-ID records")} will be skipped. `}Existing data is never replaced.</p>
