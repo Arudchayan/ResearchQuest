@@ -346,6 +346,11 @@ Promotion targets are `paper`, `task`, and `note`. The request must include
 `feeds:write` and the target write scope, for example `papers:write` when
 promoting to a paper.
 
+Promotion is one database transaction (`public.promote_feed_item`): the
+destination row and the item's `promoted` status are written together or not
+at all, so a failed request can be retried and yields exactly one destination.
+A second promote of the same item returns `409 CONFLICT`.
+
 ## Env
 
 - `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (standard)

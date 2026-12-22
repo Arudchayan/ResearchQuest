@@ -1278,6 +1278,31 @@ function restoreDemoWorkspaceBackup(payload: unknown) {
   return { data: { imported, skipped, notRestored }, error: null };
 }
 
+/** Demo equivalent of public.promote_feed_item: destination and item status change together or not at all. */
+function promoteDemoFeedItem(userId: string, itemId: string, target: string, input: unknown) {
+  const failure = (message: string) => ({ data: null, error: { code: "22023", message } });
+  const table = ({ paper: "papers", task: "tasks", note: "notes" } as Record<string, TableName>)[target];
+  if (!table) return failure("Unknown promotion target");
+  if (!input || typeof input !== "object" || Array.isArray(input)) return failure("The destination row must be an object");
+  const item = (tables.feed_items ?? []).find((row) => row.id === itemId && row.user_id === userId);
+  if (!item) return { data: { outcome: "not_found" }, error: null };
+  if (item.status === "promoted") return { data: { outcome: "already_promoted" }, error: null };
+  const fields: Row = { ...(input as Row) };
+  delete fields.id;
+  if (typeof fields.title !== "string" || !fields.title) return failure('null value in column "title" violates not-null constraint');
+  const now = new Date().toISOString();
+  const entity: Row = { ...fields, id: crypto.randomUUID(), user_id: userId, created_at: now, updated_at: now };
+  const base = item.payload && typeof item.payload === "object" && !Array.isArray(item.payload) ? item.payload : {};
+  const promotion = { target, entity_id: entity.id, promoted_at: now };
+  const confirmed: Row = { ...item, status: "promoted", payload: { ...base, promotion }, updated_at: now };
+  (tables[table] ??= []).push(entity);
+  Object.assign(item, confirmed);
+  persistDemoTables();
+  emitTable(table, { eventType: "INSERT", new: entity });
+  emitTable("feed_items", { eventType: "UPDATE", old: {}, new: confirmed });
+  return { data: { outcome: "promoted", entity, item: confirmed }, error: null };
+}
+
 export const demoSupabase = {
   auth: demoAuth,
   functions: demoFunctions,
@@ -1325,6 +1350,10 @@ export const demoSupabase = {
     if (functionName === "restore_workspace_backup") {
       if (currentSession?.user.id !== DEMO_USER_ID) return Promise.resolve(permissionDenied);
       return Promise.resolve(restoreDemoWorkspaceBackup(args.p_data));
+    }
+    if (functionName === "promote_feed_item") {
+      if (currentSession?.user.id !== DEMO_USER_ID || args.p_user_id !== DEMO_USER_ID) return Promise.resolve(permissionDenied);
+      return Promise.resolve(promoteDemoFeedItem(DEMO_USER_ID, String(args.p_item_id), String(args.p_target), args.p_row));
     }
     if (functionName === "global_search") {
       // Demo equivalent of the hardened global_search RPC: search_user_id
