@@ -81,13 +81,13 @@ export function LinkDialog({
       onKeyDown={handleKeyDown}
       ref={dialogRef}
     >
-      <div className="max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-border-moderate bg-bg-surface shadow-lift animate-fade-slide-in">
+      <div className="w-full max-w-md rounded-xl border border-border-moderate bg-bg-surface shadow-lift animate-fade-slide-in">
         <div className="border-b border-border-subtle p-6">
           <h2 id="link-dialog-title" className="font-serif text-lg font-semibold text-text-primary">Insert link</h2>
           <p className="mt-1 text-caption text-text-secondary">Wrap selection with a link label.</p>
         </div>
 
-        <form onSubmit={onSubmit} className="p-6 space-y-4" noValidate>
+        <form onSubmit={onSubmit} className="max-h-[70vh] overflow-y-auto p-6 space-y-4" noValidate>
           <div>
             <label htmlFor="link-text" className="mb-1.5 block text-caption font-semibold text-text-secondary">Link text</label>
             <input
