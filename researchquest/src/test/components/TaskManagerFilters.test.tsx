@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskManager } from "../../components/tasks/TaskManager";
 import { useAppStore } from "../../store/appStore";
@@ -8,7 +9,14 @@ import type { Task } from "../../types/database";
 vi.mock("../../lib/taskChecklistAvailability", () => ({ taskChecklistAvailable: vi.fn(async () => false) }));
 vi.mock("../../lib/supabase", async () => ({ supabase: (await import("../mocks/supabase")).mockSupabaseClient, isDemoMode: false }));
 
-const { taskState } = vi.hoisted(() => ({ taskState: { tasks: [] as Task[] } }));
+const { taskState, downloads, toastSuccess } = vi.hoisted(() => ({
+  taskState: { tasks: [] as Task[] },
+  downloads: vi.fn((_content: string, _filename: string, _type: string) => {}),
+  toastSuccess: vi.fn(),
+}));
+
+vi.mock("../../utils/export", async (original) => ({ ...(await original<object>()), downloadFile: downloads }));
+vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: vi.fn() } }));
 
 vi.mock("../../hooks/useTasks", () => ({
   useTasks: () => ({
@@ -100,5 +108,25 @@ describe("TaskManager completion scope", () => {
     fireEvent.change(project, { target: { value: B } });
     expect(screen.getByText("Shown by filters: 1 of 3 tasks completed")).toBeInTheDocument();
     expect(screen.getByText("Overall: 3 of 5 tasks completed")).toBeInTheDocument();
+  });
+});
+
+describe("TaskManager export scope", () => {
+  it.each([
+    ["Shown tasks (4)", 4, "shown", "Exported 4 shown tasks as JSON"],
+    ["All tasks (12)", 12, "all", "Exported 12 tasks (all) as JSON"],
+  ])("downloads exactly %s and names it", async (choice, count, scope, message) => {
+    const user = userEvent.setup();
+    mount(Array.from({ length: 12 }, (_, i) => row(`${i}`, { priority: i < 4 ? "high" : "low" })));
+    press("high");
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    expect(screen.getByRole("menuitemradio", { name: "All tasks (12)" })).toBeInTheDocument();
+    await user.click(screen.getByRole("menuitemradio", { name: choice }));
+    await user.click(screen.getByRole("menuitem", { name: "JSON (.json)" }));
+
+    const [content, filename] = downloads.mock.calls[0]!;
+    expect(JSON.parse(content)).toHaveLength(count);
+    expect(filename).toContain(`research-tasks-${scope}-`);
+    expect(toastSuccess).toHaveBeenCalledWith(message);
   });
 });

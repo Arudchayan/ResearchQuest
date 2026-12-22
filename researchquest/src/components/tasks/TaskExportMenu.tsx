@@ -1,5 +1,6 @@
+import { useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Download, FileJson, FileText, Table } from "lucide-react";
+import { Check, Download, FileJson, FileText, Table } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
 import {
@@ -9,6 +10,7 @@ import {
   downloadFile,
 } from "../../utils/export";
 import { logger } from "../../utils/logger";
+import { todayKey } from "../../utils/time";
 import type { Task } from "../../types/database";
 
 const FORMATS = {
@@ -17,18 +19,25 @@ const FORMATS = {
   json: { label: "JSON (.json)", Icon: FileJson, extension: "json", type: "application/json", convert: convertTasksToJSON },
 } as const;
 type Format = keyof typeof FORMATS;
+type Scope = "shown" | "all";
 
-export function TaskExportMenu({ visible }: { visible: Task[] }) {
+const ITEM = "flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated";
+
+/** `shown` is the filtered list on screen; `all` is every task, in the same order. */
+export function TaskExportMenu({ shown, all }: { shown: Task[]; all: Task[] }) {
+  const [scope, setScope] = useState<Scope>("shown");
+
   const handleExport = (format: Format) => {
-    if (visible.length === 0) {
+    const tasks = scope === "all" ? all : shown;
+    if (tasks.length === 0) {
       toast.error("No tasks to export");
       return;
     }
     const { extension, type, convert } = FORMATS[format];
-    const timestamp = new Date().toISOString().split("T")[0];
     try {
-      downloadFile(convert(visible), `research-tasks-${timestamp}.${extension}`, type);
-      toast.success(`Exported ${visible.length} tasks as ${format.toUpperCase()}`);
+      downloadFile(convert(tasks), `research-tasks-${scope}-${todayKey()}.${extension}`, type);
+      const what = `${tasks.length} ${scope === "all" ? "tasks (all)" : "shown tasks"}`;
+      toast.success(`Exported ${what} as ${format.toUpperCase()}`);
     } catch (err) {
       logger.error("Export failed", err);
       toast.error("Failed to export tasks");
@@ -49,13 +58,27 @@ export function TaskExportMenu({ visible }: { visible: Task[] }) {
           align="end"
           sideOffset={5}
         >
+          <DropdownMenu.RadioGroup value={scope} onValueChange={(value) => setScope(value as Scope)} aria-label="Export scope">
+            {([["shown", `Shown tasks (${shown.length})`], ["all", `All tasks (${all.length})`]] as const).map(([value, label]) => (
+              // Choosing a scope keeps the menu open for the format choice.
+              <DropdownMenu.RadioItem key={value} value={value} onSelect={(event) => event.preventDefault()} className={ITEM}>
+                <span className="inline-flex h-4 w-4 items-center justify-center">
+                  <DropdownMenu.ItemIndicator>
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                  </DropdownMenu.ItemIndicator>
+                </span>
+                {label}
+              </DropdownMenu.RadioItem>
+            ))}
+          </DropdownMenu.RadioGroup>
+          <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
           {(Object.keys(FORMATS) as Format[]).map((format) => {
             const { Icon, label } = FORMATS[format];
             return (
               <DropdownMenu.Item
                 key={format}
                 onSelect={() => handleExport(format)}
-                className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated"
+                className={ITEM}
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
                 {label}

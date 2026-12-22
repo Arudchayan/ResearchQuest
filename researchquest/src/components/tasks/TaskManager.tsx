@@ -261,6 +261,11 @@ export function TaskManager() {
     useCallback((task: Task) => matchesTaskFilters(task, filters), [filters]),
   );
 
+  const allSortedTasks = useMemo(
+    () => [...tasks].sort((a, b) => compareTasks(a, b, sortOption)),
+    [tasks, sortOption],
+  );
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Synchronous guard: React state updates are async, so two rapid submits
   // (e.g. double requestSubmit) would both pass the isSubmitting check.
@@ -454,7 +459,7 @@ export function TaskManager() {
         title="Task Manager"
         actions={
           <>
-            <TaskExportMenu visible={sortedTasks} />
+            <TaskExportMenu shown={sortedTasks} all={allSortedTasks} />
             <Button type="button" onClick={(event) => openNewTask(event.currentTarget)}>
               <Plus aria-hidden="true" />
               New Task
