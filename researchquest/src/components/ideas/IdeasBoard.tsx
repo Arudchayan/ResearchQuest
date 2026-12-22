@@ -4,7 +4,10 @@ import { useShallow } from "zustand/react/shallow";
 import { useAppStore } from "../../store/appStore";
 import { cn } from "../../lib/utils";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
-import { IdeaBoardColumn } from "./IdeaBoardColumn";
+import { IdeaBoardLayout } from "./IdeaBoardLayout";
+import { IdeaBulkBar, IdeaPinnedShortlist } from "./IdeaBoardExtras";
+import { useTopicsStore } from "../../store/topicsStore";
+import { useIdeaTopicFilter } from "./useIdeaTopicFilter";
 import {
   IdeaBoardCreateDialog,
   IdeaBoardDeleteDialog,
@@ -17,6 +20,7 @@ import {
 } from "./IdeaBoardToolbar";
 import {
   IdeaArchivedList,
+  IdeaPriorityList,
   IdeaReviewQueue,
   type IdeaBoardView,
 } from "./IdeaBoardViews";
@@ -30,7 +34,6 @@ import {
   groupIdeasByStage,
   type IdeaSortOption,
 } from "./ideaBoardData";
-import { IDEA_STAGES } from "./ideaStages";
 import { useIdeaBoardActions } from "./useIdeaBoardActions";
 
 export function IdeasBoard() {
@@ -60,9 +63,13 @@ export function IdeasBoard() {
   const [searchQuery, setSearchQuery] = useState("");
   const [sortOption, setSortOption] = useState<IdeaSortOption>("updated_desc");
   const searchableIdeas = useMemo(() => buildSearchIndex(ideas), [ideas]);
+  const [topicId, setTopicId] = useState("");
+  const [layout, setLayout] = useState<"columns" | "list">("columns");
+  const topics = useTopicsStore((state) => state.topics);
+  const topicIdeaIds = useIdeaTopicFilter(userId, topicId, selectedIdea);
   const filteredIdeas = useMemo(
-    () => filterAndSortIdeas(ideas, searchableIdeas, searchQuery, sortOption),
-    [ideas, searchableIdeas, searchQuery, sortOption],
+    () => filterAndSortIdeas(ideas, searchableIdeas, searchQuery, sortOption, topicIdeaIds),
+    [ideas, searchableIdeas, searchQuery, sortOption, topicIdeaIds],
   );
   const [view, setView] = useState<IdeaBoardView>("board");
   const activeIdeas = useMemo(
@@ -82,6 +89,10 @@ export function IdeasBoard() {
   const reviewIdeas = useMemo(
     () => activeIdeas.filter((idea) => Boolean(idea.next_review_date)),
     [activeIdeas],
+  );
+  const selectedIdeas = useMemo(
+    () => ideas.filter((idea) => actions.selectedIds.has(idea.id)),
+    [ideas, actions.selectedIds],
   );
   const exportIdeas =
     view === "archived" ? archivedIdeas : view === "review" ? reviewIdeas : activeIdeas;
@@ -118,28 +129,49 @@ export function IdeasBoard() {
           setSearchQuery={setSearchQuery}
           sortOption={sortOption}
           setSortOption={setSortOption}
+          topics={topics}
+          topicId={topicId}
+          setTopicId={setTopicId}
+          layout={view === "board" ? layout : undefined}
+          setLayout={setLayout}
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4 sm:p-6">
           <SyncErrorNotice error={ideasSyncError} className="mb-4 shrink-0" />
+          <div role="status" aria-live="polite" aria-label="Idea board announcements" className="sr-only">
+            {actions.announcement}
+          </div>
+          {view === "board" && (
+            <>
+              <IdeaPinnedShortlist
+                ideas={ideas}
+                setSelectedIdea={setSelectedIdea}
+                setPinOrder={actions.setPinOrder}
+              />
+              <IdeaBulkBar selected={selectedIdeas} actions={actions} />
+            </>
+          )}
           {view === "board" ? (
-            <div className="flex min-h-0 min-w-0 flex-1 gap-4 overflow-x-auto pb-2 sm:gap-6">
-              {IDEA_STAGES.map((stage) => (
-                <IdeaBoardColumn
-                  key={stage.id}
-                  stage={stage}
-                  stageIdeas={stageBuckets[stage.id]}
-                  totalIdeas={activeIdeas.length}
-                  showLoading={ideasLoading && ideas.length === 0}
-                  hasSyncError={Boolean(ideasSyncError)}
-                  searchQuery={searchQuery}
-                  setSelectedIdea={setSelectedIdea}
-                  actions={actions}
-                />
-              ))}
-            </div>
+            <IdeaBoardLayout
+              layout={layout}
+              ideas={ideas}
+              activeIdeas={activeIdeas}
+              stageBuckets={stageBuckets}
+              showLoading={ideasLoading && ideas.length === 0}
+              hasSyncError={Boolean(ideasSyncError)}
+              hasFilter={Boolean(searchQuery || topicId)}
+              searchQuery={searchQuery}
+              setSelectedIdea={setSelectedIdea}
+              actions={actions}
+            />
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto">
-              {view === "review" ? (
+              {view === "priority" ? (
+                <IdeaPriorityList
+                  ideas={activeIdeas}
+                  searchQuery={searchQuery}
+                  setSelectedIdea={setSelectedIdea}
+                />
+              ) : view === "review" ? (
                 <IdeaReviewQueue
                   ideas={activeIdeas}
                   today={today}

@@ -229,6 +229,22 @@
         "updated_at": {
           "type": "timestamptz",
           "notNull": false
+        },
+        "priority_impact": {
+          "type": "integer",
+          "notNull": false
+        },
+        "priority_effort": {
+          "type": "integer",
+          "notNull": false
+        },
+        "priority_confidence": {
+          "type": "integer",
+          "notNull": false
+        },
+        "pin_order": {
+          "type": "integer",
+          "notNull": false
         }
       },
       "clientOnly": [
