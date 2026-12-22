@@ -26,7 +26,7 @@ import {
   listWithGatewayFallback,
 } from "../lib/apiGateway";
 import { useAppStore } from "../store/appStore";
-import { useTodayPlanStore } from "../store/todayPlanStore";
+import { completionActionDay, useTodayPlanStore } from "../store/todayPlanStore";
 import { useEntityCrud, awardXPAndNotify, type AppStoreState } from "./useEntityCrud";
 import { validTaskSubtasks } from "../utils/taskSubtasks";
 import { isRateLimitError, retryOnRateLimit } from "../lib/rateLimitRetry";
@@ -183,7 +183,7 @@ export function useTasks(
   const setGlobalTasksLoading = useAppStore((state) => state.setTasksLoading);
   const setDataSyncError = useAppStore((state) => state.setDataSyncError);
 
-  const crud = useEntityCrud<Task, Partial<Task>>({
+  const crud = useEntityCrud<Task, Partial<Task>, string>({
     userId,
     items: selectTasks,
     setItems: selectSetTasks,
@@ -263,9 +263,9 @@ export function useTasks(
     xpCreate: { reward: XP_REWARDS.CREATE_TASK, action: "create_task" },
     clientAssignedId: true,
     resyncSelectedOnDeleteRevert: true,
-    afterUpdateSuccess: (uid, payload, snapshot) => {
-      if (snapshot && typeof payload.completed === "boolean" && payload.completed !== snapshot.completed) {
-        useTodayPlanStore.getState().recordCompletion(snapshot, payload.completed);
+    afterUpdateSuccess: (uid, payload, snapshot, actionDay, confirmedField) => {
+      if (snapshot && actionDay && typeof payload.completed === "boolean" && confirmedField("completed")) {
+        useTodayPlanStore.getState().recordCompletion(snapshot, payload.completed, actionDay);
       }
       // XP + celebration only when completing, not un-completing
       if (payload.completed && !snapshot?.completed) {
@@ -431,13 +431,21 @@ export function useTasks(
     return "saved";
   }, [userId]);
 
+  const updateTask = useCallback((taskId: string, updates: Partial<Task>) => {
+    const task = typeof updates.completed === "boolean"
+      ? useAppStore.getState().tasks.find((item) => item.id === taskId) : undefined;
+    const actionDay = task && typeof updates.completed === "boolean"
+      ? completionActionDay(task, updates.completed) : undefined;
+    return crud.update(taskId, updates, actionDay);
+  }, [crud.update]);
+
   const completeTask = useCallback(
     async (taskId: string): Promise<boolean> => {
       const task = useAppStore.getState().tasks.find((t) => t.id === taskId);
       if (!task) return false;
-      return crud.update(taskId, { completed: !task.completed });
+      return updateTask(taskId, { completed: !task.completed });
     },
-    [crud],
+    [updateTask],
   );
 
   return {
@@ -445,7 +453,7 @@ export function useTasks(
     loading: crud.loading,
     error: crud.error ?? fetchError,
     createTask: crud.create,
-    updateTask: crud.update,
+    updateTask,
     saveChecklistEdit,
     completeTask,
     deleteTask: crud.delete,

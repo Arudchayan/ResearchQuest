@@ -117,8 +117,8 @@ describe("todayPlanStore", () => {
       const other = task({ id: "other", user_id: "b", due_date: todayKey() });
       const legacy = task({ id: "unrecorded", user_id: "a", due_date: todayKey(), completed: true });
       signIn("a");
-      useTodayPlanStore.getState().recordCompletion(mine, true);
-      useTodayPlanStore.getState().recordCompletion(other, true);
+      useTodayPlanStore.getState().recordCompletion(mine, true, todayKey());
+      useTodayPlanStore.getState().recordCompletion(other, true, todayKey());
       const completed = [mine, other, legacy].map((item) => ({ ...item, completed: true }));
       const history = () => resolveCompletedToday(completed, useTodayPlanStore.getState()).map(({ id }) => id);
       expect(history()).toEqual(["mine"]);
@@ -126,7 +126,7 @@ describe("todayPlanStore", () => {
       expect(history()).toEqual([]);
       signIn("a");
       expect(history()).toEqual(["mine"]);
-      useTodayPlanStore.getState().recordCompletion({ ...mine, completed: true }, false);
+      useTodayPlanStore.getState().recordCompletion({ ...mine, completed: true }, false, todayKey());
       expect(history()).toEqual([]);
     });
 

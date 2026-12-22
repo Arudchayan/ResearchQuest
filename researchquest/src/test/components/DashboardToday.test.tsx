@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Dashboard } from "../../components/dashboard/Dashboard";
 import { useAppStore } from "../../store/appStore";
-import { useTodayPlanStore } from "../../store/todayPlanStore";
+import { completionActionDay, useTodayPlanStore } from "../../store/todayPlanStore";
 import { todayKey } from "../../utils/time";
 import type { Task } from "../../types/database";
 
@@ -74,7 +74,10 @@ vi.mock("../../hooks/useTasks", () => ({
           task.id === id ? { ...task, completed: !task.completed } : task,
         ),
       });
-      if (previous) useTodayPlanStore.getState().recordCompletion(previous, !previous.completed);
+      if (previous) {
+        const day = completionActionDay(previous, !previous.completed);
+        if (day) useTodayPlanStore.getState().recordCompletion(previous, !previous.completed, day);
+      }
       return true;
     },
   }),

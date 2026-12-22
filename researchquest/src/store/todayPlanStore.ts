@@ -29,7 +29,7 @@ interface TodayPlanState extends TodayPlanDay {
   ownerId: string | undefined;
   carry: string[];
   completedIds: string[];
-  recordCompletion: (task: Task, completed: boolean) => void;
+  recordCompletion: (task: Task, completed: boolean, actionDay: string) => void;
   pendingFocusTaskId: string | null;
   dismissCarry: () => void;
   setOwner: (ownerId: string | undefined) => void;
@@ -155,12 +155,11 @@ export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
       });
       save({ ...rolled, displayOrder: next });
     },
-    recordCompletion: (task, completed) => {
-      if (task.user_id !== get().ownerId) return;
+    recordCompletion: (task, completed, actionDay) => {
+      if (task.user_id !== get().ownerId || actionDay !== todayKey()) return;
       const plan = rollDay(get());
       const known = plan.completedIds.includes(task.id);
       if (completed === known) return;
-      if (completed && !plan.orderedIds.includes(task.id) && !isLocalDueToday(task.due_date)) return;
       save({
         ...plan,
         completedIds: completed
@@ -223,6 +222,14 @@ export function resolveTodayTasks(tasks: Task[], plan: TodayPlanDay): Task[] {
   }
 
   return [...result, ...eligible.values()];
+}
+
+/** Capture the day and plan membership before the task write starts. */
+export function completionActionDay(task: Task, completed: boolean): string | undefined {
+  const state = useTodayPlanStore.getState();
+  if (task.user_id !== state.ownerId) return;
+  const plan = rollDay(state);
+  if (!completed || plan.orderedIds.includes(task.id) || isLocalDueToday(task.due_date)) return plan.dayKey;
 }
 
 /** Planned for today and already done: the day's history. */
