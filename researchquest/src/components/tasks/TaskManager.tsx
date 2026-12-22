@@ -132,6 +132,8 @@ export function TaskManager() {
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   // Title of the task the new composer was copied from.
   const [duplicateOf, setDuplicateOf] = useState<string | null>(null);
+  // Title just written by "Save and add another".
+  const [savedTitle, setSavedTitle] = useState<string | null>(null);
   const [sortOption, setSortOption] = useState<SortOption>("due_date");
   const [groupBy, setGroupBy] = useState<TaskGrouping>("none");
   const [compactView, setCompactView] = useState(false);
@@ -295,7 +297,7 @@ export function TaskManager() {
     return true;
   };
 
-  const handleAddTask = async () => {
+  const handleAddTask = async (addAnother = false) => {
     if (!form.title.trim() || isSubmitting || savePendingRef.current || duplicateBlocked) return;
     // project_id is UUID-typed in the DB: reject non-UUID input with a
     // field error instead of surfacing a 22P02 write failure.
@@ -323,8 +325,18 @@ export function TaskManager() {
         return;
       }
 
-      handleCancelEdit();
-      setShowAddModal(false);
+      if (addAnother) {
+        // Keep the choices that describe the batch; drop what was just saved.
+        const { priority, category, projectId: project } = form;
+        setForm({ ...EMPTY_TASK_FORM, priority, category, projectId: project });
+        setDuplicateOf(null);
+        setSavedTitle(form.title.trim());
+        openedSnapshotRef.current = null;
+        document.getElementById("task-title")?.focus();
+      } else {
+        handleCancelEdit();
+        setShowAddModal(false);
+      }
       setIsLearningHandoff(false);
       setLearningReturnUrl(`${ATLAS_ORIGIN}/`);
       // Saving an ordinary task must not drop a lesson still waiting to be resumed.
@@ -465,6 +477,7 @@ export function TaskManager() {
     setFieldErrors({});
     setEditingTask(null);
     setDuplicateOf(null);
+    setSavedTitle(null);
     setForm(EMPTY_TASK_FORM);
   };
 
@@ -614,6 +627,22 @@ export function TaskManager() {
             autoFocusTitle={editingTask !== null}
           />
           {checklistAvailable && <SubtaskEditor value={form.subtasks} onChange={(subtasks) => changeForm({ subtasks })} disabled={isSubmitting} />}
+          {!editingTask && (
+            <>
+              <p role="status" className="text-small text-text-secondary empty:sr-only">
+                {savedTitle && `Saved “${savedTitle}”. Add the next task.`}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                disabled={!form.title.trim() || isSubmitting || duplicateBlocked}
+                onClick={() => void handleAddTask(true)}
+              >
+                Save and add another
+              </Button>
+            </>
+          )}
         </div>
       </FormDialog>
       <ConfirmDialog
