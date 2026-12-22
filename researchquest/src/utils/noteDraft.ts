@@ -11,7 +11,8 @@ export interface NoteDraft {
 
 export type StoredNoteDraft = NoteDraft & { readonly token: string };
 
-const draftKey = (userId: string, noteId: string) => `rq:note-draft:${userId}:${noteId}`;
+const draftPrefix = (userId: string) => `rq:note-draft:${userId}:`;
+const draftKey = (userId: string, noteId: string) => `${draftPrefix(userId)}${noteId}`;
 
 export function readNoteDraft(userId: string, noteId: string): StoredNoteDraft | null {
   try {
@@ -80,4 +81,12 @@ export function writeComposeDraft(userId: string, draft: NoteComposeDraft): stri
 /** Removes only the copy this tab wrote or read, not another tab's newer one. */
 export function clearComposeDraft(userId: string, token: string | null): void {
   clearNoteDraft(userId, COMPOSE, token);
+}
+
+/** Remove every draft one account left on this device. Throws if storage does. */
+export function removeAllNoteDrafts(userId: string): void {
+  for (let index = localStorage.length - 1; index >= 0; index--) {
+    const key = localStorage.key(index);
+    if (key?.startsWith(draftPrefix(userId))) localStorage.removeItem(key);
+  }
 }
