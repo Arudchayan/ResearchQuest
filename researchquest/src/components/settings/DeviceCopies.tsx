@@ -27,7 +27,7 @@ export function DeviceCopies({ userId }: { userId: string | undefined }) {
     <section className="space-y-3 rounded-surface border border-border-subtle bg-bg-elevated p-4 text-small">
       <h3 className="font-medium text-text-primary">Saved copies on this device</h3>
       <p className="text-text-secondary">
-        Lists are copied to this browser so they can show while loading. Clearing removes this account&apos;s
+        Lists are copied to this browser so they can show while loading, and removed when you sign out. Clearing removes this account&apos;s
         copies here and reloads them. Cloud data, pinned offline records and preferences stay. While
         offline, cleared lists stay unavailable until you reconnect.
       </p>

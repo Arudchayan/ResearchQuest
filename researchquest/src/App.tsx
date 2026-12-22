@@ -28,6 +28,7 @@ import { useTasks } from "./hooks/useTasks";
 import { useDataSync } from "./hooks/useDataSync";
 import { selectLibraryItem, type LibraryResource } from "./lib/apiGateway";
 import { isDeletedAccount, isKnownDeletedAccount, trimListCache } from "./lib/idbCache";
+import { signOutOfWorkspace } from "./lib/signOut";
 import { sortByUpdatedAt } from "./utils/sort";
 import { useDocumentTitle } from "./lib/documentTitle";
 import { AuthScreen } from "./components/auth/AuthScreen";
@@ -409,7 +410,7 @@ function App() {
         issue={profileIssue}
         userId={user.id}
         onRetry={retryProfile}
-        onSignOut={() => void supabase.auth.signOut()}
+        onSignOut={() => void signOutOfWorkspace(user.id)}
       />
     );
   }

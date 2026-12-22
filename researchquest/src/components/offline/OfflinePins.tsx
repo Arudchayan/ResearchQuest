@@ -55,6 +55,7 @@ export function PinOffline({ kind, record }: { kind: PinKind; record: PinnableRe
           {pin ? "Update offline copy" : "Pin offline"}
         </button>
       )}
+      {!pin && <span>Keeps a copy in this browser, even after you sign out.</span>}
       {pin && (
         <button type="button" className={BUTTON} onClick={() => run(removePin(userId, key))}>
           Remove offline copy
@@ -80,7 +81,7 @@ export function PinnedRecords({ userId }: { userId: string | undefined }) {
     <section aria-label="Pinned offline records" className="space-y-2 text-left text-small">
       <h3 className="font-medium text-text-primary">Pinned offline records ({pins.length} of {PIN_LIMIT})</h3>
       <p className="text-text-secondary">
-        {pins.length ? "Copies on this device. Later changes are not included." : "Nothing is pinned on this device."}
+        {pins.length ? "Copies on this device. Later changes are not included. They stay here after you sign out, so remove them on a shared computer." : "Nothing is pinned on this device."}
       </p>
       {pins.map((pin) => (
         <details key={pin.key} className="rounded-control border border-border-subtle bg-bg-base p-3">

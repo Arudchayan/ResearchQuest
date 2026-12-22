@@ -26,6 +26,7 @@ async function signIn(context: BrowserContext, page: Page) {
       })).toString("base64url") + ".";
       return route.fulfill({ json: { access_token: token, refresh_token: "synthetic", token_type: "bearer", expires_in: 3600, user } });
     }
+    if (url.pathname === "/auth/v1/logout") return route.fulfill({ status: 204 });
     if (url.pathname === "/auth/v1/user") return route.fulfill({ json: { user } });
     const name = url.pathname.split("/").at(-1) ?? "";
     if (url.pathname.startsWith("/rest/v1/") && !["GET", "HEAD", "OPTIONS"].includes(request.method())) {
@@ -106,4 +107,30 @@ test("a pinned paper stays readable after disconnecting and losing list copies",
   await expect(pinned.getByText(String((tables.papers[0].authors as string[])[0]))).toBeVisible();
   await pinned.getByRole("button", { name: "Remove offline copy" }).click();
   await expect(pinned.getByText("Nothing is pinned on this device.")).toBeVisible();
+});
+
+test("signing out removes the automatic list copies but keeps a pin", async ({ context, page }) => {
+  const { tables } = await signIn(context, page);
+  const list = `list:papers:${userId}`;
+  await expect.poll(() => snapshotKeys(page)).toContain(list);
+  await page.getByRole("link", { name: "Papers", exact: true }).first().click();
+  await page.getByRole("button", { name: String(tables.papers[0].title) }).first().click();
+  await page.getByRole("button", { name: "Pin offline" }).click();
+  await expect(page.getByText(/^Pinned offline · saved/)).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: /^(sign|log) ?out$/i }).first().click();
+  await expect(page.getByRole("button", { name: /^Sign In$/i })).toBeVisible();
+  await expect.poll(() => snapshotKeys(page)).toEqual([]);
+  expect(await page.evaluate(() => new Promise<number>((resolve, reject) => {
+    const open = indexedDB.open("rq-list-cache", 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const request = open.result.transaction("lists").objectStore("lists").getAllKeys();
+      request.onsuccess = () => {
+        open.result.close();
+        resolve(request.result.filter((key) => !String(key).startsWith("list:")).length);
+      };
+    };
+  }))).toBe(1);
 });
