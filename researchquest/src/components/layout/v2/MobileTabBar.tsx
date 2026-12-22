@@ -4,14 +4,15 @@ import type { MouseEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { BookOpen, Check, FileText, Lightbulb, Plus, SquareCheck, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
-import { useIdeas } from "../../../hooks/useIdeas";
 import { useNotes } from "../../../hooks/useNotes";
-import { useTasks } from "../../../hooks/useTasks";
+import { composePath } from "../../../lib/composeIntent";
 import type { AppView } from "../../../lib/router";
 import { navigateToView, pathForView } from "../../../lib/softNavigation";
 import { cn } from "../../../lib/utils";
 import { useAppStore } from "../../../store/appStore";
 import { libraryItems, planItems } from "./navigation";
+
+const composerPaths = { ideas: "/ideas", tasks: "/tasks" } as const;
 
 const createItems = [
   { id: "notes", label: "New Note", icon: FileText },
@@ -41,8 +42,6 @@ export function MobileTabBar() {
       userId: state.user?.id,
     })));
   const { createNote } = useNotes(userId);
-  const { createIdea } = useIdeas(userId);
-  const { createTask } = useTasks(userId, { owner: false });
 
   useEffect(() => {
     if (!sheet) return;
@@ -70,33 +69,24 @@ export function MobileTabBar() {
 
   const create = async (view: CreateView) => {
     if (creating) return;
+    if (view === "ideas" || view === "tasks") {
+      // Open the view's own composer so the user can name or cancel the item.
+      sheetFocus.remember(null);
+      setSheet(null);
+      navigateToView(view, composePath(composerPaths[view]));
+      return;
+    }
     setCreating(view);
     setCreateFailed(false);
-    const { setSelectedNote, setSelectedIdea, setSelectedTask } = useAppStore.getState();
-    const actions = {
-      notes: async () => {
-        const note = await createNote({ markdown_body: "" });
-        if (note) setSelectedNote(note);
-        return note;
-      },
-      ideas: async () => {
-        const idea = await createIdea({ title: "Untitled Idea" });
-        if (idea) setSelectedIdea(idea);
-        return idea;
-      },
-      tasks: async () => {
-        const task = await createTask({ title: "Untitled Task" });
-        if (task) setSelectedTask(task);
-        return task;
-      },
-    };
+    const { setSelectedNote } = useAppStore.getState();
     try {
-      const item = await actions[view]();
+      const item = await createNote({ markdown_body: "" });
+      if (item) setSelectedNote(item);
       if (!item) {
         setCreateFailed(true);
         return;
       }
-      navigateToView(view, pathForView(view, item.id));
+      navigateToView("notes", pathForView("notes", item.id));
       setSheet(null);
     } catch {
       setCreateFailed(true);
