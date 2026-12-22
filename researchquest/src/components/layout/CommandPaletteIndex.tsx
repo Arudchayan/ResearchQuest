@@ -28,7 +28,12 @@ import { useNotes } from "../../hooks/useNotes";
 import { usePapers } from "../../hooks/usePapers";
 import { useIdeas } from "../../hooks/useIdeas";
 import { useTasks } from "../../hooks/useTasks";
-import { findSavedPaperByDoi, serverSearch, type GlobalSearchRow } from "../../lib/apiGateway";
+import {
+  findSavedPaperByDoi,
+  serverSearch,
+  type GlobalSearchRow,
+  type GlobalSearchScope,
+} from "../../lib/apiGateway";
 import type { Paper } from "../../types/database";
 import { DOI_PATTERN, normalizeDoi } from "../../utils/paperUtils";
 import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
@@ -50,11 +55,34 @@ interface SearchEntry {
   /** Long-form text, searched only for quoted exact-phrase queries. */
   body?: string | null;
   /** Why the entry matched when it was not the title. */
-  matched?: "phrase" | "tag" | "author";
+  matched?: "phrase" | "tag" | "author" | "body";
   /** Saved note tags, matched exactly (case-insensitive). */
   tags?: string[];
   /** Paper authors, indexed for the local fallback. */
   authors?: string[];
+}
+
+const MATCH_LABELS = {
+  tag: "Tag matched",
+  author: "Author matched",
+  phrase: "Exact phrase matched in text",
+  body: "Matched in text",
+};
+const SCOPE_OPTIONS = [
+  ["all", "All types"],
+  ["note", "Notes"],
+  ["paper", "Papers"],
+  ["idea", "Ideas"],
+  ["task", "Tasks"],
+  ["open", "Open tasks"],
+  ["completed", "Completed tasks"],
+  ["topic", "Topics"],
+] as const;
+type ScopeValue = (typeof SCOPE_OPTIONS)[number][0];
+
+/** A four-digit year typed into a bound field, or undefined while empty or partial. */
+function parseYear(value: string): number | undefined {
+  return /^\d{4}$/.test(value.trim()) ? Number(value) : undefined;
 }
 
 function paperEntry(paper: Paper): SearchEntry {
@@ -192,6 +220,7 @@ function usePaletteSelection(entries: SearchEntry[], query: string) {
     reset: () => setSelectionMoved(false),
     onKeyDownCapture: (event: KeyboardEvent) => {
       if (!query || !isSelectionKey(event)) return;
+      if (event.target instanceof Element && event.target.closest("[data-search-scope]")) return;
       // Keep the current item if cmdk cannot move farther in this direction.
       setSelectedValue(value);
       setSelectionMoved(true);
@@ -230,14 +259,8 @@ function SearchResultsGroup({ entries, onSelect }: {
               {entry.snippet && (
                 <span className="command-palette-snippet">{entry.snippet}</span>
               )}
-              {entry.matched === "tag" && (
-                <span className="command-palette-snippet">Tag matched</span>
-              )}
-              {entry.matched === "author" && (
-                <span className="command-palette-snippet">Author matched</span>
-              )}
-              {entry.matched === "phrase" && (
-                <span className="command-palette-snippet">Exact phrase matched in text</span>
+              {entry.matched && (
+                <span className="command-palette-snippet">{MATCH_LABELS[entry.matched]}</span>
               )}
               <span className="text-xs text-text-tertiary capitalize">
                 {entry.type}
@@ -264,9 +287,15 @@ export function CommandPaletteIndex({
 }) {
   const [query, setQuery] = useState("");
   const [retryCount, setRetryCount] = useState(0);
+  const [scopeType, setScopeType] = useState<ScopeValue>("all");
+  const [scopeTopic, setScopeTopic] = useState("");
+  const [recent, setRecent] = useState(false);
+  const [yearFrom, setYearFrom] = useState("");
+  const [yearTo, setYearTo] = useState("");
   const [remote, setRemote] = useState<{
     userId: string;
     query: string;
+    scopeKey: string;
     rows: GlobalSearchRow[] | null;
     paper: Paper | null;
   } | null>(null);
@@ -312,7 +341,23 @@ export function CommandPaletteIndex({
   const userId = user?.id;
   const normalizedDoi = normalizeDoi(trimmedQuery);
   const doiQuery = DOI_PATTERN.test(normalizedDoi) ? normalizedDoi : null;
-  const currentRemote = remote?.query === trimmedQuery && remote.userId === userId
+  const years = scopeType === "paper"
+    ? { from: parseYear(yearFrom), to: parseYear(yearTo) }
+    : { from: undefined, to: undefined };
+  const scope = useMemo<GlobalSearchScope>(() => ({
+    ...(scopeType === "all" ? {} : {
+      entityTypes: [scopeType === "open" || scopeType === "completed" ? "task" : scopeType],
+    }),
+    ...(scopeType === "open" || scopeType === "completed" ? { taskState: scopeType } : {}),
+    ...(scopeTopic ? { topicId: scopeTopic } : {}),
+    ...(years.from !== undefined ? { publishedFrom: years.from } : {}),
+    ...(years.to !== undefined ? { publishedTo: years.to } : {}),
+    ...(recent ? { sort: "recent" as const } : {}),
+  }), [scopeType, scopeTopic, recent, years.from, years.to]);
+  const scopeKey = JSON.stringify(scope);
+  const scoped = scopeKey !== "{}";
+  const currentRemote = remote?.query === trimmedQuery && remote.userId === userId &&
+    remote.scopeKey === scopeKey
     ? remote
     : null;
   const serverRows = currentRemote?.rows ?? null;
@@ -331,16 +376,16 @@ export function CommandPaletteIndex({
     let cancelled = false;
     const timer = setTimeout(async () => {
       const [rows, paper] = await Promise.all([
-        serverSearch(userId, trimmedQuery),
+        serverSearch(userId, trimmedQuery, scope),
         doiQuery ? findSavedPaperByDoi(userId, doiQuery) : null,
       ]);
-      if (!cancelled) setRemote({ userId, query: trimmedQuery, rows, paper });
+      if (!cancelled) setRemote({ userId, query: trimmedQuery, scopeKey, rows, paper });
     }, GLOBAL_SEARCH_DEBOUNCE_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [trimmedQuery, userId, doiQuery, retryCount, unclosedQuote]);
+  }, [trimmedQuery, userId, doiQuery, retryCount, unclosedQuote, scope, scopeKey]);
 
   // Navigation handlers using App's custom routing
   const handleNavigate = (view: AppView) => {
@@ -348,34 +393,18 @@ export function CommandPaletteIndex({
     onActionClose();
   };
 
-  const handleSelectNote = (note: any) => {
-    setSelectedNote(note);
-    navigateToView("notes", `/notes/${note.id}`);
-    onActionClose();
-  };
-
-  const handleSelectPaper = (paper: any) => {
-    setSelectedPaper(paper);
-    navigateToView("papers", `/papers/${paper.id}`);
-    onActionClose();
-  };
-
-  const handleSelectIdea = (idea: any) => {
-    setSelectedIdea(idea);
-    navigateToView("ideas", `/ideas/${idea.id}`);
-    onActionClose();
-  };
-
-  const handleSelectTask = (task: any) => {
-    setSelectedTask(task);
-    navigateToView("tasks", `/tasks/${task.id}`);
-    onActionClose();
-  };
-
-  const handleSelectTopic = (topic: any) => {
-    setSelectedTopic(topic);
-    navigateToView("topics", `/topics/${topic.id}`);
-    onActionClose();
+  // Honest "New X" actions: create the entity for real, then deep-link to it.
+  // (The crud hooks own their success/error toasts.)
+  const openEntry = (type: SearchEntryType, item: { id: string }) => {
+    const [select, view] = {
+      note: [setSelectedNote, "notes"],
+      paper: [setSelectedPaper, "papers"],
+      idea: [setSelectedIdea, "ideas"],
+      task: [setSelectedTask, "tasks"],
+      topic: [setSelectedTopic, "topics"],
+    }[type] as [(entity: never) => void, AppView];
+    select(item as never);
+    navigateToView(view, `/${view}/${item.id}`);
   };
 
   // Honest "New X" actions: create the entity for real, then deep-link to it.
@@ -386,41 +415,25 @@ export function CommandPaletteIndex({
       ...(trimmed ? { title: trimmed } : {}),
       markdown_body: trimmed ?? "",
     });
-    if (created) {
-      setSelectedNote(created);
-      navigateToView("notes", `/notes/${created.id}`);
-    }
+    if (created) openEntry("note", created);
     onActionClose();
   };
 
   const handleCreateIdea = async (title?: string) => {
-    const created = await createIdea({
-      title: title?.trim() ? title.trim() : "Untitled Idea",
-    });
-    if (created) {
-      setSelectedIdea(created);
-      navigateToView("ideas", `/ideas/${created.id}`);
-    }
+    const created = await createIdea({ title: title?.trim() || "Untitled Idea" });
+    if (created) openEntry("idea", created);
     onActionClose();
   };
 
   const handleCreateTask = async (title?: string) => {
-    const created = await createTask({
-      title: title?.trim() ? title.trim() : "Untitled Task",
-    });
-    if (created) {
-      setSelectedTask(created);
-      navigateToView("tasks", `/tasks/${created.id}`);
-    }
+    const created = await createTask({ title: title?.trim() || "Untitled Task" });
+    if (created) openEntry("task", created);
     onActionClose();
   };
 
-  const selectEntry = (entry: SearchEntry) => {
-    if (entry.type === "note") handleSelectNote(entry.item);
-    if (entry.type === "paper") handleSelectPaper(entry.item);
-    if (entry.type === "idea") handleSelectIdea(entry.item);
-    if (entry.type === "task") handleSelectTask(entry.item);
-    if (entry.type === "topic") handleSelectTopic(entry.item);
+  const selectEntry = ({ type, item }: SearchEntry) => {
+    openEntry(type, item);
+    onActionClose();
   };
 
   const toggleTheme = () => {
@@ -478,6 +491,20 @@ export function CommandPaletteIndex({
     onActionClose();
   };
 
+  const changeScope = (apply: () => void) => {
+    setRemote(null);
+    selection.reset();
+    apply();
+  };
+
+  const clearScope = () => changeScope(() => {
+    setScopeType("all");
+    setScopeTopic("");
+    setRecent(false);
+    setYearFrom("");
+    setYearTo("");
+  });
+
   const updateQuery = (next: string) => {
     if (next.trim() !== trimmedQuery) {
       setRemote(null);
@@ -523,7 +550,14 @@ export function CommandPaletteIndex({
     const isExactDoi = (entry: SearchEntry) =>
       !!(doiQuery && entry.doi && normalizeDoi(entry.doi) === doiQuery);
     if (parsedQuery.unclosedQuote) return [];
+    // Only the type scope is applied locally. Topic, task state, year and
+    // recency facets need server data, so unsettled or limited searches show
+    // nothing rather than rows that ignore the scope.
+    const inScope = (entry: SearchEntry) =>
+      !scope.topicId && !scope.taskState && !recent && years.from === undefined &&
+      years.to === undefined && (!scope.entityTypes || scope.entityTypes.includes(entry.type));
     const clientEntries = index
+      .filter(inScope)
       .map((entry) => {
         if (isExactDoi(entry)) return { entry, score: 101 };
         const { score, matched } = rankEntry(entry, trimmedQuery, parsedQuery);
@@ -545,6 +579,9 @@ export function CommandPaletteIndex({
         item: byKey.get(`${type}:${row.entity_id}`) ?? { id: row.entity_id },
         label: row.title || `Untitled ${type}`,
         snippet: row.snippet,
+        ...(row.matched_field === "tag" || row.matched_field === "author" || row.matched_field === "body"
+          ? { matched: row.matched_field }
+          : {}),
       };
     });
     // Locally cached edits (any entity type) can be newer than the server
@@ -554,7 +591,9 @@ export function CommandPaletteIndex({
       clientEntries.map((entry) => [`${entry.type}:${entry.item.id}`, entry]),
     );
     const annotated = serverEntries.map((entry) => {
-      const matched = localByKey.get(`${entry.type}:${entry.item.id}`)?.matched;
+      const local = localByKey.get(`${entry.type}:${entry.item.id}`)?.matched;
+      // A quoted phrase explanation is more specific than the generic text label.
+      const matched = local === "phrase" || !entry.matched ? local ?? entry.matched : entry.matched;
       return matched ? { ...entry, matched } : entry;
     });
     const seen = new Set(annotated.map((entry) => `${entry.type}:${entry.item.id}`));
@@ -574,7 +613,7 @@ export function CommandPaletteIndex({
         .slice(0, SEARCH_PAGE_SIZE);
     }
     return merged.slice(0, SEARCH_PAGE_SIZE);
-  }, [index, serverRows, trimmedQuery, doiQuery, parsedQuery]);
+  }, [index, serverRows, trimmedQuery, doiQuery, parsedQuery, scope, years.from, years.to, recent]);
 
   const selection = usePaletteSelection(searchEntries, trimmedQuery);
   const resultGroup = (
@@ -605,6 +644,61 @@ export function CommandPaletteIndex({
             onValueChange={updateQuery}
           />
         </div>
+
+        {trimmedQuery && (
+          <div
+            data-search-scope=""
+            role="group"
+            aria-label="Search scope"
+            onKeyDown={(event) => {
+              // Keep arrow keys for the controls; Escape still closes the palette.
+              if (event.key !== "Escape") event.stopPropagation();
+            }}
+          >
+            {([
+              ["Search scope type", scopeType, (v: string) => setScopeType(v as ScopeValue), SCOPE_OPTIONS],
+              ["Search within topic", scopeTopic, setScopeTopic,
+                [["", "Any topic"], ...topicsArray.map((t) => [t.id, t.name])]],
+              ["Sort results", recent ? "r" : "", (v: string) => setRecent(!!v),
+                [["", "Best match"], ["r", "Recently updated"]]],
+            ] as const).map(([label, value, set, options]) => (
+              <select
+                key={label}
+                aria-label={label}
+                value={value}
+                onChange={(event) => changeScope(() => set(event.target.value))}
+              >
+                {options.map(([id, name]) => (
+                  <option key={id} value={id}>{name}</option>
+                ))}
+              </select>
+            ))}
+            {scopeType === "paper" &&
+              ([["from", yearFrom, setYearFrom], ["to", yearTo, setYearTo]] as const).map(
+                ([edge, value, set]) => (
+                  <input
+                    key={edge}
+                    aria-label={`Published ${edge} year`}
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder={edge}
+                    value={value}
+                    onChange={(event) => changeScope(() => set(event.target.value))}
+                  />
+                ),
+              )}
+            {scoped && (
+              <button type="button" onClick={clearScope}>
+                Clear scope
+              </button>
+            )}
+            {(years.from !== undefined || years.to !== undefined) && (
+              <span className="command-palette-snippet">
+                Papers without a publication year are excluded.
+              </span>
+            )}
+          </div>
+        )}
 
         {unclosedQuote && (
           <div role="status" aria-live="polite" className="command-palette-snippet px-3 py-2">
