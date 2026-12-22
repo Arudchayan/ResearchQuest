@@ -41,6 +41,7 @@ interface ViewTabsProps {
 export function IdeaBoardViewTabs({ view, setView, counts }: ViewTabsProps) {
   const tabs: { id: IdeaBoardView; label: string; count?: number }[] = [
     { id: "board", label: "Board" },
+    { id: "priority", label: "Priority" },
     { id: "review", label: "Review", count: counts.review },
     { id: "archived", label: "Archived", count: counts.archived },
   ];
@@ -48,7 +49,7 @@ export function IdeaBoardViewTabs({ view, setView, counts }: ViewTabsProps) {
     <div
       role="group"
       aria-label="Idea views"
-      className="flex gap-2 border-b border-border-subtle bg-bg-surface px-4 pt-3 sm:px-4"
+      className="flex flex-wrap gap-x-2 border-b border-border-subtle bg-bg-surface px-4 pt-3 sm:px-4"
     >
       {tabs.map((tab) => (
         <button
@@ -76,6 +77,12 @@ interface FilterProps {
   setSearchQuery: (value: string) => void;
   sortOption: IdeaSortOption;
   setSortOption: (value: IdeaSortOption) => void;
+  topics: { id: string; name: string }[];
+  topicId: string;
+  setTopicId: (value: string) => void;
+  /** Present on the board view only. */
+  layout?: "columns" | "list";
+  setLayout?: (value: "columns" | "list") => void;
 }
 
 export function IdeaBoardFilters({
@@ -83,6 +90,11 @@ export function IdeaBoardFilters({
   setSearchQuery,
   sortOption,
   setSortOption,
+  topics,
+  topicId,
+  setTopicId,
+  layout,
+  setLayout,
 }: FilterProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   return (
@@ -121,6 +133,46 @@ export function IdeaBoardFilters({
           </Button>
         )}
       </div>
+
+      <div className="flex items-center gap-2">
+        <label htmlFor="ideas-topic-filter" className="sr-only">
+          Filter by topic
+        </label>
+        <select
+          id="ideas-topic-filter"
+          value={topicId}
+          onChange={(e) => setTopicId(e.target.value)}
+          className="min-w-0 max-w-44 cursor-pointer rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
+        >
+          <option value="">All topics</option>
+          {topics.map((topic) => (
+            <option key={topic.id} value={topic.id}>
+              {topic.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {layout && setLayout && (
+        <div role="group" aria-label="Board layout" className="flex items-center gap-1">
+          {(["columns", "list"] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={layout === option}
+              onClick={() => setLayout(option)}
+              className={cn(
+                "min-h-11 rounded-control border px-3 py-1 text-small font-medium focus:outline-hidden focus-visible:ring-2 focus-visible:ring-focus md:min-h-0",
+                layout === option
+                  ? "border-primary-500 text-text-primary"
+                  : "border-border-subtle text-text-secondary",
+              )}
+            >
+              {option === "columns" ? "Columns" : "Compact list"}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="flex items-center gap-2">
         <ArrowUpDown
