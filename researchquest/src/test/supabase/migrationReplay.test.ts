@@ -79,4 +79,41 @@ describe.skipIf(!PG_AVAILABLE)("migration replay on scratch databases", () => {
     expect(result.contractDiff.onlyInB).toContain("column t.v character varying(5)");
     expect(result.ok).toBe(false);
   }, 60_000);
+
+  describe("tables created by a replayed migration", () => {
+    const snapshot = "CREATE TABLE gadgets (id int PRIMARY KEY, label text);";
+    const replay = (migration: string, from = 0) => {
+      const { dir, map } = fixture(
+        { "100_create_gadgets.sql": migration },
+        "| `100_create_gadgets.sql` | `1` | — |",
+      );
+      const tablesDir = mkdtempSync(path.join(tmpdir(), "rq-replay-tables-"));
+      dirs.push(tablesDir);
+      writeFileSync(path.join(tablesDir, "gadgets.sql"), snapshot);
+      return compareOrders(map, { migrationsDir: dir, tablesDir, from });
+    };
+
+    it("are not pre-created by the baseline", () => {
+      const result = replay("CREATE TABLE public.gadgets (id int PRIMARY KEY, label text);");
+      expect(formatReplayReport(result)).toContain("migration replay OK");
+    }, 60_000);
+
+    it.each(["CREATE TABLE", "CREATE TABLE IF NOT EXISTS"])(
+      "fail when %s disagrees with the supabase/tables file",
+      (create) => {
+        const result = replay(`${create} public.gadgets (id int PRIMARY KEY, size int);`);
+        expect(result.ok).toBe(false);
+        const report = formatReplayReport(result);
+        expect(report).toContain("SHAPE gadgets: only in supabase/tables: column label text");
+        expect(report).toContain("SHAPE gadgets: only in the migrations: column size integer");
+      },
+      60_000,
+    );
+
+    it("still come from the baseline when their migration is older than the window", () => {
+      const result = replay("CREATE TABLE public.gadgets (id int PRIMARY KEY);", 200);
+      expect(result.ok).toBe(true);
+      expect(Object.keys(result.repo.projection.tables)).toContain("gadgets");
+    }, 60_000);
+  });
 });

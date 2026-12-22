@@ -177,11 +177,18 @@ export function readText(file) {
  * base schema that was created live and has no migration file. Dependency
  * order is resolved by retrying until nothing more applies.
  *
+ * `skipTables` names tables the replay itself creates (see
+ * `tablesCreatedByReplay`); pre-creating them would break a plain CREATE TABLE
+ * and turn CREATE TABLE IF NOT EXISTS into a silent no-op.
+ *
  * @param {Scratch} scratch
  * @returns {string[]} created table names
  */
-export function applyTableSnapshots(scratch, tablesDir = TABLES_DIR) {
-  const files = readdirSync(tablesDir).filter((f) => f.endsWith(".sql")).sort();
+export function applyTableSnapshots(scratch, tablesDir = TABLES_DIR, opts = {}) {
+  const skipTables = opts.skipTables ?? new Set();
+  const files = readdirSync(tablesDir)
+    .filter((f) => f.endsWith(".sql") && !skipTables.has(f.replace(/\.sql$/, "")))
+    .sort();
   const nameOf = (f) => f.replace(/\.sql$/, "");
   const created = [];
   let left = files.filter(
@@ -203,6 +210,107 @@ export function applyTableSnapshots(scratch, tablesDir = TABLES_DIR) {
     left = next;
   }
   return created;
+}
+
+/**
+ * Public tables that first appear in one of the replayed migrations. A table
+ * already created by an older migration (outside the replay window) is not
+ * listed: the baseline still has to provide it.
+ *
+ * @param {string[]} replayed migration filenames being applied
+ * @returns {Set<string>}
+ */
+export function tablesCreatedByReplay(replayed, dir = MIGRATIONS_DIR) {
+  const create =
+    /\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?(\w+)"?\s*\.\s*)?"?(\w+)"?/gi;
+  const applied = new Set(replayed);
+  const seen = new Set();
+  const created = new Set();
+  for (const file of repoMigrationFiles(dir)) {
+    const sql = readText(path.join(dir, file)).replace(/--.*$|\/\*[\s\S]*?\*\//gm, "");
+    for (const [, schema = "public", name] of sql.matchAll(create)) {
+      const table = name.toLowerCase();
+      if (schema.toLowerCase() !== "public" || seen.has(table)) continue;
+      seen.add(table);
+      if (applied.has(file)) created.add(table);
+    }
+  }
+  return created;
+}
+
+/**
+ * Post-replay step for the tables the baseline skipped: each one that also has
+ * a snapshot file must end up with the same columns and constraints as that
+ * file declares, or the snapshot (read by other tooling and tests) is wrong.
+ *
+ * @param {Scratch} scratch
+ * @param {Set<string>} tables
+ * @returns {string[]} differences (empty when every snapshot agrees)
+ */
+export function snapshotShapeProblems(scratch, tables, tablesDir = TABLES_DIR) {
+  const files = readdirSync(tablesDir).filter((f) => f.endsWith(".sql")).sort();
+  const checked = files.map((f) => f.replace(/\.sql$/, "")).filter((t) => tables.has(t));
+  if (checked.length === 0) return [];
+  buildSnapshotSchema(scratch, tablesDir, files);
+  const shape = (schema, table) =>
+    scratch
+      .exec(`
+        SELECT format('column %s %s%s%s', a.attname, format_type(a.atttypid, a.atttypmod),
+               CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END,
+               COALESCE(' DEFAULT ' || pg_get_expr(d.adbin, d.adrelid), ''))
+        FROM pg_attribute a
+        LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+        WHERE a.attrelid = to_regclass('${schema}.${table}') AND a.attnum > 0 AND NOT a.attisdropped
+        UNION ALL
+        SELECT 'constraint ' || pg_get_constraintdef(c.oid)
+        FROM pg_constraint c
+        WHERE c.conrelid = to_regclass('${schema}.${table}') AND c.contype IN ('p', 'f', 'u', 'c', 'x')`)
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.replace(/\b(?:rq_snap|public)\./g, ""));
+  const problems = [];
+  for (const table of checked) {
+    const declared = shape("rq_snap", table);
+    const migrated = shape("public", table);
+    if (declared.length === 0) {
+      problems.push(`${table}: supabase/tables/${table}.sql could not be applied`);
+      continue;
+    }
+    if (migrated.length === 0) {
+      problems.push(`${table}: has a supabase/tables file but no table after the migrations`);
+      continue;
+    }
+    for (const item of declared.filter((x) => !migrated.includes(x))) {
+      problems.push(`${table}: only in supabase/tables: ${item}`);
+    }
+    for (const item of migrated.filter((x) => !declared.includes(x))) {
+      problems.push(`${table}: only in the migrations: ${item}`);
+    }
+  }
+  scratch.execFile("DROP SCHEMA rq_snap CASCADE;");
+  return problems;
+}
+
+/**
+ * Apply the snapshot files into a throwaway `rq_snap` schema, retrying for
+ * dependency order. The caller drops the schema.
+ */
+function buildSnapshotSchema(scratch, tablesDir, files) {
+  scratch.execFile("DROP SCHEMA IF EXISTS rq_snap CASCADE; CREATE SCHEMA rq_snap;");
+  let left = files;
+  while (left.length > 0) {
+    const next = [];
+    for (const file of left) {
+      try {
+        // Throwaway schema first on the search path.
+        scratch.execFile(`SET search_path = rq_snap, public;\n${readText(path.join(tablesDir, file))}`);
+      } catch {
+        next.push(file);
+      }
+    }
+    if (next.length === left.length) break;
+    left = next;
+  }
 }
 
 /**
@@ -228,24 +336,7 @@ export function fillSnapshotColumns(scratch, tablesDir = TABLES_DIR, opts = {}) 
   const existing = files;
   const addedColumns = [];
   if (existing.length > 0) {
-    scratch.execFile("DROP SCHEMA IF EXISTS rq_snap CASCADE; CREATE SCHEMA rq_snap;");
-    scratch.execFile("SET search_path = rq_snap, public;");
-    // Each file is applied with the throwaway schema first on the search path.
-    let left = existing;
-    while (left.length > 0) {
-      const next = [];
-      for (const file of left) {
-        try {
-          scratch.execFile(
-            `SET search_path = rq_snap, public;\n${readFileSync(path.join(tablesDir, file), "utf8")}`,
-          );
-        } catch {
-          next.push(file);
-        }
-      }
-      if (next.length === left.length) break;
-      left = next;
-    }
+    buildSnapshotSchema(scratch, tablesDir, existing);
     const missing = scratch
       .exec(`
         SELECT format('%I|%I|%s|%s|%s', s.relname, a.attname,

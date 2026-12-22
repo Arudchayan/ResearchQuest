@@ -17,7 +17,9 @@ import {
   droppedColumns,
   fillSnapshotColumns,
   repoMigrationFiles,
+  snapshotShapeProblems,
   startScratch,
+  tablesCreatedByReplay,
 } from "./scratch-pg.mjs";
 import { fileVersion } from "./migration-history.mjs";
 import { applyMigration } from "./migration-replay.mjs";
@@ -38,12 +40,16 @@ export function buildContractScratch(opts = {}) {
   const from = opts.from ?? 1765500000;
   const scratch = startScratch();
   try {
-    applyTableSnapshots(scratch);
     const files = repoMigrationFiles().filter((f) => (fileVersion(f) ?? 0) >= from);
+    const created = tablesCreatedByReplay(files);
+    applyTableSnapshots(scratch, undefined, { skipTables: created });
     for (const f of files) {
       const step = applyMigration(scratch, MIGRATIONS_DIR, f);
       if (step.status === "failed") throw new Error(`${f}: ${step.error}`);
     }
+    // Before the column fill, which would otherwise paper over a difference.
+    const problems = snapshotShapeProblems(scratch, created);
+    if (problems.length > 0) throw new Error(problems.join("\n"));
     fillSnapshotColumns(scratch, undefined, {
       skipColumns: droppedColumns(files.map((f) => path.join(MIGRATIONS_DIR, f))),
     });

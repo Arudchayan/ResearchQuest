@@ -11,7 +11,8 @@
  * only fails in one order fails only that order's result. Migrations older
  * than `from` are represented by the baseline (bootstrap + supabase/tables
  * snapshots) because the original base schema was created live and has no
- * migration file.
+ * migration file. Tables first created inside the window are left to their
+ * migration, then checked against their snapshot file.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -20,7 +21,9 @@ import {
   applyTableSnapshots,
   lastErrorLine,
   repoMigrationFiles,
+  snapshotShapeProblems,
   startScratch,
+  tablesCreatedByReplay,
 } from "./scratch-pg.mjs";
 import { buildOrders } from "./migration-history.mjs";
 import { diffProjections, projectSchema } from "./schema-projection.mjs";
@@ -77,18 +80,23 @@ export function applyMigration(scratch, dir, file, major = serverMajor(scratch))
 
 /**
  * @param {string[]} order migration filenames, in apply order
- * @param {{ migrationsDir?: string; scratch?: import("./scratch-pg.mjs").Scratch; keep?: boolean }} [opts]
+ * @param {{ migrationsDir?: string; tablesDir?: string; scratch?: import("./scratch-pg.mjs").Scratch; keep?: boolean }} [opts]
  */
 export function replayOrder(order, opts = {}) {
   const dir = opts.migrationsDir ?? MIGRATIONS_DIR;
   const scratch = opts.scratch ?? startScratch();
   try {
-    applyTableSnapshots(scratch);
+    const created = tablesCreatedByReplay(order, dir);
+    applyTableSnapshots(scratch, opts.tablesDir, { skipTables: created });
     const major = serverMajor(scratch);
     const steps = order.map((file) => applyMigration(scratch, dir, file, major));
+    const applied = steps.every((s) => s.status !== "failed");
+    // A failed step leaves tables missing or half-shaped; report only the step.
+    const shapeProblems = applied ? snapshotShapeProblems(scratch, created, opts.tablesDir) : [];
     return {
       steps,
-      ok: steps.every((s) => s.status !== "failed"),
+      shapeProblems,
+      ok: applied && shapeProblems.length === 0,
       projection: projectSchema(scratch),
       scratch: opts.keep ? scratch : undefined,
     };
@@ -99,14 +107,14 @@ export function replayOrder(order, opts = {}) {
 
 /**
  * @param {{ rows: import("./migration-history.mjs").MapRow[] }} map
- * @param {{ migrationsDir?: string; from?: number; files?: string[] }} [opts]
+ * @param {{ migrationsDir?: string; tablesDir?: string; from?: number; files?: string[] }} [opts]
  */
 export function compareOrders(map, opts = {}) {
   const dir = opts.migrationsDir ?? MIGRATIONS_DIR;
   const files = opts.files ?? repoMigrationFiles(dir);
   const orders = buildOrders(files, map.rows, { from: opts.from ?? DEFAULT_REPLAY_FROM });
-  const repo = replayOrder(orders.repo, { migrationsDir: dir });
-  const live = replayOrder(orders.live, { migrationsDir: dir });
+  const repo = replayOrder(orders.repo, { migrationsDir: dir, tablesDir: opts.tablesDir });
+  const live = replayOrder(orders.live, { migrationsDir: dir, tablesDir: opts.tablesDir });
   const contractDiff = diffProjections(repo.projection, live.projection);
   return {
     orders,
@@ -129,6 +137,7 @@ export function formatReplayReport(result) {
     for (const s of run.steps) {
       if (s.status !== "ok") lines.push(`  ${s.status.toUpperCase()} ${s.file}: ${s.error}`);
     }
+    for (const p of run.shapeProblems) lines.push(`  SHAPE ${p}`);
   }
   if (result.orders.live.join() !== result.orders.repo.join()) {
     lines.push(`orders differ: live = ${result.orders.live.join(" -> ")}`);
