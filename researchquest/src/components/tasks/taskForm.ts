@@ -36,6 +36,21 @@ export function taskFormValues(task: Task): TaskFormValues {
   };
 }
 
+/** The create payload: empty fields are left out so the database defaults apply. */
+export function newTaskInput(values: TaskFormValues, withSubtasks: boolean): Partial<Task> {
+  const description = values.description.trim();
+  const projectId = values.projectId.trim();
+  return {
+    title: values.title.trim(),
+    priority: values.priority,
+    ...(withSubtasks && values.subtasks.length ? { subtasks: values.subtasks } : {}),
+    ...(description ? { description } : {}),
+    ...(values.category ? { category: values.category } : {}),
+    ...(values.dueDate ? { due_date: values.dueDate } : {}),
+    ...(projectId ? { project_id: projectId } : {}),
+  };
+}
+
 /** A fresh, unsaved copy: nothing done yet, and no inherited deadline. */
 export function duplicateTaskForm(task: Task): TaskFormValues {
   const values = taskFormValues(task);

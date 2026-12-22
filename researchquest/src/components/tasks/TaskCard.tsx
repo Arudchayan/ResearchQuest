@@ -3,8 +3,6 @@ import type { MouseEvent } from "react";
 import {
   CheckCircle2,
   Circle,
-  Clock,
-  AlertCircle,
   Trash2,
   Target,
   Plus,
@@ -14,12 +12,12 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { taskSubtasks } from "../../utils/taskSubtasks";
 import type { Task } from "../../types/database";
-import { isOverdue, parseDateInput, todayKey } from "../../utils/time";
+import { isOverdue, parseDateInput } from "../../utils/time";
 import { highlightMatch } from "../../utils/highlight";
 import type { TaskCategory, TaskPriority } from "./taskTypes";
 import { CATEGORIES } from "./taskTypes";
 import { savedAtlasLessonUrl } from "./savedLessonLink";
-import { deadlineOf } from "./taskDates";
+import { TaskDueDate } from "./TaskDueDate";
 import { TaskCardMenu } from "./TaskCardMenu";
 
 const priorityBadgeVariants: Record<TaskPriority, BadgeVariant> = {
@@ -74,9 +72,6 @@ export function TaskCard({
   const subtasks = taskSubtasks(task);
   const overdue = !task.completed && isOverdue(task.due_date);
   const dueDate = task.due_date ? parseDateInput(task.due_date) : null;
-  const dueText = dueDate?.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-  const deadline = task.completed ? "none" : deadlineOf(task.due_date);
-  const soon = deadline === "today" ? "Due today" : deadline === "tomorrow" ? "Due tomorrow" : null;
   const lessonUrl = savedAtlasLessonUrl(task.description);
   const description = lessonUrl
     ? task.description?.split(/\r?\n/).filter((line) => !line.startsWith("Open lesson: ")).join("\n")
@@ -281,22 +276,7 @@ export function TaskCard({
                   </select>
             )}
 
-            {/* Due Date: relative wording for near deadlines, always with the exact day. */}
-            {dueDate && (
-              overdue ? (
-                <Badge variant="priority-overdue" className="font-medium text-small">
-                  <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                  <time dateTime={todayKey(dueDate)}>{dueText}</time>
-                  <span>(Overdue)</span>
-                </Badge>
-              ) : (
-                <span className="inline-flex items-center gap-1 text-caption text-text-tertiary">
-                  <Clock className="h-3 w-3" aria-hidden="true" />
-                  <time dateTime={todayKey(dueDate)}>{dueText}</time>
-                  {soon && <span className="font-medium text-text-secondary">({soon})</span>}
-                </span>
-              )
-            )}
+            {dueDate && <TaskDueDate dueDate={dueDate} completed={task.completed} />}
           </div>
         </div>
       </div>

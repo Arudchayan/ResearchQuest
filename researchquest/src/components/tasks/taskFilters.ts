@@ -29,6 +29,12 @@ export function hasActiveTaskFilters({ status, category, project, course, priori
     priorities.length > 0 || query.trim() !== "";
 }
 
+function matchesCategory(task: Task, category: CategoryFilter): boolean {
+  if (category === "all") return true;
+  if (category === INBOX_FILTER) return !task.category?.trim();
+  return (task.category || "") === category;
+}
+
 /** Every filter except the text query, which `useFilteredList` applies. */
 export function matchesTaskFilters(task: Task, filters: TaskFilters): boolean {
   const { status, category, project, course, priorities } = filters;
@@ -36,9 +42,7 @@ export function matchesTaskFilters(task: Task, filters: TaskFilters): boolean {
   if (status === "pending" && task.completed) return false;
   if (status === "completed" && !task.completed) return false;
   if (status === "overdue" && (task.completed || !isOverdue(task.due_date))) return false;
-  if (category === INBOX_FILTER) {
-    if (task.category?.trim()) return false;
-  } else if (category !== "all" && (task.category || "") !== category) return false;
+  if (!matchesCategory(task, category)) return false;
   if (project !== "all" && (task.project_id || "") !== project) return false;
   return course === "all" || atlasCourseSlug(savedAtlasLessonUrl(task.description)) === course;
 }

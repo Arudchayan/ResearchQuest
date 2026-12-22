@@ -20,7 +20,7 @@ import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { PageHeader } from "../ui/PageHeader";
 import type { TaskFilter, SortOption } from "./taskTypes";
 import { DEFAULT_TASK_FILTERS, hasActiveTaskFilters, matchesTaskFilters, type TaskFilters } from "./taskFilters";
-import { EMPTY_TASK_FORM, duplicateTaskForm, taskFormValues, type TaskFormValues } from "./taskForm";
+import { EMPTY_TASK_FORM, duplicateTaskForm, newTaskInput, taskFormValues, type TaskFormValues } from "./taskForm";
 import { TaskFormFields } from "./TaskFormFields";
 import { ComposerNotices, SaveAndAddAnother } from "./ComposerExtras";
 import { LessonNotice } from "./LessonNotice";
@@ -303,16 +303,7 @@ export function TaskManager() {
     setIsSubmitting(true);
     setTaskSaveError(null);
     try {
-      const projectId = form.projectId.trim();
-      const saved = await createTask({
-        title: form.title.trim(),
-        ...(checklistAvailable && form.subtasks.length ? { subtasks: form.subtasks } : {}),
-        ...(form.description.trim() ? { description: form.description.trim() } : {}),
-        priority: form.priority,
-        ...(form.category ? { category: form.category } : {}),
-        ...(form.dueDate ? { due_date: form.dueDate } : {}),
-        ...(projectId ? { project_id: projectId } : {}),
-      });
+      const saved = await createTask(newTaskInput(form, checklistAvailable));
       if (!saved) {
         setTaskSaveError("Task was not saved. Check the fields and try again.");
         return;
