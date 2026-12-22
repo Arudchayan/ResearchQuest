@@ -634,7 +634,13 @@
     },
     "name": {
      "type": "string"
-    }
+    },
+    "status": {},
+    "description": {},
+    "start_date": {},
+    "target_date": {},
+    "created_at": {},
+    "updated_at": {}
    }
   },
   "researchMilestone": {
@@ -662,7 +668,12 @@
       "string",
       "null"
      ]
-    }
+    },
+    "description": {},
+    "completed": {},
+    "completed_at": {},
+    "xp_reward": {},
+    "created_at": {}
    }
   }
  }
