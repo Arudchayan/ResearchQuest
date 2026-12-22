@@ -15,10 +15,9 @@ import { recordBackupChange } from "../store/backupStore";
 import { sortByUpdatedAt } from "../utils/sort";
 import { preferNewerByUpdatedAt } from "../utils/collections";
 import type { Idea, IdeaStage, IdeaStageEvent } from "../types/database";
+import { IDEA_DESCRIPTION_MAX_LENGTH, IDEA_TITLE_MAX_LENGTH } from "../lib/ideaLimits";
 
 const IDEA_TRANSACTION_RPC = "save_idea_with_links" as const;
-const IDEA_TITLE_MAX_LENGTH = 255;
-const IDEA_DESCRIPTION_MAX_LENGTH = 5000;
 const IDEA_CRITERIA_MAX_LENGTH = 2000;
 const IDEA_RATIONALE_MAX_LENGTH = 500;
 const IDEA_STAGE_HISTORY_LIMIT = 100;

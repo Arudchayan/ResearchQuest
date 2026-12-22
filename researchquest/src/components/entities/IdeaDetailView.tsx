@@ -48,6 +48,8 @@ import { navigateToView } from "../../lib/softNavigation";
 import { supabase } from "../../lib/supabase";
 import { logger } from "../../utils/logger";
 import { IdeaDescription } from "../ideas/IdeaDescription";
+import { IdeaFieldLimit } from "../ideas/IdeaFieldLimit";
+import { IDEA_DESCRIPTION_MAX_LENGTH, IDEA_TITLE_MAX_LENGTH } from "../../lib/ideaLimits";
 import { downloadIdeasExport, type IdeaExportFormat } from "../ideas/ideaBoardData";
 import { PinOffline } from "../offline/OfflinePins";
 import {
@@ -169,6 +171,17 @@ export function IdeaDetailView({
 
     if (Object.keys(updates).length === 0) {
       setSaveError("No changes to save yet.");
+      return;
+    }
+
+    // A title-only rename leaves the stored description alone, so older text
+    // that is already too long does not block it.
+    if (
+      nextTitle.length > IDEA_TITLE_MAX_LENGTH ||
+      (nextDescription.length > IDEA_DESCRIPTION_MAX_LENGTH &&
+        Object.keys(updates).some((key) => key !== "title"))
+    ) {
+      setSaveError("Shorten the text that is over its limit, then save.");
       return;
     }
 
@@ -385,14 +398,23 @@ export function IdeaDetailView({
                   <Lightbulb className="w-6 h-6 text-primary-500" />
                 </div>
                 {isEditing ? (
-                  <input
-                    type="text"
-                    value={editedTitle}
-                    onChange={(e) => setEditedTitle(e.target.value)}
-                    className="flex-1 text-2xl font-bold text-text-primary bg-bg-base border border-border-subtle rounded-md px-4 py-2 focus:outline-hidden focus:ring-2 focus:ring-focus"
-                    placeholder="Idea title..."
-                    aria-label="Idea title"
-                  />
+                  <div className="min-w-0 flex-1">
+                    <input
+                      type="text"
+                      value={editedTitle}
+                      onChange={(e) => setEditedTitle(e.target.value)}
+                      className="w-full text-2xl font-bold text-text-primary bg-bg-base border border-border-subtle rounded-md px-4 py-2 focus:outline-hidden focus:ring-2 focus:ring-focus"
+                      placeholder="Idea title..."
+                      aria-label="Idea title"
+                      aria-describedby="edit-idea-title-limit"
+                      aria-invalid={editedTitle.trim().length > IDEA_TITLE_MAX_LENGTH}
+                    />
+                    <IdeaFieldLimit
+                      id="edit-idea-title-limit"
+                      value={editedTitle}
+                      max={IDEA_TITLE_MAX_LENGTH}
+                    />
+                  </div>
                 ) : (
                   <h1 className="text-2xl font-bold text-text-primary">
                     {idea.title}
@@ -633,14 +655,23 @@ export function IdeaDetailView({
               Description
             </h2>
             {isEditing ? (
-              <textarea
-                value={editedDescription}
-                onChange={(e) => setEditedDescription(e.target.value)}
-                rows={8}
-                className="w-full px-4 py-3 bg-bg-base border border-border-subtle rounded-md text-body text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus resize-none"
-                placeholder="Describe your idea in detail..."
-                aria-label="Idea description"
-              />
+              <>
+                <textarea
+                  value={editedDescription}
+                  onChange={(e) => setEditedDescription(e.target.value)}
+                  rows={8}
+                  className="w-full px-4 py-3 bg-bg-base border border-border-subtle rounded-md text-body text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus resize-none"
+                  placeholder="Describe your idea in detail..."
+                  aria-label="Idea description"
+                  aria-describedby="edit-idea-description-limit"
+                  aria-invalid={editedDescription.trim().length > IDEA_DESCRIPTION_MAX_LENGTH}
+                />
+                <IdeaFieldLimit
+                  id="edit-idea-description-limit"
+                  value={editedDescription}
+                  max={IDEA_DESCRIPTION_MAX_LENGTH}
+                />
+              </>
             ) : (
               <div className="prose prose-sm max-w-none dark:prose-invert">
                 {idea.description ? (
