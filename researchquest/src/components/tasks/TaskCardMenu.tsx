@@ -1,10 +1,22 @@
 import { useRef } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Copy, MoreHorizontal } from "lucide-react";
+import { Copy, Link2, MoreHorizontal } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "../ui/button";
+import { pathForView } from "../../lib/softNavigation";
 import type { Task } from "../../types/database";
 
 const ITEM = "flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated md:min-h-0";
+
+// The id alone: a link never carries the title or description.
+async function copyTaskLink(id: string) {
+  try {
+    await navigator.clipboard.writeText(`${window.location.origin}${pathForView("tasks", id)}`);
+    toast.success("Task link copied");
+  } catch {
+    toast.error("Failed to copy the task link");
+  }
+}
 
 /** The less frequent card actions. */
 export function TaskCardMenu({ task, onDuplicate }: { task: Task; onDuplicate: (task: Task, opener?: HTMLElement) => void }) {
@@ -38,6 +50,10 @@ export function TaskCardMenu({ task, onDuplicate }: { task: Task; onDuplicate: (
           >
             <Copy className="h-4 w-4" aria-hidden="true" />
             Duplicate
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className={ITEM} onSelect={() => void copyTaskLink(task.id)}>
+            <Link2 className="h-4 w-4" aria-hidden="true" />
+            Copy task link
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

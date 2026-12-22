@@ -5,6 +5,9 @@ import { TaskManager } from "../../components/tasks/TaskManager";
 import { useAppStore } from "../../store/appStore";
 import { mockSupabaseClient } from "../mocks/supabase";
 import type { Task } from "../../types/database";
+import { toast } from "sonner";
+
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 vi.mock("../../lib/taskChecklistAvailability", () => ({ taskChecklistAvailable: vi.fn(async () => true) }));
 vi.mock("../../lib/supabase", async () => ({ supabase: (await import("../mocks/supabase")).mockSupabaseClient, isDemoMode: false }));
@@ -35,6 +38,22 @@ async function openCopy() {
   await screen.findByRole("dialog", { name: "Duplicate Task" });
   return user;
 }
+
+describe("TaskManager copy task link", () => {
+  beforeEach(() => {
+    mockSupabaseClient.auth.getUser.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
+  });
+
+  it("copies a link holding only the task id and announces it", async () => {
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, "writeText");
+    render(<TaskManager />);
+    await user.click(screen.getByRole("button", { name: "More actions: Weekly review" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Copy task link" }));
+    expect(write).toHaveBeenCalledWith(`${window.location.origin}/tasks/task-1`);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Task link copied"));
+  });
+});
 
 describe("TaskManager duplicate", () => {
   beforeEach(() => {
