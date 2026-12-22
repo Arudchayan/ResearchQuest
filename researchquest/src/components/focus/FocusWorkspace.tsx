@@ -101,6 +101,7 @@ type PendingStep =
   | { kind: "switch"; target: SelectedTarget }
   | { kind: "reset" }
   | { kind: "finish" }
+  | { kind: "repeat"; sessionLength: number }
   | { kind: "start"; minutes: number };
 
 /** Time of day, with the date once it is no longer today. */
@@ -436,7 +437,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   // The run can end (or be ended from another tab) while its dialog is open.
   useEffect(() => {
     setPending((step) =>
-      step && step.kind !== "switch" && (step.kind === "start") === isLive ? null : step,
+      step && step.kind !== "switch" && (step.kind === "start" || step.kind === "repeat") === isLive
+        ? null
+        : step,
     );
   }, [isLive]);
   const progress =
@@ -613,6 +616,35 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     return insights.slice(0, 3);
   }, [notes, papers, tasks]);
 
+  // The last completed run, offered again when the setup no longer matches it.
+  const lastRun = useFocusTimerStore((state) => state.lastRun);
+  const lastType = lastRun?.target.type;
+  const lastItem = lastType && lastType !== "freeform"
+    ? { note: notes, paper: papers, task: tasks }[lastType].find(
+        (item: Note | Paper | Task) => item.id === lastRun!.target.id,
+      ) ?? null
+    : null;
+  const lastAvailable = lastType === "freeform" || (lastItem !== null &&
+    !(lastType === "task" && (lastItem as Task).completed));
+  const canRepeat = lastRun !== null && !isLive &&
+    !(lastType !== "freeform" && !lastItem && listLoading[lastType!]) &&
+    (selectedTarget?.id !== lastRun.target.id || selectedTarget?.title !== lastRun.target.title ||
+      (nextSessionLength ?? sessionLength) !== lastRun.sessionLength);
+
+  /** Sets up the target and length only; Start stays with the user. */
+  const repeatLastRun = () => {
+    if (!lastRun) return;
+    if (!lastAvailable) {
+      askFirst({ kind: "repeat", sessionLength: lastRun.sessionLength });
+      return;
+    }
+    const timer = useFocusTimerStore.getState();
+    timer.selectTarget(lastRun.target);
+    timer.setSessionLength(lastRun.sessionLength);
+    // This button goes away; Start is enabled once the target is in.
+    window.setTimeout(() => startRef.current?.focus());
+  };
+
   const customDurationError = validateCustomDuration(customMinutes);
   const showCustomDurationError = customDurationTouched && customDurationError !== null;
 
@@ -676,6 +708,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     if (pending?.kind === "switch") applyTargetSelection(pending.target);
     else if (pending?.kind === "reset") resetRun();
     else if (pending?.kind === "start") startWith(pending.minutes * 60);
+    else if (pending?.kind === "repeat") applySessionLength(pending.sessionLength);
     else if (pending?.kind === "finish" && !isFocusLeaseHeldByOtherTab()) completeSession(true);
   };
 
@@ -711,6 +744,14 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
               : "It is eligible for completion XP."
           }`,
           confirmText: "Finish and record",
+          variant: "info" as const,
+        }
+      : pending?.kind === "repeat"
+      ? {
+          title: "Target no longer available",
+          message: `The last run's target is gone or completed. Set ${pending.sessionLength / 60} minutes and keep the current target?`,
+          confirmText: `Set ${pending.sessionLength / 60} min`,
+          cancelText: "Cancel",
           variant: "info" as const,
         }
       : pending?.kind === "reset"
@@ -1055,6 +1096,19 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                   the page pauses the run: time up to then counts, and nothing more
                   until you press Continue.
                 </p>
+
+                {canRepeat && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto min-h-11 whitespace-normal wrap-break-word"
+                    onClick={repeatLastRun}
+                  >
+                    Repeat last: {lastAvailable
+                      ? resolveFocusTitle(lastRun.target, lastItem)
+                      : "unavailable target"} · {lastRun.sessionLength / 60} min
+                  </Button>
+                )}
 
                 <div
                   className="grid w-full gap-2 sm:grid-cols-2"

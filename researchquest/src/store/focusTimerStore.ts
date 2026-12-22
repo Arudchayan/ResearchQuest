@@ -61,6 +61,8 @@ export interface FocusTimerData {
   runXp: number | "pending" | null;
   /** Device preference: keep the target title out of OS notifications. */
   hideNotificationTitle: boolean;
+  /** Target and planned length of the last completed run, to set up again. */
+  lastRun: { target: SelectedTarget; sessionLength: number } | null;
 }
 
 export const initialFocusTimerData: FocusTimerData = {
@@ -79,6 +81,7 @@ export const initialFocusTimerData: FocusTimerData = {
   focusedSec: null,
   runXp: null,
   hideNotificationTitle: false,
+  lastRun: null,
 };
 
 /** Deadline-derived remaining. Pure + unit-testable. */
@@ -248,6 +251,8 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
           awardedRunId: runId,
           focusedSec,
           runXp: null,
+          lastRun: snapshot.selectedTarget &&
+            { target: snapshot.selectedTarget, sessionLength: snapshot.sessionLength },
         });
         return awardedRunId === runId ? null : snapshot;
       },
@@ -274,6 +279,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
         awardedRunId: snapshot.awardedRunId,
         focusedSec: snapshot.focusedSec,
         hideNotificationTitle: snapshot.hideNotificationTitle,
+        lastRun: snapshot.lastRun,
         // A request does not outlive its document, so never persist "pending".
         runXp: snapshot.runXp === "pending" ? null : snapshot.runXp,
       }),
