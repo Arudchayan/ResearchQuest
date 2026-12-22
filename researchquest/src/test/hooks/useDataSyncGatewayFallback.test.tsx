@@ -6,9 +6,9 @@ import { useAppStore } from "../../store/appStore";
 import { logger } from "../../utils/logger";
 import { mockSupabaseClient } from "../mocks/supabase";
 
-const note = {
-  id: "direct-note", user_id: "user-1", title: "From the direct read", markdown_body: "", tags: [],
-  linked_entity_ids: [], created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z",
+const paper = {
+  id: "direct-paper", user_id: "user-1", title: "From the direct read", authors: [], tags: [],
+  created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z",
 };
 
 function rows(data: unknown[]) {
@@ -24,7 +24,7 @@ function rows(data: unknown[]) {
 
 beforeEach(async () => {
   await clearListCache();
-  useAppStore.setState({ notes: [], papers: [], ideas: [], notesLoading: false });
+  useAppStore.setState({ notes: [], papers: [], ideas: [], papersLoading: false });
   vi.stubEnv("VITE_SUPABASE_URL", "https://project.example");
 });
 
@@ -37,19 +37,19 @@ afterEach(() => {
 it("shows only the direct rows after a 200 response with an invalid envelope", async () => {
   // A misrouted or truncated response: success status, rows not in an array.
   const fetchFn = vi.fn(async (input: string) => new Response(JSON.stringify(
-    input.includes("/notes?") ? { data: { items: [{ ...note, id: "gateway-note" }] } } : { data: [] },
+    input.includes("/papers?") ? { data: { items: [{ ...paper, id: "gateway-paper" }] } } : { data: [] },
   )));
   vi.stubGlobal("fetch", fetchFn);
   const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
-  mockSupabaseClient.from.mockImplementation((table: string) => rows(table === "notes" ? [note] : []));
+  mockSupabaseClient.from.mockImplementation((table: string) => rows(table === "papers" ? [paper] : []));
 
   const { unmount } = renderHook(() => useDataSync("user-1"));
 
-  await waitFor(() => expect(useAppStore.getState().notesLoading).toBe(false));
-  await waitFor(() => expect(useAppStore.getState().notes.map(({ id }) => id)).toEqual(["direct-note"]));
-  expect(fetchFn.mock.calls.filter(([url]) => String(url).includes("/notes?"))).toHaveLength(1);
-  expect(useAppStore.getState().dataSyncErrors.notes).toBeNull();
-  expect(warn).toHaveBeenCalledWith("API gateway list for notes recovered by direct read");
-  expect(warn).not.toHaveBeenCalledWith("API gateway list for papers recovered by direct read");
+  await waitFor(() => expect(useAppStore.getState().papersLoading).toBe(false));
+  await waitFor(() => expect(useAppStore.getState().papers.map(({ id }) => id)).toEqual(["direct-paper"]));
+  expect(fetchFn.mock.calls.filter(([url]) => String(url).includes("/papers?"))).toHaveLength(1);
+  expect(useAppStore.getState().dataSyncErrors.papers).toBeNull();
+  expect(warn).toHaveBeenCalledWith("API gateway list for papers recovered by direct read");
+  expect(warn).not.toHaveBeenCalledWith("API gateway list for ideas recovered by direct read");
   unmount();
 });
