@@ -1,0 +1,98 @@
+{
+  "$comment": "Rollback / recovery decision for each migration at or above requiredFrom. Checked by scripts/check-migration-recovery.mjs. 'reversible' entries link a rollback artifact that must exist in the repo; 'forward-only' entries name the supported recovery.",
+  "requiredFrom": 1765500000,
+  "migrations": {
+    "1765500000_save_idea_with_links_invoker.sql": {
+      "decision": "forward-only",
+      "recovery": "Redefine save_idea_with_links as SECURITY DEFINER again in a new forward migration (previous body is in 1763500000); no data is rewritten."
+    },
+    "1765600000_atlas_rls_consolidation.sql": {
+      "decision": "forward-only",
+      "recovery": "Policy-only change. Recreate the previous atlas_* policies in a new forward migration from the pre-consolidation definitions in git history; no data is rewritten."
+    },
+    "1765700000_reconcile_unapplied_master_delta.sql": {
+      "decision": "forward-only",
+      "recovery": "Its header cites a rollback.sql that shipped with PR #815 and is not in the repository, so it is not a supported reversal. Recover by a corrective forward migration; for xp_events data loss restore the project backup (see docs/schema-operations.md, project-level recovery)."
+    },
+    "1765800000_xp_integrity_hardening.sql": {
+      "decision": "forward-only",
+      "recovery": "Mutates XP ledger rows and functions. Recover with a corrective forward migration; restore the project backup if ledger rows were lost (docs/schema-operations.md)."
+    },
+    "1765900000_read_backup_snapshot.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds a read-only function (later replaced by 1796912600). Undo with DROP FUNCTION public.read_backup_snapshot() in a new forward migration once no client calls it."
+    },
+    "1765900010_task_subtasks.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-task-subtasks.sql"
+    },
+    "1765900011_api_key_active_limit.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds a function and the api_keys_active_limit trigger. DROP TRIGGER and DROP FUNCTION in a new forward migration; existing keys are untouched."
+    },
+    "1796912600_research_goal_progress_source.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds one defaulted column and redefines read_backup_snapshot. Restore the previous function body from 1765900000 and drop research_goals.progress_source in a new forward migration once no client sends it."
+    },
+    "1796912602_atomic_research_backup_clear.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds research_clear_receipts plus two functions. Drop them in a new forward migration; restore the project backup if a clear was run in error."
+    },
+    "1796912603_track_idea_task_promotions.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds provenance columns and constraints on ideas and tasks. Drop them in a new forward migration once no client sends them."
+    },
+    "1796912604_read_backup_snapshot_with_projects.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds a read-only function. DROP FUNCTION in a new forward migration."
+    },
+    "1796912605_restore_project_backup_pair.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds a function. DROP FUNCTION in a new forward migration; restored rows are user data, so use the project backup rather than deleting them."
+    },
+    "1796912606_research_milestone_project_fk.sql": {
+      "decision": "forward-only",
+      "recovery": "Detaches orphan milestones, adds a foreign key and replaces two update policies. Drop the constraint and restore the prior policies in a new forward migration; detached project_id values are only recoverable from the project backup."
+    },
+    "1796912607_idea_research_details.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds idea columns and replaces save_idea_with_links (dropping the 7-arg overload). Restore the previous function from 1765500000 and drop the columns in a new forward migration once no client sends them."
+    },
+    "1796913400_global_search_tags_and_phrases.sql": {
+      "decision": "forward-only",
+      "recovery": "Forward-only. Replace the function(s) with a new forward migration restoring the previous definition from the earlier migration that created it; no data is rewritten."
+    },
+    "1796913500_grant_achievements.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds one function. DROP FUNCTION in a new forward migration; granted achievements are user data and stay."
+    },
+    "1796913501_topic_paper_roles.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds a defaulted role column and constraint on topic_papers. Drop them in a new forward migration once no client sends them."
+    },
+    "1796913502_paper_venue_and_publisher.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds two nullable columns. Drop them in a new forward migration once no client sends them."
+    },
+    "1796913503_paper_work_type.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds one nullable column. Drop it in a new forward migration once no client sends it."
+    },
+    "1796913504_restore_workspace_backup.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds one function. DROP FUNCTION public.restore_workspace_backup(jsonb) in a new forward migration once no client calls it; restored rows are user data, so use the project backup rather than deleting them."
+    },
+    "1796913700_save_idea_if_current.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds one function, save_idea_with_links_if_current; save_idea_with_links is unchanged. Deploy an API gateway that no longer calls it, then DROP FUNCTION in a new forward migration; no data is rewritten."
+    },
+    "1796913701_api_idempotent_create.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds the api_idempotency_keys table and api_create_idempotent. Deploy an API gateway that no longer calls it, then drop the function and table in a new forward migration. Rows the function created are user data and stay; the stored keys expire after 24 hours, and dropping them means a retry of a recent create is no longer deduplicated."
+    },
+    "1796913710_global_search_scopes_weights_matched_field.sql": {
+      "decision": "forward-only",
+      "recovery": "Replaces global_search(uuid, text, int) with a version that adds optional scope arguments and a matched_field column; no data is rewritten. To go back, first deploy a client that does not send the scope arguments, then DROP the nine-argument function and recreate the previous three-argument definition and its grants in a new forward migration."
+    }
+  }
+}
