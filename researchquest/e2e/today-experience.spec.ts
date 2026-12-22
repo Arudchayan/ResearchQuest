@@ -125,3 +125,45 @@ test("a completed future-due pin stays out of the next morning, including after 
   await expect(finished).toHaveCount(0);
   await expect(complete).toHaveCount(0);
 });
+
+test("different Today completions survive a two-tab reload before receipt events arrive", async ({ page: first, context }) => {
+  const alpha = "Compare the first sample";
+  const beta = "Compare the second sample";
+  const day = new Date(2026, 5, 8, 10);
+  const tables = buildDemoTables();
+  tables.tasks = [alpha, beta].map((title, index) => ({
+    ...tables.tasks[0], id: `receipt-${index}`, title, completed: false, due_date: "2026-06-08",
+  }));
+  await context.addInitScript((seed) => {
+    if (!localStorage.getItem("rq_demo_tables_v1")) localStorage.setItem("rq_demo_tables_v1", seed);
+  }, JSON.stringify(tables));
+  const second = await context.newPage();
+  await Promise.all([first.clock.install({ time: day }), second.clock.install({ time: day })]);
+  await second.addInitScript(() => {
+    // Delay only the Today storage notifications; demo task writes still reconcile.
+    window.addEventListener("storage", (event) => {
+      if (event.key?.startsWith("researchquest-today-")) event.stopImmediatePropagation();
+    }, { capture: true });
+  });
+  const [todayA, todayB] = await Promise.all([openToday(first), openToday(second)]);
+  const mark = (today: typeof todayA, title: string) => today.getByRole("checkbox", { name: `Mark complete: ${title}` });
+  await expect(mark(todayA, alpha)).toBeVisible();
+  await expect(mark(todayB, beta)).toBeVisible();
+
+  await mark(todayA, alpha).click();
+  await expect(todayA.getByText("Completed today (1)")).toBeVisible();
+  await mark(todayB, beta).click();
+  await expect(mark(todayB, beta)).toHaveCount(0);
+  await expect(todayB.getByText(/^Completed today /)).toBeVisible();
+  await second.reload();
+  await expect(todayB.getByText("Completed today (2)")).toBeVisible();
+  await todayB.getByText("Completed today (2)").click();
+  await expect(todayB.getByRole("button", { name: `Reopen ${alpha}` })).toBeVisible();
+  await todayB.getByRole("button", { name: `Reopen ${beta}` }).click();
+  await expect(mark(todayB, beta)).not.toBeChecked();
+  await expect(todayB.getByText("Completed today (1)")).toBeVisible();
+  await second.reload();
+  await todayB.getByText("Completed today (1)").click();
+  await expect(todayB.getByRole("button", { name: `Reopen ${alpha}` })).toBeVisible();
+  await expect(todayB.getByRole("button", { name: `Reopen ${beta}` })).toHaveCount(0);
+});

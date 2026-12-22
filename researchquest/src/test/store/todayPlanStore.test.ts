@@ -130,6 +130,25 @@ describe("todayPlanStore", () => {
       expect(history()).toEqual([]);
     });
 
+    it("keeps both Today completions when another tab has a stale plan snapshot", () => {
+      signIn("a");
+      const a = task({ id: "first", user_id: "a", due_date: todayKey(), completed: true });
+      const b = task({ id: "second", user_id: "a", due_date: todayKey(), completed: true });
+      const day = todayKey();
+      const staleTab = useTodayPlanStore.getState();
+      useTodayPlanStore.getState().recordCompletion(a, true, day);
+      useTodayPlanStore.setState(staleTab);
+      useTodayPlanStore.getState().recordCompletion(b, true, day);
+      const history = () => resolveCompletedToday([a, b], useTodayPlanStore.getState()).map(({ id }) => id);
+      signIn(null);
+      signIn("a");
+      expect(history()).toEqual(["first", "second"]);
+      useTodayPlanStore.getState().recordCompletion(b, false, day);
+      signIn(null);
+      signIn("a");
+      expect(history()).toEqual(["first"]);
+    });
+
     it("picks up a change another tab made to this account's plan", () => {
       signIn("a");
       const key = "researchquest-today-plan:a";
