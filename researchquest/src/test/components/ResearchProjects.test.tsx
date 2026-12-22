@@ -266,6 +266,31 @@ describe("Project and milestone editing", () => {
     expect(toastSuccess).toHaveBeenCalledWith("Milestone deleted", expect.anything());
   });
 
+  it("keeps milestone Undo available after a temporary restore failure", async () => {
+    const row = milestone("a", "Submit", false, "2026-01-03");
+    projects.mockResolvedValue({ rows: [project("one", "Thesis")], more: false });
+    milestones.mockResolvedValue({ rows: [row], more: false });
+    lib.deleteProjectMilestone.mockResolvedValue(row);
+    lib.restoreProjectMilestone.mockRejectedValueOnce(new Error("Temporary failure"))
+      .mockResolvedValueOnce(undefined);
+    render(<ResearchProjects owner="owner" />);
+    openProjects();
+    fireEvent.change(await screen.findByRole("combobox"), { target: { value: "one" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Delete milestone Submit" }));
+    expect(await screen.findByText("No milestones yet.")).toBeVisible();
+
+    await undoLast();
+    expect(toastSuccess).toHaveBeenLastCalledWith("Milestone was not restored", expect.anything());
+    const retry = (toastSuccess.mock.lastCall?.[1] as Toast).action;
+    expect(retry.label).toBe("Retry Undo");
+    expect(screen.queryByRole("checkbox", { name: "Submit" })).not.toBeInTheDocument();
+
+    await act(() => retry.onClick());
+    expect(await screen.findByRole("checkbox", { name: "Submit" })).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(lib.restoreProjectMilestone).toHaveBeenCalledTimes(2);
+  });
+
   it("deletes a project with its milestones and undo restores the same snapshot", async () => {
     const thesis = project("one", "Thesis");
     projects.mockResolvedValueOnce({ rows: [thesis], more: false })
