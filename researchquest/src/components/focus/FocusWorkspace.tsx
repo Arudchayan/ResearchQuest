@@ -74,6 +74,7 @@ import {
 } from "../../store/focusTimerStore";
 import { saveFocusRecording, useFocusRecording, type FocusSessionRow } from "./focusRecording";
 import { FocusTargetAside } from "./FocusTargetAside";
+import { FocusStatusAnnouncer } from "./FocusStatusAnnouncer";
 import { isArchivedNote } from "../../utils/noteArchive";
 import { claimFocusLease, isFocusLeaseHeldByOtherTab, useFocusTabLease } from "./focusTabLease";
 
@@ -289,6 +290,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     const focusedMinutes = Math.floor(completedLength / 60);
     toast.success("Focus session complete!", {
       description: `You completed ${focusedMinutes} ${focusedMinutes === 1 ? "minute" : "minutes"} of focus.`,
+      // Longer than the app's default: the run may have ended on another view.
+      duration: 8000,
       ...(completedTarget?.type === "task"
         ? {
             action: {
@@ -969,6 +972,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     <Info className="h-4 w-4" aria-hidden="true" /> Tips
                   </Button>
                 </div>
+                <FocusStatusAnnouncer status={timerStatus} />
                 {following && (
                   <div
                     role="status"

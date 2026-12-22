@@ -364,13 +364,35 @@ describe("FocusWorkspace", () => {
     expect(awardXP).not.toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledExactlyOnceWith(
       "Focus session complete!",
-      { description: "You completed 1 minute of focus." },
+      { description: "You completed 1 minute of focus.", duration: 8000 },
     );
     expect(supabaseUpsert).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ duration_seconds: 60 }),
       expect.anything(),
     );
     expect(screen.getByText("Session recorded")).toBeInTheDocument();
+  });
+
+  it("announces pause and resume, but not ticks or a second completion", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    const spoken = () =>
+      screen.queryAllByRole("status").map((node) => node.textContent).join("|");
+    const run = (seconds: number) =>
+      act(async () => {
+        vi.advanceTimersByTime(seconds * 1000);
+      });
+    fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+    await run(3);
+    expect(spoken()).not.toMatch(/\d\d:\d\d|Focus session/);
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(spoken()).toContain("Focus session paused");
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(spoken()).toContain("Focus session resumed");
+    await run(25 * 60);
+    // The toast is the completion announcement; no live region repeats it.
+    expect(spoken()).not.toMatch(/Focus session/);
+    expect(toast.success).toHaveBeenCalledOnce();
   });
 
   it("remount mid-session resumes the live countdown from the deadline", async () => {
