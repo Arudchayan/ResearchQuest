@@ -1341,7 +1341,7 @@ function restoreDemoWorkspaceBackup(payload: unknown) {
         added.push({ table, row: stored });
         imported++;
       }
-      if (rows.length) perTable[table] = { imported: imported - start.imported, skipped: skipped - start.skipped, notRestored: notRestored - start.notRestored };
+      perTable[table] = { imported: imported - start.imported, skipped: skipped - start.skipped, notRestored: notRestored - start.notRestored };
     }
   } catch (caught) {
     for (const table of Object.keys(before)) tables[table] = before[table]!;

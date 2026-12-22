@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { demoSupabase, resetDemoTablesToSeed } from "../../lib/demoSupabase";
+import { resetDemoTablesToSeed } from "../../lib/demoSupabase";
 import { DEMO_USER_ID } from "../../lib/demoData";
 import { importBackup } from "../../utils/import";
 import { buildRestoreReceipt } from "../../utils/restoreReceipt";
