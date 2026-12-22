@@ -182,7 +182,7 @@ const milestone = (id: string, title: string, completed: boolean, created_at: st
 describe("Project and milestone editing", () => {
   beforeEach(() => canRename.mockReturnValue(true));
 
-  it.each(["saved", "failed", "no new focus"] as const)(
+  it.each(["saved", "failed", "no new focus", "left then blurred"] as const)(
     "restores date-form focus only when appropriate after a delayed save (%s)",
     async (result) => {
       mode.demo = true;
@@ -207,12 +207,14 @@ describe("Project and milestone editing", () => {
       fireEvent.click(save);
       expect(lib.setDemoProjectDates).toHaveBeenCalledTimes(1);
       if (result !== "no new focus") picker.focus();
+      if (result === "left then blurred") picker.blur();
       await act(async () => {
         if (result === "failed") rejectSave(new Error("Save failed"));
         else resolveSave();
       });
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      expect(result === "no new focus" ? start : picker).toHaveFocus();
+      const focus = result === "no new focus" ? start : result === "left then blurred" ? document.body : picker;
+      expect(document.activeElement).toBe(focus);
       expect(target).toHaveValue("2027-03-15");
       const message = result === "failed" ? "Save failed" : "Project dates saved.";
       expect(screen.getByText(message)).toBeVisible();
