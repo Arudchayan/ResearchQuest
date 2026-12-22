@@ -68,3 +68,18 @@ test("an overdue task can move to tomorrow and back", async ({ page }) => {
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(move).toBeVisible();
 });
+
+test("a pin-only capture is offered for review the next day, not overdue", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 5, 10, 9, 0) });
+  const today = await openToday(page);
+  await today.getByRole("checkbox", { name: "Set due date to today" }).uncheck();
+  await add(today, "Sketch an idea");
+  await page.clock.setSystemTime(new Date(2026, 5, 11, 9, 0));
+  await page.reload();
+
+  await expect(today.getByRole("button", { name: "Move Sketch an idea to tomorrow", exact: false })).toHaveCount(0);
+  await today.getByText("Unfinished from an earlier day (1)").click();
+  await today.getByRole("button", { name: "Add Sketch an idea to Today" }).click();
+  await expect(today.getByRole("button", { name: "Open task: Sketch an idea" })).toBeVisible();
+  await expect(today.getByRole("button", { name: "Open overdue task: Sketch an idea" })).toHaveCount(0);
+});

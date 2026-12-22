@@ -80,6 +80,8 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
   // Drafts from before revision tracking were plain single-line text.
   const draft = revision.slice(revision.indexOf("\n") + 1);
   const [submitting, setSubmitting] = useState(false);
+  // Off: capture for today only, leaving the task undated so it cannot go overdue.
+  const [dueToday, setDueToday] = useState(true);
   const [announcement, setAnnouncement] = useState("");
   const pendingMoveFocus = useRef<{ id: string; direction: "up" | "down" } | null>(null);
   const moveButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -129,7 +131,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
       try {
         const created = await createTask({
           title,
-          due_date: todayKey(),
+          due_date: dueToday ? todayKey() : undefined,
           priority: "medium",
         });
         if (created) {
@@ -142,7 +144,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
         setSubmitting(false);
       }
     },
-    [createTask, draft, pin, revision, submitting, userId],
+    [createTask, draft, dueToday, pin, revision, submitting, userId],
   );
 
   const moveTask = (from: number, to: number) => {
@@ -265,7 +267,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
           <OnboardingGuide variant="contextual" view="dashboard" placement="inline" />
         </div>
 
-        <form onSubmit={handleAdd} className="mb-4 flex gap-2">
+        <form onSubmit={handleAdd} className="mb-2 flex flex-wrap gap-x-2">
           <label htmlFor="today-add-title" className="sr-only">
             Add what you will do today
           </label>
@@ -280,6 +282,15 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
             <Plus className="h-4 w-4" aria-hidden="true" />
             Add
           </Button>
+          <label className="inline-flex min-h-11 w-full cursor-pointer items-center gap-2 text-small text-text-secondary">
+            <input
+              type="checkbox"
+              checked={dueToday}
+              onChange={(event) => setDueToday(event.target.checked)}
+              className="h-4 w-4 accent-(--primary-500)"
+            />
+            Set due date to today
+          </label>
         </form>
 
         <p className="sr-only" aria-live="polite">

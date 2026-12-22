@@ -519,4 +519,16 @@ describe("Dashboard Today plan behaviours", () => {
       vi.useRealTimers();
     }
   });
+
+  it("captures a pin-only item with no due date (#1035)", async () => {
+    render(<Dashboard />);
+    const dated = screen.getByRole("checkbox", { name: "Set due date to today" });
+    expect(dated).toBeChecked();
+    fireEvent.click(dated);
+    fireEvent.change(screen.getByLabelText("Add what you will do today"), { target: { value: "Maybe" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add" })));
+    expect(useAppStore.getState().tasks[0]).toMatchObject({ title: "Maybe", due_date: null });
+    expect(useTodayPlanStore.getState().orderedIds).toEqual(["created-Maybe"]);
+    expect(screen.getByRole("button", { name: "Open task: Maybe" })).toBeInTheDocument();
+  });
 });
