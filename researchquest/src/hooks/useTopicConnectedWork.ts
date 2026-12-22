@@ -103,6 +103,58 @@ function usePaperReferences(
   return references.scope === scope ? references.value : INITIAL_REFERENCES;
 }
 
+interface LinkWrites {
+  topicId: string;
+  userId: string | null;
+  scopeRef: { readonly current: string };
+  stateRef: { readonly current: ConnectedWorkState };
+  patch: (scope: string, kind: ConnectedKind, next: Partial<ConnectedCategory>) => void;
+  reload: (kind: ConnectedKind, options?: { quiet?: boolean }) => Promise<void>;
+}
+
+/** Topic-local writes on a link: role, rationale and pin. */
+function useLinkWrites({ topicId, userId, scopeRef, stateRef, patch, reload }: LinkWrites) {
+  /** Saves a link's role or rationale, showing it at once and rolling back on failure. */
+  const setLink = useCallback(
+    async (itemId: string, change: { role?: TopicPaperRole | null; memo?: string | null }) => {
+      if (!userId) return false;
+      const requestScope = scopeRef.current;
+      const previous = stateRef.current.papers.meta;
+      const next: LinkMeta = { ...previous[itemId] };
+      if (change.role !== undefined) next.role = change.role ?? undefined;
+      if (change.memo !== undefined) next.memo = change.memo ?? undefined;
+      patch(requestScope, "papers", { meta: { ...previous, [itemId]: next } });
+      try {
+        await updateTopicLink("papers", topicId, itemId, userId, change);
+        return true;
+      } catch (error) {
+        patch(requestScope, "papers", { meta: previous });
+        toast.error(messageOf(error));
+        return false;
+      }
+    },
+    [patch, scopeRef, stateRef, topicId, userId],
+  );
+
+  /** Pins or unpins a link, then re-reads the category so it takes its stored place. */
+  const setPin = useCallback(
+    async (kind: ConnectedKind, itemId: string, pinnedAt: string | null) => {
+      if (!userId) return false;
+      try {
+        await updateTopicLink(kind, topicId, itemId, userId, { pinned_at: pinnedAt });
+      } catch (error) {
+        toast.error(messageOf(error));
+        return false;
+      }
+      await reload(kind, { quiet: true });
+      return true;
+    },
+    [reload, topicId, userId],
+  );
+
+  return { setLink, setPin };
+}
+
 /**
  * Per-category connected-work loader for a topic. Each category loads, pages,
  * fails and retries independently so one slow or failed query never resets the
@@ -250,43 +302,7 @@ export function useTopicConnectedWork({ topicId, userId, counts }: Options) {
     [patch],
   );
 
-  /** Saves a link's role or rationale, showing it at once and rolling back on failure. */
-  const setLink = useCallback(
-    async (itemId: string, change: { role?: TopicPaperRole | null; memo?: string | null }) => {
-      if (!userId) return false;
-      const requestScope = scopeRef.current;
-      const previous = stateRef.current.papers.meta;
-      const next: LinkMeta = { ...previous[itemId] };
-      if (change.role !== undefined) next.role = change.role ?? undefined;
-      if (change.memo !== undefined) next.memo = change.memo ?? undefined;
-      patch(requestScope, "papers", { meta: { ...previous, [itemId]: next } });
-      try {
-        await updateTopicLink("papers", topicId, itemId, userId, change);
-        return true;
-      } catch (error) {
-        patch(requestScope, "papers", { meta: previous });
-        toast.error(messageOf(error));
-        return false;
-      }
-    },
-    [patch, topicId, userId],
-  );
-
-  /** Pins or unpins a link, then re-reads the category so it takes its stored place. */
-  const setPin = useCallback(
-    async (kind: ConnectedKind, itemId: string, pinnedAt: string | null) => {
-      if (!userId) return false;
-      try {
-        await updateTopicLink(kind, topicId, itemId, userId, { pinned_at: pinnedAt });
-      } catch (error) {
-        toast.error(messageOf(error));
-        return false;
-      }
-      await reload(kind, { quiet: true });
-      return true;
-    },
-    [reload, topicId, userId],
-  );
+  const { setLink, setPin } = useLinkWrites({ topicId, userId, scopeRef, stateRef, patch, reload });
 
   // Initial load for a topic/user: every category starts independently.
   useEffect(() => {

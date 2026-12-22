@@ -5,7 +5,8 @@ import { supabase } from "../../lib/supabase";
 import { useTopics } from "../../hooks/useTopics";
 import type { TopicEntityType, TopicWithCounts } from "../../types/database";
 import { useAppStore } from "../../store/appStore";
-import { TopicPicker, useTopicContext } from "./TopicPicker";
+import { TopicPicker } from "./TopicPicker";
+import { useTopicContext } from "./topicContext";
 
 interface TopicSelectorProps {
   entityId: string | null;

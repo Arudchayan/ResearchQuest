@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { TopicPicker, useTopicContext } from "../../../components/topics/TopicPicker";
+import { TopicPicker } from "../../../components/topics/TopicPicker";
+import { useTopicContext } from "../../../components/topics/topicContext";
 import { useTopics, resetTopicsCache } from "../../../hooks/useTopics";
 import { fetchLinkPage } from "../../../lib/topicConnectedWork";
 import { useAppStore } from "../../../store/appStore";

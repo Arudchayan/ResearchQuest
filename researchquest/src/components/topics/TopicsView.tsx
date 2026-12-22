@@ -58,6 +58,39 @@ function TopicsDemoBanner() {
   );
 }
 
+function KindFilter({
+  value,
+  onChange,
+  canReset,
+  onReset,
+}: {
+  value: TopicKind | "all";
+  onChange: (value: TopicKind | "all") => void;
+  canReset: boolean;
+  onReset: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value as TopicKind | "all")}
+        className="min-h-11 w-full cursor-pointer rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
+        aria-label="Filter topics by kind"
+      >
+        <option value="all">All kinds</option>
+        {TOPIC_KINDS.map((kind) => (
+          <option key={kind} value={kind}>{TOPIC_KIND_LABELS[kind]}</option>
+        ))}
+      </select>
+      {canReset && (
+        <Button type="button" variant="ghost" size="sm" onClick={onReset}>
+          Reset
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function TopicsView() {
   const { user, selectedTopic, setSelectedTopic, topicsSyncError } = useAppStore(
     useShallow((state) => ({
@@ -424,32 +457,15 @@ export function TopicsView() {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
-              <select
-                value={kindFilter}
-                onChange={(e) => setKindFilter(e.target.value as TopicKind | "all")}
-                className="min-h-11 w-full cursor-pointer rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
-                aria-label="Filter topics by kind"
-              >
-                <option value="all">All kinds</option>
-                {TOPIC_KINDS.map((kind) => (
-                  <option key={kind} value={kind}>{TOPIC_KIND_LABELS[kind]}</option>
-                ))}
-              </select>
-              {(kindFilter !== "all" || searchQuery) && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setKindFilter("all");
-                    setSearchQuery("");
-                  }}
-                >
-                  Reset
-                </Button>
-              )}
-            </div>
+            <KindFilter
+              value={kindFilter}
+              onChange={setKindFilter}
+              canReset={kindFilter !== "all" || searchQuery !== ""}
+              onReset={() => {
+                setKindFilter("all");
+                setSearchQuery("");
+              }}
+            />
 
             <div className="flex items-center gap-2">
               <ArrowUpDown className="h-4 w-4 shrink-0 text-text-tertiary" aria-hidden="true" />
