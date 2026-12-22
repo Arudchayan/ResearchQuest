@@ -152,6 +152,7 @@ test("Feeds edits a source in place and keeps its leads attached", async ({ page
   const card = inbox.locator("article", { has: page.getByRole("heading", { name: "Alpha one" }) });
   await expect(card).toContainText("Source: Alpha feed");
 
+  await page.getByRole("button", { name: "Manage sources" }).click();
   await page.getByRole("button", { name: "Edit Alpha feed" }).click();
   const form = page.getByRole("form", { name: "Edit Alpha feed" });
   await form.getByLabel("Source name").fill("Alpha renamed");
@@ -189,6 +190,7 @@ test("Feeds shows a distinct connection check per source and retries without add
       { id: "src-down", name: "Unavailable source", url: "https://down.example.test/feed.xml" },
     ],
   });
+  await page.getByRole("button", { name: "Manage sources" }).click();
   const sources = page.getByRole("region", { name: "Feed sources" });
   const healthy = sources.locator("li", { hasText: "Healthy source" });
   const down = sources.locator("li", { hasText: "Unavailable source" });
@@ -208,6 +210,7 @@ test("Feeds shows a distinct connection check per source and retries without add
   await expect(sources.locator("li")).toHaveCount(2);
 
   await page.reload();
+  await page.getByRole("button", { name: "Manage sources" }).click();
   const reloaded = page.getByRole("region", { name: "Feed sources" });
   await expect(reloaded.locator("li", { hasText: "Healthy source" })).toContainText("Connection: healthy");
   await expect(reloaded.locator("li", { hasText: "Unavailable source" })).toContainText("Connection: unavailable");
@@ -265,7 +268,7 @@ test("Feeds opens each promoted destination after a reload and labels a removed 
   await promote("Note lead", "Note", "Create note");
 
   await page.reload();
-  await page.getByRole("button", { name: "Promoted", exact: true }).click();
+  await page.getByRole("button", { name: /^Promoted/ }).click();
   const reloaded = page.getByRole("region", { name: "Feed items", exact: true });
   const card = (title: string) => reloaded.locator("article", { has: page.getByRole("heading", { name: title }) });
   const ids = await page.evaluate(async (path) => {
@@ -292,7 +295,7 @@ test("Feeds opens each promoted destination after a reload and labels a removed 
     await demoSupabase.from("notes").delete().eq("id", id);
   }, { path: MODULE_PATH, id: ids["Note lead"] });
   await page.goto("/feeds");
-  await page.getByRole("button", { name: "Promoted", exact: true }).click();
+  await page.getByRole("button", { name: /^Promoted/ }).click();
   await expect(card("Note lead")).toContainText("Saved Note is no longer available");
   await expect(card("Note lead").getByRole("link", { name: /open saved/i })).toHaveCount(0);
   await expect(card("Paper lead").getByRole("link", { name: /open saved paper/i })).toBeVisible();
@@ -346,6 +349,7 @@ test("Removing a source keeps its lead, which reloads as Unattributed and triage
   await expect(inbox.getByRole("heading", { name: "Gamma lead" })).toBeVisible();
 
   page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Manage sources" }).click();
   await page.getByRole("button", { name: "Remove Gamma feed" }).click();
   await expect(page.getByRole("button", { name: "Remove Gamma feed" })).toHaveCount(0);
 

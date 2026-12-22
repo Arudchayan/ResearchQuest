@@ -16,6 +16,7 @@ import type { FeedItem, FeedItemType, FeedPromoteTarget } from "../../types/data
 import type { FeedDestination } from "../../lib/feedPromotions";
 import type { FeedSourceAttribution } from "../../utils/feedSources";
 import { isValidUrl } from "../../utils/security";
+import { feedLeadDomId } from "../../hooks/useFeedPlace";
 
 const TYPE_LABELS: Record<FeedItemType, string> = {
   paper: "Paper",
@@ -293,6 +294,7 @@ export function FeedItemCard({
   className,
 }: FeedItemCardProps) {
   const isBusy = actionItemId === item.id;
+  const titleId = useId();
   const dateLabel = formatFeedDate(item.published_at ?? item.created_at);
   const isArchived = item.status === "archived";
   const isPromoted = item.status === "promoted";
@@ -300,8 +302,12 @@ export function FeedItemCard({
 
   return (
     <article
+      id={feedLeadDomId(item.id)}
+      data-feed-lead={item.id}
+      tabIndex={-1}
+      aria-labelledby={titleId}
       className={cn(
-        "surface-card p-4",
+        "surface-card p-4 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus",
         compact && "p-3",
         className,
       )}
@@ -310,12 +316,12 @@ export function FeedItemCard({
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`status-chip ${TYPE_CHIP_STYLES[item.type]}`}
+              className={`status-chip inline-flex items-center gap-1 ${TYPE_CHIP_STYLES[item.type]}`}
             >
               <FeedTypeIcon type={item.type} />
               {TYPE_LABELS[item.type]}
             </span>
-            <span className={`status-chip ${STATUS_CHIP_STYLES[item.status] ?? STATUS_CHIP_STYLES.new}`}>
+            <span className={`status-chip inline-flex items-center gap-1 ${STATUS_CHIP_STYLES[item.status] ?? STATUS_CHIP_STYLES.new}`}>
               {item.status}
             </span>
             {dateLabel && (
@@ -323,12 +329,13 @@ export function FeedItemCard({
                 className="text-caption text-text-tertiary"
                 dateTime={item.published_at ?? item.created_at}
               >
-                {dateLabel}
+                {item.published_at ? "Published" : "Received"} {dateLabel}
               </time>
             )}
           </div>
 
           <h3
+            id={titleId}
             className={cn(
               "font-serif font-semibold text-text-primary",
               compact ? "line-clamp-2 text-small" : "text-lg leading-snug",
