@@ -82,7 +82,7 @@ describe("archiving a note (#1135)", () => {
     await act(async () => {
       expect(await result.current.archiveNote("note-1")).toBe(false);
     });
-    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/database update.*not changed/));
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/database update.*not changed/), undefined);
     expect(useAppStore.getState().notes[0]?.archived_at).toBeUndefined();
     expect(useAppStore.getState().notes[0]?.title).toBe("Linked note");
   });

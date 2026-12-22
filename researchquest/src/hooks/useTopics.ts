@@ -252,6 +252,7 @@ export function useTopics(
 
       setLoading(true);
       setTopicsLoading(true);
+      useAppStore.getState().beginDataSync("topics");
       const { data, error: fetchError } = await supabase
         .from("topics")
         .select(TOPIC_SELECT)
@@ -279,11 +280,13 @@ export function useTopics(
         setTopics(mapped);
         fetchedUsers.add(userId);
         setError(null);
+        useAppStore.getState().markDataSynced("topics");
         void adoptLocalKinds(userId, mapped);
       } else {
         setTopics([]);
         fetchedUsers.add(userId);
         setError(null);
+        useAppStore.getState().markDataSynced("topics");
       }
 
       setLoading(false);
