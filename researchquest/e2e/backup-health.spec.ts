@@ -44,7 +44,7 @@ test("signed-in Backup health inspects files without writes or reminder changes"
   const picker = dialog.getByLabel("Backup file to check");
   const buffer = (value: unknown) => ({ name: "renamed.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(value)) });
   await picker.setInputFiles(buffer(data));
-  await expect(panel.getByText("Restore Preview: 5 matching records.")).toBeVisible();
+  await expect(panel.getByText("Checked on this device only. Use Import Data to compare it with your workspace.")).toBeVisible();
   await picker.setInputFiles(buffer({ ...data, metadata: { ...data.metadata, consistency: "unverified" } }));
   await expect(panel.getByText("Unverified", { exact: true })).toBeVisible();
   await picker.setInputFiles({ name: "broken.json", mimeType: "application/json", buffer: Buffer.from("{") });

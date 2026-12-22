@@ -115,11 +115,12 @@ export function FeedLeadForm({
             className={FIELD_CLASS}
             placeholder="https://…"
             aria-invalid={problem?.includes("URL") ? true : undefined}
+            aria-describedby={problem?.includes("URL") ? "feed-lead-form-error" : undefined}
           />
         </label>
       </div>
       {problem && (
-        <p role="alert" className="text-small text-destructive">
+        <p id="feed-lead-form-error" role="alert" className="text-small text-destructive">
           {problem}
         </p>
       )}

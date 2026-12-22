@@ -12,7 +12,7 @@ describe("history scroll", () => {
     vi.restoreAllMocks();
   });
 
-  function fixture() {
+  function fixture(prepare?: (main: HTMLElement) => void) {
     const main = document.body.appendChild(document.createElement("main"));
     let height = 1200;
     Object.defineProperties(main, {
@@ -26,6 +26,7 @@ describe("history scroll", () => {
       return id;
     });
     vi.spyOn(window, "cancelAnimationFrame").mockImplementation(key => { frames.delete(key); });
+    prepare?.(main);
     cleanup = installHistoryScroll(main);
     const step = () => {
       const pending = [...frames.values()];
@@ -79,5 +80,40 @@ describe("history scroll", () => {
     main.scrollTop = 130;
     step();
     expect(main.scrollTop).toBe(130);
+  });
+
+  it("waits for the lazy route on a cold section link, then scrolls to and focuses the heading", () => {
+    window.history.replaceState(null, "", "/insights#focus-heading");
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const loading = document.createElement("div");
+    loading.setAttribute("data-route-loading", "");
+    const { main, step } = fixture((element) => element.appendChild(loading));
+    step();
+    step();
+    now = 6000; // A slow chunk must not use up the time allowed for the section.
+    step();
+    now = 7000;
+    loading.remove();
+    const heading = main.appendChild(document.createElement("h2"));
+    heading.id = "focus-heading";
+    heading.scrollIntoView = vi.fn();
+    step();
+    expect(heading.scrollIntoView).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(heading);
+  });
+
+  it("leaves the reader where they are when a cold fragment matches nothing", () => {
+    window.history.replaceState(null, "", "/#nothing-here");
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const { main, frames, step } = fixture();
+    main.scrollTop = 80;
+    step();
+    step();
+    now = 3000;
+    step();
+    expect(frames.size).toBe(0);
+    expect(main.scrollTop).toBe(80);
   });
 });

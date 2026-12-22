@@ -1,10 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./demoNetwork";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test("demo milestone progress shows the entire project even while completed rows are hidden", async ({ page, context }) => {
   await enableDemoMode(context);
-  await context.route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1"
-    ? route.continue() : route.abort());
   await gotoDemoView(page, "/topics");
   const projects = page.locator("details").filter({ has: page.getByText("Projects", { exact: true }) });
   await projects.getByText("Projects", { exact: true }).click();

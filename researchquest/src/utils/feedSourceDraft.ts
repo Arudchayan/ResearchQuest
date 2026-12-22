@@ -10,15 +10,32 @@ export interface FeedSourceDraft {
   url?: string;
 }
 
-export function validateDraft(draft: FeedSourceDraft): string | null {
-  if (!draft.name.trim()) return "Source name is required.";
+export type FeedSourceDraftField = "name" | "kind" | "url";
+export type FeedSourceDraftErrors = Partial<Record<FeedSourceDraftField, string>>;
+
+/** Per-field problems with a draft, in form order. Name clashes are checked only when sources are given. */
+export function draftFieldErrors(
+  draft: FeedSourceDraft,
+  sources: FeedSource[] = [],
+): FeedSourceDraftErrors {
+  const errors: FeedSourceDraftErrors = {};
+  if (!draft.name.trim()) {
+    errors.name = "Source name is required.";
+  } else if (nameTaken(sources, draft.name)) {
+    errors.name = "A source with this name already exists.";
+  }
   if (!(FEED_SOURCE_KINDS as readonly string[]).includes(draft.kind)) {
-    return "Pick a valid source kind.";
+    errors.kind = "Pick a valid source kind.";
   }
   if (draft.url?.trim() && !isValidUrl(draft.url.trim())) {
-    return "Source URL must start with http:// or https://.";
+    errors.url = "Source URL must start with http:// or https://.";
   }
-  return null;
+  return errors;
+}
+
+export function validateDraft(draft: FeedSourceDraft): string | null {
+  const errors = draftFieldErrors(draft);
+  return errors.name ?? errors.kind ?? errors.url ?? null;
 }
 
 export function nameTaken(sources: FeedSource[], name: string, exceptId?: string) {

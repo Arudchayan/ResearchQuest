@@ -13,15 +13,15 @@ import {
 } from "lucide-react";
 import { useAppStore } from "../../store/appStore";
 import { useMemo, useState, type MouseEvent } from "react";
-import { isDemoMode, supabase } from "../../lib/supabase";
+import { isDemoMode } from "../../lib/supabase";
 import { useGamificationStore } from "../../store/gamificationStore";
-import { logger } from "../../utils/logger";
 import { formatTimeUntil, formatDateLabel, parseDateInput } from "../../utils/time";
 import { useBacklinks } from "../../hooks/useBacklinks";
 import { useRelatedItems } from "../../hooks/useRelatedItems";
 import { useShallow } from "zustand/react/shallow";
-import { Tooltip, TooltipTrigger, TooltipContent } from "../ui/tooltip";
 import { getTopN } from "../../utils/collections";
+import { RELATED_RETRY_CLASS, RelatedRecordLink } from "./RelatedRecordLink";
+import { useOpenRecord } from "./useOpenRecord";
 import { navigateToView } from "../../lib/softNavigation";
 import { resolveViewedEntity } from "../../lib/viewedEntity";
 
@@ -30,8 +30,6 @@ const RELATED_TYPE_PLURAL = {
   paper: "Papers",
   idea: "Ideas",
 } as const;
-const RELATED_RETRY_CLASS =
-  "inline-flex min-h-11 shrink-0 items-center rounded-control border border-border-moderate px-3 text-caption font-medium text-text-primary transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 md:min-h-0 md:py-1";
 
 export function RightSidebar() {
   const {
@@ -41,9 +39,6 @@ export function RightSidebar() {
     currentView,
     user,
     isRightSidebarOpen,
-    setSelectedNote,
-    setSelectedPaper,
-    setSelectedIdea,
   } = useAppStore(
     useShallow((state) => ({
       selectedNote: state.selectedNote,
@@ -52,9 +47,6 @@ export function RightSidebar() {
       currentView: state.currentView,
       user: state.user,
       isRightSidebarOpen: state.isRightSidebarOpen,
-      setSelectedNote: state.setSelectedNote,
-      setSelectedPaper: state.setSelectedPaper,
-      setSelectedIdea: state.setSelectedIdea,
     })),
   );
   const activeBoost = useGamificationStore((state) => state.activeBoost);
@@ -197,66 +189,7 @@ export function RightSidebar() {
     navigateToView("topics", `/topics/${topicId}`);
   };
 
-  const handleNavigateToItem = (
-    itemId: string,
-    itemType: "note" | "paper" | "idea",
-  ) => {
-    if (itemType === "note") {
-      const fetchNote = async () => {
-        try {
-          const { data } = await supabase
-            .from("notes")
-            .select("*")
-            .eq("id", itemId)
-            .single();
-
-          if (data) {
-            setSelectedNote(data);
-            navigateToView("notes", `/notes/${itemId}`);
-          }
-        } catch (error) {
-          logger.error("Error navigating to note:", error);
-        }
-      };
-      void fetchNote();
-    } else if (itemType === "paper") {
-      const fetchPaper = async () => {
-        try {
-          const { data } = await supabase
-            .from("papers")
-            .select("*")
-            .eq("id", itemId)
-            .single();
-
-          if (data) {
-            setSelectedPaper(data);
-            navigateToView("papers", `/papers/${itemId}`);
-          }
-        } catch (error) {
-          logger.error("Error navigating to paper:", error);
-        }
-      };
-      void fetchPaper();
-    } else if (itemType === "idea") {
-      const fetchIdea = async () => {
-        try {
-          const { data } = await supabase
-            .from("ideas")
-            .select("*")
-            .eq("id", itemId)
-            .single();
-
-          if (data) {
-            setSelectedIdea(data);
-            navigateToView("ideas", `/ideas/${itemId}`);
-          }
-        } catch (error) {
-          logger.error("Error navigating to idea:", error);
-        }
-      };
-      void fetchIdea();
-    }
-  };
+  const { open, statusFor } = useOpenRecord(user?.id, currentEntityId);
 
   const getItemIcon = (type: "note" | "paper" | "idea") => {
     switch (type) {
@@ -373,32 +306,28 @@ export function RightSidebar() {
                     </div>
                   )}
                   {visibleBacklinks.map((item) => (
-                    <Tooltip key={item.id}>
-                      <TooltipTrigger asChild>
-                        <button
-                          onClick={() => handleNavigateToItem(item.id, item.type)}
-                          aria-label={`Navigate to ${item.type} ${item.title}`}
-                          className="w-full text-left p-2 rounded-md bg-bg-base hover:bg-primary-500/10 border border-border-subtle hover:border-primary-400 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
-                        >
-                          <div className="flex items-start gap-2">
-                            <div className="text-text-tertiary mt-0.5">
-                              {getItemIcon(item.type)}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="text-caption font-medium text-text-primary line-clamp-2">
-                                {item.title}
-                              </div>
-                              <div className="text-xs text-text-tertiary mt-0.5">
-                                {getItemTypeLabel(item.type)}
-                              </div>
-                            </div>
+                    <RelatedRecordLink
+                      key={item.id}
+                      id={item.id}
+                      type={item.type}
+                      title={item.title}
+                      status={statusFor(`backlink:${item.id}`)}
+                      onOpen={() => void open(`backlink:${item.id}`, item.type, item.id)}
+                    >
+                      <div className="flex items-start gap-2">
+                        <div className="text-text-tertiary mt-0.5">
+                          {getItemIcon(item.type)}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-caption font-medium text-text-primary line-clamp-2">
+                            {item.title}
                           </div>
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p>Navigate to {item.type} "{item.title}"</p>
-                      </TooltipContent>
-                    </Tooltip>
+                          <div className="text-xs text-text-tertiary mt-0.5">
+                            {getItemTypeLabel(item.type)}
+                          </div>
+                        </div>
+                      </div>
+                    </RelatedRecordLink>
                   ))}
                   {backlinks.length > 5 && backlinksExpandable ? (
                     <button
@@ -484,56 +413,51 @@ export function RightSidebar() {
                   )}
                   {relatedItems.slice(0, 5).map((item) => (
                     <div key={`${item.type}-${item.id}`}>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          onClick={() => handleNavigateToItem(item.id, item.type)}
-                          aria-label={`Navigate to ${item.type} ${item.title}`}
-                          className="w-full text-left p-2 rounded-md bg-bg-base hover:bg-primary-500/10 border border-border-subtle hover:border-primary-400 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
-                        >
-                          <div className="flex items-start gap-2">
-                            <div className="text-text-tertiary mt-0.5">
-                              {getItemIcon(item.type)}
+                      <RelatedRecordLink
+                        id={item.id}
+                        type={item.type}
+                        title={item.title}
+                        status={statusFor(`related:${item.id}`)}
+                        onOpen={() => void open(`related:${item.id}`, item.type, item.id)}
+                      >
+                        <div className="flex items-start gap-2">
+                          <div className="text-text-tertiary mt-0.5">
+                            {getItemIcon(item.type)}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="text-caption font-medium text-text-primary line-clamp-2">
+                              {item.title}
                             </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="text-caption font-medium text-text-primary line-clamp-2">
-                                {item.title}
-                              </div>
-                              <div className="flex items-center gap-2 mt-0.5">
-                                <span className="text-xs text-text-tertiary">
-                                  {getItemTypeLabel(item.type)}
-                                </span>
-                                <span className="text-xs text-primary-600 dark:text-primary-400">
-                                  {item.sharedTopics} shared topic
-                                  {item.sharedTopics === 1 ? "" : "s"}
-                                </span>
-                              </div>
+                            <div className="flex items-center gap-2 mt-0.5">
+                              <span className="text-xs text-text-tertiary">
+                                {getItemTypeLabel(item.type)}
+                              </span>
+                              <span className="text-xs text-primary-600 dark:text-primary-400">
+                                {item.sharedTopics} shared topic
+                                {item.sharedTopics === 1 ? "" : "s"}
+                              </span>
                             </div>
                           </div>
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p>Navigate to {item.type} "{item.title}"</p>
-                      </TooltipContent>
-                    </Tooltip>
-                    {item.topics.length > 0 && (
-                      <ul
-                        aria-label={`Topics shared with ${item.title}`}
-                        className="mt-1 flex flex-wrap gap-1 px-2"
-                      >
-                        {item.topics.map((topic) => (
-                          <li key={topic.id}>
-                            <a
-                              href={`/topics/${topic.id}`}
-                              onClick={(event) => openTopic(event, topic.id)}
-                              className="inline-block rounded-full bg-primary-500/10 px-2 py-0.5 text-xs text-text-primary hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
-                            >
-                              {topic.name}
-                            </a>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                        </div>
+                      </RelatedRecordLink>
+                      {item.topics.length > 0 && (
+                        <ul
+                          aria-label={`Topics shared with ${item.title}`}
+                          className="mt-1 flex flex-wrap gap-1 px-2"
+                        >
+                          {item.topics.map((topic) => (
+                            <li key={topic.id}>
+                              <a
+                                href={`/topics/${topic.id}`}
+                                onClick={(event) => openTopic(event, topic.id)}
+                                className="inline-block rounded-full bg-primary-500/10 px-2 py-0.5 text-xs text-text-primary hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
+                              >
+                                {topic.name}
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                   ))}
                   {relatedItems.length > 5 && (
