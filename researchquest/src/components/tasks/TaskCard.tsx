@@ -16,7 +16,8 @@ import { taskSubtasks } from "../../utils/taskSubtasks";
 import type { Task } from "../../types/database";
 import { isOverdue, parseDateInput } from "../../utils/time";
 import { highlightMatch } from "../../utils/highlight";
-import type { TaskPriority } from "./taskTypes";
+import type { TaskCategory, TaskPriority } from "./taskTypes";
+import { CATEGORIES } from "./taskTypes";
 import { savedAtlasLessonUrl } from "./savedLessonLink";
 
 const priorityBadgeVariants: Record<TaskPriority, BadgeVariant> = {
@@ -39,6 +40,7 @@ export interface TaskCardProps {
   onEdit: (task: Task, opener?: HTMLElement) => void;
   onDelete: (id: string) => void;
   onFocus?: (task: Task) => void;
+  onAssignCategory?: (task: Task, category: TaskCategory) => void;
   onPinToday?: (task: Task) => void;
   pinnedToday?: boolean;
   compact?: boolean;
@@ -51,6 +53,7 @@ export function TaskCard({
   onEdit,
   onDelete,
   onFocus,
+  onAssignCategory,
   onPinToday,
   pinnedToday = false,
   compact = false,
@@ -219,7 +222,7 @@ export function TaskCard({
           {description && (
             <p
               id={descriptionId}
-              className={`col-span-full ${hasLongDescription && !descriptionExpanded ? "hidden sm:block" : ""} ${compact ? "mb-2 text-caption" : "mb-3 text-small"} wrap-break-word ${task.completed ? "text-text-tertiary" : "text-text-secondary"}`}
+              className={`col-span-full ${hasLongDescription && !descriptionExpanded ? "hidden sm:block" : ""} ${compact ? "mb-2 text-caption" : "mb-3 text-small"} wrap-break-word whitespace-pre-line ${task.completed ? "text-text-tertiary" : "text-text-secondary"}`}
             >
               {highlightMatch(description, highlightQuery)}
             </p>
@@ -249,10 +252,19 @@ export function TaskCard({
             </Badge>
 
             {/* Category Badge */}
-            {task.category && (
-              <Badge variant="neutral" className="font-medium text-small">
-                {task.category}
-              </Badge>
+            <Badge variant="neutral" className="font-medium text-small">
+              {task.category || "Inbox"}
+            </Badge>
+            {!task.category && onAssignCategory && (
+                  <select
+                    value=""
+                    onChange={(e) => onAssignCategory(task, e.target.value as TaskCategory)}
+                    aria-label={`Assign category for ${task.title}`}
+                    className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-2 py-1 text-small text-text-secondary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
+                  >
+                    <option value="" disabled>Assign…</option>
+                    {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+                  </select>
             )}
 
             {/* Due Date */}

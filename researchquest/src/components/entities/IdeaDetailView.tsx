@@ -46,6 +46,7 @@ import { navigateToView } from "../../lib/softNavigation";
 import { logger } from "../../utils/logger";
 import { IdeaDescription } from "../ideas/IdeaDescription";
 import { downloadIdeasExport, type IdeaExportFormat } from "../ideas/ideaBoardData";
+import { PinOffline } from "../offline/OfflinePins";
 import { readResearchProvenance } from "../../utils/deepResearch";
 
 const DeepResearchPanel = lazy(() => import("../research/DeepResearchPanel"));
@@ -530,6 +531,8 @@ export function IdeaDetailView({
                 )}
               </div>
             </div>
+
+            <div className="mb-4"><PinOffline kind="idea" record={idea} /></div>
 
             {/* Stage Selector */}
             <div className="space-y-2">
