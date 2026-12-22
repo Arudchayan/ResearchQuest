@@ -10,6 +10,8 @@ const APP_USER_AGENT = "ResearchQuest/1.0 (mailto:research@researchquest.app)";
 const DEFAULT_TIMEOUT_MS = 8000;
 const RATE_LIMIT_MAX_REQUESTS = 30;
 const RATE_LIMIT_WINDOW_MS = 60_000;
+// Crossref refuses larger offsets.
+const MAX_OFFSET = 10_000;
 const DEFAULT_DEV_ALLOWED_ORIGINS = [
   "http://localhost:5173",
   "http://localhost:5174",
@@ -28,6 +30,7 @@ const PRODUCTION_APP_ORIGINS = [
 interface CrossrefAuthor {
   given?: string;
   family?: string;
+  name?: string;
 }
 
 interface CrossrefWork {
@@ -91,25 +94,67 @@ function buildCorsHeaders(req: Request, readEnv: EdgePaperDependencies["readEnv"
   return headers;
 }
 
-async function fetchWithTimeout(
+/**
+ * Why Crossref gave no usable answer. Neither means "no such work": "unavailable"
+ * is worth retrying, "invalid" is an answer this function cannot read.
+ */
+class ProviderFailure extends Error {
+  constructor(readonly kind: "unavailable" | "invalid") {
+    super(`Crossref response ${kind}`);
+  }
+}
+
+const PROVIDER_FAILURES = {
+  unavailable: {
+    status: 503,
+    code: "PROVIDER_UNAVAILABLE",
+    message: "Crossref is unavailable right now. Try again in a few minutes.",
+  },
+  invalid: {
+    status: 502,
+    code: "PROVIDER_INVALID_RESPONSE",
+    message: "Crossref returned a response that could not be read. Try again later.",
+  },
+};
+
+async function fetchCrossref(
   fetch: typeof globalThis.fetch,
   url: string,
-  options: RequestInit = {},
-  timeoutMs = DEFAULT_TIMEOUT_MS,
 ): Promise<Response> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
   try {
     return await fetch(url, {
-      ...options,
+      headers: { Accept: "application/json", "User-Agent": APP_USER_AGENT },
       // The configured provider is the only destination.
       redirect: "error",
-      signal: controller.signal,
+      // One deadline for the request and the body read.
+      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
     });
-  } finally {
-    clearTimeout(timeoutId);
+  } catch (_error) {
+    throw new ProviderFailure("unavailable");
   }
+}
+
+async function readCrossrefJson<T>(response: Response): Promise<T> {
+  try {
+    return await readProviderJson<T>(response);
+  } catch (error) {
+    const timedOut = error instanceof DOMException &&
+      (error.name === "TimeoutError" || error.name === "AbortError");
+    throw new ProviderFailure(timedOut ? "unavailable" : "invalid");
+  }
+}
+
+/** Inclusive publication-year bounds as a Crossref filter; null if unusable. */
+function publicationFilter(fromYear: unknown, toYear: unknown): string | null {
+  const bounds = [["from-pub-date", fromYear], ["until-pub-date", toYear]] as const;
+  const clauses: string[] = [];
+  for (const [name, year] of bounds) {
+    if (year === undefined || year === null) continue;
+    if (!Number.isInteger(year) || (year as number) < 1000 || (year as number) > 9999) return null;
+    clauses.push(`${name}:${year}`);
+  }
+  if (clauses.length === 2 && (fromYear as number) > (toYear as number)) return null;
+  return clauses.join(",");
 }
 
 function normalizeDoi(doi: string): string {
@@ -184,13 +229,26 @@ function dateTextFromWork(work: CrossrefWork | null | undefined): string | undef
   return `${withMonth}-${String(day).padStart(2, "0")}`;
 }
 
+/**
+ * The app stores names as strings: "Family, Given" keeps a multiword surname
+ * together and "{Name}" marks an organization. Mirrors `storedAuthorName`.
+ */
+function authorName(author: CrossrefAuthor | undefined): string {
+  const given = author?.given?.trim() ?? "";
+  const family = author?.family?.trim() ?? "";
+  const whole = family ? (given ? "" : family) : (author?.name?.trim() ?? "");
+  if (whole) return whole.includes(" ") ? `{${whole}}` : whole;
+  if (family.includes(" ") && !/^\p{Ll}/u.test(family)) return `${family}, ${given}`;
+  return `${given} ${family}`.trim();
+}
+
 function formatCrossrefWork(work: CrossrefWork | null | undefined) {
   return {
     doi: work?.DOI || "",
     title: work?.title?.[0] || "Untitled",
     authors:
       work?.author?.map((author) =>
-        `${author?.given || ""} ${author?.family || ""}`.trim(),
+        authorName(author),
       ) || [],
     abstract: normalizeAbstract(work?.abstract),
     publicationDate: work?.published?.["date-parts"]?.[0]?.[0] || null,
@@ -281,7 +339,7 @@ export async function handleFetchPaper(
       );
     }
 
-    const { doi, query, rows, sort, order } = await req.json();
+    const { doi, query, rows, sort, order, offset = 0, fromYear, toYear } = await req.json();
 
     if ((doi && typeof doi === 'string' && doi.length > 2000) || (query && typeof query === 'string' && query.length > 2000)) {
       return jsonResponse(
@@ -301,22 +359,19 @@ export async function handleFetchPaper(
         );
       }
       const crossrefUrl = `https://api.crossref.org/works/${encodeURIComponent(requestedDoi)}`;
-      const response = await fetchWithTimeout(fetch, crossrefUrl, {
-        headers: {
-          Accept: "application/json",
-          "User-Agent": APP_USER_AGENT,
-        },
-      });
+      const response = await fetchCrossref(fetch, crossrefUrl);
 
-      if (!response.ok) {
+      if (response.status === 404) {
         return jsonResponse(
           { error: { code: "NOT_FOUND", message: "Paper not found" } },
           404,
           corsHeaders,
         );
       }
+      if (!response.ok) throw new ProviderFailure("unavailable");
 
-      const data = await readProviderJson<{ message?: CrossrefWork }>(response);
+      const data = await readCrossrefJson<{ message?: CrossrefWork }>(response);
+      if (!data?.message || typeof data.message !== "object") throw new ProviderFailure("invalid");
       const paper = formatCrossrefWork(data?.message);
       // A provider response without the work's own DOI cannot be verified.
       if (!paper.doi || normalizeDoi(paper.doi) !== requestedDoi) {
@@ -334,12 +389,32 @@ export async function handleFetchPaper(
       params.set("query", query);
 
       const parsedRows = Number(rows);
-      params.set(
-        "rows",
-        Number.isNaN(parsedRows)
-          ? "10"
-          : Math.min(Math.max(parsedRows, 1), 100).toString(),
-      );
+      const pageSize = Number.isNaN(parsedRows) ? 10 : Math.min(Math.max(parsedRows, 1), 100);
+      params.set("rows", pageSize.toString());
+
+      if (!Number.isInteger(offset) || offset < 0 || offset > MAX_OFFSET) {
+        return jsonResponse(
+          { error: { code: "INVALID_REQUEST", message: "offset must be a whole number from 0 to 10000" } },
+          400,
+          corsHeaders,
+        );
+      }
+      if (offset > 0) params.set("offset", String(offset));
+
+      const filter = publicationFilter(fromYear, toYear);
+      if (filter === null) {
+        return jsonResponse(
+          {
+            error: {
+              code: "INVALID_REQUEST",
+              message: "Publication years must be four digits, with the start no later than the end",
+            },
+          },
+          400,
+          corsHeaders,
+        );
+      }
+      if (filter) params.set("filter", filter);
 
       const allowedSorts = new Set([
         "score",
@@ -360,27 +435,23 @@ export async function handleFetchPaper(
       }
 
       const crossrefUrl = `https://api.crossref.org/works?${params.toString()}`;
-      const response = await fetchWithTimeout(fetch, crossrefUrl, {
-        headers: {
-          Accept: "application/json",
-          "User-Agent": APP_USER_AGENT,
-        },
-      });
+      const response = await fetchCrossref(fetch, crossrefUrl);
+      if (!response.ok) throw new ProviderFailure("unavailable");
 
-      if (!response.ok) {
-        return jsonResponse(
-          { error: { code: "SEARCH_FAILED", message: "Search failed" } },
-          502,
-          corsHeaders,
-        );
-      }
+      const data = await readCrossrefJson<{
+        message?: { items?: CrossrefWork[]; "total-results"?: number };
+      }>(response);
+      // A body without a result list is not an empty result.
+      if (!Array.isArray(data?.message?.items)) throw new ProviderFailure("invalid");
+      const papers = data.message.items.map(formatCrossrefWork);
+      // A short page or the provider's own total marks the end.
+      const next = offset + papers.length;
+      const total = data.message["total-results"] ?? Infinity;
+      const nextOffset = papers.length >= pageSize && next < total && next <= MAX_OFFSET
+        ? next
+        : null;
 
-      const data = await readProviderJson<{ message?: { items?: CrossrefWork[] } }>(response);
-      const papers = Array.isArray(data?.message?.items)
-        ? data.message.items.map(formatCrossrefWork)
-        : [];
-
-      return jsonResponse({ data: papers }, 200, corsHeaders);
+      return jsonResponse({ data: papers, nextOffset }, 200, corsHeaders);
     }
 
     return jsonResponse(
@@ -388,7 +459,11 @@ export async function handleFetchPaper(
       400,
       corsHeaders,
     );
-  } catch (_error) {
+  } catch (error) {
+    if (error instanceof ProviderFailure) {
+      const { status, code, message } = PROVIDER_FAILURES[error.kind];
+      return jsonResponse({ error: { code, message } }, status, corsHeaders);
+    }
     return jsonResponse(
       {
         error: {

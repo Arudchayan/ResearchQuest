@@ -1,5 +1,6 @@
 import type { Paper } from "../types/database";
-import { bibtexShapeForWorkType } from "./paperWorkType";
+import { displayAuthor, parseAuthorName } from "./authorName";
+import { bibtexShapeForWorkType, normalizePaperWorkType } from "./paperWorkType";
 
 /**
  * Extracts the year from a date string or year string.
@@ -30,19 +31,23 @@ export function escapeBibTeX(s: string): string {
     .replace(/([&%$#_~^])/g, "\\$1");
 }
 
-/**
- * Parses an author name string into parts.
- * Very basic implementation: assumes "First Middle Last" format.
- */
-function parseAuthor(fullName: string) {
-  const parts = fullName.trim().split(/\s+/);
-  if (parts.length === 0) return { last: "", first: "", middle: "" };
-  if (parts.length === 1) return { last: parts[0]!, first: "", middle: "" };
+/** First letter of the first given name, and of what follows it. */
+function givenInitials(given: string): string[] {
+  const [first, ...rest] = given.split(" ");
+  return [first?.[0], rest.join(" ")[0]].filter((c): c is string => Boolean(c));
+}
 
-  const last = parts[parts.length - 1]!;
-  const first = parts[0]!;
-  const middle = parts.slice(1, parts.length - 1).join(" ");
-  return { last, first, middle };
+/** "Family, Given[, Jr.]", or the name alone for organizations and mononyms. */
+function invertedName(author: string): string {
+  const { family, given, suffix } = parseAuthorName(author);
+  return [family, given, suffix].filter(Boolean).join(", ");
+}
+
+/** "Family, F. M." with `dot` "." and `gap` " "; "Family, FM" with neither. */
+function initialedName(author: string, dot: string, gap: string): string {
+  const { family, given, suffix } = parseAuthorName(author);
+  const initials = givenInitials(given).map((c) => c + dot).join(gap);
+  return [family, initials, suffix].filter(Boolean).join(", ");
 }
 
 /**
@@ -52,13 +57,7 @@ function parseAuthor(fullName: string) {
 function formatAuthorsAPA(authors: string[]): string {
   if (!authors || authors.length === 0) return "Anonymous";
 
-  const formatted = authors.map((author) => {
-    const { last, first, middle } = parseAuthor(author);
-    const firstInitial = first && first.length > 0 ? `${first[0]!}.` : "";
-    const middleInitial = middle && middle.length > 0 ? ` ${middle[0]!}.` : "";
-    const initials = `${firstInitial}${middleInitial}`;
-    return initials ? `${last}, ${initials}` : last;
-  });
+  const formatted = authors.map((author) => initialedName(author, ".", " "));
 
   if (formatted.length === 1) return formatted[0]!;
   if (formatted.length === 2) return `${formatted[0]!} & ${formatted[1]!}`;
@@ -79,18 +78,12 @@ function formatAuthorsAPA(authors: string[]): string {
 function formatAuthorsMLA(authors: string[]): string {
   if (!authors || authors.length === 0) return "Anonymous";
 
-  const firstAuthor = parseAuthor(authors[0]!);
-  const firstRest = [firstAuthor.first, firstAuthor.middle]
-    .filter(Boolean)
-    .join(" ");
-  const firstFormatted = firstRest
-    ? `${firstAuthor.last}, ${firstRest}`
-    : firstAuthor.last;
+  const firstFormatted = invertedName(authors[0]!);
 
   if (authors.length === 1) return firstFormatted;
 
   if (authors.length === 2) {
-    return `${firstFormatted}, and ${authors[1]!}`;
+    return `${firstFormatted}, and ${displayAuthor(authors[1]!)}`;
   }
 
   return `${firstFormatted}, et al.`;
@@ -106,18 +99,12 @@ function formatAuthorsMLA(authors: string[]): string {
 function formatAuthorsChicago(authors: string[]): string {
   if (!authors || authors.length === 0) return "Anonymous";
 
-  const firstAuthor = parseAuthor(authors[0]!);
-  const firstRest = [firstAuthor.first, firstAuthor.middle]
-    .filter(Boolean)
-    .join(" ");
-  const firstFormatted = firstRest
-    ? `${firstAuthor.last}, ${firstRest}`
-    : firstAuthor.last;
+  const firstFormatted = invertedName(authors[0]!);
 
   if (authors.length === 1) return firstFormatted;
 
   if (authors.length <= 3) {
-    const others = authors.slice(1).join(", and ");
+    const others = authors.slice(1).map(displayAuthor).join(", and ");
     return `${firstFormatted}, and ${others}`;
   }
 
@@ -131,13 +118,7 @@ function formatAuthorsChicago(authors: string[]): string {
 function formatAuthorsHarvard(authors: string[]): string {
   if (!authors || authors.length === 0) return "Anonymous";
 
-  const formatted = authors.map((author) => {
-    const { last, first, middle } = parseAuthor(author);
-    const firstInitial = first && first.length > 0 ? first[0]! : "";
-    const middleInitial = middle && middle.length > 0 ? middle[0]! : "";
-    const initials = `${firstInitial}${middleInitial}`;
-    return initials ? `${last}, ${initials}` : last;
-  });
+  const formatted = authors.map((author) => initialedName(author, "", ""));
 
   if (formatted.length === 1) return formatted[0]!;
   if (formatted.length === 2) return `${formatted[0]!} and ${formatted[1]!}`;
@@ -166,8 +147,9 @@ function formatAuthorsHarvard(authors: string[]): string {
 export function makeKey(paper: Paper, used: Set<string>): string {
   let last = "anon";
   if (paper.authors && paper.authors.length > 0) {
-    const parsed = parseAuthor(paper.authors[0]!);
-    const stripped = (parsed.last || "").replace(/[^a-zA-Z]/g, "");
+    // The last word of the family name, so keys stay short.
+    const family = parseAuthorName(paper.authors[0]!).family.split(" ").pop() ?? "";
+    const stripped = family.replace(/[^a-zA-Z]/g, "");
     if (stripped) last = stripped;
   }
 
@@ -234,15 +216,16 @@ export function generateBibTeX(paper: Paper, used?: Set<string>): string {
 
   if (title) fields.push(`  title = {${escapeBibTeX(title)}}`);
   if (authors && authors.length > 0) {
-    // Authors containing the word "and" (tested with /\s+and\s+/i so that
-    // "Anderson" is NOT braced) are wrapped in {...} after escaping so the
-    // " and " joiner stays unambiguous. NOTE: the downstream parseAuthors
-    // splitter is naive and still splits inside braces, so corporate names
-    // like "Rock and Roll Band" mangle on re-parse; accepted limitation.
+    // Organizations, and names containing the word "and" (tested with
+    // /\s+and\s+/i so that "Anderson" is NOT braced), are wrapped in {...}
+    // after escaping so BibTeX keeps them whole.
     const bibAuthors = authors
       .map((a) => {
-        const escaped = escapeBibTeX(a);
-        return /\s+and\s+/i.test(a) ? `{${escaped}}` : escaped;
+        const { family, literal } = parseAuthorName(a);
+        const name = literal ? family : a;
+        const braced = (literal && /\s/.test(name)) || /\s+and\s+/i.test(name);
+        const escaped = escapeBibTeX(name);
+        return braced ? `{${escaped}}` : escaped;
       })
       .join(" and ");
     fields.push(`  author = {${bibAuthors}}`);
@@ -280,6 +263,59 @@ function sourceSegments(paper: Paper): string {
   return parts.length ? ` ${parts.join(" ")}` : "";
 }
 
+export type CitationStyle = "apa" | "mla" | "chicago" | "harvard";
+
+/**
+ * Whether the style italicises the work's own title (it stands alone) rather
+ * than quoting or leaving it plain inside a container.
+ */
+function hasStandaloneTitle(paper: Paper, style: CitationStyle): boolean {
+  const type = normalizePaperWorkType(paper.work_type);
+  if (type === "book" || type === "report") return true;
+  if (type === "dissertation") return style !== "chicago";
+  return type === "preprint" && style === "apa";
+}
+
+/**
+ * Splits a generated citation around the one span its style italicises: a
+ * standalone title, otherwise the journal, proceedings or book containing the
+ * work. `emphasis` is empty when there is neither.
+ */
+export function splitCitationEmphasis(
+  paper: Paper,
+  style: CitationStyle,
+  citation: string,
+): { before: string; emphasis: string; after: string } {
+  const type = normalizePaperWorkType(paper.work_type) ?? "journal-article";
+  const title = paper.title || "Untitled";
+  const titleAt = citation.indexOf(title);
+  let emphasis = "";
+  let at = -1;
+  if (hasStandaloneTitle(paper, style)) {
+    emphasis = title;
+    at = titleAt;
+  } else if (
+    ["journal-article", "proceedings-article", "book-chapter"].includes(type) ||
+    (type === "preprint" && style === "mla")
+  ) {
+    emphasis = paper.venue?.trim() ?? "";
+    if (emphasis) at = citation.indexOf(emphasis, titleAt + title.length);
+  }
+  if (at < 0) return { before: citation, emphasis: "", after: "" };
+  return {
+    before: citation.slice(0, at),
+    emphasis,
+    after: citation.slice(at + emphasis.length),
+  };
+}
+
+/** A title in the quotes its style uses, or bare when it stands alone. */
+function quotedTitle(paper: Paper, style: CitationStyle, mark: string): string {
+  const title = paper.title || "Untitled";
+  if (hasStandaloneTitle(paper, style)) return `${title}.`;
+  return mark === '"' ? `"${title}."` : `${mark}${title}${mark}.`;
+}
+
 /**
  * Generates an APA 7th edition citation.
  */
@@ -304,7 +340,7 @@ export function generateAPA(paper: Paper): string {
  */
 export function generateMLA(paper: Paper): string {
   const authorText = formatAuthorsMLA(paper.authors);
-  const title = paper.title ? `"${paper.title}."` : '"Untitled."';
+  const title = quotedTitle(paper, "mla", '"');
   const year = extractYear(paper.publication_date);
 
   let citation = `${authorText} ${title}`;
@@ -329,7 +365,7 @@ export function generateMLA(paper: Paper): string {
  */
 export function generateChicago(paper: Paper): string {
   const authorText = formatAuthorsChicago(paper.authors);
-  const title = paper.title ? `"${paper.title}."` : '"Untitled."';
+  const title = quotedTitle(paper, "chicago", '"');
   const year = extractYear(paper.publication_date);
 
   let citation = `${authorText} ${title}`;
@@ -355,9 +391,9 @@ export function generateChicago(paper: Paper): string {
 export function generateHarvard(paper: Paper): string {
   const authorText = formatAuthorsHarvard(paper.authors);
   const year = extractYear(paper.publication_date);
-  const title = paper.title ? `'${paper.title}'` : `'Untitled'`;
+  const title = quotedTitle(paper, "harvard", "'");
 
-  let citation = `${authorText} (${year}) ${title}.${sourceSegments(paper)}`;
+  let citation = `${authorText} (${year}) ${title}${sourceSegments(paper)}`;
 
   if (paper.doi) {
     citation += ` doi: ${paper.doi}`;

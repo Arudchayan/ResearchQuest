@@ -3,9 +3,15 @@ import { useState, useCallback } from "react";
 import { BookOpen, CheckCircle2, Info, LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 import { useAppStore } from "../../store/appStore";
+import { Button } from "../ui/button";
 import { navigateToView } from "../../lib/softNavigation";
 import type { CrossrefPaper, Paper, PaperDraft } from "../../types/database";
-import { DOI_PATTERN, sanitizeDoiInput, type PaperSearchOptions } from "../../hooks/usePapers";
+import {
+  DOI_PATTERN,
+  sanitizeDoiInput,
+  type PaperSearchOptions,
+  type PaperSearchPage,
+} from "../../hooks/usePapers";
 import { isValidUrl } from "../../utils/security";
 import { usePaperSearch } from "../../hooks/usePaperSearchInternal";
 import { useBibTeXImport } from "../../hooks/useBibTeXImport";
@@ -15,6 +21,7 @@ import {
   PAPER_DOI_ALREADY_IN_LIBRARY,
   parseManualAuthors,
 } from "../../utils/paperUtils";
+import { yearFilterError } from "../../utils/paperYearFilter";
 import { DOISearchTab } from "./AddPaperTabs/DOISearchTab";
 import { KeywordSearchTab } from "./AddPaperTabs/KeywordSearchTab";
 import { ManualEntryTab, type ManualEntryErrors } from "./AddPaperTabs/ManualEntryTab";
@@ -25,8 +32,12 @@ interface AddPaperViewProps {
   onAdd: (paperData: PaperDraft) => Promise<Paper | null>;
   onAddBatch?: (papersData: PaperDraft[]) => Promise<Paper[]>;
   onExistingPaper?: (paper: Paper) => void;
-  searchByDOI: (doi: string) => Promise<CrossrefPaper | null>;
-  searchByQuery: (query: string, options?: PaperSearchOptions) => Promise<CrossrefPaper[]>;
+  searchByDOI: (doi: string, signal?: AbortSignal) => Promise<CrossrefPaper | null>;
+  searchByQuery: (
+    query: string,
+    options?: PaperSearchOptions,
+    signal?: AbortSignal,
+  ) => Promise<PaperSearchPage>;
 }
 
 const TAB_LABELS: Record<"doi" | "search" | "import" | "manual", string> = {
@@ -89,6 +100,9 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
     setSelectedResult,
     performDOISearch,
     performQuerySearch,
+    hasMore,
+    loadMore,
+    cancel: cancelSearch,
   } = usePaperSearch({ searchByDOI, searchByQuery });
 
   const {
@@ -113,6 +127,9 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
   const [resultLimit, setResultLimit] = useState("10");
   const [sortField, setSortField] = useState<"score" | "published" | "created" | "updated">("score");
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
+  const [fromYear, setFromYear] = useState("");
+  const [toYear, setToYear] = useState("");
+  const yearError = yearFilterError({ from: fromYear, to: toYear, undated: "hide" });
 
   // Manual State
   const [manualTitle, setManualTitle] = useState(shareDraft?.title ?? "");
@@ -143,6 +160,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
   // Clear results + errors + stats on tab switch; parsed entries/selection
   // stay owned by the BibTeX hook and text inputs are kept.
   const resetTabState = useCallback(() => {
+    cancelSearch();
     setSearchError("");
     setImportError("");
     setManualErrors({});
@@ -154,6 +172,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
     setImportBannerVisible(false);
     setDuplicatePaper(null);
   }, [
+    cancelSearch,
     setSearchError,
     setImportError,
     setDoiResult,
@@ -222,12 +241,23 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
   };
 
   const handleQuerySearchAction = async (query: string) => {
+    if (yearError) return;
     setHasSearchedQuery(true);
     await performQuerySearch(query, {
       rows: parseInt(resultLimit),
       sort: sortField,
       order: sortOrder,
+      ...(fromYear.trim() && { fromYear: Number(fromYear) }),
+      ...(toYear.trim() && { toYear: Number(toYear) }),
     });
+  };
+
+  // The typed DOI or query stays put; focus returns to it for the next try.
+  const handleCancelSearch = () => {
+    cancelSearch();
+    if (activeTab === "doi") setHasSearchedDOI(false);
+    else setHasSearchedQuery(false);
+    document.getElementById(activeTab === "doi" ? "view-doi-input" : "view-search-input")?.focus();
   };
 
   const handleAddSelectedResult = async () => {
@@ -467,6 +497,11 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
             {activeTab === "search" && "Searching Crossref…"}
             {activeTab === "import" && (importProgress ? `Importing ${importProgress.current} of ${importProgress.total} papers…` : "Reading your BibTeX file…")}
             {activeTab === "manual" && "Adding your paper to the library…"}
+            {isSearchTab && (
+              <Button type="button" variant="outline" size="sm" onClick={handleCancelSearch}>
+                Cancel lookup
+              </Button>
+            )}
           </div>
         )}
         {emptyState && (
@@ -500,12 +535,19 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
               searchResults={searchResults}
               selectedResult={selectedResult}
               setSelectedResult={setSelectedResult}
+              hasMore={hasMore}
+              onLoadMore={loadMore}
               resultLimit={resultLimit}
               setResultLimit={setResultLimit}
               sortField={sortField}
               setSortField={setSortField}
               sortOrder={sortOrder}
               setSortOrder={setSortOrder}
+              fromYear={fromYear}
+              setFromYear={setFromYear}
+              toYear={toYear}
+              setToYear={setToYear}
+              yearError={yearError}
               isValidUrl={isValidUrl}
             />
           </div>

@@ -4,6 +4,7 @@ import { Badge, type BadgeVariant } from "../ui/Badge";
 import { Card } from "../ui/card";
 import type { Paper, ReadingStatus } from "../../types/database";
 import { highlightMatch } from "../../utils/highlight";
+import { displayAuthors, parseAuthorName } from "../../utils/authorName";
 
 interface PaperCardProps {
   paper: Paper;
@@ -22,8 +23,7 @@ const readingStatusVariants = {
 const firstAuthorSlug = (authors: string[] | undefined): string => {
   const first = authors?.[0];
   if (!first) return "ANON";
-  const namePart = first.split(",")[0] ?? "";
-  const lastWord = namePart.trim().split(/\s+/).pop();
+  const lastWord = parseAuthorName(first).family.split(" ").pop();
   return lastWord ? lastWord.toUpperCase() : "ANON";
 };
 
@@ -71,7 +71,7 @@ export const PaperCard = React.memo(function PaperCard({
 
       <p className="line-clamp-2 wrap-break-word text-small text-text-secondary">
         {paper.authors && paper.authors.length > 0
-          ? highlightMatch(paper.authors.join(", "), highlightQuery)
+          ? highlightMatch(displayAuthors(paper.authors), highlightQuery)
           : "Unknown Authors"}
       </p>
 
