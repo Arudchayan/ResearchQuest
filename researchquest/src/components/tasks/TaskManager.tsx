@@ -54,6 +54,7 @@ import {
   type LearningTaskDraft,
 } from "./learningHandoff";
 import { ATLAS_ORIGIN, atlasCourseLabel, atlasCourseSlug, savedAtlasLessonUrl } from "./savedLessonLink";
+import { consumeComposeIntent } from "../../lib/composeIntent";
 import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { useTodayPlanStore } from "../../store/todayPlanStore";
 import { dateInputValue, todayKey } from "../../utils/time";
@@ -218,6 +219,11 @@ export function TaskManager() {
     const applyRoute = () => {
       const url = new URL(window.location.href);
       setFilter(taskFilterFromUrl(url));
+      if (consumeComposeIntent(url)) {
+        taskFocus.remember(null);
+        setShowAddModal(true);
+        return;
+      }
       const draft = readLearningTaskHandoff(url);
       if (!draft) return;
       window.history.replaceState(window.history.state, "", clearLearningTaskHandoff(url));

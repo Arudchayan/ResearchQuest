@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import type { MouseEvent } from "react";
 import {
   ArrowUpDown,
   Plus,
@@ -13,7 +14,7 @@ import { cn } from "../../lib/utils";
 
 interface HeaderActionsProps {
   onExport: (format: IdeaExportFormat) => void;
-  onCreate: () => void;
+  onCreate: (event: MouseEvent<HTMLButtonElement>) => void;
 }
 
 export function IdeaBoardHeaderActions({
