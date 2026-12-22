@@ -323,6 +323,24 @@ export interface GlobalSearchScope {
   sort?: "recent";
 }
 
+/** The most matches the palette can reveal; one extra row is asked for to detect more. */
+export const SEARCH_RESULT_LIMIT = 100;
+
+/** Returns the row when it can be opened safely, or nothing for a malformed hit. */
+function parseSearchRow(value: unknown): GlobalSearchRow[] {
+  const row = (value ?? {}) as Partial<Record<keyof GlobalSearchRow, unknown>>;
+  const textOrNull = (field: unknown) => field == null || typeof field === "string";
+  if (
+    !["note", "paper", "idea", "task", "topic"].includes(row.entity_type as string) ||
+    // The id becomes a path segment.
+    typeof row.entity_id !== "string" || !/^[\w-]+$/.test(row.entity_id) ||
+    !textOrNull(row.title) || !textOrNull(row.snippet)
+  ) {
+    return [];
+  }
+  return [value as GlobalSearchRow];
+}
+
 /** Null means the RPC is unavailable and the caller can show local matches. */
 export async function serverSearch(
   userId: string,
@@ -333,7 +351,7 @@ export async function serverSearch(
     const result = await supabase.rpc(GLOBAL_SEARCH_RPC, {
       search_user_id: userId,
       search_query: query,
-      limit_count: 20,
+      limit_count: SEARCH_RESULT_LIMIT + 1,
       p_entity_types: scope.entityTypes,
       p_task_state: scope.taskState,
       p_topic_id: scope.topicId,
@@ -341,7 +359,9 @@ export async function serverSearch(
       p_published_to: scope.publishedTo,
       p_sort: scope.sort,
     });
-    return result?.error || !Array.isArray(result?.data) ? null : result.data;
+    return result?.error || !Array.isArray(result?.data)
+      ? null
+      : result.data.flatMap(parseSearchRow);
   } catch {
     return null;
   }
