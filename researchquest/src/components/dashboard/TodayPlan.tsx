@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CheckSquare, ChevronDown, ChevronUp, GripVertical, Plus, Target, X } from "lucide-react";
+import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
-import { useTasks } from "../../hooks/useTasks";
+import { completionToastId, useTasks } from "../../hooks/useTasks";
 import { navigateToView } from "../../lib/softNavigation";
 import { useTasksStore } from "../../store/tasksStore";
 import { useShellStore } from "../../store/shellStore";
@@ -22,6 +23,7 @@ import { OnboardingGuide } from "../layout/OnboardingGuide";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 
 const OVERDUE_PREVIEW_LIMIT = 5;
+const UNDO_WINDOW_MS = 8000;
 
 function todayDraftKey(userId: string): string {
   return `researchquest-today-draft:${encodeURIComponent(userId)}`;
@@ -161,16 +163,26 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
     );
   };
 
-  const handleToggleComplete = useCallback(
-    (taskId: string, completed: boolean) => {
-      // Completing removes the row from Today; drop the ghost id only once
-      // completion commits — a failed write must keep its stored order.
-      void completeTask(taskId).then((ok) => {
-        if (ok && !completed) unpin(taskId);
+  const reopenTask = (taskId: string) => {
+    // completeTask toggles, so only call it while the task is still completed.
+    if (useTasksStore.getState().tasks.find((task) => task.id === taskId)?.completed) {
+      void completeTask(taskId);
+    }
+  };
+
+  const handleComplete = (task: Task) => {
+    // Pin and order are kept: completed rows are hidden, and undo brings the
+    // same task back to the same slot.
+    setDisplayOrder(todayTasks.map(({ id }) => id));
+    void completeTask(task.id).then((ok) => {
+      if (!ok) return;
+      toast.success(`Completed “${task.title}”`, {
+        id: completionToastId(task.id),
+        duration: UNDO_WINDOW_MS,
+        action: { label: "Undo", onClick: () => reopenTask(task.id) },
       });
-    },
-    [completeTask, unpin],
-  );
+    });
+  };
 
   const handleStartFocus = useCallback(
     (taskId: string) => {
@@ -283,9 +295,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                     type="checkbox"
                     checked={task.completed}
                     aria-label={`Mark complete: ${task.title}`}
-                    onChange={() => {
-                      handleToggleComplete(task.id, task.completed);
-                    }}
+                    onChange={() => handleComplete(task)}
                     className="h-4 w-4 accent-(--primary-500)"
                   />
                 </label>

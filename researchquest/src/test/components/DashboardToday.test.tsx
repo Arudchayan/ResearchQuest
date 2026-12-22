@@ -40,7 +40,11 @@ const dateOffset = (days: number) => {
   return localDateString(date);
 };
 
+const { toastSuccess } = vi.hoisted(() => ({ toastSuccess: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: vi.fn() } }));
+
 vi.mock("../../hooks/useTasks", () => ({
+  completionToastId: (id: string) => `task-completed-${id}`,
   useTasks: () => ({
     createTask: async (data: Partial<Task>) => {
       await beforeCreate();
@@ -58,7 +62,7 @@ vi.mock("../../hooks/useTasks", () => ({
     completeTask: async (id: string) => {
       useAppStore.setState({
         tasks: useAppStore.getState().tasks.map((task) =>
-          task.id === id ? { ...task, completed: true } : task,
+          task.id === id ? { ...task, completed: !task.completed } : task,
         ),
       });
       return true;
@@ -416,5 +420,26 @@ describe("Dashboard Today plan behaviours", () => {
     expect(row).not.toHaveAttribute("draggable");
     expect(screen.getByRole("button", { name: "Open task: First" })).not.toHaveAttribute("draggable");
     expect(screen.getByRole("button", { name: "Open in Focus: First" })).not.toHaveAttribute("draggable");
+  });
+
+  it("undoes a completion back to the same position (#1030)", async () => {
+    resetStore({
+      tasks: ["a", "b", "c"].map((id) => fakeTask({ id, title: id.toUpperCase() })),
+    });
+    useTodayPlanStore.setState({ dayKey: todayKey(), orderedIds: ["a", "b", "c"], displayOrder: [] });
+    render(<Dashboard />);
+    const rows = () => screen.getAllByRole("button", { name: /^Open task:/ }).map((row) => row.textContent);
+    toastSuccess.mockClear();
+    await act(async () => fireEvent.click(screen.getByRole("checkbox", { name: "Mark complete: B" })));
+    expect(rows()).toEqual(["A", "C"]);
+    // Reordering the remaining rows must not give away B's slot.
+    fireEvent.click(screen.getByRole("button", { name: "Move C up" }));
+    expect(toastSuccess).toHaveBeenCalledWith("Completed “B”", expect.objectContaining({ id: "task-completed-b" }));
+    const { action } = toastSuccess.mock.calls[0]![1];
+    await act(async () => action.onClick());
+    expect(rows()).toEqual(["C", "B", "A"]);
+    expect(useAppStore.getState().tasks.find(({ id }) => id === "b")?.completed).toBe(false);
+    await act(async () => action.onClick());
+    expect(rows()).toEqual(["C", "B", "A"]);
   });
 });

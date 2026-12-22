@@ -129,7 +129,15 @@ export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
         displayOrder: rolled.displayOrder.filter((itemId) => itemId !== id),
       });
     },
-    setDisplayOrder: (order) => save({ ...rollDay(get()), displayOrder: [...new Set(order)] }),
+    setDisplayOrder: (order) => {
+      const rolled = rollDay(get());
+      const next = [...new Set(order)];
+      // Rows not on screen (completed today) keep their slot, so undo restores it.
+      rolled.displayOrder.forEach((id, index) => {
+        if (!next.includes(id)) next.splice(index, 0, id);
+      });
+      save({ ...rolled, displayOrder: next });
+    },
     setPendingFocusTaskId: (pendingFocusTaskId) => set({ pendingFocusTaskId }),
     consumePendingFocusTaskId: () => {
       const id = get().pendingFocusTaskId;

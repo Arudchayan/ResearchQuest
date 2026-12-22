@@ -42,3 +42,14 @@ for (const width of [320, 390]) {
     }
   });
 }
+
+test("undoing a completion returns the task to its place", async ({ page }) => {
+  const today = await openToday(page);
+  for (const title of ["First pin", "Second pin", "Third pin"]) await add(today, title);
+  const rows = today.getByRole("button", { name: /^Open task: (First|Second|Third) pin$/ });
+  await today.getByRole("checkbox", { name: "Mark complete: Second pin" }).click();
+  await expect(rows).toHaveText(["First pin", "Third pin"]);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(rows).toHaveText(["First pin", "Second pin", "Third pin"]);
+  await expect(today.getByRole("checkbox", { name: "Mark complete: Second pin" })).not.toBeChecked();
+});
