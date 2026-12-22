@@ -5,7 +5,7 @@ import { Input } from "../ui/input";
 import { atlasCourseLabel } from "./savedLessonLink";
 import type { TaskFilters } from "./taskFilters";
 import { projectLabel } from "./taskProjects";
-import { CATEGORIES, INBOX_FILTER } from "./taskTypes";
+import { CATEGORIES, INBOX_FILTER, PRIORITIES } from "./taskTypes";
 import type { CategoryFilter, SortOption, TaskFilter } from "./taskTypes";
 
 interface TaskToolbarProps {
@@ -40,6 +40,29 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
             </Button>
           ),
         )}
+        <div role="group" aria-label="Task priority filters" className="flex flex-wrap items-center gap-2 sm:ml-4">
+          <span className="text-small text-text-tertiary">Priority</span>
+          {PRIORITIES.map((priority) => {
+            const active = filters.priorities.includes(priority);
+            return (
+              <Button
+                key={priority}
+                type="button"
+                size="sm"
+                variant={active ? "default" : "outline"}
+                aria-pressed={active}
+                onClick={() => onChange({
+                  priorities: active
+                    ? filters.priorities.filter((p) => p !== priority)
+                    : [...filters.priorities, priority],
+                })}
+                className="min-w-11 text-small capitalize md:min-h-10"
+              >
+                {priority}
+              </Button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-center">

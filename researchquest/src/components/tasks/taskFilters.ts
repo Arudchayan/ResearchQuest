@@ -2,7 +2,7 @@ import { isOverdue } from "../../utils/time";
 import type { Task } from "../../types/database";
 import { atlasCourseSlug, savedAtlasLessonUrl } from "./savedLessonLink";
 import { INBOX_FILTER } from "./taskTypes";
-import type { CategoryFilter, TaskFilter } from "./taskTypes";
+import type { CategoryFilter, TaskFilter, TaskPriority } from "./taskTypes";
 
 /** Everything that narrows the list. The visible tasks are exactly those matching all of it. */
 export interface TaskFilters {
@@ -10,6 +10,8 @@ export interface TaskFilters {
   category: CategoryFilter;
   project: string;
   course: string;
+  /** Empty means every priority. */
+  priorities: readonly TaskPriority[];
   query: string;
 }
 
@@ -18,12 +20,14 @@ export const DEFAULT_TASK_FILTERS: TaskFilters = {
   category: "all",
   project: "all",
   course: "all",
+  priorities: [],
   query: "",
 };
 
 /** Every filter except the text query, which `useFilteredList` applies. */
 export function matchesTaskFilters(task: Task, filters: TaskFilters): boolean {
-  const { status, category, project, course } = filters;
+  const { status, category, project, course, priorities } = filters;
+  if (priorities.length > 0 && !priorities.includes(task.priority)) return false;
   if (status === "pending" && task.completed) return false;
   if (status === "completed" && !task.completed) return false;
   if (status === "overdue" && (task.completed || !isOverdue(task.due_date))) return false;
