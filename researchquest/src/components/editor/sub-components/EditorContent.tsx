@@ -2,13 +2,10 @@ import { useMemo } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { EditorView, keymap } from "@codemirror/view";
 import { markdown } from "@codemirror/lang-markdown";
+import { search } from "@codemirror/search";
 import { githubLight, githubDark } from "@uiw/codemirror-theme-github";
-import ReactMarkdown from "react-markdown";
-import { remarkGfmParse } from "../../../utils/remarkGfmParse";
-import rehypeSanitize from "rehype-sanitize";
-import rehypeHighlight from "rehype-highlight";
-import { sanitizeMarkdownUrl } from "../../../utils/sanitizeMarkdown";
-import { rehypeHeadingAnchors } from "../../../utils/headingAnchors";
+import { NoteMarkdown } from "./NoteMarkdown";
+import { CodeBlock } from "./CodeBlock";
 import { sectionHeadings, useSectionScroll } from "./SectionLinks";
 import type { ViewMode } from "../hooks/useMarkdownEditor";
 
@@ -28,10 +25,6 @@ interface EditorContentProps {
   toggleZenMode: () => void;
 }
 
-const REMARK_PLUGINS = [remarkGfmParse];
-// Anchors come after sanitizing, which would otherwise rewrite their ids.
-const REHYPE_PLUGINS = [rehypeSanitize, rehypeHeadingAnchors, rehypeHighlight];
-
 export default function EditorContent({
   noteId,
   content,
@@ -47,11 +40,15 @@ export default function EditorContent({
   setViewMode,
   toggleZenMode,
 }: EditorContentProps) {
-  const headings = useMemo(() => sectionHeadings(noteId), [noteId]);
+  const previewComponents = useMemo(() => ({ ...sectionHeadings(noteId), pre: CodeBlock }), [noteId]);
   useSectionScroll(previewRef, noteId, debouncedContent);
   const extensions = useMemo(
     () => [
       markdown(),
+      // Registered up front: the panel would otherwise be appended on first
+      // use, and lost on the next render's reconfigure.
+      // At the top, clear of the phone's bottom navigation.
+      search({ top: true }),
       EditorView.contentAttributes.of({ "aria-label": "Note editor" }),
       EditorView.lineWrapping,
       keymap.of([
@@ -102,24 +99,7 @@ export default function EditorContent({
 
       <div className={`${viewMode === "split" ? "lg:w-2/5" : "w-full"} ${viewMode === "edit" ? "hidden" : "block"} h-full min-h-0 overflow-auto bg-bg-base p-4 sm:p-6`}>
         <div ref={previewRef} className="prose prose-sm max-w-none dark:prose-invert">
-          <ReactMarkdown
-            remarkPlugins={REMARK_PLUGINS}
-            rehypePlugins={REHYPE_PLUGINS}
-            urlTransform={sanitizeMarkdownUrl}
-            components={{
-              ...headings,
-              pre: (props) => <pre {...props} tabIndex={0} />,
-              img: ({ src, alt, title }) => {
-                if (!src || src === "#") return alt || null;
-                const url = new URL(src, window.location.href);
-                if (url.origin === window.location.origin) return <img src={src} alt={alt ?? ""} title={title} />;
-                if (url.protocol !== "http:" && url.protocol !== "https:") return alt || null;
-                return <a href={url.href} target="_blank" rel="noopener noreferrer">{alt || "Open linked image"}</a>;
-              },
-            }}
-          >
-            {debouncedContent || "*Start typing to see preview...*"}
-          </ReactMarkdown>
+          <NoteMarkdown markdown={debouncedContent || "*Start typing to see preview...*"} components={previewComponents} />
         </div>
       </div>
     </div>
