@@ -9,7 +9,7 @@ export function DueDatePresets({ value, onChange }: { value: string; onChange: (
     ["No due date", ""],
   ] as const;
   return (
-    <div role="group" aria-label="Due date shortcuts" className="mt-2 flex flex-wrap gap-2">
+    <div role="group" aria-label="Deadline shortcuts" className="mt-2 flex flex-wrap gap-2">
       {presets.map(([label, day]) => (
         <Button
           key={label}
