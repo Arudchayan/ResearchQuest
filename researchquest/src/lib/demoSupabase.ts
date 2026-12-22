@@ -134,7 +134,8 @@ function readPersistedTables(onlyIfChanged = false): Record<TableName, Row[]> | 
     if (!record || typeof record !== "object" || Array.isArray(record) || !isRowList(record.notes)) {
       keepRecoverableOriginal(raw);
       lastDemoSnapshot = raw;
-      setStorageStatus({ recovered: ["workspace"] });
+      // Leaving also removes the preserved original, so Exit demo must still ask.
+      setStorageStatus({ modified: true, recovered: ["workspace"] });
       return null;
     }
     // Validate each collection on its own so one bad table cannot discard the rest.
@@ -172,6 +173,8 @@ export function clearPersistedDemoTables(): void {
   try {
     if (typeof localStorage === "undefined") return;
     localStorage.removeItem(DEMO_TABLES_STORAGE_KEY);
+    // Leaving the demo promises removal, so the preserved unreadable copy goes too.
+    localStorage.removeItem(DEMO_RECOVERY_STORAGE_KEY);
     lastDemoSnapshot = null;
     setStorageStatus({ degraded: false, modified: false, recovered: [] });
   } catch {

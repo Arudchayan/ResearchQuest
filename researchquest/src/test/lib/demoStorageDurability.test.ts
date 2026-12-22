@@ -89,4 +89,14 @@ describe("partly corrupted demo snapshots (#1056)", () => {
     expect(getDemoStorageStatus().recovered).toEqual(["workspace"]);
     expect(localStorage.getItem(DEMO_RECOVERY_STORAGE_KEY)).toBe(JSON.stringify({ notes: "broken" }));
   });
+
+  it("asks before leaving, then removes the preserved original with the workspace", () => {
+    localStorage.setItem(DEMO_TABLES_STORAGE_KEY, JSON.stringify({ notes: "broken" }));
+    reloadDemoTablesFromStorage();
+    expect(getDemoStorageStatus().modified).toBe(true);
+
+    clearPersistedDemoTables();
+    expect(localStorage.getItem(DEMO_RECOVERY_STORAGE_KEY)).toBeNull();
+    expect(getDemoStorageStatus()).toEqual({ degraded: false, modified: false, recovered: [] });
+  });
 });
