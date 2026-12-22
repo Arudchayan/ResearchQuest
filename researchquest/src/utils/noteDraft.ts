@@ -1,3 +1,5 @@
+import type { NoteComposeDraft } from "../components/notes/noteCompose";
+
 /**
  * Per-user, per-note local draft. Written while an edit has no acknowledged
  * save yet, so a closed tab or failed write can offer the exact text back.
@@ -46,4 +48,36 @@ export function clearNoteDraft(userId: string, noteId: string, token: string | n
   } catch {
     // Nothing to clear.
   }
+}
+
+/** Reserved key for the one unsaved new note (#1138); no note ID is "compose". */
+const COMPOSE = "compose";
+
+export function readComposeDraft(userId: string): { draft: NoteComposeDraft; token: string } | null {
+  try {
+    const token = localStorage.getItem(draftKey(userId, COMPOSE));
+    if (token === null) return null;
+    const { origin, title, body, baseTitle, baseBody } = JSON.parse(token) as Record<string, unknown>;
+    if (typeof origin !== "string" || typeof title !== "string" || typeof body !== "string"
+      || typeof baseTitle !== "string" || typeof baseBody !== "string") return null;
+    return { draft: { origin, title, body, baseTitle, baseBody }, token };
+  } catch {
+    return null;
+  }
+}
+
+/** Returns what was stored, or null when the browser would not store it. */
+export function writeComposeDraft(userId: string, draft: NoteComposeDraft): string | null {
+  try {
+    const token = JSON.stringify(draft);
+    localStorage.setItem(draftKey(userId, COMPOSE), token);
+    return token;
+  } catch {
+    return null;
+  }
+}
+
+/** Removes only the copy this tab wrote or read, not another tab's newer one. */
+export function clearComposeDraft(userId: string, token: string | null): void {
+  clearNoteDraft(userId, COMPOSE, token);
 }

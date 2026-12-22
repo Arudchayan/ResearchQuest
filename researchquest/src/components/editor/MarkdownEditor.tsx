@@ -189,6 +189,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
       </div>
 
        <EditorContent
+          noteId={selectedNote.id}
           content={content}
           setContent={setContent}
           debouncedContent={debouncedContent}

@@ -61,6 +61,7 @@ const formatCount = (count: number, singular: string) =>
 
 import ResearchGoals from "./ResearchGoals";
 import { displayAuthors } from "../../utils/authorName";
+import { isArchivedNote } from "../../utils/noteArchive";
 
 interface SectionIndexProps {
   number: string;
@@ -256,13 +257,15 @@ export function Dashboard() {
     return { pendingTaskCount: pending, completedTaskCount: completed };
   }, [tasks]);
 
+  // Archived notes are out of active work: not recent, not counted here.
+  const activeNotes = useMemo(() => notes.filter((note) => !isArchivedNote(note)), [notes]);
   const recentNotes = useMemo(() => {
     return getTopN(
-      notes,
+      activeNotes,
       3,
       (a, b) => (b.updated_at > a.updated_at ? 1 : b.updated_at < a.updated_at ? -1 : 0)
     );
-  }, [notes]);
+  }, [activeNotes]);
 
   const readingList = useMemo(() => {
     return getTopN(
@@ -388,7 +391,7 @@ export function Dashboard() {
         aria-label="Library counts"
         className="grid grid-cols-2 gap-x-4 gap-y-2 p-4 text-small text-text-secondary sm:grid-cols-3 lg:grid-cols-5"
       >
-        <span>Notes <strong className="font-mono font-medium text-text-primary">{count("notes", notes.length)}</strong></span>
+        <span>Notes <strong className="font-mono font-medium text-text-primary">{count("notes", activeNotes.length)}</strong></span>
         <span>Papers <strong className="font-mono font-medium text-text-primary">{count("papers", papers.length)}</strong></span>
         <span>Ideas <strong className="font-mono font-medium text-text-primary">{count("ideas", ideas.length)}</strong></span>
         <span>Tasks <strong className="font-mono font-medium text-text-primary">{count("tasks", tasks.length)}</strong></span>

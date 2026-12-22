@@ -49,6 +49,8 @@ test.describe("multi-session isolation", () => {
     const pageA = await contextA.newPage();
     await gotoDemoView(pageA, "/notes");
     await pageA.getByRole("button", { name: "Create new note" }).click();
+    await pageA.getByRole("textbox", { name: "Content (Markdown)" }).fill("Seed text");
+    await pageA.getByRole("button", { name: "Create note", exact: true }).click();
     await pageA.waitForURL((url) => url.pathname.startsWith("/notes/"), {
       timeout: 15_000,
     });

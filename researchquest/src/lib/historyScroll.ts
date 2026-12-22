@@ -1,3 +1,4 @@
+import { HEADING_ID_PREFIX } from "../utils/headingAnchors";
 import { subscribeSoftNavigation } from "./softNavigation";
 
 const entryKey = "rqScrollEntry";
@@ -32,7 +33,10 @@ export function installHistoryScroll(main: HTMLElement): () => void {
     const deadline = performance.now() + 2500;
 
     const restore = () => {
-      const anchor = !position && anchorId ? document.getElementById(anchorId) : null;
+      // Note section headings carry a prefix that their links leave out.
+      const anchor = !position && anchorId
+        ? document.getElementById(anchorId) ?? document.getElementById(`${HEADING_ID_PREFIX}${anchorId}`)
+        : null;
       const pending = main.querySelector("[data-route-loading]") ||
         (position && (main.scrollHeight - main.clientHeight + 1 < position.main ||
           outer.scrollHeight - outer.clientHeight + 1 < position.outer)) ||
