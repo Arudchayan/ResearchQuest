@@ -141,6 +141,12 @@ describe("demo parity harness (item 49)", () => {
       "search_user_id",
       "search_query",
       "limit_count",
+      "p_entity_types",
+      "p_task_state",
+      "p_topic_id",
+      "p_published_from",
+      "p_published_to",
+      "p_sort",
     ]);
 
     const { data, error } = await demoSupabase.rpc("global_search", {
@@ -176,6 +182,7 @@ describe("demo parity harness (item 49)", () => {
       "snippet",
       "rank",
       "updated_at",
+      "matched_field",
     ]) {
       parityAssert(
         noteHit != null && key in (noteHit as Record<string, unknown>),
