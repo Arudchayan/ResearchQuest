@@ -13,6 +13,7 @@ import {
   buildPaperPayload,
   findLibraryPaperByDoi,
   PAPER_DOI_ALREADY_IN_LIBRARY,
+  parseManualAuthors,
 } from "../../utils/paperUtils";
 import { DOISearchTab } from "./AddPaperTabs/DOISearchTab";
 import { KeywordSearchTab } from "./AddPaperTabs/KeywordSearchTab";
@@ -44,22 +45,7 @@ const TAB_DESCRIPTIONS: Record<keyof typeof TAB_LABELS, string> = {
 
 export const MAX_MANUAL_AUTHORS = 50;
 
-/**
- * Split manual author input on semicolons ONLY (a comma may be part of a
- * name: "Doe, John" must survive as one author). Trims, collapses internal
- * whitespace, drops empties, and dedupes preserving first-seen order.
- */
-export function parseManualAuthors(input: string): string[] {
-  const seen = new Set<string>();
-  const authors: string[] = [];
-  for (const part of input.split(";")) {
-    const name = part.trim().replace(/\s+/g, " ");
-    if (!name || seen.has(name)) continue;
-    seen.add(name);
-    authors.push(name);
-  }
-  return authors;
-}
+export { parseManualAuthors };
 
 /**
  * Accept either a plain draft (current builder shape) or a

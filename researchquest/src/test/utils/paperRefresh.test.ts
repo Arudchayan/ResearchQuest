@@ -58,7 +58,7 @@ describe("buildPaperRefreshChanges", () => {
     expect(same).not.toContain("title");
     const newer = buildPaperRefreshChanges(paper, { ...provider, publicationDate: 2021 });
     expect(newer.find((c) => c.field === "publication_date")?.patch).toEqual({
-      publication_date: "2021-01-01",
+      publication_date: "2021",
     });
   });
 

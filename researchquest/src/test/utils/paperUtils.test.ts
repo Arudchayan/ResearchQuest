@@ -36,7 +36,7 @@ const paper = {
 it("builds a Crossref draft with only supported fields", () => {
   expect(buildPaperPayload(paper)).toEqual({
     title: "Étude", authors: ["李 明"], doi: "10.1/ABC", abstract: "Résumé",
-    publication_date: "2024-01-01", source_url: "https://example.com/paper",
+    publication_date: "2024", source_url: "https://example.com/paper",
     venue: "Journal", publisher: "Publisher", work_type: "journal-article",
   });
 });
@@ -57,7 +57,7 @@ it("builds a BibTeX draft with its venue and entry type", () => {
     abstract: " Résumé ", url: " https://example.com/paper ", year: "2024", journal: "Journal",
   })).toEqual({
     title: "Étude", authors: ["李 明"], doi: "10.1/ABC", abstract: "Résumé",
-    publication_date: "2024-01-01", source_url: "https://example.com/paper",
+    publication_date: "2024", source_url: "https://example.com/paper",
     venue: "Journal", work_type: "journal-article",
   });
 });

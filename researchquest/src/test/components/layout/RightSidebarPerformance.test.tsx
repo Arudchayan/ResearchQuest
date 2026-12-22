@@ -7,7 +7,13 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 
 const { mockUseBacklinks, mockUseRelatedItems } = vi.hoisted(() => ({
   mockUseBacklinks: vi.fn(() => ({ backlinks: [], loading: false })),
-  mockUseRelatedItems: vi.fn(() => ({ relatedItems: [], loading: false })),
+  mockUseRelatedItems: vi.fn(() => ({
+    relatedItems: [],
+    loading: false,
+    error: false,
+    unavailableTypes: [],
+    refresh: vi.fn(),
+  })),
 }));
 
 // Mock hooks
