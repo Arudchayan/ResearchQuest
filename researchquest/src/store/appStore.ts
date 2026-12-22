@@ -12,6 +12,7 @@
  * prefer the domain hooks in new code and in the hot paths (Dashboard).
  */
 import { useSyncExternalStore } from "react";
+import { logger } from "../utils/logger";
 import {
   useShellStore,
   type ShellSlice,
@@ -127,11 +128,17 @@ domainStores.forEach((store) => {
 function findOwner(
   key: string,
 ): ((partial: Record<string, unknown>) => void) | undefined {
-  const owner = domainStores.find((store) => key in store.getState());
+  // Own fields only: `in` would route "toString" or "__proto__" to a store.
+  const owner = domainStores.find((store) => Object.prototype.hasOwnProperty.call(store.getState(), key));
   if (!owner) return undefined;
   return owner.setState as (partial: Record<string, unknown>) => void;
 }
 
+/**
+ * `useAppStore.setState` contract: each key goes to the store that owns it. A
+ * key no store owns changes nothing and warns in development. A patch that is
+ * not an object is ignored.
+ */
 function applySetState(action: AppSetStateAction): void {
   const partial =
     typeof action === "function"
@@ -143,7 +150,9 @@ function applySetState(action: AppSetStateAction): void {
   isApplyingFanOut = true;
   try {
     for (const [key, value] of Object.entries(rest)) {
-      findOwner(key)?.({ [key]: value });
+      const write = findOwner(key);
+      if (write) write({ [key]: value });
+      else logger.warn(`useAppStore.setState ignored the unknown field "${key}".`);
     }
     if (topics !== undefined) {
       useTopicsStore.setState({ topics: normalizeTopicsInput(topics) });
