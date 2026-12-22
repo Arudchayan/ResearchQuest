@@ -97,6 +97,10 @@
     "1796913720_idea_priority_and_pins.sql": {
       "decision": "forward-only",
       "recovery": "Adds four nullable columns and a check constraint to ideas. Drop the constraint and columns in a new forward migration once no client sends them; ratings and pins are lost, the ideas themselves are untouched."
+    },
+    "1796914100_promote_feed_item_transaction.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds one function, promote_feed_item. Deploy an API gateway that no longer calls it, then DROP FUNCTION in a new forward migration; rows it promoted are user data and stay."
     }
   }
 }

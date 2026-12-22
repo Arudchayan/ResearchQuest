@@ -364,6 +364,10 @@ function toFeedErrorMessage(error: unknown, fallback: string) {
 
 type NeqChain = { neq: (column: string, value: string) => NeqChain };
 
+function isValidArchiveAge(days: number | null | undefined) {
+  return days == null || (Number.isInteger(days) && days >= 1);
+}
+
 function applyArchiveExclusions<Q extends NeqChain>(query: Q): Q {
   return query.neq("status", "archived").neq("status", "promoted") as Q;
 }
@@ -623,7 +627,7 @@ export function useFeedItems(
     }
   };
 
-  const updateStatus = async (itemId: string, nextStatus: TriageStatus) => {
+  const updateStatus = async (itemId: string, nextStatus: TriageStatus, restored = false) => {
     if (!userId) return false;
     return (await runItemAction(itemId, async () => {
       try {
@@ -636,6 +640,7 @@ export function useFeedItems(
         if (error || !data) throw error ?? new Error(FEED_MUTATION_ERROR_MESSAGE);
         forUser()?.applyRow(data);
         if (nextStatus === "archived") toast.success("Feed item archived");
+        if (nextStatus === "new" && restored) toast.success("Feed item restored to New");
         return true;
       } catch (error) {
         reportError(error, FEED_MUTATION_ERROR_MESSAGE);
@@ -647,9 +652,12 @@ export function useFeedItems(
   const archiveMatchingFeedItems = async (olderThanDays?: number | null) => {
     if (!userId || archiveRunning.current) return false;
     const scope = { userId, type, status, source };
-    const cutoffDays = olderThanDays && Number.isFinite(olderThanDays) && olderThanDays > 0
-      ? olderThanDays
-      : null;
+    // null/undefined = every age; any other value must be a whole number of days >= 1.
+    if (!isValidArchiveAge(olderThanDays)) {
+      toast.error("Enter a whole number of days, 1 or more.");
+      return false;
+    }
+    const cutoffDays = olderThanDays ?? null;
     const filters = {
       olderThanDays: cutoffDays,
       olderThanNow: new Date(),
@@ -668,7 +676,9 @@ export function useFeedItems(
         toast.info("No matching feed items to archive.");
         return true;
       }
-      const daysLabel = cutoffDays ? ` older than ${cutoffDays} day${cutoffDays === 1 ? "" : "s"}` : "";
+      const daysLabel = cutoffDays
+        ? ` older than ${cutoffDays} day${cutoffDays === 1 ? "" : "s"}`
+        : " of any age";
       if (!window.confirm(`Archive ${count} matching feed item${count === 1 ? "" : "s"}${daysLabel}?`)) return false;
 
       const { data, error: updateError } = await scopedFeedQuery(
@@ -763,6 +773,7 @@ export function useFeedItems(
     retryFeedItems: () => forUser()?.retry(),
     loadOlderFeedItems: () => forUser()?.loadOlder(),
     archiveFeedItem: (itemId: string) => updateStatus(itemId, "archived"),
+    restoreFeedItem: (itemId: string) => updateStatus(itemId, "new", true),
     markFeedItemTriaged: (itemId: string) => updateStatus(itemId, "triaged"),
     promoteFeedItem,
     previewFeedPromotion,

@@ -1176,6 +1176,65 @@ describe("useFeedItems paged inbox", () => {
     confirmSpy.mockRestore();
   });
 
+  it.each([0, -1, 2.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    "rejects invalid archive age %s before any archive request",
+    async (days) => {
+      mockSupabaseClient.from.mockImplementation(() => createBuilder({ data: [createFeedItem()], count: 1 }));
+      const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+      const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "new" }));
+      await waitFor(() => expect(result.current.totalCount).toBe(1));
+      const callsBefore = mockSupabaseClient.from.mock.calls.length;
+
+      let archived = true;
+      await act(async () => {
+        archived = await result.current.archiveMatchingFeedItems(days);
+      });
+
+      expect(archived).toBe(false);
+      expect(mockSupabaseClient.from.mock.calls.length).toBe(callsBefore);
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/whole number of days/i));
+      confirmSpy.mockRestore();
+    },
+  );
+
+  it("describes an all-age archive in the confirmation", async () => {
+    const builders: ReturnType<typeof createBuilder>[] = [];
+    mockSupabaseClient.from.mockImplementation(() => {
+      const next = builders.length === 0
+        ? createBuilder({ data: [createFeedItem()], count: 2 })
+        : createBuilder({ data: [{ id: "a" }, { id: "b" }], count: 2 });
+      builders.push(next);
+      return next;
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "new" }));
+    await waitFor(() => expect(result.current.totalCount).toBe(2));
+    await act(async () => { await result.current.archiveMatchingFeedItems(null); });
+    expect(confirmSpy).toHaveBeenCalledWith("Archive 2 matching feed items of any age?");
+    confirmSpy.mockRestore();
+  });
+
+  it("restoreFeedItem moves an archived lead back to new", async () => {
+    const archived = createFeedItem({ id: "item-1", status: "archived" });
+    const restored = { ...archived, status: "new" as const };
+    const builders: ReturnType<typeof createBuilder>[] = [];
+    mockSupabaseClient.from.mockImplementation(() => {
+      const next = builders.length === 0
+        ? createBuilder({ data: [archived], count: 1 })
+        : createBuilder({ data: restored });
+      builders.push(next);
+      return next;
+    });
+    const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "archived" }));
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    let ok = false;
+    await act(async () => { ok = await result.current.restoreFeedItem("item-1"); });
+    expect(ok).toBe(true);
+    expect(builders[1].calls.find((call) => call[0] === "update")?.[1]).toEqual({ status: "new" });
+    expect(toast.success).toHaveBeenCalledWith("Feed item restored to New");
+  });
+
   it("toasts and rolls back when archiveMatchingFeedItems throws", async () => {
     const item = createFeedItem();
     mockSupabaseClient.from.mockImplementation(() => {

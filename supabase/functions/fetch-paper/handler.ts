@@ -119,6 +119,59 @@ function normalizeDoi(doi: string): string {
   return value;
 }
 
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+};
+
+/** One decoding pass: `&amp;lt;` becomes `&lt;`, never `<`. */
+function decodeEntitiesOnce(text: string): string {
+  return text.replace(/&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z]+));/g, (match, dec, hex, name) => {
+    if (name) return NAMED_ENTITIES[name] ?? match;
+    const code = dec ? Number.parseInt(dec, 10) : Number.parseInt(hex, 16);
+    const isControl = code < 32 && code !== 9 && code !== 10 && code !== 13;
+    if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) || code === 0 || isControl) return "";
+    return String.fromCodePoint(code);
+  });
+}
+
+const TAG_FRAGMENT = /<[a-zA-Z/!?][^>]*(?:>|$)/g;
+
+/** Remove tag-like fragments until none remain (removal can splice a new one together). */
+function stripTags(text: string): string {
+  let current = text;
+  for (let previous = ""; previous !== current;) {
+    previous = current;
+    current = current.replace(TAG_FRAGMENT, "");
+  }
+  return current;
+}
+
+/**
+ * Provider abstracts are JATS/HTML fragments. Reduce them to plain text with
+ * blank-line paragraph breaks. Real markup is stripped from the raw string;
+ * the decoded result never contains a tag-like "<x", so it stays inert even if
+ * a consumer later renders it as markup. Markup with no text yields "".
+ */
+export function normalizeAbstract(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  let text = raw
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, " ")
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, " ")
+    .replace(/<\s*br\b[^>]*>/gi, "\n")
+    .replace(/<\/\s*(?:[\w-]+:)?(?:p|title|sec|abstract|li|div|h[1-6])\s*>/gi, "\n\n");
+  text = stripTags(text);
+  // Decoded text is content, not markup: keep every character, but make any
+  // "<" that could open a tag inert with a following space ("i<j" -> "i< j").
+  text = decodeEntitiesOnce(text).replace(/<(?=[a-zA-Z/!?])/g, "< ");
+  return text
+    .replace(/[ \t\f\v\u00a0]+/g, " ")
+    .split(/\n/)
+    .map((line) => line.trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** "YYYY", "YYYY-MM" or "YYYY-MM-DD" from only the parts Crossref supplied. */
 function dateTextFromWork(work: CrossrefWork | null | undefined): string | undefined {
   const parts = work?.published?.["date-parts"]?.[0];
@@ -139,7 +192,7 @@ function formatCrossrefWork(work: CrossrefWork | null | undefined) {
       work?.author?.map((author) =>
         `${author?.given || ""} ${author?.family || ""}`.trim(),
       ) || [],
-    abstract: work?.abstract || "",
+    abstract: normalizeAbstract(work?.abstract),
     publicationDate: work?.published?.["date-parts"]?.[0]?.[0] || null,
     publicationDateText: dateTextFromWork(work),
     sourceUrl: work?.URL || (work?.DOI ? `https://doi.org/${work.DOI}` : ""),
@@ -265,7 +318,8 @@ export async function handleFetchPaper(
 
       const data = await readProviderJson<{ message?: CrossrefWork }>(response);
       const paper = formatCrossrefWork(data?.message);
-      if (paper.doi && normalizeDoi(paper.doi) !== requestedDoi) {
+      // A provider response without the work's own DOI cannot be verified.
+      if (!paper.doi || normalizeDoi(paper.doi) !== requestedDoi) {
         return jsonResponse(
           { error: { code: "NOT_FOUND", message: "Paper not found" } },
           404,
