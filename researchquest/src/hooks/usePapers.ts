@@ -234,12 +234,8 @@ function cleanPaperDraft(
     paperData.publication_date.trim() &&
     paperData.publication_date !== "null"
   ) {
-    const pubDate = paperData.publication_date.trim();
-    if (/^\d{4}$/.test(pubDate)) {
-      cleanData.publication_date = `${pubDate}-01-01`;
-    } else {
-      cleanData.publication_date = pubDate;
-    }
+    // Stored as supplied: a year-only date stays a year (no invented day).
+    cleanData.publication_date = paperData.publication_date.trim();
   }
 
   applyBibliographicFields(paperData, cleanData);

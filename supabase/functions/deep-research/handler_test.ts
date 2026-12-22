@@ -243,3 +243,65 @@ Deno.test("deep-research: retrieval and synthesis disable provider redirects", a
   deepStrictEqual(modes, ["error", "error"]);
   strictEqual(synthesis.calls.length, 2);
 });
+
+Deno.test("deep-research: late retrieval keeps its papers and starts no synthesis that cannot finish", async () => {
+  let clock = 1_000_000;
+  const calls: string[] = [];
+  const response = await handleDeepResearch(
+    new Request("https://edge.example/fixture", {
+      method: "POST",
+      headers: {
+        Origin: "https://research.example",
+        Authorization: "Bearer fixture",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ query: "fixture" }),
+    }),
+    {
+      authenticate: () => Promise.resolve("budget-user"),
+      fetch: (input) => {
+        const url = new URL(String(input));
+        calls.push(url.hostname);
+        if (url.hostname !== "api.semanticscholar.org") {
+          throw new Error("Synthesis must not start");
+        }
+        clock += 21_000; // retrieval answers late, ~3s of the budget remain
+        return Promise.resolve(papersResponse());
+      },
+      readEnv: (name) =>
+        name === "ALLOWED_ORIGINS"
+          ? "https://research.example"
+          : name === "OPENAI_API_KEY"
+          ? "fixture-only"
+          : undefined,
+      now: () => clock,
+    },
+  );
+  strictEqual(response.status, 200);
+  const { data } = await response.json();
+  deepStrictEqual(calls, ["api.semanticscholar.org"]);
+  strictEqual(data.papers.length, 1);
+  strictEqual(data.provenance.mode, "metadata");
+  match(data.reasoningSteps.join("\n"), /synthesis skipped/i);
+});
+
+Deno.test("deep-research: unknown citation counts are never ranked or printed as zero", async () => {
+  const counted = [null, 0, 7].map((citationCount, i) => ({
+    ...paper,
+    paperId: `c${i}`,
+    title: `Count ${citationCount}`,
+    citationCount,
+    abstract: null,
+  }));
+  const f = fixture(handleDeepResearch, () => Response.json({ data: counted }));
+  const { data } = await (await f.send({ query: "fixture" })).json();
+  match(data.summary, /most-cited work is "Count 7".*\(7 citations\)/);
+
+  const unknown = fixture(
+    handleDeepResearch,
+    () => Response.json({ data: counted.map((p) => ({ ...p, citationCount: null })) }),
+  );
+  const none = (await (await unknown.send({ query: "fixture" })).json()).data;
+  ok(!/most-cited|\b0 citations/i.test(none.summary));
+  ok(!/most cited/i.test(none.reasoningSteps.join("\n")));
+});
