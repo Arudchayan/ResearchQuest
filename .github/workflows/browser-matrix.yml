@@ -1,0 +1,92 @@
+name: Browser matrix
+
+# Scheduled cross-engine check of the COMPILED demo build. Read-only: it never
+# deploys, publishes or touches production, needs no secrets, and does not
+# affect the fast Chromium PR gate in ci.yml. Each engine is its own job so a
+# failure names the engine (for example "Matrix (webkit)").
+on:
+  schedule:
+    - cron: "37 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-matrix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  matrix:
+    name: Matrix (${{ matrix.engine }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: chromium
+            browser: chromium
+          - engine: firefox
+            browser: firefox
+          - engine: webkit
+            browser: webkit
+          - engine: mobile-chrome
+            browser: chromium
+    defaults:
+      run:
+        working-directory: researchquest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 10.12.1
+          package_json_file: researchquest/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright browser
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: pnpm exec playwright install "$BROWSER" --with-deps
+
+      - name: Build isolated demo artifact (stub Supabase env, no backend)
+        env:
+          VITE_SUPABASE_URL: "https://example.supabase.co"
+          VITE_SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24ifQ.stub"
+        run: pnpm run build
+
+      - name: Run matrix spec against the compiled artifact
+        id: matrix
+        env:
+          RQ_MATRIX_ENGINE: ${{ matrix.engine }}
+        run: pnpm exec playwright test -c playwright.matrix.config.ts
+
+      - name: Engine result summary
+        if: always()
+        env:
+          ENGINE: ${{ matrix.engine }}
+          OUTCOME: ${{ steps.matrix.outcome }}
+        run: |
+          # "skipped" means the spec step never ran (for example the build failed); say so.
+          echo "Engine \`$ENGINE\`: matrix spec outcome **$OUTCOME**" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload engine diagnostics
+        if: failure() && steps.matrix.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-matrix-${{ matrix.engine }}
+          path: |
+            researchquest/playwright-report/matrix-${{ matrix.engine }}/**
+            researchquest/test-results/matrix-${{ matrix.engine }}/**
+          retention-days: 7
+          if-no-files-found: ignore

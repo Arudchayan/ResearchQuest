@@ -52,7 +52,10 @@ function yearCandidate(paper: Paper, incoming: CrossrefPaper): Candidate[] {
       label: "Publication year",
       current: currentYear === "n.d." ? "" : currentYear,
       incoming: year,
-      patch: { publication_date: `${year}-01-01` },
+      patch: {
+        publication_date:
+          incoming.publicationDateText?.startsWith(year) ? incoming.publicationDateText : year,
+      },
     },
   ];
 }

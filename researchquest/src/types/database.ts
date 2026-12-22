@@ -252,6 +252,8 @@ export interface CrossrefPaper {
   authors: string[];
   abstract: string;
   publicationDate: number | null;
+  /** Date exactly as supplied: "YYYY", "YYYY-MM" or "YYYY-MM-DD". */
+  publicationDateText?: string;
   sourceUrl: string;
   containerTitle: string;
   publisher: string;
