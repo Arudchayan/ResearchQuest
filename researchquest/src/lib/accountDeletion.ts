@@ -2,6 +2,7 @@ import { DEMO_FIRST_RUN_PATH, DEMO_WORKSPACE_ENTERED_KEY } from "./demoData";
 import { clearPersistedDemoTables, resetDemoTablesToSeed } from "./demoSupabase";
 import { forgetDeletedAccountCache } from "./idbCache";
 import { supabase } from "./supabase";
+import { removeAllNoteDrafts } from "../utils/noteDraft";
 
 export const accountDeletionEnabled = import.meta.env.VITE_ENABLE_ACCOUNT_DELETION === "true";
 
@@ -46,7 +47,9 @@ export async function deleteOwnAccount(
     }
     if (!current || current.user.id === userId) removeWorkspaceStorage();
   };
-  const results = await Promise.allSettled([purge, logout()]);
+  // Drafts are keyed by account, so they go even if another account signed in
+  // meanwhile. Last, so an editor closing on sign-out cannot leave one behind.
+  const results = await Promise.allSettled([purge, logout().finally(() => removeAllNoteDrafts(userId))]);
   return { localCleanupFailed: results.some(({ status }) => status === "rejected") };
 }
 
