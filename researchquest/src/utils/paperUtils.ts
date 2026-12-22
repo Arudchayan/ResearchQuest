@@ -44,12 +44,19 @@ const foldText = (text: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
+// Records are replaced, not edited, so a key stays right for its object.
+const identityKeys = new WeakMap<object, string | null>();
+
 /** Title, first author's family name and year; null unless all three are known. */
 function identityKey(paper: PaperIdentity): string | null {
+  const known = identityKeys.get(paper);
+  if (known !== undefined) return known;
   const title = foldText(paper.title ?? "");
   const family = foldText(parseAuthorName(paper.authors?.[0] ?? "").family);
   const year = paper.publication_date?.slice(0, 4);
-  return title && family && year ? `${title}|${family}|${year}` : null;
+  const key = title && family && year ? `${title}|${family}|${year}` : null;
+  identityKeys.set(paper, key);
+  return key;
 }
 
 /**
