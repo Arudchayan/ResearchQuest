@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useShellStore, type DataSyncError, type DataSyncResource } from "../../store/shellStore";
 import { useAppStore } from "../../store/appStore";
 import { cacheKeyForList, readListCache } from "../../lib/idbCache";
+import { supabase } from "../../lib/supabase";
 import { InlineError } from "../ui/ErrorFallback";
 import { Button } from "../ui/button";
 
@@ -69,10 +70,18 @@ export function SyncErrorNotice({
   const note = useSavedCopyNote(error);
   if (!error) return resource ? <SyncStatus resource={resource} className={className} /> : null;
 
+  // Retrying cannot fix a session or permission problem; signing in again can.
+  const account = error.kind === "auth" || error.kind === "forbidden";
+
   return (
     <InlineError
       message={error.message + note}
-      onRetry={() => useShellStore.getState().retryDataSync(error.resource)}
+      {...(account ? { retryLabel: "Sign in again" } : {})}
+      onRetry={() => {
+        // This device only: saved copies and other devices' sessions stay.
+        if (account) void supabase.auth.signOut({ scope: "local" });
+        else useShellStore.getState().retryDataSync(error.resource);
+      }}
       className={className}
     />
   );

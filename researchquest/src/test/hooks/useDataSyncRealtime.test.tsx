@@ -204,7 +204,7 @@ describe("connection gaps (#938)", () => {
     await act(() => useLibraryPagingStore.getState().pages.ideas!.loadOlder());
     replies.ideas = [{ data: null, error: { message: "offline" } }];
     await reconnect("ideas");
-    await waitFor(() => expect(state().dataSyncErrors.ideas?.message).toBe("offline"));
+    await waitFor(() => expect(state().dataSyncErrors.ideas?.message).toBe("Failed to load ideas."));
     expect(ids("ideas")).toHaveLength(101);
 
     replies.ideas = [ok(all.slice(0, 100)), ok([])];

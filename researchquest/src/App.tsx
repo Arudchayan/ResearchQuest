@@ -497,7 +497,7 @@ function App() {
 
         <AppDataOwners userId={userId} currentView={currentView} pathname={routePathname} />
         <AppShell>
-          <StaleBanner />
+          <StaleBanner currentView={currentView} />
           <KeepAlivePanes
             currentView={currentView}
             notes={<NotesView />}
@@ -533,8 +533,9 @@ function AppDataOwners({
   const tasksLoading = useTasksStore((state) => state.tasksLoading);
   // A failed copied-link read surfaces as the collection's sync error; Retry
   // or a later successful refresh clears it, which re-runs the lookup.
-  const librarySyncState = useShellStore(({ dataSyncErrors: errors, dataSyncRetryCounters: retries }) =>
-    `${!errors.notes}:${retries.notes}:${!errors.papers}:${retries.papers}:${!errors.ideas}:${retries.ideas}`);
+  // Tasks can stop loading on an empty saved copy, so their first server read re-runs it too.
+  const librarySyncState = useShellStore(({ dataSyncErrors: errors, dataSyncRetryCounters: retries, dataSyncStatus }) =>
+    `${!dataSyncStatus.tasks?.checkedAt}:${!errors.notes}:${retries.notes}:${!errors.papers}:${retries.papers}:${!errors.ideas}:${retries.ideas}`);
 
   const coldLinkRead = useRef<{
     key: string;

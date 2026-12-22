@@ -10,8 +10,9 @@ import { compareNewestLibraryRows, continuationAfterPage, mergeLibraryPage, type
 import { GATEWAY_DEFAULT_LIMIT, listWithGatewayFallback, selectLibraryItem, selectLibraryRows, type LibraryResource } from "./apiGateway";
 import { deferUntilSaved, isSaving, isStaleRow } from "./rowRevisions";
 import { useLibraryPagingStore } from "../store/libraryPagingStore";
-import { useShellStore } from "../store/shellStore";
-import { extractFunctionErrorMessage } from "../utils/errors";
+import { abortable, checkRows, isValidRow, RowContractError, withDeadline } from "./boundedRead";
+import { describeReadFailure } from "./readFailure";
+import { hasSnapshot, useShellStore } from "../store/shellStore";
 
 export type LibraryRow = { id: string; updated_at: string; user_id: string };
 
@@ -78,9 +79,10 @@ export function createLibraryList<T extends LibraryRow>({
   }
 
   async function directPage(after?: LibraryContinuation): Promise<T[]> {
-    const { data, error } = await selectLibraryRows(table, ownerId, { limit: PAGE_SIZE, after });
+    const { data, error } = await withDeadline((signal) =>
+      abortable(selectLibraryRows(table, ownerId, { limit: PAGE_SIZE, after }), signal));
     if (error) throw error;
-    return (data ?? []) as T[];
+    return checkRows<T>(table, data ?? []);
   }
 
   function publishOlder(loading = false, error: string | null = null) {
@@ -94,7 +96,7 @@ export function createLibraryList<T extends LibraryRow>({
   /** Apply an INSERT or UPDATE event. */
   function receive(row: T, inserted = false) {
     // Only an INSERT can bring back a deleted row; a late UPDATE cannot.
-    if (!isActive() || row.user_id !== ownerId || (!inserted && removed.has(row.id))) return;
+    if (!isActive() || !isValidRow(table, row) || row.user_id !== ownerId || (!inserted && removed.has(row.id))) return;
     const items = getItems();
     const shown = items.find(item => item.id === row.id);
     const selected = setSelected && getSelected();
@@ -145,6 +147,12 @@ export function createLibraryList<T extends LibraryRow>({
     return { visible, server, shown };
   }
 
+  /** Add the usable rows of a rejected read; what is on screen stays. */
+  async function keepUsable(error: unknown, current: ListRead<T>, isCurrent: () => boolean) {
+    if (!(error instanceof RowContractError) || await isDeletedAccount(ownerId) || !isCurrent()) return;
+    setItems(mergeLibraryPage(reconcile(error.rows as T[], current).shown, getItems()));
+  }
+
   async function loadOlder() {
     const next = cursor;
     if (!isActive() || !next || read) return;
@@ -162,7 +170,8 @@ export function createLibraryList<T extends LibraryRow>({
       setItems(mergeLibraryPage(reconcile(rows, current).shown, getItems()));
       publishOlder();
     } catch (error) {
-      if (isCurrent()) publishOlder(false, extractFunctionErrorMessage(error, `Failed to load older ${table}.`));
+      await keepUsable(error, current, isCurrent);
+      if (isCurrent()) publishOlder(false, `Couldn't load older ${table}.`);
     } finally {
       if (read === current) read = undefined;
     }
@@ -171,14 +180,18 @@ export function createLibraryList<T extends LibraryRow>({
   async function restoreCache(current: ListRead<T>, isCurrent: () => boolean) {
     try {
       const cached = await readListCache<T>(cacheKey);
-      if (!cached || !isCurrent()) return;
-      const { shown } = reconcile(cached.data, current);
+      // Rows already read from the server this session are at least as new.
+      if (!cached || !isCurrent() || useShellStore.getState().dataSyncStatus[table]?.checkedAt) return;
+      const { shown } = reconcile(cached.data.filter(row => isValidRow(table, row)), current);
       setItems(mergeLibraryPage(shown, getItems()));
       for (const row of shown) {
         if (!current.arrived.has(row.id)) current.known.set(row.id, row.updated_at);
       }
       if (cached.stale) markStaleKeys(cacheKey);
       else clearStaleKeys(cacheKey);
+      useShellStore.getState().markDataCached(table);
+      // A saved empty list is an answer; saved rows are already on screen.
+      if (!cached.data.length) setLoading(false);
     } catch {
       // A bad cached snapshot must not prevent a fresh read.
     }
@@ -202,7 +215,8 @@ export function createLibraryList<T extends LibraryRow>({
     }
     const openId = getSelected()?.id;
     if (!isCurrent() || !next || !openId || rows.some(row => row.id === openId)) return { rows, next };
-    const { data, error } = await selectLibraryItem<T>(table, ownerId, openId);
+    const { data, error } = await withDeadline((signal) =>
+      abortable(selectLibraryItem<T>(table, ownerId, openId), signal));
     if (error) throw error;
     return data ? { rows: rows.concat(data), next } : { rows, next, missingId: openId };
   }
@@ -254,7 +268,8 @@ export function createLibraryList<T extends LibraryRow>({
       unverified = true;
     } else {
       setPage(table);
-      setLoading(true);
+      // Only a list with nothing to show is loading; otherwise this is a refresh.
+      setLoading(!hasSnapshot(useShellStore.getState().dataSyncStatus[table]) && !getItems().length);
     }
     const current = startRead(unverified);
     const { setDataSyncError, beginDataSync, markDataSynced } = useShellStore.getState();
@@ -273,9 +288,8 @@ export function createLibraryList<T extends LibraryRow>({
       markDataSynced(table);
       clearStaleKeys(cacheKey);
     } catch (error) {
-      if (isCurrent()) {
-        setDataSyncError(table, extractFunctionErrorMessage(error, `Failed to load ${table}.`));
-      }
+      await keepUsable(error, current, isCurrent);
+      if (isCurrent()) setDataSyncError(table, ...describeReadFailure(table, error));
     } finally {
       if (read === current) read = undefined;
       if (isCurrent()) {

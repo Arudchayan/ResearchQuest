@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { SyncErrorNotice } from "../../components/layout/SyncErrorNotice";
 import { cacheKeyForList, closeListCacheConnection, writeListCache } from "../../lib/idbCache";
 import { useAppStore, useShellStore } from "../../store/appStore";
+import { supabase } from "../../lib/supabase";
 
 const error = { resource: "notes" as const, message: "Failed to load notes." };
 const owner = (id: string) => useAppStore.setState({ user: { id } as never, notes: [] });
@@ -66,4 +67,13 @@ it("offers a refresh and the last check time on a list without an error", () => 
 it("stays hidden on screens that only report errors", () => {
   const { container } = render(<SyncErrorNotice error={null} />);
   expect(container).toBeEmptyDOMElement();
+});
+
+it("offers the account action instead of a retry when access is refused", () => {
+  owner("me");
+  const signOut = vi.spyOn(supabase.auth, "signOut").mockResolvedValue({ error: null });
+  render(<SyncErrorNotice error={{ ...error, kind: "forbidden" }} />);
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+  expect(signOut).toHaveBeenCalledWith({ scope: "local" });
 });
