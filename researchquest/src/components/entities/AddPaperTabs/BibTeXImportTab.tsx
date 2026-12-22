@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Upload, AlertCircle, Loader, Plus } from "lucide-react";
 import type { BibTeXEntry, BibTeXWarnings } from "../../../utils/bibtexParser";
+import { displayAuthors } from "../../../utils/authorName";
 
 interface BibTeXImportTabProps {
   onFileSelect: (file: File) => void;
@@ -158,7 +159,7 @@ export function BibTeXImportTab({
                         </span>
                       )}
                     </p>
-                    <p className="text-sm text-text-secondary truncate">{entry.authors?.join(", ")}</p>
+                    <p className="text-sm text-text-secondary truncate">{displayAuthors(entry.authors ?? [])}</p>
                   </label>
                 </div>
               );

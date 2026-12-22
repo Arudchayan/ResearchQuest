@@ -260,6 +260,30 @@ describe("useIdeas research details", () => {
     expect(useAppStore.getState().ideas[0]).toEqual(saved);
   });
 
+  it("saves ratings and pins as column-only updates that keep updated_at", async () => {
+    const saved: Idea = { ...stored, pin_order: 2, priority_impact: 4 };
+    const builder = mockSupabaseClient.from.getMockImplementation()!();
+    builder.single.mockResolvedValueOnce({ data: saved, error: null });
+    mockSupabaseClient.from.mockReturnValueOnce(builder);
+
+    const { result } = renderHook(() => useIdeas("test-user-id"));
+    await act(async () => {
+      expect(await result.current.updateIdea("idea-1", { pin_order: 2, priority_impact: 4 }, "Developing")).toBe(true);
+    });
+
+    expect(builder.update).toHaveBeenCalledExactlyOnceWith({ priority_impact: 4, pin_order: 2 });
+    expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
+    expect(useAppStore.getState().ideas[0]?.updated_at).toBe(stored.updated_at);
+  });
+
+  it("rejects out-of-range ratings without writing", async () => {
+    const { result } = renderHook(() => useIdeas("test-user-id"));
+    await act(async () => {
+      expect(await result.current.updateIdea("idea-1", { priority_effort: 9 }, "Developing")).toBe(false);
+    });
+    expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
+  });
+
   it("reports a missing or deleted row as a failed rename", async () => {
     const { result } = renderHook(() => useIdeas("test-user-id"));
     await act(async () => {

@@ -1,4 +1,12 @@
 const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const UTC_MIDNIGHT_REGEX = /^(\d{4}-\d{2}-\d{2})T00:00:00(?:\.0+)?(?:Z|\+00(?::?00)?)$/;
+
+/**
+ * `tasks.due_date` is TIMESTAMPTZ but the app writes calendar days, which the
+ * database returns as UTC midnight. That value means the day, not the instant:
+ * read as an instant it is the previous day anywhere west of UTC.
+ */
+const calendarDay = (value: string) => value.replace(UTC_MIDNIGHT_REGEX, "$1");
 
 /**
  * Canonical "today" key (`YYYY-MM-DD`) — the single date authority (item 42).
@@ -30,11 +38,12 @@ export function todayKey(now: Date = new Date()): string {
 }
 
 export const parseDateInput = (
-  dateString: string | undefined | null,
+  value: string | undefined | null,
 ): Date | null => {
-  if (!dateString) {
+  if (!value) {
     return null;
   }
+  const dateString = calendarDay(value);
 
   if (DATE_ONLY_REGEX.test(dateString)) {
     const [year, month, day] = dateString.split("-").map(Number);
@@ -58,6 +67,12 @@ export const parseDateInput = (
 
   const parsed = new Date(dateString);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+/** A stored date as the `YYYY-MM-DD` a date input needs, or "" without one. */
+export const dateInputValue = (value: string | undefined | null): string => {
+  const parsed = parseDateInput(value);
+  return parsed ? todayKey(parsed) : "";
 };
 
 export const formatTimeUntil = (dateString: string) => {

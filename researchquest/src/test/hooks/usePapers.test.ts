@@ -370,11 +370,36 @@ describe("usePapers Hook", () => {
       });
 
       const { result } = renderHook(() => usePapers("test-user-id"));
-      const searchResult = await result.current.searchPaperByDOI(
-        "10.48550/arXiv.1706.03762",
-      );
+      await expect(
+        result.current.searchPaperByDOI("10.48550/arXiv.1706.03762"),
+      ).rejects.toThrow("DOI lookup returned a different paper");
+    });
 
-      expect(searchResult).toBeNull();
+    it("keeps no-match, outage and server errors distinct", async () => {
+      const failure = (status: number, code: string, message: string) => ({
+        data: null,
+        error: {
+          message: "Edge Function returned a non-2xx status code",
+          context: new Response(JSON.stringify({ error: { code, message } }), { status }),
+        },
+      });
+      const { result } = renderHook(() => usePapers("test-user-id"));
+
+      mockSupabaseClient.functions.invoke.mockResolvedValue(
+        failure(404, "NOT_FOUND", "Paper not found"),
+      );
+      await expect(result.current.searchPaperByDOI("10.1234/none")).resolves.toBeNull();
+
+      mockSupabaseClient.functions.invoke.mockResolvedValue(
+        failure(429, "RATE_LIMITED", "Too many requests"),
+      );
+      await expect(result.current.searchPaperByDOI("10.1234/none")).rejects.toThrow("Too many requests");
+
+      mockSupabaseClient.functions.invoke.mockResolvedValue({
+        data: null,
+        error: { message: "Failed to send a request to the Edge Function" },
+      });
+      await expect(result.current.searchPapersByQuery("quantum")).rejects.toThrow(/unavailable right now/);
     });
 
     it("should search papers by query", async () => {
@@ -395,7 +420,7 @@ describe("usePapers Hook", () => {
 
       const searchResults = await result.current.searchPapersByQuery("quantum");
 
-      expect(searchResults).toEqual(mockSearchResults);
+      expect(searchResults).toEqual({ papers: mockSearchResults, nextOffset: null });
     });
   });
 });

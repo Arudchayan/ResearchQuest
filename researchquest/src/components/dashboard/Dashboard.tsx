@@ -60,6 +60,7 @@ const formatCount = (count: number, singular: string) =>
   `${count} ${count === 1 ? singular : `${singular}s`}`;
 
 import ResearchGoals from "./ResearchGoals";
+import { displayAuthors } from "../../utils/authorName";
 
 interface SectionIndexProps {
   number: string;
@@ -519,7 +520,7 @@ export function Dashboard() {
                 <div className="min-w-0">
                   <h3 className="truncate font-medium text-text-primary">{paper.title}</h3>
                   <p className="mt-0.5 truncate text-small text-text-secondary">
-                    {paper.authors?.join(", ") || "Unknown Author"}
+                    {displayAuthors(paper.authors ?? []) || "Unknown Author"}
                   </p>
                 </div>
               </DashboardItem>
