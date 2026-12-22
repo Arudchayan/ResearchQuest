@@ -270,10 +270,10 @@ export function useTasks(
         awardXPAndNotify(uid, XP_REWARDS.COMPLETE_TASK, "complete_task");
       }
     },
-    onError: (op, _err, setError) => {
+    onError: (op, _err, setError, toastOptions) => {
       const message = TASK_ERROR_MESSAGE[op];
       setError(message);
-      toast.error(message);
+      toast.error(message, toastOptions);
     },
   });
 
