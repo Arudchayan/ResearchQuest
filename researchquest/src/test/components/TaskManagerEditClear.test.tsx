@@ -103,15 +103,25 @@ describe("TaskManager edit-clear", () => {
     );
   });
 
-  it("shows and keeps a deadline the database returns as UTC midnight", async () => {
-    resetApp([fakeTask({ due_date: "2026-05-01T00:00:00+00:00" })]);
+  it.each(["2026-05-01T00:00:00+00:00", "2026-05-01T15:30:00+00:00"])("does not rewrite an unchanged deadline %s", async (due_date) => {
+    resetApp([fakeTask({ due_date })]);
     render(<TaskManager />);
 
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(await screen.findByLabelText("Due Date")).toHaveValue("2026-05-01");
     submitDialogForm();
 
-    expect(updateTaskMock).toHaveBeenCalledWith("task-1", expect.objectContaining({ due_date: "2026-05-01" }));
+    expect(updateTaskMock).toHaveBeenCalledTimes(1);
+    expect(updateTaskMock.mock.calls[0]?.[1]).not.toHaveProperty("due_date");
+  });
+
+  it("sends a deliberately changed deadline", async () => {
+    resetApp([fakeTask({ due_date: "2026-05-01T15:30:00+00:00" })]);
+    render(<TaskManager />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(await screen.findByLabelText("Due Date"), { target: { value: "2026-05-03" } });
+    submitDialogForm();
+    expect(updateTaskMock).toHaveBeenCalledWith("task-1", expect.objectContaining({ due_date: "2026-05-03" }));
   });
 
 const UUID_A = "11111111-1111-4111-8111-111111111111";
@@ -174,7 +184,6 @@ const UUID_B = "22222222-2222-4222-8222-222222222222";
       expect.objectContaining({
         title: "Write report",
         description: "Draft v1",
-        due_date: "2026-05-01",
         project_id: null,
       }),
     );
@@ -215,7 +224,7 @@ const UUID_B = "22222222-2222-4222-8222-222222222222";
   });
 
   it("keeps a stale checklist edit in the dialog instead of claiming it saved", async () => {
-    const original = fakeTask({ subtasks: [{ id: "step", title: "Old", done: false }] });
+    const original = fakeTask({ due_date: "2026-05-01T15:30:00+00:00", subtasks: [{ id: "step", title: "Old", done: false }] });
     resetApp([original]);
     render(<TaskManager />);
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
@@ -227,6 +236,7 @@ const UUID_B = "22222222-2222-4222-8222-222222222222";
     expect(saveChecklistMock).toHaveBeenCalledWith(original, expect.objectContaining({
       subtasks: [{ id: "step", title: "My unsaved edit", done: false }],
     }));
+    expect(saveChecklistMock.mock.calls[0]?.[1]).not.toHaveProperty("due_date");
     expect(updateTaskMock).not.toHaveBeenCalled();
   });
 
