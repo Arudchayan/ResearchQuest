@@ -1,5 +1,7 @@
 import { useEffect, useCallback, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
+import { toast } from "sonner";
+import { useAppStore } from "../../store/appStore";
 import { CitationPicker } from "./CitationPicker";
 import { TopicReturn } from "../topics/TopicReturn";
 import { TopicSelector } from "../topics/TopicSelector";
@@ -22,6 +24,7 @@ import { ConflictNotice, DraftNotice } from "./sub-components/EditorNotices";
 import { EditorFooter } from "./sub-components/EditorFooter";
 import { LinkDialog } from "./sub-components/LinkDialog";
 import EditorContent from "./sub-components/EditorContent";
+import { LinkedPapers } from "./sub-components/LinkedPapers";
 import { jumpToLine } from "./sub-components/SectionLinks";
 
 interface MarkdownEditorProps {
@@ -109,6 +112,15 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
     if (dirtyRef.current) void saveNoteRef.current();
   }, []);
 
+  const removePaperLink = async (paperId: string) => {
+    const note = useAppStore.getState().selectedNote;
+    if (!note) return;
+    // An evidence clip still waiting for its save must not link it again.
+    pendingClips.current = pendingClips.current.filter((entry) => entry.noteId !== note.id || entry.paperId !== paperId);
+    const removed = await updateNote(note.id, { linked_entity_ids: (note.linked_entity_ids ?? []).filter((id) => id !== paperId) });
+    if (removed) toast.success("Paper link removed. The note’s text is unchanged.");
+  };
+
   // Scoped to the editor: Ctrl/Cmd+S saves immediately instead of the
   // browser's Save Page dialog. Formatting/view shortcuts all use Shift.
   const handleEditorKeyDown = useCallback((event: React.KeyboardEvent) => {
@@ -170,6 +182,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
 
        <div className="border-b border-border-subtle bg-bg-surface px-4 py-3 sm:px-6 sm:py-4">
         <TopicSelector entityId={selectedNote.id} entityType="note" />
+        <LinkedPapers ids={selectedNote.linked_entity_ids ?? []} onRemove={(id) => void removePaperLink(id)} />
       </div>
 
        <EditorContent
