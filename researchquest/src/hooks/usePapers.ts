@@ -385,12 +385,12 @@ export interface CreatePapersOptions {
 
 /**
  * A failed batch saved nothing it reported. Adopt the rows that did commit,
- * and after a definite rejection insert the rest one at a time so one bad row
- * does not sink the others.
+ * and when a row's own data was refused (SQLSTATE class 22 or 23) insert the
+ * rest one at a time so one bad row does not sink the others.
  */
 async function recoverBatch(
   payloads: PaperInsertPayload[],
-  rejected: boolean,
+  badRow: boolean,
   userId: string,
 ): Promise<Paper[]> {
   const saved: Paper[] = [];
@@ -403,7 +403,7 @@ async function recoverBatch(
       .in("id", ids);
     saved.push(...((found.data ?? []) as Paper[]));
   }
-  if (!rejected) return saved;
+  if (!badRow) return saved;
   for (const payload of payloads) {
     if (saved.some((paper) => paper.id === payload.id)) continue;
     const { data } = await supabase.from("papers").insert(payload).select().single();
@@ -712,7 +712,7 @@ export function usePapers(userId: string | undefined) {
 
       if (createError) {
         logger.error("Failed to insert papers batch", createError);
-        data = await recoverBatch(validPapers, Boolean(createError.code), userId);
+        data = await recoverBatch(validPapers, /^2[23]/.test(createError.code ?? ""), userId);
       }
 
       let failedCount = 0;
