@@ -7,9 +7,11 @@ import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 
 // Mock dependencies
 const mockExportData = vi.fn();
+const totals = vi.hoisted(() => ({ records: 1, connections: 0, quests: 0, projects: 0, milestones: 0 }));
 vi.mock("../../utils/export", () => ({
   exportData: vi.fn(async (data: unknown) => {
     mockExportData(data);
+    return { unverified: false, health: { verified: true, counts: [0, 1, 0, 0], totals } };
   }),
 }));
 
@@ -171,7 +173,7 @@ describe("DataManagementDialog", () => {
     useLibraryPagingStore.getState().setPage("notes", {
       loadOlder: vi.fn(), loading: false, done: false, error: null,
     });
-    mockHeadCount.mockImplementation(async (table) => ({ count: table === "notes" ? 2 : null, error: null }));
+    mockHeadCount.mockImplementation(async (table) => ({ count: table === "notes" ? 2 : 0, error: null }));
     mockReadOwnedRows.mockResolvedValue(allNotes);
 
     render(<DataManagementDialog open={true} onClose={onClose} />);
@@ -191,7 +193,7 @@ describe("DataManagementDialog", () => {
     useLibraryPagingStore.getState().setPage("notes", {
       loadOlder: vi.fn(), loading: false, done: false, error: null,
     });
-    mockHeadCount.mockImplementation(async (table) => ({ count: table === "notes" ? 2 : null, error: null }));
+    mockHeadCount.mockImplementation(async (table) => ({ count: table === "notes" ? 2 : 0, error: null }));
     render(<DataManagementDialog open={true} onClose={onClose} />);
     const download = screen.getByRole("button", { name: /Download Backup/ });
     await waitFor(() => expect(download).toHaveTextContent("(2 records)"));
@@ -477,5 +479,41 @@ describe("DataManagementDialog", () => {
     expect(screen.queryByText("Reading your records and connections…")).not.toBeInTheDocument();
     await user.click(retry);
     await waitFor(() => expect(mockExportData).toHaveBeenCalledTimes(1));
+  });
+
+  const linkCounts = (perTable: Record<string, number | null>) => mockHeadCount.mockImplementation(async (table) => ({
+    count: perTable[table] ?? 0, error: perTable[table] === null ? new Error("offline") : null,
+  }));
+
+  it("shows record and connection totals separately", async () => {
+    linkCounts({ topic_notes: 4, topic_papers: 2, topic_ideas: 1 });
+    useAppStore.setState({ notes: [{ id: "n1" }, { id: "n2" }] });
+    render(<DataManagementDialog open onClose={onClose} />);
+    expect(await screen.findByText("2 selected research records · 7 topic connections")).toBeInTheDocument();
+  });
+
+  it("says when a count is unknown instead of showing zero", async () => {
+    linkCounts({ topic_notes: 4, topic_papers: null, research_goals: null });
+    render(<DataManagementDialog open onClose={onClose} />);
+    expect(await screen.findByText("1 selected research records · topic connection count unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Count unavailable, so not in the total: Research goals.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Download Backup/ })).toHaveTextContent("(at least 1 records)");
+  });
+
+  it.each([
+    [0, "true"],
+    [3, "false"],
+  ])("with nothing selected and %i connections the download is disabled: %s", async (links, disabled) => {
+    linkCounts({ topic_notes: links });
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+    await user.click(screen.getByRole("checkbox", { name: /Profile and progress/ }));
+    await user.click(screen.getByRole("checkbox", { name: /Notes/ }));
+    const download = screen.getByRole("button", { name: /Download Backup/ });
+    await waitFor(() => expect(download).toHaveAttribute("aria-disabled", disabled));
+    await user.click(download);
+    expect(mockExportData.mock.calls.length).toBe(disabled === "true" ? 0 : 1);
+    expect(screen.queryByText(/^Nothing to back up/) !== null).toBe(disabled === "true");
+    expect(screen.queryByText(/^Connections only:/) !== null).toBe(disabled === "false");
   });
 });

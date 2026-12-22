@@ -360,3 +360,24 @@ describe("idea brief export with evaluation criteria", () => {
     expect(row).toContain("AUC above 0.9,No gain over baseline,2026-05-01");
   });
 });
+
+it("reports totals that agree with the sections written to the file", async () => {
+  const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:backup");
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  try {
+    const link = (id: string) => ({ id, user_id: "u", topic_id: "t" });
+    const health = downloadBackup({
+      user: null, notes: mockNotes, papers: [], ideas: [], tasks: [], topics: [],
+      topicNotes: ["a", "b", "c", "d"].map((id) => ({ ...link(id), note_id: id })),
+      topicPapers: ["e", "f"].map((id) => ({ ...link(id), paper_id: id })),
+      topicIdeas: [{ ...link("g"), idea_id: "g" }],
+    });
+    const file = JSON.parse(await (createObjectURL.mock.calls[0]![0] as Blob).text());
+    expect(health.totals).toMatchObject({ records: 2, connections: 7 });
+    expect(file.notes).toHaveLength(2);
+    expect(file.topicNotes.length + file.topicPapers.length + file.topicIdeas.length).toBe(7);
+  } finally {
+    createObjectURL.mockRestore();
+    click.mockRestore();
+  }
+});

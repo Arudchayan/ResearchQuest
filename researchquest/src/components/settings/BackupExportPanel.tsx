@@ -1,17 +1,23 @@
 import { Download, Loader2 } from "lucide-react";
 import { isDemoMode } from "../../lib/supabase";
 import { EntityCheckboxes } from "./EntityCheckboxes";
-import { ENTITY_KEYS, type Counts } from "./backupEntities";
+import { countLabel, ENTITY_KEYS, labels, type Counts } from "./backupEntities";
 import type { useBackupExport } from "./useBackupExport";
 
 interface BackupExportPanelProps {
   backup: ReturnType<typeof useBackupExport>;
   counts: Counts;
+  /** Topic links that will be exported; `null` when not known. */
+  connections: number | null;
 }
 
-export function BackupExportPanel({ backup, counts }: BackupExportPanelProps) {
+export function BackupExportPanel({ backup, counts, connections }: BackupExportPanelProps) {
   const { selection, setSelection, busy } = backup;
   const records = ENTITY_KEYS.reduce((total, key) => total + (selection[key] ? counts[key] ?? 0 : 0), 0);
+  const unknown = ENTITY_KEYS.filter((key) => selection[key] && counts[key] === null);
+  const nothingElse = records === 0 && unknown.length === 0 && !selection.user;
+  const empty = nothingElse && connections === 0;
+  const linksOnly = nothingElse && (connections ?? 0) > 0;
   return <>
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
       <section className="rounded-surface border border-border-subtle bg-bg-elevated p-4">
@@ -20,8 +26,10 @@ export function BackupExportPanel({ backup, counts }: BackupExportPanelProps) {
           Your download contains the selected records below{selection.user ? ", your profile and progress" : ""}, plus all topic connections stored for this account.{isDemoMode && Object.values(selection).every(Boolean) ? " Full demo backups also include Projects and Milestones." : ""}
         </p>
         <p className="mt-3 font-mono text-small tabular-nums text-text-primary">
-          {records} selected research records
+          {records} selected research records · {connections === null ? "topic connection count unavailable" : countLabel(connections, "topic connection", "topic connections")}
         </p>
+        {unknown.length > 0 && <p className="mt-1 text-small text-text-secondary">Count unavailable, so not in the total: {unknown.map((key) => labels[key]).join(", ")}.</p>}
+        {linksOnly && <p className="mt-1 text-small text-text-primary">Connections only: no records or profile. They restore only where the topic and the linked record already exist.</p>}
       </section>
       <EntityCheckboxes counts={counts} selection={selection} suffix="included" onChange={(key, checked) => setSelection((current) => ({ ...current, [key]: checked }))} />
       <label className="flex min-h-12 items-center gap-3 rounded-control border border-border-subtle bg-bg-base p-3 text-small has-checked:border-border-strong has-checked:bg-bg-elevated">
@@ -36,10 +44,11 @@ export function BackupExportPanel({ backup, counts }: BackupExportPanelProps) {
     </div>
     <div className="flex shrink-0 flex-col items-end justify-end gap-3 border-t border-border-subtle px-4 py-3 sm:flex-row sm:items-center sm:px-6">
       <p role="alert" className="w-full text-small text-destructive empty:sr-only sm:flex-1">{backup.message}</p>
-      <p role="status" className="w-full text-small text-text-secondary empty:sr-only sm:flex-1">{backup.progress || backup.notice}</p>
-      <button type="button" aria-disabled={busy} onClick={() => void backup.run()} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus aria-disabled:cursor-not-allowed aria-disabled:opacity-50">
+      <p role="status" className="w-full text-small text-text-secondary empty:sr-only sm:flex-1">{backup.status}</p>
+      {empty && <p id="backup-empty" className="w-full text-small text-text-primary sm:flex-1">Nothing to back up: there are no records in this selection, no profile and no topic connections. Select a record type or Profile and progress.</p>}
+      <button type="button" aria-disabled={busy || empty} aria-describedby={empty ? "backup-empty" : undefined} onClick={() => { if (!empty) void backup.run(); }} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus aria-disabled:cursor-not-allowed aria-disabled:opacity-50">
         {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
-        Download Backup <span className="font-mono tabular-nums">({records} records)</span>
+        Download Backup <span className="font-mono tabular-nums">({linksOnly ? "connections only" : `${unknown.length ? "at least " : ""}${records} records`})</span>
       </button>
     </div>
   </>;

@@ -20,7 +20,7 @@ import { ErrorFallback } from "../ui/ErrorFallback";
 import { DeviceCopies } from "./DeviceCopies";
 import { BackupExportPanel } from "./BackupExportPanel";
 import { EntityCheckboxes } from "./EntityCheckboxes";
-import { useBackupExport } from "./useBackupExport";
+import { useBackupExport, useConnectionCount } from "./useBackupExport";
 import { countLabel, ENTITY_KEYS, labels, type Counts, type EntityKey, type Selection } from "./backupEntities";
 
 const tableForEntity = (key: (typeof ENTITY_KEYS)[number]) => key === "researchGoals" ? "research_goals" as const : key;
@@ -198,6 +198,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
     return () => { canceled = true; };
   }, [open, user?.id, importResult]);
 
+  const connectionCount = useConnectionCount(open && activeTab === "export", user?.id);
   const knownGoalCount = goalCount?.owner === user?.id ? goalCount?.count : undefined;
   const pagedCount = (key: PagedKey, loaded: number) => serverCounts[key] ?? (partialTables.includes(key) ? null : loaded);
   const exportCounts: Counts = { notes: pagedCount("notes", notes.length), papers: pagedCount("papers", papers.length), ideas: pagedCount("ideas", ideas.length), tasks: tasks.length, topics: Object.keys(topics).length, researchGoals: knownGoalCount ?? null };
@@ -445,7 +446,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
       <Tabs.Root value={activeTab} onValueChange={setActiveTab} className="flex min-h-0 flex-1 flex-col"><Tabs.List aria-label="Data management actions" className="flex shrink-0 gap-4 overflow-x-auto border-b border-border-subtle px-4 pt-3 sm:px-6">{([["export", "Export Data"], ["import", "Import Data"], ["health", "Backup health"], ["clear", "Clear data"], ["device", "This device"]] as const).map(([value, label]) => <Tabs.Trigger key={value} value={value} className="border-b-2 border-transparent px-1 pb-3 text-small font-medium text-text-secondary outline-hidden transition-colors data-[state=active]:border-primary-500 data-[state=active]:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">{label}</Tabs.Trigger>)}</Tabs.List>
         <div className={activeTab === "export" && !panelError ? "flex min-h-0 flex-1 flex-col" : "min-h-0 overflow-y-auto p-4 sm:p-6"}>{panelError || <>
           <Tabs.Content value="export" className="min-h-0 flex-1 outline-hidden data-[state=active]:flex data-[state=active]:flex-col">
-            <BackupExportPanel backup={backupExport} counts={exportCounts} />
+            <BackupExportPanel backup={backupExport} counts={exportCounts} connections={connectionCount} />
           </Tabs.Content>
           <Tabs.Content value="import" className="space-y-5 outline-hidden">
             <p role="alert" className="empty:sr-only text-small text-destructive">{validationMessage}</p>

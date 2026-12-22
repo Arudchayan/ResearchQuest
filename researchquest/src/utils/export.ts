@@ -204,7 +204,18 @@ export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRest
     throw new Error(`This backup exceeds the ${MAX_FILE_SIZE_BYTES / (1024 * 1024)} MiB restore limit. Keep your original workspace for full recovery. Choosing fewer record types creates a partial backup and may omit linked records.`);
   }
   downloadFile(blob, filename, "application/json");
-  return summarizeBackup(exportPayload);
+  return { ...summarizeBackup(exportPayload), totals: backupTotals(exportPayload) };
+}
+
+/** What is in a finished backup file, counted from the rows written to it. */
+function backupTotals(data: ExportData) {
+  return {
+    records: MANIFEST_KEYS.reduce((sum, key) => sum + (data[key]?.length ?? 0), 0),
+    connections: data.topicNotes.length + data.topicPapers.length + data.topicIdeas.length,
+    quests: data.topicQuests?.length ?? 0,
+    projects: data.researchProjects?.length ?? 0,
+    milestones: data.researchMilestones?.length ?? 0,
+  };
 }
 
 export function convertPapersToMarkdown(papers: Paper[]): string {
