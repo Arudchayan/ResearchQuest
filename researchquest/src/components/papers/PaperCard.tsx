@@ -67,7 +67,7 @@ export const PaperCard = React.memo(function PaperCard({
               checked={selected}
               onChange={() => onToggle(paper.id)}
               aria-label={`Select paper: ${displayTitle}`}
-              className="h-5 w-5 cursor-pointer accent-primary-500 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+              className="h-5 w-5 cursor-pointer focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             />
           </label>
         ) : (
