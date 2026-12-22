@@ -398,3 +398,53 @@ test("Deep Research screens sources, synthesizes the kept ones and saves only on
   await expect(details.getByRole("heading", { name: "Deep Research Insights" })).toHaveCount(1);
   await expect(details.getByText("1 excluded during screening", { exact: false })).toBeVisible();
 });
+
+test("Deep Research results page, save to the library, link a keyword and export a receipt", async ({
+  page,
+}) => {
+  const title = "Results experience";
+  await gotoDemoView(page, "/ideas");
+  await createIdea(page, title);
+  const details = await openIdea(page, title);
+  await details.getByRole("button", { name: "Deep research", exact: true }).click();
+  const panel = details.getByRole("region", { name: "Deep research" });
+
+  await panel.getByLabel("From year (optional)").fill("2022");
+  await panel.getByLabel("Through year (optional)").fill("2015");
+  await panel.getByRole("button", { name: "Search sources" }).click();
+  await expect(panel.getByText("Through year must not be before the from year.")).toBeVisible();
+  await expect(panel.getByRole("list", { name: "Search results" })).toHaveCount(0);
+
+  await panel.getByLabel("From year (optional)").fill("2018");
+  await panel.getByLabel("Through year (optional)").fill("2021");
+  await panel.getByRole("button", { name: "Search sources" }).click();
+  await expect(panel.getByText("Showing works published 2018–2021.")).toBeVisible();
+  const rows = panel.getByRole("list", { name: "Search results" }).getByRole("listitem");
+  await expect(rows).toHaveCount(1);
+
+  await panel.getByRole("button", { name: "Load more" }).click();
+  await expect(rows).toHaveCount(3);
+  await expect(panel.getByText("End of results: there are no more for this search.")).toBeVisible();
+
+  await panel.getByRole("checkbox", { name: "Demo record: dense passage retrieval" }).check();
+  await panel.getByRole("button", { name: "Add 2 selected to library" }).click();
+  await expect(panel.getByText("1 added to your library, 1 already there. Linked to this idea.")).toBeVisible();
+  await expect(details.getByRole("link", { name: "Demo record: dense passage retrieval" })).toBeVisible();
+
+  await panel.getByRole("button", { name: /^Review \d+ keyword/ }).click();
+  await panel.getByRole("checkbox", { name: "reproducible research" }).check();
+  await panel.getByRole("button", { name: "Link 1 topic(s)" }).click();
+  await page.getByRole("button", { name: "Create and link" }).click();
+  await expect(panel.getByText("1 topic(s) linked to this idea.")).toBeVisible();
+  await expect(details.getByRole("button", { name: "Remove reproducible research" })).toBeVisible();
+
+  const downloadPromise = page.waitForEvent("download");
+  await panel.getByRole("button", { name: "Export search receipt" }).click();
+  const receipt = JSON.parse(await readFile((await (await downloadPromise).path()) as string, "utf8"));
+  expect(receipt.filters.applied).toEqual({ fromYear: 2018, toYear: 2021 });
+  expect(receipt.results.map((r: { sourceId: string }) => r.sourceId)).toEqual([
+    "demo-rag",
+    "demo-dense",
+    "demo-reproducibility",
+  ]);
+});
