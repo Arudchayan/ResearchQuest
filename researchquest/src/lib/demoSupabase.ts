@@ -755,6 +755,15 @@ class DemoQuery {
         return { data: null, count: 0, error: { code: "23503", message: "Milestone project not found" } };
       }
       const tableRows = (tables[this.tableName] ??= []);
+      // Mirror the milestone primary key before changing any rows in a batch.
+      if (this.tableName === "research_milestones" && this.operation === "insert") {
+        const ids = new Set(tableRows.map((row) => row.id));
+        for (const { id } of this.insertRows) {
+          if (id == null) continue;
+          if (ids.has(id)) return { data: null, count: 0, error: { code: "23505", message: "Milestone ID already exists" } };
+          ids.add(id);
+        }
+      }
       const inserted: Row[] = [];
       const conflictColumns = (this.onConflict ?? "id")
         .split(",")
