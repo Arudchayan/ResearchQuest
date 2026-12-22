@@ -318,4 +318,20 @@ describe("IdeaDetailView deep research", () => {
     expect(toastSuccess).not.toHaveBeenCalled();
     expect(screen.queryByText("late")).not.toBeInTheDocument();
   });
+
+  it("keeps the results after a failed save and retries without searching again", async () => {
+    invoke.mockResolvedValue(searchResponse());
+    appendResearch.mockRejectedValueOnce(new Error("Network down."));
+    renderIdea("Original");
+    await startSearch();
+    await userEvent.click(await screen.findByRole("button", { name: "Save source list" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not saved: Network down.");
+    expect(screen.getByRole("checkbox", { name: "Known paper" })).toBeChecked();
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry save" }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(appendResearch).toHaveBeenCalledTimes(2);
+    expect(appendResearch.mock.calls[1]).toEqual(appendResearch.mock.calls[0]);
+  });
 });

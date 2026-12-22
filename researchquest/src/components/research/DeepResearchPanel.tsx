@@ -63,6 +63,7 @@ export default function DeepResearchPanel({
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
   const [synthesis, setSynthesis] = useState<DeepResearchSynthesis | null>(null);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   // The only request allowed to change the panel. Cancel and unmount clear it.
   const run = useRef<AbortController | null>(null);
   const panel = useRef<HTMLElement>(null);
@@ -122,6 +123,7 @@ export default function DeepResearchPanel({
     if (!text || busy || saving) return;
     setFound(null);
     setSynthesis(null);
+    setSaveError("");
     setExcluded(new Set());
     const result = await request<DeepResearchData>("search", { query: text, synthesize: false });
     if (!result) return;
@@ -157,18 +159,21 @@ export default function DeepResearchPanel({
   const save = async () => {
     if (!draft || saving || editing) return;
     setSaving(true);
+    setSaveError("");
     try {
       await onSave(formatDeepResearchBlock(draft));
       toast.success("Research added to the description");
       onClose();
     } catch (error) {
+      // The draft stays on screen, so saving again needs no new search.
       logger.error("Deep research save failed", error);
-      toast.error(error instanceof Error ? error.message : "Research was not saved.");
+      setSaveError(error instanceof Error ? error.message : "Research was not saved.");
       setSaving(false);
     }
   };
 
   const toggle = (id: string) => {
+    setSaveError("");
     setExcluded((current) => {
       const next = new Set(current);
       if (!next.delete(id)) next.add(id);
@@ -188,7 +193,7 @@ export default function DeepResearchPanel({
   const saveControls = (label: string) => (
     <>
       <Button type="button" size="sm" onClick={() => void save()} disabled={saving || editing || selected.length === 0}>
-        {saving ? "Saving…" : label}
+        {saving ? "Saving…" : saveError ? "Retry save" : label}
       </Button>
       {editing && (
         <p className="text-caption text-text-tertiary">Finish editing the idea before saving.</p>
@@ -267,6 +272,12 @@ export default function DeepResearchPanel({
         </div>
       )}
 
+      {saveError && (
+        <p role="alert" className="text-small text-text-secondary">
+          Not saved: {saveError} Your results are still here.
+        </p>
+      )}
+
       {found && phase === "results" && papers.length > 0 && (
         <>
           <ScreeningList papers={papers} excluded={excluded} onToggle={toggle} />
@@ -298,6 +309,7 @@ export default function DeepResearchPanel({
               disabled={saving}
               onClick={() => {
                 setSynthesis(null);
+                setSaveError("");
                 setPhase("results");
               }}
             >
