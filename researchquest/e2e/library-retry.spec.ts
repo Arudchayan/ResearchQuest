@@ -54,7 +54,7 @@ test("Papers stays usable during a failed refresh and retries in place", async (
   await retryPage.addInitScript(() => sessionStorage.setItem("failPapersRead", "1"));
   await gotoDemoView(retryPage, "/papers");
   const paper = retryPage.getByRole("heading", { name: title });
-  const error = retryPage.getByRole("alert").filter({ hasText: "Paper refresh unavailable" });
+  const error = retryPage.getByRole("alert").filter({ hasText: "Failed to load papers." });
   await expect(error).toBeVisible();
   await expect(paper).toBeVisible();
 
