@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./demoNetwork";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { enableDemoMode, gotoDemoView, seededTopicDetailHeading } from "./a11y";
