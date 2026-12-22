@@ -54,9 +54,10 @@ import {
   type LearningTaskDraft,
 } from "./learningHandoff";
 import { ATLAS_ORIGIN, atlasCourseLabel, atlasCourseSlug, savedAtlasLessonUrl } from "./savedLessonLink";
+import { consumeComposeIntent } from "../../lib/composeIntent";
 import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { useTodayPlanStore } from "../../store/todayPlanStore";
-import { todayKey } from "../../utils/time";
+import { dateInputValue, todayKey } from "../../utils/time";
 
 const NO_PINS: string[] = [];
 
@@ -218,6 +219,11 @@ export function TaskManager() {
     const applyRoute = () => {
       const url = new URL(window.location.href);
       setFilter(taskFilterFromUrl(url));
+      if (consumeComposeIntent(url)) {
+        taskFocus.remember(null);
+        setShowAddModal(true);
+        return;
+      }
       const draft = readLearningTaskHandoff(url);
       if (!draft) return;
       window.history.replaceState(window.history.state, "", clearLearningTaskHandoff(url));
@@ -457,7 +463,7 @@ export function TaskManager() {
     setFormDescription(task.description || "");
     setFormPriority(task.priority);
     setFormCategory((task.category as TaskCategory) || UNASSIGNED);
-    setFormDueDate(task.due_date || "");
+    setFormDueDate(dateInputValue(task.due_date));
     setFormProjectId(task.project_id || "");
   };
 
