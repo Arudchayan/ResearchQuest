@@ -3,6 +3,7 @@ import { supabase } from "../lib/supabase";
 import { useAppStore } from "../store/appStore";
 import { deriveTitleFromMarkdown } from "../utils/text";
 import { logger } from "../utils/logger";
+import { TOPIC_LINKS_CHANGED } from "../lib/topicLinkEvents";
 
 export interface RelatedItem {
   id: string;
@@ -138,7 +139,8 @@ export function useRelatedItems(
   const ideas = useAppStore((state) => state.ideas);
   const topics = useAppStore((state) => state.topics);
 
-  const fetchRelatedLinks = useCallback(async () => {
+  /** `quiet` keeps the current list on screen while it is re-read. */
+  const fetchRelatedLinks = useCallback(async (quiet = false) => {
     const requestId = ++latestRequest.current;
     const isCurrent = () => latestRequest.current === requestId;
     const publish = (result: RelatedLinksResult) => {
@@ -157,7 +159,7 @@ export function useRelatedItems(
       return;
     }
 
-    setLoadingKey(requestKey);
+    if (!quiet) setLoadingKey(requestKey);
 
     try {
       publish(await loadRelatedLinks(entityId, entityType, userId));
@@ -172,7 +174,10 @@ export function useRelatedItems(
   // Cleanup supersedes any in-flight request so its completion is ignored.
   useEffect(() => {
     void fetchRelatedLinks();
+    const onTopicLinksChanged = () => void fetchRelatedLinks(true);
+    window.addEventListener(TOPIC_LINKS_CHANGED, onTopicLinksChanged);
     return () => {
+      window.removeEventListener(TOPIC_LINKS_CHANGED, onTopicLinksChanged);
       latestRequest.current++;
     };
   }, [fetchRelatedLinks]);
@@ -259,6 +264,6 @@ export function useRelatedItems(
     error: current.failed,
     /** Types that could not be read while the rest loaded (a partial result). */
     unavailableTypes: current.unavailableTypes,
-    refresh: fetchRelatedLinks,
+    refresh: () => fetchRelatedLinks(),
   };
 }
