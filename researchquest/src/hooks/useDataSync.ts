@@ -5,23 +5,16 @@ import {
   clearStaleKeys,
   isDeletedAccount,
   isKnownDeletedAccount,
-  markStaleKeys,
-  readListCache,
   subscribeDeletedAccounts,
   DELETION_STORAGE_PREFIX,
-  writeListCache,
 } from "../lib/idbCache";
-import { compareNewestLibraryRows, continuationAfterPage, mergeLibraryPage, type LibraryContinuation } from "../lib/libraryContinuation";
+import { createLibraryList, type LibraryRow } from "../lib/libraryList";
 import { useLibraryPagingStore } from "../store/libraryPagingStore";
-import { GATEWAY_DEFAULT_LIMIT, listWithGatewayFallback, selectLibraryRows } from "../lib/apiGateway";
 import { useLibraryStore } from "../store/libraryStore";
 import { useShellStore } from "../store/shellStore";
-import { sortByUpdatedAt } from "../utils/sort";
-import { dedupeById, preferNewerByUpdatedAt } from "../utils/collections";
 import { activityBounds } from "../utils/activity";
 import { useActivityStore } from "../store/activityStore";
 import { todayKey } from "../utils/time";
-import { extractFunctionErrorMessage } from "../utils/errors";
 import type { Note, Paper, Idea } from "../types/database";
 
 const LIBRARY_RESOURCES = ["notes", "papers", "ideas"] as const;
@@ -42,8 +35,6 @@ export function useDataSync(userId: string | undefined) {
       setSelectedIdea,
     } = useLibraryStore.getState();
     const {
-      setDataSyncError,
-      clearDataSyncError,
       clearDataSyncErrors,
       setFocusSessionSecondsToday,
       setXpToday,
@@ -51,8 +42,7 @@ export function useDataSync(userId: string | undefined) {
     let closed = false;
     setFocusSessionSecondsToday(0);
 
-    const { setPage, resetPages } = useLibraryPagingStore.getState();
-    const inFlightDeletes: Partial<Record<LibraryResource, Set<string>>> = {};
+    const { resetPages } = useLibraryPagingStore.getState();
     resetPages();
     const changedOwner = previousOwner.current !== undefined && previousOwner.current !== userId;
     previousOwner.current = userId;
@@ -92,181 +82,31 @@ export function useDataSync(userId: string | undefined) {
     recheckDeletion();
 
     const ownerId = userId;
-    const cursors: Partial<Record<LibraryResource, LibraryContinuation | null>> = {};
-    const ideaEvents: { current?: Map<string, Idea> } = {};
-    const startList = <T extends LibraryContinuation & { user_id: string }>(
-      table: LibraryResource,
-      opts: {
-        firstPageEvents?: { current?: Map<string, T> };
-        getItems: () => T[];
-        getSelectedId: () => string | undefined;
-        setItems: (items: T[]) => void;
-        setLoading: (loading: boolean) => void;
-        transform?: (items: T[]) => T[];
-        syncSelected?: {
-          getSelected: () => { id: string } | null;
-          setSelected: (item: T | null) => void;
-        };
-      },
-    ) => {
-      const cacheKey = cacheKeyForList(table, userId);
-      const transform = opts.transform ?? ((items: T[]) => items);
-      const pageSize = GATEWAY_DEFAULT_LIMIT;
-      let version = 0;
-      let olderPagesLoaded = false;
-
-      async function directPage(after?: LibraryContinuation): Promise<T[]> {
-        const { data, error } = await selectLibraryRows(table, ownerId, { limit: pageSize, after });
-        if (error) throw error;
-        return (data ?? []) as T[];
-      }
-
-      function publishOlder(loading = false, error: string | null = null) {
-        const next = cursors[table];
-        setPage(table, next || olderPagesLoaded ? { loadOlder, loading, error, done: !next } : undefined);
-      }
-
-      async function loadOlder() {
-        const next = cursors[table];
-        if (!isActive() || !next || inFlightDeletes[table]) return;
-        const request = version;
-        const isCurrent = () => isActive() && request === version;
-        const deletes = new Set<string>();
-        inFlightDeletes[table] = deletes;
-        const displayedAtStart = new Set(opts.getItems().map(row => row.id));
-        publishOlder(true);
-        try {
-          const rows = await directPage(next);
-          if (!isCurrent()) return;
-          const deleted = await isDeletedAccount(ownerId);
-          if (deleted || !isCurrent()) return;
-          cursors[table] = continuationAfterPage(rows, pageSize);
-          olderPagesLoaded = true;
-          const current = opts.getItems();
-          // A local delete can reach the store before its realtime notification.
-          for (const row of current) displayedAtStart.delete(row.id);
-          const available = rows.filter(row => !deletes.has(row.id) && !displayedAtStart.has(row.id));
-          opts.setItems(mergeLibraryPage(current, available));
-          publishOlder();
-        } catch (error) {
-          if (isCurrent()) publishOlder(false, extractFunctionErrorMessage(error, `Failed to load older ${table}.`));
-        } finally {
-          if (inFlightDeletes[table] === deletes) delete inFlightDeletes[table];
-        }
-      }
-
-      return async (restoreCache = false) => {
-        if (!isActive()) return;
-        const request = ++version;
-        const isCurrent = () => isActive() && request === version;
-        const deletes = new Set<string>();
-        inFlightDeletes[table] = deletes;
-        const events = opts.firstPageEvents ? new Map<string, T>() : undefined;
-        if (opts.firstPageEvents) opts.firstPageEvents.current = events;
-        const previouslyLoaded = events && olderPagesLoaded ? new Set(opts.getItems().map(row => row.id)) : undefined;
-        setPage(table);
-        opts.setLoading(true);
-        try {
-          // Retry keeps the current list, which can have newer realtime changes.
-          if (restoreCache) {
-            try {
-              const cached = await readListCache<T>(cacheKey);
-              if (!isCurrent()) return;
-              if (cached) {
-                opts.setItems(transform(cached.data.filter(row => !deletes.has(row.id))));
-                if (cached.stale) markStaleKeys(cacheKey);
-                else clearStaleKeys(cacheKey);
-              }
-            } catch {
-              // A bad cached snapshot must not prevent a fresh read.
-            }
-          }
-
-          const { data: rows } = await listWithGatewayFallback<T>(
-            table,
-            { limit: pageSize },
-            directPage,
-          );
-          if (!isCurrent()) return;
-          const deleted = await isDeletedAccount(ownerId);
-          if (deleted || !isCurrent()) return;
-
-          const next = continuationAfterPage(rows, pageSize);
-          cursors[table] = next;
-          const snapshot = rows.filter(row => !deletes.has(row.id));
-          const firstById = new Map(rows.map(row => [row.id, row]));
-          // Refresh snapshot members and admit unseen rows against the raw response cursor.
-          const live = events && Array.from(events.values()).filter(row => {
-            if (deletes.has(row.id)) return false;
-            const boundary = firstById.get(row.id) ?? next;
-            return !boundary || compareNewestLibraryRows(row, boundary) <= 0;
-          });
-          const available = live?.length ? mergeLibraryPage(live, snapshot) : snapshot;
-          const chosenId = opts.getSelectedId();
-          const retained = opts.getItems().filter(row => row.user_id === ownerId &&
-            !deletes.has(row.id) && !firstById.has(row.id) && (row.id === chosenId ||
-              (olderPagesLoaded && next && compareNewestLibraryRows(row, next) > 0 &&
-                (!events?.has(row.id) || previouslyLoaded?.has(row.id)))));
-          const items = mergeLibraryPage(transform(available), retained);
-          opts.setItems(items);
-          const current = opts.syncSelected?.getSelected();
-          if (current) {
-            const fresh = items.find((item) => item.id === current.id);
-            if (fresh) opts.syncSelected?.setSelected(fresh);
-          }
-          clearDataSyncError(table);
-          clearStaleKeys(cacheKey);
-          void writeListCache(cacheKey, available.slice(0, pageSize));
-        } catch (error) {
-          if (isCurrent()) {
-            setDataSyncError(
-              table,
-              extractFunctionErrorMessage(error, `Failed to load ${table}.`),
-            );
-          }
-        } finally {
-          if (inFlightDeletes[table] === deletes) delete inFlightDeletes[table];
-          if (opts.firstPageEvents?.current === events && opts.firstPageEvents) delete opts.firstPageEvents.current;
-          if (isCurrent()) {
-            publishOlder();
-            opts.setLoading(false);
-          }
-        }
-      };
-    };
-
-    const paperSelection = {
-      getSelected: () => useLibraryStore.getState().selectedPaper,
-      setSelected: setSelectedPaper,
-    };
-    const ideaSelection = {
-      getSelected: () => useLibraryStore.getState().selectedIdea,
-      setSelected: setSelectedIdea,
-    };
-    const fetchLists = {
-      notes: startList<Note>("notes", {
-        getItems: () => useLibraryStore.getState().notes,
-        getSelectedId: () => useLibraryStore.getState().selectedNote?.id,
+    const library = useLibraryStore.getState;
+    const lists = {
+      notes: createLibraryList<Note>({
+        table: "notes", ownerId, isActive,
+        getItems: () => library().notes,
         setItems: setNotes,
         setLoading: setNotesLoading,
-        transform: (rows) =>
-          sortByUpdatedAt(preferNewerByUpdatedAt(rows, useLibraryStore.getState().notes)),
+        // Keep the selected note as-is: its editor can have an unsaved draft.
+        getSelected: () => library().selectedNote,
       }),
-      papers: startList<Paper>("papers", {
-        getItems: () => useLibraryStore.getState().papers,
-        getSelectedId: () => useLibraryStore.getState().selectedPaper?.id,
+      papers: createLibraryList<Paper>({
+        table: "papers", ownerId, isActive,
+        getItems: () => library().papers,
         setItems: setPapers,
         setLoading: setPapersLoading,
-        transform: sortByUpdatedAt,
-        syncSelected: paperSelection,
+        getSelected: () => library().selectedPaper,
+        setSelected: setSelectedPaper,
       }),
-      ideas: startList<Idea>("ideas", {
-        firstPageEvents: ideaEvents,
-        getItems: () => useLibraryStore.getState().ideas,
-        getSelectedId: () => useLibraryStore.getState().selectedIdea?.id,
+      ideas: createLibraryList<Idea>({
+        table: "ideas", ownerId, isActive,
+        getItems: () => library().ideas,
         setItems: setIdeas,
         setLoading: setIdeasLoading,
-        syncSelected: ideaSelection,
+        getSelected: () => library().selectedIdea,
+        setSelected: setSelectedIdea,
       }),
     };
 
@@ -370,21 +210,32 @@ export function useDataSync(userId: string | undefined) {
         pendingDebounceTimers.add(timer);
       };
     };
+    // Changes made while a channel was down are never replayed, so refetch once
+    // it is back. The debounce keeps a flapping connection to one refetch.
+    const afterGap = (refetch: () => void) => {
+      let missed = false;
+      return (status: string) => {
+        if (status !== "SUBSCRIBED") missed = true;
+        else if (missed) {
+          missed = false;
+          refetch();
+        }
+      };
+    };
     for (const resource of LIBRARY_RESOURCES) {
-      void fetchLists[resource](true);
+      void lists[resource].refresh("initial");
     }
     void fetchFocusSessionsToday();
     scheduleActivityDay();
 
-    const subscribeList = <T extends { id: string; updated_at: string; user_id: string }>(
+    const subscribeList = <T extends LibraryRow>(
       table: LibraryResource,
-      getItems: () => T[],
-      setItems: (items: T[]) => void,
-      selection?: { getSelected: () => T | null; setSelected: (item: T | null) => void },
-      recordEvent?: (row: T) => void,
+      list: ReturnType<typeof createLibraryList<T>>,
     ) =>
       supabase
-        .channel(`${table}_realtime_sync_${userId}`)
+        // Report SUBSCRIBED only once changes are streaming; otherwise a change
+        // could fall between the recovery read and the first event.
+        .channel(`${table}_realtime_sync_${userId}`, { config: { postgres_changes_options: { wait: true } } })
         .on(
           "postgres_changes",
           {
@@ -394,62 +245,23 @@ export function useDataSync(userId: string | undefined) {
             filter: `user_id=eq.${userId}`,
           },
           (payload) => {
-            if (!isActive()) return;
-            const items = getItems();
             if (payload.eventType === "DELETE") {
               const id = payload.old["id"];
-              if (typeof id !== "string") return;
-              inFlightDeletes[table]?.add(id);
-              if (table === "ideas") ideaEvents.current?.delete(id);
-              setItems(items.filter((item) => item.id !== id));
-              if (selection?.getSelected()?.id === id) selection.setSelected(null);
-              return;
-            }
-            const row = payload.new as T;
-            if (table === "ideas" && row.user_id !== ownerId) return;
-            if (table === "ideas" && payload.eventType === "UPDATE") {
-              const displayed = items.find(item => item.id === row.id);
-              const selected = selection?.getSelected();
-              if (displayed && compareNewestLibraryRows(row, displayed) > 0) return;
-              if (selected?.id === row.id && compareNewestLibraryRows(row, selected) > 0) return;
-            }
-            recordEvent?.(row);
-            if (payload.eventType === "INSERT") {
-              inFlightDeletes[table]?.delete(row.id);
-              if (table === "ideas" && items.some((item) => item.id === row.id)) return;
-              const next = dedupeById([row, ...items]);
-              setItems(table === "papers" ? sortByUpdatedAt(next) : next);
-            } else if (table === "ideas") {
-              const boundary = cursors.ideas;
-              // Undefined precedes the first successful read. Null means all rows were fetched.
-              const insideWindow = boundary === null ||
-                (boundary !== undefined && compareNewestLibraryRows(row, boundary) <= 0);
-              if (insideWindow || items.some(item => item.id === row.id)) {
-                setItems(mergeLibraryPage([row], items));
-              }
+              if (typeof id === "string") list.remove(id);
             } else {
-              setItems(sortByUpdatedAt([row, ...items.filter(item => item.id !== row.id)]));
-            }
-            if (selection?.getSelected()?.id === row.id) {
-              selection.setSelected(row);
+              list.receive(payload.new as T, payload.eventType === "INSERT");
             }
           },
         )
-        .subscribe();
+        .subscribe(afterGap(debounceRealtimeRefetch(() => list.refresh("recover"))));
 
     const channels = [
-      // Keep the selected note as-is: its editor can have an unsaved draft.
-      subscribeList("notes", () => useLibraryStore.getState().notes, setNotes),
-      subscribeList("papers", () => useLibraryStore.getState().papers, setPapers, paperSelection),
-      subscribeList("ideas", () => useLibraryStore.getState().ideas, setIdeas, ideaSelection,
-        row => {
-          const events = ideaEvents.current;
-          if (!events) return;
-          const previous = events.get(row.id);
-          if (!previous || compareNewestLibraryRows(row, previous) <= 0) events.set(row.id, row);
-        }),
+      subscribeList("notes", lists.notes),
+      subscribeList("papers", lists.papers),
+      subscribeList("ideas", lists.ideas),
     ];
 
+    const refetchFocus = debounceRealtimeRefetch(fetchFocusSessionsToday);
     const focusSessionsSub = supabase
       .channel(`focus_sessions_sync_${userId}`)
       .on(
@@ -460,11 +272,12 @@ export function useDataSync(userId: string | undefined) {
           table: "focus_sessions",
           filter: `user_id=eq.${userId}`,
         },
-        debounceRealtimeRefetch(fetchFocusSessionsToday),
+        refetchFocus,
       )
-      .subscribe();
+      .subscribe(afterGap(refetchFocus));
     channels.push(focusSessionsSub);
 
+    const refetchActivity = debounceRealtimeRefetch(fetchActivity);
     const dailyLogsSub = supabase
       .channel(`daily_logs_sync_${userId}`)
       .on(
@@ -475,15 +288,15 @@ export function useDataSync(userId: string | undefined) {
           table: "daily_logs",
           filter: `user_id=eq.${userId}`,
         },
-        debounceRealtimeRefetch(fetchActivity),
+        refetchActivity,
       )
-      .subscribe();
+      .subscribe(afterGap(refetchActivity));
     channels.push(dailyLogsSub);
 
     const retryUnsub = useShellStore.subscribe((state, prevState) => {
       for (const resource of LIBRARY_RESOURCES) {
         if (state.dataSyncRetryCounters[resource] !== prevState.dataSyncRetryCounters[resource]) {
-          void fetchLists[resource]();
+          void lists[resource].refresh();
         }
       }
     });
