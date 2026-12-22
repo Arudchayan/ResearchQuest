@@ -14,6 +14,15 @@ export interface DataSyncError {
 
 type DataSyncErrorState = Record<DataSyncResource, DataSyncError | null>;
 
+export interface DataSyncStatus {
+  /** A list read is in flight. */
+  checking?: boolean;
+  /** When a server read of this list last succeeded, by this device's clock. */
+  checkedAt?: number;
+  /** The requested read must also check rows beyond the first page. */
+  verifyAll?: boolean;
+}
+
 /**
  * Shell slice: session-global chrome (theme / view / user / transient UI)
  * plus session-global sync status.
@@ -42,9 +51,13 @@ export interface ShellSlice {
   setDataSyncError: (resource: DataSyncResource, message: string) => void;
   clearDataSyncError: (resource: DataSyncResource) => void;
   clearDataSyncErrors: () => void;
+  dataSyncStatus: Partial<Record<DataSyncResource, DataSyncStatus>>;
+  beginDataSync: (resource: DataSyncResource) => void;
+  markDataSynced: (resource: DataSyncResource) => void;
   /** Monotonic per-resource retry counters; incremented by retryDataSync so owner hooks refetch. */
   dataSyncRetryCounters: Record<DataSyncResource, number>;
-  retryDataSync: (resource: DataSyncResource) => void;
+  /** `verifyAll` is for a refresh asked for because live updates may have stalled. */
+  retryDataSync: (resource: DataSyncResource, verifyAll?: boolean) => void;
 
   /** Sum of `duration_seconds` for the signed-in user's focus sessions completed today (local midnight). */
   focusSessionSecondsToday: number;
@@ -117,11 +130,28 @@ export const useShellStore = create<ShellSlice>()(
       // Sync status
       dataSyncErrors: createEmptyDataSyncErrors(),
       dataSyncRetryCounters: createEmptyDataSyncRetryCounters(),
+      dataSyncStatus: {},
+      beginDataSync: (resource) =>
+        set((state) => ({
+          dataSyncStatus: {
+            ...state.dataSyncStatus,
+            [resource]: { ...state.dataSyncStatus[resource], checking: true },
+          },
+        })),
+      markDataSynced: (resource) =>
+        set((state) => ({
+          dataSyncErrors: { ...state.dataSyncErrors, [resource]: null },
+          dataSyncStatus: { ...state.dataSyncStatus, [resource]: { checkedAt: Date.now() } },
+        })),
       setDataSyncError: (resource, message) =>
         set((state) => ({
           dataSyncErrors: {
             ...state.dataSyncErrors,
             [resource]: { resource, message },
+          },
+          dataSyncStatus: {
+            ...state.dataSyncStatus,
+            [resource]: { ...state.dataSyncStatus[resource], checking: false },
           },
         })),
       clearDataSyncError: (resource) =>
@@ -134,9 +164,14 @@ export const useShellStore = create<ShellSlice>()(
       clearDataSyncErrors: () =>
         set({
           dataSyncErrors: createEmptyDataSyncErrors(),
+          dataSyncStatus: {},
         }),
-      retryDataSync: (resource) =>
+      retryDataSync: (resource, verifyAll) =>
         set((state) => ({
+          dataSyncStatus: {
+            ...state.dataSyncStatus,
+            [resource]: { ...state.dataSyncStatus[resource], verifyAll },
+          },
           dataSyncErrors: {
             ...state.dataSyncErrors,
             [resource]: null,

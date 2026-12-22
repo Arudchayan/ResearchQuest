@@ -158,7 +158,7 @@ export function IdeasBoard() {
           setLayout={setLayout}
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4 sm:p-6">
-          <SyncErrorNotice error={ideasSyncError} className="mb-4 shrink-0" />
+          <SyncErrorNotice error={ideasSyncError} resource="ideas" className="mb-4 shrink-0" />
           <div role="status" aria-live="polite" aria-label="Idea board announcements" className="sr-only">
             {actions.announcement}
           </div>

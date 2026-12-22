@@ -134,3 +134,47 @@ test("signing out removes the automatic list copies but keeps a pin", async ({ c
     };
   }))).toBe(1);
 });
+
+test("an expired list moves from refreshing to offline, and a retry clears both", async ({ context, page }) => {
+  await signIn(context, page);
+  const key = `list:notes:${userId}`;
+  await expect.poll(() => snapshotKeys(page)).toContain(key);
+  // Age the notes snapshot past its time to live.
+  await page.evaluate((id) => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open("rq-list-cache", 1);
+    open.onsuccess = () => {
+      const tx = open.result.transaction("lists", "readwrite");
+      const read = tx.objectStore("lists").get(id);
+      read.onsuccess = () => tx.objectStore("lists").put({ ...read.result, fetchedAt: Date.now() - 3_600_000 }, id);
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    };
+  }), key);
+
+  let fail = () => {};
+  const failed = new Promise<void>((resolve) => { fail = resolve; });
+  let healthy = false;
+  await context.route("**/rest/v1/notes*", async (route) => {
+    if (healthy) return route.fallback();
+    await failed;
+    return route.fulfill({ status: 500, json: { message: "Unreachable" } });
+  });
+  await page.goto("/notes");
+
+  const banner = page.getByRole("status").filter({ hasText: "Showing cached data" });
+  const note = page.getByRole("list", { name: "Note results" }).getByText("RAG design notes", { exact: true });
+  await expect(banner).toContainText("Refreshing.");
+  await expect(note).toBeVisible();
+
+  await context.setOffline(true);
+  await expect(banner).toContainText("You're offline.");
+  fail();
+  await context.setOffline(false);
+  await expect(banner).toContainText("Refresh failed.");
+  await expect(note).toBeVisible();
+
+  healthy = true;
+  await page.getByRole("button", { name: "Try again" }).first().click();
+  await expect(banner).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
