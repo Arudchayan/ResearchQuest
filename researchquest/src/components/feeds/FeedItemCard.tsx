@@ -16,6 +16,7 @@ import type { FeedItem, FeedItemType, FeedPromoteTarget } from "../../types/data
 import type { FeedDestination } from "../../lib/feedPromotions";
 import type { FeedSourceAttribution } from "../../utils/feedSources";
 import { isValidUrl } from "../../utils/security";
+import { feedLeadDomId } from "../../hooks/useFeedPlace";
 
 const TYPE_LABELS: Record<FeedItemType, string> = {
   paper: "Paper",
@@ -293,6 +294,7 @@ export function FeedItemCard({
   className,
 }: FeedItemCardProps) {
   const isBusy = actionItemId === item.id;
+  const titleId = useId();
   const dateLabel = formatFeedDate(item.published_at ?? item.created_at);
   const isArchived = item.status === "archived";
   const isPromoted = item.status === "promoted";
@@ -300,8 +302,12 @@ export function FeedItemCard({
 
   return (
     <article
+      id={feedLeadDomId(item.id)}
+      data-feed-lead={item.id}
+      tabIndex={-1}
+      aria-labelledby={titleId}
       className={cn(
-        "surface-card p-4",
+        "surface-card p-4 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus",
         compact && "p-3",
         className,
       )}
@@ -329,6 +335,7 @@ export function FeedItemCard({
           </div>
 
           <h3
+            id={titleId}
             className={cn(
               "font-serif font-semibold text-text-primary",
               compact ? "line-clamp-2 text-small" : "text-lg leading-snug",
