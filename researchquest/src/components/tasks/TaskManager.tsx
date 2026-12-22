@@ -19,6 +19,7 @@ import { supabase } from "../../lib/supabase";
 import { taskChecklistAvailable } from "../../lib/taskChecklistAvailability";
 import { ListSkeleton } from "../ui/Skeleton";
 import { FormDialog } from "../ui/FormDialog";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Button } from "../ui/button";
 import { EmptyState } from "../ui/EmptyState";
 import {
@@ -35,9 +36,14 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { PageHeader } from "../ui/PageHeader";
 import type { TaskFilter, TaskPriority, TaskCategory, SortOption } from "./taskTypes";
-import { PRIORITIES, CATEGORIES, PRIORITY_ORDER } from "./taskTypes";
+import { PRIORITIES, CATEGORIES, UNASSIGNED, INBOX_FILTER } from "./taskTypes";
+import type { CategoryFilter, FormCategory } from "./taskTypes";
+import { compareTasks } from "./taskSort";
+import { validateTaskFields, type TaskFieldErrors, type TaskFieldName } from "./taskFormValidation";
 import { taskSubtasks, validTaskSubtasks } from "../../utils/taskSubtasks";
 import { SubtaskEditor } from "./SubtaskEditor";
+import { projectLabel, projectLabels } from "./taskProjects";
+import type { ProjectChoice } from "./taskProjects";
 import { TaskCard, isOverdue } from "./TaskCard";
 import {
   clearLearningDraft,
@@ -57,6 +63,15 @@ const NO_PINS: string[] = [];
 function taskFilterFromUrl(url: URL): TaskFilter {
   const value = url.searchParams.get("filter");
   return value === "pending" || value === "completed" || value === "overdue" ? value : "all";
+}
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  if (!message) return null;
+  return (
+    <p id={id} role="alert" className="mt-1 text-small text-destructive">
+      {message}
+    </p>
+  );
 }
 
 function LessonNotice({ text, actions, className = "" }: {
@@ -86,6 +101,22 @@ export function TaskManager() {
     });
     return () => { active = false; };
   }, [userId]);
+  const [projects, setProjects] = useState<ProjectChoice[]>([]);
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    // Names are a convenience: a failed read leaves ids as "Unknown project".
+    void (async () => {
+      try {
+        const { data } = await supabase.from("research_projects").select("id,name").eq("user_id", userId).order("name").limit(100);
+        if (active) setProjects((data ?? []) as ProjectChoice[]);
+      } catch {
+        if (active) setProjects([]);
+      }
+    })();
+    return () => { active = false; };
+  }, [userId]);
+  const projectNames = useMemo(() => projectLabels(projects), [projects]);
   const {
     tasks,
     loading,
@@ -109,7 +140,7 @@ export function TaskManager() {
   const [filter, setFilter] = useState<TaskFilter>(() =>
     taskFilterFromUrl(new URL(window.location.href)),
   );
-  const [categoryFilter, setCategoryFilter] = useState<"all" | TaskCategory>(
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(
     "all",
   );
   const [projectFilter, setProjectFilter] = useState<string>("all");
@@ -144,9 +175,12 @@ export function TaskManager() {
   const [formTitle, setFormTitle] = useState("");
   const [formDescription, setFormDescription] = useState("");
   const [formPriority, setFormPriority] = useState<TaskPriority>("medium");
-  const [formCategory, setFormCategory] = useState<TaskCategory>("Research");
+  const [formCategory, setFormCategory] = useState<FormCategory>(UNASSIGNED);
   const [formDueDate, setFormDueDate] = useState("");
   const [formProjectId, setFormProjectId] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<TaskFieldErrors>({});
+  // The fields the composer opened with; null until the next render records them.
+  const openedSnapshotRef = useRef<string | null>(null);
 
   const composerRef = useRef({ dirty: false, handoff: false });
   useEffect(() => {
@@ -174,6 +208,8 @@ export function TaskManager() {
     setPendingHandoff(null);
     setResumableDraft(null);
     setTaskSaveError(null);
+    setFieldErrors({});
+    openedSnapshotRef.current = null;
     taskFocus.remember(null);
     setShowAddModal(true);
   }, [taskFocus.remember]);
@@ -233,8 +269,8 @@ export function TaskManager() {
       const pid = t.project_id?.trim();
       if (pid) ids.add(pid);
     }
-    return Array.from(ids).sort((a, b) => a.localeCompare(b));
-  }, [tasks]);
+    return Array.from(ids).sort((a, b) => projectLabel(projectNames, a).localeCompare(projectLabel(projectNames, b)));
+  }, [tasks, projectNames]);
 
   const courseCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -259,44 +295,12 @@ export function TaskManager() {
       task.title,
       task.description ?? "",
       task.category ?? "",
-      task.project_id ?? "",
+      task.project_id ? projectLabel(projectNames, task.project_id) : "",
       task.priority,
       task.completed ? "completed done" : "pending active",
       task.due_date ?? "",
-    ].join(" "), []),
-    useCallback((a: Task, b: Task) => {
-      if (sortOption === "priority") {
-        if (a.completed !== b.completed) {
-          return Number(a.completed) - Number(b.completed);
-        }
-        const priorityDiff =
-          PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
-        if (priorityDiff !== 0) {
-          return priorityDiff;
-        }
-        // ⚡ PERFORMANCE OPTIMIZATION: Use string comparison for ISO dates
-        // instead of parsing Date objects inside the sort callback.
-        const aDue = a.due_date || "9999-12-31";
-        const bDue = b.due_date || "9999-12-31";
-        if (aDue !== bDue) {
-          return aDue > bDue ? 1 : -1;
-        }
-        return b.created_at > a.created_at ? 1 : -1;
-      }
-
-      if (sortOption === "recent") {
-        // Optimization: Use string comparison for ISO dates
-        return b.created_at > a.created_at ? 1 : -1;
-      }
-
-      // Optimization: Use string comparison for ISO dates
-      const aDue = a.due_date || "9999-12-31";
-      const bDue = b.due_date || "9999-12-31";
-      if (aDue !== bDue) {
-        return aDue > bDue ? 1 : -1;
-      }
-      return a.created_at > b.created_at ? 1 : -1;
-    }, [sortOption]),
+    ].join(" "), [projectNames]),
+    useCallback((a: Task, b: Task) => compareTasks(a, b, sortOption), [sortOption]),
     useCallback((task: Task) => {
       const matchesFilter =
         filter === "all" ||
@@ -305,7 +309,9 @@ export function TaskManager() {
         (filter === "overdue" && !task.completed && isOverdue(task.due_date));
       if (!matchesFilter) return false;
 
-      if (categoryFilter !== "all" && (task.category || "") !== categoryFilter) return false;
+      if (categoryFilter === INBOX_FILTER) {
+        if (task.category?.trim()) return false;
+      } else if (categoryFilter !== "all" && (task.category || "") !== categoryFilter) return false;
       if (projectFilter !== "all" && (task.project_id || "") !== projectFilter) return false;
       if (courseFilter !== "all" && atlasCourseSlug(savedAtlasLessonUrl(task.description)) !== courseFilter) return false;
 
@@ -336,11 +342,32 @@ export function TaskManager() {
   // (e.g. double requestSubmit) would both pass the isSubmitting check.
   const savePendingRef = useRef(false);
 
-  const isValidProjectId = (value: string): boolean =>
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+  const clearFieldError = (field: TaskFieldName) =>
+    setFieldErrors((current) => ({ ...current, [field]: undefined }));
+  // Reports every invalid field at once and moves focus to the first one.
+  const rejectInvalidFields = (): boolean => {
+    const errors = validateTaskFields({
+      title: formTitle,
+      description: formDescription,
+      projectId: formProjectId,
+    });
+    setFieldErrors(errors);
+    const first = (["title", "description", "project"] as const).find((field) => errors[field]);
+    if (!first) return false;
+    document.getElementById(`task-${first}`)?.focus();
+    return true;
+  };
+
+  const fieldErrorProps = (field: TaskFieldName) =>
+    fieldErrors[field]
+      ? { "aria-invalid": true as const, "aria-describedby": `task-${field}-error` }
+      : {};
 
   const handleAddTask = async () => {
     if (!formTitle.trim() || isSubmitting || savePendingRef.current || duplicateBlocked) return;
+    // project_id is UUID-typed in the DB: reject non-UUID input with a
+    // field error instead of surfacing a 22P02 write failure.
+    if (rejectInvalidFields()) return;
     if (!validTaskSubtasks(subtasks)) {
       setTaskSaveError("Use up to 50 subtasks with titles of 1–200 characters.");
       return;
@@ -349,19 +376,13 @@ export function TaskManager() {
     setIsSubmitting(true);
     setTaskSaveError(null);
     try {
-      // project_id is UUID-typed in the DB: reject non-UUID input with a
-      // field error instead of surfacing a 22P02 write failure.
       const projectId = formProjectId.trim();
-      if (projectId && !isValidProjectId(projectId)) {
-        setTaskSaveError("Project ID must be a valid UUID.");
-        return;
-      }
       const saved = await createTask({
         title: formTitle.trim(),
         ...(checklistAvailable && subtasks.length ? { subtasks } : {}),
         ...(formDescription.trim() ? { description: formDescription.trim() } : {}),
         priority: formPriority,
-        category: formCategory,
+        ...(formCategory ? { category: formCategory } : {}),
         ...(formDueDate ? { due_date: formDueDate } : {}),
         ...(projectId ? { project_id: projectId } : {}),
       });
@@ -386,11 +407,8 @@ export function TaskManager() {
 
   const handleUpdateTask = async () => {
     if (!editingTask || !formTitle.trim() || savePendingRef.current) return;
+    if (rejectInvalidFields()) return;
     const projectId = formProjectId.trim();
-    if (projectId && !isValidProjectId(projectId)) {
-      setTaskSaveError("Project ID must be a valid UUID.");
-      return;
-    }
     if (!validTaskSubtasks(subtasks)) {
       setTaskSaveError("Use up to 50 subtasks with titles of 1–200 characters.");
       return;
@@ -402,7 +420,7 @@ export function TaskManager() {
       title: formTitle.trim(),
       description: formDescription.trim() || null,
       priority: formPriority,
-      category: formCategory,
+      category: formCategory || null,
       due_date: formDueDate || null,
       project_id: projectId || null,
     };
@@ -431,12 +449,14 @@ export function TaskManager() {
 
   const handleEditClick = (task: Task, opener?: HTMLElement) => {
     taskFocus.remember(opener);
+    openedSnapshotRef.current = null;
+    setFieldErrors({});
     setEditingTask(task);
     setSubtasks(taskSubtasks(task));
     setFormTitle(task.title);
     setFormDescription(task.description || "");
     setFormPriority(task.priority);
-    setFormCategory((task.category as TaskCategory) || "Research");
+    setFormCategory((task.category as TaskCategory) || UNASSIGNED);
     setFormDueDate(dateInputValue(task.due_date));
     setFormProjectId(task.project_id || "");
   };
@@ -458,13 +478,50 @@ export function TaskManager() {
     { entityLabel: "Task" },
   );
 
+  // Closing a composer whose fields differ from what it opened with asks
+  // before discarding; an untouched one closes straight away.
+  const draftSnapshot = JSON.stringify([
+    formTitle, formDescription, formPriority, formCategory, formDueDate, formProjectId, subtasks,
+  ]);
+  const composerOpen = showAddModal || editingTask !== null;
+  // Tracks the closed form, then holds still while open. A handoff or an
+  // existing task that replaces the open draft records a new starting point.
+  useEffect(() => {
+    if ((openedSnapshotRef.current === null) === composerOpen) {
+      openedSnapshotRef.current = draftSnapshot;
+    }
+  });
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+
+  const closeComposer = () => {
+    setConfirmingDiscard(false);
+    setShowAddModal(false);
+    setTaskSaveError(null);
+    setFieldErrors({});
+    setIsLearningHandoff(false);
+    setLearningReturnUrl(`${ATLAS_ORIGIN}/`);
+    setPendingHandoff(null);
+    if (userId) clearLearningDraft(userId);
+    handleCancelEdit();
+  };
+
+  const requestCloseComposer = () => {
+    if (savePendingRef.current) return;
+    if (draftSnapshot !== openedSnapshotRef.current) {
+      setConfirmingDiscard(true);
+      return;
+    }
+    closeComposer();
+  };
+
   const handleCancelEdit = () => {
+    setFieldErrors({});
     setSubtasks([]);
     setEditingTask(null);
     setFormTitle("");
     setFormDescription("");
     setFormPriority("medium");
-    setFormCategory("Research");
+    setFormCategory(UNASSIGNED);
     setFormDueDate("");
     setFormProjectId("");
   };
@@ -615,19 +672,19 @@ export function TaskManager() {
                 id="task-filter-category"
                 value={categoryFilter}
                 onChange={(e) =>
-                  setCategoryFilter(e.target.value as "all" | TaskCategory)
+                  setCategoryFilter(e.target.value as CategoryFilter)
                 }
                 className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
               >
                 <option value="all">All categories</option>
+                <option value={INBOX_FILTER}>Inbox</option>
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
                 ))}
               </select>
-              {/* Project ids are raw ids with no name resolver — hide the
-                  filter instead of showing a dead-end dropdown. */}
+              {/* Hidden until a task carries a project. */}
               {projectIdsInUse.length > 0 && (
                 <>
                   <label htmlFor="task-filter-project" className="sr-only">
@@ -642,7 +699,7 @@ export function TaskManager() {
                     <option value="all">All projects</option>
                     {projectIdsInUse.map((id) => (
                       <option key={id} value={id}>
-                        {id}
+                        {projectLabel(projectNames, id)}
                       </option>
                     ))}
                   </select>
@@ -733,7 +790,7 @@ export function TaskManager() {
                 aria-pressed={compactView}
                 className="shrink-0 text-small"
               >
-                {compactView ? "Comfortable view" : "Compact view"}
+                Compact layout
               </Button>
             </div>
           </div>
@@ -788,6 +845,7 @@ export function TaskManager() {
                     task={task}
                     onToggleComplete={handleToggleComplete}
                     onEdit={handleEditClick}
+                    onAssignCategory={(t, category) => void updateTask(t.id, { category })}
                     onDelete={() => void handleDeleteWithUndo(task)}
                     onFocus={handleStartFocus}
                     onPinToday={(item) => useTodayPlanStore.getState().pin(item.id)}
@@ -804,18 +862,9 @@ export function TaskManager() {
 
       {/* Add/Edit Modal */}
       <FormDialog
-        isOpen={showAddModal || editingTask !== null}
+        isOpen={composerOpen}
         onCloseAutoFocus={taskFocus.restore}
-        onClose={() => {
-          if (savePendingRef.current) return;
-          setShowAddModal(false);
-          setTaskSaveError(null);
-          setIsLearningHandoff(false);
-          setLearningReturnUrl(`${ATLAS_ORIGIN}/`);
-          setPendingHandoff(null);
-          if (userId) clearLearningDraft(userId);
-          handleCancelEdit();
-        }}
+        onClose={requestCloseComposer}
         onSubmit={(e) => {
           e.preventDefault();
           if (editingTask) {
@@ -880,11 +929,16 @@ export function TaskManager() {
               id="task-title"
               type="text"
               value={formTitle}
-              onChange={(e) => setFormTitle(e.target.value)}
+              onChange={(e) => {
+                setFormTitle(e.target.value);
+                clearFieldError("title");
+              }}
               className="bg-bg-base text-small"
               placeholder="What needs to be done?"
               autoFocus={editingTask !== null}
+              {...fieldErrorProps("title")}
             />
+            <FieldError id="task-title-error" message={fieldErrors.title} />
           </div>
 
           {/* Description */}
@@ -898,10 +952,15 @@ export function TaskManager() {
             <textarea
               id="task-description"
               value={formDescription}
-              onChange={(e) => setFormDescription(e.target.value)}
+              onChange={(e) => {
+                setFormDescription(e.target.value);
+                clearFieldError("description");
+              }}
               className="min-h-20 w-full resize-y rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
               placeholder="Add more details..."
+              {...fieldErrorProps("description")}
             />
+            <FieldError id="task-description-error" message={fieldErrors.description} />
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -941,10 +1000,11 @@ export function TaskManager() {
                 id="task-category"
                 value={formCategory}
                 onChange={(e) =>
-                  setFormCategory(e.target.value as TaskCategory)
+                  setFormCategory(e.target.value as FormCategory)
                 }
                 className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
               >
+                <option value={UNASSIGNED}>Unassigned</option>
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {c}
@@ -977,20 +1037,43 @@ export function TaskManager() {
               htmlFor="task-project"
               className="mb-2 block text-small font-medium text-text-primary"
             >
-              Project ID (Optional)
+              Project (Optional)
             </Label>
-            <Input
+            <select
               id="task-project"
-              type="text"
               value={formProjectId}
-              onChange={(e) => setFormProjectId(e.target.value)}
-              className="bg-bg-base text-small"
-              placeholder="Assign to a project id"
-            />
+              onChange={(e) => {
+                setFormProjectId(e.target.value);
+                clearFieldError("project");
+              }}
+              className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
+              {...fieldErrorProps("project")}
+            >
+              <option value="">No project</option>
+              {formProjectId && !projectNames.has(formProjectId) && (
+                <option value={formProjectId}>{projectLabel(projectNames, formProjectId)}</option>
+              )}
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {projectLabel(projectNames, project.id)}
+                </option>
+              ))}
+            </select>
+            <FieldError id="task-project-error" message={fieldErrors.project} />
           </div>
           {checklistAvailable && <SubtaskEditor value={subtasks} onChange={setSubtasks} disabled={isSubmitting} />}
         </div>
       </FormDialog>
+      <ConfirmDialog
+        isOpen={confirmingDiscard}
+        onClose={() => setConfirmingDiscard(false)}
+        onConfirm={closeComposer}
+        title="Discard changes?"
+        message="Unsaved edits will be lost."
+        confirmText="Discard changes"
+        cancelText="Keep editing"
+        variant="warning"
+      />
     </div>
   );
 }
