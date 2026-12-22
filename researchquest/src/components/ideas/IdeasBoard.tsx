@@ -119,6 +119,7 @@ export function IdeasBoard() {
     view === "archived" ? archivedIdeas : view === "review" ? reviewIdeas : activeIdeas,
     ideas.filter((idea) => !isIdeaArchived(idea)),
   ];
+  const countIdeas = ({ length }: unknown[]) => `${length} ${length === 1 ? "idea" : "ideas"}`;
   const hasOlderIdeas = useLibraryPagingStore(
     (state) => state.pages.ideas?.done === false,
   );
@@ -138,11 +139,8 @@ export function IdeasBoard() {
           actions={
             <IdeaBoardHeaderActions
               exportScopes={[
-                { label: "Current results", count: exportSets[0].length },
-                {
-                  label: hasOlderIdeas ? "All loaded active ideas" : "All active ideas",
-                  count: exportSets[1].length,
-                },
+                `Current results: ${countIdeas(exportSets[0])}`,
+                `${hasOlderIdeas ? "All loaded active ideas" : "All active ideas"}: ${countIdeas(exportSets[1])}`,
               ]}
               onExport={(format, scope) => exportBoardIdeas(exportSets[scope], format)}
               onCreate={(event) => {

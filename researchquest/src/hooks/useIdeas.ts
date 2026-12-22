@@ -265,7 +265,9 @@ export function useIdeas(userId: string | undefined) {
         .select("description,updated_at").eq("id", id).eq("user_id", userId).maybeSingle();
       if (readError) throw new Error(readError.message);
       if (!current) throw new Error("This idea no longer exists. Research was not saved.");
-      const description = ((current.description ?? "") + researchText).trim();
+      // A retry after a write that did land (lost response) must not append twice.
+      const stored = current.description ?? "";
+      const description = stored.includes(researchText.trim()) ? stored : (stored + researchText).trim();
       if (description.length > IDEA_DESCRIPTION_MAX_LENGTH) {
         throw new Error(`Research was not saved. The description would exceed ${IDEA_DESCRIPTION_MAX_LENGTH} characters.`);
       }
@@ -287,7 +289,7 @@ export function useIdeas(userId: string | undefined) {
       }
       return;
     }
-    throw new Error("This idea changed while research was being saved. Run Deep Research again to try again.");
+    throw new Error("This idea changed while research was being saved. Retry the save.");
   };
 
   return {

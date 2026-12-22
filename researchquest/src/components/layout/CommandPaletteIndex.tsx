@@ -42,6 +42,7 @@ import type { AppView } from "../../lib/router";
 import { libraryItems, planItems } from "./v2/navigation";
 import { normalizePhraseText, parseSearchQuery } from "../../lib/searchPhrases";
 import "./CommandPalette.css";
+import { displayAuthor } from "../../utils/authorName";
 
 type SearchEntryType = GlobalSearchRow["entity_type"];
 
@@ -91,7 +92,7 @@ function paperEntry(paper: Paper): SearchEntry {
     label: paper.title || "Untitled Paper",
     doi: paper.doi,
     body: paper.abstract,
-    authors: paper.authors,
+    authors: paper.authors?.map(displayAuthor),
   };
 }
 

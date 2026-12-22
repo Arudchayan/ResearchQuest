@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useId, useMemo } from "react";
+import { useState, useEffect, useRef, useId, useMemo, lazy, Suspense } from "react";
 import {
   Lightbulb,
   Calendar,
@@ -9,7 +9,6 @@ import {
   Trash,
   FileText,
   Search,
-  Loader,
   Download,
   Table,
   FileJson,
@@ -22,6 +21,7 @@ import {
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import type { Idea, IdeaStage } from "../../types/database";
 import { toast } from "sonner";
+import { TopicReturn } from "../topics/TopicReturn";
 import { TopicSelector } from "../topics/TopicSelector";
 import { IdeaPriorityRatings } from "../ideas/IdeaPriorityRatings";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -45,19 +45,15 @@ import {
 } from "../ideas/ideaResearch";
 import { useAppStore } from "../../store/appStore";
 import { navigateToView } from "../../lib/softNavigation";
-import { supabase } from "../../lib/supabase";
 import { logger } from "../../utils/logger";
 import { IdeaDescription } from "../ideas/IdeaDescription";
 import { IdeaFieldLimit } from "../ideas/IdeaFieldLimit";
 import { IDEA_DESCRIPTION_MAX_LENGTH, IDEA_TITLE_MAX_LENGTH } from "../../lib/ideaLimits";
 import { downloadIdeasExport, type IdeaExportFormat } from "../ideas/ideaBoardData";
 import { PinOffline } from "../offline/OfflinePins";
-import {
-  type DeepResearchData,
-  formatDeepResearchBlock,
-  isProviderUnavailable,
-  readResearchProvenance,
-} from "../../utils/deepResearch";
+import { readResearchProvenance } from "../../utils/deepResearch";
+
+const DeepResearchPanel = lazy(() => import("../research/DeepResearchPanel"));
 
 interface IdeaDetailViewProps {
   idea: Idea;
@@ -97,9 +93,10 @@ export function IdeaDetailView({
   const [deleting, setDeleting] = useState(false);
   const isMounted = useRef(true);
   const stageSelectId = useId();
+  const researchTrigger = useRef<HTMLButtonElement>(null);
 
-  // Deep research state
-  const [isDeepResearching, setIsDeepResearching] = useState(false);
+  // Identifies the idea and account a Deep Research panel was opened for.
+  const [researchKey, setResearchKey] = useState<string | null>(null);
 
   const userId = useAppStore((state) => state.user?.id);
   const { createNote } = useNotes(userId);
@@ -321,41 +318,7 @@ export function IdeaDetailView({
     [idea.description],
   );
 
-  const handleDeepResearch = async () => {
-    const researchedIdeaId = idea.id;
-    setIsDeepResearching(true);
-    try {
-      const { data, error } = await supabase.functions.invoke("deep-research", {
-        body: { query: idea.title },
-      });
-      if (error) {
-        logger.error("Deep research error", error);
-        if (await isProviderUnavailable(error)) {
-          // An outage is not a zero-result search: save nothing and suggest retrying.
-          toast.error(
-            "Literature search is unavailable right now. Nothing was saved. Try again in a few minutes.",
-          );
-          return;
-        }
-        throw error;
-      }
-      const result: DeepResearchData = data.data;
-      const researchText = formatDeepResearchBlock(result);
-
-      await appendResearch(researchedIdeaId, researchText);
-      toast.success(
-        result.outcome === "no_results"
-          ? "No papers matched. Try rephrasing the idea title for a better search."
-          : "Deep research insights added to description",
-      );
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Deep research failed";
-      logger.error("Deep research failed", err);
-      toast.error(message);
-    } finally {
-      setIsDeepResearching(false);
-    }
-  };
+  const researchScope = JSON.stringify([userId, idea.id]);
 
   const handleExport = (format: IdeaExportFormat) => {
     try {
@@ -389,6 +352,7 @@ export function IdeaDetailView({
   return (
     <>
       <div className="p-4 sm:p-6 max-w-4xl mx-auto">
+        <TopicReturn view="ideas" itemId={idea.id} />
         <div className="bg-bg-surface rounded-lg border border-border-subtle shadow-sm">
           {/* Header */}
           <div className="p-4 sm:p-6 border-b border-border-subtle">
@@ -520,15 +484,16 @@ export function IdeaDetailView({
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <button
-                          onClick={handleDeepResearch}
-                          disabled={isDeepResearching}
-                          className="p-2 bg-info-bg text-info rounded-md hover:bg-info/20 transition-colors disabled:opacity-50"
-                          aria-label="Deep Research AI Reasoning"
+                          ref={researchTrigger}
+                          onClick={() => setResearchKey(researchScope)}
+                          aria-expanded={researchKey === researchScope}
+                          className="p-2 bg-info-bg text-info rounded-md hover:bg-info/20 transition-colors"
+                          aria-label="Deep research"
                         >
-                          {isDeepResearching ? <Loader className="w-5 h-5 animate-spin" /> : <Search className="w-5 h-5" aria-hidden="true" />}
+                          <Search className="w-5 h-5" aria-hidden="true" />
                         </button>
                       </TooltipTrigger>
-                      <TooltipContent>Deep Research AI Reasoning</TooltipContent>
+                      <TooltipContent>Deep research</TooltipContent>
                     </Tooltip>
                     <Tooltip>
                       <TooltipTrigger asChild>
@@ -648,6 +613,21 @@ export function IdeaDetailView({
               />
             </div>
           </div>
+
+          {researchKey === researchScope && (
+            <Suspense fallback={<p role="status" className="p-4 sm:p-6 text-small text-text-secondary">Loading research tools…</p>}>
+              <DeepResearchPanel
+                key={researchScope}
+                initialQuery={idea.title}
+                editing={isEditing}
+                onSave={(text) => appendResearch(idea.id, text)}
+                onClose={() => {
+                  setResearchKey(null);
+                  researchTrigger.current?.focus();
+                }}
+              />
+            </Suspense>
+          )}
 
           {/* Description */}
           <div className="p-4 sm:p-6 border-b border-border-subtle">

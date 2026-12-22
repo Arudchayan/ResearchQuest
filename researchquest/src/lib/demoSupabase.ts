@@ -22,6 +22,7 @@ import {
 } from "./demoData";
 import { doisMatch, normalizeDoi } from "../utils/paperUtils";
 import { lookupDoiFromCrossref } from "../utils/doiLookup";
+import { PaperLookupError } from "../utils/paperLookupError";
 
 type Row = DemoRow;
 type TableName = string;
@@ -1039,7 +1040,7 @@ const demoAuth = {
 };
 
 const demoFunctions = {
-  async invoke(functionName: string, options?: { body?: unknown }) {
+  async invoke(functionName: string, options?: { body?: unknown; signal?: AbortSignal }) {
     const body = (options?.body ?? {}) as Record<string, unknown>;
 
     if (functionName === "fetch-paper") {
@@ -1088,7 +1089,18 @@ const demoFunctions = {
         if (match) {
           return { data: { data: match, error: null }, error: null };
         }
-        const paper = await lookupDoiFromCrossref(doi);
+        let paper;
+        try {
+          paper = await lookupDoiFromCrossref(doi, (url, init) =>
+            fetch(url, { ...init, signal: options?.signal }),
+          );
+        } catch (err) {
+          if (!(err instanceof PaperLookupError)) throw err;
+          return {
+            data: { error: { code: err.code, message: err.message } },
+            error: null,
+          };
+        }
         if (!paper) {
           return {
             data: {
@@ -1099,18 +1111,55 @@ const demoFunctions = {
         }
         return { data: { data: paper, error: null }, error: null };
       }
-      const isQuery = Boolean(body.query);
-      const result = isQuery ? mockPapers.slice(0, Number(body.rows) || 3) : mockPapers[0];
-      return { data: { data: result, error: null }, error: null };
+      if (!body.query) {
+        return { data: { data: mockPapers[0], error: null }, error: null };
+      }
+      const from = Number(body.fromYear) || 0;
+      const to = Number(body.toYear) || 9999;
+      const eligible = mockPapers.filter(
+        ({ publicationDate }) => publicationDate >= from && publicationDate <= to,
+      );
+      const offset = Number(body.offset) || 0;
+      const next = offset + (Number(body.rows) || 3);
+      return {
+        data: {
+          data: eligible.slice(offset, next),
+          nextOffset: next < eligible.length ? next : null,
+          error: null,
+        },
+        error: null,
+      };
     }
 
     if (functionName === "deep-research") {
       const query = String(body.query ?? "research");
       const demoTimestamp = new Date().toISOString();
+      if (Array.isArray(body.sources)) {
+        const sourceIds = body.sources.map((source) => String((source as { id?: unknown }).id));
+        return {
+          data: {
+            data: {
+              stage: "synthesis",
+              synthesisProvider: "demo",
+              sourceIds,
+              claims: [
+                {
+                  text: `Demo synthesis of ${sourceIds.length} selected source(s) on "${query}" (simulated, not real findings).`,
+                  sourceIds,
+                  supported: true,
+                },
+              ],
+              suggestedKeywords: ["retrieval-augmented generation", "attention mechanism"],
+            },
+          },
+          error: null,
+        };
+      }
       return {
         data: {
           data: {
             query,
+            synthesisAvailable: true,
             reasoningSteps: [
               "Parsed the query into key concepts and scope.",
               "Searched the seeded literature for high-signal sources.",
@@ -1167,6 +1216,16 @@ const demoFunctions = {
                   "The Transformer architecture relies entirely on attention mechanisms.",
                 url: null,
                 usedForSynthesis: true,
+              },
+              {
+                id: "S3",
+                title: "Demo record with missing metadata",
+                year: null,
+                citationCount: null,
+                authors: [],
+                abstract: null,
+                url: null,
+                usedForSynthesis: false,
               },
             ],
           },

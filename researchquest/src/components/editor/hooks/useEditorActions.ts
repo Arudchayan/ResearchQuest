@@ -7,6 +7,9 @@ import type { Note } from "../../../types/database";
 import type { SaveState } from "./useMarkdownEditor";
 import { useNoteSave } from "./useNoteSave";
 
+/** Section-link buttons are preview chrome, not part of the note. */
+const WITHOUT_PREVIEW_CONTROLS = { FORBID_TAGS: ["button", "svg"] };
+
 interface EditorActionOptions {
   readonly content: string;
   readonly title: string;
@@ -39,7 +42,7 @@ export function useEditorActions({ content, title, previewRef, selectedNote, use
       return;
     }
 
-    const html = DOMPurify.sanitize(previewElement.innerHTML);
+    const html = DOMPurify.sanitize(previewElement.innerHTML, WITHOUT_PREVIEW_CONTROLS);
     const text = previewElement.innerText;
 
     try {
@@ -83,7 +86,7 @@ export function useEditorActions({ content, title, previewRef, selectedNote, use
       return;
     }
 
-    const htmlContent = DOMPurify.sanitize(previewElement.innerHTML);
+    const htmlContent = DOMPurify.sanitize(previewElement.innerHTML, WITHOUT_PREVIEW_CONTROLS);
     const rawTitle = title || "Untitled Note";
     const documentTitle = rawTitle
       .replace(/&/g, "&amp;")

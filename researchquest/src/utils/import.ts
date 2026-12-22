@@ -272,6 +272,7 @@ export async function importData(
     const plan = {
       topics: data.topics.map((t) => ({
         id: t.id, user_id: userId, name: t.name, description: t.description, created_at: t.created_at, updated_at: t.updated_at,
+        ...(t.kind ? { kind: t.kind } : {}),
       })),
       notes: data.notes.map((n) => ({ ...n, user_id: userId })),
       papers: data.papers.map((p) => ({ ...p, user_id: userId })),

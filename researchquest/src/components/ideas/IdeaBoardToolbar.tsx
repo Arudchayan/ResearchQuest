@@ -13,7 +13,7 @@ import type { IdeaBoardView } from "./IdeaBoardViews";
 import { cn } from "../../lib/utils";
 
 interface HeaderActionsProps {
-  exportScopes: { label: string; count: number }[];
+  exportScopes: string[];
   onExport: (format: IdeaExportFormat, scope: number) => void;
   onCreate: (event: MouseEvent<HTMLButtonElement>) => void;
 }

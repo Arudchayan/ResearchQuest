@@ -1,3 +1,4 @@
+import { parseAuthorName } from "./authorName";
 export interface BibTeXEntry {
   id: string;
   type: string;
@@ -522,7 +523,9 @@ function lastFirstToFirstLast(name: string): string {
   const first = name.slice(comma + 1).trim();
   if (!first) return last;
   if (/^(Jr\.?|Sr\.?|II|III|IV|Esq\.?)$/i.test(first)) return name;
-  return `${first} ${last}`.replace(/\s+/g, " ").trim();
+  const reordered = `${first} ${last}`.replace(/\s+/g, " ").trim();
+  // Keep "Family, Given" when reordering would lose where the surname starts.
+  return parseAuthorName(reordered).family === last ? reordered : name;
 }
 
 function isFullyBraceWrapped(s: string): boolean {
@@ -550,6 +553,10 @@ function normalizeAuthorName(raw: string): string {
   clean = decodeBibTeXUmlauts(clean);
   clean = clean.replace(/[{}]/g, "").replace(/\s+/g, " ").trim();
   if (!clean || /^others$/i.test(clean)) return "";
-  if (wrappedLiteral) return clean;
+  // Braces are kept only when the plain text would be read as "Given Family".
+  if (wrappedLiteral) {
+    const { given, literal } = parseAuthorName(clean);
+    return literal || !given ? clean : `{${clean}}`;
+  }
   return lastFirstToFirstLast(clean);
 }

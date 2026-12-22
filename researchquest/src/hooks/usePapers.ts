@@ -19,7 +19,8 @@ import {
   PAPER_DOI_ALREADY_IN_LIBRARY,
 } from "../utils/paperUtils";
 import { normalizePaperWorkType } from "../utils/paperWorkType";
-import { extractFunctionErrorMessage } from "../utils/errors";
+import { displayAuthors } from "../utils/authorName";
+import { LOOKUP_UNAVAILABLE } from "../utils/paperLookupError";
 import { logger } from "../utils/logger";
 import { useAppStore } from "../store/appStore";
 import { completeOnboardingCreate } from "../store/onboardingTipsStore";
@@ -77,8 +78,10 @@ function cleanBibliographicText(
 interface FunctionErrorPayload<T> {
   error?: {
     message?: string;
+    code?: string;
   };
   data?: T;
+  nextOffset?: number | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -87,6 +90,34 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function getFunctionPayload<T>(value: unknown): FunctionErrorPayload<T> | null {
   return isRecord(value) ? (value as FunctionErrorPayload<T>) : null;
+}
+
+/** The `{ code, message }` an Edge function sent with a non-2xx status. */
+async function readFunctionError(error: unknown) {
+  const context = isRecord(error) ? error.context : null;
+  if (!(context instanceof Response)) return undefined;
+  const body: unknown = await context.json().catch(() => null);
+  return getFunctionPayload(body)?.error;
+}
+
+/**
+ * Null means the provider matched nothing. Every other failure throws with a
+ * message safe to show, so an outage is never presented as an empty result.
+ */
+async function invokeFetchPaper<T>(
+  body: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<FunctionErrorPayload<T> | null> {
+  const response = await supabase.functions.invoke("fetch-paper", { body, signal });
+  const payload = getFunctionPayload<T>(response.data);
+  const failure = response.error
+    ? await readFunctionError(response.error)
+    : payload?.error;
+  if (failure?.code === "NOT_FOUND") return null;
+  if (response.error || failure) {
+    throw new Error(failure?.message || LOOKUP_UNAVAILABLE);
+  }
+  return payload;
 }
 
 const selectPapers = (state: AppStoreState) => state.papers;
@@ -125,7 +156,7 @@ async function createReadingTaskForPaper(
     const { error } = await supabase.from("tasks").insert({
       user_id: userId,
       title: `Read: ${paperTitle}`,
-      description: `Review and take notes on this paper. ${paper.authors.length > 0 ? `Authors: ${paper.authors.slice(0, 3).join(", ")}${paper.authors.length > 3 ? ", et al." : ""}` : ""}`,
+      description: `Review and take notes on this paper. ${paper.authors.length > 0 ? `Authors: ${displayAuthors(paper.authors.slice(0, 3))}${paper.authors.length > 3 ? ", et al." : ""}` : ""}`,
       priority: "medium",
       category: "Reading",
       due_date: dueDateString,
@@ -154,6 +185,17 @@ export interface PaperSearchOptions {
   rows?: number;
   sort?: "score" | "published" | "created" | "updated" | "indexed";
   order?: "asc" | "desc";
+  /** Results already received; continues the same search. */
+  offset?: number;
+  /** Inclusive publication years. */
+  fromYear?: number;
+  toYear?: number;
+}
+
+export interface PaperSearchPage {
+  papers: CrossrefPaper[];
+  /** Null once the provider has nothing further. */
+  nextOffset: number | null;
 }
 
 // 🛡️ Security: Expose only the error message or code, not internal details/hints
@@ -484,57 +526,21 @@ export function usePapers(userId: string | undefined) {
   const { error, setError, setItems } = crud;
 
   const searchPaperByDOI = useCallback(
-    async (doi: string): Promise<CrossrefPaper | null> => {
+    async (doi: string, signal?: AbortSignal): Promise<CrossrefPaper | null> => {
       if (!doi.trim()) {
         setError("Please enter a DOI to search");
         return null;
       }
 
-      try {
-        const requestedDoi = normalizeDoi(doi);
-        const response = await supabase.functions.invoke("fetch-paper", {
-          body: { doi: requestedDoi || doi.trim() },
-        });
-
-        if (response.error) {
-          const errorMessage = extractFunctionErrorMessage(
-            response.error,
-            "Failed to search for paper",
-          );
-          setError(errorMessage);
-          toast.error(errorMessage);
-          return null;
-        }
-
-        const payload = getFunctionPayload<CrossrefPaper | null>(response.data);
-
-        if (payload?.error) {
-          const errorMessage =
-            payload.error.message || "Failed to search for paper";
-          setError(errorMessage);
-          toast.error(errorMessage);
-          return null;
-        }
-
-        const paper = payload?.data ?? null;
-        if (
-          paper &&
-          requestedDoi &&
-          paper.doi &&
-          !doisMatch(paper.doi, requestedDoi)
-        ) {
-          setError("DOI lookup returned a different paper");
-          toast.error("DOI lookup returned a different paper");
-          return null;
-        }
-        return paper;
-      } catch (err: unknown) {
-        const errorMessage =
-          extractFunctionErrorMessage(err, "An error occurred while searching");
-        setError(errorMessage);
-        toast.error(errorMessage);
-        return null;
+      const requestedDoi = normalizeDoi(doi);
+      const payload = await invokeFetchPaper<CrossrefPaper>({
+        doi: requestedDoi || doi.trim(),
+      }, signal);
+      const paper = payload?.data ?? null;
+      if (paper?.doi && requestedDoi && !doisMatch(paper.doi, requestedDoi)) {
+        throw new Error("DOI lookup returned a different paper");
       }
+      return paper;
     },
     [setError],
   );
@@ -543,50 +549,23 @@ export function usePapers(userId: string | undefined) {
     async (
       query: string,
       options: PaperSearchOptions = {},
-    ): Promise<CrossrefPaper[]> => {
+      signal?: AbortSignal,
+    ): Promise<PaperSearchPage> => {
       if (!query.trim()) {
         setError("Please enter a search query");
-        return [];
+        return { papers: [], nextOffset: null };
       }
 
-      try {
-        const response = await supabase.functions.invoke("fetch-paper", {
-          body: {
-            query,
-            rows: options.rows,
-            sort: options.sort,
-            order: options.order,
-          },
-        });
-
-        if (response.error) {
-          const errorMessage = extractFunctionErrorMessage(
-            response.error,
-            "Failed to search for papers",
-          );
-          setError(errorMessage);
-          toast.error(errorMessage);
-          return [];
-        }
-
-        const payload = getFunctionPayload<CrossrefPaper[]>(response.data);
-
-        if (payload?.error) {
-          const errorMessage =
-            payload.error.message || "Failed to search for papers";
-          setError(errorMessage);
-          toast.error(errorMessage);
-          return [];
-        }
-
-        return payload?.data ?? [];
-      } catch (err: unknown) {
-        const errorMessage =
-          extractFunctionErrorMessage(err, "An error occurred while searching");
-        setError(errorMessage);
-        toast.error(errorMessage);
-        return [];
-      }
+      const payload = await invokeFetchPaper<CrossrefPaper[]>({
+        query,
+        rows: options.rows,
+        sort: options.sort,
+        order: options.order,
+        offset: options.offset,
+        fromYear: options.fromYear,
+        toYear: options.toYear,
+      }, signal);
+      return { papers: payload?.data ?? [], nextOffset: payload?.nextOffset ?? null };
     },
     [setError],
   );

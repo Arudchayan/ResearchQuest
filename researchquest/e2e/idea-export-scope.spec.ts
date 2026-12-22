@@ -20,7 +20,7 @@ test("Idea Board export offers the filtered results or every active idea", async
     await page.getByRole("button", { name: "Export", exact: true }).click();
     const choice = page.getByRole("menuitemradio", { name: scope });
     await choice.click();
-    const count = Number((await choice.textContent())?.match(/\((\d+)\)/)?.[1]);
+    const count = Number((await choice.textContent())?.match(/: (\d+) /)?.[1]);
     const downloading = page.waitForEvent("download");
     await page.getByRole("menuitem", { name: "JSON (.json)" }).click();
     const file = JSON.parse(await readFile(await (await downloading).path(), "utf8"));

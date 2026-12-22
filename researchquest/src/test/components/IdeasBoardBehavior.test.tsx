@@ -221,7 +221,7 @@ describe("IdeasBoard interactions", () => {
     };
 
     const current = await exportIds();
-    const all = await exportIds(/^All active ideas \(\d+\)$/);
+    const all = await exportIds(/^All active ideas: \d+ ideas?$/);
     expect(current).not.toContain(unmatched.title);
     expect(all).toContain(unmatched.title);
     expect(all).toEqual(expect.arrayContaining(current));
@@ -232,7 +232,7 @@ describe("IdeasBoard interactions", () => {
     screen.getByRole("button", { name: "Export" }).focus();
     await user.keyboard("{Enter}");
     expect(
-      await screen.findByRole("menuitemradio", { name: `Current results (${current.length})` }),
+      await screen.findByRole("menuitemradio", { name: `Current results: ${current.length} ideas` }),
     ).toBeChecked();
   });
 

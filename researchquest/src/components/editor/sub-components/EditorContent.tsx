@@ -8,9 +8,12 @@ import { remarkGfmParse } from "../../../utils/remarkGfmParse";
 import rehypeSanitize from "rehype-sanitize";
 import rehypeHighlight from "rehype-highlight";
 import { sanitizeMarkdownUrl } from "../../../utils/sanitizeMarkdown";
+import { rehypeHeadingAnchors } from "../../../utils/headingAnchors";
+import { sectionHeadings, useSectionScroll } from "./SectionLinks";
 import type { ViewMode } from "../hooks/useMarkdownEditor";
 
 interface EditorContentProps {
+  noteId: string;
   content: string;
   setContent: (content: string) => void;
   debouncedContent: string;
@@ -26,9 +29,11 @@ interface EditorContentProps {
 }
 
 const REMARK_PLUGINS = [remarkGfmParse];
-const REHYPE_PLUGINS = [rehypeSanitize, rehypeHighlight];
+// Anchors come after sanitizing, which would otherwise rewrite their ids.
+const REHYPE_PLUGINS = [rehypeSanitize, rehypeHeadingAnchors, rehypeHighlight];
 
 export default function EditorContent({
+  noteId,
   content,
   setContent,
   debouncedContent,
@@ -42,6 +47,8 @@ export default function EditorContent({
   setViewMode,
   toggleZenMode,
 }: EditorContentProps) {
+  const headings = useMemo(() => sectionHeadings(noteId), [noteId]);
+  useSectionScroll(previewRef, noteId, debouncedContent);
   const extensions = useMemo(
     () => [
       markdown(),
@@ -100,6 +107,7 @@ export default function EditorContent({
             rehypePlugins={REHYPE_PLUGINS}
             urlTransform={sanitizeMarkdownUrl}
             components={{
+              ...headings,
               pre: (props) => <pre {...props} tabIndex={0} />,
               img: ({ src, alt, title }) => {
                 if (!src || src === "#") return alt || null;

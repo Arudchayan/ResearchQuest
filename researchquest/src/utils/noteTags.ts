@@ -46,3 +46,27 @@ export function extractNoteTags(markdown: string): string[] {
   }
   return tags;
 }
+
+/**
+ * Tags to store after the body changes. A stored tag that the previously
+ * stored body does not produce was assigned explicitly (imported, or set
+ * outside the editor), so it is kept. Tags the old body produced follow the
+ * new body: removing a hashtag removes its tag. Body tags come first, in body
+ * order; kept tags follow. Case-insensitive duplicates keep the first spelling.
+ */
+export function mergeNoteTags(
+  storedTags: readonly string[] | null | undefined,
+  storedBody: string | null | undefined,
+  nextBody: string,
+): string[] {
+  const previouslyDerived = new Set(extractNoteTags(storedBody ?? "").map((tag) => tag.toLowerCase()));
+  const merged = extractNoteTags(nextBody);
+  const seen = new Set(merged.map((tag) => tag.toLowerCase()));
+  for (const tag of storedTags ?? []) {
+    const key = tag.toLowerCase();
+    if (previouslyDerived.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(tag);
+  }
+  return merged;
+}

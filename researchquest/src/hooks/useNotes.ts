@@ -1,3 +1,5 @@
+import { useCallback } from "react";
+import { toast } from "sonner";
 import { selectLibraryRows } from "../lib/apiGateway";
 import { cacheKeyForList, writeListCache } from "../lib/idbCache";
 import { XP_REWARDS } from "../utils/gamification";
@@ -31,6 +33,27 @@ export function useNotes(userId: string | undefined) {
     createVerb: "create",
     tableName: "notes",
     clientAssignedId: true,
+    deferSelectionClear: true,
+    onError: (op, error, setError) => {
+      const detail = error?.message || "Unknown error occurred";
+      if (op === "restore") {
+        toast.error(`Failed to restore note: ${detail}`);
+        return;
+      }
+      // A database that predates the archive column rejects the field itself.
+      const archiveUnavailable = op === "update" && /archived_at/.test(detail) &&
+        (error?.code === "PGRST204" || error?.code === "42703");
+      const message = {
+        create: `Failed to create note: ${detail}`,
+        update: archiveUnavailable
+          ? "Archiving needs a database update that has not been applied yet. The note was not changed."
+          : `Failed to update note: ${detail}`,
+        // The row is back in the list and stays open; say so.
+        delete: `Failed to delete note: ${detail}. The note was kept.`,
+      }[op];
+      setError(message);
+      toast.error(message);
+    },
     onSnapshotMissing: async (setError) => {
       if (!userId) return;
       const { data, error } = await selectLibraryRows("notes", userId);
@@ -95,6 +118,8 @@ export function useNotes(userId: string | undefined) {
 
       return updates;
     },
+    // Archiving or restoring is housekeeping, not writing.
+    xpUpdateApplies: (payload) => !("archived_at" in payload),
     xpCreate: { reward: XP_REWARDS.CREATE_NOTE, action: "create_note" },
     xpUpdate: {
       reward: XP_REWARDS.UPDATE_NOTE,
@@ -109,6 +134,16 @@ export function useNotes(userId: string | undefined) {
     },
   });
 
+  const { update } = crud;
+  const archiveNote = useCallback(
+    (noteId: string) => update(noteId, { archived_at: new Date().toISOString() }),
+    [update],
+  );
+  const unarchiveNote = useCallback(
+    (noteId: string) => update(noteId, { archived_at: null }),
+    [update],
+  );
+
   return {
     notes: crud.items,
     loading: crud.loading,
@@ -117,5 +152,7 @@ export function useNotes(userId: string | undefined) {
     updateNote: crud.update,
     deleteNote: crud.delete,
     restoreNote: crud.restore,
+    archiveNote,
+    unarchiveNote,
   };
 }
