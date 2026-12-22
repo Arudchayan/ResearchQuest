@@ -102,6 +102,29 @@ describe("Research Projects first slice", () => {
   });
 });
 
+describe("Project picker labels", () => {
+  it.each([false, true])("distinguishes same-name projects without altering selected IDs (demo=%s)", async (demo) => {
+    mode.demo = demo;
+    projects.mockResolvedValue({ rows: [project("one", "Thesis"), { ...project("two", "Thesis"), status: "archived" }, project("three", "Grant")], more: false });
+    milestones.mockResolvedValue({ rows: [], more: false });
+    render(<ResearchProjects owner="owner" />);
+    openProjects();
+    const picker = await screen.findByRole("combobox", { name: "Research project" });
+    expect(screen.getByRole("option", { name: "Thesis (Active, 1)" })).toHaveValue("one");
+    expect(screen.getByRole("option", { name: "Thesis (Archived, 2)" })).toHaveValue("two");
+    expect(screen.getByRole("option", { name: "Grant" })).toHaveValue("three");
+    fireEvent.change(picker, { target: { value: "two" } });
+    expect(await screen.findByRole("heading", { name: "Thesis", exact: true })).toBeVisible();
+    await waitFor(() => expect(milestones).toHaveBeenCalledWith("owner", "two"));
+    if (demo) {
+      fireEvent.change(screen.getByRole("combobox", { name: "Filter projects by status" }), { target: { value: "active" } });
+      expect(screen.getByRole("option", { name: "Thesis (Archived, 2)" })).toBeInTheDocument();
+      expect(picker).toHaveValue("two");
+    }
+  });
+
+});
+
 describe("Project rename", () => {
   it("keeps the draft on failure, skips a no-op and refreshes after one successful retry", async () => {
     canRename.mockReturnValue(true);
