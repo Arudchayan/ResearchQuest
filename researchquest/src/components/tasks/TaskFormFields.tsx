@@ -1,5 +1,6 @@
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { DueDatePresets } from "./DueDatePresets";
 import { CATEGORIES, PRIORITIES, UNASSIGNED } from "./taskTypes";
 import type { FormCategory, TaskPriority } from "./taskTypes";
 import type { TaskFieldErrors, TaskFieldName } from "./taskFormValidation";
@@ -146,6 +147,7 @@ export function TaskFormFields({ values, onChange, fieldErrors, onClearError, pr
           onChange={(e) => onChange({ dueDate: e.target.value })}
           className="bg-bg-base text-small"
         />
+        <DueDatePresets value={values.dueDate} onChange={(dueDate) => onChange({ dueDate })} />
       </div>
 
       {/* Project */}
