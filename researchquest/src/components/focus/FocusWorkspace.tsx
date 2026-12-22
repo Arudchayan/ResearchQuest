@@ -75,6 +75,7 @@ import {
 import { saveFocusRecording, useFocusRecording, type FocusSessionRow } from "./focusRecording";
 import { FocusTargetAside } from "./FocusTargetAside";
 import { FocusStatusAnnouncer } from "./FocusStatusAnnouncer";
+import { useChooseTarget } from "./useChooseTarget";
 import { isArchivedNote } from "../../utils/noteArchive";
 import { claimFocusLease, isFocusLeaseHeldByOtherTab, useFocusTabLease } from "./focusTabLease";
 
@@ -812,6 +813,10 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     sessionLength !== 0 &&
     (Boolean(selectedItem) || selectedTarget?.type === "freeform");
 
+  const { startRef, chooseTarget } = useChooseTarget(canStartFocus, () =>
+    setCollapsedGroups((prev) => ({ ...prev, task: false })),
+  );
+
   const presets = [
     { label: "warm-up", minutes: 15, value: 15 * 60 },
     { label: "pomodoro", minutes: 25, value: 25 * 60 },
@@ -919,6 +924,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
 
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <Button
+                    ref={startRef}
                     type="button"
                     size="lg"
                     onClick={toggleTimer}
@@ -940,6 +946,17 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                           ? "Continue"
                           : "Start focus"}
                   </Button>
+                  {!selectedTarget && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="lg"
+                      className="xl:hidden"
+                      onClick={chooseTarget}
+                    >
+                      <Target className="h-4 w-4" aria-hidden="true" /> Choose target
+                    </Button>
+                  )}
                   {isLive && (
                     <Button
                       type="button"

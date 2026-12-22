@@ -173,6 +173,7 @@ export function FocusTargetAside({
             return (
               <Card key={group.type} className="min-w-0 overflow-hidden">
                 <Button
+                  id={`focus-${group.type}-picker`}
                   type="button"
                   variant="ghost"
                   onClick={() => toggleGroup(group.type)}
