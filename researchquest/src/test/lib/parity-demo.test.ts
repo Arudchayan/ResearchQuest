@@ -14,6 +14,8 @@ import { describe, expect, it } from "vitest";
 import { demoSupabase } from "../../lib/demoSupabase";
 import { DEMO_USER_ID } from "../../lib/demoData";
 import { GATEWAY_SURFACE } from "../../lib/apiGateway";
+import { MILESTONE_COLUMNS, PROJECT_COLUMNS } from "../../lib/researchProjects";
+import { QUEST_SELECT, TOPIC_SELECT } from "../../hooks/useTopics";
 
 function parityAssert(
   condition: unknown,
@@ -285,6 +287,50 @@ describe("demo parity harness (item 49)", () => {
         "data=<payload>",
         "data=null",
       );
+    }
+  });
+});
+
+// The select strings come from the client, so a renamed or aliased field there
+// has to be reflected here and in the demo projection.
+describe("demo projection contracts", () => {
+  const columns = (list: string) => list.split(",").sort();
+  const TOPIC_KEYS = columns("id,user_id,name,description,created_at,updated_at");
+  const read = async (table: string, select: string) => {
+    const { data, error } = await demoSupabase.from(table).select(select).eq("user_id", DEMO_USER_ID);
+    expect(error).toBeNull();
+    const rows = data as Array<Record<string, unknown>>;
+    expect(rows.length, `PARITY MISMATCH op=select:${table} has no seeded rows`).toBeGreaterThan(0);
+    return rows;
+  };
+  const expectKeys = (op: string, row: object, keys: string[]) =>
+    expect(Object.keys(row).sort(), `PARITY MISMATCH op=${op}`).toEqual([...keys].sort());
+
+  it.each([
+    ["research_projects", PROJECT_COLUMNS],
+    ["research_milestones", MILESTONE_COLUMNS],
+  ])("returns exactly the listed %s columns", async (table, select) => {
+    expect.hasAssertions();
+    if (table === "research_milestones") await demoSupabase.from(table).insert({ user_id: DEMO_USER_ID, title: "probe" });
+    for (const row of await read(table, select)) expectKeys(`select:${table}`, row, columns(select));
+  });
+
+  it("embeds one link count per topic relation", async () => {
+    const topics = await read("topics", TOPIC_SELECT);
+    for (const relation of ["topic_notes", "topic_papers", "topic_ideas"]) {
+      const links = await read(relation, "topic_id");
+      for (const topic of topics) {
+        expectKeys("select:topics", topic, [...TOPIC_KEYS, "topic_notes", "topic_papers", "topic_ideas"]);
+        expect(topic[relation], `PARITY MISMATCH op=select:topics(${relation})`)
+          .toEqual([{ count: links.filter((link) => link.topic_id === topic.id).length }]);
+      }
+    }
+  });
+
+  it("embeds the quest topic as one object", async () => {
+    for (const quest of await read("topic_quests", QUEST_SELECT)) {
+      expect(quest.topics, "PARITY MISMATCH op=select:topic_quests(topics)").toBeTruthy();
+      expectKeys("select:topic_quests(topics)", quest.topics as object, ["id", "name", "updated_at"]);
     }
   });
 });

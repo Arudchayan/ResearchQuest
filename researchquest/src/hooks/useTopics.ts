@@ -29,8 +29,9 @@ interface TopicQuestRow extends TopicQuestWithTopic {
 
 const MAX_PROGRESS_ATTEMPTS = 5;
 
-const TOPIC_SELECT =
+export const TOPIC_SELECT =
   "*, topic_notes(count), topic_papers(count), topic_ideas(count)";
+export const QUEST_SELECT = "*, topics(id, name, updated_at)";
 
 const ENTITY_TABLE: Record<TopicEntityType, string> = {
   note: "topic_notes",
@@ -334,7 +335,7 @@ export function useTopics(
     setQuestsLoading(true);
     const { data, error: questError } = await supabase
       .from("topic_quests")
-      .select("*, topics(id, name, updated_at)")
+      .select(QUEST_SELECT)
       .eq("user_id", userId)
       .order("created_at", { ascending: false });
 
@@ -381,7 +382,7 @@ export function useTopics(
           target_count: 1,
           due_date: getDueDate(3),
         })
-        .select("*, topics(id, name, updated_at)")
+        .select(QUEST_SELECT)
         .single());
     } finally {
       questInsertsInFlight.delete(userId);
@@ -526,7 +527,7 @@ export function useTopics(
           .eq("id", active.id)
           .eq("status", "active")
           .eq("progress_count", base.progress_count)
-          .select("*, topics(id, name, updated_at)")
+          .select(QUEST_SELECT)
           .maybeSingle();
 
         if (progressError) {
@@ -543,7 +544,7 @@ export function useTopics(
 
         const { data: fresh, error: freshError } = await supabase
           .from("topic_quests")
-          .select("*, topics(id, name, updated_at)")
+          .select(QUEST_SELECT)
           .eq("id", active.id)
           .maybeSingle();
         if (freshError || !fresh) return;

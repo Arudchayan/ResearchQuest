@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./demoNetwork";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 const start = (page: Page) => page.getByLabel("Start date", { exact: true });
@@ -11,8 +12,6 @@ const open = async (page: Page) => {
 
 test("demo project dates validate, persist, clear explicitly and reject a stale tab", async ({ page, context }) => {
   await enableDemoMode(context);
-  await context.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1"
-    ? route.continue() : route.abort());
   await gotoDemoView(page, "/topics");
   await page.getByText("Projects", { exact: true }).click();
   await page.getByRole("textbox", { name: "New project" }).fill("Date test project");
