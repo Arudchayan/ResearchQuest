@@ -335,7 +335,7 @@ export function FeedsView() {
           onReset={reset}
         />
 
-        <section aria-label="Feed items" onClickCapture={place.remember}>
+        <section aria-label="Feed items">
           <FeedListToolbar
             summary={loading
               ? "Loading feed items..."

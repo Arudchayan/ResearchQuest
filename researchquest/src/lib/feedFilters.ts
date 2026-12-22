@@ -79,6 +79,11 @@ export function saveFeedFilters(userId: string | undefined, filters: FeedFilters
   }
 }
 
+/** The other filters are choices worth keeping; typed text should not outlast a sign-out. */
+export function forgetFeedSearch(userId: string): void {
+  saveFeedFilters(userId, { ...loadFeedFilters(userId), q: "" });
+}
+
 /** Start of a local day as an instant, `offset` days later. */
 function dayStart(day: string, offset = 0): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;

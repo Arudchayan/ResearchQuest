@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export const feedLeadDomId = (itemId: string) => `feed-lead-${itemId}`;
 
@@ -22,24 +22,49 @@ export function useFeedPlace(
 ) {
   const { items, loaded, loadingOlder, hasMore, error, loadOlder } = list;
   const paged = useRef(0);
+  const returning = useRef<typeof leftFrom>(null);
   const [handoff, setHandoff] = useState<{ from: string; next?: string } | null>(null);
 
   useEffect(() => {
-    if (!leftFrom || !loaded || loadingOlder) return;
-    const found = leftFrom.scope === scope && items.some((item) => item.id === leftFrom?.itemId);
+    // Taken up only while the inbox is still loading, which is how an arrival
+    // looks. The view being left is loaded, so it cannot use up its own note.
+    // (The app may keep that view and reconnect it rather than mount a new one.)
+    if (!loaded) {
+      returning.current = leftFrom;
+      paged.current = 0;
+      return;
+    }
+    const place = returning.current;
+    if (!place || loadingOlder) return;
+    const sameList = place.scope === scope;
+    const found = sameList && items.some((item) => item.id === place.itemId);
     // Page back down to the lead, giving up once a page stops adding rows.
-    if (!found && leftFrom.scope === scope && hasMore && !error && items.length > paged.current) {
+    if (!found && sameList && hasMore && !error && items.length > paged.current) {
       paged.current = items.length;
       void loadOlder();
       return;
     }
     if (found) {
-      const card = document.getElementById(feedLeadDomId(leftFrom.itemId));
+      const card = document.getElementById(feedLeadDomId(place.itemId));
       card?.scrollIntoView({ block: "center" });
       card?.focus({ preventScroll: true });
     }
+    returning.current = null;
     leftFrom = null;
   }, [error, hasMore, items, loadOlder, loaded, loadingOlder, scope]);
+
+  // Heard on the window: the app's link interceptor navigates from the document,
+  // and the card can be gone before a React handler would run.
+  useEffect(() => {
+    const remember = (event: MouseEvent) => {
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      const card = link?.closest("[data-feed-lead]");
+      if (!card || link?.getAttribute("target")) return;
+      leftFrom = { scope, itemId: card.getAttribute("data-feed-lead")! };
+    };
+    window.addEventListener("click", remember, true);
+    return () => window.removeEventListener("click", remember, true);
+  }, [scope]);
 
   useEffect(() => {
     if (!handoff) return;
@@ -62,13 +87,6 @@ export function useFeedPlace(
     async triage(itemId: string, action: () => Promise<unknown>) {
       const next = items[items.findIndex((item) => item.id === itemId) + 1]?.id;
       if (await action()) setHandoff({ from: itemId, next });
-    },
-    /** Note the card whose in-app link is being followed. */
-    remember(event: MouseEvent) {
-      const link = (event.target as Element).closest("a[href]");
-      const card = link?.closest("[data-feed-lead]");
-      if (!card || link?.getAttribute("target")) return;
-      leftFrom = { scope, itemId: card.getAttribute("data-feed-lead")! };
     },
   };
 }

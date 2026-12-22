@@ -2,6 +2,12 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FeedsView } from "../../../components/feeds/FeedsView";
+import {
+  DEFAULT_FEED_FILTERS,
+  forgetFeedSearch,
+  loadFeedFilters,
+  saveFeedFilters,
+} from "../../../lib/feedFilters";
 import { useAppStore } from "../../../store/appStore";
 import type { FeedItem, FeedSource } from "../../../types/database";
 
@@ -317,6 +323,12 @@ describe("FeedsView", () => {
     await user.click(screen.getByRole("button", { name: "Reset filters" }));
     expect(screen.getByRole("button", { name: /^New/ })).toHaveAttribute("aria-pressed", "true");
     expect(localStorage.getItem("rq_feed_filters:test-user")).toBeNull();
+  });
+
+  it("forgets the typed search on sign-out but keeps the chosen filters", () => {
+    saveFeedFilters("test-user", { ...DEFAULT_FEED_FILTERS, type: "paper", q: "private" });
+    forgetFeedSearch("test-user");
+    expect(loadFeedFilters("test-user")).toEqual({ ...DEFAULT_FEED_FILTERS, type: "paper" });
   });
 
   it("shows each status count on its bucket", () => {

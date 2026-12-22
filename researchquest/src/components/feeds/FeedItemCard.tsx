@@ -316,12 +316,12 @@ export function FeedItemCard({
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`status-chip ${TYPE_CHIP_STYLES[item.type]}`}
+              className={`status-chip inline-flex items-center gap-1 ${TYPE_CHIP_STYLES[item.type]}`}
             >
               <FeedTypeIcon type={item.type} />
               {TYPE_LABELS[item.type]}
             </span>
-            <span className={`status-chip ${STATUS_CHIP_STYLES[item.status] ?? STATUS_CHIP_STYLES.new}`}>
+            <span className={`status-chip inline-flex items-center gap-1 ${STATUS_CHIP_STYLES[item.status] ?? STATUS_CHIP_STYLES.new}`}>
               {item.status}
             </span>
             {dateLabel && (
