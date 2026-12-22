@@ -130,6 +130,40 @@ const recordingLabels = {
   unconfirmed: "Session save not confirmed",
 };
 
+/** Today's tasks first, then other open ones. */
+function suggestedTasks(
+  tasks: Task[],
+  todayPlan: Parameters<typeof resolveTodayTasks>[1],
+  matches: (title: string) => boolean,
+) {
+  const todayQueue = resolveTodayTasks(tasks, todayPlan);
+  const todayIds = new Set(todayQueue.map((task) => task.id));
+  const taskItems = [];
+  const MAX_TASK_SUGGESTIONS = 20;
+  for (let i = 0; i < todayQueue.length; i++) {
+    if (taskItems.length === MAX_TASK_SUGGESTIONS) break;
+    const task = todayQueue[i];
+    if (!matches(task.title)) continue;
+    taskItems.push({
+      id: task.id,
+      title: task.title,
+      meta: task.due_date ? formatDueDate(task.due_date) : "Today",
+      planned: true,
+    });
+  }
+  for (let i = 0; i < tasks.length; i++) {
+    if (taskItems.length === MAX_TASK_SUGGESTIONS) break;
+    const task = tasks[i];
+    if (task.completed || todayIds.has(task.id) || !matches(task.title)) continue;
+    taskItems.push({
+      id: task.id,
+      title: task.title,
+      meta: task.due_date ? formatDueDate(task.due_date) : "No due date",
+    });
+  }
+  return taskItems;
+}
+
 interface FocusWorkspaceProps {
   userId: string | undefined;
 }
@@ -513,31 +547,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       }
     }
 
-    const todayQueue = resolveTodayTasks(tasks, todayPlan);
-    const todayIds = new Set(todayQueue.map((task) => task.id));
-    const taskItems = [];
-    const MAX_TASK_SUGGESTIONS = 20;
-    for (let i = 0; i < todayQueue.length; i++) {
-      if (taskItems.length === MAX_TASK_SUGGESTIONS) break;
-      const task = todayQueue[i];
-      if (!matches(task.title)) continue;
-      taskItems.push({
-        id: task.id,
-        title: task.title,
-        meta: task.due_date ? formatDueDate(task.due_date) : "Today",
-        planned: true,
-      });
-    }
-    for (let i = 0; i < tasks.length; i++) {
-      if (taskItems.length === MAX_TASK_SUGGESTIONS) break;
-      const task = tasks[i];
-      if (task.completed || todayIds.has(task.id) || !matches(task.title)) continue;
-      taskItems.push({
-        id: task.id,
-        title: task.title,
-        meta: task.due_date ? formatDueDate(task.due_date) : "No due date",
-      });
-    }
+    const taskItems = suggestedTasks(tasks, todayPlan, matches);
 
     return [
       {

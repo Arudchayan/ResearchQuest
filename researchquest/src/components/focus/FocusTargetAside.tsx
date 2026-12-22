@@ -36,6 +36,12 @@ interface FocusInsight {
   detail: string;
 }
 
+const emptyCopy = {
+  note: ["No notes yet", "Create a note to capture your thinking."],
+  paper: ["No papers to read", "Add a paper from the Papers view."],
+  task: ["No active tasks", "Add an item on Today, then start a session."],
+} as const;
+
 interface FocusTargetAsideProps {
   /** Per list, so one slow or failed list never hides the others. */
   loading: Record<FocusEntityType, boolean>;
@@ -234,20 +240,8 @@ export function FocusTargetAside({
                     ) : (
                       <EmptyState
                         className="items-start gap-2 p-4 text-left"
-                        title={
-                          group.type === "note"
-                            ? "No notes yet"
-                            : group.type === "paper"
-                              ? "No papers to read"
-                              : "No active tasks"
-                        }
-                        description={
-                          group.type === "note"
-                            ? "Create a note to capture your thinking."
-                            : group.type === "paper"
-                              ? "Add a paper from the Papers view."
-                              : "Add an item on Today, then start a session."
-                        }
+                        title={emptyCopy[group.type][0]}
+                        description={emptyCopy[group.type][1]}
                       />
                     )}
                   </div>
