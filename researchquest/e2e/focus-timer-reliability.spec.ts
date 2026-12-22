@@ -122,3 +122,33 @@ test("Mark task done after a run never reopens a task completed elsewhere", asyn
   await expect(done).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Reopen task" })).toBeVisible();
 });
+
+test("finishing early records active minutes and the receipt survives the next setup and a reload", async ({ page, context }) => {
+  await enableDemoMode(context);
+  await page.clock.install();
+  await gotoDemoView(page, "/tasks");
+  await page.getByRole("button", { name: `Open in Focus: ${TITLE}`, exact: true }).click();
+  await page.getByRole("button", { name: /45 min/ }).click();
+  await page.getByRole("button", { name: "Start focus", exact: true }).click();
+  await page.clock.fastForward(18 * 60_000);
+  await pause(page).click();
+  await page.clock.fastForward(10 * 60_000);
+
+  await page.getByRole("button", { name: "Finish early" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("Records 18 min");
+  await dialog.getByRole("button", { name: "Finish and record" }).click();
+
+  const receipt = page.getByText("18 MIN of 45 · No XP under 25 min");
+  await expect(receipt).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reset", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: /60 min/ }).click();
+  await expect(receipt).toBeVisible();
+
+  await page.reload();
+  await expect(receipt).toBeVisible();
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(countdown(page)).toHaveText("60:00");
+  await page.getByRole("button", { name: "Clear target" }).click();
+  await expect(page.getByRole("button", { name: "Start focus", exact: true })).toBeDisabled();
+});

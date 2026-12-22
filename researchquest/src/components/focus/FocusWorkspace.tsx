@@ -409,7 +409,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
 
   // The run can end (or be ended from another tab) while its dialog is open.
   useEffect(() => {
-    if (!isLive) setPending((step) => (step?.kind === "reset" || step?.kind === "finish" ? null : step));
+    setPending((step) =>
+      step && step.kind !== "switch" && (step.kind === "start") === isLive ? null : step,
+    );
   }, [isLive]);
   const progress =
     sessionLength > 0
