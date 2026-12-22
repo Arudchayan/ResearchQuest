@@ -272,9 +272,10 @@ describe("useDataSync sync errors", () => {
   });
 
   test("updates the saved note without replacing the open draft and keeps paper selection in sync", async () => {
+    const ownPaper = { ...mockPaper, user_id: "user-1" };
     mockSupabaseClient.from.mockImplementation((table: string) =>
       queryResult({
-        data: table === "notes" ? [cachedNote] : table === "papers" ? [mockPaper] : [],
+        data: table === "notes" ? [cachedNote] : table === "papers" ? [ownPaper] : [],
         error: null,
       }),
     );
@@ -284,7 +285,7 @@ describe("useDataSync sync errors", () => {
     const editedNote = { ...cachedNote, markdown_body: "Unsaved draft" };
     act(() => {
       useAppStore.getState().setSelectedNote(editedNote);
-      useAppStore.getState().setSelectedPaper(mockPaper);
+      useAppStore.getState().setSelectedPaper(ownPaper);
     });
 
     const notify = (table: string, payload: unknown) => {
@@ -295,14 +296,14 @@ describe("useDataSync sync errors", () => {
       act(() => handler(payload));
     };
     const updatedNote = { ...cachedNote, title: "Updated elsewhere" };
-    const updatedPaper = { ...mockPaper, title: "Updated paper" };
+    const updatedPaper = { ...ownPaper, title: "Updated paper" };
     notify("notes", { eventType: "UPDATE", new: updatedNote });
     notify("papers", { eventType: "UPDATE", new: updatedPaper });
     expect(useAppStore.getState().notes).toEqual([updatedNote]);
     expect(useAppStore.getState().selectedNote).toBe(editedNote);
     expect(useAppStore.getState().selectedPaper).toEqual(updatedPaper);
 
-    notify("papers", { eventType: "DELETE", old: { id: mockPaper.id } });
+    notify("papers", { eventType: "DELETE", old: { id: ownPaper.id } });
     expect(useAppStore.getState().selectedPaper).toBeNull();
   });
 });
