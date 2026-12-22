@@ -945,6 +945,7 @@ class DemoQuery {
       emitTable(this.tableName, { eventType: "DELETE", old: row }),
     );
     tables[this.tableName] = remaining;
+    if (this.tableName === "feed_sources") nullRemovedSourceLinks(matching);
     if (this.tableName === "research_projects" && matching.length) {
       // Mirror ON DELETE CASCADE from research_milestones_project_owner_fkey.
       const gone = (row: Row) => matching.some(project =>
@@ -1276,6 +1277,17 @@ function restoreDemoWorkspaceBackup(payload: unknown) {
   persistDemoTables();
   for (const { table, row } of added) emitTable(table as TableName, { eventType: "INSERT", new: row });
   return { data: { imported, skipped, notRestored }, error: null };
+}
+
+/** Mirror ON DELETE SET NULL on feed_items.source_id: removed sources' leads stay, unattributed. */
+function nullRemovedSourceLinks(removedSources: Row[]) {
+  if (!removedSources.length) return;
+  const gone = new Set(removedSources.map((row) => row.id));
+  (tables.feed_items ?? []).filter((row) => gone.has(row.source_id)).forEach((row) => {
+    const previous = { ...row };
+    row.source_id = null;
+    emitTable("feed_items", { eventType: "UPDATE", new: row, old: previous });
+  });
 }
 
 /** Demo equivalent of public.promote_feed_item: destination and item status change together or not at all. */
