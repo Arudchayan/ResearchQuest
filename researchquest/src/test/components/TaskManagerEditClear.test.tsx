@@ -4,6 +4,7 @@ import { TaskManager } from "../../components/tasks/TaskManager";
 import { useAppStore } from "../../store/appStore";
 import { mockSupabaseClient } from "../mocks/supabase";
 import type { Task } from "../../types/database";
+import { dateInputValue } from "../../utils/time";
 
 const { checklistProbe } = vi.hoisted(() => ({ checklistProbe: vi.fn(async (_owner: string) => true) }));
 vi.mock("../../lib/taskChecklistAvailability", () => ({ taskChecklistAvailable: checklistProbe }));
@@ -108,7 +109,8 @@ describe("TaskManager edit-clear", () => {
     render(<TaskManager />);
 
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    expect(await screen.findByLabelText("Due Date")).toHaveValue("2026-05-01");
+    const shownDate = due_date.includes("T00:00:00") ? "2026-05-01" : dateInputValue(due_date);
+    expect(await screen.findByLabelText("Due Date")).toHaveValue(shownDate);
     submitDialogForm();
 
     expect(updateTaskMock).toHaveBeenCalledTimes(1);

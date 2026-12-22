@@ -21,11 +21,15 @@ interface TodayPlanDay {
   displayOrder: string[];
   // Pins from earlier days that the user has not yet reviewed.
   carry?: string[];
+  // Confirmed completions for this plan day, not inferred from due dates.
+  completedIds?: string[];
 }
 
 interface TodayPlanState extends TodayPlanDay {
   ownerId: string | undefined;
   carry: string[];
+  completedIds: string[];
+  recordCompletion: (task: Task, completed: boolean, actionDay: string) => void;
   pendingFocusTaskId: string | null;
   dismissCarry: () => void;
   setOwner: (ownerId: string | undefined) => void;
@@ -39,9 +43,31 @@ interface TodayPlanState extends TodayPlanDay {
 }
 
 const emptyPlan = (): Required<TodayPlanDay> =>
-  ({ dayKey: todayKey(), orderedIds: [], displayOrder: [], carry: [] });
+  ({ dayKey: todayKey(), orderedIds: [], displayOrder: [], carry: [], completedIds: [] });
 
 const planKey = (ownerId: string) => `${PLAN_KEY}:${encodeURIComponent(ownerId)}`;
+
+// One key per task: two tabs completing different tasks never overwrite
+// each other's receipt, even if neither has received the other's storage event.
+const receiptPrefix = (ownerId: string) => `researchquest-today-done:${encodeURIComponent(ownerId)}:`;
+
+function readReceipts(ownerId: string, day: string, prune = false): string[] | null {
+  const prefix = receiptPrefix(ownerId);
+  const today = `${prefix}${day}:`;
+  const completed: string[] = [];
+  const expired: string[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(today)) completed.push(key.slice(today.length));
+      else if (prune && key?.startsWith(prefix) && key.slice(prefix.length, prefix.length + 10) < day) expired.push(key);
+    }
+    for (const key of expired) localStorage.removeItem(key);
+    return completed;
+  } catch {
+    return null;
+  }
+}
 
 const ids = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
@@ -56,6 +82,7 @@ function readPlan(key: string): Required<TodayPlanDay> | null {
       orderedIds: ids(stored.orderedIds),
       displayOrder: ids(stored.displayOrder),
       carry: ids(stored.carry),
+      completedIds: [],
     };
   } catch {
     return null;
@@ -73,10 +100,15 @@ function writePlan(key: string, { dayKey, orderedIds, displayOrder, carry = [] }
 }
 
 /** The plan as of today: a new day starts empty and offers old pins for review. */
-export function rollDay({ dayKey, orderedIds, displayOrder, carry = [] }: TodayPlanDay): Required<TodayPlanDay> {
+export function rollDay({ dayKey, orderedIds, displayOrder, carry = [], completedIds = [] }: TodayPlanDay): Required<TodayPlanDay> {
   return dayKey === todayKey()
-    ? { dayKey, orderedIds, displayOrder, carry }
+    ? { dayKey, orderedIds, displayOrder, carry, completedIds }
     : { ...emptyPlan(), carry: [...new Set([...carry, ...orderedIds])] };
+}
+
+function loadOwnerPlan(ownerId: string): Required<TodayPlanDay> {
+  const plan = rollDay(readPlan(planKey(ownerId)) ?? emptyPlan());
+  return { ...plan, completedIds: readReceipts(ownerId, plan.dayKey, true) ?? [] };
 }
 
 export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
@@ -92,7 +124,7 @@ export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
     setOwner: (ownerId) => {
       if (ownerId === get().ownerId) return;
       set({
-        ...((ownerId && readPlan(planKey(ownerId))) || emptyPlan()),
+        ...(ownerId ? loadOwnerPlan(ownerId) : emptyPlan()),
         ownerId,
         pendingFocusTaskId: null,
       });
@@ -114,6 +146,7 @@ export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
         orderedIds: [...new Set([...current.orderedIds, ...older.orderedIds])],
         displayOrder: [...new Set([...current.displayOrder, ...older.displayOrder])],
         carry: [...new Set([...current.carry, ...older.carry])],
+        completedIds: current.completedIds,
       };
       // Drop the originals only once this account's copy is stored.
       if (!writePlan(planKey(ownerId!), merged)) return;
@@ -149,6 +182,24 @@ export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
       });
       save({ ...rolled, displayOrder: next });
     },
+    recordCompletion: (task, completed, actionDay) => {
+      const ownerId = get().ownerId;
+      if (!ownerId || task.user_id !== ownerId || actionDay !== todayKey()) return;
+      const plan = rollDay(get());
+      const key = `${receiptPrefix(ownerId)}${actionDay}:${task.id}`;
+      const fallback = new Set(plan.completedIds);
+      if (completed) fallback.add(task.id);
+      else fallback.delete(task.id);
+      try {
+        if (completed) localStorage.setItem(key, "1");
+        else localStorage.removeItem(key);
+        const completedIds = readReceipts(ownerId, actionDay);
+        if (completedIds) { set({ ...plan, completedIds }); return; }
+      } catch {
+        // Keep working locally if browser storage is unavailable.
+      }
+      set({ ...plan, completedIds: [...fallback] });
+    },
     dismissCarry: () => save({ ...rollDay(get()), carry: [] }),
     setPendingFocusTaskId: (pendingFocusTaskId) => set({ pendingFocusTaskId }),
     consumePendingFocusTaskId: () => {
@@ -173,9 +224,16 @@ useTasksStore.subscribe((state, previous) => {
 });
 // Another tab changed this account's plan.
 window.addEventListener("storage", (event) => {
-  const { ownerId } = useTodayPlanStore.getState();
-  if (!ownerId || event.key !== planKey(ownerId)) return;
-  useTodayPlanStore.setState(readPlan(event.key) ?? emptyPlan());
+  const state = useTodayPlanStore.getState();
+  const { ownerId } = state;
+  if (!ownerId) return;
+  if (event.key === planKey(ownerId)) {
+    useTodayPlanStore.setState(loadOwnerPlan(ownerId));
+  } else if (event.key?.startsWith(receiptPrefix(ownerId))) {
+    const plan = rollDay(state);
+    const completedIds = readReceipts(ownerId, plan.dayKey);
+    if (completedIds) useTodayPlanStore.setState({ ...plan, completedIds });
+  }
 });
 syncPlanOwner();
 
@@ -206,10 +264,16 @@ export function resolveTodayTasks(tasks: Task[], plan: TodayPlanDay): Task[] {
   return [...result, ...eligible.values()];
 }
 
+/** Capture the day and plan membership before the task write starts. */
+export function completionActionDay(task: Task, completed: boolean): string | undefined {
+  const state = useTodayPlanStore.getState();
+  if (task.user_id !== state.ownerId) return;
+  const plan = rollDay(state);
+  if (!completed || plan.orderedIds.includes(task.id) || isLocalDueToday(task.due_date)) return plan.dayKey;
+}
+
 /** Planned for today and already done: the day's history. */
 export function resolveCompletedToday(tasks: Task[], plan: TodayPlanDay): Task[] {
-  const pins = new Set(rollDay(plan).orderedIds);
-  return tasks.filter(
-    (task) => task.completed && (pins.has(task.id) || isLocalDueToday(task.due_date)),
-  );
+  const completedIds = new Set(rollDay(plan).completedIds);
+  return tasks.filter((task) => task.completed && completedIds.has(task.id));
 }
