@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  resolveCompletedToday,
   resolveTodayTasks,
   useTodayPlanStore,
 } from "../../store/todayPlanStore";
@@ -32,6 +33,7 @@ describe("todayPlanStore", () => {
       orderedIds: [],
       displayOrder: [],
       carry: [],
+      completedIds: [],
       pendingFocusTaskId: null,
     });
     useOnboardingTipsStore.setState({ doneIds: [] });
@@ -108,6 +110,24 @@ describe("todayPlanStore", () => {
       signIn("b");
       expect(useTodayPlanStore.getState().orderedIds).toEqual(["b1"]);
       expect(localStorage.getItem("researchquest-today-plan")).toBeNull();
+    });
+
+    it("persists only confirmed Today completions for the owner and removes them on Undo", () => {
+      const mine = task({ id: "mine", user_id: "a", due_date: todayKey() });
+      const other = task({ id: "other", user_id: "b", due_date: todayKey() });
+      const legacy = task({ id: "unrecorded", user_id: "a", due_date: todayKey(), completed: true });
+      signIn("a");
+      useTodayPlanStore.getState().recordCompletion(mine, true);
+      useTodayPlanStore.getState().recordCompletion(other, true);
+      const completed = [mine, other, legacy].map((item) => ({ ...item, completed: true }));
+      const history = () => resolveCompletedToday(completed, useTodayPlanStore.getState()).map(({ id }) => id);
+      expect(history()).toEqual(["mine"]);
+      signIn("b");
+      expect(history()).toEqual([]);
+      signIn("a");
+      expect(history()).toEqual(["mine"]);
+      useTodayPlanStore.getState().recordCompletion({ ...mine, completed: true }, false);
+      expect(history()).toEqual([]);
     });
 
     it("picks up a change another tab made to this account's plan", () => {

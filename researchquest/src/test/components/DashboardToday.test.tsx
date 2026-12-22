@@ -68,11 +68,13 @@ vi.mock("../../hooks/useTasks", () => ({
       return true;
     },
     completeTask: async (id: string) => {
+      const previous = useAppStore.getState().tasks.find((task) => task.id === id);
       useAppStore.setState({
         tasks: useAppStore.getState().tasks.map((task) =>
           task.id === id ? { ...task, completed: !task.completed } : task,
         ),
       });
+      if (previous) useTodayPlanStore.getState().recordCompletion(previous, !previous.completed);
       return true;
     },
   }),
@@ -124,6 +126,7 @@ describe("Dashboard Today plan", () => {
       orderedIds: [],
       displayOrder: [],
       carry: [],
+      completedIds: [],
       pendingFocusTaskId: null,
     });
     window.history.replaceState(null, "", "/");
@@ -285,6 +288,7 @@ describe("Dashboard Today plan behaviours", () => {
       orderedIds: [],
       displayOrder: [],
       carry: [],
+      completedIds: [],
       pendingFocusTaskId: null,
     });
     window.history.replaceState(null, "", "/");

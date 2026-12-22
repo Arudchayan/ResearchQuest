@@ -26,6 +26,7 @@ import {
   listWithGatewayFallback,
 } from "../lib/apiGateway";
 import { useAppStore } from "../store/appStore";
+import { useTodayPlanStore } from "../store/todayPlanStore";
 import { useEntityCrud, awardXPAndNotify, type AppStoreState } from "./useEntityCrud";
 import { validTaskSubtasks } from "../utils/taskSubtasks";
 import { isRateLimitError, retryOnRateLimit } from "../lib/rateLimitRetry";
@@ -263,6 +264,9 @@ export function useTasks(
     clientAssignedId: true,
     resyncSelectedOnDeleteRevert: true,
     afterUpdateSuccess: (uid, payload, snapshot) => {
+      if (snapshot && typeof payload.completed === "boolean" && payload.completed !== snapshot.completed) {
+        useTodayPlanStore.getState().recordCompletion(snapshot, payload.completed);
+      }
       // XP + celebration only when completing, not un-completing
       if (payload.completed && !snapshot?.completed) {
         // The id lets a view replace this toast (Today adds Undo to it).

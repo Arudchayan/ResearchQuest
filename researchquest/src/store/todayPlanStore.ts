@@ -21,11 +21,15 @@ interface TodayPlanDay {
   displayOrder: string[];
   // Pins from earlier days that the user has not yet reviewed.
   carry?: string[];
+  // Confirmed completions for this plan day, not inferred from due dates.
+  completedIds?: string[];
 }
 
 interface TodayPlanState extends TodayPlanDay {
   ownerId: string | undefined;
   carry: string[];
+  completedIds: string[];
+  recordCompletion: (task: Task, completed: boolean) => void;
   pendingFocusTaskId: string | null;
   dismissCarry: () => void;
   setOwner: (ownerId: string | undefined) => void;
@@ -39,7 +43,7 @@ interface TodayPlanState extends TodayPlanDay {
 }
 
 const emptyPlan = (): Required<TodayPlanDay> =>
-  ({ dayKey: todayKey(), orderedIds: [], displayOrder: [], carry: [] });
+  ({ dayKey: todayKey(), orderedIds: [], displayOrder: [], carry: [], completedIds: [] });
 
 const planKey = (ownerId: string) => `${PLAN_KEY}:${encodeURIComponent(ownerId)}`;
 
@@ -56,15 +60,16 @@ function readPlan(key: string): Required<TodayPlanDay> | null {
       orderedIds: ids(stored.orderedIds),
       displayOrder: ids(stored.displayOrder),
       carry: ids(stored.carry),
+      completedIds: ids(stored.completedIds),
     };
   } catch {
     return null;
   }
 }
 
-function writePlan(key: string, { dayKey, orderedIds, displayOrder, carry = [] }: TodayPlanDay) {
+function writePlan(key: string, { dayKey, orderedIds, displayOrder, carry = [], completedIds = [] }: TodayPlanDay) {
   try {
-    localStorage.setItem(key, JSON.stringify({ state: { dayKey, orderedIds, displayOrder, carry } }));
+    localStorage.setItem(key, JSON.stringify({ state: { dayKey, orderedIds, displayOrder, carry, completedIds } }));
     return true;
   } catch {
     // Storage may be unavailable; the plan still works until reload.
@@ -73,9 +78,9 @@ function writePlan(key: string, { dayKey, orderedIds, displayOrder, carry = [] }
 }
 
 /** The plan as of today: a new day starts empty and offers old pins for review. */
-export function rollDay({ dayKey, orderedIds, displayOrder, carry = [] }: TodayPlanDay): Required<TodayPlanDay> {
+export function rollDay({ dayKey, orderedIds, displayOrder, carry = [], completedIds = [] }: TodayPlanDay): Required<TodayPlanDay> {
   return dayKey === todayKey()
-    ? { dayKey, orderedIds, displayOrder, carry }
+    ? { dayKey, orderedIds, displayOrder, carry, completedIds }
     : { ...emptyPlan(), carry: [...new Set([...carry, ...orderedIds])] };
 }
 
@@ -114,6 +119,7 @@ export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
         orderedIds: [...new Set([...current.orderedIds, ...older.orderedIds])],
         displayOrder: [...new Set([...current.displayOrder, ...older.displayOrder])],
         carry: [...new Set([...current.carry, ...older.carry])],
+        completedIds: current.completedIds,
       };
       // Drop the originals only once this account's copy is stored.
       if (!writePlan(planKey(ownerId!), merged)) return;
@@ -148,6 +154,19 @@ export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
         if (!next.includes(id)) next.splice(index, 0, id);
       });
       save({ ...rolled, displayOrder: next });
+    },
+    recordCompletion: (task, completed) => {
+      if (task.user_id !== get().ownerId) return;
+      const plan = rollDay(get());
+      const known = plan.completedIds.includes(task.id);
+      if (completed === known) return;
+      if (completed && !plan.orderedIds.includes(task.id) && !isLocalDueToday(task.due_date)) return;
+      save({
+        ...plan,
+        completedIds: completed
+          ? [...plan.completedIds, task.id]
+          : plan.completedIds.filter((id) => id !== task.id),
+      });
     },
     dismissCarry: () => save({ ...rollDay(get()), carry: [] }),
     setPendingFocusTaskId: (pendingFocusTaskId) => set({ pendingFocusTaskId }),
@@ -208,8 +227,6 @@ export function resolveTodayTasks(tasks: Task[], plan: TodayPlanDay): Task[] {
 
 /** Planned for today and already done: the day's history. */
 export function resolveCompletedToday(tasks: Task[], plan: TodayPlanDay): Task[] {
-  const pins = new Set(rollDay(plan).orderedIds);
-  return tasks.filter(
-    (task) => task.completed && (pins.has(task.id) || isLocalDueToday(task.due_date)),
-  );
+  const completedIds = new Set(rollDay(plan).completedIds);
+  return tasks.filter((task) => task.completed && completedIds.has(task.id));
 }
