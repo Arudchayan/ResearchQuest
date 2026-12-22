@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { navigateToView } from "../../lib/softNavigation";
 import { extractNoteTags } from "../../utils/noteTags";
 import type { Note } from "../../types/database";
+import type { NoteTemplate } from "../../utils/noteTemplates";
 import type { useConfirmDialog } from "../ui/ConfirmDialog";
 import { isComposeDirty, newComposeDraft, type NoteComposeDraft } from "./noteCompose";
 
@@ -52,6 +53,10 @@ export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedN
   }, [askDiscard, setSelectedNote]);
 
   const startBlank = useCallback(() => openCompose(newComposeDraft("Blank note")), [openCompose]);
+  const startTemplate = useCallback(
+    (template: NoteTemplate) => openCompose(newComposeDraft(`${template.label} template`, template.title, template.body)),
+    [openCompose],
+  );
 
   const cancelCompose = useCallback(async () => {
     const asked = askDiscard(
@@ -102,5 +107,5 @@ export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedN
     }
   }, [createNote, isCreating, openNote]);
 
-  return { compose, setCompose, isCreating, startBlank, openCompose, cancelCompose, leaveCompose, commitCompose };
+  return { compose, setCompose, isCreating, startBlank, startTemplate, openCompose, cancelCompose, leaveCompose, commitCompose };
 }

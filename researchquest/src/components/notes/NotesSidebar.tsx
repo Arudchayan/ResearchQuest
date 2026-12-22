@@ -32,6 +32,8 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import type { Note } from "../../types/database";
 import type { DataSyncError } from "../../store/shellStore";
+import { NewNoteMenu } from "./NewNoteMenu";
+import type { NoteTemplate } from "../../utils/noteTemplates";
 import { NoteCard } from "./NoteCard";
 import { useNotesListView } from "./useNotesListView";
 
@@ -59,6 +61,7 @@ interface NotesSidebarProps {
   readonly onArchiveNote: (noteId: string) => void;
   readonly onUnarchiveNote: (noteId: string) => void;
   readonly onDuplicateNote: (noteId: string) => void;
+  readonly onStartTemplate: (template: NoteTemplate) => void;
 }
 
 
@@ -106,6 +109,7 @@ export function NotesSidebar({
   onArchiveNote,
   onUnarchiveNote,
   onDuplicateNote,
+  onStartTemplate,
 }: NotesSidebarProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -238,6 +242,7 @@ export function NotesSidebar({
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
+            <NewNoteMenu disabled={isCreating} onTemplate={onStartTemplate} />
             <Button type="button" size="icon" onClick={onCreateNote} disabled={isCreating} aria-label={isCreating ? "Creating note" : "Create new note"}>
               {isCreating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             </Button>

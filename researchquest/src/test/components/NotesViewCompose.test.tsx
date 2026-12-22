@@ -98,4 +98,19 @@ describe("NotesView blank compose (#1138)", () => {
     await waitFor(() => expect(screen.queryByRole("form", { name: "New note draft" })).not.toBeInTheDocument());
     expect(createNote).not.toHaveBeenCalled();
   });
+
+  it("opens a template as an editable draft, and canceling it creates nothing (#1137)", () => {
+    renderView();
+    fireEvent.keyDown(screen.getByRole("button", { name: "New note from template" }), { key: "Enter" });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Lab template" }));
+    const body = screen.getByRole("textbox", { name: "Content (Markdown)" });
+    for (const heading of ["## Objective", "## Procedure", "## Results", "## Next steps"]) {
+      expect((body as HTMLTextAreaElement).value).toContain(heading);
+    }
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Lab notebook entry");
+    // An untouched template has nothing to lose, so no prompt.
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("form", { name: "New note draft" })).not.toBeInTheDocument();
+    expect(createNote).not.toHaveBeenCalled();
+  });
 });

@@ -65,7 +65,7 @@ export function NotesView() {
   const onDraftDiscarded = useCallback(() => {
     setFocusRequest({ noteId: null, nonce: ++focusNonce.current });
   }, []);
-  const { compose, setCompose, isCreating, startBlank, cancelCompose, leaveCompose, commitCompose } = useNoteCompose({
+  const { compose, setCompose, isCreating, startBlank, startTemplate, cancelCompose, leaveCompose, commitCompose } = useNoteCompose({
     confirm, createNote, setSelectedNote, selectedNoteId: selectedNote?.id, openNote, onDiscarded: onDraftDiscarded,
   });
 
@@ -144,6 +144,7 @@ export function NotesView() {
         onArchiveNote={handleArchiveNote}
         onUnarchiveNote={handleUnarchiveNote}
         onDuplicateNote={duplicateNote}
+        onStartTemplate={startTemplate}
       />
 
       <section ref={editorRef} tabIndex={-1} className={`min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-bg-base lg:flex ${editorOpen ? "flex" : "hidden"}`} aria-label="Note editor">

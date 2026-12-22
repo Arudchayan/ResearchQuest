@@ -48,8 +48,10 @@ export function NotesEditorPane(props: NotesEditorPaneProps) {
     );
   }
   const copyOfOriginal = copyNotice?.copyId === selectedNote.id ? copyNotice : null;
+  // Banners are siblings, not a wrapper: the editor keeps its place in the
+  // pane (same layout as without them) and is never remounted by one appearing.
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <>
       {isArchivedNote(selectedNote) && (
         <Banner>
           <span>This note is archived. It stays linked and searchable, but is out of your active notes.</span>
@@ -67,12 +69,7 @@ export function NotesEditorPane(props: NotesEditorPaneProps) {
           </span>
         </Banner>
       )}
-      {/* Absolute fill gives the editor a definite height beside any banner. */}
-      <div className="relative min-h-0 flex-1">
-        <div className="absolute inset-0">
-          <MarkdownEditor key={selectedNote.id} onBackToList={props.onBackToList} />
-        </div>
-      </div>
-    </div>
+      <MarkdownEditor key={selectedNote.id} onBackToList={props.onBackToList} />
+    </>
   );
 }
