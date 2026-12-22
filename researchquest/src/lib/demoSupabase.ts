@@ -468,6 +468,25 @@ function countTopicLinks(table: string, row: Row): number {
   ).length;
 }
 
+/** Mirrors the schema's ON DELETE CASCADE foreign keys: child table and column. */
+const DELETE_CASCADES: Partial<Record<string, readonly (readonly [string, string])[]>> = {
+  research_projects: [["research_milestones", "project_id"]],
+  topics: [["topic_notes", "topic_id"], ["topic_papers", "topic_id"], ["topic_ideas", "topic_id"], ["topic_quests", "topic_id"]],
+  notes: [["topic_notes", "note_id"]],
+  papers: [["topic_papers", "paper_id"]],
+  ideas: [["topic_ideas", "idea_id"]],
+};
+
+function cascadeDelete(parent: string, removed: Row[]) {
+  for (const [table, column] of DELETE_CASCADES[parent] ?? []) {
+    const gone = (row: Row) =>
+      removed.some((item) => item.id === row[column] && item.user_id === row.user_id);
+    const rows = tables[table] ?? [];
+    rows.filter(gone).forEach((row) => emitTable(table, { eventType: "DELETE", old: row }));
+    tables[table] = rows.filter((row) => !gone(row));
+  }
+}
+
 function projectRow(row: Row, select: string): Row {
   const parsed = parseSelect(select);
   if (parsed.all && parsed.relationships.length === 0 && parsed.scalarColumns.length === 0) {
@@ -946,15 +965,7 @@ class DemoQuery {
       emitTable(this.tableName, { eventType: "DELETE", old: row }),
     );
     tables[this.tableName] = remaining;
-    if (this.tableName === "research_projects" && matching.length) {
-      // Mirror ON DELETE CASCADE from research_milestones_project_owner_fkey.
-      const gone = (row: Row) => matching.some(project =>
-        project.id === row.project_id && project.user_id === row.user_id);
-      const milestones = tables.research_milestones ?? [];
-      milestones.filter(gone).forEach((row) =>
-        emitTable("research_milestones", { eventType: "DELETE", old: row }));
-      tables.research_milestones = milestones.filter((row) => !gone(row));
-    }
+    if (matching.length) cascadeDelete(this.tableName, matching);
     const data = this.returnSelected
       ? matching.map((row) => projectRow(row, this.selectColumns))
       : null;
