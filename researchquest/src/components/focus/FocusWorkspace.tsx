@@ -497,6 +497,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
         id: task.id,
         title: task.title,
         meta: task.due_date ? formatDueDate(task.due_date) : "Today",
+        planned: true,
       });
     }
     for (let i = 0; i < tasks.length; i++) {
@@ -527,8 +528,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       },
       {
         type: "task" as FocusEntityType,
-        title: "Today",
-        description: "Your Today list, then other open tasks",
+        title: "Tasks",
+        description: "Your Today list and other open tasks",
         icon: CheckSquare,
         items: taskItems,
       },
