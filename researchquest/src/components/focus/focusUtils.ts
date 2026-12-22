@@ -246,6 +246,7 @@ export function prepareFocusTimerStorageForNewDocument(now = Date.now()): void {
         state: {
           ...current.state,
           status: "paused",
+          pausedAtMs: now,
           remainingSec: remainingSecondsFromPersistState(current.state, now),
           deadlineMs: null,
           endsAt: null,

@@ -16,6 +16,8 @@ interface QuickTargetItem {
   id: string;
   title: string;
   meta: string;
+  /** Tasks only: on the Today list, as opposed to merely open. */
+  planned?: boolean;
 }
 
 interface QuickTargetGroup {
@@ -124,9 +126,54 @@ export function FocusTargetAside({
             const Icon = group.icon;
             const items = group.items;
             const isCollapsed = collapsedGroups[group.type];
+            const planned = items.filter((item) => item.planned);
+            const sections = (
+              group.type === "task"
+                ? [
+                    { label: "Today", items: planned },
+                    { label: "Other open tasks", items: items.filter((item) => !item.planned) },
+                  ]
+                : [{ label: group.title, items }]
+            ).filter((section) => section.items.length > 0);
+            const renderItem = (item: QuickTargetItem) => {
+              const isActive =
+                selectedTarget?.type === group.type &&
+                selectedTarget.id === item.id;
+              return (
+                <li key={item.id}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() =>
+                      handleTargetSelection({
+                        type: group.type,
+                        id: item.id,
+                      })
+                    }
+                    className={`h-auto min-h-11 w-full justify-start whitespace-normal rounded-sm px-4 py-3 text-left sm:px-5 ${
+                      isActive
+                        ? "border-l-2 border-primary-500 bg-primary-50 text-primary-600"
+                        : "hover:bg-bg-elevated"
+                    }`}
+                    aria-pressed={isActive}
+                    title={`Focus on ${item.title}`}
+                  >
+                    <span className="min-w-0">
+                      <span className="block wrap-break-word text-small font-semibold text-text-primary">
+                        {item.title}
+                      </span>
+                      <span className="mt-1 block text-caption text-text-tertiary">
+                        {item.meta}
+                      </span>
+                    </span>
+                  </Button>
+                </li>
+              );
+            };
             return (
               <Card key={group.type} className="min-w-0 overflow-hidden">
                 <Button
+                  id={`focus-${group.type}-picker`}
                   type="button"
                   variant="ghost"
                   onClick={() => toggleGroup(group.type)}
@@ -165,43 +212,20 @@ export function FocusTargetAside({
                     className="border-t border-border-subtle"
                   >
                     {items.length > 0 ? (
-                      <ul className="max-h-80 divide-y divide-border-subtle overflow-y-auto">
-                        {items.map((item) => {
-                          const isActive =
-                            selectedTarget?.type === group.type &&
-                            selectedTarget.id === item.id;
-                          return (
-                            <li key={item.id}>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                onClick={() =>
-                                  handleTargetSelection({
-                                    type: group.type,
-                                    id: item.id,
-                                  })
-                                }
-                                className={`h-auto min-h-11 w-full justify-start whitespace-normal rounded-sm px-4 py-3 text-left sm:px-5 ${
-                                  isActive
-                                    ? "border-l-2 border-primary-500 bg-primary-50 text-primary-600"
-                                    : "hover:bg-bg-elevated"
-                                }`}
-                                aria-pressed={isActive}
-                                title={`Focus on ${item.title}`}
-                              >
-                                <span className="min-w-0">
-                                  <span className="block wrap-break-word text-small font-semibold text-text-primary">
-                                    {item.title}
-                                  </span>
-                                  <span className="mt-1 block text-caption text-text-tertiary">
-                                    {item.meta}
-                                  </span>
-                                </span>
-                              </Button>
-                            </li>
-                          );
-                        })}
-                      </ul>
+                      <div className="max-h-80 overflow-y-auto">
+                        {sections.map((section) => (
+                          <div key={section.label}>
+                            {group.type === "task" && (
+                              <h3 className="px-4 pt-3 text-caption font-semibold text-text-secondary sm:px-5">
+                                {section.label}
+                              </h3>
+                            )}
+                            <ul aria-label={section.label} className="divide-y divide-border-subtle">
+                              {section.items.map(renderItem)}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
                     ) : (
                       <EmptyState
                         className="items-start gap-2 p-4 text-left"
@@ -225,9 +249,10 @@ export function FocusTargetAside({
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle px-4 py-3 text-caption sm:px-5">
-                  <span className="text-text-tertiary">
-                    <span className="font-mono tabular-nums">{items.length}</span>{" "}
-                    suggested {group.title.toLowerCase()}
+                  <span className="tabular-nums text-text-tertiary">
+                    {group.type === "task"
+                      ? `${planned.length} planned · ${items.length - planned.length} more`
+                      : `${items.length} suggested ${group.title.toLowerCase()}`}
                   </span>
                   <Button
                     variant="link"
