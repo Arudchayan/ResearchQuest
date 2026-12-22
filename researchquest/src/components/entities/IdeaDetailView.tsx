@@ -21,6 +21,7 @@ import {
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import type { Idea, IdeaStage } from "../../types/database";
 import { toast } from "sonner";
+import { TopicReturn } from "../topics/TopicReturn";
 import { TopicSelector } from "../topics/TopicSelector";
 import { IdeaPriorityRatings } from "../ideas/IdeaPriorityRatings";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -338,6 +339,7 @@ export function IdeaDetailView({
   return (
     <>
       <div className="p-4 sm:p-6 max-w-4xl mx-auto">
+        <TopicReturn view="ideas" itemId={idea.id} />
         <div className="bg-bg-surface rounded-lg border border-border-subtle shadow-sm">
           {/* Header */}
           <div className="p-4 sm:p-6 border-b border-border-subtle">

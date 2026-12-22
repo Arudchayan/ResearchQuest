@@ -6,13 +6,15 @@ import { Trash2, Notebook, BookOpen, Lightbulb, Hash } from "lucide-react";
 import { useAppStore } from "../../store/appStore";
 import type { TopicWithCounts } from "../../types/database";
 import { highlightMatch } from "../../utils/highlight";
-import { TOPIC_KIND_LABELS, useTopicKindStore } from "../../store/topicKindStore";
+import { TOPIC_KIND_LABELS, topicKindOf, useTopicKindStore } from "../../store/topicKindStore";
 import { Badge } from "../ui/Badge";
 
 interface TopicListProps {
   topics: TopicWithCounts[];
   loading: boolean;
   highlightQuery?: string;
+  /** A kind filter is narrowing the list. */
+  filtered?: boolean;
   onSelectTopic: (topic: TopicWithCounts) => void;
   onDeleteTopic: (topicId: string) => Promise<boolean>;
 }
@@ -21,6 +23,7 @@ export function TopicList({
   topics,
   loading,
   highlightQuery = "",
+  filtered = false,
   onSelectTopic,
   onDeleteTopic,
 }: TopicListProps) {
@@ -52,13 +55,13 @@ export function TopicList({
   }
 
   if (!topics.length) {
-    if (highlightQuery) {
+    if (highlightQuery || filtered) {
       return (
         <EmptyState
           className="min-h-64"
           icon={<Hash className="h-6 w-6" />}
           title="No matches found"
-          description="Try a different keyword or clear your search."
+          description="Try a different keyword or reset your filters."
         />
       );
     }
@@ -109,9 +112,9 @@ export function TopicList({
                   <h2 className="truncate text-body font-semibold text-text-primary">
                     {topic.name ? highlightMatch(topic.name, highlightQuery) : "Untitled"}
                   </h2>
-                  {(kinds[topic.id] ?? "research") !== "research" && (
+                  {topicKindOf(topic, kinds) !== "research" && (
                     <Badge variant="neutral" className="mt-1">
-                      {TOPIC_KIND_LABELS[kinds[topic.id] ?? "research"]}
+                      {TOPIC_KIND_LABELS[topicKindOf(topic, kinds)]}
                     </Badge>
                   )}
                 </button>

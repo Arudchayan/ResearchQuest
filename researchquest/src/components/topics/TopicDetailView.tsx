@@ -6,12 +6,14 @@ import { isDemoMode, supabase } from "../../lib/supabase";
 import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { navigateToView } from "../../lib/softNavigation";
-import { paperPathFromTopic } from "../../lib/paperTopicOrigin";
+import { pathFromTopic, topicPlaces } from "../../lib/paperTopicOrigin";
 import { useTopics } from "../../hooks/useTopics";
 import { useTopicConnectedWork } from "../../hooks/useTopicConnectedWork";
 import {
+  CONNECTED_KINDS,
   KIND_CONFIG,
   connectedItemTitle,
+  fetchLinkPage,
   type ConnectedItem,
   type ConnectedKind,
 } from "../../lib/topicConnectedWork";
@@ -20,7 +22,6 @@ import type {
   Note,
   Paper,
   Idea,
-  TopicPaperRole,
   TopicQuest,
 } from "../../types/database";
 import { Badge, type BadgeVariant } from "../ui/Badge";
@@ -45,6 +46,13 @@ import {
 import { Skeleton } from "../ui/Skeleton";
 import { TopicBriefDialog } from "./TopicBriefDialog";
 import { ConnectedWork } from "./ConnectedWork";
+import {
+  TOPIC_KIND_LABELS,
+  TOPIC_KINDS,
+  topicKindOf,
+  useTopicKindStore,
+  type TopicKind,
+} from "../../store/topicKindStore";
 import { AddExistingDialog } from "./AddExistingDialog";
 import { ClaimEvidenceMatrix } from "./ClaimEvidenceMatrix";
 import { OnboardingGuide } from "../layout/OnboardingGuide";
@@ -57,7 +65,7 @@ interface TopicDetailViewProps {
   topic: TopicWithCounts;
   onUpdate: (
     topicId: string,
-    updates: { name?: string; description?: string },
+    updates: { name?: string; description?: string; kind?: TopicKind },
   ) => Promise<boolean>;
   onDelete: (topicId: string) => Promise<boolean>;
 }
@@ -78,6 +86,10 @@ export function TopicDetailView({
     );
   const [name, setName] = useState(topic.name);
   const [description, setDescription] = useState(topic.description || "");
+  const localKinds = useTopicKindStore((state) => state.kinds);
+  const savedKind = topicKindOf(topic, localKinds);
+  // Null until the user picks one, so an untouched kind follows the saved value.
+  const [draftKind, setDraftKind] = useState<TopicKind | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   // The saved values the current draft started from; a field is dirty when the
   // draft differs from it.
@@ -151,6 +163,41 @@ export function TopicDetailView({
     expired: "warning",
   };
 
+  // Returning from a record opened here: reopen the expanded lists, then
+  // scroll back once their rows are on screen.
+  const root = useRef<HTMLDivElement>(null);
+  const expanded = useRef<Partial<Record<ConnectedKind, boolean>>>({});
+  const [place, setPlace] = useState(() => topicPlaces.get(topic.id));
+  useEffect(() => {
+    topicPlaces.delete(topic.id);
+  }, [topic.id]);
+  const { loadMore } = connected;
+  useEffect(() => {
+    if (!place) return;
+    let waiting = questsLoading;
+    for (const kind of CONNECTED_KINDS) {
+      const category = connected.state[kind];
+      if (category.status === "loading" || category.loadingMore) waiting = true;
+      else if (category.status === "ready" && !category.moreError &&
+        category.items.length < Math.min(place.expanded[kind] ?? 0, category.total)) {
+        waiting = true;
+        void loadMore(kind);
+      }
+    }
+    if (waiting) return;
+    const panel = root.current?.parentElement;
+    if (panel) panel.scrollTop = place.top;
+    setPlace(undefined);
+  }, [connected.state, loadMore, place, questsLoading]);
+
+  const rememberPlace = useCallback(() => {
+    const counts: Partial<Record<ConnectedKind, number>> = {};
+    for (const kind of CONNECTED_KINDS) {
+      if (expanded.current[kind]) counts[kind] = connected.state[kind].items.length;
+    }
+    topicPlaces.set(topic.id, { top: root.current?.parentElement?.scrollTop ?? 0, expanded: counts });
+  }, [connected.state, topic.id]);
+
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
       setUserId(data.user?.id ?? null);
@@ -164,6 +211,7 @@ export function TopicDetailView({
       setDescription(savedDescription);
       setIsEditing(false);
       setRemote({});
+      setDraftKind(null);
       setBase({ id: topic.id, name: topic.name, description: savedDescription });
       return;
     }
@@ -190,18 +238,21 @@ export function TopicDetailView({
   const handleSave = async () => {
     // Send only the fields this draft changed so another session's edit to the
     // other field is not reverted.
-    const updates: { name?: string; description?: string } = {};
+    const updates: { name?: string; description?: string; kind?: TopicKind } = {};
+    if (draftKind && draftKind !== savedKind) updates.kind = draftKind;
     if (name !== base.name) updates.name = name;
     if (description !== base.description) updates.description = description;
     if (Object.keys(updates).length === 0) {
       setIsEditing(false);
       setRemote({});
+      setDraftKind(null);
       return;
     }
     const success = await onUpdate(topic.id, updates);
     if (success) {
       setIsEditing(false);
       setRemote({});
+      setDraftKind(null);
       // The stored value is trimmed; keep the draft in step with it.
       setName((draft) => (updates.name !== undefined ? draft.trim() : draft));
       setDescription((draft) => (updates.description !== undefined ? draft.trim() : draft));
@@ -225,27 +276,43 @@ export function TopicDetailView({
 
   const handleNavigate = useCallback(
     (view: "notes" | "papers" | "ideas", item: Note | Paper | Idea) => {
-      if (view === "notes") {
-        setSelectedNote(item as Note);
-        navigateToView("notes", `/notes/${item.id}`);
-      } else if (view === "papers") {
-        setSelectedPaper(item as Paper);
-        navigateToView("papers", paperPathFromTopic(item.id, topic.id));
-      } else if (view === "ideas") {
-        setSelectedIdea(item as Idea);
-        navigateToView("ideas", `/ideas/${item.id}`);
-      }
+      rememberPlace();
+      if (view === "notes") setSelectedNote(item as Note);
+      else if (view === "papers") setSelectedPaper(item as Paper);
+      else setSelectedIdea(item as Idea);
+      navigateToView(view, pathFromTopic(view, item.id, topic.id));
     },
-    [setSelectedIdea, setSelectedNote, setSelectedPaper, topic.id],
+    [rememberPlace, setSelectedIdea, setSelectedNote, setSelectedPaper, topic.id],
   );
 
   const handleOpenNote = useCallback(
     (noteId: string) => {
       const loaded = notesState.items.find((note) => note.id === noteId);
       if (loaded) handleNavigate("notes", loaded as Note);
-      else navigateToView("notes", `/notes/${noteId}`);
+      else {
+        rememberPlace();
+        navigateToView("notes", pathFromTopic("notes", noteId, topic.id));
+      }
     },
-    [handleNavigate, notesState.items],
+    [handleNavigate, notesState.items, rememberPlace, topic.id],
+  );
+
+  /** Pins lead the list, so ask for the newest link when the first row is pinned. */
+  const handleOpenLatest = useCallback(
+    async (kind: ConnectedKind) => {
+      const category = connected.state[kind];
+      let item = category.items[0];
+      if (item && category.meta[item.id]?.pinnedAt) {
+        try {
+          item = (await fetchLinkPage(kind, topic.id, 0, 1, false)).items[0];
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : "Unable to open the latest item");
+          return;
+        }
+      }
+      if (item) handleNavigate(kind, item);
+    },
+    [connected.state, handleNavigate, topic.id],
   );
 
   const handleAttachExisting = useCallback(
@@ -267,8 +334,7 @@ export function TopicDetailView({
       if (!detachTopicFromEntity) return;
       const { entityType } = KIND_CONFIG[kind];
       const title = connectedItemTitle(kind, item);
-      const role: TopicPaperRole | null =
-        kind === "papers" ? connected.state.papers.roles[item.id] ?? null : null;
+      const link = connected.state[kind].meta[item.id];
       const confirmed = await confirmDialog({
         title: "Remove from topic",
         message: `Remove “${title}” from ${topic.name}? This only removes the link. The ${entityType} stays in your library and in any other topics, and you can add it back with Add existing.`,
@@ -284,7 +350,11 @@ export function TopicDetailView({
           onClick: () => {
             void (async () => {
               if (!(await attachTopicToEntity(topic.id, item.id, entityType))) return;
-              if (role) await connected.setPaperRole(item.id, role);
+              // Put back what the removed link carried.
+              if (link?.role || link?.memo) {
+                await connected.setLink(item.id, { role: link.role ?? null, memo: link.memo ?? null });
+              }
+              if (link?.pinnedAt) await connected.setPin(kind, item.id, link.pinnedAt);
               void reload(kind, { quiet: true });
             })();
           },
@@ -352,7 +422,7 @@ export function TopicDetailView({
         loading={!userId || incomplete(notesState) || incomplete(papersState)}
         hasError={failedLoad(notesState) || failedLoad(papersState)}
       />
-      <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-6">
+      <div ref={root} className="p-4 sm:p-6 max-w-5xl mx-auto space-y-6">
       {isFirstRunTopic && (
         <section
           aria-label="Getting started with the demo"
@@ -397,6 +467,22 @@ export function TopicDetailView({
                 {topic.name}
               </h2>
             )}
+            {isEditing ? (
+              <label className="flex items-center gap-2 text-caption text-text-secondary">
+                Topic kind
+                <select
+                  value={draftKind ?? savedKind}
+                  onChange={(event) => setDraftKind(event.target.value as TopicKind)}
+                  className="rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary"
+                >
+                  {TOPIC_KINDS.map((kind) => (
+                    <option key={kind} value={kind}>{TOPIC_KIND_LABELS[kind]}</option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <Badge variant="neutral">{TOPIC_KIND_LABELS[savedKind]}</Badge>
+            )}
             {isEditing && remote.name !== undefined && remote.name !== name && (
               <p role="status" className="text-caption text-text-secondary">
                 The saved name changed elsewhere to “{remote.name}”. Your draft is kept; saving will replace it.
@@ -438,6 +524,7 @@ export function TopicDetailView({
                   onClick={() => {
                     setIsEditing(false);
                     setRemote({});
+                    setDraftKind(null);
                     setName(topic.name);
                     setDescription(topic.description || "");
                   }}
@@ -674,7 +761,14 @@ export function TopicDetailView({
         onOpenNote={handleOpenNote}
         onAddExisting={(kind) => setAddKind({ scope, kind })}
         onRemove={(kind, item) => void handleRemoveFromTopic(kind, item)}
-        onSetRole={(paperId, role) => void connected.setPaperRole(paperId, role)}
+        onSetRole={(paperId, role) => void connected.setLink(paperId, { role })}
+        onSaveMemo={(paperId, memo) => connected.setLink(paperId, { memo })}
+        onPin={(kind, itemId, pinned) =>
+          void connected.setPin(kind, itemId, pinned ? new Date().toISOString() : null)
+        }
+        onOpenLatest={(kind) => void handleOpenLatest(kind)}
+        initialExpanded={place?.expanded}
+        onExpandedChange={(next) => { expanded.current = next; }}
       />
       {userId && addKind?.scope === scope && (
         <AddExistingDialog
