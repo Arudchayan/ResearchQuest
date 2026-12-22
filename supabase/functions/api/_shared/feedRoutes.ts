@@ -1,6 +1,7 @@
 import type { AuthContext } from "./auth.ts";
 import { requireScopes, writeAudit } from "./auth.ts";
 import { errorResponse, jsonResponse } from "./http.ts";
+import { internalError } from "./requestReference.ts";
 import {
   FEED_ITEM_STATUSES,
   FEED_ITEM_TYPES,
@@ -63,11 +64,10 @@ async function validateFeedSourceReferences(
     .in("id", uniqueIds);
 
   if (error) {
-    console.error("validate feed source references", error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "validate feed source references",
+      error,
       "Failed to validate feed sources",
-      500,
       corsHeaders,
     );
   }
@@ -257,11 +257,10 @@ async function listFeedSources(
     .eq("user_id", ctx.userId)
     .order("created_at", { ascending: false });
   if (error) {
-    console.error("list feed sources", error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "list feed sources",
+      error,
       "Failed to list feed sources",
-      500,
       corsHeaders,
     );
   }
@@ -293,11 +292,10 @@ async function createFeedSource(
     .select(FEED_SOURCE_SELECT)
     .single();
   if (error || !data) {
-    console.error("create feed source", error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "create feed source",
+      error,
       "Failed to create feed source",
-      500,
       corsHeaders,
     );
   }
@@ -334,11 +332,10 @@ async function getFeedSource(
     .eq("user_id", ctx.userId)
     .maybeSingle();
   if (error) {
-    console.error("get feed source", error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "get feed source",
+      error,
       "Failed to get feed source",
-      500,
       corsHeaders,
     );
   }
@@ -389,11 +386,10 @@ async function updateFeedSource(
     .select(FEED_SOURCE_SELECT)
     .maybeSingle();
   if (error) {
-    console.error("update feed source", error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "update feed source",
+      error,
       "Failed to update feed source",
-      500,
       corsHeaders,
     );
   }
@@ -433,11 +429,10 @@ async function deleteFeedSource(
     .select("id")
     .maybeSingle();
   if (error) {
-    console.error("delete feed source", error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "delete feed source",
+      error,
       "Failed to delete feed source",
-      500,
       corsHeaders,
     );
   }
@@ -489,11 +484,10 @@ async function listFeedItems(
     .order("published_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false });
   if (error) {
-    console.error("list feed items", error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "list feed items",
+      error,
       "Failed to list feed items",
-      500,
       corsHeaders,
     );
   }
@@ -542,11 +536,10 @@ async function createFeedItem(
         corsHeaders,
       );
     }
-    console.error("create feed item", error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "create feed item",
+      error,
       "Failed to create feed item",
-      500,
       corsHeaders,
     );
   }
@@ -582,11 +575,10 @@ async function batchCreateFeedItems(
   const initialPlan = planFeedItemBatch(parsed.value);
   const existing = await existingExternalIds(ctx, initialPlan.externalIds);
   if (existing.error) {
-    console.error("batch feed item external_id lookup", existing.error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "batch feed item external_id lookup",
+      existing.error,
       "Failed to inspect existing feed items",
-      500,
       corsHeaders,
     );
   }
@@ -603,11 +595,10 @@ async function batchCreateFeedItems(
     if (result.error?.code === "23505") {
       const raced = await existingExternalIds(ctx, initialPlan.externalIds);
       if (raced.error) {
-        console.error("batch feed item retry lookup", raced.error);
-        return errorResponse(
-          "INTERNAL_ERROR",
+        return internalError(
+          "batch feed item retry lookup",
+          raced.error,
           "Failed to inspect existing feed items",
-          500,
           corsHeaders,
         );
       }
@@ -629,11 +620,10 @@ async function batchCreateFeedItems(
         );
     }
     if (result.error) {
-      console.error("batch create feed items", result.error);
-      return errorResponse(
-        "INTERNAL_ERROR",
+      return internalError(
+        "batch create feed items",
+        result.error,
         "Failed to create feed items",
-        500,
         corsHeaders,
       );
     }
@@ -690,11 +680,10 @@ async function patchFeedItem(
     .select(FEED_ITEM_SELECT)
     .maybeSingle();
   if (error) {
-    console.error("patch feed item", error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "patch feed item",
+      error,
       "Failed to update feed item",
-      500,
       corsHeaders,
     );
   }
@@ -749,11 +738,10 @@ async function promoteFeedItem(
     .eq("user_id", ctx.userId)
     .maybeSingle();
   if (itemError) {
-    console.error("get feed item for promote", itemError);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "get feed item for promote",
+      itemError,
       "Failed to get feed item",
-      500,
       corsHeaders,
     );
   }
@@ -795,11 +783,10 @@ async function promoteFeedItem(
     .select(FEED_ITEM_SELECT)
     .maybeSingle();
   if (claimError) {
-    console.error("promote feed item claim", claimError);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "promote feed item claim",
+      claimError,
       "Failed to claim feed item for promotion",
-      500,
       corsHeaders,
     );
   }
@@ -818,17 +805,16 @@ async function promoteFeedItem(
     .select("*")
     .single();
   if (entityError || !entity) {
-    console.error("promote feed item create target", entityError);
     // Best-effort rollback of claim so the item can be retried.
     await ctx.supabaseAdmin
       .from("feed_items")
       .update({ status: item.status, payload: item.payload })
       .eq("id", id)
       .eq("user_id", ctx.userId);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "promote feed item create target",
+      entityError,
       "Failed to create promoted entity",
-      500,
       corsHeaders,
     );
   }
@@ -848,11 +834,10 @@ async function promoteFeedItem(
     .select(FEED_ITEM_SELECT)
     .single();
   if (updateError || !updatedItem) {
-    console.error("promote feed item update status", updateError);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "promote feed item update status",
+      updateError,
       "Failed to mark feed item as promoted",
-      500,
       corsHeaders,
     );
   }

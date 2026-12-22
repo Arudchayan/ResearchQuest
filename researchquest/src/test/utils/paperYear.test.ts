@@ -19,9 +19,24 @@ const baseCrossref: CrossrefPaper = {
 };
 
 describe("buildPaperPayload year mirror", () => {
-  it("mirrors a clean 4-digit year to Jan 1", () => {
+  it("keeps a clean 4-digit year as a year", () => {
     const out = buildPaperPayload({ ...baseCrossref, publicationDate: 2023 });
-    expect(out.publication_date).toBe("2023-01-01");
+    expect(out.publication_date).toBe("2023");
+  });
+
+  it("keeps the month and day Crossref supplied, and nothing more", () => {
+    const dated = buildPaperPayload({
+      ...baseCrossref, publicationDate: 2023, publicationDateText: "2023-05-12",
+    });
+    expect(dated.publication_date).toBe("2023-05-12");
+    const monthOnly = buildPaperPayload({
+      ...baseCrossref, publicationDate: 2023, publicationDateText: "2023-05",
+    });
+    expect(monthOnly.publication_date).toBe("2023-05");
+    const yearOnly = buildPaperPayload({
+      ...baseCrossref, publicationDate: 2023, publicationDateText: "2023",
+    });
+    expect(yearOnly.publication_date).toBe("2023");
   });
 
   it("omits non-4-digit years instead of passing them through", () => {
@@ -52,9 +67,9 @@ describe("buildPaperPayloadFromBibTeX year mirror", () => {
     ...(year === undefined ? {} : { year }),
   });
 
-  it("mirrors a clean 4-digit year to Jan 1", () => {
+  it("keeps a clean 4-digit year as a year", () => {
     expect(buildPaperPayloadFromBibTeX(entry("2023")).publication_date).toBe(
-      "2023-01-01",
+      "2023",
     );
   });
 
@@ -67,5 +82,22 @@ describe("buildPaperPayloadFromBibTeX year mirror", () => {
     expect(
       buildPaperPayloadFromBibTeX(entry(undefined)).publication_date,
     ).toBeUndefined();
+  });
+});
+
+describe("formatCrossrefWork date precision", () => {
+  it("reports only the supplied date parts", async () => {
+    const { formatCrossrefWork } = await import("../../utils/doiLookup");
+    const base = { DOI: "10.1/x", title: ["T"] };
+    expect(
+      formatCrossrefWork({ ...base, published: { "date-parts": [[2020]] } })?.publicationDateText,
+    ).toBe("2020");
+    expect(
+      formatCrossrefWork({ ...base, published: { "date-parts": [[2020, 3, 7]] } })
+        ?.publicationDateText,
+    ).toBe("2020-03-07");
+    expect(
+      formatCrossrefWork({ ...base, issued: { "date-parts": [[2021, 11]] } })?.publicationDateText,
+    ).toBe("2021-11");
   });
 });

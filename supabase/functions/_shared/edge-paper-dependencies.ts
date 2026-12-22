@@ -3,4 +3,6 @@ export interface EdgePaperDependencies {
   authenticate(authorization: string): Promise<string | null>;
   fetch: typeof globalThis.fetch;
   readEnv(name: string): string | undefined;
+  /** Millisecond clock; tests inject one to exercise request deadlines deterministically. */
+  now?(): number;
 }

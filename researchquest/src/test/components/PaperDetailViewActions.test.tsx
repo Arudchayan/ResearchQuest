@@ -108,7 +108,8 @@ describe("PaperDetailView Actions", () => {
     expect(id).toBe(mockPaper.id);
     expect(Object.hasOwn(patch, "abstract")).toBe(isClear);
     expect(patch.abstract).toBe(isClear ? null : undefined);
-    expect(patch.title).toBe(isClear ? mockPaper.title : "Renamed");
+    expect(Object.hasOwn(patch, "title")).toBe(!isClear);
+    expect(patch.title).toBe(isClear ? undefined : "Renamed");
   });
 
   it("should render the Create Linked Note button", () => {
