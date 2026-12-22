@@ -270,6 +270,23 @@ export function TopicDetailView({
     [handleNavigate, notesState.items, rememberPlace, topic.id],
   );
 
+  const startingPaperId = Object.keys(papersState.meta).find(
+    (id) => papersState.meta[id]?.role === "starting_point",
+  );
+  const handleOpenStart = () => {
+    const loaded = papersState.items.find((paper) => paper.id === startingPaperId);
+    if (loaded) return handleNavigate("papers", loaded as Paper);
+    rememberPlace();
+    navigateToView("papers", pathFromTopic("papers", startingPaperId!, topic.id));
+  };
+  // The newest link is always among the loaded rows' data. Renaming the topic
+  // never moves this; removed links leave no trace.
+  const categories = Object.values(connected.state);
+  const lastLinkedAt = categories
+    .flatMap((category) => Object.values(category.meta))
+    .reduce((latest, link) => Math.max(latest, Date.parse(link.linkedAt ?? "") || 0), 0);
+  const linksRead = categories.every((category) => category.status === "ready");
+
   /** Pins lead the list, so ask for the newest link when the first row is pinned. */
   const handleOpenLatest = useCallback(
     async (kind: ConnectedKind) => {
@@ -583,7 +600,7 @@ export function TopicDetailView({
             )}
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="p-3 bg-bg-elevated rounded-lg border border-border-subtle">
             <p className="text-caption text-text-secondary">Created</p>
             <p className="text-small font-semibold text-text-primary">
@@ -591,9 +608,15 @@ export function TopicDetailView({
             </p>
           </div>
           <div className="p-3 bg-bg-elevated rounded-lg border border-border-subtle">
-            <p className="text-caption text-text-secondary">Last updated</p>
+            <p className="text-caption text-text-secondary">Details edited</p>
             <p className="text-small font-semibold text-text-primary">
               {new Date(topic.updated_at).toLocaleString()}
+            </p>
+          </div>
+          <div className="p-3 bg-bg-elevated rounded-lg border border-border-subtle">
+            <p className="text-caption text-text-secondary">Last work added</p>
+            <p className="text-small font-semibold text-text-primary">
+              {!linksRead ? "—" : lastLinkedAt ? new Date(lastLinkedAt).toLocaleString() : "Nothing linked"}
             </p>
           </div>
           <div className="p-3 bg-bg-elevated rounded-lg border border-border-subtle">
@@ -652,6 +675,7 @@ export function TopicDetailView({
           void connected.setPin(kind, itemId, pinned ? new Date().toISOString() : null)
         }
         onOpenLatest={(kind) => void handleOpenLatest(kind)}
+        onOpenStart={startingPaperId ? handleOpenStart : undefined}
         initialExpanded={place?.expanded}
         onExpandedChange={(next) => { expanded.current = next; }}
       />

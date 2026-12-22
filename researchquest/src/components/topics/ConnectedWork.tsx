@@ -41,6 +41,8 @@ interface Actions {
   onSaveMemo: (paperId: string, memo: string | null) => Promise<boolean>;
   onPin: (kind: ConnectedKind, itemId: string, pinned: boolean) => void;
   onOpenLatest: (kind: ConnectedKind) => void;
+  /** Absent until a paper of this topic is marked as its starting point. */
+  onOpenStart?: (() => void) | undefined;
 }
 
 interface Props extends Actions {
@@ -387,7 +389,7 @@ function CategorySection(props: SectionProps) {
   const first = category.items[0];
   return (
     <div className="px-6 py-4">
-      <div className="flex items-center justify-between mb-3 gap-2">
+      <div className="flex flex-wrap items-center justify-between mb-3 gap-2">
         <div className="flex items-center gap-2">
           <Icon className="w-4 h-4 text-primary-500" aria-hidden="true" />
           <h4 className="text-small font-semibold text-text-primary">
@@ -400,7 +402,16 @@ function CategorySection(props: SectionProps) {
             )}
           </h4>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {kind === "papers" && props.onOpenStart && !searching && (
+            <button
+              type="button"
+              onClick={props.onOpenStart}
+              className="text-caption text-primary-500 hover:text-primary-600"
+            >
+              Open starting point
+            </button>
+          )}
           {first && !searching && (
             <button
               onClick={() => props.onOpenLatest(kind)}
