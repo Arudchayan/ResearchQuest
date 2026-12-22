@@ -46,6 +46,7 @@ import {
 import { Skeleton } from "../ui/Skeleton";
 import { TopicBriefDialog } from "./TopicBriefDialog";
 import { ConnectedWork } from "./ConnectedWork";
+import { ReadingBreakdown } from "./ReadingBreakdown";
 import {
   TOPIC_KIND_LABELS,
   TOPIC_KINDS,
@@ -615,6 +616,7 @@ export function TopicDetailView({
             </p>
           </div>
         </div>
+        {userId && <ReadingBreakdown topicId={topic.id} userId={userId} links={papersState.items} />}
       </div>
 
       {userId && (
