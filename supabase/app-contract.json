@@ -231,15 +231,15 @@
           "notNull": false
         },
         "priority_impact": {
-          "type": "smallint",
+          "type": "integer",
           "notNull": false
         },
         "priority_effort": {
-          "type": "smallint",
+          "type": "integer",
           "notNull": false
         },
         "priority_confidence": {
-          "type": "smallint",
+          "type": "integer",
           "notNull": false
         },
         "pin_order": {
