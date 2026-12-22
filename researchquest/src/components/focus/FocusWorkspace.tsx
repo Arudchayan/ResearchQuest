@@ -23,6 +23,7 @@ import { useNotes } from "../../hooks/useNotes";
 import { usePapers } from "../../hooks/usePapers";
 import { useTasks } from "../../hooks/useTasks";
 import { useAppStore } from "../../store/appStore";
+import { useShellStore } from "../../store/shellStore";
 import { navigateToView } from "../../lib/softNavigation";
 import {
   resolveTodayTasks,
@@ -137,6 +138,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const { tasks, loading: tasksLoading, completeTask, markTaskDone } = useTasks(userId, {
     owner: false,
   });
+  const syncErrors = useShellStore((state) => state.dataSyncErrors);
   const todayPlan = useTodayPlanStore(
     useShallow(({ dayKey, orderedIds, displayOrder }) => ({ dayKey, orderedIds, displayOrder })),
   );
@@ -421,7 +423,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     setTimeLeft(useFocusTimerStore.getState().remainingSec);
   }, [timerStatus, storeRemainingSec, storeRunId]);
 
-  const isLoading = notesLoading || papersLoading || tasksLoading;
+  const listLoading = { note: notesLoading, paper: papersLoading, task: tasksLoading };
+  const listErrors = { note: syncErrors.notes, paper: syncErrors.papers, task: syncErrors.tasks };
   const effectiveTimeLeft = Math.max(0, timeLeft);
   const isPaused = timerStatus === "paused";
   const isLive = isRunning || isPaused;
@@ -812,11 +815,13 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     requestTargetSelection({ type: "freeform", id: "freeform", title });
   };
 
+  // A list still loading, or one that failed, cannot say the item is gone.
   const targetUnavailable =
-    !isLoading &&
     selectedTarget !== null &&
     selectedTarget.type !== "freeform" &&
-    !selectedItem;
+    !selectedItem &&
+    !listLoading[selectedTarget.type] &&
+    !listErrors[selectedTarget.type];
 
   const canStartFocus =
     sessionLength !== 0 &&
@@ -1344,7 +1349,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
         />
 
         <FocusTargetAside
-          isLoading={isLoading}
+          loading={listLoading}
+          errors={listErrors}
           quickTargets={quickTargets}
           selectedTarget={selectedTarget}
           handleTargetSelection={handleTargetSelection}

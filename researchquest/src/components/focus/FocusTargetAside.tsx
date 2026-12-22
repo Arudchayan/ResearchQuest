@@ -3,7 +3,9 @@ import { ChevronDown, ChevronRight, Sparkles } from "lucide-react";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { EmptyState } from "../ui/EmptyState";
-import { Skeleton, ListSkeleton } from "../ui/Skeleton";
+import { ListSkeleton } from "../ui/Skeleton";
+import { SyncErrorNotice } from "../layout/SyncErrorNotice";
+import type { DataSyncError } from "../../store/shellStore";
 import { navigateToView } from "../../lib/softNavigation";
 import type {
   FocusEntityType,
@@ -34,7 +36,9 @@ interface FocusInsight {
 }
 
 interface FocusTargetAsideProps {
-  isLoading: boolean;
+  /** Per list, so one slow or failed list never hides the others. */
+  loading: Record<FocusEntityType, boolean>;
+  errors: Record<FocusEntityType, DataSyncError | null>;
   quickTargets: QuickTargetGroup[];
   selectedTarget: SelectedTarget | null;
   handleTargetSelection: (target: SelectedTarget) => void;
@@ -49,7 +53,8 @@ interface FocusTargetAsideProps {
 }
 
 export function FocusTargetAside({
-  isLoading,
+  loading,
+  errors,
   quickTargets,
   selectedTarget,
   handleTargetSelection,
@@ -90,41 +95,13 @@ export function FocusTargetAside({
           </Button>
         </form>
       </Card>
-      {isLoading ? (
-        <div
-          className="space-y-4"
-          role="status"
-          aria-busy="true"
-          aria-label="Loading focus targets"
-        >
-          {[
-            { key: "note" as const, label: "Notes" },
-            { key: "paper" as const, label: "Papers" },
-            { key: "task" as const, label: "Tasks" },
-          ].map(({ key, label }) => (
-            <Card key={key} className="space-y-4 p-4 sm:p-5">
-              <div className="flex items-center gap-2 text-small font-semibold text-text-secondary">
-                <Skeleton className="h-4 w-4 rounded-control" />
-                <span>{label}</span>
-              </div>
-              <ListSkeleton
-                count={3}
-                itemType={
-                  key === "task"
-                    ? "task"
-                    : key === "paper"
-                      ? "paper"
-                      : "note"
-                }
-              />
-            </Card>
-          ))}
-        </div>
-      ) : (
-        <div className="space-y-4" aria-label="Suggested focus targets">
+      <div className="space-y-4" aria-label="Suggested focus targets">
           {quickTargets.map((group) => {
             const Icon = group.icon;
             const items = group.items;
+            const error = errors[group.type];
+            // Rows already here stay usable while the list is read again.
+            const pending = loading[group.type] && items.length === 0;
             const isCollapsed = collapsedGroups[group.type];
             const planned = items.filter((item) => item.planned);
             const sections = (
@@ -211,7 +188,17 @@ export function FocusTargetAside({
                     id={`focus-group-${group.type}`}
                     className="border-t border-border-subtle"
                   >
-                    {items.length > 0 ? (
+                    <SyncErrorNotice error={error} className="m-3" />
+                    {pending ? (
+                      <div
+                        className="p-4"
+                        role="status"
+                        aria-busy="true"
+                        aria-label={`Loading ${group.title.toLowerCase()}`}
+                      >
+                        <ListSkeleton count={3} itemType={group.type} />
+                      </div>
+                    ) : items.length > 0 ? (
                       <div className="max-h-80 overflow-y-auto">
                         {sections.map((section) => (
                           <div key={section.label}>
@@ -226,7 +213,7 @@ export function FocusTargetAside({
                           </div>
                         ))}
                       </div>
-                    ) : (
+                    ) : error ? null : (
                       <EmptyState
                         className="items-start gap-2 p-4 text-left"
                         title={
@@ -250,7 +237,9 @@ export function FocusTargetAside({
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle px-4 py-3 text-caption sm:px-5">
                   <span className="tabular-nums text-text-tertiary">
-                    {group.type === "task"
+                    {pending || (error && items.length === 0)
+                      ? ""
+                      : group.type === "task"
                       ? `${planned.length} planned · ${items.length - planned.length} more`
                       : `${items.length} suggested ${group.title.toLowerCase()}`}
                   </span>
@@ -276,8 +265,7 @@ export function FocusTargetAside({
               </Card>
             );
           })}
-        </div>
-      )}
+      </div>
 
       <Card className="min-w-0 overflow-hidden">
         <Button
