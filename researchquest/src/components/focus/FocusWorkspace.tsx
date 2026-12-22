@@ -164,19 +164,18 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   // still pick up Today → Focus navigations, including soft-navigation
   // no-ops where the component never remounts. This explicit handoff is the
   // only global path that retargets Focus; browsing tasks elsewhere
-  // (selectedTask) never does.
+  // (selectedTask) never does. It stays queued while tasks are still loading.
   useEffect(() => {
-    if (typeof pendingFocusTaskId !== "string" || !pendingFocusTaskId) return;
-    const pendingId =
-      useTodayPlanStore.getState().consumePendingFocusTaskId();
-    if (typeof pendingId !== "string" || !pendingId) return;
-    const tasks = useAppStore.getState().tasks;
-    if (!Array.isArray(tasks)) return;
-    const task = tasks.find((t) => t.id === pendingId);
-    if (!task) return;
-
-    requestTargetSelection({ type: "task", id: pendingId });
-  }, [pendingFocusTaskId, requestTargetSelection]);
+    if (!pendingFocusTaskId) return;
+    const found = tasks.some((task) => task.id === pendingFocusTaskId);
+    if (!found && tasksLoading) return;
+    useTodayPlanStore.getState().consumePendingFocusTaskId();
+    if (!found) {
+      toast.info("That task is no longer available to focus on. Pick another target.");
+      return;
+    }
+    requestTargetSelection({ type: "task", id: pendingFocusTaskId });
+  }, [pendingFocusTaskId, tasks, tasksLoading, requestTargetSelection]);
   // Displayed countdown. While running it is re-derived from the deadline on
   // every tick; otherwise it mirrors the store's frozen remaining.
   const [timeLeft, setTimeLeft] = useState(() =>

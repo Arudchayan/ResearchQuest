@@ -12,7 +12,8 @@ import {
   useFocusHydrateEpoch,
 } from "../../components/focus/focusSessionGuard";
 
-const { supabaseUpsert, completeTaskMock, markTaskDoneMock, taskDueFixture } = vi.hoisted(() => ({
+const { supabaseUpsert, completeTaskMock, markTaskDoneMock, taskDueFixture, taskLoad } = vi.hoisted(() => ({
+  taskLoad: { loading: false },
   supabaseUpsert: vi.fn().mockResolvedValue({ error: null }),
   completeTaskMock: vi.fn().mockResolvedValue(true),
   markTaskDoneMock: vi.fn().mockResolvedValue(true),
@@ -73,15 +74,17 @@ vi.mock("../../hooks/usePapers", () => ({
 }));
 vi.mock("../../hooks/useTasks", () => ({
   useTasks: () => ({
-    tasks: [
-      {
-        id: "task-1",
-        title: "Gym",
-        completed: taskDueFixture.completed,
-        due_date: taskDueFixture.due_date,
-      },
-    ],
-    loading: false,
+    tasks: taskLoad.loading
+      ? []
+      : [
+          {
+            id: "task-1",
+            title: "Gym",
+            completed: taskDueFixture.completed,
+            due_date: taskDueFixture.due_date,
+          },
+        ],
+    loading: taskLoad.loading,
     completeTask: completeTaskMock,
     markTaskDone: markTaskDoneMock,
   }),
@@ -102,6 +105,7 @@ vi.mock("../../utils/gamification", () => ({
 vi.mock("sonner", () => ({
   toast: {
     success: vi.fn(),
+    info: vi.fn(),
   },
 }));
 
@@ -120,6 +124,7 @@ describe("FocusWorkspace", () => {
     vi.useFakeTimers();
     taskDueFixture.due_date = "2026-09-28";
     taskDueFixture.completed = false;
+    taskLoad.loading = false;
     // The recording store only accepts a receipt for the signed-in shell user.
     useShellStore.setState({ user: { id: userId } as never });
     window.localStorage.clear();
@@ -1646,5 +1651,27 @@ describe("FocusWorkspace", () => {
       render(<FocusWorkspace userId={userId} />);
       expect(screen.getByText(/whole minutes, 1–180/)).toBeInTheDocument();
     });
+  });
+
+  it("holds a Today handoff until tasks load, then applies it once", () => {
+    taskLoad.loading = true;
+    useTodayPlanStore.getState().setPendingFocusTaskId("task-1");
+    const view = render(<FocusWorkspace userId={userId} />);
+    expect(useTodayPlanStore.getState().pendingFocusTaskId).toBe("task-1");
+    expect(toast.info).not.toHaveBeenCalled();
+
+    taskLoad.loading = false;
+    view.rerender(<FocusWorkspace userId={userId} />);
+    expect(useFocusTimerStore.getState().selectedTarget).toEqual({ type: "task", id: "task-1" });
+    expect(useTodayPlanStore.getState().pendingFocusTaskId).toBeNull();
+    expect(screen.getByRole("heading", { name: "Gym" })).toBeInTheDocument();
+  });
+
+  it("says a handed-off task is unavailable once loading settles without it", () => {
+    useTodayPlanStore.getState().setPendingFocusTaskId("gone");
+    render(<FocusWorkspace userId={userId} />);
+    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("no longer available"));
+    expect(useTodayPlanStore.getState().pendingFocusTaskId).toBeNull();
+    expect(useFocusTimerStore.getState().selectedTarget).toBeNull();
   });
 });
