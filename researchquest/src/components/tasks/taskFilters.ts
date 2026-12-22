@@ -1,0 +1,35 @@
+import { isOverdue } from "../../utils/time";
+import type { Task } from "../../types/database";
+import { atlasCourseSlug, savedAtlasLessonUrl } from "./savedLessonLink";
+import { INBOX_FILTER } from "./taskTypes";
+import type { CategoryFilter, TaskFilter } from "./taskTypes";
+
+/** Everything that narrows the list. The visible tasks are exactly those matching all of it. */
+export interface TaskFilters {
+  status: TaskFilter;
+  category: CategoryFilter;
+  project: string;
+  course: string;
+  query: string;
+}
+
+export const DEFAULT_TASK_FILTERS: TaskFilters = {
+  status: "all",
+  category: "all",
+  project: "all",
+  course: "all",
+  query: "",
+};
+
+/** Every filter except the text query, which `useFilteredList` applies. */
+export function matchesTaskFilters(task: Task, filters: TaskFilters): boolean {
+  const { status, category, project, course } = filters;
+  if (status === "pending" && task.completed) return false;
+  if (status === "completed" && !task.completed) return false;
+  if (status === "overdue" && (task.completed || !isOverdue(task.due_date))) return false;
+  if (category === INBOX_FILTER) {
+    if (task.category?.trim()) return false;
+  } else if (category !== "all" && (task.category || "") !== category) return false;
+  if (project !== "all" && (task.project_id || "") !== project) return false;
+  return course === "all" || atlasCourseSlug(savedAtlasLessonUrl(task.description)) === course;
+}
