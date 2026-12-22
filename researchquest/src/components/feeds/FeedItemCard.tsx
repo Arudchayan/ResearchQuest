@@ -8,6 +8,7 @@ import {
   FileText,
   Newspaper,
   Sparkles,
+  Undo2,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import type { FeedItem, FeedItemType, FeedPromoteTarget } from "../../types/database";
@@ -166,6 +167,55 @@ function FeedSourceLink({
   );
 }
 
+/** Promotion is final for a lead, like bulk archive: promoted leads are not archivable. */
+function FeedArchiveButton({
+  item,
+  disabled,
+  onArchive,
+}: {
+  item: FeedItem;
+  disabled: boolean;
+  onArchive?: (itemId: string) => void | Promise<unknown>;
+}) {
+  if (!onArchive || item.status === "archived" || item.status === "promoted") return null;
+  return (
+    <button
+      type="button"
+      onClick={() => void onArchive(item.id)}
+      disabled={disabled}
+      className="inline-flex items-center gap-1 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
+      aria-label={`Archive ${item.title}`}
+    >
+      <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+      Archive
+    </button>
+  );
+}
+
+function FeedRestoreButton({
+  item,
+  disabled,
+  onRestore,
+}: {
+  item: FeedItem;
+  disabled: boolean;
+  onRestore?: (itemId: string) => void | Promise<unknown>;
+}) {
+  if (!onRestore || item.status !== "archived") return null;
+  return (
+    <button
+      type="button"
+      onClick={() => void onRestore(item.id)}
+      disabled={disabled}
+      className="inline-flex items-center gap-1 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
+      aria-label={`Restore ${item.title} to New`}
+    >
+      <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+      Restore to New
+    </button>
+  );
+}
+
 interface FeedItemCardProps {
   item: FeedItem;
   compact?: boolean;
@@ -173,6 +223,7 @@ interface FeedItemCardProps {
   sourceAttribution?: FeedSourceAttribution;
   destination?: FeedDestination | null;
   onArchive?: (itemId: string) => void | Promise<unknown>;
+  onRestore?: (itemId: string) => void | Promise<unknown>;
   onMarkTriaged?: (itemId: string) => void | Promise<unknown>;
   onPromote?: (
     itemId: string,
@@ -188,6 +239,7 @@ export function FeedItemCard({
   sourceAttribution,
   destination,
   onArchive,
+  onRestore,
   onMarkTriaged,
   onPromote,
   className,
@@ -263,18 +315,9 @@ export function FeedItemCard({
             compact && "gap-1.5",
           )}
       >
-        {onArchive && !isArchived && (
-          <button
-            type="button"
-            onClick={() => void onArchive(item.id)}
-            disabled={isBusy}
-            className="inline-flex items-center gap-1 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
-            aria-label={`Archive ${item.title}`}
-          >
-            <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-            Archive
-          </button>
-        )}
+        <FeedArchiveButton item={item} disabled={isBusy} onArchive={onArchive} />
+
+        <FeedRestoreButton item={item} disabled={isBusy} onRestore={onRestore} />
 
         {onMarkTriaged && item.status === "new" && (
           <button

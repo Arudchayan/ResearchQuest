@@ -6,10 +6,11 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { EmptyState } from "../ui/EmptyState";
 import { buildReviewQueue, formatReviewDate } from "./ideaResearch";
+import { IDEA_RATING_FIELDS, PRIORITY_RULE, rankIdeasByPriority } from "./ideaBoardData";
 import { IDEA_STAGES } from "./ideaStages";
 import type { IdeaBoardActions } from "./useIdeaBoardActions";
 
-export type IdeaBoardView = "board" | "review" | "archived";
+export type IdeaBoardView = "board" | "priority" | "review" | "archived";
 
 interface ListProps {
   ideas: Idea[];
@@ -167,6 +168,64 @@ export function IdeaReviewQueue({
     <div className="mx-auto w-full max-w-3xl space-y-6">
       {renderGroup("Due for review", due, "due")}
       {renderGroup("Upcoming reviews", upcoming, "upcoming")}
+    </div>
+  );
+}
+
+function RatingFactors({ idea }: { idea: Idea }) {
+  return (
+    <span className="flex flex-wrap gap-x-3 text-caption text-text-secondary">
+      {IDEA_RATING_FIELDS.map(({ key, label }) => (
+        <span key={key}>{`${label} ${idea[key] ?? "–"}`}</span>
+      ))}
+    </span>
+  );
+}
+
+/** Ideas ranked by impact x confidence / effort, with unscored ideas apart. */
+export function IdeaPriorityList({
+  ideas,
+  searchQuery,
+  setSelectedIdea,
+}: Omit<ListProps, "actions">) {
+  const { scored, unscored } = rankIdeasByPriority(ideas);
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-6">
+      <p className="text-small text-text-secondary">
+        {PRIORITY_RULE}, each rated 1-5 on an idea. Higher scores come first.
+      </p>
+      <section aria-label="Ranked ideas" className="space-y-3">
+        <h2 className="text-subtitle font-semibold text-text-primary">
+          Ranked ({scored.length})
+        </h2>
+        {scored.length === 0 ? (
+          <p className="text-small text-text-tertiary">
+            No idea has all three ratings yet. Rate impact, effort and confidence in an idea's details.
+          </p>
+        ) : (
+          <ol className="space-y-3">
+            {scored.map(({ idea, score }, index) => (
+              <IdeaRow key={idea.id} idea={idea} searchQuery={searchQuery} setSelectedIdea={setSelectedIdea}>
+                <Badge variant="success">{`#${index + 1} · Score ${score.toFixed(2)}`}</Badge>
+                <RatingFactors idea={idea} />
+              </IdeaRow>
+            ))}
+          </ol>
+        )}
+      </section>
+      <section aria-label="Unscored ideas" className="space-y-3">
+        <h2 className="text-subtitle font-semibold text-text-primary">
+          Unscored ({unscored.length})
+        </h2>
+        <ul className="space-y-3">
+          {unscored.map((idea) => (
+            <IdeaRow key={idea.id} idea={idea} searchQuery={searchQuery} setSelectedIdea={setSelectedIdea}>
+              <Badge variant="neutral">Not scored</Badge>
+              <RatingFactors idea={idea} />
+            </IdeaRow>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }

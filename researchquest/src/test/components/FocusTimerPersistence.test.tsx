@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, fireEvent } from "@testing-library/react";
 import { FocusWorkspace } from "../../components/focus/FocusWorkspace";
 import { useAppStore } from "../../store/appStore";
+import { useShellStore } from "../../store/shellStore";
 
 const { supabaseUpsert, completeTaskMock } = vi.hoisted(() => ({
   supabaseUpsert: vi.fn().mockResolvedValue({ error: null }),
@@ -101,6 +102,8 @@ async function startNoteSession() {
 
 describe("Focus timer persistence (deadline-based)", () => {
   beforeEach(() => {
+    // The recording store only accepts a receipt for the signed-in shell user.
+    useShellStore.setState({ user: { id: "user-123" } as never });
     vi.clearAllMocks();
     vi.useFakeTimers();
     window.localStorage.clear();

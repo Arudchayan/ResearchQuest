@@ -53,6 +53,26 @@ describe("FeedItemCard", () => {
     expect(onArchive).not.toHaveBeenCalled();
   });
 
+  it("offers Restore to New on archived cards only", async () => {
+    const onRestore = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <FeedItemCard item={{ ...feedItem, status: "archived" }} onRestore={onRestore} onArchive={vi.fn()} />,
+    );
+    await user.click(screen.getByRole("button", { name: /restore attention is all you need to new/i }));
+    expect(onRestore).toHaveBeenCalledWith("feed-item-1");
+    expect(screen.queryByRole("button", { name: /^archive /i })).not.toBeInTheDocument();
+
+    rerender(<FeedItemCard item={feedItem} onRestore={onRestore} onArchive={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /restore/i })).not.toBeInTheDocument();
+  });
+
+  it("does not offer Archive on promoted cards, matching bulk archive", () => {
+    render(<FeedItemCard item={{ ...feedItem, status: "promoted" }} onArchive={vi.fn()} onRestore={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /^archive /i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /restore/i })).not.toBeInTheDocument();
+  });
+
   it("renders unsafe feed item URLs without a link", () => {
     render(
       <FeedItemCard
