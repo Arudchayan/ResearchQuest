@@ -1277,108 +1277,120 @@ export const demoSupabase = {
       const { phrases, rest, unclosedQuote } = parseSearchQuery(query);
       if (unclosedQuote) return Promise.resolve({ data: [], error: null });
       const terms = rest.split(/\s+/).filter(Boolean);
-      const scored: Array<{
+      const types = Array.isArray(args.p_entity_types)
+        ? (args.p_entity_types as unknown[]).map(String)
+        : null;
+      const taskState = args.p_task_state == null ? null : String(args.p_task_state);
+      if (taskState !== null && taskState !== "open" && taskState !== "completed") {
+        return Promise.resolve({ data: null, error: { message: "invalid task state", code: "22023" } });
+      }
+      const topicId = args.p_topic_id ? String(args.p_topic_id) : null;
+      const from = args.p_published_from == null ? null : Number(args.p_published_from);
+      const to = args.p_published_to == null ? null : Number(args.p_published_to);
+      const recent = args.p_sort === "recent";
+      const linked = (junction: string, column: string) =>
+        new Set((tables[junction] ?? [])
+          .filter((link) => link.user_id === userId && link.topic_id === topicId)
+          .map((link) => String(link[column])));
+      type SearchRow = {
         entity_type: "note" | "paper" | "idea" | "task" | "topic";
         entity_id: string;
         title: string;
         snippet: string;
         rank: number;
         updated_at: string;
-      }> = [];
-      const rankOf = (...fields: string[]): number => {
-        const flat = normalizePhraseText(fields.join(" "));
-        if (phrases.length) {
-          const normalizedFields = fields.map(normalizePhraseText);
-          if (!phrases.every((phrase) => normalizedFields.some((field) => phrase.test(field)))) return 0;
-          if (!terms.every((term) => flat.includes(term))) return 0;
-        }
-        return terms.reduce((score, term) => {
-          let count = 0;
-          let index = flat.indexOf(term);
-          while (index !== -1) {
-            count++;
-            index = flat.indexOf(term, index + term.length);
-          }
-          return score + count;
-        }, phrases.length);
+        matched_field: "title" | "tag" | "author" | "body";
       };
-      for (const row of tables.notes ?? []) {
-        if (row.user_id !== userId) continue;
-        const tags = Array.isArray(row.tags)
-          ? (row.tags as unknown[]).map(String).join(" ")
-          : "";
-        const rank = rankOf(String(row.markdown_body ?? ""), String(row.title ?? ""), tags);
-        if (rank > 0) {
-          scored.push({
-            entity_type: "note",
-            entity_id: String(row.id),
-            title: String(row.title ?? "Untitled"),
-            snippet: String(row.markdown_body ?? "").slice(0, 200),
-            rank,
-            updated_at: String(row.updated_at ?? ""),
-          });
+      const scored: SearchRow[] = [];
+      // Fields are [text, weight, label]; titles outweigh tags/authors, which
+      // outweigh body text, so a long body cannot beat an exact title.
+      type Field = [text: string, weight: number, label: SearchRow["matched_field"]];
+      const hits = (norm: string) =>
+        phrases.every((phrase) => phrase.test(norm)) && terms.every((term) => norm.includes(term));
+      const excerpt = (text: string): string => {
+        const flat = normalizePhraseText(text);
+        const at = [...terms.map((t) => flat.indexOf(t)), ...phrases.map((r) => r.exec(flat)?.index ?? -1)]
+          .filter((i) => i >= 0);
+        return text.slice(Math.max(Math.min(...at, flat.length) - 60, 0)).slice(0, 200);
+      };
+      const consider = (
+        entity_type: SearchRow["entity_type"],
+        row: Record<string, unknown>,
+        title: string,
+        body: string,
+        fields: Field[],
+      ) => {
+        const flat = normalizePhraseText(fields.map(([text]) => text).join(" "));
+        if (phrases.length) {
+          const normalized = fields.map(([text]) => normalizePhraseText(text));
+          if (!phrases.every((phrase) => normalized.some((field) => phrase.test(field)))) return;
+          if (!terms.every((term) => flat.includes(term))) return;
+        }
+        let rank = 0;
+        for (const [text, weight] of fields) {
+          const norm = normalizePhraseText(text);
+          for (const term of terms) {
+            const count = norm.split(term).length - 1;
+            rank += weight * (count / (count + 1));
+          }
+          for (const phrase of phrases) {
+            if (phrase.test(norm)) rank += weight;
+          }
+        }
+        if (rank <= 0) return;
+        const matched = fields.find(([text]) => hits(normalizePhraseText(text)))?.[2] ?? "body";
+        scored.push({
+          entity_type,
+          entity_id: String(row.id),
+          title,
+          snippet: (matched === "body" ? excerpt(body) : body).slice(0, 200),
+          rank,
+          updated_at: String(row.updated_at ?? ""),
+          matched_field: matched,
+        });
+      };
+      const tagText = (value: unknown) =>
+        Array.isArray(value) ? (value as unknown[]).map(String).join(" ") : "";
+      const paperLinks = topicId ? linked("topic_papers", "paper_id") : null;
+      const noteLinks = topicId ? linked("topic_notes", "note_id") : null;
+      const ideaLinks = topicId ? linked("topic_ideas", "idea_id") : null;
+      const inYears = (row: Row) => {
+        if (from === null && to === null) return true;
+        const year = /^\d{4}/.exec(String(row.publication_date ?? ""));
+        return !!year && Number(year[0]) >= (from ?? 0) && Number(year[0]) <= (to ?? 9999);
+      };
+      // Tasks and topics have no topic link, so a topic scope excludes them.
+      const sources: Array<[SearchRow["entity_type"], string, Set<string> | null]> = [
+        ["note", "notes", noteLinks],
+        ["paper", "papers", paperLinks],
+        ["idea", "ideas", ideaLinks],
+        ["task", "tasks", topicId ? new Set() : null],
+        ["topic", "topics", topicId ? new Set() : null],
+      ];
+      for (const [type, table, links] of sources) {
+        if (types && !types.includes(type)) continue;
+        for (const row of tables[table] ?? []) {
+          if (row.user_id !== userId || (links && !links.has(String(row.id)))) continue;
+          if (type === "paper" && !inYears(row)) continue;
+          if (type === "task" && taskState && (taskState === "completed") !== !!row.completed) continue;
+          const title = String(row.title ?? row.name ?? "");
+          const body = String(row.markdown_body ?? row.abstract ?? row.description ?? "");
+          const extra = type === "note" ? [tagText(row.tags), "tag"] : type === "paper" ? [tagText(row.authors), "author"] : null;
+          consider(type, row, title || (type === "note" ? "Untitled" : ""), body, [
+            [title, 1, "title"],
+            ...(extra ? [[extra[0], 0.4, extra[1]] as Field] : []),
+            [body, 0.2, "body"],
+          ]);
         }
       }
-      for (const row of tables.papers ?? []) {
-        if (row.user_id !== userId) continue;
-        const authors = Array.isArray(row.authors)
-          ? (row.authors as unknown[]).map(String).join(" ")
-          : "";
-        const rank = rankOf(String(row.title ?? ""), String(row.abstract ?? ""), authors);
-        if (rank > 0) {
-          scored.push({
-            entity_type: "paper",
-            entity_id: String(row.id),
-            title: String(row.title ?? ""),
-            snippet: String(row.abstract ?? "").slice(0, 200),
-            rank,
-            updated_at: String(row.updated_at ?? ""),
-          });
-        }
-      }
-      for (const row of tables.ideas ?? []) {
-        if (row.user_id !== userId) continue;
-        const rank = rankOf(String(row.title ?? ""), String(row.description ?? ""));
-        if (rank > 0) {
-          scored.push({
-            entity_type: "idea",
-            entity_id: String(row.id),
-            title: String(row.title ?? ""),
-            snippet: String(row.description ?? "").slice(0, 200),
-            rank,
-            updated_at: String(row.updated_at ?? ""),
-          });
-        }
-      }
-      for (const row of tables.tasks ?? []) {
-        if (row.user_id !== userId) continue;
-        const rank = rankOf(String(row.title ?? ""), String(row.description ?? ""));
-        if (rank > 0) {
-          scored.push({
-            entity_type: "task",
-            entity_id: String(row.id),
-            title: String(row.title ?? ""),
-            snippet: String(row.description ?? "").slice(0, 200),
-            rank,
-            updated_at: String(row.updated_at ?? ""),
-          });
-        }
-      }
-      for (const row of tables.topics ?? []) {
-        if (row.user_id !== userId) continue;
-        const rank = rankOf(String(row.name ?? ""), String(row.description ?? ""));
-        if (rank > 0) {
-          scored.push({
-            entity_type: "topic",
-            entity_id: String(row.id),
-            title: String(row.name ?? ""),
-            snippet: String(row.description ?? "").slice(0, 200),
-            rank,
-            updated_at: String(row.updated_at ?? ""),
-          });
-        }
-      }
-      scored.sort((a, b) => b.rank - a.rank || String(b.updated_at).localeCompare(String(a.updated_at)));
+      // Same final policy as the SQL ORDER BY: optional recency, rank, then a
+      // stable type/id tie-break so equal rows never reorder between reads.
+      scored.sort((a, b) =>
+        (recent ? String(b.updated_at).localeCompare(String(a.updated_at)) : 0) ||
+        b.rank - a.rank ||
+        String(b.updated_at).localeCompare(String(a.updated_at)) ||
+        a.entity_type.localeCompare(b.entity_type) ||
+        a.entity_id.localeCompare(b.entity_id));
       return Promise.resolve({ data: scored.slice(0, limit), error: null });
     }
     if (functionName === "save_idea_with_links") {
