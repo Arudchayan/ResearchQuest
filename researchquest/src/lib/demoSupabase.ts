@@ -39,6 +39,7 @@ interface Session {
 }
 
 interface ChannelSubscription {
+  event: string;
   table: string;
   filter?: string;
   callback: (payload: {
@@ -51,16 +52,16 @@ interface ChannelSubscription {
 interface DemoChannel {
   on: (
     event: string,
-    config: { table: string; filter?: string },
+    config: { event?: string; table: string; filter?: string },
     callback: ChannelSubscription["callback"],
   ) => DemoChannel;
   subscribe: (callback?: (status: string) => void) => DemoChannel;
-  unsubscribe: () => void;
+  unsubscribe: () => Promise<"ok">;
 }
 
 type QueryResult = {
   data: unknown;
-  error: { message: string; code?: string } | null;
+  error: { message: string; code?: string; details?: string } | null;
   count: number | null;
 };
 
@@ -290,20 +291,24 @@ function makeSession(email: string): Session {
 let currentSession: Session | null = makeSession(DEMO_USER_EMAIL);
 const authListeners: Array<(event: string, session: Session | null) => void> =
   [];
-const channelSubscriptions: Array<ChannelSubscription & { channel: string }> =
+const channelSubscriptions: Array<ChannelSubscription & { channel: DemoChannel }> =
   [];
 
 function emitAuth(event: string, session: Session | null) {
   authListeners.forEach((listener) => listener(event, session));
 }
 
-function emitTable(table: TableName, payload: Parameters<ChannelSubscription["callback"]>[0]) {
+function emitTable(table: TableName, change: Parameters<ChannelSubscription["callback"]>[0]) {
+  // Same shape as realtime-js: row snapshots, with {} for the side that does not exist.
+  const payload = {
+    schema: "public", table, commit_timestamp: new Date().toISOString(), errors: null,
+    ...change, new: { ...change.new }, old: { ...change.old },
+  };
   channelSubscriptions.forEach((subscription) => {
     if (subscription.table !== table) return;
+    if (subscription.event !== "*" && subscription.event !== payload.eventType) return;
     const filter = subscription.filter ?? "";
-    const payloadUserId =
-      (payload.new as Row | undefined)?.user_id ??
-      (payload.old as Row | undefined)?.user_id;
+    const payloadUserId = payload.new.user_id ?? payload.old.user_id;
     const filterUserId = filter.match(/user_id=eq\.([^\s]+)/)?.[1];
     if (filterUserId && payloadUserId && filterUserId !== payloadUserId) {
       return;
@@ -327,26 +332,20 @@ export function compareDemoProjectText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function compareValues(a: unknown, b: unknown, column: string, table: TableName): number {
+function compareValues(a: unknown, b: unknown, column: string): number {
   if (a == null && b == null) return 0;
   if (a == null) return -1;
   if (b == null) return 1;
-  if (table === "research_projects" && (column === "name" || column === "id")) {
-    return compareDemoProjectText(String(a), String(b));
-  }
-  // Date.parse treats demo library IDs such as note-0050 as dates.
-  if (column === "id" && ["notes", "papers", "ideas"].includes(table)) return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
-  const aDate = typeof a === "string" ? Date.parse(a) : NaN;
-  const bDate = typeof b === "string" ? Date.parse(b) : NaN;
-  if (!Number.isNaN(aDate) && !Number.isNaN(bDate)) {
-    return aDate - bDate;
+  // Only date-typed columns sort by time: Date.parse also accepts titles and IDs.
+  if (/(_at|_date|_day)$|^date$/.test(column)) {
+    const difference = Date.parse(String(a)) - Date.parse(String(b));
+    if (!Number.isNaN(difference)) return difference;
   }
   if (typeof a === "number" && typeof b === "number") return a - b;
-  return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
+  return compareDemoProjectText(String(a), String(b));
 }
 
 function matchesFilter(
-  table: TableName,
   row: Row,
   filter: { column: string; operator: string; value: unknown; negatedValue?: unknown },
 ): boolean {
@@ -360,13 +359,13 @@ function matchesFilter(
       return typeof actual === "string" && filter.value instanceof RegExp &&
         filter.value.test(actual);
     case "gt":
-      return compareValues(actual, filter.value, filter.column, table) > 0;
+      return compareValues(actual, filter.value, filter.column) > 0;
     case "gte":
-      return compareValues(actual, filter.value, filter.column, table) >= 0;
+      return compareValues(actual, filter.value, filter.column) >= 0;
     case "lt":
-      return compareValues(actual, filter.value, filter.column, table) < 0;
+      return compareValues(actual, filter.value, filter.column) < 0;
     case "lte":
-      return compareValues(actual, filter.value, filter.column, table) <= 0;
+      return compareValues(actual, filter.value, filter.column) <= 0;
     case "is":
       return filter.value == null ? actual == null : actual === filter.value;
     case "in": {
@@ -394,7 +393,7 @@ function matchesFilter(
     case "is-not-null":
       return actual != null;
     case "not":
-      return !matchesFilter(table, row, {
+      return !matchesFilter(row, {
         column: filter.column,
         operator: String(filter.value),
         value: filter.negatedValue,
@@ -495,7 +494,7 @@ function projectRow(row: Row, select: string): Row {
 
   const projected: Row = parsed.all ? { ...row } : {};
   for (const column of parsed.scalarColumns) {
-    if (column in row) projected[column] = row[column];
+    projected[column] = row[column] ?? null;
   }
   for (const relationship of parsed.relationships) {
     const { table, columns } = relationship;
@@ -505,13 +504,9 @@ function projectRow(row: Row, select: string): Row {
     }
     if (table === "topics") {
       const topic = tables.topics.find((item) => item.id === row.topic_id);
-      if (topic) {
-        const topicProjection: Row = {};
-        columns.forEach((column) => {
-          if (column in topic) topicProjection[column] = topic[column];
-        });
-        projected.topics = topicProjection;
-      }
+      projected.topics = topic
+        ? Object.fromEntries(columns.map((column) => [column, topic[column] ?? null]))
+        : null;
       continue;
     }
     const related = (tables[table] ?? []).filter((item) => item.id === row[`${table.replace(/s$/, "")}_id`] || item.id === row[table === "topics" ? "topic_id" : `${table}_id`]);
@@ -620,6 +615,7 @@ class DemoQuery {
   private onConflict: string | null = null;
   private ignoreDuplicates = false;
   private returnSelected = false;
+  private committed = false;
 
   constructor(tableName: TableName) {
     this.tableName = tableName;
@@ -780,12 +776,12 @@ class DemoQuery {
 
   private filteredRows(): Row[] {
     return (tables[this.tableName] ?? []).filter((row) => {
-      if (!this.filters.every((filter) => matchesFilter(this.tableName, row, filter))) {
+      if (!this.filters.every((filter) => matchesFilter(row, filter))) {
         return false;
       }
       return this.orClauses.every((clause) =>
         clause.some((group) =>
-          group.every((filter) => matchesFilter(this.tableName, row, filter)),
+          group.every((filter) => matchesFilter(row, filter)),
         ),
       );
     });
@@ -800,7 +796,7 @@ class DemoQuery {
         if (aValue == null && bValue == null) return 0;
         if (aValue == null) return sort.nullsFirst ? -1 : 1;
         if (bValue == null) return sort.nullsFirst ? 1 : -1;
-        const compared = compareValues(aValue, bValue, sort.column, this.tableName);
+        const compared = compareValues(aValue, bValue, sort.column);
         return sort.ascending ? compared : -compared;
       });
     }
@@ -816,6 +812,23 @@ class DemoQuery {
       result = result.slice(0, this.limitValue);
     }
     return result;
+  }
+
+  /** single() needs exactly one row and maybeSingle() at most one, as PostgREST does. */
+  private respond(rows: Row[] | null, count: number | null): QueryResult {
+    if (!rows || !(this.wantSingle || this.wantMaybeSingle)) return { data: rows, error: null, count };
+    if (rows.length > 1 || (this.wantSingle && !rows.length)) {
+      return {
+        data: null,
+        count: null,
+        error: {
+          code: "PGRST116",
+          message: "JSON object requested, multiple (or no) rows returned",
+          details: `Results contain ${rows.length} rows, application/vnd.pgrst.object+json requires 1 row`,
+        },
+      };
+    }
+    return { data: rows[0] ?? null, error: null, count };
   }
 
   private execute(): QueryResult {
@@ -834,15 +847,7 @@ class DemoQuery {
       const data = this.headOnly
         ? []
         : sliced.map((row) => projectRow(row, this.selectColumns));
-
-      if (this.wantSingle || this.wantMaybeSingle) {
-        return {
-          data: data[0] ?? null,
-          error: null,
-          count: data.length > 0 ? 1 : 0,
-        };
-      }
-      return { data, error: null, count };
+      return this.respond(data, count);
     }
 
     if (this.operation === "insert" || this.operation === "upsert") {
@@ -857,25 +862,19 @@ class DemoQuery {
           project.id === row.project_id && project.user_id === row.user_id))) {
         return { data: null, count: 0, error: { code: "23503", message: "Milestone project not found" } };
       }
-      const tableRows = (tables[this.tableName] ??= []);
-      // Mirror the milestone primary key before changing any rows in a batch.
-      if (this.tableName === "research_milestones" && this.operation === "insert") {
-        const ids = new Set(tableRows.map((row) => row.id));
-        for (const { id } of this.insertRows) {
-          if (id == null) continue;
-          if (ids.has(id)) return { data: null, count: 0, error: { code: "23505", message: "Milestone ID already exists" } };
-          ids.add(id);
-        }
-      }
+      // Build a candidate table so a rejected batch leaves no row and no event behind.
+      const next = [...(tables[this.tableName] ?? [])];
       const inserted: Row[] = [];
+      const events: Parameters<ChannelSubscription["callback"]>[0][] = [];
       const conflictColumns = (this.onConflict ?? "id")
         .split(",")
         .map((column) => column.trim());
+      const pair = UNIQUE_PAIRS[this.tableName];
 
       for (const input of this.insertRows) {
         const existing =
           this.operation === "upsert"
-            ? tableRows.find((row) =>
+            ? next.find((row) =>
                 conflictColumns.every(
                   (column) =>
                     column in row &&
@@ -888,8 +887,16 @@ class DemoQuery {
         if (existing && this.ignoreDuplicates) continue;
 
         const now = new Date().toISOString();
+        if (existing) {
+          // Columns left out of the payload keep their stored values.
+          const row: Row = { ...existing, ...JSON.parse(JSON.stringify(input)), updated_at: now };
+          next[next.indexOf(existing)] = row;
+          inserted.push(row);
+          events.push({ eventType: "UPDATE", new: row, old: existing });
+          continue;
+        }
         const row: Row = {
-          ...(this.tableName === "tasks" && !existing ? { subtasks: [] } : {}),
+          ...(this.tableName === "tasks" ? { subtasks: [] } : {}),
           ...input,
           id: input.id ?? generateId(this.tableName),
           ...(this.tableName === "focus_sessions" ? { completed_at: input.completed_at ?? now } : {}),
@@ -898,30 +905,25 @@ class DemoQuery {
           // inserted row (for example a backup restore) keeps the value it carries.
           updated_at: existing ? now : typeof input.updated_at === "string" ? input.updated_at : now,
         };
-
-        if (existing) {
-          Object.assign(existing, row);
-          inserted.push(existing);
-          emitTable(this.tableName, {
-            eventType: "UPDATE",
-            new: existing,
-            old: { ...existing },
-          });
-        } else {
-          tableRows.push(row);
-          inserted.push(row);
-          emitTable(this.tableName, { eventType: "INSERT", new: row });
+        if (next.some((other) => other.id === row.id || (pair && other.user_id === row.user_id
+          && other[pair[0]] === row[pair[0]] && other[pair[1]] === row[pair[1]]))) {
+          return { data: null, count: null, error: { code: "23505",
+            message: `duplicate key value violates unique constraint "${this.tableName}_${pair ? "key" : "pkey"}"` } };
         }
+        next.push(row);
+        inserted.push(row);
+        events.push({ eventType: "INSERT", new: row });
       }
 
       const data = this.returnSelected
         ? inserted.map((row) => projectRow(row, this.selectColumns))
         : null;
-      return {
-        data: this.wantSingle || this.wantMaybeSingle ? data?.[0] ?? null : data,
-        error: null,
-        count: inserted.length,
-      };
+      // PostgREST rolls a write back when single() cannot be satisfied.
+      if (this.wantSingle && data && data.length !== 1) return this.respond(data, null);
+      tables[this.tableName] = next;
+      this.committed = true;
+      events.forEach((event) => emitTable(this.tableName, event));
+      return this.respond(data, inserted.length);
     }
 
     if (this.operation === "update") {
@@ -930,7 +932,9 @@ class DemoQuery {
         return { data: null, count: 0, error: { code: "23514", message: "Invalid task checklist" } };
       }
       const matching = this.filteredRows();
+      if (this.wantSingle && this.returnSelected && matching.length !== 1) return this.respond(matching, null);
       const updated: Row[] = [];
+      const events: Parameters<ChannelSubscription["callback"]>[0][] = [];
       for (const row of matching) {
         const previous = { ...row };
         const last = typeof row.updated_at === "string" ? Date.parse(row.updated_at) : NaN;
@@ -941,39 +945,31 @@ class DemoQuery {
         });
         row.updated_at = now;
         updated.push(row);
-        emitTable(this.tableName, {
-          eventType: "UPDATE",
-          new: row,
-          old: previous,
-        });
+        events.push({ eventType: "UPDATE", new: row, old: previous });
       }
+      this.committed = true;
+      events.forEach((event) => emitTable(this.tableName, event));
       const data = this.returnSelected
         ? updated.map((row) => projectRow(row, this.selectColumns))
         : null;
-      return {
-        data: this.wantSingle || this.wantMaybeSingle ? data?.[0] ?? null : data,
-        error: null,
-        count: updated.length,
-      };
+      return this.respond(data, updated.length);
     }
 
     // delete
     const tableRows = tables[this.tableName] ?? [];
     const matching = this.filteredRows();
-    const remaining = tableRows.filter((row) => !matching.includes(row));
+    if (this.wantSingle && this.returnSelected && matching.length !== 1) return this.respond(matching, null);
+    tables[this.tableName] = tableRows.filter((row) => !matching.includes(row));
+    this.committed = true;
     matching.forEach((row) =>
       emitTable(this.tableName, { eventType: "DELETE", old: row }),
     );
-    tables[this.tableName] = remaining;
+    if (this.tableName === "feed_sources") nullRemovedSourceLinks(matching);
     if (matching.length) cascadeDelete(this.tableName, matching);
     const data = this.returnSelected
       ? matching.map((row) => projectRow(row, this.selectColumns))
       : null;
-    return {
-      data: this.wantSingle || this.wantMaybeSingle ? data?.[0] ?? null : data,
-      error: null,
-      count: matching.length,
-    };
+    return this.respond(data, matching.length);
   }
 
   then<TResult1 = QueryResult, TResult2 = never>(
@@ -984,7 +980,7 @@ class DemoQuery {
       try {
         syncTablesFromNewerSnapshot();
         const result = this.execute();
-        if (this.operation !== "read") persistDemoTables();
+        if (this.committed) persistDemoTables();
         resolve(result as QueryResult);
       } catch (error) {
         reject(error);
@@ -1257,9 +1253,10 @@ const demoFunctions = {
 const demoRealtime = {
   channel(name: string): DemoChannel {
     return {
-      on(event: string, config: { table: string; filter?: string }, callback: ChannelSubscription["callback"]) {
-        if (event === "postgres_changes") {
-          channelSubscriptions.push({ channel: name, table: config.table, filter: config.filter, callback });
+      on(type: string, config: { event?: string; table: string; filter?: string }, callback: ChannelSubscription["callback"]) {
+        if (type === "postgres_changes") {
+          const { event = "*", table, filter } = config;
+          channelSubscriptions.push({ channel: this, event, table, filter, callback });
         }
         return this;
       },
@@ -1272,15 +1269,16 @@ const demoRealtime = {
       },
       unsubscribe() {
         const remaining = channelSubscriptions.filter(
-          (subscription) => subscription.channel !== name,
+          (subscription) => subscription.channel !== this,
         );
         channelSubscriptions.length = 0;
         channelSubscriptions.push(...remaining);
+        return Promise.resolve("ok" as const);
       },
     };
   },
-  removeChannel() {
-    return { data: null, error: null };
+  removeChannel(channel: DemoChannel) {
+    return channel.unsubscribe();
   },
 };
 
@@ -1346,6 +1344,17 @@ function restoreDemoWorkspaceBackup(payload: unknown) {
   persistDemoTables();
   for (const { table, row } of added) emitTable(table as TableName, { eventType: "INSERT", new: row });
   return { data: { imported, skipped, notRestored }, error: null };
+}
+
+/** Mirror ON DELETE SET NULL on feed_items.source_id: removed sources' leads stay, unattributed. */
+function nullRemovedSourceLinks(removedSources: Row[]) {
+  if (!removedSources.length) return;
+  const gone = new Set(removedSources.map((row) => row.id));
+  (tables.feed_items ?? []).filter((row) => gone.has(row.source_id)).forEach((row) => {
+    const previous = { ...row };
+    row.source_id = null;
+    emitTable("feed_items", { eventType: "UPDATE", new: row, old: previous });
+  });
 }
 
 /** Demo equivalent of public.promote_feed_item: destination and item status change together or not at all. */
@@ -1605,6 +1614,7 @@ export const demoSupabase = {
               ...(reason ? { reason } : {}),
             });
           }
+          const previous = { ...existing };
           Object.assign(existing, {
             title: args.p_title,
             description: args.p_description ?? null,
@@ -1621,7 +1631,7 @@ export const demoSupabase = {
             stage_history: stageHistory.slice(-100),
             updated_at: new Date(Math.max(Date.now(), (Date.parse(String(existing.updated_at)) || 0) + 1)).toISOString(),
           });
-          emitTable("ideas", { eventType: "UPDATE", new: existing, old: { ...existing } });
+          emitTable("ideas", { eventType: "UPDATE", new: existing, old: previous });
           persistDemoTables();
           return Promise.resolve({ data: existing, error: null });
         }

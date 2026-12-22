@@ -1,10 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./demoNetwork";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test("filtering and completing milestones keeps unsaved notes without saving them", async ({ page, context }) => {
   await enableDemoMode(context);
-  await context.route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1"
-    ? route.continue() : route.abort());
   await gotoDemoView(page, "/topics");
   await page.getByText("Projects", { exact: true }).click();
   await page.getByRole("textbox", { name: "New project" }).fill("Focus on open milestones");

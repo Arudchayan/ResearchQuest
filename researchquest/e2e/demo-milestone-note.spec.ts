@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./demoNetwork";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 const name = "Draft methods";
@@ -17,8 +18,6 @@ const select = async (page: Page) => {
 
 test("a milestone note survives reload and stale edits or deletes cannot erase it", async ({ page, context }) => {
   await enableDemoMode(context);
-  await context.route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1"
-    ? route.continue() : route.abort());
   await gotoDemoView(page, "/topics");
   await page.getByText("Projects", { exact: true }).click();
   await page.getByRole("textbox", { name: "New project" }).fill(project);

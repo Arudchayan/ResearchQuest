@@ -57,9 +57,10 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
   const tasks = useTasksStore((state) => state.tasks);
   const setSelectedTask = useTasksStore((state) => state.setSelectedTask);
   const { createTask, completeTask, updateTask } = useTasks(userId, { owner: false });
-  const { dayKey, orderedIds, displayOrder, carry, pin, unpin, dismissCarry, setDisplayOrder, setPendingFocusTaskId } = useTodayPlanStore(
+  const { dayKey, orderedIds, displayOrder, completedIds, carry, pin, unpin, dismissCarry, setDisplayOrder, setPendingFocusTaskId } = useTodayPlanStore(
     useShallow((state) => ({
       carry: state.carry,
+      completedIds: state.completedIds,
       dismissCarry: state.dismissCarry,
       dayKey: state.dayKey,
       orderedIds: state.orderedIds,
@@ -102,8 +103,8 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
     [tasks, dayKey, orderedIds, displayOrder, localDay],
   );
   const completedTasks = useMemo(
-    () => resolveCompletedToday(tasks, { dayKey, orderedIds, displayOrder }),
-    [tasks, dayKey, orderedIds, displayOrder, localDay],
+    () => resolveCompletedToday(tasks, { dayKey, orderedIds, displayOrder, completedIds }),
+    [tasks, dayKey, orderedIds, displayOrder, completedIds, localDay],
   );
   // Earlier unfinished pins that are not already on today's list.
   const carryTasks = useMemo(() => {

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./demoNetwork";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 for (const width of [390, 1280]) {
@@ -7,8 +7,6 @@ for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 850 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await enableDemoMode(context);
-      await context.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1"
-        ? route.continue() : route.abort());
 
       const title = "Draft milestone";
       const projectName = "Milestone Undo fixture";

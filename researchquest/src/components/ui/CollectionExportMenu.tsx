@@ -28,9 +28,16 @@ export interface PaperExportPreview {
 }
 
 type Props =
-  | { iconLabel?: string; papers?: never; onExport: (format: StandardFormat) => void }
+  | {
+      iconLabel?: string;
+      papers?: never;
+      /** Row sets to choose between, described with their counts. The first is preselected. */
+      scopes?: string[];
+      onExport: (format: StandardFormat, scope: number) => void;
+    }
   | {
       iconLabel?: never;
+      scopes?: never;
       papers: PaperExportPreview;
       onExport: (format: ExportFormat, scope: PaperExportScope) => void;
     };
@@ -38,14 +45,43 @@ type Props =
 const note = "px-3 py-1.5 text-xs text-text-secondary";
 const count = (n: number) => `${n} ${n === 1 ? "paper" : "papers"}`;
 
+/** Which rows to export. Choosing one keeps the menu open for the format. */
+function ScopeChoice({ label, value, onChange, options }: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: (readonly [value: string, text: string])[];
+}) {
+  return (
+    <>
+      <DropdownMenu.RadioGroup aria-label={label} value={value} onValueChange={onChange}>
+        {options.map(([option, text]) => (
+          <DropdownMenu.RadioItem
+            key={option}
+            value={option}
+            onSelect={(event) => event.preventDefault()}
+            className="relative cursor-pointer rounded-control py-2 pl-9 pr-3 text-small text-text-primary outline-hidden focus:bg-bg-elevated"
+          >
+            <DropdownMenu.ItemIndicator className="absolute left-3 top-2.5">
+              <Check className="h-4 w-4" aria-hidden="true" />
+            </DropdownMenu.ItemIndicator>
+            {text}
+          </DropdownMenu.RadioItem>
+        ))}
+      </DropdownMenu.RadioGroup>
+      <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
+    </>
+  );
+}
+
 export function CollectionExportMenu(props: Props) {
-  const { iconLabel, papers } = props;
-  const [chosen, setChosen] = useState<PaperExportScope>("filtered");
-  const scope: PaperExportScope = papers?.filters.length ? chosen : "all";
+  const { iconLabel, papers, scopes } = props;
+  const [chosen, setChosen] = useState("");
+  const scope: PaperExportScope = papers?.filters.length && chosen !== "all" ? "filtered" : "all";
   const everything = papers?.partial ? "All loaded papers" : "Full library";
   return (
     // Every opening starts from what is on screen.
-    <DropdownMenu.Root onOpenChange={(open) => { if (open) setChosen("filtered"); }}>
+    <DropdownMenu.Root onOpenChange={(open) => { if (open) setChosen(""); }}>
       <DropdownMenu.Trigger asChild>
         <Button type="button" variant="outline" size={iconLabel ? "icon" : undefined}
           title={iconLabel} aria-label={iconLabel}>
@@ -56,7 +92,7 @@ export function CollectionExportMenu(props: Props) {
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           className={cn("z-dropdown rounded-surface border border-border-subtle bg-bg-surface p-1 shadow-md animate-in fade-in-0 zoom-in-95",
-            papers ? "w-[280px]" : "min-w-44")}
+            papers || scopes ? "w-[280px]" : "min-w-44")}
           align={iconLabel ? "start" : "end"}
           sideOffset={5}
         >
@@ -65,29 +101,15 @@ export function CollectionExportMenu(props: Props) {
               <DropdownMenu.Label className={note}>
                 Filtered by {papers.filters.join(" · ")}
               </DropdownMenu.Label>
-              <DropdownMenu.RadioGroup
-                aria-label="Papers to export"
+              <ScopeChoice
+                label="Papers to export"
                 value={scope}
-                onValueChange={(value) => setChosen(value as PaperExportScope)}
-              >
-                {([
-                  ["filtered", "Current results", papers.filteredCount],
-                  ["all", everything, papers.totalCount],
-                ] as const).map(([value, label, total]) => (
-                  <DropdownMenu.RadioItem
-                    key={value}
-                    value={value}
-                    onSelect={(event) => event.preventDefault()}
-                    className="relative cursor-pointer rounded-control py-2 pl-9 pr-3 text-small text-text-primary outline-hidden focus:bg-bg-elevated"
-                  >
-                    <DropdownMenu.ItemIndicator className="absolute left-3 top-2.5">
-                      <Check className="h-4 w-4" aria-hidden="true" />
-                    </DropdownMenu.ItemIndicator>
-                    {label}: {count(total)}
-                  </DropdownMenu.RadioItem>
-                ))}
-              </DropdownMenu.RadioGroup>
-              <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
+                onChange={setChosen}
+                options={[
+                  ["filtered", `Current results: ${count(papers.filteredCount)}`],
+                  ["all", `${everything}: ${count(papers.totalCount)}`],
+                ]}
+              />
             </>
           ) : (
             <DropdownMenu.Label className={note}>
@@ -99,6 +121,14 @@ export function CollectionExportMenu(props: Props) {
               Older papers that are not loaded yet are left out.
             </DropdownMenu.Label>
           )}
+          {scopes && (
+            <ScopeChoice
+              label="Rows to export"
+              value={chosen || "0"}
+              onChange={setChosen}
+              options={scopes.map((text, index) => [String(index), text] as const)}
+            />
+          )}
           {(papers ? paperFormats : standardFormats).map((format) => {
             const { label, Icon } = entries[format];
             return (
@@ -106,7 +136,7 @@ export function CollectionExportMenu(props: Props) {
                 key={format}
                 onSelect={() => {
                   if (props.papers) props.onExport(format, scope);
-                  else if (format !== "bibtex") props.onExport(format);
+                  else if (format !== "bibtex") props.onExport(format, Number(chosen));
                 }}
                 className={cn(
                   "flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small outline-hidden hover:bg-bg-elevated",

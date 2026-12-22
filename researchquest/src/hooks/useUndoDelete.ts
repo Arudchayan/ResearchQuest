@@ -24,6 +24,8 @@ export function useUndoDelete<T extends { id: string }>(
   options?: {
     undoWindowMs?: number;
     entityLabel?: string;
+    // A compound restore can partially commit after the original deadline.
+    retryFromFailure?: boolean;
   },
 ): {
   handleDeleteWithUndo: (item: T) => Promise<void>;
@@ -31,6 +33,7 @@ export function useUndoDelete<T extends { id: string }>(
 } {
   const undoWindowMs = options?.undoWindowMs ?? UNDO_WINDOW_MS;
   const entityLabel = options?.entityLabel ?? "Item";
+  const retryFromFailure = options?.retryFromFailure ?? false;
 
   const isDeletingRef = useRef(false);
 
@@ -58,16 +61,21 @@ export function useUndoDelete<T extends { id: string }>(
         if (success && item) {
           const expiresAt = Date.now() + undoWindowMs;
           let consumed = false;
+          let retryExpiresAt: number | undefined;
+          let actionVersion = 0;
           const toastId = `undo-${entityLabel}-${item.id}-${expiresAt}`;
-          const show = (label: string, title: string, description: string) =>
+          const show = (label: string, title: string, description: string, deadline = expiresAt, id = toastId) => {
+            const version = ++actionVersion;
             toast.success(title, {
-              id: toastId,
+              id,
               description,
-              duration: Math.max(expiresAt - Date.now(), 1000),
+              duration: Math.max(deadline - Date.now(), retryFromFailure ? 1 : 1000),
               action: {
                 label,
-                onClick: async () => {
-                  if (consumed || Date.now() >= expiresAt) return;
+                onClick: async (event) => {
+                  // Sonner otherwise starts closing before the restore reply.
+                  if (retryFromFailure) event.preventDefault();
+                  if (consumed || version !== actionVersion || Date.now() >= deadline) return;
                   consumed = true;
                   let restored: unknown;
                   try {
@@ -76,22 +84,30 @@ export function useUndoDelete<T extends { id: string }>(
                     restored = null;
                   }
                   if (restored === null || restored === false) {
-                    // The restore was not confirmed: keep Undo available as
-                    // "Retry Undo" for the rest of this deletion's window.
                     consumed = false;
-                    if (Date.now() < expiresAt) {
+                    // A compound restore gets one new window from the first
+                    // failed response, not another extension on every retry.
+                    if (retryFromFailure) retryExpiresAt ??= Date.now() + undoWindowMs;
+                    const retryDeadline = retryExpiresAt ?? expiresAt;
+                    if (Date.now() < retryDeadline) {
+                      // A late reply can arrive while the first toast is already exiting.
+                      const retryId = retryFromFailure ? `${toastId}-retry` : id;
+                      if (retryId !== id) toast.dismiss(id);
                       show(
                         "Retry Undo",
-                        `${entityLabel} was not restored`,
+                        retryFromFailure ? `${entityLabel} restore needs attention` : `${entityLabel} was not restored`,
                         "Try Undo again before the window closes.",
+                        retryDeadline,
+                        retryId,
                       );
                     }
                     return;
                   }
-                  toast.dismiss(toastId);
+                  toast.dismiss(id);
                 },
               },
             });
+          };
           show(
             "Undo",
             `${entityLabel} deleted`,
@@ -103,7 +119,7 @@ export function useUndoDelete<T extends { id: string }>(
         setIsDeleting(false);
       }
     },
-    [undoWindowMs, entityLabel],
+    [undoWindowMs, entityLabel, retryFromFailure],
   );
 
   return { handleDeleteWithUndo, isDeleting };

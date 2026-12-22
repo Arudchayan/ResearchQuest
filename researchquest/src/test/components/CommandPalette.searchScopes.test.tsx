@@ -8,6 +8,7 @@ import {
   beforeAll,
   afterAll,
 } from "vitest";
+import { fullText } from "./fullText";
 import { CommandPalette } from "../../components/layout/CommandPalette";
 import { useAppStore } from "../../store/appStore";
 
@@ -214,6 +215,6 @@ describe("CommandPalette workspace search scopes", () => {
     searchFor("graph");
     expect(await screen.findByText("Author matched")).toBeVisible();
     expect(screen.getByText("Matched in text")).toBeVisible();
-    expect(screen.getByText("…we study the graph…")).toBeVisible();
+    expect(screen.getByText(fullText("…we study the graph…"))).toBeVisible();
   });
 });

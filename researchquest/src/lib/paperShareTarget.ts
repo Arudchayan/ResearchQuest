@@ -66,3 +66,23 @@ export function takePaperShare(): PaperShareDraft | undefined {
   pending = undefined;
   return draft;
 }
+
+// A one-shot request for the Add Paper composer, kept until the Papers view takes it.
+const ADD_PAPER_EVENT = "rq:add-paper";
+let composerRequested = false;
+
+export function requestAddPaper(): void {
+  composerRequested = true;
+  window.dispatchEvent(new Event(ADD_PAPER_EVENT));
+}
+
+export function subscribeAddPaper(open: () => void): () => void {
+  const take = () => {
+    if (!composerRequested) return;
+    composerRequested = false;
+    open();
+  };
+  take();
+  window.addEventListener(ADD_PAPER_EVENT, take);
+  return () => window.removeEventListener(ADD_PAPER_EVENT, take);
+}

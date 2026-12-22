@@ -1,10 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./demoNetwork";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test("a demo project brief saves, rejects stale edits, and clears after reload", async ({ page, context }) => {
   await enableDemoMode(context);
-  await context.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1"
-    ? route.continue() : route.abort());
   await gotoDemoView(page, "/topics");
   await page.getByText("Projects", { exact: true }).click();
   await page.getByRole("textbox", { name: "New project" }).fill("Thesis brief project");
@@ -39,8 +37,6 @@ test("a demo project brief saves, rejects stale edits, and clears after reload",
 
 test("a stale milestone completion preserves the newer project brief, dates, and status", async ({ page, context }) => {
   await enableDemoMode(context);
-  await context.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1"
-    ? route.continue() : route.abort());
   const title = "Cross-tab milestone project";
   const milestone = "Submit first draft";
 
@@ -84,8 +80,6 @@ test("a stale milestone completion preserves the newer project brief, dates, and
 
 test("renaming a demo project keeps unsaved fields open without saving them", async ({ page, context }) => {
   await enableDemoMode(context);
-  await context.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1"
-    ? route.continue() : route.abort());
   await gotoDemoView(page, "/topics");
   await page.getByText("Projects", { exact: true }).click();
   for (const title of ["Zebra", "Équipe", "Project before rename"]) {

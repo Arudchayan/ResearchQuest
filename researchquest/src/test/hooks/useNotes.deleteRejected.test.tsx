@@ -38,7 +38,7 @@ describe("deleting the open note (#1134)", () => {
     expect(deleted).toBe(false);
     expect(useAppStore.getState().selectedNote?.id).toBe("note-1");
     expect(useAppStore.getState().notes.map((entry) => entry.id)).toEqual(["note-1"]);
-    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/permission denied.*The note was kept/));
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/permission denied.*The note was kept/), undefined);
   });
 
   it("keeps the note selected while the delete is pending and clears it once confirmed", async () => {

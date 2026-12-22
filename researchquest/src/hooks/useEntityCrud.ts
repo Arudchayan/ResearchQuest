@@ -15,6 +15,7 @@ import { awardXP, notifyGamificationResult } from "../utils/gamification";
 import { sortByUpdatedAt } from "../utils/sort";
 import { dedupeById } from "../utils/collections";
 import { logger } from "../utils/logger";
+import { extractFunctionErrorMessage } from "../utils/errors";
 import { useAppStore } from "../store/appStore";
 import { recordBackupChange } from "../store/backupStore";
 import { completeOnboardingCreate } from "../store/onboardingTipsStore";
@@ -109,6 +110,16 @@ export function unwrapPrepared<P>(
 }
 
 export type CrudOp = "create" | "update" | "delete" | "restore";
+
+export interface CrudErrorToast {
+  action?: { label: string; onClick: () => void };
+}
+
+/** A primitive that rejects, instead of returning `{ error }`, fails the same way. */
+function asFailure(reason: unknown): { data: null; error: CrudError; rejected: true } {
+  // No code: a create keeps its id, since the row may still have been stored.
+  return { data: null, error: { message: extractFunctionErrorMessage(reason, "Unknown error occurred") }, rejected: true };
+}
 
 /**
  * Fire-and-forget XP award with gamification notify and a sanitized log on
@@ -208,6 +219,7 @@ export interface EntityCrudConfig<
     op: CrudOp,
     error: CrudError | null,
     setError: (message: string | null) => void,
+    toastOptions?: CrudErrorToast,
   ) => void;
 
   /** Insert succeeded but returned no row (ideas RPC). */
@@ -219,7 +231,8 @@ export interface EntityCrudConfig<
     userId: string,
     payload: Partial<T>,
     snapshot: T | null,
-    extra?: Extra,
+    extra: Extra | undefined,
+    confirmedField: (field: keyof T) => boolean,
   ) => void;
 
   /** Skip the update XP award for payloads this returns false for (e.g. archiving). */
@@ -315,10 +328,10 @@ export function useEntityCrud<
   }, []);
 
   const handleError = useCallback(
-    (op: CrudOp, crudError: CrudError | null) => {
+    (op: CrudOp, crudError: CrudError | null, toastOptions?: CrudErrorToast) => {
       const custom = configRef.current.onError;
       if (custom) {
-        custom(op, crudError, setError);
+        custom(op, crudError, setError, toastOptions);
         return;
       }
       if (op === "restore") {
@@ -329,7 +342,7 @@ export function useEntityCrud<
       }
       const message = `${opText[op](configRef.current)}${crudError?.message || "Unknown error occurred"}`;
       setError(message);
-      toast.error(message);
+      toast.error(message, toastOptions);
     },
     [],
   );
@@ -420,21 +433,20 @@ export function useEntityCrud<
         payload = { ...payload, id: pending.id };
         if (held) {
           // The earlier attempt may have committed: adopt that row instead of inserting a second one.
-          const existing = await supabase
+          const existing = await Promise.resolve(supabase
             .from(cfg.tableName)
             .select()
             .eq("id", pending.id)
             .eq("user_id", cfg.userId)
-            .maybeSingle();
+            .maybeSingle()).catch(asFailure);
           if (!existing.error && existing.data) {
             reconciled = { data: existing.data as T, error: null };
           }
         }
       }
 
-      // A thrown insert leaves the held id in place for the retry.
       const result =
-        reconciled ?? (await (cfg.insert ?? insertPrimitive)(payload));
+        reconciled ?? (await (cfg.insert ?? insertPrimitive)(payload).catch(asFailure));
       if (pending && (!result.error || result.error.code)) {
         // Success, or a definite server rejection: nothing to reconcile later.
         // A transport failure carries no code, so its id is kept for the retry.
@@ -485,7 +497,7 @@ export function useEntityCrud<
   );
 
   const update = useCallback(
-    async (id: string, updates: Partial<T>, extra?: Extra): Promise<boolean> => {
+    async function save(id: string, updates: Partial<T>, extra?: Extra): Promise<boolean> {
       const cfg = configRef.current;
       const itemsBefore = currentItems();
       const current = itemsBefore.find((item) => item.id === id) ?? null;
@@ -612,25 +624,27 @@ export function useEntityCrud<
         return false;
       }
 
-      let result: CrudResult<T>;
       try {
-        result = await (cfg.update ?? updatePrimitive)(id, payload);
+        const result: CrudResult<T> & { rejected?: boolean } =
+          await (cfg.update ?? updatePrimitive)(id, payload).catch(asFailure);
         const error = result.error ?? (cfg.updateReturnsData && !result.data ? missingRowError(cfg.entityLabel) : null);
         reconcile(!error, !error && cfg.updateReturnsData ? result.data : null, result.revision);
         if (error) {
-          handleError("update", error);
+          // Offer the same save again, unless the record has changed since it was rolled back.
+          const rolledBack = currentItems().find((item) => item.id === id)?.updated_at;
+          handleError("update", error, result.rejected ? { action: { label: "Retry", onClick: () => {
+            if (currentItems().find((item) => item.id === id)?.updated_at === rolledBack) void save(id, updates, extra);
+          } } } : undefined);
           if (!current) cfg.onSnapshotMissing?.(setError);
           return false;
         }
-      } catch (error) {
-        reconcile(false);
-        throw error;
       } finally {
         settle();
       }
 
       recordBackupChange(cfg.userId);
-      cfg.afterUpdateSuccess?.(cfg.userId, payload, current, extra);
+      cfg.afterUpdateSuccess?.(cfg.userId, payload, current, extra,
+        (field) => tracker.fields.get(String(field))?.confirmed.seq === seq);
       // Pending prepare warning fires after the success path, on success only.
       if (pendingWarning) toast.warning(pendingWarning);
       if (cfg.xpUpdate && (cfg.xpUpdateApplies?.(payload) ?? true)) {
@@ -682,7 +696,7 @@ export function useEntityCrud<
       const clearedSelection = currentSelected?.id === id;
       closeSelection(id, "pending");
 
-      const result = cfg.delete ? await cfg.delete(id) : await deletePrimitive(id);
+      const result = await (cfg.delete ?? deletePrimitive)(id).catch(asFailure);
       if (result.error) {
         handleError("delete", result.error);
         if (deleted) {
@@ -739,7 +753,7 @@ export function useEntityCrud<
         // The database stamps the revision; this device's clock may run ahead.
         updated_at: undefined,
       };
-      const result = await (cfg.restore ?? restorePrimitive)(payload);
+      const result = await (cfg.restore ?? restorePrimitive)(payload).catch(asFailure);
       if (result.error) {
         handleError("restore", result.error);
         return null;

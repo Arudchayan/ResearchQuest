@@ -12,6 +12,7 @@
  * prefer the domain hooks in new code and in the hot paths (Dashboard).
  */
 import { useSyncExternalStore } from "react";
+import { logger } from "../utils/logger";
 import {
   useShellStore,
   type ShellSlice,
@@ -53,12 +54,37 @@ export type AppSetStateAction =
 
 type FacadeListener = (state: AppState, prevState: AppState) => void;
 
-const domainStores = [
-  useShellStore,
-  useLibraryStore,
-  useTopicsStore,
-  useTasksStore,
-] as const;
+/** The source of truth for which domain store owns which facade key. */
+const storeRegistry = {
+  shellStore: useShellStore,
+  libraryStore: useLibraryStore,
+  topicsStore: useTopicsStore,
+  tasksStore: useTasksStore,
+};
+const domainStores = Object.values(storeRegistry);
+
+/**
+ * Reads pick the last store with a key and writes pick the first, so a field
+ * declared by two stores would silently split into two values.
+ */
+export function assertUniqueOwnedKeys(stores: Record<string, object>): void {
+  const owners = new Map<string, string>();
+  for (const [name, state] of Object.entries(stores)) {
+    for (const key of Object.keys(state)) {
+      const owner = owners.get(key);
+      if (owner) {
+        throw new Error(`Store field "${key}" is owned by both ${owner} and ${name}. Rename one of them.`);
+      }
+      owners.set(key, name);
+    }
+  }
+}
+
+if (import.meta.env.DEV) {
+  assertUniqueOwnedKeys(
+    Object.fromEntries(Object.entries(storeRegistry).map(([name, store]) => [name, store.getState()])),
+  );
+}
 
 function normalizeTopicsInput(value: TopicsStateInput): TopicWithCounts[] {
   if (Array.isArray(value)) return value;
@@ -102,11 +128,17 @@ domainStores.forEach((store) => {
 function findOwner(
   key: string,
 ): ((partial: Record<string, unknown>) => void) | undefined {
-  const owner = domainStores.find((store) => key in store.getState());
+  // Own fields only: `in` would route "toString" or "__proto__" to a store.
+  const owner = domainStores.find((store) => Object.prototype.hasOwnProperty.call(store.getState(), key));
   if (!owner) return undefined;
   return owner.setState as (partial: Record<string, unknown>) => void;
 }
 
+/**
+ * `useAppStore.setState` contract: each key goes to the store that owns it. A
+ * key no store owns changes nothing and warns in development. A patch that is
+ * not an object is ignored.
+ */
 function applySetState(action: AppSetStateAction): void {
   const partial =
     typeof action === "function"
@@ -118,7 +150,9 @@ function applySetState(action: AppSetStateAction): void {
   isApplyingFanOut = true;
   try {
     for (const [key, value] of Object.entries(rest)) {
-      findOwner(key)?.({ [key]: value });
+      const write = findOwner(key);
+      if (write) write({ [key]: value });
+      else logger.warn(`useAppStore.setState ignored the unknown field "${key}".`);
     }
     if (topics !== undefined) {
       useTopicsStore.setState({ topics: normalizeTopicsInput(topics) });

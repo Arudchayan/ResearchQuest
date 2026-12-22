@@ -1,11 +1,9 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./demoNetwork";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test("a demo backup restores a new project and its completed milestone after Reset demo", async ({ context, page }) => {
   await enableDemoMode(context);
-  await context.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1"
-    ? route.continue() : route.abort());
   await gotoDemoView(page, "/topics");
   const disclosure = page.getByText("Projects", { exact: true });
   await disclosure.click();
@@ -51,4 +49,10 @@ test("a demo backup restores a new project and its completed milestone after Res
   await page.getByLabel("Research project").selectOption({ label: "Backup project" });
   await expect(milestone).toBeChecked();
   await expect(page.getByText("1 of 1 milestones complete")).toBeVisible();
+});
+
+// Expected to fail: proves the guard catches a call and aborts it before it leaves.
+test.fail("a demo test that calls the production backend fails", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => fetch("https://example.supabase.co/rest/v1/notes").catch(() => {}));
 });

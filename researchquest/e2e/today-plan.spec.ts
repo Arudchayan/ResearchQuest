@@ -162,6 +162,7 @@ test.describe("Today plan smoke", () => {
     const legacy = () => page.evaluate(() => localStorage.getItem("rq_focus_session"));
     expect(await legacy()).toBeNull();
     await page.getByRole("button", { name: "Reset", exact: true }).click();
+    await page.getByRole("button", { name: "Discard run", exact: true }).click();
     await expect(page.getByRole("button", { name: "Start focus", exact: true })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("button", { name: "Start focus", exact: true })).toBeVisible();
