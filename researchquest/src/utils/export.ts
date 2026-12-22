@@ -103,8 +103,9 @@ export type ExportDataInput = Omit<
 export const UNVERIFIED_BACKUP_NOTICE =
   "Backup download started. A full snapshot is unavailable, so this copy may be incomplete. Your reminder was not cleared.";
 
-export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean; included?: Partial<Record<ManifestKey, boolean>> }) {
-  const { userId, completeWorkspace, includeResearchGoals = false, included, ...entityPayload } = input;
+export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean; included?: Partial<Record<ManifestKey, boolean>>; onStep?: () => void }) {
+  // onStep fires once, when every read has finished and the file is next.
+  const { userId, completeWorkspace, includeResearchGoals = false, included, onStep, ...entityPayload } = input;
   const manifestOptions = { included: { ...included, researchGoals: includeResearchGoals } };
   if (completeWorkspace && userId !== DEMO_USER_ID) {
     const started = beginBackup(userId);
@@ -116,9 +117,11 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
         ?? await readCompleteBackupSnapshot(userId)
         ?? await readUnverifiedWorkspaceBackup(userId, entityPayload.user);
       const goals = includeResearchGoals && rows.researchGoals === undefined ? await readBackupGoals(userId) : null;
+      onStep?.();
       const health = downloadBackup({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }, { requireRestorable: true, unverified: true, ...manifestOptions });
       return { unverified: true, health };
     }
+    onStep?.();
     const health = downloadBackup(snapshot, { requireRestorable: true, verified: true, ...manifestOptions });
     recordBackupDownload(userId, started);
     return { unverified: false, health };
@@ -141,6 +144,7 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
     throw new Error(`Could not read your topic connections (${failed.map(([table]) => table).join(", ")}). No backup was downloaded. Try again.`);
   }
 
+  onStep?.();
   const topicIds = new Set(input.topics.map(({ id }) => id));
   const unverified = includeResearchGoals && researchGoals === null;
   const demoPair = completeWorkspace && userId === DEMO_USER_ID && isDemoMode

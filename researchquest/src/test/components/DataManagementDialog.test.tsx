@@ -445,4 +445,37 @@ describe("DataManagementDialog", () => {
     expect(mockClearRpc.mock.calls).toEqual([[receipt], [receipt]]);
     expect(useAppStore.getState().notes.map((note) => note.id)).toEqual(["n1"]);
   });
+
+  it("runs one export for rapid activations and recovers after a failure", async () => {
+    const user = userEvent.setup();
+    useLibraryPagingStore.getState().setPage("notes", { loadOlder: vi.fn(), loading: false, done: false, error: null });
+    let failRead!: (error: Error) => void;
+    mockReadOwnedRows.mockReturnValueOnce(new Promise((_resolve, reject) => { failRead = reject; })).mockResolvedValue([]);
+    render(<DataManagementDialog open onClose={onClose} />);
+    // Leaving the profile out of a partial selection reads the older notes first.
+    await user.click(screen.getByRole("checkbox", { name: /Profile and progress/ }));
+    await user.click(screen.getByRole("checkbox", { name: /Research goals/ }));
+    const download = screen.getByRole("button", { name: /Download Backup/ });
+    await user.click(download);
+    await user.click(download);
+    await user.click(download);
+    expect(mockReadOwnedRows).toHaveBeenCalledTimes(1);
+    expect(download).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText("Reading your records and connections…")).toBeInTheDocument();
+
+    // Switching tabs must not forget the running export.
+    await user.click(screen.getByRole("tab", { name: "Import Data" }));
+    await user.click(screen.getByRole("tab", { name: "Export Data" }));
+    await user.click(screen.getByRole("button", { name: /Download Backup/ }));
+    expect(mockReadOwnedRows).toHaveBeenCalledTimes(1);
+
+    failRead(new Error("Read failed"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Read failed");
+    expect(mockExportData).not.toHaveBeenCalled();
+    const retry = screen.getByRole("button", { name: /Download Backup/ });
+    expect(retry).toHaveAttribute("aria-disabled", "false");
+    expect(screen.queryByText("Reading your records and connections…")).not.toBeInTheDocument();
+    await user.click(retry);
+    await waitFor(() => expect(mockExportData).toHaveBeenCalledTimes(1));
+  });
 });
