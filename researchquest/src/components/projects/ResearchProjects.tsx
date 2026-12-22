@@ -216,13 +216,18 @@ function pickerLabels(rows: readonly ResearchProject[]): Map<string, string> {
     const name = key(row.name);
     counts.set(name, (counts.get(name) ?? 0) + 1);
   }
+  const used = new Set(counts.keys());
   return new Map<string, string>(rows.map(row => {
     const name = key(row.name);
     if (counts.get(name) === 1) return [row.id, row.name];
     const position = (seen.get(name) ?? 0) + 1;
     seen.set(name, position);
     const status = isProjectStatus(row.status) ? projectStatusLabels[row.status] : "Status unavailable";
-    return [row.id, `${row.name} (${status}, ${position})`];
+    const proposed = `${row.name} (${status}, ${position})`;
+    let label = proposed;
+    for (let suffix = 2; used.has(key(label)); suffix++) label = `${proposed} (${suffix})`;
+    used.add(key(label));
+    return [row.id, label];
   }));
 }
 

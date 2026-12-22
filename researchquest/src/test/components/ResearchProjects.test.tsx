@@ -105,12 +105,18 @@ describe("Research Projects first slice", () => {
 describe("Project picker labels", () => {
   it.each([false, true])("distinguishes same-name projects without altering selected IDs (demo=%s)", async (demo) => {
     mode.demo = demo;
-    projects.mockResolvedValue({ rows: [project("one", "Thesis"), { ...project("two", "Thesis"), status: "archived" }, project("three", "Grant")], more: false });
+    projects.mockResolvedValue({ rows: [
+      project("one", "Thesis"), { ...project("two", "Thesis"), status: "archived" },
+      project("three", "Grant"), project("four", "Thesis (Active, 1)"),
+      project("five", "Thesis (Active, 1) (2)"),
+    ], more: false });
     milestones.mockResolvedValue({ rows: [], more: false });
     render(<ResearchProjects owner="owner" />);
     openProjects();
     const picker = await screen.findByRole("combobox", { name: "Research project" });
-    expect(screen.getByRole("option", { name: "Thesis (Active, 1)" })).toHaveValue("one");
+    expect(screen.getByRole("option", { name: "Thesis (Active, 1) (3)", exact: true })).toHaveValue("one");
+    expect(screen.getByRole("option", { name: "Thesis (Active, 1)", exact: true })).toHaveValue("four");
+    expect(screen.getByRole("option", { name: "Thesis (Active, 1) (2)", exact: true })).toHaveValue("five");
     expect(screen.getByRole("option", { name: "Thesis (Archived, 2)" })).toHaveValue("two");
     expect(screen.getByRole("option", { name: "Grant" })).toHaveValue("three");
     fireEvent.change(picker, { target: { value: "two" } });
