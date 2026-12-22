@@ -193,8 +193,7 @@ describe("TopicSelector", () => {
     const { rerender } = render(<TopicSelector entityId="note-1" entityType="note" />);
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Create and link new topic"), "Field Methods");
-    // The mocked list already holds the name, so the button reads as a deliberate duplicate.
-    await user.click(screen.getByRole("button", { name: "Create anyway" }));
+    await user.click(screen.getByRole("button", { name: "Add", exact: true }));
     expect(createTopic).toHaveBeenCalledOnce();
     rerender(<TopicSelector entityId="note-2" entityType="note" />);
     await act(async () => { finishCreate({ id: "new-topic", name: "Field Methods" }); });
