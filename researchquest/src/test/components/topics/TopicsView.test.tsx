@@ -98,6 +98,7 @@ describe("TopicsView", () => {
       quests: [],
       createTopic: vi.fn().mockResolvedValue({ id: "new-id", name: "New Topic" }),
       updateTopic: vi.fn().mockResolvedValue(true),
+      fetchTopicById: vi.fn().mockResolvedValue("found"),
       deleteTopic: vi.fn().mockResolvedValue(true),
       upsertTopic: vi.fn().mockResolvedValue(true),
       removeTopic: vi.fn().mockResolvedValue(true),
@@ -162,6 +163,7 @@ describe("TopicsView", () => {
       loading: false,
       createTopic: mockCreateTopic,
       updateTopic: vi.fn(),
+      fetchTopicById: vi.fn(),
       deleteTopic: vi.fn(),
     });
 
@@ -222,6 +224,33 @@ describe("TopicsView", () => {
     }));
     expect(screen.getByText("Machine Learning")).toBeInTheDocument();
     expect(deleteTopic).not.toHaveBeenCalled();
+  });
+
+  it("waits for a slow lookup before calling a linked topic unavailable", async () => {
+    let finish!: (result: "missing") => void;
+    const fetchTopicById = vi.fn(() => new Promise<"missing">((resolve) => { finish = resolve; }));
+    vi.mocked(useTopics).mockReturnValue({ topics: [], loading: false, fetchTopicById } as unknown as ReturnType<typeof useTopics>);
+    useAppStore.setState({ topics: [] });
+    window.history.replaceState(null, "", "/topics/gone");
+    render(<TopicsView />);
+    expect(fetchTopicById).toHaveBeenCalledWith("gone");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(async () => { finish("missing"); });
+    expect(screen.getByRole("alert")).toHaveTextContent("Topic unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Back to topics" }));
+    expect(window.location.pathname).toBe("/topics");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("closes a listed topic that turns out to be removed", async () => {
+    const fetchTopicById = vi.fn().mockResolvedValue("missing");
+    vi.mocked(useTopics).mockReturnValue({ topics: mockTopics, loading: false, fetchTopicById } as unknown as ReturnType<typeof useTopics>);
+    useAppStore.setState({ topics: [{ ...mockTopics[0]!, user_id: "test-user-id" }] });
+    window.history.replaceState(null, "", "/topics/topic-1");
+    await act(async () => { render(<TopicsView />); });
+    expect(screen.queryByText("Detail Machine Learning")).not.toBeInTheDocument();
+    expect(useAppStore.getState().topics).toHaveLength(0);
+    expect(screen.getByRole("alert")).toHaveTextContent("Topic unavailable");
   });
 
   describe("pending deletion after the undo window", () => {

@@ -3,6 +3,8 @@ import { useShallow } from "zustand/react/shallow";
 import { TopicList } from "./TopicList";
 import { TopicDetailView } from "./TopicDetailView";
 import { NewTopicForm } from "./NewTopicForm";
+import { useTopicRoute } from "./useTopicRoute";
+import { UnavailableBanner } from "../ui/RouteUnavailable";
 import { ArrowLeft, ArrowUpDown, Hash, Plus, Search, X } from "lucide-react";
 import { CollectionExportMenu } from "../ui/CollectionExportMenu";
 import { useState, useMemo, useRef, useCallback, useEffect, lazy, Suspense } from "react";
@@ -15,7 +17,6 @@ import { ConfirmDialog, useConfirmDialog } from "../ui/ConfirmDialog";
 import type { TopicWithCounts } from "../../types/database";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { PageHeader } from "../ui/PageHeader";
-import { parseRoute } from "../../lib/router";
 import { isDemoMode } from "../../lib/supabase";
 import { DemoExitButton } from "../demo/DemoWorkspaceNotices";
 import { navigateToView } from "../../lib/softNavigation";
@@ -115,25 +116,7 @@ export function TopicsView() {
   const [hiddenTopicIds, setHiddenTopicIds] = useState<Set<string>>(new Set());
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const syncTopicsRoute = () => {
-      const pathname = window.location.pathname;
-      const route = parseRoute(pathname);
-      if (route.view !== "topics") return;
-      if (!route.itemId) {
-        setSelectedTopic(null);
-        return;
-      }
-      const match = useAppStore
-        .getState()
-        .topics.find((topic) => topic.id === route.itemId);
-      setSelectedTopic(match ?? null);
-    };
-
-    syncTopicsRoute();
-    window.addEventListener("popstate", syncTopicsRoute);
-    return () => window.removeEventListener("popstate", syncTopicsRoute);
-  }, [setSelectedTopic]);
+  const unavailable = useTopicRoute(user?.id, fetchTopicById);
 
   // ⚡ PERFORMANCE OPTIMIZATION: Pre-compute derived text fields for faster searching
   const searchableTopics = useMemo(() => {
@@ -248,6 +231,7 @@ export function TopicsView() {
         useAppStore.getState().selectedTopic?.id === topicId;
       if (shouldRestoreSelection) {
         setSelectedTopic(null);
+        navigateToView("topics", "/topics");
       }
 
       const toastId = toast.success("Topic deleted", {
@@ -272,6 +256,7 @@ export function TopicsView() {
 
             if (shouldRestoreSelection) {
               setSelectedTopic(topic);
+              navigateToView("topics", `/topics/${topic.id}`);
             }
             toast.dismiss(toastId);
           },
@@ -469,6 +454,7 @@ export function TopicsView() {
           {user && !selectedTopic && (
             <Suspense fallback={null}><ResearchProjects key={user.id} owner={user.id} /></Suspense>
           )}
+          {unavailable && <UnavailableBanner noun="topic" onBack={handleBackToIndex} />}
           <SyncErrorNotice error={topicsSyncError} resource="topics" className="mb-4" />
           {(!topicsSyncError || filteredTopics.length > 0 || loading) && (
             <TopicList

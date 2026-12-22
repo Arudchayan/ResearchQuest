@@ -118,3 +118,15 @@ test("the reading breakdown follows a linked paper without changing membership",
   const after = (await progress.textContent())!.match(/\d+/g)!.map(Number);
   expect(after.reduce((sum, n) => sum + n)).toBe(before.reduce((sum, n) => sum + n));
 });
+
+test("a link to a removed topic says so and leads back to the list", async ({ context, page }) => {
+  await start(context);
+  await gotoDemoView(page, "/topics/topic-no-longer-here");
+  await expect(page.getByRole("alert")).toContainText("Topic unavailable");
+  await page.getByRole("button", { name: "Back to topics" }).click();
+  await expect(page).toHaveURL(/\/topics$/);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await openTopic(page, "topic-ai-agents");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
