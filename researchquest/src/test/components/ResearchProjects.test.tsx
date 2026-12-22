@@ -168,11 +168,12 @@ describe("Project rename", () => {
 
 });
 
-type Toast = { action: { label: string; onClick: () => Promise<void> } };
+type Toast = { action: { label: string; onClick: (event: { preventDefault: () => void }) => Promise<void> } };
+const toastClick = () => ({ preventDefault: vi.fn() });
 const undoLast = async (label = "Undo") => {
   const options = toastSuccess.mock.lastCall?.[1] as Toast;
   expect(options.action.label).toBe(label);
-  await act(() => options.action.onClick());
+  await act(() => options.action.onClick(toastClick()));
 };
 const milestone = (id: string, title: string, completed: boolean, created_at: string) => ({
   id, title, completed, created_at, user_id: "owner", project_id: "one",
@@ -285,7 +286,7 @@ describe("Project and milestone editing", () => {
     expect(retry.label).toBe("Retry Undo");
     expect(screen.queryByRole("checkbox", { name: "Submit" })).not.toBeInTheDocument();
 
-    await act(() => retry.onClick());
+    await act(() => retry.onClick(toastClick()));
     expect(await screen.findByRole("checkbox", { name: "Submit" })).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(lib.restoreProjectMilestone).toHaveBeenCalledTimes(2);
@@ -316,9 +317,11 @@ describe("Project and milestone editing", () => {
       expect(toastSuccess).toHaveBeenCalledWith("Project deleted", expect.anything());
       const first = (toastSuccess.mock.lastCall?.[1] as Toast).action;
       now.mockReturnValue(deletedAt + 5800);
-      const inFlight = first.onClick();
+      const click = toastClick();
+      const inFlight = first.onClick(click);
+      expect(click.preventDefault).toHaveBeenCalledOnce();
       expect(lib.restoreResearchProject).toHaveBeenCalledTimes(1);
-      await first.onClick();
+      await first.onClick(toastClick());
       expect(lib.restoreResearchProject).toHaveBeenCalledTimes(1);
 
       now.mockReturnValue(deletedAt + replyAt);
@@ -329,7 +332,7 @@ describe("Project and milestone editing", () => {
       expect((toastSuccess.mock.lastCall?.[1] as Toast).action.label).toBe("Retry Undo");
       expect(screen.getByRole("alert")).toHaveTextContent("The project is back, but some milestones were not restored.");
       now.mockReturnValue(deletedAt + 6200);
-      await first.onClick();
+      await first.onClick(toastClick());
       expect(lib.restoreResearchProject).toHaveBeenCalledTimes(1);
       await undoLast("Retry Undo");
     } finally {

@@ -6,10 +6,10 @@ const name = "Whole-project Undo fixture";
 const titles = ["First evidence check", "Second evidence check"];
 
 for (const width of [390, 1280]) {
-  for (const partial of [false, true]) {
-    test(`project Undo restores the exact milestones (${partial ? "retry" : "normal"}, ${width}px)`, async ({ page, context }) => {
+  for (const scenario of ["normal", "fast retry", "deadline retry"]) {
+    const partial = scenario !== "normal";
+    test(`project Undo restores the exact milestones (${scenario}, ${width}px)`, async ({ page, context }) => {
       await page.setViewportSize({ width, height: 850 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
       await enableDemoMode(context);
       await context.route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1"
         ? route.continue() : route.abort());
@@ -33,8 +33,9 @@ for (const width of [390, 1280]) {
           milestones: db.research_milestones.filter((x: { project_id: string }) => x.project_id === id) };
       }, { key, id: snapshot.project.id });
 
+      if (partial) await page.clock.install();
       const deletedAt = await page.evaluate(() => Date.now());
-      if (partial) await page.clock.setFixedTime(deletedAt);
+      if (scenario === "deadline retry") await page.clock.setFixedTime(deletedAt);
       await page.getByRole("button", { name: "Delete project" }).press("Enter");
       await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
       expect(await read()).toEqual({ projects: [], milestones: [] });
@@ -50,17 +51,20 @@ for (const width of [390, 1280]) {
         }, { key, conflicting });
       }
       const conflictBefore = partial ? await readConflict() : [];
-      if (partial) await page.clock.setFixedTime(deletedAt + 5900);
+      if (scenario === "deadline retry") await page.clock.setFixedTime(deletedAt + 5900);
       await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
       const retry = page.getByRole("button", { name: "Retry Undo", exact: true });
       if (partial) {
         await expect(retry).toBeVisible();
+        // Sonner unmounts a dismissed toast after a 200 ms exit animation.
+        await page.clock.runFor(350);
+        await expect(retry).toBeVisible({ timeout: 1500 });
         await expect(page.getByRole("alert")).toContainText("some milestones were not restored");
         const first = await read();
         expect(first.projects).toHaveLength(1);
         expect(first.milestones.map((x: { id: string }) => x.id)).toEqual([snapshot.milestones[0].id]);
         expect(await readConflict()).toEqual(conflictBefore);
-        await page.clock.setFixedTime(deletedAt + 6100);
+        if (scenario === "deadline retry") await page.clock.setFixedTime(deletedAt + 6100);
         await retry.press("Enter");
         await expect(retry).toBeVisible();
         expect(await read()).toEqual(first);

@@ -64,15 +64,17 @@ export function useUndoDelete<T extends { id: string }>(
           let retryExpiresAt: number | undefined;
           let actionVersion = 0;
           const toastId = `undo-${entityLabel}-${item.id}-${expiresAt}`;
-          const show = (label: string, title: string, description: string, deadline = expiresAt) => {
+          const show = (label: string, title: string, description: string, deadline = expiresAt, id = toastId) => {
             const version = ++actionVersion;
             toast.success(title, {
-              id: toastId,
+              id,
               description,
               duration: Math.max(deadline - Date.now(), retryFromFailure ? 1 : 1000),
               action: {
                 label,
-                onClick: async () => {
+                onClick: async (event) => {
+                  // Sonner otherwise starts closing before the restore reply.
+                  if (retryFromFailure) event.preventDefault();
                   if (consumed || version !== actionVersion || Date.now() >= deadline) return;
                   consumed = true;
                   let restored: unknown;
@@ -88,16 +90,20 @@ export function useUndoDelete<T extends { id: string }>(
                     if (retryFromFailure) retryExpiresAt ??= Date.now() + undoWindowMs;
                     const retryDeadline = retryExpiresAt ?? expiresAt;
                     if (Date.now() < retryDeadline) {
+                      // A late reply can arrive while the first toast is already exiting.
+                      const retryId = retryFromFailure ? `${toastId}-retry` : id;
+                      if (retryId !== id) toast.dismiss(id);
                       show(
                         "Retry Undo",
                         retryFromFailure ? `${entityLabel} restore needs attention` : `${entityLabel} was not restored`,
                         "Try Undo again before the window closes.",
                         retryDeadline,
+                        retryId,
                       );
                     }
                     return;
                   }
-                  toast.dismiss(toastId);
+                  toast.dismiss(id);
                 },
               },
             });
