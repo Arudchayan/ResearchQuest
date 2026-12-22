@@ -115,6 +115,7 @@ export function TaskCard({
           variant="ghost"
           size="icon"
           onClick={handleToggle}
+          data-task-action="toggle"
           className={`col-start-1 row-start-2 mt-0.5 shrink-0 rounded-control transition-transform duration-fast ${
             isCompleting ? "scale-125" : ""
           }`}
@@ -208,6 +209,7 @@ export function TaskCard({
                 variant="ghost"
                 size="icon"
                 onClick={handleDelete}
+                data-task-action="delete"
                 className="text-text-tertiary hover:bg-destructive-bg hover:text-destructive"
                 title="Delete task"
                 aria-label="Delete task"
@@ -270,6 +272,7 @@ export function TaskCard({
                   <select
                     value=""
                     onChange={(e) => onAssignCategory(task, e.target.value as TaskCategory)}
+                    data-task-action="category"
                     aria-label={`Assign category for ${task.title}`}
                     className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-2 py-1 text-small text-text-secondary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
                   >
