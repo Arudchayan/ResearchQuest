@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { CheckSquare, ChevronDown, ChevronUp, GripVertical, Plus, Target, X } from "lucide-react";
+import { ChevronDown, ChevronUp, GripVertical, Plus, Target, X } from "lucide-react";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import { completionToastId, useTasks } from "../../hooks/useTasks";
@@ -17,14 +17,13 @@ import { formatDateLabel, todayKey } from "../../utils/time";
 import type { Task } from "../../types/database";
 import { isOverdue } from "../tasks/TaskCard";
 import { useLocalDayKey } from "../../hooks/useLocalDayKey";
-import { Badge } from "../ui/Badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { ListSkeleton } from "../ui/Skeleton";
 import { OnboardingGuide } from "../layout/OnboardingGuide";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
+import { CarryReview, CompletedToday, NeedsAttention } from "./TodaySections";
 
-const OVERDUE_PREVIEW_LIMIT = 5;
 const UNDO_WINDOW_MS = 8000;
 
 function todayDraftKey(userId: string): string {
@@ -297,36 +296,14 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
           {announcement}
         </p>
 
-        {carryTasks.length > 0 && (
-          <details className="mb-3 rounded-sm border border-border-subtle px-3">
-            <summary className="min-h-11 cursor-pointer py-3 text-small text-text-secondary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">
-              Unfinished from an earlier day ({carryTasks.length})
-            </summary>
-            <ul className="space-y-1">
-              {carryTasks.map((task) => (
-                <li key={task.id} className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate text-small text-text-primary">{task.title}</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      pin(task.id);
-                      setAnnouncement(`Added ${task.title} to Today`);
-                    }}
-                    aria-label={`Add ${task.title} to Today`}
-                    className="shrink-0"
-                  >
-                    Add to Today
-                  </Button>
-                </li>
-              ))}
-            </ul>
-            <Button type="button" variant="ghost" size="sm" onClick={dismissCarry} className="my-2">
-              Dismiss the rest
-            </Button>
-          </details>
-        )}
+        <CarryReview
+          tasks={carryTasks}
+          onAdd={(task) => {
+            pin(task.id);
+            setAnnouncement(`Added ${task.title} to Today`);
+          }}
+          onDismiss={dismissCarry}
+        />
 
         {todayTasks.length === 0 ? (
           tasksLoading ? (
@@ -457,85 +434,14 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
           </ol>
         )}
 
-        {completedTasks.length > 0 && (
-          <details className="mt-3">
-            <summary className="min-h-11 cursor-pointer py-3 text-small text-text-secondary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">
-              Completed today ({completedTasks.length})
-            </summary>
-            <ul className="space-y-1">
-              {completedTasks.map((task) => (
-                <li key={task.id} className="flex items-center justify-between gap-2 px-2">
-                  <span className="min-w-0 truncate text-small text-text-tertiary line-through">
-                    {task.title}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => reopenTask(task.id)}
-                    aria-label={`Reopen ${task.title}`}
-                    className="shrink-0"
-                  >
-                    Reopen
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
+        <CompletedToday tasks={completedTasks} onReopen={reopenTask} />
 
-        {overdueTasks.length > 0 && (
-          <div className="mt-6 border-t border-border-subtle pt-4">
-            <h3 className="mb-2 font-mono text-caption uppercase tracking-wider text-text-tertiary">
-              Needs attention ({overdueTasks.length})
-            </h3>
-            <ul className="space-y-1">
-              {overdueTasks.slice(0, OVERDUE_PREVIEW_LIMIT).map((task) => (
-                <li key={task.id} className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenTask(task.id)}
-                    aria-label={`Open overdue task: ${task.title}`}
-                    className="flex min-w-0 flex-1 items-center justify-between gap-3 p-2 text-left hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <CheckSquare
-                        className="h-4 w-4 shrink-0 text-text-tertiary"
-                        aria-hidden="true"
-                      />
-                      <span className="truncate text-small text-text-primary">
-                        {task.title}
-                      </span>
-                    </span>
-                    <Badge variant="destructive" className="shrink-0 font-mono">
-                      Overdue
-                    </Badge>
-                  </button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => moveToTomorrow(task)}
-                    aria-label={`Move ${task.title} to tomorrow, ${formatDateLabel(tomorrow)}`}
-                    title={`Due ${formatDateLabel(tomorrow)}`}
-                    className="min-h-11 shrink-0"
-                  >
-                    Tomorrow
-                  </Button>
-                </li>
-              ))}
-            </ul>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => navigateToView("tasks", "/tasks?filter=overdue")}
-              className="mt-2"
-            >
-              View all {overdueTasks.length} overdue tasks
-            </Button>
-          </div>
-        )}
+        <NeedsAttention
+          tasks={overdueTasks}
+          tomorrowLabel={formatDateLabel(tomorrow)}
+          onOpen={handleOpenTask}
+          onMoveToTomorrow={moveToTomorrow}
+        />
       </Card>
     </section>
   );
