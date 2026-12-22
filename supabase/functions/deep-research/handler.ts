@@ -68,6 +68,18 @@ type SearchOutcome =
 const SYNTHESIS_SOURCE_LIMIT = 6;
 const MAX_RETURNED_PAPERS = 8;
 
+/**
+ * One end-to-end budget for the whole request. Each provider stage gets the
+ * time that is left (capped by its own timeout) rather than a fresh allowance.
+ */
+const REQUEST_BUDGET_MS = 24_000;
+const RETRIEVAL_TIMEOUT_MS = 12_000;
+const SYNTHESIS_TIMEOUT_MS = 15_000;
+/** Below this much remaining time a synthesis call cannot realistically complete, so it is not started. */
+const MIN_SYNTHESIS_MS = 4_000;
+/** Time kept back for building and sending the response after the last stage. */
+const RESPONSE_MARGIN_MS = 500;
+
 const APP_USER_AGENT = "ResearchQuest/1.0 (mailto:research@researchquest.app)";
 const RATE_LIMIT_MAX_REQUESTS = 10;
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -189,6 +201,7 @@ async function searchSemanticScholar(
   query: string,
   fetch: typeof globalThis.fetch,
   readEnv: EdgePaperDependencies["readEnv"],
+  timeoutMs: number,
 ): Promise<SearchOutcome> {
   const fields = "title,abstract,year,citationCount,authors,fieldsOfStudy,externalIds";
   const url = `https://api.semanticscholar.org/graph/v1/paper/search?query=${encodeURIComponent(query)}&fields=${fields}&limit=8`;
@@ -200,7 +213,7 @@ async function searchSemanticScholar(
   const apiKey = readEnv("SEMANTIC_SCHOLAR_API_KEY");
   if (apiKey) headers["x-api-key"] = apiKey;
 
-  const response = await fetchWithTimeout(fetch, url, { headers });
+  const response = await fetchWithTimeout(fetch, url, { headers }, timeoutMs);
   if (!response.ok) {
     console.error(`[RQ] Semantic Scholar returned ${response.status}`);
     return { ok: false, status: response.status };
@@ -262,6 +275,7 @@ async function synthesiseWithOpenAI(
   papers: SemanticPaper[],
   apiKey: string,
   fetch: typeof globalThis.fetch,
+  timeoutMs: number,
 ): Promise<AISynthesisResult | null> {
   const prompt =
     `You are a research assistant. Based on these papers for the query "${query}", write a concise 3-4 sentence research landscape summary, one claim per sentence, covering the current state, key themes, and notable gaps. Also provide 6-8 specific search keywords.\n\nPapers:\n${buildPaperContext(papers)}` +
@@ -282,7 +296,7 @@ async function synthesiseWithOpenAI(
           max_tokens: 600,
         }),
       },
-      15000,
+      timeoutMs,
     );
     if (!response.ok) return null;
     const data = await readProviderJson<{
@@ -315,26 +329,39 @@ function extractKeywords(query: string, papers: SemanticPaper[]): string[] {
   return Array.from(seen).slice(0, 8);
 }
 
+/**
+ * The paper with the highest citation count the provider actually reported.
+ * Papers with an unknown count are never ranked (and never treated as zero);
+ * null means no count is known, so no "most cited" claim can be made.
+ */
+function mostCitedPaper(papers: SemanticPaper[]): SemanticPaper | null {
+  let best: SemanticPaper | null = null;
+  for (const p of papers) {
+    if (typeof p.citationCount !== "number" || !Number.isFinite(p.citationCount)) continue;
+    if (best === null || p.citationCount > best.citationCount!) best = p;
+  }
+  return best;
+}
+
 function buildFallbackSummary(query: string, papers: SemanticPaper[]): string {
   if (papers.length === 0) {
     return `No papers found on Semantic Scholar for "${query}". Try rephrasing with more specific terminology.`;
   }
 
-  const topPaper = papers.reduce(
-    (best, p) => ((p.citationCount ?? 0) > (best.citationCount ?? 0) ? p : best),
-    papers[0],
-  );
+  const topPaper = mostCitedPaper(papers);
   const fields = [...new Set(papers.flatMap((p) => p.fieldsOfStudy ?? []))].slice(0, 4).join(", ");
   const years = papers.map((p) => p.year).filter(Boolean) as number[];
   const yearRange = years.length ? ` (${Math.min(...years)}-${Math.max(...years)})` : "";
-  const snippet = topPaper.abstract
+  const snippet = topPaper?.abstract
     ? " " + topPaper.abstract.slice(0, 200).replace(/\n/g, " ") + "..."
     : "";
 
   return (
     `Semantic Scholar returned ${papers.length} papers for "${query}"${yearRange}. ` +
-    `The most-cited work is "${topPaper.title}" by ${topPaper.authors?.[0]?.name ?? "unknown authors"} ` +
-    `(${topPaper.citationCount ?? 0} citations).` +
+    (topPaper
+      ? `The most-cited work is "${topPaper.title}" by ${topPaper.authors?.[0]?.name ?? "unknown authors"} ` +
+        `(${topPaper.citationCount} citations).`
+      : "Citation counts were not reported for these papers.") +
     (fields ? ` Research spans: ${fields}.` : "") +
     snippet
   );
@@ -342,8 +369,10 @@ function buildFallbackSummary(query: string, papers: SemanticPaper[]): string {
 
 export async function handleDeepResearch(
   req: Request,
-  { authenticate, fetch, readEnv }: EdgePaperDependencies,
+  { authenticate, fetch, readEnv, now = Date.now }: EdgePaperDependencies,
 ): Promise<Response> {
+  const deadline = now() + REQUEST_BUDGET_MS;
+  const remainingMs = () => deadline - now();
   const corsHeaders = buildCorsHeaders(req, readEnv);
 
   if (req.method === "OPTIONS") {
@@ -406,7 +435,12 @@ export async function handleDeepResearch(
     const reasoningSteps: string[] = [];
 
     reasoningSteps.push(`Searching Semantic Scholar for papers on "${trimmedQuery}"`);
-    const search = await searchSemanticScholar(trimmedQuery, fetch, readEnv);
+    const search = await searchSemanticScholar(
+      trimmedQuery,
+      fetch,
+      readEnv,
+      Math.max(1, Math.min(RETRIEVAL_TIMEOUT_MS, remainingMs() - RESPONSE_MARGIN_MS)),
+    );
     const retrievedAt = new Date().toISOString();
 
     if (!search.ok) {
@@ -433,13 +467,12 @@ export async function handleDeepResearch(
       const uniqueFields = [...new Set(papers.flatMap((p) => p.fieldsOfStudy ?? []))].length;
       reasoningSteps.push(`Found ${papers.length} papers across ${uniqueFields} research field(s)`);
 
-      const topPaper = papers.reduce(
-        (best, p) => ((p.citationCount ?? 0) > (best.citationCount ?? 0) ? p : best),
-        papers[0],
-      );
-      reasoningSteps.push(
-        `Most cited: "${topPaper.title}"${topPaper.year ? ` (${topPaper.year})` : ""} — ${topPaper.citationCount ?? 0} citations`,
-      );
+      const topPaper = mostCitedPaper(papers);
+      if (topPaper) {
+        reasoningSteps.push(
+          `Most cited: "${topPaper.title}"${topPaper.year ? ` (${topPaper.year})` : ""} — ${topPaper.citationCount} citations`,
+        );
+      }
 
       const recentCount = papers.filter((p) => p.year && p.year >= 2020).length;
       if (recentCount > 0) {
@@ -453,14 +486,31 @@ export async function handleDeepResearch(
     const openaiKey = readEnv("OPENAI_API_KEY");
     let aiResult: AISynthesisResult | null = null;
 
+    let synthesisSkipped = false;
     if (sourceSet.length > 0 && openaiKey) {
-      reasoningSteps.push("Synthesising research landscape with OpenAI");
-      aiResult = await synthesiseWithOpenAI(trimmedQuery, sourceSet, openaiKey, fetch);
+      const synthesisBudget = remainingMs() - RESPONSE_MARGIN_MS;
+      if (synthesisBudget < MIN_SYNTHESIS_MS) {
+        // A call that cannot finish inside the request deadline is not started:
+        // the retrieved papers are returned with the metadata summary instead.
+        synthesisSkipped = true;
+        reasoningSteps.push(
+          "AI synthesis skipped — not enough time left in the request budget; using metadata-based synthesis",
+        );
+      } else {
+        reasoningSteps.push("Synthesising research landscape with OpenAI");
+        aiResult = await synthesiseWithOpenAI(
+          trimmedQuery,
+          sourceSet,
+          openaiKey,
+          fetch,
+          Math.min(SYNTHESIS_TIMEOUT_MS, synthesisBudget),
+        );
+      }
     }
 
     if (aiResult) {
       reasoningSteps.push("AI synthesis complete — summary and keywords generated from paper abstracts");
-    } else if (sourceSet.length > 0 && openaiKey) {
+    } else if (sourceSet.length > 0 && openaiKey && !synthesisSkipped) {
       reasoningSteps.push("AI synthesis unavailable — using metadata-based synthesis");
     }
 
