@@ -272,7 +272,9 @@ export async function listWithGatewayFallback<T>(
       `API gateway list failed for ${resource}; falling back to direct read`,
       error,
     );
-    return { data: await direct(), source: "direct" };
+    const rows = await direct();
+    logger.warn(`API gateway list for ${resource} recovered by direct read`);
+    return { data: rows, source: "direct" };
   }
 }
 
