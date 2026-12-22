@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FocusWorkspace } from "../../components/focus/FocusWorkspace";
 import { initialFocusTimerData, useFocusTimerStore } from "../../store/focusTimerStore";
+import { useShellStore } from "../../store/shellStore";
 
 vi.mock("../../lib/supabase", () => ({ supabase: {} }));
 vi.mock("../../hooks/useNotes", () => ({
@@ -73,5 +74,27 @@ describe("hide countdown seconds (#1216)", () => {
     expect(screen.getByText(/^(25:00|24:59)$/)).toBeInTheDocument();
     expect(timer().deadlineMs).toBe(deadlineMs);
     act(() => timer().resetRun());
+  });
+});
+
+describe("daily Focus target (#1218)", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    useFocusTimerStore.setState(initialFocusTimerData);
+    useShellStore.getState().setFocusSessionSecondsToday(25 * 60);
+  });
+
+  it("shows the minutes left, and clearing the target hides them only", () => {
+    render(<FocusWorkspace userId="user-123" />);
+    const input = screen.getByLabelText("Daily target (minutes)");
+
+    fireEvent.change(input, { target: { value: "60" } });
+    expect(screen.getByText("35 of 60 min left today")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "20" } });
+    expect(screen.getByText("Daily target of 20 min met")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "" } });
+    expect(screen.queryByText(/left today|Daily target of/)).toBeNull();
+    expect(useShellStore.getState().focusSessionSecondsToday).toBe(1500);
   });
 });

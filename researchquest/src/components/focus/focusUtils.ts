@@ -438,6 +438,19 @@ export function formatTime(seconds: number) {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
+/** The target chosen in Focus, read without loading the timer store. */
+export function readDailyGoalMin(): number | null {
+  const minutes = readPersistedFocusTimer()?.state["dailyGoalMin"];
+  return typeof minutes === "number" && minutes > 0 ? minutes : null;
+}
+
+/** Progress towards the chosen daily Focus target, from recorded minutes. */
+export function dailyGoalLabel(goalMin: number, doneMin: number): string {
+  return doneMin < goalMin
+    ? `${goalMin - doneMin} of ${goalMin} min left today`
+    : `Daily target of ${goalMin} min met`;
+}
+
 export function extractNoteSummary(note: Note) {
   const raw =
     note.title || deriveTitleFromMarkdown(note.markdown_body);

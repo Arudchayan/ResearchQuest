@@ -429,7 +429,10 @@ describe("Focus target navigation", () => {
   it("navigates to /notes from the Notes View all action", () => {
     render(
       <FocusTargetAside
-        isLoading={false}
+        loading={{ note: false, paper: false, task: false }}
+        errors={{ note: null, paper: null, task: null }}
+        query=""
+        onQueryChange={() => undefined}
         quickTargets={[
           {
             type: "note",

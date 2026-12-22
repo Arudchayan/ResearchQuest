@@ -58,6 +58,7 @@ import {
   type CollapsedGroups,
   type CollapsiblePanel,
   formatTime,
+  dailyGoalLabel,
   extractNoteSummary,
   extractNotePreview,
   extractPaperPreview,
@@ -228,6 +229,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const runXp = useFocusTimerStore((state) => state.runXp);
   const hideTitle = useFocusTimerStore((state) => state.hideNotificationTitle);
   const hideSeconds = useFocusTimerStore((state) => state.hideSeconds);
+  const dailyGoalMin = useFocusTimerStore((state) => state.dailyGoalMin);
+  const todaySec = useShellStore((state) => state.focusSessionSecondsToday);
   const focusRecording = useFocusRecording((state) => state.receipt);
   const recording = hasCompletedSession &&
     focusRecording?.runId === storeRunId && focusRecording.userId === userId
@@ -955,6 +958,11 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     {durationMinutes} MIN ·{" "}
                     {selectedTarget ? selectedTarget.type.toUpperCase() : "FOCUS"}
                   </p>
+                  {dailyGoalMin !== null && (
+                    <p className="mt-1 text-caption text-text-secondary">
+                      {dailyGoalLabel(dailyGoalMin, Math.floor(todaySec / 60))}
+                    </p>
+                  )}
 
                   <div className="mt-4 w-full space-y-2 sm:mt-6">
                     <div className="flex items-center justify-between gap-4 text-caption text-text-secondary">
@@ -1275,6 +1283,22 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     >
                       <Clock aria-hidden="true" /> Hide seconds
                     </Button>
+
+                    <label className="flex w-full items-center justify-center gap-2 text-small text-text-secondary">
+                      Daily target (minutes)
+                      <Input
+                        type="number"
+                        min={1}
+                        max={1440}
+                        value={dailyGoalMin ?? ""}
+                        onChange={(event) => {
+                          const minutes = Math.min(1440, Math.floor(Number(event.target.value)));
+                          useFocusTimerStore.setState({ dailyGoalMin: minutes > 0 ? minutes : null });
+                        }}
+                        placeholder="none"
+                        className="w-24 font-mono tabular-nums"
+                      />
+                    </label>
                   </div>
                 </details>
               </div>

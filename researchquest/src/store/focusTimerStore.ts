@@ -63,6 +63,8 @@ export interface FocusTimerData {
   hideNotificationTitle: boolean;
   /** Show whole minutes and the end time instead of a ticking countdown. */
   hideSeconds: boolean;
+  /** Chosen minutes of Focus per day; null means no target. */
+  dailyGoalMin: number | null;
   /** Target and planned length of the last completed run, to set up again. */
   lastRun: { target: SelectedTarget; sessionLength: number } | null;
 }
@@ -85,6 +87,7 @@ export const initialFocusTimerData: FocusTimerData = {
   hideNotificationTitle: false,
   lastRun: null,
   hideSeconds: false,
+  dailyGoalMin: null,
 };
 
 /** Deadline-derived remaining. Pure + unit-testable. */
@@ -284,6 +287,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
         hideNotificationTitle: snapshot.hideNotificationTitle,
         lastRun: snapshot.lastRun,
         hideSeconds: snapshot.hideSeconds,
+        dailyGoalMin: snapshot.dailyGoalMin,
         // A request does not outlive its document, so never persist "pending".
         runXp: snapshot.runXp === "pending" ? null : snapshot.runXp,
       }),
