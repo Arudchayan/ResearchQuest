@@ -99,3 +99,34 @@ test("an existing topic can change kind and be filtered by it", async ({ context
   await page.getByRole("button", { name: "Reset" }).click();
   await expect(cards).toHaveCount(all);
 });
+
+test("the reading breakdown follows a linked paper without changing membership", async ({ context, page }) => {
+  await start(context);
+  await openTopic(page, "topic-ai-agents");
+  const progress = page.getByRole("group", { name: "Reading progress" });
+  await expect(progress).toHaveText(/Linked papers: \d+ To Read · \d+ Reading · \d+ Read$/);
+  const before = (await progress.textContent())!.match(/\d+/g)!.map(Number);
+
+  await paperRow(page).getByRole("button", { name: PAPER }).click();
+  const status = page.getByRole("combobox", { name: "Change reading status" });
+  const next = (await status.inputValue()) === "Reading" ? "Read" : "Reading";
+  await status.selectOption(next);
+  await expect(page.getByText(`Marked paper as ${next}`)).toBeVisible();
+  await page.getByRole("button", { name: /^Back to topic/ }).click();
+
+  await expect(progress).not.toHaveText(new RegExp(`${before[0]} To Read · ${before[1]} Reading · ${before[2]} Read`));
+  const after = (await progress.textContent())!.match(/\d+/g)!.map(Number);
+  expect(after.reduce((sum, n) => sum + n)).toBe(before.reduce((sum, n) => sum + n));
+});
+
+test("a link to a removed topic says so and leads back to the list", async ({ context, page }) => {
+  await start(context);
+  await gotoDemoView(page, "/topics/topic-no-longer-here");
+  await expect(page.getByRole("alert")).toContainText("Topic unavailable");
+  await page.getByRole("button", { name: "Back to topics" }).click();
+  await expect(page).toHaveURL(/\/topics$/);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await openTopic(page, "topic-ai-agents");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
