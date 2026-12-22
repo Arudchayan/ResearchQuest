@@ -617,7 +617,7 @@ export function buildDemoTables(): TableMap {
       objective: "Review and enrich \"AI Agents for Research\"",
       target_count: 3,
       progress_count: 1,
-      due_date: dateOnly(3),
+      due_date: dateOnly(-3),
       status: "active",
       created_at: iso(1, 10, 0),
       updated_at: iso(0, 9, 0),
