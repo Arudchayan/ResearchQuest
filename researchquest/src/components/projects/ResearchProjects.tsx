@@ -328,6 +328,8 @@ function OptionalNote({ initial, label, action, notice, onSave }: {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (pending.current || !changed) return;
+    const form = event.currentTarget;
+    const origin = document.activeElement;
     pending.current = true;
     setSaving(true);
     setFeedback({});
@@ -341,7 +343,10 @@ function OptionalNote({ initial, label, action, notice, onSave }: {
     } finally {
       pending.current = false;
       setSaving(false);
-      input.current?.focus();
+      // A delayed save must not pull focus back from another control.
+      if (form.contains(origin) && (document.activeElement === origin || document.activeElement === document.body)) {
+        input.current?.focus();
+      }
     }
   }
   return <form className="space-y-1" onSubmit={(event) => { void submit(event); }}>
