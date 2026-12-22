@@ -17,6 +17,8 @@ interface NotesEditorPaneProps {
   readonly unavailable: boolean;
   readonly isCreating: boolean;
   readonly copyNotice: CopyNotice | null;
+  /** Set while an unsaved draft is waiting behind the open note. */
+  readonly onResumeDraft: (() => void) | null;
   readonly onComposeChange: (draft: NoteComposeDraft) => void;
   readonly onCreate: () => void;
   readonly onCancel: () => void;
@@ -39,9 +41,16 @@ export function NotesEditorPane(props: NotesEditorPaneProps) {
   if (compose) {
     return <NoteComposer draft={compose} isCreating={isCreating} onChange={props.onComposeChange} onCreate={props.onCreate} onCancel={props.onCancel} />;
   }
+  const resumeBanner = props.onResumeDraft && (
+    <Banner>
+      <span>Your unsaved new note is kept. It has not been created.</span>
+      <Button type="button" size="sm" variant="outline" onClick={props.onResumeDraft}>Resume draft</Button>
+    </Banner>
+  );
   if (!selectedNote) {
     return (
       <>
+        {resumeBanner}
         <SyncErrorNotice error={notesSyncError} className="m-4 shrink-0 lg:hidden" />
         <EditorPlaceholder onBackToList={props.onBackToList} unavailable={unavailable} />
       </>
@@ -52,6 +61,7 @@ export function NotesEditorPane(props: NotesEditorPaneProps) {
   // pane (same layout as without them) and is never remounted by one appearing.
   return (
     <>
+      {resumeBanner}
       {isArchivedNote(selectedNote) && (
         <Banner>
           <span>This note is archived. It stays linked and searchable, but is out of your active notes.</span>

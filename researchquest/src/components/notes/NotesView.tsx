@@ -65,7 +65,7 @@ export function NotesView() {
   const onDraftDiscarded = useCallback(() => {
     setFocusRequest({ noteId: null, nonce: ++focusNonce.current });
   }, []);
-  const { compose, setCompose, isCreating, startBlank, startTemplate, importMarkdown, cancelCompose, leaveCompose, commitCompose } = useNoteCompose({
+  const { compose, hasParkedDraft, resumeDraft, setCompose, isCreating, startBlank, startTemplate, importMarkdown, cancelCompose, leaveCompose, commitCompose } = useNoteCompose({
     confirm, createNote, setSelectedNote, selectedNoteId: selectedNote?.id, openNote, onDiscarded: onDraftDiscarded,
   });
 
@@ -156,6 +156,7 @@ export function NotesView() {
           unavailable={noteUnavailable && isMobileEditorOpen}
           isCreating={isCreating}
           copyNotice={copyNotice}
+          onResumeDraft={hasParkedDraft ? resumeDraft : null}
           onComposeChange={setCompose}
           onCreate={() => void commitCompose()}
           onCancel={() => void cancelCompose()}

@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import { NotesView } from "../../components/notes/NotesView";
+import { useNoteCompose } from "../../components/notes/useNoteCompose";
 import type { Note } from "../../types/database";
 
 const { createNote, setSelectedNote, navigateToView } = vi.hoisted(() => ({
@@ -126,5 +127,31 @@ describe("NotesView blank compose (#1138)", () => {
     expect(document.querySelector("img[onerror]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(createNote).not.toHaveBeenCalled();
+  });
+});
+
+describe("useNoteCompose draft safety (#1138)", () => {
+  const options = {
+    confirm: vi.fn(), createNote: vi.fn(), setSelectedNote: vi.fn(), openNote: vi.fn(), onDiscarded: vi.fn(),
+  };
+
+  it("sets an edited draft aside, not away, when a note is opened by link, and can resume it", async () => {
+    const { result, rerender } = renderHook(
+      ({ selectedNoteId }) => useNoteCompose({ ...options, selectedNoteId }),
+      { initialProps: { selectedNoteId: undefined as string | undefined } },
+    );
+    await act(async () => { await result.current.startBlank(); });
+    act(() => { result.current.setCompose({ ...result.current.compose!, body: "typed" }); });
+    const warned = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(warned);
+    expect(warned.defaultPrevented).toBe(true);
+
+    rerender({ selectedNoteId: "other" });
+    expect(result.current.compose).toBeNull();
+    expect(result.current.hasParkedDraft).toBe(true);
+
+    act(() => { result.current.resumeDraft(); });
+    rerender({ selectedNoteId: undefined });
+    expect(result.current.compose?.body).toBe("typed");
   });
 });

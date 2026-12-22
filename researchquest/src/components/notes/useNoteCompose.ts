@@ -32,9 +32,35 @@ export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedN
   composeRef.current = compose;
   const [isCreating, setIsCreating] = useState(false);
 
+  // Opening a note by link or history ends an untouched draft. An edited one
+  // is set aside, never silently dropped, and can be resumed.
+  const [parked, setParked] = useState(false);
+  const parkedRef = useRef(parked);
+  parkedRef.current = parked;
   useEffect(() => {
-    if (selectedNoteId) setCompose(null);
+    if (!selectedNoteId) return;
+    const draft = composeRef.current;
+    if (draft && isComposeDirty(draft)) setParked(true);
+    else setCompose(null);
   }, [selectedNoteId]);
+
+  // The draft lives only in memory until created, so a reload would lose it.
+  const dirty = compose !== null && isComposeDirty(compose);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const resumeDraft = useCallback(() => {
+    setParked(false);
+    setSelectedNote(null);
+    navigateToView("notes", "/notes");
+  }, [setSelectedNote]);
 
   // Only edited drafts ask; an untouched one is dropped without a dialog, and
   // without waiting, so the common path stays synchronous.
@@ -50,6 +76,7 @@ export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedN
       "Replace draft",
     );
     if (asked && !(await asked)) return;
+    setParked(false);
     setCompose(next);
     setSelectedNote(null);
     navigateToView("notes", "/notes");
@@ -85,6 +112,8 @@ export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedN
    * draft; otherwise resolves after the user answers.
    */
   const leaveCompose = useCallback((): boolean | Promise<boolean> => {
+    // A parked draft is not on screen; opening a note leaves it parked.
+    if (parkedRef.current) return true;
     const asked = askDiscard(
       "The note you are writing has not been created. Opening another note discards it.",
       "Discard draft",
@@ -119,5 +148,5 @@ export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedN
     }
   }, [createNote, isCreating, openNote]);
 
-  return { compose, setCompose, isCreating, startBlank, startTemplate, importMarkdown, openCompose, cancelCompose, leaveCompose, commitCompose };
+  return { compose: parked ? null : compose, hasParkedDraft: parked && compose !== null, resumeDraft, setCompose, isCreating, startBlank, startTemplate, importMarkdown, openCompose, cancelCompose, leaveCompose, commitCompose };
 }
