@@ -12,6 +12,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
   FOCUS_TIMER_STORAGE_KEY,
+  currentFocusAccountId,
+  onFocusAccountChange,
   type SelectedTarget,
 } from "../components/focus/focusUtils";
 
@@ -257,6 +259,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
     {
       name: FOCUS_TIMER_STORAGE_KEY,
       partialize: (snapshot) => ({
+        ownerId: currentFocusAccountId(),
         selectedTarget: snapshot.selectedTarget,
         sessionLength: snapshot.sessionLength,
         nextSessionLength: snapshot.nextSessionLength,
@@ -277,3 +280,16 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
     },
   ),
 );
+
+// Everything in memory belongs to the account that just left. Clearing it
+// writes a blank record, so what storage held for the new one is put back.
+onFocusAccountChange(() => {
+  const raw = window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY);
+  useFocusTimerStore.setState({ ...initialFocusTimerData });
+  if (raw === null) {
+    window.localStorage.removeItem(FOCUS_TIMER_STORAGE_KEY);
+    return;
+  }
+  window.localStorage.setItem(FOCUS_TIMER_STORAGE_KEY, raw);
+  void useFocusTimerStore.persist.rehydrate();
+});
