@@ -1,3 +1,4 @@
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import {
   Archive,
   BookOpen,
@@ -81,6 +82,53 @@ function formatFeedDate(value?: string | null) {
     month: "short",
     day: "numeric",
   });
+}
+
+/** Clamped summary with a disclosure button, shown only when the clamp hides text. */
+function FeedSummary({ compact, summary }: { compact: boolean; summary: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const [truncated, setTruncated] = useState(false);
+  const textRef = useRef<HTMLParagraphElement>(null);
+  const summaryId = useId();
+
+  useLayoutEffect(() => {
+    const element = textRef.current;
+    // While expanded the text is unclamped, so keep the last collapsed reading.
+    if (!element || expanded) return;
+    const measure = () => setTruncated(element.scrollHeight - element.clientHeight > 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [expanded, summary, compact]);
+
+  const clampClass = compact ? "line-clamp-3 text-caption" : "line-clamp-4 text-small";
+  return (
+    <>
+      <p
+        id={summaryId}
+        ref={textRef}
+        className={cn(
+          "whitespace-pre-line text-text-secondary leading-relaxed",
+          !expanded && clampClass,
+        )}
+      >
+        {summary}
+      </p>
+      {(truncated || expanded) && (
+        <button
+          type="button"
+          onClick={() => setExpanded((value) => !value)}
+          aria-expanded={expanded}
+          aria-controls={summaryId}
+          className="inline-flex items-center rounded-md text-caption font-medium text-text-secondary underline underline-offset-4 hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+        >
+          {expanded ? "Show less" : "Show full summary"}
+        </button>
+      )}
+    </>
+  );
 }
 
 function FeedSourceAttributionLine({
@@ -183,7 +231,7 @@ function FeedArchiveButton({
       type="button"
       onClick={() => void onArchive(item.id)}
       disabled={disabled}
-      className="inline-flex items-center gap-1 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
+      className="inline-flex items-center gap-1 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
       aria-label={`Archive ${item.title}`}
     >
       <Archive className="h-3.5 w-3.5" aria-hidden="true" />
@@ -207,7 +255,7 @@ function FeedRestoreButton({
       type="button"
       onClick={() => void onRestore(item.id)}
       disabled={disabled}
-      className="inline-flex items-center gap-1 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
+      className="inline-flex items-center gap-1 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
       aria-label={`Restore ${item.title} to New`}
     >
       <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -289,18 +337,7 @@ export function FeedItemCard({
             {item.title}
           </h3>
 
-          {item.summary && (
-            <p
-              className={cn(
-                "text-text-secondary",
-                compact
-                  ? "line-clamp-3 text-caption leading-relaxed"
-                  : "line-clamp-4 text-small leading-relaxed",
-              )}
-            >
-              {item.summary}
-            </p>
-          )}
+          {item.summary && <FeedSummary compact={compact} summary={item.summary} />}
 
           <FeedSourceAttributionLine attribution={sourceAttribution} />
 
@@ -324,7 +361,7 @@ export function FeedItemCard({
             type="button"
             onClick={() => void onMarkTriaged(item.id)}
             disabled={isBusy}
-            className="inline-flex items-center gap-1 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent"
+            className="inline-flex items-center gap-1 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
             aria-label={`Mark ${item.title} as triaged`}
           >
             <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -340,7 +377,7 @@ export function FeedItemCard({
                 type="button"
                 onClick={() => void onPromote(item.id, target)}
                 disabled={isBusy}
-                className="inline-flex items-center gap-1 rounded-lg bg-text-primary px-2.5 py-1 text-caption font-medium text-bg-base shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+                className="inline-flex items-center gap-1 rounded-lg bg-text-primary px-2.5 py-1 text-caption font-medium text-bg-base shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 aria-label={`Promote ${item.title} to ${TARGET_LABELS[target]}`}
               >
                 <PromoteIcon target={target} />
