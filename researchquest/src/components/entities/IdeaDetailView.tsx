@@ -618,7 +618,7 @@ export function IdeaDetailView({
             <Suspense fallback={<p role="status" className="p-4 sm:p-6 text-small text-text-secondary">Loading research tools…</p>}>
               <DeepResearchPanel
                 key={researchScope}
-                initialQuery={idea.title}
+                idea={idea}
                 editing={isEditing}
                 onSave={(text) => appendResearch(idea.id, text)}
                 onClose={() => {

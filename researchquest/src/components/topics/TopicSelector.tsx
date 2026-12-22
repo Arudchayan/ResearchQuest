@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Plus, X, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "../../lib/supabase";
+import { TOPIC_LINKS_CHANGED } from "../../lib/topicLinkEvents";
 import { useTopics } from "../../hooks/useTopics";
 import type { TopicEntityType, TopicWithCounts } from "../../types/database";
 import { useAppStore } from "../../store/appStore";
@@ -79,7 +80,16 @@ function ScopedTopicSelector({ entityId, entityType, userId }: TopicSelectorProp
     };
 
     void fetchSelected();
-    return () => { active = false; };
+    // Links can also be added elsewhere on the same screen (Deep Research).
+    const refresh = async () => {
+      const ids = await getTopicIdsForEntity(entityId, entityType);
+      if (active) setSelectedIds(ids);
+    };
+    window.addEventListener(TOPIC_LINKS_CHANGED, refresh);
+    return () => {
+      active = false;
+      window.removeEventListener(TOPIC_LINKS_CHANGED, refresh);
+    };
   }, [entityId, entityType, getTopicIdsForEntity]);
 
   // ⚡ PERFORMANCE OPTIMIZATION:
