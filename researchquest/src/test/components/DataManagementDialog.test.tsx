@@ -40,6 +40,7 @@ vi.mock("../../utils/backupRows", () => ({
   readOwnedRows: (table: string, userId: string) => mockReadOwnedRows(table, userId),
 }));
 const missingEndpoints = new Set<string>();
+const mockDiffRows = vi.fn((): unknown[] => []);
 const mockHeadCount = vi.fn<(table: string) => Promise<{ count: number | null; error: Error | null }>>();
 
 // Mock Supabase
@@ -54,11 +55,11 @@ vi.mock("../../lib/supabase", () => ({
     // No restore RPC on this mock, so imports take the per-table writer.
     rpc: async () => ({ data: null, error: { code: "PGRST202" } }),
     from: (table: string) => ({
-      select: () => ({
+      select: (columns: string) => ({
         in: (_column: string, ids: string[]) => mockCount(table, ids),
         // Head-count reads end at eq(); endpoint lookups continue with in().
         eq: () => Object.assign(mockHeadCount(table), {
-          in: (_column: string, ids: string[]) => Promise.resolve({ data: ids.filter((id) => !missingEndpoints.has(id)).map((id) => ({ id })), error: null }),
+          in: (_column: string, ids: string[]) => Promise.resolve({ data: columns === "*" ? mockDiffRows() : ids.filter((id) => !missingEndpoints.has(id)).map((id) => ({ id })), error: null }),
         }),
       }),
       upsert: mockUpsert,
@@ -582,6 +583,23 @@ describe("DataManagementDialog", () => {
     expect(built).not.toHaveBeenCalled();
     expect(mockUpsert.mock.calls.map(([rows]) => rows.map(({ id }: { id: string }) => id))).toEqual([["new-note", "other-note"]]);
     parse.mockRestore();
+  });
+
+  it("shows current and backup values of a differing record and writes nothing for it", async () => {
+    mockUpsert.mockImplementation(async (rows: unknown[]) => ({ error: null, count: rows.length }));
+    const user = await uploadBackup({ notes: [{ id: "existing-note", title: "Backup title", markdown_body: "same" }, { id: "new-note" }] });
+    mockDiffRows.mockReturnValue([{ id: "existing-note", user_id: "test-user", title: "Current title", markdown_body: "same" }]);
+    await user.click(await screen.findByRole("button", { name: "Compare matching records" }));
+    expect(await screen.findByText("Current: Current title")).toBeVisible();
+    expect(screen.getByText("Backup: Backup title")).toBeVisible();
+    expect(screen.queryByText("markdown_body")).not.toBeInTheDocument();
+    expect(screen.getByText(/1 record differs, 0 identical\. Current values are kept\./)).toBeVisible();
+    expect(mockUpsert).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Hide comparison" }));
+    expect(screen.queryByText("Current: Current title")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Import 1 new record" }));
+    expect(await screen.findByText("Import complete")).toBeVisible();
+    expect(mockUpsert.mock.calls.map(([, options]) => options)).toEqual([expect.objectContaining({ ignoreDuplicates: true })]);
   });
 
   it("checks a copied file on the health tab without asking the workspace anything", async () => {

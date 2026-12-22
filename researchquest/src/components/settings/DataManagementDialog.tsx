@@ -23,6 +23,7 @@ import { BackupExportPanel } from "./BackupExportPanel";
 import { ClearCounts } from "./ClearCounts";
 import { IntegrityNote } from "./IntegrityNote";
 import { EntityCheckboxes } from "./EntityCheckboxes";
+import { BackupDiff } from "./BackupDiff";
 import { useBackupExport, useConnectionCount } from "./useBackupExport";
 import { countLabel, ENTITY_KEYS, labels, type Counts, type EntityKey, type Selection } from "./backupEntities";
 
@@ -488,6 +489,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
               <input type="checkbox" checked={includeProjectRestore} onChange={(event) => setIncludeProjectRestore(event.target.checked)} />
               Projects and Milestones ({countLabel(backup.researchProjects?.length ?? 0, "project", "projects")}, {countLabel(backup.researchMilestones?.length ?? 0, "milestone", "milestones")})
             </label>}</section><section className="rounded-surface border border-warning bg-warning-bg p-4"><div className="flex gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" /><div><p className="text-small font-medium text-warning">Conflict policy: preserve existing on conflict</p><p className="mt-1 text-small text-text-secondary">{verified && `${countLabel(skippedRecords, "matching-ID record", "matching-ID records")} will be skipped. `}Existing data is never replaced.</p>
+              {verified && skippedRecords > 0 && user && <BackupDiff key={`${preflightSequence.current}${JSON.stringify(importSelection)}`} ownerId={user.id} checks={selectedChecks.filter(({ table }) => ENTITY_KEYS.some((key) => tableForEntity(key) === table))} />}
               {verified && skippedUnlinkable > 0 && <p role="status" className="mt-1 text-small text-text-secondary">{countLabel(skippedUnlinkable, "topic connection", "topic connections")} will be skipped because a related note, paper, or idea is not being imported and is not already saved.</p>}
               {verified && skippedTopicLinks > 0 && <p className="mt-1 text-small text-text-secondary">{countLabel(skippedTopicLinks, "matching topic connection", "matching topic connections")} will also be skipped.</p>}
             </div></div></section>
