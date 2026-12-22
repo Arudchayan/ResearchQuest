@@ -480,11 +480,14 @@ function App() {
           <ToasterLazy
             // "KeyNone" is not a valid key; disables sonner's hotkey (empty array would match every keydown)
             hotkey={["KeyNone"]}
-            position="top-right"
+            // Bottom, so toasts never cover the close/back actions in dialog and panel headers.
+            position="bottom-center"
             richColors
             expand={false}
             duration={2500}
-            offset={16}
+            // --toast-bottom (index.css) keeps toasts above the mobile tab bar.
+            offset={{ bottom: "var(--toast-bottom)" }}
+            mobileOffset={{ bottom: "var(--toast-bottom)" }}
             visibleToasts={3}
             theme={effectiveTheme}
             closeButton
