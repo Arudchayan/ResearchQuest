@@ -597,6 +597,27 @@ describe("demoSupabase", () => {
     }
   });
 
+  it("rejects duplicate milestone IDs atomically without changing stored rows", async () => {
+    clearPersistedDemoTables();
+    resetDemoTablesToSeed();
+    try {
+      const { data: project } = await demoSupabase.from("research_projects")
+        .select("id").eq("user_id", DEMO_USER_ID).single();
+      const projectId = (project as { id: string }).id;
+      const table = () => demoSupabase.from("research_milestones");
+      const { data: before } = await table().select("*").eq("project_id", projectId);
+      const [existing] = before as Array<{ id: string }>;
+      const newRow = { id: "new-milestone", user_id: DEMO_USER_ID, project_id: projectId, title: "Fresh" };
+      const conflict = { ...newRow, id: existing.id, title: "Do not overwrite" };
+      expect((await table().insert([newRow, conflict])).error?.code).toBe("23505");
+      expect((await table().insert([newRow, newRow])).error?.code).toBe("23505");
+      expect((await table().select("*").eq("project_id", projectId)).data).toEqual(before);
+    } finally {
+      clearPersistedDemoTables();
+      resetDemoTablesToSeed();
+    }
+  });
+
   it("mirrors the milestone project FK: same-owner parent required, cascade on project delete", async () => {
     resetDemoTablesToSeed();
     const { data: project } = await demoSupabase.from("research_projects")
