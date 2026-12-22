@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import { ChevronDown, ChevronRight, Sparkles } from "lucide-react";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
+import { Input } from "../ui/input";
 import { EmptyState } from "../ui/EmptyState";
 import { ListSkeleton } from "../ui/Skeleton";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
@@ -47,6 +48,8 @@ interface FocusTargetAsideProps {
   collapsedPanels: Record<CollapsiblePanel, boolean>;
   togglePanel: (panel: CollapsiblePanel) => void;
   focusInsights: FocusInsight[];
+  query: string;
+  onQueryChange: (value: string) => void;
   freeformDraft: string;
   onFreeformDraftChange: (value: string) => void;
   onFreeformSubmit: () => void;
@@ -63,6 +66,8 @@ export function FocusTargetAside({
   collapsedPanels,
   togglePanel,
   focusInsights,
+  query,
+  onQueryChange,
   freeformDraft,
   onFreeformDraftChange,
   onFreeformSubmit,
@@ -96,13 +101,22 @@ export function FocusTargetAside({
         </form>
       </Card>
       <div className="space-y-4" aria-label="Suggested focus targets">
+        <Input
+          type="search"
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+          aria-label="Search notes, papers and tasks"
+          placeholder="Search notes, papers and tasks"
+        />
           {quickTargets.map((group) => {
             const Icon = group.icon;
             const items = group.items;
             const error = errors[group.type];
             // Rows already here stay usable while the list is read again.
             const pending = loading[group.type] && items.length === 0;
-            const isCollapsed = collapsedGroups[group.type];
+            const searching = query.trim() !== "";
+            // Matches are shown even in a group that was folded away.
+            const isCollapsed = !searching && collapsedGroups[group.type];
             const planned = items.filter((item) => item.planned);
             const sections = (
               group.type === "task"
@@ -213,7 +227,11 @@ export function FocusTargetAside({
                           </div>
                         ))}
                       </div>
-                    ) : error ? null : (
+                    ) : error ? null : searching ? (
+                      <p role="status" className="p-4 text-small text-text-secondary">
+                        No matching {group.title.toLowerCase()}.
+                      </p>
+                    ) : (
                       <EmptyState
                         className="items-start gap-2 p-4 text-left"
                         title={
@@ -239,6 +257,8 @@ export function FocusTargetAside({
                   <span className="tabular-nums text-text-tertiary">
                     {pending || (error && items.length === 0)
                       ? ""
+                      : searching
+                      ? `${items.length} matching`
                       : group.type === "task"
                       ? `${planned.length} planned · ${items.length - planned.length} more`
                       : `${items.length} suggested ${group.title.toLowerCase()}`}

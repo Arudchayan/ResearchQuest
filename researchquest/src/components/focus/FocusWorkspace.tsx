@@ -247,6 +247,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     task: false,
   });
   const [freeformDraft, setFreeformDraft] = useState("");
+  const [query, setQuery] = useState("");
   const [collapsedPanels, setCollapsedPanels] = useState<
     Record<CollapsiblePanel, boolean>
   >({
@@ -470,11 +471,16 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     // Optimize chained array operations (.filter().slice(0, N).map()) with a single-pass for loop.
     // This collects elements and exits early to eliminate full-array O(N) iterations and intermediate array allocations.
 
+    // A search looks through everything loaded, not only the suggestions.
+    const needle = query.trim().toLowerCase();
+    const matches = (title: string) => title.toLowerCase().includes(needle);
+    const limit = needle ? 20 : 4;
+
     const noteItems = [];
     for (let i = 0; i < notes.length; i++) {
-      if (noteItems.length === 4) break;
+      if (noteItems.length === limit) break;
       const note = notes[i];
-      if (isArchivedNote(note)) continue;
+      if (isArchivedNote(note) || !matches(extractNoteSummary(note))) continue;
       noteItems.push({
         id: note.id,
         title: extractNoteSummary(note),
@@ -484,9 +490,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
 
     const paperItems = [];
     for (let i = 0; i < papers.length; i++) {
-      if (paperItems.length === 4) break;
+      if (paperItems.length === limit) break;
       const paper = papers[i];
-      if (paper.status === "To Read" || paper.status === "Reading") {
+      if (needle ? matches(paper.title) : paper.status === "To Read" || paper.status === "Reading") {
         paperItems.push({
           id: paper.id,
           title: paper.title,
@@ -506,6 +512,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     for (let i = 0; i < todayQueue.length; i++) {
       if (taskItems.length === MAX_TASK_SUGGESTIONS) break;
       const task = todayQueue[i];
+      if (!matches(task.title)) continue;
       taskItems.push({
         id: task.id,
         title: task.title,
@@ -516,7 +523,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     for (let i = 0; i < tasks.length; i++) {
       if (taskItems.length === MAX_TASK_SUGGESTIONS) break;
       const task = tasks[i];
-      if (task.completed || todayIds.has(task.id)) continue;
+      if (task.completed || todayIds.has(task.id) || !matches(task.title)) continue;
       taskItems.push({
         id: task.id,
         title: task.title,
@@ -547,7 +554,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
         items: taskItems,
       },
     ];
-  }, [notes, papers, tasks, todayPlan]);
+  }, [notes, papers, tasks, todayPlan, query]);
 
   const focusInsights = useMemo(() => {
     const insights: { title: string; detail: string }[] = [];
@@ -1359,6 +1366,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
           collapsedPanels={collapsedPanels}
           togglePanel={togglePanel}
           focusInsights={focusInsights}
+          query={query}
+          onQueryChange={setQuery}
           freeformDraft={freeformDraft}
           onFreeformDraftChange={setFreeformDraft}
           onFreeformSubmit={handleFreeformSubmit}
