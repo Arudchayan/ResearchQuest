@@ -64,8 +64,11 @@ export function ErrorFallback({
       return "The request took too long. Please try again.";
     }
 
-    return "An unexpected error occurred. Our team has been notified.";
+    return "An unexpected error occurred. This error has not been reported automatically, so please contact support if it keeps happening.";
   };
+
+  // Nothing submits a report on the user's behalf, so offer a prefilled email.
+  const supportHref = `mailto:support@researchquest.com?subject=${encodeURIComponent("ResearchQuest error report")}&body=${encodeURIComponent(`What I was doing:\n\nError: ${error.message.slice(0, 500)}`)}`;
 
   return (
     <div className="min-h-[400px] flex items-center justify-center p-6 bg-bg-base">
@@ -128,7 +131,7 @@ export function ErrorFallback({
         <p className="text-caption text-text-tertiary text-center mt-6">
           If the problem persists, please{" "}
           <a
-            href="mailto:support@researchquest.com"
+            href={supportHref}
             className="inline-flex min-h-11 items-center text-primary-500 hover:text-primary-600 underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
           >
             contact support

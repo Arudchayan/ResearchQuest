@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { DataSyncError } from "../../store/shellStore";
 import type { Note } from "../../types/database";
 import { isArchivedNote } from "../../utils/noteArchive";
+import { PinOffline } from "../offline/OfflinePins";
 import { MarkdownEditor } from "../editor/MarkdownEditor";
 import { EditorPlaceholder } from "../editor/EditorPlaceholder";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
@@ -80,6 +81,8 @@ export function NotesEditorPane(props: NotesEditorPaneProps) {
         </Banner>
       )}
       <MarkdownEditor key={selectedNote.id} onBackToList={props.onBackToList} />
+      {/* After the editor, so keyboard order into it is unchanged. */}
+      <div className="shrink-0 px-4 py-1"><PinOffline kind="note" record={selectedNote} /></div>
     </>
   );
 }
