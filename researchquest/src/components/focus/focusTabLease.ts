@@ -29,6 +29,21 @@ export const FOCUS_TAB_ID: string =
     ? crypto.randomUUID()
     : fallbackTabId();
 
+// Set once this document starts to unload. focusSessionGuard remounts Focus
+// during `pagehide`, and the remounted clock would otherwise claim the lease
+// again. The reloaded page would then see that claim as another live tab.
+let documentLeaving = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => {
+    documentLeaving = true;
+    releaseFocusLease();
+  });
+  // Restored from the back/forward cache.
+  window.addEventListener("pageshow", () => {
+    documentLeaving = false;
+  });
+}
+
 /** True when a different, still-live tab owns the running clock. */
 export function isFocusLeaseHeldByOtherTab(
   now = Date.now(),
@@ -41,6 +56,7 @@ export function isFocusLeaseHeldByOtherTab(
 
 /** Claim or refresh the lease for this tab (also used by explicit take-over). */
 export function claimFocusLease(runId: string | null, now = Date.now(), tabId = FOCUS_TAB_ID): void {
+  if (documentLeaving && tabId === FOCUS_TAB_ID) return;
   try {
     window.localStorage.setItem(
       FOCUS_LEASE_STORAGE_KEY,
@@ -93,13 +109,10 @@ export function useFocusTabLease(
     const onStorage = (event: StorageEvent) => {
       if (event.key === FOCUS_LEASE_STORAGE_KEY) refresh();
     };
-    const release = () => releaseFocusLease();
     window.addEventListener("storage", onStorage);
-    window.addEventListener("pagehide", release);
     return () => {
       window.clearInterval(heartbeat);
       window.removeEventListener("storage", onStorage);
-      window.removeEventListener("pagehide", release);
       // Unmounting stops this tab's clock authority; another tab may take it.
       releaseFocusLease();
     };

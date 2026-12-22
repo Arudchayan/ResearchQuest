@@ -75,4 +75,16 @@ describe("Focus tab lease", () => {
     prepareFocusTimerStorageForNewDocument(T0);
     expect(storedStatus()).toBe("paused");
   });
+
+  it("does not leave a lease behind when the unloading document claims again", () => {
+    claimFocusLease("run-a", T0);
+    window.dispatchEvent(new Event("pagehide"));
+    // Focus remounts during pagehide and its clock tries to claim again.
+    claimFocusLease("run-a", T0);
+    expect(window.localStorage.getItem(FOCUS_LEASE_STORAGE_KEY)).toBeNull();
+
+    window.dispatchEvent(new Event("pageshow"));
+    claimFocusLease("run-a", T0);
+    expect(window.localStorage.getItem(FOCUS_LEASE_STORAGE_KEY)).not.toBeNull();
+  });
 });
