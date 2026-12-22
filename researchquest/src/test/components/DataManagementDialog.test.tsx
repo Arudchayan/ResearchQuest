@@ -538,6 +538,32 @@ describe("DataManagementDialog", () => {
     expect(mockExportData.mock.calls[0][0]).toMatchObject({ user: null, omitProfile: true, completeWorkspace: true, includeResearchGoals: true });
   });
 
+  it("shows a file's contents while the workspace cannot be reached, and keeps import blocked", async () => {
+    mockCount.mockResolvedValue({ count: null, error: new Error("offline") });
+    await uploadBackup({ notes: [{ id: "new-note" }, { id: "other-note" }] });
+    expect(await screen.findByRole("button", { name: "Retry Notes check" })).toBeEnabled();
+    expect(screen.getByText("backup.json")).toBeVisible();
+    expect(screen.getByText(/format 1\.0/)).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: /Notes/ })).toHaveAccessibleName(/2 found/);
+    expect(screen.getByText(/Import is blocked: matching record counts are unavailable/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument();
+  });
+
+  it("can drop a preview whose workspace check never answers, and ignores the late answer", async () => {
+    let finishCheck!: (result: { count: number; error: null }) => void;
+    mockCount.mockReturnValueOnce(new Promise((resolve) => { finishCheck = resolve; }));
+    const user = await uploadBackup({ notes: [{ id: "new-note" }] });
+    expect(await screen.findByText("backup.json")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Retry/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel without importing" }));
+    expect(screen.getByText("Upload Backup File")).toBeVisible();
+    finishCheck({ count: 0, error: null });
+    await Promise.resolve();
+    expect(screen.getByText("Upload Backup File")).toBeVisible();
+    expect(screen.queryByText(/Checking the backup/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Select backup file" })).not.toHaveAttribute("aria-disabled", "true");
+  });
+
   it("checks a copied file on the health tab without asking the workspace anything", async () => {
     const backup = { metadata: { appName: "ResearchQuest", version: "1.0" }, notes: [{ id: "existing-n", markdown_body: "kept" }], papers: [], ideas: [], tasks: [], topics: [] };
     const digest = await backupDigest(backup);
