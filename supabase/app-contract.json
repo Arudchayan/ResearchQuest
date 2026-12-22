@@ -229,6 +229,22 @@
         "updated_at": {
           "type": "timestamptz",
           "notNull": false
+        },
+        "priority_impact": {
+          "type": "smallint",
+          "notNull": false
+        },
+        "priority_effort": {
+          "type": "smallint",
+          "notNull": false
+        },
+        "priority_confidence": {
+          "type": "smallint",
+          "notNull": false
+        },
+        "pin_order": {
+          "type": "integer",
+          "notNull": false
         }
       },
       "clientOnly": [
