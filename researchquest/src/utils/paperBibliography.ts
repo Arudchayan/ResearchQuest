@@ -1,6 +1,6 @@
 /**
  * Bibliography exports for several papers at once: RIS for reference managers,
- * and a sorted references section in one citation style. Loaded on demand.
+ * and a sorted references section in one citation style.
  */
 import type { Paper } from "../types/database";
 import { parseAuthorName } from "./authorName";

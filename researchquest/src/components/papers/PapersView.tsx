@@ -1,7 +1,7 @@
 import { compareNewestLibraryRows } from "../../lib/libraryContinuation";
 import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
 import { logger } from "../../utils/logger";
-import { useState, useCallback, useRef, useEffect, useMemo, lazy, Suspense } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { useFilteredList } from "../../hooks/useFilteredList";
 import {
   Plus,
@@ -26,6 +26,8 @@ import { takePaperShare, type PaperShareDraft } from "../../lib/paperShareTarget
 import { AddPaperView } from "../entities/AddPaperView";
 import { PaperDetailView } from "../entities/PaperDetailView";
 import { PaperCard } from "./PaperCard";
+import { PaperSelectionBar } from "./PaperSelectionBar";
+import { convertPapersToReferences, convertPapersToRIS } from "../../utils/paperBibliography";
 import { PaperYearFilterControls } from "./PaperYearFilterControls";
 import {
   EMPTY_YEAR_FILTER,
@@ -57,10 +59,6 @@ import {
 import { useUndoDelete } from "../../hooks/useUndoDelete";
 import { clearPaperTopicOrigin, getPaperTopicOrigin } from "../../lib/paperTopicOrigin";
 import { displayAuthor } from "../../utils/authorName";
-
-const PaperSelectionBar = lazy(() =>
-  import("./PaperSelectionBar").then((m) => ({ default: m.PaperSelectionBar })),
-);
 
 type SortOption =
   | "updated_desc"
@@ -337,7 +335,7 @@ export function PapersView() {
         : `years ${yearFilter.from.trim() || "any"}–${yearFilter.to.trim() || "any"}${yearFilter.undated === "include" ? " and undated" : ""}`),
   ].filter((part): part is string => Boolean(part));
 
-  const handleExport = async (
+  const handleExport = (
     format: PaperExportFormat,
     exportScope: PaperExportScope,
     style: CitationStyle,
@@ -372,12 +370,12 @@ export function PapersView() {
           type = "text/csv";
           break;
         case "ris":
-          content = (await import("../../utils/paperBibliography")).convertPapersToRIS(exported);
+          content = convertPapersToRIS(exported);
           filename = `research-library-${exportScope}-${timestamp}.ris`;
           type = "application/x-research-info-systems";
           break;
         case "references":
-          content = (await import("../../utils/paperBibliography")).convertPapersToReferences(exported, style);
+          content = convertPapersToReferences(exported, style);
           filename = `references-${style}-${exportScope}-${timestamp}.md`;
           type = "text/markdown";
           break;
@@ -550,15 +548,13 @@ export function PapersView() {
         </div>
 
         {selection && (
-          <Suspense fallback={<p role="status" className="p-4 text-small text-text-secondary">Loading selection tools…</p>}>
-            <PaperSelectionBar
-              selected={selectedPapers}
-              shown={filteredPapers}
-              onSelectionChange={setSelection}
-              onExport={handleExport}
-              onUpdate={updatePaper}
-            />
-          </Suspense>
+          <PaperSelectionBar
+            selected={selectedPapers}
+            shown={filteredPapers}
+            onSelectionChange={setSelection}
+            onExport={handleExport}
+            onUpdate={updatePaper}
+          />
         )}
 
         <SyncErrorNotice error={papersSyncError} className="mx-4 mt-4 shrink-0 sm:mx-6" />
