@@ -395,7 +395,8 @@ export function TaskManager() {
       setShowAddModal(false);
       setIsLearningHandoff(false);
       setLearningReturnUrl(`${ATLAS_ORIGIN}/`);
-      if (userId) clearLearningDraft(userId);
+      // Saving an ordinary task must not drop a lesson still waiting to be resumed.
+      if (userId && isLearningHandoff) clearLearningDraft(userId);
     } catch (error) {
       logger.error("Failed to create task", error);
       setTaskSaveError("Task was not saved. Please try again.");
@@ -451,6 +452,7 @@ export function TaskManager() {
     taskFocus.remember(opener);
     openedSnapshotRef.current = null;
     setFieldErrors({});
+    setIsLearningHandoff(false);
     setEditingTask(task);
     setSubtasks(taskSubtasks(task));
     setFormTitle(task.title);
@@ -501,7 +503,8 @@ export function TaskManager() {
     setIsLearningHandoff(false);
     setLearningReturnUrl(`${ATLAS_ORIGIN}/`);
     setPendingHandoff(null);
-    if (userId) clearLearningDraft(userId);
+    // Only the lesson composer owns the stored draft.
+    if (userId && isLearningHandoff && !editingTask) clearLearningDraft(userId);
     handleCancelEdit();
   };
 
