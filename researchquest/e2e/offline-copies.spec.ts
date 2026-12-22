@@ -16,7 +16,10 @@ async function signIn(context: BrowserContext, page: Page) {
     const request = route.request();
     const url = new URL(request.url());
     if (url.hostname === "127.0.0.1") return route.continue();
-    if (url.hostname !== "example.supabase.co" || !backend.online) return route.abort();
+    if (url.hostname !== "example.supabase.co") return route.abort();
+    // An error status stands in for the disconnect: the client spends several
+    // seconds retrying reads that are aborted outright.
+    if (!backend.online) return route.fulfill({ status: 500, json: { message: "Unreachable" } });
     if (url.pathname === "/auth/v1/token") {
       const token = "eyJhbGciOiJub25lIn0." + Buffer.from(JSON.stringify({
         sub: userId, exp: Math.floor(Date.now() / 1000) + 3600,
@@ -75,4 +78,32 @@ test("clearing device copies reloads them without touching cloud rows or prefere
   await expect.poll(() => snapshotKeys(page)).toEqual(expect.arrayContaining(expected));
   expect(backend.writes.slice(writes)).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem("unrelated-preference"))).toBe("kept");
+});
+
+test("a pinned paper stays readable after disconnecting and losing list copies", async ({ context, page }) => {
+  const { backend, tables } = await signIn(context, page);
+  const title = String(tables.papers[0].title);
+  await page.getByRole("link", { name: "Papers", exact: true }).first().click();
+  await page.getByRole("button", { name: title }).first().click();
+  await page.getByRole("button", { name: "Pin offline" }).click();
+  await expect(page.getByText(/^Pinned offline · saved/)).toBeVisible();
+
+  backend.online = false;
+  // Stand in for expiry and retention: every list snapshot is gone.
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open("rq-list-cache", 1);
+    open.onsuccess = () => {
+      const tx = open.result.transaction("lists", "readwrite");
+      tx.objectStore("lists").delete(IDBKeyRange.bound("list:", "list:\uffff"));
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    };
+  }));
+  await page.reload();
+
+  const pinned = page.getByRole("region", { name: "Pinned offline records" });
+  await pinned.getByText(title).click();
+  await expect(pinned.getByText(String((tables.papers[0].authors as string[])[0]))).toBeVisible();
+  await pinned.getByRole("button", { name: "Remove offline copy" }).click();
+  await expect(pinned.getByText("Nothing is pinned on this device.")).toBeVisible();
 });

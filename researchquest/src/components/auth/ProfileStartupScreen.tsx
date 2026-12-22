@@ -1,3 +1,5 @@
+import { PinnedRecords } from "../offline/OfflinePins";
+
 export type ProfileStartupIssue = "missing" | "error";
 
 const COPY: Record<
@@ -18,10 +20,12 @@ const COPY: Record<
 
 export function ProfileStartupScreen({
   issue,
+  userId,
   onRetry,
   onSignOut,
 }: {
   issue: ProfileStartupIssue;
+  userId?: string;
   onRetry: () => void;
   onSignOut: () => void;
 }) {
@@ -53,6 +57,8 @@ export function ProfileStartupScreen({
             Sign out
           </button>
         </div>
+        {/* Signed in but unreachable: pinned copies are still readable. */}
+        <div className="mt-6 empty:hidden"><PinnedRecords userId={userId} /></div>
       </div>
     </main>
   );

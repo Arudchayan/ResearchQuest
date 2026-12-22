@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { clearAccountListCache } from "../../lib/idbCache";
 import { useAppStore } from "../../store/appStore";
+import { PinnedRecords } from "../offline/OfflinePins";
 
 const RESOURCES = ["notes", "papers", "ideas", "tasks", "topics"] as const;
 
@@ -22,6 +23,7 @@ export function DeviceCopies({ userId }: { userId: string | undefined }) {
   };
 
   return (
+    <div className="space-y-5">
     <section className="space-y-3 rounded-surface border border-border-subtle bg-bg-elevated p-4 text-small">
       <h3 className="font-medium text-text-primary">Saved copies on this device</h3>
       <p className="text-text-secondary">
@@ -40,5 +42,7 @@ export function DeviceCopies({ userId }: { userId: string | undefined }) {
       {status === "cleared" && <p role="status">Saved copies cleared.</p>}
       {status === "failed" && <p role="alert" className="text-destructive">Couldn&apos;t clear the saved copies. Try again.</p>}
     </section>
+    <PinnedRecords userId={userId} />
+    </div>
   );
 }

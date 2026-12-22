@@ -407,6 +407,7 @@ function App() {
     return (
       <ProfileStartupScreen
         issue={profileIssue}
+        userId={user.id}
         onRetry={retryProfile}
         onSignOut={() => void supabase.auth.signOut()}
       />

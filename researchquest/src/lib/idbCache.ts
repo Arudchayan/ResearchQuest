@@ -49,9 +49,12 @@ export const DELETION_STORAGE_PREFIX = "rq-account-cache:";
 const accountDigests = new Map<string, Promise<string>>();
 let deletionChannel: BroadcastChannel | undefined;
 
-/** `list:<resource>:<userId>`, optionally followed by a scope such as a feed filter. */
-function ownerForCacheKey(key: string): string | null {
-  return key.startsWith("list:") ? key.split(":")[2] || null : null;
+/**
+ * `list:<resource>:<userId>`, optionally followed by a scope such as a feed
+ * filter, or `pin:<kind>:<userId>:<recordId>` (see `offlinePins.ts`).
+ */
+export function ownerForCacheKey(key: string): string | null {
+  return /^(list|pin):/.test(key) ? key.split(":")[2] || null : null;
 }
 
 function belongsToDeletedAccount(key: string): boolean {
@@ -82,7 +85,7 @@ function getDeletionChannel(): BroadcastChannel | undefined {
   return deletionChannel;
 }
 
-function deletionMarker(userId: string): Promise<string> {
+export function deletionMarker(userId: string): Promise<string> {
   const existing = accountDigests.get(userId);
   if (existing) return existing;
   // Keep only a digest, not the account ID or research data, in the durable marker.
@@ -170,7 +173,7 @@ function connect(retryNow: boolean): Promise<IDBDatabase> {
   return opening;
 }
 
-async function beginTransaction(mode: IDBTransactionMode, retryNow = false): Promise<IDBTransaction> {
+export async function beginListCacheTransaction(mode: IDBTransactionMode, retryNow = false): Promise<IDBTransaction> {
   const db = await connect(retryNow);
   try {
     return db.transaction(STORE_NAME, mode);
@@ -186,7 +189,7 @@ function idbRequest<T>(
   make: (store: IDBObjectStore) => IDBRequest<T>,
   owner?: { userId: string; marker: string },
 ): Promise<T | undefined> {
-  return beginTransaction(mode).then((tx) => new Promise<T | undefined>((resolve, reject) => {
+  return beginListCacheTransaction(mode).then((tx) => new Promise<T | undefined>((resolve, reject) => {
     let result: T | undefined;
     tx.oncomplete = () => resolve(result);
     tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
@@ -331,7 +334,7 @@ async function deleteMatchingEntries(
   matches: (key: IDBValidKey) => boolean,
   marker?: string,
 ): Promise<void> {
-  const tx = await beginTransaction("readwrite", true);
+  const tx = await beginListCacheTransaction("readwrite", true);
   await new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error ?? new Error("Account cache purge aborted"));
@@ -362,7 +365,7 @@ export const CACHE_RETENTION = {
 export async function trimListCache(activeUserId: string): Promise<void> {
   if (!idbAvailable()) return;
   try {
-    const tx = await beginTransaction("readwrite");
+    const tx = await beginListCacheTransaction("readwrite");
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onabort = () => reject(tx.error);
@@ -379,7 +382,9 @@ export async function trimListCache(activeUserId: string): Promise<void> {
           const key = String(cursor.primaryKey);
           const owner = ownerForCacheKey(key);
           const envelope = usableEnvelope(cursor.value as CacheEnvelope);
-          if (owner && envelope) {
+          if (key.startsWith("pin:")) {
+            // Deliberately kept by its owner, so never retired here.
+          } else if (owner && envelope) {
             rows.push({ key, owner, time: envelope.fetchedAt, size: JSON.stringify(envelope.data).length });
           } else if (!key.startsWith(DELETION_MARKER_PREFIX)) drop(key);
           cursor.continue();
@@ -479,7 +484,9 @@ export async function invalidateWorkspaceListCache(userId: string): Promise<void
   }
   if (!idbAvailable()) return;
   try {
-    await deleteMatchingEntries((key) => typeof key === "string" && keys.has(key));
+    // Pinned records are copies of the cleared data too.
+    await deleteMatchingEntries((key) => typeof key === "string" &&
+      (keys.has(key) || (key.startsWith("pin:") && ownerForCacheKey(key) === userId)));
   } catch {
     // The in-memory copies are gone; a failed purge must not undo a clear.
   }
