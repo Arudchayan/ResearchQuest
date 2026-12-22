@@ -261,7 +261,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                   const sourceId = event.dataTransfer.getData("text/plain");
                   moveTask(todayTasks.findIndex(({ id }) => id === sourceId), index);
                 }}
-                className="flex items-center gap-2 p-2 hover:bg-bg-elevated"
+                className="flex flex-wrap items-center gap-2 p-2 hover:bg-bg-elevated"
               >
                 <span
                   role="img"
@@ -278,15 +278,17 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                 >
                   <GripVertical className="h-4 w-4" aria-hidden="true" />
                 </span>
-                <input
-                  type="checkbox"
-                  checked={task.completed}
-                  aria-label={`Mark complete: ${task.title}`}
-                  onChange={() => {
-                    handleToggleComplete(task.id, task.completed);
-                  }}
-                  className="h-4 w-4 shrink-0 accent-(--primary-500)"
-                />
+                <label className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center">
+                  <input
+                    type="checkbox"
+                    checked={task.completed}
+                    aria-label={`Mark complete: ${task.title}`}
+                    onChange={() => {
+                      handleToggleComplete(task.id, task.completed);
+                    }}
+                    className="h-4 w-4 accent-(--primary-500)"
+                  />
+                </label>
                 <button
                   type="button"
                   onClick={() => handleOpenTask(task.id)}
@@ -295,65 +297,68 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                 >
                   {task.title}
                 </button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => handleStartFocus(task.id)}
-                  aria-label={`Open in Focus: ${task.title}`}
-                  title="Open in Focus Studio. The timer starts when you press Start focus there."
-                  className="shrink-0"
-                >
-                  <Target className="h-4 w-4" aria-hidden="true" />
-                  Open in Focus
-                </Button>
-                {pinnedIds.has(task.id) && (
+                {/* Narrow screens: actions take their own line so the title keeps its width. */}
+                <div className="ml-auto flex items-center gap-2 max-sm:w-full max-sm:justify-end">
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => handleUnpin(task)}
-                    aria-label={`Unpin ${task.title}`}
-                    title={
-                      isLocalDueToday(task.due_date)
-                        ? "Unpin. This task is due today, so it stays on Today until it is done or rescheduled."
-                        : "Unpin from Today. The task itself is kept."
-                    }
+                    onClick={() => handleStartFocus(task.id)}
+                    aria-label={`Open in Focus: ${task.title}`}
+                    title="Open in Focus Studio. The timer starts when you press Start focus there."
                     className="shrink-0"
                   >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                    Unpin
+                    <Target className="h-4 w-4" aria-hidden="true" />
+                    Open in Focus
                   </Button>
-                )}
-                <div className="flex shrink-0 flex-col">
-                  <button
-                    type="button"
-                    ref={(node) => {
-                      const key = `${task.id}:up`;
-                      if (node) moveButtons.current.set(key, node);
-                      else moveButtons.current.delete(key);
-                    }}
-                    aria-label={`Move ${task.title} up`}
-                    disabled={index === 0}
-                    onClick={() => moveTask(index, index - 1)}
-                    className="inline-flex min-h-6 min-w-8 items-center justify-center text-text-tertiary hover:text-text-primary disabled:opacity-40 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
-                  >
-                    <ChevronUp className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    ref={(node) => {
-                      const key = `${task.id}:down`;
-                      if (node) moveButtons.current.set(key, node);
-                      else moveButtons.current.delete(key);
-                    }}
-                    aria-label={`Move ${task.title} down`}
-                    disabled={index === todayTasks.length - 1}
-                    onClick={() => moveTask(index, index + 1)}
-                    className="inline-flex min-h-6 min-w-8 items-center justify-center text-text-tertiary hover:text-text-primary disabled:opacity-40 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
-                  >
-                    <ChevronDown className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                  {pinnedIds.has(task.id) && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleUnpin(task)}
+                      aria-label={`Unpin ${task.title}`}
+                      title={
+                        isLocalDueToday(task.due_date)
+                          ? "Unpin. This task is due today, so it stays on Today until it is done or rescheduled."
+                          : "Unpin from Today. The task itself is kept."
+                      }
+                      className="shrink-0"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                      Unpin
+                    </Button>
+                  )}
+                  <div className="flex shrink-0 flex-col">
+                    <button
+                      type="button"
+                      ref={(node) => {
+                        const key = `${task.id}:up`;
+                        if (node) moveButtons.current.set(key, node);
+                        else moveButtons.current.delete(key);
+                      }}
+                      aria-label={`Move ${task.title} up`}
+                      disabled={index === 0}
+                      onClick={() => moveTask(index, index - 1)}
+                      className="inline-flex min-h-6 min-w-8 items-center justify-center text-text-tertiary hover:text-text-primary disabled:opacity-40 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+                    >
+                      <ChevronUp className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      ref={(node) => {
+                        const key = `${task.id}:down`;
+                        if (node) moveButtons.current.set(key, node);
+                        else moveButtons.current.delete(key);
+                      }}
+                      aria-label={`Move ${task.title} down`}
+                      disabled={index === todayTasks.length - 1}
+                      onClick={() => moveTask(index, index + 1)}
+                      className="inline-flex min-h-6 min-w-8 items-center justify-center text-text-tertiary hover:text-text-primary disabled:opacity-40 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+                    >
+                      <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
               </li>
             ))}

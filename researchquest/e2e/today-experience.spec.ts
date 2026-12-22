@@ -1,0 +1,44 @@
+import { expect, test, type Page } from "@playwright/test";
+import { enableDemoMode, gotoDemoView } from "./a11y";
+
+async function openToday(page: Page) {
+  await gotoDemoView(page, "/tasks");
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Today", exact: true }).click();
+  return page.getByRole("region", { name: "Today" });
+}
+
+async function add(today: ReturnType<Page["getByRole"]>, title: string) {
+  await today.getByLabel("Add what you will do today").fill(title);
+  await today.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(today.getByRole("button", { name: `Open task: ${title}` })).toBeVisible();
+}
+
+test.beforeEach(async ({ context }) => {
+  await enableDemoMode(context);
+});
+
+for (const width of [320, 390]) {
+  test(`completion checkboxes have a 44px hit region clear of neighbours at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    const today = await openToday(page);
+    await add(today, "A fairly long task title that has to share its row");
+    const rows = today.locator("ol > li");
+    for (const row of await rows.all()) {
+      const hit = (await row.locator("label").boundingBox())!;
+      expect(hit.width).toBeGreaterThanOrEqual(44);
+      expect(hit.height).toBeGreaterThanOrEqual(44);
+      for (const other of await row.locator("button, [draggable]").all()) {
+        const box = (await other.boundingBox())!;
+        const overlaps = box.x < hit.x + hit.width && hit.x < box.x + box.width &&
+          box.y < hit.y + hit.height && hit.y < box.y + box.height;
+        expect(overlaps).toBe(false);
+      }
+      const bounds = (await row.boundingBox())!;
+      for (const button of await row.locator("button").all()) {
+        const box = (await button.boundingBox())!;
+        expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+      }
+      expect((await row.getByRole("button", { name: /^Open task:/ }).boundingBox())!.width).toBeGreaterThan(60);
+    }
+  });
+}
