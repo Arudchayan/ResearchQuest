@@ -26,7 +26,7 @@ describe("useBibTeXImport file gate (OR-accept)", () => {
     await act(async () => {
       await result.current.handleFileChange(file);
     });
-    expect(result.current.error).not.toBe("Please upload a .bib file.");
+    expect(result.current.error).not.toBe("Please upload a .bib or .ris file.");
     expect(result.current.parsedEntries).toHaveLength(2);
   });
 
@@ -47,7 +47,7 @@ describe("useBibTeXImport file gate (OR-accept)", () => {
     await act(async () => {
       await result.current.handleFileChange(file);
     });
-    expect(result.current.error).toBe("Please upload a .bib file.");
+    expect(result.current.error).toBe("Please upload a .bib or .ris file.");
     expect(result.current.parsedEntries).toHaveLength(0);
   });
 });
@@ -80,7 +80,11 @@ describe("useBibTeXImport retain-on-partial", () => {
   it("clears list on full success, retains + errors on partial (batch)", async () => {
     const onAdd = vi.fn().mockResolvedValue({ id: "x" });
     // Batch reports only 1 of 2 added => partial failure.
-    const onAddBatch = vi.fn().mockResolvedValue([{ id: "p1" }]);
+    const onAddBatch = vi.fn().mockImplementation(async (_drafts, options) => {
+      options.onRow(0, { outcome: "imported", paperId: "p1" });
+      options.onRow(1, { outcome: "failed" });
+      return [{ id: "p1" }];
+    });
     const { result } = renderHook(() => useBibTeXImport(onAdd, onAddBatch));
     const file = makeFile("papers.bib", "", TWO_TITLED);
     await act(async () => {
@@ -93,7 +97,7 @@ describe("useBibTeXImport retain-on-partial", () => {
     // Retained (not cleared) on partial.
     expect(result.current.parsedEntries).toHaveLength(2);
     expect(result.current.error).toBe(
-      "Imported 1 of 2; 1 failed \u2014 failed entries kept in the list."
+      "Imported 1 of 2; 1 failed \u2014 failed entries kept selected."
     );
   });
 

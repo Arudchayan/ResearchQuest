@@ -697,11 +697,7 @@ export function PapersView() {
                   if (paper) changeAddDialog(false);
                   return paper;
                 }}
-                onAddBatch={async (data) => {
-                  const newPapers = await createPapers(data);
-                  if (newPapers.length > 0) changeAddDialog(false);
-                  return newPapers;
-                }}
+                onAddBatch={createPapers}
                 onExistingPaper={() => changeAddDialog(false)}
                 searchByDOI={searchPaperByDOI}
                 searchByQuery={searchPapersByQuery}

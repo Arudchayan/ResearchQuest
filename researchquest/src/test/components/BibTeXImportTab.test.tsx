@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BibTeXImportTab } from "../../components/entities/AddPaperTabs/BibTeXImportTab";
 import type { BibTeXEntry } from "../../utils/bibtexParser";
+import { classifyImportRows } from "../../utils/importPreflight";
 
 const entries: BibTeXEntry[] = [
   { id: "t1", type: "article", title: "Titled Paper", authors: ["Smith, J."] },
@@ -16,7 +17,7 @@ function renderTab(overrides: Partial<Parameters<typeof BibTeXImportTab>[0]> = {
       onImport={vi.fn().mockResolvedValue(undefined)}
       loading={false}
       error=""
-      parsedEntries={entries}
+      rows={classifyImportRows(entries, [])}
       selectedEntryIds={new Set(["t1"])}
       toggleEntrySelection={vi.fn()}
       importProgress={null}
