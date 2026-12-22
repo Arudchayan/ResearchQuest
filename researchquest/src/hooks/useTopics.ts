@@ -1,4 +1,5 @@
 import { logger } from "../utils/logger";
+import { notifyTopicLinksChanged } from "../lib/topicLinkEvents";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
@@ -609,6 +610,7 @@ export function useTopics(
       }
 
       removeTopic(topicId);
+      notifyTopicLinksChanged();
 
       globalLinkCache.forEach((ids, key) => {
         if (key.startsWith(userId + ":") && ids.includes(topicId)) {
@@ -667,6 +669,7 @@ export function useTopics(
       if (!cached.includes(topicId)) {
         globalLinkCache.set(cacheKey, [...cached, topicId]);
       }
+      notifyTopicLinksChanged();
 
       if (!insertedRows || insertedRows.length === 0) {
         toast.info("Already linked to this topic");
@@ -727,6 +730,7 @@ export function useTopics(
           cached.filter((id) => id !== topicId),
         );
       }
+      notifyTopicLinksChanged();
 
       return true;
     },
