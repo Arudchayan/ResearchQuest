@@ -118,7 +118,7 @@ export default defineConfig(({ mode, command }) => {
           manualChunks: {
             'react-vendor': ['react', 'react-dom'],
             'supabase': ['@supabase/supabase-js'],
-            'ui': ['lucide-react', './src/components/ui/FormDialog.tsx', './src/hooks/useUndoDelete.ts', './src/components/ui/CollectionExportMenu.tsx'],
+            'ui': ['lucide-react', './src/components/ui/FormDialog.tsx', './src/hooks/useUndoDelete.ts'],
             'cm-core': ['@codemirror/view', '@codemirror/state', '@uiw/react-codemirror', '@uiw/codemirror-theme-github'],
           },
         },
