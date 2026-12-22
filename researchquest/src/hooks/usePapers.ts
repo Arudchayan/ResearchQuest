@@ -186,6 +186,9 @@ export interface PaperSearchOptions {
   order?: "asc" | "desc";
   /** Results already received; continues the same search. */
   offset?: number;
+  /** Inclusive publication years. */
+  fromYear?: number;
+  toYear?: number;
 }
 
 export interface PaperSearchPage {
@@ -558,6 +561,8 @@ export function usePapers(userId: string | undefined) {
         sort: options.sort,
         order: options.order,
         offset: options.offset,
+        fromYear: options.fromYear,
+        toYear: options.toYear,
       }, signal);
       return { papers: payload?.data ?? [], nextOffset: payload?.nextOffset ?? null };
     },

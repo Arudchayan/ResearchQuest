@@ -143,6 +143,19 @@ async function readCrossrefJson<T>(response: Response): Promise<T> {
   }
 }
 
+/** Inclusive publication-year bounds as a Crossref filter; null if unusable. */
+function publicationFilter(fromYear: unknown, toYear: unknown): string | null {
+  const bounds = [["from-pub-date", fromYear], ["until-pub-date", toYear]] as const;
+  const clauses: string[] = [];
+  for (const [name, year] of bounds) {
+    if (year === undefined || year === null) continue;
+    if (!Number.isInteger(year) || (year as number) < 1000 || (year as number) > 9999) return null;
+    clauses.push(`${name}:${year}`);
+  }
+  if (clauses.length === 2 && (fromYear as number) > (toYear as number)) return null;
+  return clauses.join(",");
+}
+
 function normalizeDoi(doi: string): string {
   let value = doi.trim().toLowerCase();
   value = value.replace(/^https?:\/\/(dx\.)?doi\.org\//, "");
@@ -259,7 +272,7 @@ export async function handleFetchPaper(
       );
     }
 
-    const { doi, query, rows, sort, order, offset = 0 } = await req.json();
+    const { doi, query, rows, sort, order, offset = 0, fromYear, toYear } = await req.json();
 
     if ((doi && typeof doi === 'string' && doi.length > 2000) || (query && typeof query === 'string' && query.length > 2000)) {
       return jsonResponse(
@@ -319,6 +332,21 @@ export async function handleFetchPaper(
         );
       }
       if (offset > 0) params.set("offset", String(offset));
+
+      const filter = publicationFilter(fromYear, toYear);
+      if (filter === null) {
+        return jsonResponse(
+          {
+            error: {
+              code: "INVALID_REQUEST",
+              message: "Publication years must be four digits, with the start no later than the end",
+            },
+          },
+          400,
+          corsHeaders,
+        );
+      }
+      if (filter) params.set("filter", filter);
 
       const allowedSorts = new Set([
         "score",

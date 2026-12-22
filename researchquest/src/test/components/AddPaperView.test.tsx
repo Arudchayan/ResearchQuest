@@ -274,6 +274,28 @@ describe("AddPaperView Component", () => {
       expect(mockSearchByQuery.mock.calls[2]![1]).toMatchObject({ offset: 2, rows: 10 });
     });
 
+    it("sends publication-year bounds and rejects reversed years before searching", async () => {
+      mockSearchByQuery.mockResolvedValue({ papers: [mockCrossrefPaper], nextOffset: null });
+      const user = userEvent.setup();
+      render(
+        <TooltipProvider>
+          <AddPaperView onAdd={mockOnAdd} searchByDOI={mockSearchByDOI} searchByQuery={mockSearchByQuery} />
+        </TooltipProvider>,
+      );
+      await user.click(screen.getByRole("tab", { name: TAB_NAMES.search }));
+      const from = screen.getByLabelText("Published from (year)");
+      await user.type(from, "2021");
+      await user.type(screen.getByLabelText("Published to (year)"), "2018");
+      await user.type(screen.getByLabelText(/search by keywords/i), "bounded{Enter}");
+      expect(screen.getByRole("alert")).toHaveTextContent("The start year is after the end year.");
+      expect(mockSearchByQuery).not.toHaveBeenCalled();
+
+      await user.clear(from);
+      await user.type(from, "2016");
+      await user.type(screen.getByLabelText(/search by keywords/i), "{Enter}");
+      expect(mockSearchByQuery.mock.calls[0]![1]).toMatchObject({ fromYear: 2016, toYear: 2018 });
+    });
+
     it("should handle Enter key for DOI search", async () => {
       mockSearchByDOI.mockResolvedValue(mockCrossrefPaper);
 

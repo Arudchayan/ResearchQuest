@@ -1019,12 +1019,17 @@ const demoFunctions = {
       if (!body.query) {
         return { data: { data: mockPapers[0], error: null }, error: null };
       }
+      const from = Number(body.fromYear) || 0;
+      const to = Number(body.toYear) || 9999;
+      const eligible = mockPapers.filter(
+        ({ publicationDate }) => publicationDate >= from && publicationDate <= to,
+      );
       const offset = Number(body.offset) || 0;
       const next = offset + (Number(body.rows) || 3);
       return {
         data: {
-          data: mockPapers.slice(offset, next),
-          nextOffset: next < mockPapers.length ? next : null,
+          data: eligible.slice(offset, next),
+          nextOffset: next < eligible.length ? next : null,
           error: null,
         },
         error: null,

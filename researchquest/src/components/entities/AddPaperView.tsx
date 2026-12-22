@@ -21,6 +21,7 @@ import {
   PAPER_DOI_ALREADY_IN_LIBRARY,
   parseManualAuthors,
 } from "../../utils/paperUtils";
+import { yearFilterError } from "../../utils/paperYearFilter";
 import { DOISearchTab } from "./AddPaperTabs/DOISearchTab";
 import { KeywordSearchTab } from "./AddPaperTabs/KeywordSearchTab";
 import { ManualEntryTab, type ManualEntryErrors } from "./AddPaperTabs/ManualEntryTab";
@@ -126,6 +127,9 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
   const [resultLimit, setResultLimit] = useState("10");
   const [sortField, setSortField] = useState<"score" | "published" | "created" | "updated">("score");
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
+  const [fromYear, setFromYear] = useState("");
+  const [toYear, setToYear] = useState("");
+  const yearError = yearFilterError({ from: fromYear, to: toYear, undated: "hide" });
 
   // Manual State
   const [manualTitle, setManualTitle] = useState(shareDraft?.title ?? "");
@@ -237,11 +241,14 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
   };
 
   const handleQuerySearchAction = async (query: string) => {
+    if (yearError) return;
     setHasSearchedQuery(true);
     await performQuerySearch(query, {
       rows: parseInt(resultLimit),
       sort: sortField,
       order: sortOrder,
+      ...(fromYear.trim() && { fromYear: Number(fromYear) }),
+      ...(toYear.trim() && { toYear: Number(toYear) }),
     });
   };
 
@@ -536,6 +543,11 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
               setSortField={setSortField}
               sortOrder={sortOrder}
               setSortOrder={setSortOrder}
+              fromYear={fromYear}
+              setFromYear={setFromYear}
+              toYear={toYear}
+              setToYear={setToYear}
+              yearError={yearError}
               isValidUrl={isValidUrl}
             />
           </div>

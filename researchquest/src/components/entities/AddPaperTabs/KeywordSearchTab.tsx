@@ -3,6 +3,7 @@ import { Loader, Search, X, BookOpen, Plus, ExternalLink } from "lucide-react";
 import type { CrossrefPaper } from "../../../types/database";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../../ui/tooltip";
 import { Button } from "../../ui/button";
+import { Input } from "../../ui/input";
 
 interface KeywordSearchTabProps {
   searchQuery: string;
@@ -22,6 +23,11 @@ interface KeywordSearchTabProps {
   setSortField: (val: any) => void;
   sortOrder: string;
   setSortOrder: (val: any) => void;
+  fromYear: string;
+  setFromYear: (val: string) => void;
+  toYear: string;
+  setToYear: (val: string) => void;
+  yearError: string | null;
   isValidUrl: (url: string) => boolean;
 }
 
@@ -43,6 +49,11 @@ export function KeywordSearchTab({
   setSortField,
   sortOrder,
   setSortOrder,
+  fromYear,
+  setFromYear,
+  toYear,
+  setToYear,
+  yearError,
   isValidUrl,
 }: KeywordSearchTabProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -93,7 +104,7 @@ export function KeywordSearchTab({
           </div>
           <button
             type="submit"
-            disabled={loading || !searchQuery.trim()}
+            disabled={loading || !searchQuery.trim() || !!yearError}
             title={!searchQuery.trim() ? "Enter keywords to enable Search." : undefined}
             className="px-6 py-3 bg-primary-500 text-white rounded-lg flex items-center gap-2 hover:bg-primary-600 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2 disabled:opacity-70 disabled:cursor-not-allowed"
           >
@@ -130,6 +141,30 @@ export function KeywordSearchTab({
              </select>
            </div>
         </div>
+        <div className="grid grid-cols-2 gap-3">
+          {([
+            ["from", "Published from (year)", fromYear, setFromYear],
+            ["to", "Published to (year)", toYear, setToYear],
+          ] as const).map(([name, label, value, onChange]) => (
+            <label key={name} className="block text-sm font-medium text-text-secondary">
+              {label}
+              <Input
+                inputMode="numeric"
+                maxLength={4}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                aria-invalid={!!yearError}
+                aria-describedby={yearError ? `years-${idPrefix}` : undefined}
+                className="mt-1 bg-bg-base"
+              />
+            </label>
+          ))}
+        </div>
+        {yearError && (
+          <p id={`years-${idPrefix}`} role="alert" className="text-sm text-destructive">
+            {yearError}
+          </p>
+        )}
       </form>
 
       {searchResults.length > 0 && (

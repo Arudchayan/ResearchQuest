@@ -166,3 +166,37 @@ Deno.test("fetch-paper: offset continues a search and nextOffset marks where it 
     strictEqual(f.calls.length, 0);
   }
 });
+
+Deno.test("fetch-paper: publication years become inclusive provider filters", async () => {
+  // Honors the filter the way Crossref does, so only eligible works come back.
+  const works = [2017, 2018, 2020, 2021].map((year) => ({
+    ...paper,
+    published: { "date-parts": [[year]] },
+  }));
+  const provider = () =>
+    fixture(handleFetchPaper, (url) => {
+      const filter = url.searchParams.get("filter") ?? "";
+      const from = Number(/from-pub-date:(\d+)/.exec(filter)?.[1] ?? 0);
+      const until = Number(/until-pub-date:(\d+)/.exec(filter)?.[1] ?? 9999);
+      const items = works.filter((work) => {
+        const year = work.published["date-parts"][0][0];
+        return year >= from && year <= until;
+      });
+      return Response.json({ message: { items } });
+    });
+  const years = async (body: Record<string, unknown>) => {
+    const response = await provider().send({ query: "fixture", ...body });
+    return (await response.json()).data.map((work: { publicationDate: number }) => work.publicationDate);
+  };
+
+  deepStrictEqual(await years({ fromYear: 2018, toYear: 2020 }), [2018, 2020]);
+  deepStrictEqual(await years({ fromYear: 2020 }), [2020, 2021]);
+  deepStrictEqual(await years({ toYear: 2017 }), [2017]);
+  deepStrictEqual(await years({}), [2017, 2018, 2020, 2021]);
+
+  for (const bounds of [{ fromYear: 2021, toYear: 2018 }, { fromYear: "2018" }, { toYear: 18 }]) {
+    const f = fixture(handleFetchPaper);
+    await assertError(await f.send({ query: "fixture", ...bounds }), 400, "INVALID_REQUEST");
+    strictEqual(f.calls.length, 0);
+  }
+});
