@@ -89,6 +89,10 @@
     "1796913701_api_idempotent_create.sql": {
       "decision": "forward-only",
       "recovery": "Adds the api_idempotency_keys table and api_create_idempotent. Deploy an API gateway that no longer calls it, then drop the function and table in a new forward migration. Rows the function created are user data and stay; the stored keys expire after 24 hours, and dropping them means a retry of a recent create is no longer deduplicated."
+    },
+    "1796913710_global_search_scopes_weights_matched_field.sql": {
+      "decision": "forward-only",
+      "recovery": "Replaces global_search(uuid, text, int) with a version that adds optional scope arguments and a matched_field column; no data is rewritten. To go back, first deploy a client that does not send the scope arguments, then DROP the nine-argument function and recreate the previous three-argument definition and its grants in a new forward migration."
     }
   }
 }
