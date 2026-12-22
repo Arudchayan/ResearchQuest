@@ -94,6 +94,8 @@ vi.mock("../../store/appStore", () => ({
 }));
 vi.mock("../../utils/gamification", () => ({
   XP_REWARDS: { FOCUS_SESSION_MINUTE: 2 },
+  FOCUS_MIN_SESSION_MINUTES: 25,
+  FOCUS_XP_DAILY_CAP: 240,
   // Mirror of the real client gate (sessions below 25 min earn 0 XP).
   xpForFocusSession: (durationMinutes: number) =>
     Number.isFinite(durationMinutes) && durationMinutes >= 25
@@ -1689,5 +1691,14 @@ describe("FocusWorkspace", () => {
     fireEvent.click(screen.getByText("Gym"));
     fireEvent.click(screen.getByText("Start focus"));
     expect(screen.queryByRole("button", { name: "Clear target" })).toBeNull();
+  });
+
+  it("states XP eligibility for the chosen length before starting", () => {
+    render(<FocusWorkspace userId={userId} />);
+    expect(screen.getByRole("button", { name: /15 min.*no XP/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /45 min/ })).not.toHaveTextContent("no XP");
+    expect(screen.getByText(/eligible for completion XP/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /15 min/ }));
+    expect(screen.getByText(/recorded but earn no completion XP/)).toBeInTheDocument();
   });
 });

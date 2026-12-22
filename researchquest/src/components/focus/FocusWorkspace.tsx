@@ -28,6 +28,8 @@ import {
 import type { Note, Paper, Task } from "../../types/database";
 import {
   awardXP,
+  FOCUS_MIN_SESSION_MINUTES,
+  FOCUS_XP_DAILY_CAP,
   notifyGamificationResult,
   xpForFocusSession,
 } from "../../utils/gamification";
@@ -842,7 +844,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                 )}
                 <p id="focus-tips" hidden={!showOnboarding} className="w-full rounded-control bg-bg-elevated p-3 text-small text-text-secondary">
                   Pick one thing to work on. Use a preset or set your own duration.
-                  Open the target in your workspace to take notes. Finish your session to earn XP.
+                  Open the target in your workspace to take notes. Sessions of{" "}
+                  {FOCUS_MIN_SESSION_MINUTES} minutes or more can earn XP.
                 </p>
 
                 <div
@@ -867,9 +870,16 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                         {preset.minutes} min
                       </span>
                       <span>{preset.label}</span>
+                      {preset.minutes < FOCUS_MIN_SESSION_MINUTES && <span>· no XP</span>}
                     </Button>
                   ))}
                 </div>
+
+                <p className="w-full text-center text-small text-text-secondary">
+                  {chosenLength < FOCUS_MIN_SESSION_MINUTES * 60
+                    ? `Runs under ${FOCUS_MIN_SESSION_MINUTES} minutes are recorded but earn no completion XP.`
+                    : `Runs of ${FOCUS_MIN_SESSION_MINUTES}+ minutes are eligible for completion XP, up to ${FOCUS_XP_DAILY_CAP} XP a day.`}
+                </p>
 
                 {nextSessionLength !== null && (
                   <p role="status" className="w-full text-center text-small text-text-secondary">
