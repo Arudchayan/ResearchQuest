@@ -56,7 +56,7 @@ import {
 import { ATLAS_ORIGIN, atlasCourseLabel, atlasCourseSlug, savedAtlasLessonUrl } from "./savedLessonLink";
 import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { useTodayPlanStore } from "../../store/todayPlanStore";
-import { todayKey } from "../../utils/time";
+import { dateInputValue, todayKey } from "../../utils/time";
 
 const NO_PINS: string[] = [];
 
@@ -457,7 +457,7 @@ export function TaskManager() {
     setFormDescription(task.description || "");
     setFormPriority(task.priority);
     setFormCategory((task.category as TaskCategory) || UNASSIGNED);
-    setFormDueDate(task.due_date || "");
+    setFormDueDate(dateInputValue(task.due_date));
     setFormProjectId(task.project_id || "");
   };
 
