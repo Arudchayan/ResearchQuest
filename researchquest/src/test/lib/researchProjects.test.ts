@@ -136,8 +136,8 @@ describe("project and milestone writes", () => {
     await expect(setMilestoneCompleted("owner", milestone, false)).rejects.toThrow("changed");
   });
 
-  it.each([{ data: null, error: { message: "Lost response" } }, new Error("Lost response")])
-    ("reconciles a lost restore reply without issuing an update or another insert: %j", async (lost) => {
+  it.each([{ data: null, error: { message: "Lost response" } }, new Error("Lost response")])(
+    "reconciles a lost restore reply without issuing an update or another insert: %j", async (lost) => {
     const saved = { ...milestone, description: "Keep this", xp_reward: 0, completed_at: null, created_at: "2026-01-01" };
     results.push(lost, { data: saved, error: null });
     await expect(restoreProjectMilestone("owner", saved)).resolves.toBeUndefined();
@@ -149,8 +149,8 @@ describe("project and milestone writes", () => {
 
   it.each([null, { ...milestone, title: "Newer title" }, { ...milestone, user_id: "other" },
     { ...milestone, project_id: "different" }, { ...milestone, completed: true },
-    { ...milestone, description: "New note" }])
-    ("does not report success for an absent or conflicting restore: %j", async (data) => {
+    { ...milestone, description: "New note" }])(
+    "does not report success for an absent or conflicting restore: %j", async (data) => {
       results.push({ data: null, error: { message: "Lost response" } }, { data, error: null });
       await expect(restoreProjectMilestone("owner", milestone)).rejects.toThrow("Could not restore");
       expect(calls.flat().filter(([method]) => ["insert", "update"].includes(method))).toEqual([["insert", milestone]]);
