@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
+  dateInputValue,
   formatDueCaption,
   formatDueDate,
   isOverdue,
@@ -138,5 +139,31 @@ describe("isOverdue local-date semantics", () => {
     expect(isOverdue(null, localTodayNoon())).toBe(false);
     expect(isOverdue("", localTodayNoon())).toBe(false);
     expect(isOverdue("not-a-date", localTodayNoon())).toBe(false);
+  });
+});
+
+describe("due dates stored as UTC midnight", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  // tasks.due_date is TIMESTAMPTZ: "2026-12-25" comes back as UTC midnight.
+  it.each(["America/Los_Angeles", "UTC", "Asia/Tokyo"])("keeps the calendar day in %s", (zone) => {
+    vi.stubEnv("TZ", zone);
+    for (const stored of ["2026-12-25T00:00:00+00:00", "2026-12-25T00:00:00.000Z", "2026-12-25"]) {
+      expect(todayKey(parseDateInput(stored)!)).toBe("2026-12-25");
+      expect(dateInputValue(stored)).toBe("2026-12-25");
+      expect(formatDueDate(stored)).toBe(formatDueDate("2026-12-25"));
+      expect(isOverdue(stored, new Date(2026, 11, 25, 23, 0))).toBe(false);
+      expect(isOverdue(stored, new Date(2026, 11, 26, 0, 30))).toBe(true);
+    }
+  });
+
+  it("still treats a real time of day as an instant", () => {
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    expect(todayKey(parseDateInput("2026-12-25T03:00:00+00:00")!)).toBe("2026-12-24");
+  });
+
+  it("gives a date input an empty value without a date", () => {
+    expect(dateInputValue(null)).toBe("");
+    expect(dateInputValue("nonsense")).toBe("");
   });
 });
