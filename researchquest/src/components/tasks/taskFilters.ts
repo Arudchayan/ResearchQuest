@@ -24,6 +24,11 @@ export const DEFAULT_TASK_FILTERS: TaskFilters = {
   query: "",
 };
 
+export function hasActiveTaskFilters({ status, category, project, course, priorities, query }: TaskFilters): boolean {
+  return status !== "all" || category !== "all" || project !== "all" || course !== "all" ||
+    priorities.length > 0 || query.trim() !== "";
+}
+
 /** Every filter except the text query, which `useFilteredList` applies. */
 export function matchesTaskFilters(task: Task, filters: TaskFilters): boolean {
   const { status, category, project, course, priorities } = filters;

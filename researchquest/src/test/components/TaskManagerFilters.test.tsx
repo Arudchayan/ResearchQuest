@@ -79,3 +79,26 @@ describe("TaskManager priority filter", () => {
     expect(titles()).toEqual(["Task h", "Task l", "Task m"]);
   });
 });
+
+describe("TaskManager completion scope", () => {
+  const A = "11111111-1111-4111-8111-111111111111";
+  const B = "22222222-2222-4222-8222-222222222222";
+
+  it("labels overall totals and follows the project filter with its own", () => {
+    mount([
+      row("a1", { project_id: A, completed: true }),
+      row("a2", { project_id: A, completed: true }),
+      row("b1", { project_id: B }),
+      row("b2", { project_id: B, completed: true }),
+      row("b3", { project_id: B }),
+    ]);
+    expect(screen.getByText("Overall: 3 of 5 tasks completed")).toBeInTheDocument();
+    expect(screen.queryByText(/Shown by filters/)).toBeNull();
+    const project = screen.getByLabelText("Filter by project");
+    fireEvent.change(project, { target: { value: A } });
+    expect(screen.getByText("Shown by filters: 2 of 2 tasks completed")).toBeInTheDocument();
+    fireEvent.change(project, { target: { value: B } });
+    expect(screen.getByText("Shown by filters: 1 of 3 tasks completed")).toBeInTheDocument();
+    expect(screen.getByText("Overall: 3 of 5 tasks completed")).toBeInTheDocument();
+  });
+});

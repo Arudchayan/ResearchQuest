@@ -19,7 +19,7 @@ import { useAppStore } from "../../store/appStore";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { PageHeader } from "../ui/PageHeader";
 import type { TaskFilter, SortOption } from "./taskTypes";
-import { DEFAULT_TASK_FILTERS, matchesTaskFilters, type TaskFilters } from "./taskFilters";
+import { DEFAULT_TASK_FILTERS, hasActiveTaskFilters, matchesTaskFilters, type TaskFilters } from "./taskFilters";
 import { EMPTY_TASK_FORM, taskFormValues, type TaskFormValues } from "./taskForm";
 import { TaskFormFields } from "./TaskFormFields";
 import { TaskToolbar } from "./TaskToolbar";
@@ -464,7 +464,7 @@ export function TaskManager() {
       />
 
       <div className="border-b border-border-subtle bg-bg-surface p-4 sm:p-6">
-        <TaskProgress tasks={tasks} />
+        <TaskProgress tasks={tasks} visible={sortedTasks} filtered={hasActiveTaskFilters(filters)} />
 
         <TaskToolbar
           filters={filters}
