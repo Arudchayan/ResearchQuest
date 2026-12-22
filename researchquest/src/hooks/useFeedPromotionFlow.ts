@@ -39,6 +39,7 @@ export function useFeedPromotionFlow(actions: {
     const request = previewRequest.current;
     const promoted = await actions.promoteFeedItem(promotion.item.id, promotion.target, options);
     if (promoted && request === previewRequest.current) cancelPromotion();
+    return promoted;
   };
 
   return {

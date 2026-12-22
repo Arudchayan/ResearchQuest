@@ -359,13 +359,13 @@ function matchesFilter(
       return typeof actual === "string" && filter.value instanceof RegExp &&
         filter.value.test(actual);
     case "gt":
-      return compareValues(actual, filter.value, filter.column) > 0;
+      return actual != null && compareValues(actual, filter.value, filter.column) > 0;
     case "gte":
-      return compareValues(actual, filter.value, filter.column) >= 0;
+      return actual != null && compareValues(actual, filter.value, filter.column) >= 0;
     case "lt":
-      return compareValues(actual, filter.value, filter.column) < 0;
+      return actual != null && compareValues(actual, filter.value, filter.column) < 0;
     case "lte":
-      return compareValues(actual, filter.value, filter.column) <= 0;
+      return actual != null && compareValues(actual, filter.value, filter.column) <= 0;
     case "is":
       return filter.value == null ? actual == null : actual === filter.value;
     case "in": {
@@ -528,7 +528,12 @@ function splitTopLevel(input: string): string[] {
   let inQuotes = false;
   for (let i = 0; i < input.length; i++) {
     const char = input[i];
-    if (char === '"' && input[i - 1] !== "\\") {
+    // A backslash inside quotes takes the next character with it.
+    if (inQuotes && char === "\\") {
+      current += char + (input[++i] ?? "");
+      continue;
+    }
+    if (char === '"') {
       inQuotes = !inQuotes;
       current += char;
       continue;
@@ -554,7 +559,7 @@ function parsePostgrestValue(raw: string): unknown {
   if (trimmed === "true") return true;
   if (trimmed === "false") return false;
   if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
-    return trimmed.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+    return trimmed.slice(1, -1).replace(/\\(.)/g, "$1");
   }
   return trimmed;
 }
@@ -565,7 +570,7 @@ function parseScalarCondition(raw: string): {
   value: unknown;
 } {
   const match = raw.match(
-    /^([a-zA-Z0-9_]+)\.(eq|neq|lt|lte|gt|gte|is|ilike)\.(.*)$/,
+    /^([a-zA-Z0-9_]+)\.(eq|neq|lt|lte|gt|gte|is|ilike|imatch)\.(.*)$/,
   );
   if (!match) {
     return { column: raw, operator: "eq", value: raw };
@@ -573,7 +578,9 @@ function parseScalarCondition(raw: string): {
   return {
     column: match[1],
     operator: match[2],
-    value: parsePostgrestValue(match[3]),
+    value: match[2] === "imatch"
+      ? new RegExp(String(parsePostgrestValue(match[3])), "i")
+      : parsePostgrestValue(match[3]),
   };
 }
 

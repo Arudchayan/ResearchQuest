@@ -1,166 +1,29 @@
-import { Archive, Inbox, Plus, RefreshCw } from "lucide-react";
+import { Archive, Inbox, Plus, RefreshCw, Rss } from "lucide-react";
 import { useState } from "react";
+import { useFeedItems } from "../../hooks/useFeedItems";
+import { useFeedFilters } from "../../hooks/useFeedFilters";
+import { useFeedPlace } from "../../hooks/useFeedPlace";
 import {
-  FEED_ITEM_STATUSES,
-  FEED_SOURCE_ALL,
-  FEED_SOURCE_UNATTRIBUTED,
-  type FeedSourceFilter,
-  FEED_ITEM_TYPES,
-  type FeedStatusFilter,
-  type FeedTypeFilter,
-  useFeedItems,
-} from "../../hooks/useFeedItems";
+  isInvalidDateRange,
+  isUnfiltered,
+  UNFILTERED,
+} from "../../lib/feedFilters";
 import { useFeedPromotionFlow } from "../../hooks/useFeedPromotionFlow";
 import { useFeedPromotionDestinations } from "../../hooks/useFeedPromotionDestinations";
 import { feedDestinationOf } from "../../lib/feedPromotions";
 import { useFeedLeadCapture } from "../../hooks/useManualFeedLead";
 import { useFeedSources } from "../../hooks/useFeedSources";
 import { useAppStore } from "../../store/appStore";
-import type { FeedSource } from "../../types/database";
-import { cn } from "../../lib/utils";
 import { navigateToView } from "../../lib/softNavigation";
 import { feedSourceAttribution } from "../../utils/feedSources";
 import { Button } from "../ui/button";
 import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
+import { FeedFilterBar } from "./FeedFilterBar";
 import { FeedItemCard } from "./FeedItemCard";
 import { FeedLeadForm } from "./FeedLeadForm";
 import { FeedPromotionDialog } from "./FeedPromotionDialog";
 import { FeedSourcesPanel } from "./FeedSourcesPanel";
-
-const TYPE_LABELS: Record<FeedTypeFilter, string> = {
-  all: "All types",
-  paper: "Papers",
-  job: "Jobs",
-  news: "News",
-  custom: "Custom",
-};
-
-const STATUS_LABELS: Record<FeedStatusFilter, string> = {
-  all: "All statuses",
-  new: "New",
-  triaged: "Triaged",
-  archived: "Archived",
-  promoted: "Promoted",
-};
-
-function FeedSourceFilterSelect({
-  source,
-  sources,
-  onChange,
-}: {
-  source: FeedSourceFilter;
-  sources: readonly Pick<FeedSource, "id" | "name">[];
-  onChange: (next: FeedSourceFilter) => void;
-}) {
-  // A selected source that was just removed stays selectable so the view never
-  // silently widens to another scope.
-  const known =
-    source === FEED_SOURCE_ALL ||
-    source === FEED_SOURCE_UNATTRIBUTED ||
-    sources.some((candidate) => candidate.id === source);
-  return (
-    <div>
-      <h2 className="section-kicker">
-        <label htmlFor="feed-source-filter">Source</label>
-      </h2>
-      <select
-        id="feed-source-filter"
-        aria-label="Filter by source"
-        value={source}
-        onChange={(event) => onChange(event.target.value)}
-        className="mt-2 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
-      >
-        <option value={FEED_SOURCE_ALL}>All sources</option>
-        {sources.map((candidate) => (
-          <option key={candidate.id} value={candidate.id}>
-            {candidate.name}
-          </option>
-        ))}
-        <option value={FEED_SOURCE_UNATTRIBUTED}>Unattributed</option>
-        {!known && <option value={source}>Removed source</option>}
-      </select>
-    </div>
-  );
-}
-
-function FeedFilterBar({
-  type,
-  status,
-  source,
-  sources,
-  onTypeChange,
-  onStatusChange,
-  onSourceChange,
-}: {
-  type: FeedTypeFilter;
-  status: FeedStatusFilter;
-  source: FeedSourceFilter;
-  sources: readonly Pick<FeedSource, "id" | "name">[];
-  onTypeChange: (next: FeedTypeFilter) => void;
-  onStatusChange: (next: FeedStatusFilter) => void;
-  onSourceChange: (next: FeedSourceFilter) => void;
-}) {
-  return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="section-kicker">
-          Type
-        </h2>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {(["all", ...FEED_ITEM_TYPES] as FeedTypeFilter[]).map((filter) => (
-            <button
-              key={filter}
-              type="button"
-              onClick={() => onTypeChange(filter)}
-              className={cn(
-                "rounded-full border px-3 py-1.5 text-small font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus",
-                type === filter
-                  ? "border-accent bg-accent-soft text-accent-strong"
-                  : "border-border-subtle bg-bg-surface text-text-secondary hover:border-border-moderate hover:text-text-primary",
-              )}
-              aria-pressed={type === filter}
-            >
-              {TYPE_LABELS[filter]}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div>
-        <h2 className="section-kicker">
-          Status
-        </h2>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {(["all", ...FEED_ITEM_STATUSES] as FeedStatusFilter[]).map(
-            (filter) => (
-              <button
-                key={filter}
-                type="button"
-                onClick={() => onStatusChange(filter)}
-                className={cn(
-                  "rounded-full border px-3 py-1.5 text-small font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus",
-                  status === filter
-                    ? "border-accent bg-accent-soft text-accent-strong"
-                    : "border-border-subtle bg-bg-surface text-text-secondary hover:border-border-moderate hover:text-text-primary",
-                )}
-                aria-pressed={status === filter}
-              >
-                {STATUS_LABELS[filter]}
-              </button>
-            ),
-          )}
-        </div>
-      </div>
-
-      <FeedSourceFilterSelect
-        source={source}
-        sources={sources}
-        onChange={onSourceChange}
-      />
-    </div>
-  );
-}
 
 function FeedsInboxEmpty({
   filtersNarrowed,
@@ -180,7 +43,7 @@ function FeedsInboxEmpty({
       }
       description={
         filtersNarrowed
-          ? "The inbox may still have items under other types or statuses. New items are not ingested automatically."
+          ? "The inbox may still have items under other filters. New items are not ingested automatically."
           : "Sources are metadata only — nothing arrives on its own. Promote is how feed items become papers, tasks, or notes. The library still works without an inbox."
       }
       action={
@@ -206,10 +69,14 @@ function FeedsInboxEmpty({
 function FeedHeaderActions({
   addingLead,
   onToggleAddLead,
+  showingSources,
+  onToggleSources,
   onRefresh,
 }: {
   addingLead: boolean;
   onToggleAddLead: () => void;
+  showingSources: boolean;
+  onToggleSources: () => void;
   onRefresh: () => void;
 }) {
   const buttonClass =
@@ -225,6 +92,16 @@ function FeedHeaderActions({
         <Plus className="h-4 w-4" aria-hidden="true" />
         Add lead
       </button>
+      <button
+        type="button"
+        onClick={onToggleSources}
+        aria-expanded={showingSources}
+        aria-controls="feed-sources-panel"
+        className={buttonClass}
+      >
+        <Rss className="h-4 w-4" aria-hidden="true" />
+        Manage sources
+      </button>
       <button type="button" onClick={onRefresh} className={buttonClass}>
         <RefreshCw className="h-4 w-4" aria-hidden="true" />
         Refresh
@@ -233,52 +110,49 @@ function FeedHeaderActions({
   );
 }
 
-function FeedArchiveMatching({
-  olderThanDays,
-  onOlderThanDaysChange,
-  invalid,
+function FeedListToolbar({
+  summary,
+  compact,
+  onToggleCompact,
   onArchive,
-  disabled,
+  archiveDisabled,
   archiving,
 }: {
-  olderThanDays: string;
-  onOlderThanDaysChange: (next: string) => void;
-  invalid: boolean;
-  onArchive: () => void;
-  disabled: boolean;
+  summary: string;
+  compact: boolean;
+  onToggleCompact: () => void;
+  /** Null when this view has nothing bulk archive could touch. */
+  onArchive: (() => void) | null;
+  archiveDisabled: boolean;
   archiving: boolean;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <label className="flex items-center gap-1.5 text-caption text-text-secondary">
-        Older than
-        <input
-          type="number"
-          min={1}
-          inputMode="numeric"
-          value={olderThanDays}
-          onChange={(event) => onOlderThanDaysChange(event.target.value)}
-          placeholder="days"
-          aria-label="Archive items older than N days"
-          aria-invalid={invalid}
-          aria-describedby={invalid ? "feed-archive-age-error" : undefined}
-          className="w-16 rounded-lg border border-border-moderate bg-bg-surface px-2 py-1 text-caption text-text-primary shadow-sm"
-        />
-        days
-      </label>
-      <button
-        type="button"
-        onClick={onArchive}
-        disabled={disabled}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1.5 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
-      >
-        <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-        {archiving ? "Archiving…" : "Archive all matching"}
-      </button>
-      {invalid && (
-        <p id="feed-archive-age-error" role="alert" className="basis-full text-caption text-destructive">
-          Enter a whole number of days, 1 or more, or clear the field to archive matching items of any age.
-        </p>
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <p role="status" className="text-small text-text-secondary">{summary}</p>
+        <Button
+          type="button"
+          size="sm"
+          variant={compact ? "secondary" : "outline"}
+          onClick={onToggleCompact}
+          aria-pressed={compact}
+          className="shrink-0 text-small"
+        >
+          Compact layout
+        </Button>
+      </div>
+      {onArchive && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={onArchive}
+          disabled={archiveDisabled}
+          className="text-small"
+        >
+          <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+          {archiving ? "Archiving…" : "Archive all matching"}
+        </Button>
       )}
     </div>
   );
@@ -289,6 +163,7 @@ function FeedItemsFooter({
   hasMore,
   loadingOlder,
   remaining,
+  showEnd,
   onRetry,
   onLoadOlder,
 }: {
@@ -296,6 +171,7 @@ function FeedItemsFooter({
   hasMore: boolean;
   loadingOlder: boolean;
   remaining: number;
+  showEnd: boolean;
   onRetry: () => void;
   onLoadOlder: () => void;
 }) {
@@ -319,6 +195,7 @@ function FeedItemsFooter({
       {hasMore && !error && (
         <button
           type="button"
+          data-feed-end
           onClick={onLoadOlder}
           disabled={loadingOlder}
           className="w-full rounded-xl border border-border-moderate bg-bg-surface px-3 py-2.5 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
@@ -326,37 +203,33 @@ function FeedItemsFooter({
           {loadingOlder ? "Loading older…" : `Load older (${remaining} remaining)`}
         </button>
       )}
+      {showEnd && !hasMore && !error && (
+        <button
+          type="button"
+          data-feed-end
+          onClick={() => document.querySelector<HTMLElement>('[data-feed-bucket][aria-pressed="true"]')?.focus()}
+          className="mx-auto block rounded-md text-caption font-medium text-text-secondary underline underline-offset-4 hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+        >
+          End of list. Back to filters
+        </button>
+      )}
     </>
   );
 }
 
-type OlderThanDays =
-  | { kind: "any" }
-  | { kind: "days"; days: number }
-  | { kind: "invalid" };
-
-/** A blank field means every age; anything else must be a whole number of days >= 1. */
-function parseOlderThanDays(text: string): OlderThanDays {
-  if (text.trim() === "") return { kind: "any" };
-  const parsed = Number(text);
-  return Number.isInteger(parsed) && parsed >= 1
-    ? { kind: "days", days: parsed }
-    : { kind: "invalid" };
-}
-
 export function FeedsView() {
-  const [type, setType] = useState<FeedTypeFilter>("all");
-  const [status, setStatus] = useState<FeedStatusFilter>("new");
-  const [source, setSource] = useState<FeedSourceFilter>(FEED_SOURCE_ALL);
-  const [olderThanDays, setOlderThanDays] = useState("");
   const [compactCards, setCompactCards] = useState(false);
+  const [showingSources, setShowingSources] = useState(false);
   const userId = useAppStore((state) => state.user?.id);
+  const { filters, applied, pending, change, reset } = useFeedFilters(userId);
   const feedSources = useFeedSources(userId);
   const sourcesLoaded = !feedSources.loading && feedSources.error === null;
   const {
     items,
     totalCount,
+    counts,
     loading,
+    loaded,
     loadingOlder,
     hasMore,
     error,
@@ -371,7 +244,15 @@ export function FeedsView() {
     previewFeedPromotion,
     loadOlderFeedItems,
     archiveMatchingFeedItems,
-  } = useFeedItems(userId, { type, status, source });
+  } = useFeedItems(userId, applied);
+  const place = useFeedPlace(JSON.stringify([userId, applied]), {
+    items,
+    loaded,
+    loadingOlder,
+    hasMore,
+    error,
+    loadOlder: loadOlderFeedItems,
+  });
 
   const leadCapture = useFeedLeadCapture(
     userId,
@@ -383,14 +264,21 @@ export function FeedsView() {
     useFeedPromotionFlow({ previewFeedPromotion, promoteFeedItem });
   const missingDestinations = useFeedPromotionDestinations(userId, items);
 
-  const olderThan = parseOlderThanDays(olderThanDays);
-  const handleArchiveAllMatching = () => {
-    if (olderThan.kind === "invalid") return;
-    void archiveMatchingFeedItems(olderThan.kind === "days" ? olderThan.days : null);
-  };
-
   const canArchiveMatching =
-    totalCount > 0 && status !== "archived" && status !== "promoted";
+    totalCount > 0 && applied.status !== "archived" && applied.status !== "promoted";
+  const footer = (
+    <FeedItemsFooter
+      error={error}
+      hasMore={hasMore}
+      loadingOlder={loadingOlder}
+      remaining={totalCount - items.length}
+      showEnd={items.length > 0}
+      onRetry={() => void retryFeedItems()}
+      onLoadOlder={() => void loadOlderFeedItems()}
+    />
+  );
+  const act = (action: (itemId: string) => Promise<unknown>) => (itemId: string) =>
+    place.triage(itemId, () => action(itemId));
 
   return (
     <div className="min-h-full bg-bg-base p-4 sm:p-6 lg:p-8">
@@ -407,6 +295,8 @@ export function FeedsView() {
             <FeedHeaderActions
               addingLead={leadCapture.open}
               onToggleAddLead={() => leadCapture.setOpen((open) => !open)}
+              showingSources={showingSources}
+              onToggleSources={() => setShowingSources((open) => !open)}
               onRefresh={() => void refreshFeedItems()}
             />
           }
@@ -432,53 +322,30 @@ export function FeedsView() {
           />
         )}
 
-        <FeedSourcesPanel feedSources={feedSources} />
+        {/* Hidden rather than unmounted, so a half-typed source survives closing. */}
+        <div id="feed-sources-panel" hidden={!showingSources}>
+          <FeedSourcesPanel feedSources={feedSources} />
+        </div>
 
-        <section
-          className="surface-card p-4 sm:p-5"
-          aria-label="Feed filters"
-        >
-          <FeedFilterBar
-            type={type}
-            status={status}
-            source={source}
-            sources={feedSources.sources}
-            onTypeChange={setType}
-            onStatusChange={setStatus}
-            onSourceChange={setSource}
-          />
-        </section>
+        <FeedFilterBar
+          filters={filters}
+          counts={counts}
+          sources={feedSources.sources}
+          onChange={change}
+          onReset={reset}
+        />
 
         <section aria-label="Feed items">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <p role="status" className="text-small text-text-secondary">
-                {loading
-                  ? "Loading feed items..."
-                  : `${items.length} of ${totalCount} item${totalCount === 1 ? "" : "s"}`}
-              </p>
-              <Button
-                type="button"
-                size="sm"
-                variant={compactCards ? "secondary" : "outline"}
-                onClick={() => setCompactCards((prev) => !prev)}
-                aria-pressed={compactCards}
-                className="shrink-0 text-small"
-              >
-                Compact layout
-              </Button>
-            </div>
-            {canArchiveMatching && (
-              <FeedArchiveMatching
-                olderThanDays={olderThanDays}
-                onOlderThanDaysChange={setOlderThanDays}
-                invalid={olderThan.kind === "invalid"}
-                onArchive={handleArchiveAllMatching}
-                disabled={archiving || loading || olderThan.kind === "invalid"}
-                archiving={archiving}
-              />
-            )}
-          </div>
+          <FeedListToolbar
+            summary={loading
+              ? "Loading feed items..."
+              : `${items.length} of ${totalCount} item${totalCount === 1 ? "" : "s"}`}
+            compact={compactCards}
+            onToggleCompact={() => setCompactCards((prev) => !prev)}
+            onArchive={canArchiveMatching ? () => void archiveMatchingFeedItems() : null}
+            archiveDisabled={archiving || loading || pending || isInvalidDateRange(applied)}
+            archiving={archiving}
+          />
 
           {loading ? (
             <div className="space-y-3" role="status" aria-live="polite">
@@ -488,14 +355,15 @@ export function FeedsView() {
               <span className="sr-only">Loading feeds</span>
             </div>
           ) : items.length === 0 && !error ? (
-            <FeedsInboxEmpty
-              filtersNarrowed={type !== "all" || status !== "all" || source !== FEED_SOURCE_ALL}
-              onShowAll={() => {
-                setType("all");
-                setStatus("all");
-                setSource(FEED_SOURCE_ALL);
-              }}
-            />
+            <div className="space-y-3">
+              <div data-feed-end={hasMore ? undefined : true} tabIndex={-1}>
+                <FeedsInboxEmpty
+                  filtersNarrowed={!isUnfiltered(applied)}
+                  onShowAll={() => change(UNFILTERED)}
+                />
+              </div>
+              {footer}
+            </div>
           ) : (
             <div className="space-y-3">
               {items.map((item) => (
@@ -509,21 +377,14 @@ export function FeedsView() {
                     feedSources.sources,
                     sourcesLoaded,
                   )}
-                  onArchive={archiveFeedItem}
-                  onRestore={restoreFeedItem}
-                  onMarkTriaged={markFeedItemTriaged}
+                  onArchive={act(archiveFeedItem)}
+                  onRestore={act(restoreFeedItem)}
+                  onMarkTriaged={act(markFeedItemTriaged)}
                   destination={feedDestinationOf(item, missingDestinations)}
                   onPromote={(itemId, target) => void requestPromotion({ id: itemId }, target)}
                 />
               ))}
-              <FeedItemsFooter
-                error={error}
-                hasMore={hasMore}
-                loadingOlder={loadingOlder}
-                remaining={totalCount - items.length}
-                onRetry={() => void retryFeedItems()}
-                onLoadOlder={() => void loadOlderFeedItems()}
-              />
+              {footer}
             </div>
           )}
         </section>
@@ -533,7 +394,7 @@ export function FeedsView() {
           key={`${promotion.item.id}:${promotion.target}`}
           preview={promotion}
           busy={isItemBusy(promotion.item.id)}
-          onConfirm={confirmPromotion}
+          onConfirm={(options) => place.triage(promotion.item.id, () => confirmPromotion(options))}
           onClose={cancelPromotion}
         />
       )}
