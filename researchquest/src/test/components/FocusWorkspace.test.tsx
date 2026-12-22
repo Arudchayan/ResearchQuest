@@ -347,6 +347,32 @@ describe("FocusWorkspace", () => {
     expect(await finishRun()).toContain("My Note");
   });
 
+  it("gives one in-app finish signal with no sound, notification or XP", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByRole("button", { name: "Sound on" }));
+    fireEvent.click(screen.getByRole("button", { name: "Notifications on" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Custom duration" }), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+    await act(async () => {
+      vi.advanceTimersByTime(3 * 60 * 1000);
+    });
+
+    expect(playTimerCompleteSound).not.toHaveBeenCalled();
+    expect(showTimerCompleteNotification).not.toHaveBeenCalled();
+    expect(awardXP).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+      "Focus session complete!",
+      { description: "You completed 1 minute of focus." },
+    );
+    expect(supabaseUpsert).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ duration_seconds: 60 }),
+      expect.anything(),
+    );
+    expect(screen.getByText("Session recorded")).toBeInTheDocument();
+  });
+
   it("remount mid-session resumes the live countdown from the deadline", async () => {
     const { unmount } = render(<FocusWorkspace userId={userId} />);
     fireEvent.click(screen.getByText("My Note"));

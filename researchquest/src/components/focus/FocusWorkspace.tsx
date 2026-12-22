@@ -284,6 +284,23 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       showTimerCompleteNotification("Focus session complete!", { body });
     }
 
+    // The one in-app finish signal (sonner announces it): it does not depend on
+    // sound, notification permission, XP, or Focus being the view on screen.
+    const focusedMinutes = Math.floor(completedLength / 60);
+    toast.success("Focus session complete!", {
+      description: `You completed ${focusedMinutes} ${focusedMinutes === 1 ? "minute" : "minutes"} of focus.`,
+      ...(completedTarget?.type === "task"
+        ? {
+            action: {
+              label: "Mark task done?",
+              onClick: () => {
+                void markTaskDone(completedTarget.id);
+              },
+            },
+          }
+        : {}),
+    });
+
     if (userId) {
       const durationMinutes = Math.floor(completedLength / 60);
       // Client mirror of the server focus gate (>= 25 min). The award_xp RPC
@@ -307,19 +324,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
             setRunXp(runId, null);
             logger.error("Failed to award XP", err);
           });
-        toast.success("Focus session complete!", {
-          description: `You completed ${durationMinutes} minutes of focus.`,
-          ...(completedTarget?.type === "task"
-            ? {
-                action: {
-                  label: "Mark task done?",
-                  onClick: () => {
-                    void markTaskDone(completedTarget.id);
-                  },
-                },
-              }
-            : {}),
-        });
       }
 
       const row: FocusSessionRow = {
