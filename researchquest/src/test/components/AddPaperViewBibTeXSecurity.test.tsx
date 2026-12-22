@@ -77,10 +77,10 @@ describe("AddPaperView BibTeX Security", () => {
       </TooltipProvider>,
     );
 
-    const importTab = screen.getByText("Import BibTeX");
+    const importTab = screen.getByText("Import BibTeX / RIS");
     await userEvent.click(importTab);
 
-    const fileInput = screen.getByLabelText(/Upload BibTeX File/i);
+    const fileInput = screen.getByLabelText(/Upload BibTeX or RIS File/i);
     await userEvent.upload(fileInput, file);
 
     // Wait for parsing

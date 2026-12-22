@@ -101,7 +101,7 @@ describe("AddPaperView Security", () => {
     const importTab = screen.getByRole("tab", { name: TAB_NAMES.import });
     await userEvent.click(importTab);
 
-    const fileInput = screen.getByLabelText(/upload bibtex file/i);
+    const fileInput = screen.getByLabelText(/upload bibtex or ris file/i);
 
     // Create a mock large file
     const largeFile = new File(["a"], "large.bib", { type: "text/plain" });

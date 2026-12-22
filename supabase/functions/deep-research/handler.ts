@@ -10,6 +10,13 @@ interface SemanticPaper {
   authors: Array<{ name: string }>;
   fieldsOfStudy: string[] | null;
   externalIds: Record<string, string> | null;
+  venue?: string | null;
+}
+
+/** Inclusive publication years; null is an open bound. */
+interface YearFilter {
+  fromYear: number | null;
+  toYear: number | null;
 }
 
 interface SummaryClaim {
@@ -32,6 +39,12 @@ interface DeepResearchPaper {
   abstractStatus: "full" | "partial" | "missing";
   /** True when this paper was part of the input the summary was written from. */
   usedForSynthesis: boolean;
+  /** The provider's stable identifier, for de-duplication across pages. */
+  sourceKey: string | null;
+  doi: string | null;
+  venue: string | null;
+  /** Every reported author; `authors` keeps only what synthesis accepts back. */
+  allAuthors: string[];
 }
 
 interface DeepResearchResult {
@@ -51,6 +64,11 @@ interface DeepResearchResult {
   claims: SummaryClaim[];
   papers: DeepResearchPaper[];
   synthesisAvailable: boolean;
+  /** The filters this answer was retrieved with. */
+  filters: YearFilter;
+  offset: number;
+  /** Pass back as `offset` for the next page; null when there are no more results. */
+  nextOffset: number | null;
 }
 
 /** A paper the reader picked from a previous search, sent back for synthesis. */
@@ -70,7 +88,7 @@ interface AISynthesisResult {
 }
 
 type SearchOutcome =
-  | { ok: true; papers: SemanticPaper[] }
+  | { ok: true; papers: SemanticPaper[]; nextOffset: number | null }
   | { ok: false; status: number };
 
 /** How much of each abstract synthesis reads. */
@@ -78,6 +96,8 @@ const SYNTHESIS_ABSTRACT_CHARS = 300;
 /** Papers handed to synthesis; also the "used for synthesis" source set shown to the reader. */
 const SYNTHESIS_SOURCE_LIMIT = 6;
 const MAX_RETURNED_PAPERS = 8;
+/** Semantic Scholar rejects searches where offset + limit exceeds 1000. */
+const MAX_OFFSET = 1000 - MAX_RETURNED_PAPERS;
 
 /**
  * One end-to-end budget for the whole request. Each provider stage gets the
@@ -213,9 +233,12 @@ async function searchSemanticScholar(
   fetch: typeof globalThis.fetch,
   readEnv: EdgePaperDependencies["readEnv"],
   timeoutMs: number,
+  { fromYear, toYear }: YearFilter,
+  offset: number,
 ): Promise<SearchOutcome> {
-  const fields = "title,abstract,year,citationCount,authors,fieldsOfStudy,externalIds";
-  const url = `https://api.semanticscholar.org/graph/v1/paper/search?query=${encodeURIComponent(query)}&fields=${fields}&limit=8`;
+  const fields = "title,abstract,year,citationCount,authors,fieldsOfStudy,externalIds,venue";
+  const year = fromYear || toYear ? `&year=${fromYear ?? ""}-${toYear ?? ""}` : "";
+  const url = `https://api.semanticscholar.org/graph/v1/paper/search?query=${encodeURIComponent(query)}&fields=${fields}&limit=${MAX_RETURNED_PAPERS}${year}${offset ? `&offset=${offset}` : ""}`;
 
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -229,9 +252,33 @@ async function searchSemanticScholar(
     console.error(`[RQ] Semantic Scholar returned ${response.status}`);
     return { ok: false, status: response.status };
   }
-  const data = await readProviderJson<{ data?: SemanticPaper[] }>(response);
+  const data = await readProviderJson<{ data?: SemanticPaper[]; next?: number }>(response);
   if (!Array.isArray(data?.data)) return { ok: false, status: 502 };
-  return { ok: true, papers: data.data };
+  const { next } = data;
+  return {
+    ok: true,
+    // The bounds are enforced here too: an undated work cannot be shown to be inside them.
+    papers: data.data.filter((p) =>
+      (fromYear === null || (p.year !== null && p.year >= fromYear)) &&
+      (toYear === null || (p.year !== null && p.year <= toYear))
+    ),
+    nextOffset: typeof next === "number" && next > offset && next <= MAX_OFFSET ? next : null,
+  };
+}
+
+/** Undefined when the request carries an unusable year range. */
+function parseYears(from: unknown, to: unknown): YearFilter | undefined {
+  const bound = (v: unknown) =>
+    v === undefined || v === null
+      ? null
+      : Number.isInteger(v) && (v as number) >= 1000 && (v as number) <= 9999
+      ? v as number
+      : undefined;
+  const fromYear = bound(from);
+  const toYear = bound(to);
+  if (fromYear === undefined || toYear === undefined) return undefined;
+  if (fromYear !== null && toYear !== null && fromYear > toYear) return undefined;
+  return { fromYear, toYear };
 }
 
 function sourceId(index: number): string {
@@ -476,7 +523,7 @@ export async function handleDeepResearch(
 
     // `synthesize: false` searches without AI; `sources` synthesises a screened
     // set without searching again. Neither field: search and synthesise at once.
-    const { query, synthesize, sources } = await req.json();
+    const { query, synthesize, sources, fromYear, toYear, offset = 0 } = await req.json();
     if (!query || typeof query !== "string" || query.trim() === "") {
       return jsonResponse(
         { error: { code: "INVALID_REQUEST", message: "Query is required and must be a non-empty string" } },
@@ -531,6 +578,22 @@ export async function handleDeepResearch(
       );
     }
 
+    const filters = parseYears(fromYear, toYear);
+    if (!filters) {
+      return jsonResponse(
+        { error: { code: "INVALID_REQUEST", message: "Publication years must be four-digit years, from no later than through" } },
+        400,
+        corsHeaders,
+      );
+    }
+    if (!Number.isInteger(offset) || offset < 0 || offset > MAX_OFFSET) {
+      return jsonResponse(
+        { error: { code: "INVALID_REQUEST", message: "Offset is out of range" } },
+        400,
+        corsHeaders,
+      );
+    }
+
     const searchOnly = synthesize === false;
     const reasoningSteps: string[] = [];
 
@@ -540,6 +603,8 @@ export async function handleDeepResearch(
       fetch,
       readEnv,
       Math.max(1, Math.min(RETRIEVAL_TIMEOUT_MS, remainingMs() - RESPONSE_MARGIN_MS)),
+      filters,
+      offset,
     );
     const retrievedAt = new Date().toISOString();
 
@@ -647,6 +712,9 @@ export async function handleDeepResearch(
       },
       claims,
       synthesisAvailable: Boolean(openaiKey),
+      filters,
+      offset,
+      nextOffset: search.nextOffset,
       papers: papers.map((p, i) => ({
         id: sourceId(i),
         title: p.title,
@@ -661,6 +729,10 @@ export async function handleDeepResearch(
           ? `https://www.semanticscholar.org/paper/${encodeURIComponent(p.paperId)}`
           : null,
         usedForSynthesis: !searchOnly && i < sourceSet.length,
+        sourceKey: p.paperId || null,
+        doi: p.externalIds?.DOI || null,
+        venue: p.venue || null,
+        allAuthors: p.authors?.slice(0, 100).map((a) => a.name) ?? [],
       })),
     };
 

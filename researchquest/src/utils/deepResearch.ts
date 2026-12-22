@@ -8,6 +8,16 @@ export interface DeepResearchPaper {
   url?: string | null;
   abstractStatus?: "full" | "partial" | "missing";
   usedForSynthesis?: boolean;
+  /** Absent from search services that predate paging. */
+  sourceKey?: string | null;
+  doi?: string | null;
+  venue?: string | null;
+  allAuthors?: string[];
+}
+
+export interface YearFilter {
+  fromYear: number | null;
+  toYear: number | null;
 }
 
 export interface DeepResearchClaim {
@@ -35,6 +45,13 @@ export interface DeepResearchData {
   papers?: DeepResearchPaper[];
   /** Whether the server can synthesise a screened source set. */
   synthesisAvailable?: boolean;
+  /** Echoed by the server; absent when it cannot filter or page. */
+  filters?: YearFilter;
+  offset?: number;
+  nextOffset?: number | null;
+  /** The range the reader asked for, and what each loaded page added. */
+  requested?: Partial<YearFilter>;
+  pages?: { offset: number; retrievedAt: string; sourceIds: string[] }[];
   /** Set when the reader screened the search results before saving. */
   screening?: { returned: number };
 }
@@ -81,6 +98,14 @@ export function buildReviewDraft(
   };
 }
 
+/** The effective year range in words, or "" for none. */
+export function formatYears(filters: Partial<YearFilter> | undefined): string {
+  const { fromYear, toYear } = filters ?? {};
+  if (fromYear && toYear) return `published ${fromYear}–${toYear}`;
+  if (fromYear) return `published ${fromYear} or later`;
+  return toYear ? `published ${toYear} or earlier` : "";
+}
+
 export const DEEP_RESEARCH_HEADING = "### Deep Research Insights";
 const PROVENANCE_PREFIX = "**Provenance:** ";
 
@@ -92,7 +117,7 @@ const PROVENANCE_LABELS = {
 
 export type ResearchProvenanceKind = keyof typeof PROVENANCE_LABELS | "unknown";
 
-function provenanceText(provenance: DeepResearchProvenance): string {
+function provenanceText(provenance: DeepResearchProvenance, years: string): string {
   const provider =
     provenance.mode === "ai" && provenance.synthesisProvider
       ? ` (${provenance.synthesisProvider})`
@@ -101,7 +126,7 @@ function provenanceText(provenance: DeepResearchProvenance): string {
     provenance.mode === "demo"
       ? ""
       : ` · ${provenance.retrievalProvider} results retrieved ${provenance.retrievedAt}`;
-  return `${PROVENANCE_LABELS[provenance.mode]}${provider}${source}`;
+  return `${PROVENANCE_LABELS[provenance.mode]}${provider}${source}${years && ` · ${years}`}`;
 }
 
 function citationFor(id: string, papers: DeepResearchPaper[]): string {
@@ -145,7 +170,7 @@ export function evidenceBasis(papers: DeepResearchPaper[]): string {
 export function formatDeepResearchBlock(result: DeepResearchData): string {
   const papers = result.papers ?? [];
   const provenance = result.provenance
-    ? provenanceText(result.provenance)
+    ? provenanceText(result.provenance, formatYears(result.filters))
     : "Provenance unavailable";
 
   const claimLines = result.claims?.length

@@ -959,7 +959,7 @@ describe("AddPaperView Component", () => {
       const importTab = screen.getByRole("tab", { name: TAB_NAMES.import });
       await userEvent.click(importTab);
 
-      expect(screen.getByText(/upload bibtex file/i)).toBeInTheDocument();
+      expect(screen.getByText(/upload bibtex or ris file/i)).toBeInTheDocument();
     });
 
     it("should handle file upload and parsing", async () => {
@@ -985,7 +985,7 @@ describe("AddPaperView Component", () => {
         value: async () => fileContent,
       });
 
-      const input = screen.getByLabelText(/upload bibtex file/i);
+      const input = screen.getByLabelText(/upload bibtex or ris file/i);
       await userEvent.upload(input, file);
 
       await waitFor(() => {
@@ -1019,7 +1019,7 @@ describe("AddPaperView Component", () => {
         value: async () => fileContent,
       });
 
-      const input = screen.getByLabelText(/upload bibtex file/i);
+      const input = screen.getByLabelText(/upload bibtex or ris file/i);
       await userEvent.upload(input, file);
 
       await waitFor(() => {

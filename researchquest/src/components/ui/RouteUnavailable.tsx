@@ -3,7 +3,7 @@ import { navigateToView } from "../../lib/softNavigation";
 import { useRouteLookupStore } from "../../store/routeLookupStore";
 import { Button } from "./button";
 
-const NOUNS = { note: "Note", paper: "Paper", idea: "Idea" } as const;
+const NOUNS = { note: "Note", paper: "Paper", idea: "Idea", topic: "Topic" } as const;
 
 /** The shared wording for a deep link whose record could not be read. */
 export function UnavailableMessage({ noun, hint }: { readonly noun: keyof typeof NOUNS; readonly hint?: string }) {
@@ -13,6 +13,18 @@ export function UnavailableMessage({ noun, hint }: { readonly noun: keyof typeof
       <p className="mt-2 text-small text-text-secondary">
         This {noun} was removed or you don’t have access to it.{hint && ` ${hint}`}
       </p>
+    </div>
+  );
+}
+
+/** A missing bookmark's wording and its way back to the list. */
+export function UnavailableBanner({ noun, onBack, className = "mb-4" }: { readonly noun: "paper" | "idea" | "topic"; readonly onBack: () => void; readonly className?: string }) {
+  return (
+    <div className={`flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-card border border-border-moderate bg-bg-elevated p-4 ${className}`}>
+      <UnavailableMessage noun={noun} />
+      <Button type="button" variant="outline" onClick={onBack}>
+        Back to {noun}s
+      </Button>
     </div>
   );
 }
@@ -28,19 +40,14 @@ export function RouteUnavailableBanner({ resource, hasSelection, className = "mb
   if (!unavailable || hasSelection) return null;
 
   return (
-    <div className={`flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-card border border-border-moderate bg-bg-elevated p-4 ${className}`}>
-      <UnavailableMessage noun={resource === "papers" ? "paper" : "idea"} />
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => {
-          setUnavailable(null);
-          navigateToView(resource, `/${resource}`);
-          document.getElementById("main-content")?.focus({ preventScroll: true });
-        }}
-      >
-        Back to {resource}
-      </Button>
-    </div>
+    <UnavailableBanner
+      noun={resource === "papers" ? "paper" : "idea"}
+      className={className}
+      onBack={() => {
+        setUnavailable(null);
+        navigateToView(resource, `/${resource}`);
+        document.getElementById("main-content")?.focus({ preventScroll: true });
+      }}
+    />
   );
 }
