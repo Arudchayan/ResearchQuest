@@ -3,6 +3,9 @@ import * as TooltipPrimitive from "@radix-ui/react-tooltip"
 
 import { cn } from "../../lib/utils"
 
+// package.json pins this package's dismissable layer to its own copy. Sharing
+// the dialogs' copy would put an open tooltip on top of their layer stack, so
+// Escape would close only the tooltip and a dialog would need a second press.
 const TooltipProvider = TooltipPrimitive.Provider
 
 const Tooltip = TooltipPrimitive.Root
