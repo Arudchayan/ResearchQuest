@@ -22,6 +22,7 @@ import { useShallow } from "zustand/react/shallow";
 import { getTopN } from "../../utils/collections";
 import { RELATED_RETRY_CLASS, RelatedRecordLink } from "./RelatedRecordLink";
 import { useOpenRecord } from "./useOpenRecord";
+import { navigateToView } from "../../lib/softNavigation";
 import { resolveViewedEntity } from "../../lib/viewedEntity";
 
 const RELATED_TYPE_PLURAL = {
