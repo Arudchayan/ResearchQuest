@@ -85,8 +85,16 @@ for (const width of [390, 1280]) {
       const stored = await read();
       expect(stored.projects).toHaveLength(1);
       expect(stored.projects[0]).toMatchObject({ id: snapshot.project.id, name });
-      const withoutTimestamp = ({ updated_at: _updated, ...row }: Record<string, unknown>) => row;
-      expect(stored.milestones.map(withoutTimestamp)).toEqual(snapshot.milestones.map(withoutTimestamp));
+      // Demo storage materializes SQL NULLs when restore reads projected rows.
+      // Normalize only those optional fields, preserving IDs and non-null values.
+      const persistedMilestone = ({ updated_at: _updated, ...row }: Record<string, unknown>) => ({
+        ...row,
+        description: row.description ?? null,
+        completed: row.completed ?? null,
+        completed_at: row.completed_at ?? null,
+        xp_reward: row.xp_reward ?? null,
+      });
+      expect(stored.milestones.map(persistedMilestone)).toEqual(snapshot.milestones.map(persistedMilestone));
     });
   }
 }
