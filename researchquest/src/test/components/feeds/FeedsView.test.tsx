@@ -369,4 +369,17 @@ describe("FeedsView", () => {
     await user.click(screen.getByRole("button", { name: /retry/i }));
     expect(hookState.retryFeedItems).toHaveBeenCalledTimes(1);
   });
+
+  it("switches to the compact layout and keeps the card actions", async () => {
+    const user = userEvent.setup();
+    render(<FeedsView />);
+    const toggle = screen.getByRole("button", { name: "Compact layout" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: `Archive ${orphanItem.title}` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `Promote ${orphanItem.title} to Paper` })).toBeInTheDocument();
+    expect(screen.getByText("new")).toBeInTheDocument();
+  });
 });
