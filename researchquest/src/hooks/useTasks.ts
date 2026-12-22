@@ -164,6 +164,8 @@ function normalizeDate(value: string): string {
   return normalized ? todayKey(normalized) : value;
 }
 
+export const completionToastId = (taskId: string | undefined) => `task-completed-${taskId}`;
+
 const TASK_ERROR_MESSAGE: Record<string, string> = {
   create: "Failed to create task. Please try again.",
   update: "Failed to update task. Please try again.",
@@ -263,7 +265,8 @@ export function useTasks(
     afterUpdateSuccess: (uid, payload, snapshot) => {
       // XP + celebration only when completing, not un-completing
       if (payload.completed && !snapshot?.completed) {
-        toast.success("Task completed! 🎉");
+        // The id lets a view replace this toast (Today adds Undo to it).
+        toast.success("Task completed! 🎉", { id: completionToastId(snapshot?.id) });
         awardXPAndNotify(uid, XP_REWARDS.COMPLETE_TASK, "complete_task");
       }
     },

@@ -22,8 +22,17 @@ WHERE schemaname = 'public'
 ORDER BY tablename, policyname;
 ```
 
-Expected result: **zero rows** (or only rows with a linked waiver comment).
+Expected result: **zero rows** (or only rows with a documented waiver).
 If `topics` rows appear, re-apply the owner-scoped policies before releasing.
+
+Produce the release receipt instead of eyeballing the query: from
+`researchquest/`, run `pnpm run check:policy-receipt -- --database-url "$READ_ONLY_URL"`
+against staging (it runs the query above in a READ ONLY transaction). Waivers
+live in `supabase/policy-waivers.json` with an owner and an expiry; an expired
+waiver or any unwaived policy fails the receipt. See `docs/schema-operations.md`.
+
+Release preparation also runs `pnpm run check:migration-recovery -- --strict`
+(every migration links a rollback or names its forward-only recovery).
 
 ## `api_keys` RLS intent (PR20-83)
 
