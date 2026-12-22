@@ -265,6 +265,15 @@ export async function deleteProjectMilestone(owner: string, milestone: ProjectMi
 export async function restoreProjectMilestone(owner: string, milestone: ProjectMilestone) {
   requireEditing(owner);
   if (milestone.user_id !== owner) throw new Error("Project editing isn’t available in this workspace.");
-  const { error } = await supabase.from("research_milestones").insert(milestone);
-  if (error) throw new Error("Could not restore the milestone.");
+  try {
+    if (!(await supabase.from("research_milestones").insert(milestone)).error) return;
+  } catch {
+    // The insert may have committed even though its reply was lost.
+  }
+  const { data, error } = await supabase.from("research_milestones").select(MILESTONE_COLUMNS)
+    .eq("id", milestone.id).eq("user_id", owner).eq("project_id", milestone.project_id).maybeSingle();
+  if (error || !data || !(MILESTONE_COLUMNS.split(",") as Array<keyof ProjectMilestone>).every((key) =>
+    (data[key] ?? null) === (milestone[key] ?? null))) {
+    throw new Error("Could not restore the milestone.");
+  }
 }
