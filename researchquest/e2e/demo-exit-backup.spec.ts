@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
@@ -32,7 +33,12 @@ test("a changed demo workspace offers a backup and cancel keeps the record and r
   await page.getByRole("button", { name: "Exit demo" }).click();
   const download = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Download backup and exit" }).click();
-  expect((await download).suggestedFilename()).toMatch(/^researchquest_backup_/);
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^researchquest_backup_projects_/);
+  const backup = JSON.parse(await readFile(await file.path(), "utf8"));
+  expect(backup.topics.map((topic: { name: string }) => topic.name)).toContain("Keep this topic");
+  expect(backup.researchProjects.length).toBeGreaterThan(0);
+  expect(backup.researchGoals.length).toBeGreaterThan(0);
 });
 
 test("blocked storage shows the in-memory-only warning and clears after a verified write", async ({ page }) => {

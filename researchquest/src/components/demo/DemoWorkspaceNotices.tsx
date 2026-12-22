@@ -7,15 +7,26 @@ import {
   getDemoStorageStatus,
   subscribeDemoStorage,
 } from "../../lib/demoSupabase";
-import { disableDemoModeAndReload, isDemoMode } from "../../lib/supabase";
-import { downloadClearBackup } from "../../utils/clearBackup";
+import { disableDemoModeAndReload, isDemoMode, supabase } from "../../lib/supabase";
+import { exportData, type ExportData } from "../../utils/export";
 
 const useDemoStorage = () => useSyncExternalStore(subscribeDemoStorage, getDemoStorageStatus);
 
+/** The same full-workspace export Settings offers, so goals and projects are kept too. */
 async function saveDemoBackup(): Promise<string | null> {
   try {
-    await downloadClearBackup(DEMO_USER_ID);
-    return null;
+    const [snapshot, profile] = await Promise.all([
+      supabase.rpc("research_clear_snapshot"),
+      supabase.from("user_profiles").select("*").eq("id", DEMO_USER_ID).maybeSingle(),
+    ]);
+    const rows = (snapshot.data as { rows?: Pick<ExportData, "notes" | "papers" | "ideas" | "tasks" | "topics"> } | null)?.rows;
+    if (snapshot.error || profile.error || !rows) throw new Error("Could not read a complete backup.");
+    const { notes, papers, ideas, tasks, topics } = rows;
+    const { unverified } = await exportData({
+      userId: DEMO_USER_ID, completeWorkspace: true, includeResearchGoals: true,
+      user: profile.data, notes, papers, ideas, tasks, topics,
+    });
+    return unverified ? "Research goals could not be included." : null;
   } catch (error) {
     return error instanceof Error ? error.message : "Could not create the backup.";
   }
@@ -93,7 +104,7 @@ export function DemoExitButton() {
         onClose={() => setOpen(false)}
         onConfirm={() => void saveAndExit()}
         title="Save your demo changes before leaving?"
-        message="You changed the demo workspace. Leaving removes it from this browser. Download a backup to keep your changes, or exit without one."
+        message="You changed the demo workspace. Leaving removes it from this browser. Download a backup to keep your research records, goals and projects (feeds and focus history are not included), or exit without one."
         confirmText="Download backup and exit"
         cancelText="Stay in demo"
         variant="warning"

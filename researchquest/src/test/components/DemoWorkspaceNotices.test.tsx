@@ -13,8 +13,15 @@ vi.mock("../../lib/demoSupabase", () => ({
   subscribeDemoStorage: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
   dismissDemoRecoveryNotice: () => update({ recovered: [] }),
 }));
-vi.mock("../../lib/supabase", () => ({ isDemoMode: true, disableDemoModeAndReload: exit }));
-vi.mock("../../utils/clearBackup", () => ({ downloadClearBackup: backup }));
+vi.mock("../../lib/supabase", () => ({
+  isDemoMode: true,
+  disableDemoModeAndReload: exit,
+  supabase: {
+    rpc: async () => ({ data: { rows: { notes: [], papers: [], ideas: [], tasks: [], topics: [] } }, error: null }),
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: "demo" }, error: null }) }) }) }),
+  },
+}));
+vi.mock("../../utils/export", () => ({ exportData: backup }));
 
 function update(patch: Partial<typeof status.current>) {
   act(() => {
@@ -55,9 +62,10 @@ describe("demo exit", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was discarded");
     expect(exit).not.toHaveBeenCalled();
 
-    backup.mockResolvedValueOnce({});
+    backup.mockResolvedValueOnce({ unverified: false });
     fireEvent.click(screen.getByRole("button", { name: "Download backup and exit" }));
     await waitFor(() => expect(exit).toHaveBeenCalledWith("/"));
+    expect(backup).toHaveBeenLastCalledWith(expect.objectContaining({ completeWorkspace: true, includeResearchGoals: true }));
   });
 
   it("can discard explicitly", () => {
