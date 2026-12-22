@@ -9,6 +9,31 @@ import { projectLabel } from "./taskProjects";
 import { CATEGORIES, INBOX_FILTER, PRIORITIES } from "./taskTypes";
 import type { CategoryFilter, SortOption, TaskFilter } from "./taskTypes";
 
+const SELECT = "min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0";
+
+function DueFilter({ filters, onChange }: Pick<TaskToolbarProps, "filters" | "onChange">) {
+  return (
+    <>
+      <select
+        aria-label="Filter by due date"
+        value={filters.due}
+        onChange={(e) => onChange({ due: e.target.value as TaskFilters["due"] })}
+        className={SELECT}
+      >
+        <option value="any">Any due date</option>
+        <option value="none">No due date</option>
+        <option value="range">Due between…</option>
+      </select>
+      {filters.due === "range" && ([["dueFrom", "Due from"], ["dueTo", "Due to"]] as const).map(([field, label]) => (
+        <label key={field} className="flex items-center gap-2 text-small text-text-tertiary">
+          {label}
+          <input type="date" value={filters[field]} onChange={(e) => onChange({ [field]: e.target.value })} className={SELECT} />
+        </label>
+      ))}
+    </>
+  );
+}
+
 interface TaskToolbarProps {
   filters: TaskFilters;
   onChange: (patch: Partial<TaskFilters>) => void;
@@ -21,10 +46,16 @@ interface TaskToolbarProps {
   onGroupByChange: (groupBy: TaskGrouping) => void;
   compact: boolean;
   onCompactChange: (compact: boolean) => void;
+  /** Set only when something differs from the default view. */
+  onReset?: (() => void) | undefined;
 }
 
-export function TaskToolbar({ filters, onChange, projectIds, projectNames, courseCounts, sort, onSortChange, groupBy, onGroupByChange, compact, onCompactChange }: TaskToolbarProps) {
+export function TaskToolbar({ filters, onChange, projectIds, projectNames, courseCounts, sort, onSortChange, groupBy, onGroupByChange, compact, onCompactChange, onReset }: TaskToolbarProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
+  // A remembered choice that no task uses now stays listed, so the control never misreports it.
+  const projects = filters.project === "all" || projectIds.includes(filters.project) ? projectIds : [...projectIds, filters.project];
+  const courses = filters.course === "all" || courseCounts.some(([slug]) => slug === filters.course)
+    ? courseCounts : [...courseCounts, [filters.course, 0] as const];
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-2" aria-label="Task status filters">
@@ -68,7 +99,7 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
         </div>
       </div>
 
-      <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-center">
+      <div className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="task-filter-category" className="sr-only">
             Filter by category
@@ -77,7 +108,7 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
             id="task-filter-category"
             value={filters.category}
             onChange={(e) => onChange({ category: e.target.value as CategoryFilter })}
-            className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
+            className={SELECT}
           >
             <option value="all">All categories</option>
             <option value={INBOX_FILTER}>Inbox</option>
@@ -88,7 +119,7 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
             ))}
           </select>
           {/* Hidden until a task carries a project. */}
-          {projectIds.length > 0 && (
+          {projects.length > 0 && (
             <>
               <label htmlFor="task-filter-project" className="sr-only">
                 Filter by project
@@ -97,10 +128,10 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
                 id="task-filter-project"
                 value={filters.project}
                 onChange={(e) => onChange({ project: e.target.value })}
-                className="min-h-11 max-w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus sm:max-w-56 md:min-h-0"
+                className={`${SELECT} max-w-full sm:max-w-56`}
               >
                 <option value="all">All projects</option>
-                {projectIds.map((id) => (
+                {projects.map((id) => (
                   <option key={id} value={id}>
                     {projectLabel(projectNames, id)}
                   </option>
@@ -108,7 +139,7 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
               </select>
             </>
           )}
-          {courseCounts.length > 0 && (
+          {courses.length > 0 && (
             <>
               <label htmlFor="task-filter-course" className="sr-only">
                 Filter by course
@@ -117,10 +148,10 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
                 id="task-filter-course"
                 value={filters.course}
                 onChange={(e) => onChange({ course: e.target.value })}
-                className="min-h-11 max-w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus sm:max-w-56 md:min-h-0"
+                className={`${SELECT} max-w-full sm:max-w-56`}
               >
                 <option value="all">All courses</option>
-                {courseCounts.map(([slug, count]) => (
+                {courses.map(([slug, count]) => (
                   <option key={slug} value={slug}>
                     {atlasCourseLabel(slug)} ({count})
                   </option>
@@ -128,9 +159,10 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
               </select>
             </>
           )}
+          <DueFilter filters={filters} onChange={onChange} />
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="relative min-w-0 flex-1 sm:min-w-64">
             <label htmlFor="task-search-input" className="sr-only">
               Search tasks
@@ -175,7 +207,7 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
               id="task-sort"
               value={sort}
               onChange={(event) => onSortChange(event.target.value as SortOption)}
-              className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
+              className={SELECT}
             >
               <option value="due_date">Due date</option>
               <option value="priority">Priority</option>
@@ -192,7 +224,7 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
                 id="task-group"
                 value={groupBy}
                 onChange={(event) => onGroupByChange(event.target.value as TaskGrouping)}
-                className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
+                className={SELECT}
               >
                 <option value="none">Nothing</option>
                 <option value="category">Category</option>
@@ -210,6 +242,7 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
             >
               Compact layout
             </Button>
+            {onReset && <Button type="button" size="sm" variant="ghost" onClick={onReset} className="text-small">Reset view</Button>}
           </div>
         </div>
       </div>

@@ -1,17 +1,27 @@
-import { useCallback } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { CheckCircle2, Plus } from "lucide-react";
 import { Button } from "../ui/button";
 import { EmptyState } from "../ui/EmptyState";
 import type { Task } from "../../types/database";
 import { TaskCard } from "./TaskCard";
 import type { TaskCardProps } from "./TaskCard";
-import { groupTasks, type TaskGrouping } from "./taskGroups";
+import { PAGE_SIZE, type TaskSection } from "./taskGroups";
 import { useListFocusHandoff } from "./useListFocusHandoff";
 
 export type TaskListProps = Pick<TaskCardProps,
   "onToggleComplete" | "onEdit" | "onDuplicate" | "onDelete" | "onFocus" | "onAssignCategory" | "onPinToday" | "compact"> & {
+  /** Every card on screen, `extra` included. */
   tasks: Task[];
-  groupBy: TaskGrouping;
+  sections: TaskSection[];
+  /** How many tasks match, listed or not. */
+  total: number;
+  onShowMore: (limit: number) => void;
+  /** The opened task when it is not among the listed rows, shown above them. */
+  extra?: Task | undefined;
+  extraHidden: boolean;
+  /** The opened task when a filter keeps it off screen. */
+  hiddenTask?: Task | undefined;
+  onReveal: (id: string | null) => void;
   query: string;
   selectedTaskId: string | null;
   pinnedTodayIds: readonly string[];
@@ -22,7 +32,7 @@ export type TaskListProps = Pick<TaskCardProps,
   onClearFilters?: (() => void) | undefined;
 };
 
-export function TaskList({ tasks, groupBy, query, selectedTaskId, pinnedTodayIds, hasSyncError, onNewTask, onClearFilters, onDelete, ...cardProps }: TaskListProps) {
+export function TaskList({ tasks, sections, total, onShowMore, extra, extraHidden, hiddenTask, onReveal, query, selectedTaskId, pinnedTodayIds, hasSyncError, onNewTask, onClearFilters, onDelete, ...cardProps }: TaskListProps) {
   // Scrolls the deep-linked (selected) task card into view whenever it is
   // attached to the list — covers both initial navigation and re-appearing
   // after a filter/search change. Stable callback: only fires on attach.
@@ -30,6 +40,20 @@ export function TaskList({ tasks, groupBy, query, selectedTaskId, pinnedTodayIds
     el?.scrollIntoView({ block: "nearest" });
   }, []);
   const { containerRef, remember } = useListFocusHandoff(tasks);
+
+  // After "show more", keyboard focus continues at the first of the new rows.
+  const listed = sections.reduce((sum, section) => sum + section.tasks.length, 0);
+  const focusFromRef = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const from = focusFromRef.current;
+    if (from === null) return;
+    focusFromRef.current = null;
+    containerRef.current?.querySelectorAll<HTMLElement>("[data-task-list] [data-task-action=\"toggle\"]")[from]?.focus();
+  }, [listed, containerRef]);
+  const showMore = (limit: number) => {
+    focusFromRef.current = listed;
+    onShowMore(limit);
+  };
 
   const card = (task: Task, titleAs: "h2" | "h3") => {
     const isSelected = selectedTaskId != null && task.id === selectedTaskId;
@@ -53,7 +77,7 @@ export function TaskList({ tasks, groupBy, query, selectedTaskId, pinnedTodayIds
   };
 
   const content = () => {
-    if (tasks.length === 0) return hasSyncError ? null : (
+    if (total === 0) return hasSyncError ? null : (
       <EmptyState
         className="min-h-64 py-16"
         icon={<CheckCircle2 className="h-6 w-6" />}
@@ -81,26 +105,48 @@ export function TaskList({ tasks, groupBy, query, selectedTaskId, pinnedTodayIds
       />
     );
 
-    if (groupBy === "none") {
-      return <div className="space-y-3">{tasks.map((task) => card(task, "h2"))}</div>;
-    }
-
     return (
-      <div className="space-y-6">
-        {groupTasks(tasks, groupBy).map((group) => (
-          <section key={group.label} aria-label={group.label} className="space-y-3">
+      <div className="space-y-6" data-task-list>
+        {sections.map(({ label, count, tasks: rows }) => label ? (
+          <section key={label} aria-label={label} className="space-y-3">
             <h2 className="font-serif text-body-lg font-semibold text-text-primary">
-              {group.label} <span className="font-mono text-small font-normal text-text-tertiary">({group.tasks.length})</span>
+              {label} <span className="font-mono text-small font-normal text-text-tertiary">({count})</span>
             </h2>
-            {group.tasks.map((task) => card(task, "h3"))}
+            {rows.map((task) => card(task, "h3"))}
           </section>
+        ) : (
+          <div key="" className="space-y-3">{rows.map((task) => card(task, "h2"))}</div>
         ))}
+        {listed < total && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <p className="w-full text-center text-small text-text-secondary">Showing {listed} of {total} tasks</p>
+            <Button type="button" variant="outline" onClick={() => showMore(listed + PAGE_SIZE)}>
+              Show {Math.min(PAGE_SIZE, total - listed)} more
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => showMore(total)}>Show all</Button>
+          </div>
+        )}
       </div>
     );
   };
 
   return (
     <div ref={containerRef} onClickCapture={remember} onChangeCapture={remember}>
+      {hiddenTask && (
+        <div role="status" className="mb-3 flex flex-wrap items-center gap-2 text-small text-text-secondary">
+          <span className="min-w-0 wrap-break-word">“{hiddenTask.title}” is hidden by your filters.</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => onReveal(hiddenTask.id)}>Reveal selected task</Button>
+        </div>
+      )}
+      {extra && (
+        <div className="mb-6 space-y-2">
+          <p className="flex flex-wrap items-center gap-2 text-small text-text-secondary">
+            {extraHidden ? "Opened task, outside your filters" : "Opened task, further down the list"}
+            {extraHidden && <Button type="button" size="sm" variant="ghost" onClick={() => onReveal(null)}>Hide again</Button>}
+          </p>
+          {card(extra, "h2")}
+        </div>
+      )}
       {content()}
     </div>
   );
