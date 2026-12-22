@@ -1,19 +1,13 @@
-import ReactMarkdown, { type Components, type Options } from "react-markdown";
-// Before rehype-highlight, so its grammar order wins.
-import { highlightLanguages } from "../../../utils/highlightLanguages";
+import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeSanitize from "rehype-sanitize";
-import rehypeHighlight from "rehype-highlight";
+import { rehypeHighlightCode } from "../../../utils/rehypeHighlightCode";
 import { remarkGfmParse } from "../../../utils/remarkGfmParse";
 import { sanitizeMarkdownUrl } from "../../../utils/sanitizeMarkdown";
 import { rehypeHeadingAnchors } from "../../../utils/headingAnchors";
 
 const REMARK_PLUGINS = [remarkGfmParse];
 // Anchors come after sanitizing, which would otherwise rewrite their ids.
-const REHYPE_PLUGINS: Options["rehypePlugins"] = [
-  rehypeSanitize,
-  rehypeHeadingAnchors,
-  [rehypeHighlight, { languages: highlightLanguages }],
-];
+const REHYPE_PLUGINS = [rehypeSanitize, rehypeHeadingAnchors, rehypeHighlightCode];
 
 const COMPONENTS: Components = {
   img: ({ src, alt, title }) => {
