@@ -45,7 +45,7 @@ export function TaskExportMenu({ shown, all }: { shown: Task[]; all: Task[] }) {
   };
 
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root onOpenChange={(open) => { if (open) setScope("shown"); }}>
       <DropdownMenu.Trigger asChild>
         <Button type="button" variant="outline" title="Export tasks">
           <Download aria-hidden="true" />

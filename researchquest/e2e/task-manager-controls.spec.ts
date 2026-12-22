@@ -88,6 +88,39 @@ test("filters scope the totals and export, group the list, and clear in one step
   await expect(page.locator("[data-task-id]")).toHaveCount(total + 1);
 });
 
+test("each new export defaults to shown tasks after an explicit All export", async ({ page }) => {
+  await createTask(page, "Visible export fixture");
+  await createTask(page, "Hidden export fixture");
+  await page.getByLabel("Search tasks").fill("Visible export fixture");
+  await expect(card(page, "Visible export fixture")).toBeVisible();
+  await expect(card(page, "Hidden export fixture")).toHaveCount(0);
+  const open = page.getByRole("button", { name: "Export", exact: true });
+  const shown = page.getByRole("menuitemradio", { name: "Shown tasks (1)", exact: true });
+  const all = page.getByRole("menuitemradio", { name: /^All tasks/ });
+  const exportJson = async () => {
+    const pending = page.waitForEvent("download");
+    await page.getByRole("menuitem", { name: "JSON (.json)" }).click();
+    const file = await pending;
+    return { name: file.suggestedFilename(), text: await readFile(await file.path(), "utf8") };
+  };
+
+  await open.click();
+  await expect(shown).toHaveAttribute("aria-checked", "true");
+  await all.click();
+  await expect(all).toHaveAttribute("aria-checked", "true");
+  const wide = await exportJson();
+  expect(wide.name).toContain("research-tasks-all-");
+  expect(wide.text).toContain("Hidden export fixture");
+
+  await open.click();
+  await expect(shown).toHaveAttribute("aria-checked", "true");
+  const narrow = await exportJson();
+  expect(narrow.name).toContain("research-tasks-shown-");
+  expect(JSON.parse(narrow.text)).toHaveLength(1);
+  expect(narrow.text).toContain("Visible export fixture");
+  expect(narrow.text).not.toContain("Hidden export fixture");
+});
+
 test("keyboard focus follows the list as pending tasks are completed", async ({ page }) => {
   await createTask(page, "Zulu handoff one");
   await createTask(page, "Zulu handoff two");
