@@ -690,3 +690,43 @@ describe("demo restore_workspace_backup", () => {
     expect((await demoSupabase.from("topics").select("id").eq("id", "rb-t2")).data).toEqual([]);
   });
 });
+
+describe("demo promote_feed_item", () => {
+  const seedLead = async (id: string) => {
+    await demoSupabase.from("feed_items").insert({
+      id, user_id: DEMO_USER_ID, source_id: null, status: "new", type: "paper", title: "Lead", payload: { keep: true },
+    });
+  };
+  const promote = (id: string, row: Record<string, unknown>, target = "task") =>
+    demoSupabase.rpc("promote_feed_item", { p_user_id: DEMO_USER_ID, p_item_id: id, p_target: target, p_row: row });
+
+  it("creates one destination and confirms the item together, then reports a repeat", async () => {
+    resetDemoTablesToSeed();
+    await seedLead("lead-1");
+    const first = await promote("lead-1", { title: "Promoted", user_id: "someone-else" });
+    expect(first.data).toMatchObject({
+      outcome: "promoted",
+      entity: { title: "Promoted", user_id: DEMO_USER_ID },
+      item: { status: "promoted", payload: { keep: true, promotion: { target: "task" } } },
+    });
+    const entityId = (first.data as { entity: { id: string } }).entity.id;
+    expect((await demoSupabase.from("tasks").select("id").eq("id", entityId)).data).toHaveLength(1);
+    expect((await promote("lead-1", { title: "Again" })).data).toEqual({ outcome: "already_promoted" });
+    expect((await demoSupabase.from("tasks").select("id").eq("title", "Again")).data).toEqual([]);
+    expect((await promote("missing", { title: "x" })).data).toEqual({ outcome: "not_found" });
+    resetDemoTablesToSeed();
+    clearPersistedDemoTables();
+  });
+
+  it("rejects a bad row or target without touching the lead", async () => {
+    resetDemoTablesToSeed();
+    await seedLead("lead-2");
+    expect((await promote("lead-2", { title: "" })).error).toMatchObject({ code: "22023" });
+    expect((await promote("lead-2", { title: "x" }, "widget")).error).toMatchObject({ code: "22023" });
+    expect((await demoSupabase.from("feed_items").select("status").eq("id", "lead-2")).data).toEqual([{ status: "new" }]);
+    const other = await demoSupabase.rpc("promote_feed_item", { p_user_id: "other", p_item_id: "lead-2", p_target: "task", p_row: { title: "x" } });
+    expect(other.error).toMatchObject({ code: "42501" });
+    resetDemoTablesToSeed();
+    clearPersistedDemoTables();
+  });
+});

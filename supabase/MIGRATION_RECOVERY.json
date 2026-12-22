@@ -94,6 +94,14 @@
       "decision": "forward-only",
       "recovery": "Replaces global_search(uuid, text, int) with a version that adds optional scope arguments and a matched_field column; no data is rewritten. To go back, first deploy a client that does not send the scope arguments, then DROP the nine-argument function and recreate the previous three-argument definition and its grants in a new forward migration."
     },
+    "1796913720_idea_priority_and_pins.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds four nullable columns and a check constraint to ideas. Drop the constraint and columns in a new forward migration once no client sends them; ratings and pins are lost, the ideas themselves are untouched."
+    },
+    "1796914100_promote_feed_item_transaction.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds one function, promote_feed_item. Deploy an API gateway that no longer calls it, then DROP FUNCTION in a new forward migration; rows it promoted are user data and stay."
+    },
     "1796914300_notes_archived_at.sql": {
       "decision": "forward-only",
       "recovery": "Adds the nullable notes.archived_at column. To undo, deploy a client that does not write it, then DROP COLUMN in a new forward migration; archived notes become active again and no note is removed."

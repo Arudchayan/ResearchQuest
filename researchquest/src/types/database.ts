@@ -147,6 +147,12 @@ export interface Idea {
   next_review_date?: string | null;
   /** Set while the idea is archived; its stage is left untouched. */
   archived_at?: string | null;
+  /** Optional 1-5 prioritization ratings (see ideaPriorityScore). */
+  priority_impact?: number | null;
+  priority_effort?: number | null;
+  priority_confidence?: number | null;
+  /** Position in the pinned shortlist (0 = first); null when not pinned. */
+  pin_order?: number | null;
   /** Write-only reason stored with a stage change; never persisted on the row. */
   stage_change_reason?: string;
   created_at: string;

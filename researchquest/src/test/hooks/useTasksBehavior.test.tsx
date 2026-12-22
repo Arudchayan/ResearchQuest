@@ -66,6 +66,29 @@ describe("useTasks performance", () => {
       .toHaveBeenCalledWith(expect.objectContaining({ due_date: "0004-02-29" }));
   });
 
+  it("markTaskDone leaves an already completed task alone instead of reopening it", async () => {
+    const { result } = renderHook(() => useTasks("test-user-id"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    useAppStore.setState({
+      tasks: [{ id: "task-done", user_id: "test-user-id", title: "Done", completed: true } as Task],
+    });
+    const calls = mockSupabaseClient.from.mock.calls.length;
+    let first = false;
+    let second = false;
+    await act(async () => {
+      first = await result.current.markTaskDone("task-done");
+      second = await result.current.markTaskDone("task-done");
+    });
+    expect([first, second]).toEqual([true, true]);
+    expect(mockSupabaseClient.from.mock.calls.length).toBe(calls);
+    expect(useAppStore.getState().tasks[0]?.completed).toBe(true);
+    await act(async () => {
+      expect(await result.current.markTaskDone("missing")).toBe(false);
+    });
+  });
+
   it("does not refetch the full task list after a successful create", async () => {
     const { result } = renderHook(() => useTasks("test-user-id"));
 

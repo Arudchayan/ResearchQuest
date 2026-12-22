@@ -271,6 +271,16 @@ export function RightSidebar() {
     }
   };
 
+  const openTask = (task: (typeof upcomingDeadlines)[number]) => {
+    const stored = storeTasks.find((item) => item.id === task.id);
+    if (stored) useAppStore.getState().setSelectedTask(stored);
+    navigateToView("tasks", `/tasks/${task.id}`);
+    // The panel stays mounted, so move focus to the destination explicitly.
+    requestAnimationFrame(() =>
+      document.getElementById("main-content")?.focus({ preventScroll: true }),
+    );
+  };
+
   const gentleReminder = (() => {
     if (restDays > 0) {
       return `You still have ${restDays} rest day${restDays === 1 ? "" : "s"} to lean on. Listen to your energy and take one whenever you need it.`;
@@ -552,9 +562,14 @@ export function RightSidebar() {
                     className="text-caption bg-bg-base/60 rounded-md p-2 border border-border-subtle/60"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-text-primary truncate">
+                      <button
+                        type="button"
+                        onClick={() => openTask(deadline)}
+                        aria-label={`Open task: ${deadline.title}`}
+                        className="min-h-6 min-w-0 truncate rounded-sm text-left font-medium text-text-primary underline-offset-2 hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+                      >
                         {deadline.title}
-                      </span>
+                      </button>
                       <span className="text-text-tertiary">
                         {formatDateLabel(deadline.due_date)}
                       </span>
