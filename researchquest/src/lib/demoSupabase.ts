@@ -1016,9 +1016,19 @@ const demoFunctions = {
         }
         return { data: { data: paper, error: null }, error: null };
       }
-      const isQuery = Boolean(body.query);
-      const result = isQuery ? mockPapers.slice(0, Number(body.rows) || 3) : mockPapers[0];
-      return { data: { data: result, error: null }, error: null };
+      if (!body.query) {
+        return { data: { data: mockPapers[0], error: null }, error: null };
+      }
+      const offset = Number(body.offset) || 0;
+      const next = offset + (Number(body.rows) || 3);
+      return {
+        data: {
+          data: mockPapers.slice(offset, next),
+          nextOffset: next < mockPapers.length ? next : null,
+          error: null,
+        },
+        error: null,
+      };
     }
 
     if (functionName === "deep-research") {

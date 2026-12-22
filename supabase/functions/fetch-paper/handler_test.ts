@@ -143,3 +143,26 @@ Deno.test("fetch-paper: DOI and keyword provider requests disable redirects", as
     strictEqual(f.calls.length, 1);
   }
 });
+
+Deno.test("fetch-paper: offset continues a search and nextOffset marks where it ends", async () => {
+  const page = (total: number) =>
+    fixture(handleFetchPaper, () =>
+      Response.json({ message: { items: [paper, paper], "total-results": total } }));
+
+  const first = page(5);
+  strictEqual((await (await first.send({ query: "fixture", rows: 2 })).json()).nextOffset, 2);
+  strictEqual(first.calls[0].searchParams.has("offset"), false);
+  const second = page(5);
+  strictEqual((await (await second.send({ query: "fixture", rows: 2, offset: 2 })).json()).nextOffset, 4);
+  strictEqual(second.calls[0].searchParams.get("offset"), "2");
+
+  // The provider total, or a short page, ends the search.
+  strictEqual((await (await page(4).send({ query: "fixture", rows: 2, offset: 2 })).json()).nextOffset, null);
+  strictEqual((await (await page(50).send({ query: "fixture", rows: 3 })).json()).nextOffset, null);
+
+  for (const offset of [-1, 1.5, "2", 10_001]) {
+    const f = fixture(handleFetchPaper);
+    await assertError(await f.send({ query: "fixture", offset }), 400, "INVALID_REQUEST");
+    strictEqual(f.calls.length, 0);
+  }
+});

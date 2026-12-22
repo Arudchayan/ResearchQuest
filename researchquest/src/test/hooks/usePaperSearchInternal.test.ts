@@ -13,7 +13,7 @@ function setup(searchByDOI: (doi: string, signal?: AbortSignal) => Promise<Cross
   return renderHook(() =>
     usePaperSearch({
       searchByDOI,
-      searchByQuery: vi.fn().mockResolvedValue([]),
+      searchByQuery: vi.fn().mockResolvedValue({ papers: [], nextOffset: null }),
     }),
   );
 }

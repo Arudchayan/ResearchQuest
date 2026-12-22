@@ -243,6 +243,37 @@ describe("AddPaperView Component", () => {
       expect(screen.getByText(mockCrossrefPaper.title)).toBeInTheDocument();
     });
 
+    it("loads further pages once each, keeping earlier results and the selection", async () => {
+      const work = (n: number) => ({ ...mockCrossrefPaper, doi: `10.1234/${n}`, title: `Work ${n}` });
+      mockSearchByQuery
+        .mockResolvedValueOnce({ papers: [work(1), work(2)], nextOffset: 2 })
+        .mockRejectedValueOnce(new Error("Crossref is unavailable right now."))
+        .mockResolvedValueOnce({
+          papers: [{ ...work(2), doi: "https://doi.org/10.1234/2" }, work(3)],
+          nextOffset: null,
+        });
+      const user = userEvent.setup();
+      render(
+        <TooltipProvider>
+          <AddPaperView onAdd={mockOnAdd} searchByDOI={mockSearchByDOI} searchByQuery={mockSearchByQuery} />
+        </TooltipProvider>,
+      );
+      await user.click(screen.getByRole("tab", { name: TAB_NAMES.search }));
+      await user.type(screen.getByLabelText(/search by keywords/i), "paged{Enter}");
+      await user.click(await screen.findByRole("button", { name: /Work 2/ }));
+
+      await user.click(screen.getByRole("button", { name: "Load more results" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
+      expect(screen.getByRole("button", { name: /Work 1/ })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Load more results" }));
+      expect(await screen.findByRole("button", { name: /Work 3/ })).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: /Work \d/ })).toHaveLength(3);
+      expect(screen.getByRole("button", { name: /Work 2/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByText("End of results")).toBeInTheDocument();
+      expect(mockSearchByQuery.mock.calls[2]![1]).toMatchObject({ offset: 2, rows: 10 });
+    });
+
     it("should handle Enter key for DOI search", async () => {
       mockSearchByDOI.mockResolvedValue(mockCrossrefPaper);
 
@@ -446,7 +477,7 @@ describe("AddPaperView Component", () => {
   describe("Keyword Search", () => {
     it("should search papers by keywords", async () => {
       const mockResults = [mockCrossrefPaper];
-      mockSearchByQuery.mockResolvedValue(mockResults);
+      mockSearchByQuery.mockResolvedValue({ papers: mockResults, nextOffset: null });
 
       render(
         <TooltipProvider delayDuration={0}><AddPaperView
@@ -488,7 +519,7 @@ describe("AddPaperView Component", () => {
 
     it("should add paper from keyword search results", async () => {
       const mockResults = [mockCrossrefPaper];
-      mockSearchByQuery.mockResolvedValue(mockResults);
+      mockSearchByQuery.mockResolvedValue({ papers: mockResults, nextOffset: null });
 
       render(
         <TooltipProvider delayDuration={0}><AddPaperView
@@ -533,7 +564,7 @@ describe("AddPaperView Component", () => {
     });
 
     it("should handle empty search results", async () => {
-      mockSearchByQuery.mockResolvedValue([]);
+      mockSearchByQuery.mockResolvedValue({ papers: [], nextOffset: null });
 
       render(
         <TooltipProvider delayDuration={0}><AddPaperView

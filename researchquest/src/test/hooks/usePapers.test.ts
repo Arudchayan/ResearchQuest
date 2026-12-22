@@ -419,7 +419,7 @@ describe("usePapers Hook", () => {
 
       const searchResults = await result.current.searchPapersByQuery("quantum");
 
-      expect(searchResults).toEqual(mockSearchResults);
+      expect(searchResults).toEqual({ papers: mockSearchResults, nextOffset: null });
     });
   });
 });

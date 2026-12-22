@@ -2,6 +2,7 @@ import { useRef, useId } from "react";
 import { Loader, Search, X, BookOpen, Plus, ExternalLink } from "lucide-react";
 import type { CrossrefPaper } from "../../../types/database";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../../ui/tooltip";
+import { Button } from "../../ui/button";
 
 interface KeywordSearchTabProps {
   searchQuery: string;
@@ -13,6 +14,8 @@ interface KeywordSearchTabProps {
   searchResults: CrossrefPaper[];
   selectedResult: CrossrefPaper | null;
   setSelectedResult: (res: CrossrefPaper) => void;
+  hasMore: boolean;
+  onLoadMore: () => Promise<void>;
   resultLimit: string;
   setResultLimit: (val: string) => void;
   sortField: string;
@@ -32,6 +35,8 @@ export function KeywordSearchTab({
   searchResults,
   selectedResult,
   setSelectedResult,
+  hasMore,
+  onLoadMore,
   resultLimit,
   setResultLimit,
   sortField,
@@ -134,13 +139,26 @@ export function KeywordSearchTab({
               <button
                 key={result.doi || idx}
                 onClick={() => setSelectedResult(result)}
-                aria-pressed={selectedResult?.doi === result.doi}
-                className={`w-full text-left p-4 border rounded-xl transition-all hover:bg-bg-elevated/50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2 ${selectedResult?.doi === result.doi ? "border-primary-500 ring-1 ring-primary-500 bg-bg-elevated/50" : "border-border-subtle"}`}
+                aria-pressed={selectedResult === result}
+                className={`w-full text-left p-4 border rounded-xl transition-all hover:bg-bg-elevated/50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2 ${selectedResult === result ? "border-primary-500 ring-1 ring-primary-500 bg-bg-elevated/50" : "border-border-subtle"}`}
               >
                 <h4 className="font-semibold text-text-primary line-clamp-2">{result.title}</h4>
                 <p className="text-sm text-text-secondary truncate">{result.authors.join(", ")}</p>
               </button>
             ))}
+            {hasMore ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                aria-disabled={loading}
+                onClick={() => { if (!loading) void onLoadMore(); }}
+              >
+                Load more results
+              </Button>
+            ) : (
+              <p className="py-2 text-center text-small text-text-secondary">End of results</p>
+            )}
           </div>
           <div className="bg-bg-base border border-border-subtle rounded-xl p-5 shadow-sm">
             {selectedResult ? (

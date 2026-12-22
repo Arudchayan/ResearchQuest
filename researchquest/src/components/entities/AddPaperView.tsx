@@ -6,7 +6,12 @@ import { useAppStore } from "../../store/appStore";
 import { Button } from "../ui/button";
 import { navigateToView } from "../../lib/softNavigation";
 import type { CrossrefPaper, Paper, PaperDraft } from "../../types/database";
-import { DOI_PATTERN, sanitizeDoiInput, type PaperSearchOptions } from "../../hooks/usePapers";
+import {
+  DOI_PATTERN,
+  sanitizeDoiInput,
+  type PaperSearchOptions,
+  type PaperSearchPage,
+} from "../../hooks/usePapers";
 import { isValidUrl } from "../../utils/security";
 import { usePaperSearch } from "../../hooks/usePaperSearchInternal";
 import { useBibTeXImport } from "../../hooks/useBibTeXImport";
@@ -31,7 +36,7 @@ interface AddPaperViewProps {
     query: string,
     options?: PaperSearchOptions,
     signal?: AbortSignal,
-  ) => Promise<CrossrefPaper[]>;
+  ) => Promise<PaperSearchPage>;
 }
 
 const TAB_LABELS: Record<"doi" | "search" | "import" | "manual", string> = {
@@ -94,6 +99,8 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
     setSelectedResult,
     performDOISearch,
     performQuerySearch,
+    hasMore,
+    loadMore,
     cancel: cancelSearch,
   } = usePaperSearch({ searchByDOI, searchByQuery });
 
@@ -521,6 +528,8 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
               searchResults={searchResults}
               selectedResult={selectedResult}
               setSelectedResult={setSelectedResult}
+              hasMore={hasMore}
+              onLoadMore={loadMore}
               resultLimit={resultLimit}
               setResultLimit={setResultLimit}
               sortField={sortField}

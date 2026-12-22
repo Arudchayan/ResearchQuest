@@ -80,6 +80,7 @@ interface FunctionErrorPayload<T> {
     code?: string;
   };
   data?: T;
+  nextOffset?: number | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -183,6 +184,14 @@ export interface PaperSearchOptions {
   rows?: number;
   sort?: "score" | "published" | "created" | "updated" | "indexed";
   order?: "asc" | "desc";
+  /** Results already received; continues the same search. */
+  offset?: number;
+}
+
+export interface PaperSearchPage {
+  papers: CrossrefPaper[];
+  /** Null once the provider has nothing further. */
+  nextOffset: number | null;
 }
 
 // 🛡️ Security: Expose only the error message or code, not internal details/hints
@@ -537,10 +546,10 @@ export function usePapers(userId: string | undefined) {
       query: string,
       options: PaperSearchOptions = {},
       signal?: AbortSignal,
-    ): Promise<CrossrefPaper[]> => {
+    ): Promise<PaperSearchPage> => {
       if (!query.trim()) {
         setError("Please enter a search query");
-        return [];
+        return { papers: [], nextOffset: null };
       }
 
       const payload = await invokeFetchPaper<CrossrefPaper[]>({
@@ -548,8 +557,9 @@ export function usePapers(userId: string | undefined) {
         rows: options.rows,
         sort: options.sort,
         order: options.order,
+        offset: options.offset,
       }, signal);
-      return payload?.data ?? [];
+      return { papers: payload?.data ?? [], nextOffset: payload?.nextOffset ?? null };
     },
     [setError],
   );

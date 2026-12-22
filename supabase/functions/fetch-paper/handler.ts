@@ -10,6 +10,8 @@ const APP_USER_AGENT = "ResearchQuest/1.0 (mailto:research@researchquest.app)";
 const DEFAULT_TIMEOUT_MS = 8000;
 const RATE_LIMIT_MAX_REQUESTS = 30;
 const RATE_LIMIT_WINDOW_MS = 60_000;
+// Crossref refuses larger offsets.
+const MAX_OFFSET = 10_000;
 const DEFAULT_DEV_ALLOWED_ORIGINS = [
   "http://localhost:5173",
   "http://localhost:5174",
@@ -257,7 +259,7 @@ export async function handleFetchPaper(
       );
     }
 
-    const { doi, query, rows, sort, order } = await req.json();
+    const { doi, query, rows, sort, order, offset = 0 } = await req.json();
 
     if ((doi && typeof doi === 'string' && doi.length > 2000) || (query && typeof query === 'string' && query.length > 2000)) {
       return jsonResponse(
@@ -306,12 +308,17 @@ export async function handleFetchPaper(
       params.set("query", query);
 
       const parsedRows = Number(rows);
-      params.set(
-        "rows",
-        Number.isNaN(parsedRows)
-          ? "10"
-          : Math.min(Math.max(parsedRows, 1), 100).toString(),
-      );
+      const pageSize = Number.isNaN(parsedRows) ? 10 : Math.min(Math.max(parsedRows, 1), 100);
+      params.set("rows", pageSize.toString());
+
+      if (!Number.isInteger(offset) || offset < 0 || offset > MAX_OFFSET) {
+        return jsonResponse(
+          { error: { code: "INVALID_REQUEST", message: "offset must be a whole number from 0 to 10000" } },
+          400,
+          corsHeaders,
+        );
+      }
+      if (offset > 0) params.set("offset", String(offset));
 
       const allowedSorts = new Set([
         "score",
@@ -335,12 +342,20 @@ export async function handleFetchPaper(
       const response = await fetchCrossref(fetch, crossrefUrl);
       if (!response.ok) throw new ProviderFailure("unavailable");
 
-      const data = await readCrossrefJson<{ message?: { items?: CrossrefWork[] } }>(response);
+      const data = await readCrossrefJson<{
+        message?: { items?: CrossrefWork[]; "total-results"?: number };
+      }>(response);
       // A body without a result list is not an empty result.
       if (!Array.isArray(data?.message?.items)) throw new ProviderFailure("invalid");
       const papers = data.message.items.map(formatCrossrefWork);
+      // A short page or the provider's own total marks the end.
+      const next = offset + papers.length;
+      const total = data.message["total-results"] ?? Infinity;
+      const nextOffset = papers.length >= pageSize && next < total && next <= MAX_OFFSET
+        ? next
+        : null;
 
-      return jsonResponse({ data: papers }, 200, corsHeaders);
+      return jsonResponse({ data: papers, nextOffset }, 200, corsHeaders);
     }
 
     return jsonResponse(
