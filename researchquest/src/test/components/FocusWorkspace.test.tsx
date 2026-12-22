@@ -4,15 +4,19 @@ import { render, screen, act, fireEvent } from "@testing-library/react";
 import { StrictMode } from "react";
 import { FocusWorkspace } from "../../components/focus/FocusWorkspace";
 import { useAppStore } from "../../store/appStore";
+import { useShellStore } from "../../store/shellStore";
+import { useTodayPlanStore } from "../../store/todayPlanStore";
+import { claimFocusLease } from "../../components/focus/focusTabLease";
 import {
   ensureFocusSessionGuardAttached,
   useFocusHydrateEpoch,
 } from "../../components/focus/focusSessionGuard";
 
-const { supabaseUpsert, completeTaskMock, taskDueFixture } = vi.hoisted(() => ({
+const { supabaseUpsert, completeTaskMock, markTaskDoneMock, taskDueFixture } = vi.hoisted(() => ({
   supabaseUpsert: vi.fn().mockResolvedValue({ error: null }),
   completeTaskMock: vi.fn().mockResolvedValue(true),
-  taskDueFixture: { due_date: "2026-09-28" },
+  markTaskDoneMock: vi.fn().mockResolvedValue(true),
+  taskDueFixture: { due_date: "2026-09-28", completed: false },
 }));
 
 vi.mock("../../lib/supabase", () => ({
@@ -73,12 +77,13 @@ vi.mock("../../hooks/useTasks", () => ({
       {
         id: "task-1",
         title: "Gym",
-        completed: false,
+        completed: taskDueFixture.completed,
         due_date: taskDueFixture.due_date,
       },
     ],
     loading: false,
     completeTask: completeTaskMock,
+    markTaskDone: markTaskDoneMock,
   }),
 }));
 vi.mock("../../store/appStore", () => ({
@@ -114,6 +119,9 @@ describe("FocusWorkspace", () => {
     vi.clearAllMocks();
     vi.useFakeTimers();
     taskDueFixture.due_date = "2026-09-28";
+    taskDueFixture.completed = false;
+    // The recording store only accepts a receipt for the signed-in shell user.
+    useShellStore.setState({ user: { id: userId } as never });
     window.localStorage.clear();
     // The live timer store is a module singleton: reset it so each test
     // starts from a clean slate (localStorage.clear alone cannot).
@@ -134,6 +142,7 @@ describe("FocusWorkspace", () => {
   });
 
   afterEach(() => {
+    useShellStore.setState({ user: null });
     navigationTypeSpy?.mockRestore();
     navigationTypeSpy = undefined;
     vi.useRealTimers();
@@ -1317,7 +1326,25 @@ describe("FocusWorkspace", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Mark task done?" }));
+    expect(markTaskDoneMock).toHaveBeenCalledWith("task-1");
+    expect(completeTaskMock).not.toHaveBeenCalled();
+  });
+
+  it("does not offer Mark task done again when the task was already completed elsewhere", async () => {
+    taskDueFixture.completed = true;
+    useFocusTimerStore.getState().selectTarget({ type: "task", id: "task-1" });
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("Start focus"));
+
+    await act(async () => {
+      vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
+    });
+
+    expect(screen.queryByRole("button", { name: "Mark task done?" })).toBeNull();
+    expect(screen.getByText("Task completed")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reopen task" }));
     expect(completeTaskMock).toHaveBeenCalledWith("task-1");
+    expect(markTaskDoneMock).not.toHaveBeenCalled();
   });
 
   it("lets you start a freeform session without an entity", () => {
@@ -1329,6 +1356,261 @@ describe("FocusWorkspace", () => {
     expect(screen.getByRole("heading", { name: "Write the outline" })).toBeInTheDocument();
     expect(screen.getByText("Start focus")).not.toBeDisabled();
   });
+
+  it("saves a completed freeform run with a null target id and an entity run with its id", async () => {
+    const { unmount } = render(<FocusWorkspace userId={userId} />);
+    fireEvent.change(screen.getByLabelText("Focus without an entity"), {
+      target: { value: "Write the outline" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Use" }));
+    fireEvent.click(screen.getByText("Start focus"));
+    await act(async () => {
+      vi.advanceTimersByTime(25 * 60 * 1000 + 500);
+    });
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
+    expect(supabaseUpsert.mock.calls[0][0]).toMatchObject({
+      user_id: userId,
+      duration_seconds: 1500,
+      target_type: "freeform",
+      target_id: null,
+    });
+    unmount();
+
+    useFocusTimerStore.setState({ ...initialFocusTimerData });
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByText("Start focus"));
+    await act(async () => {
+      vi.advanceTimersByTime(25 * 60 * 1000 + 500);
+    });
+    expect(supabaseUpsert).toHaveBeenCalledTimes(2);
+    expect(supabaseUpsert.mock.calls[1][0]).toMatchObject({
+      target_type: "note",
+      target_id: "note-1",
+    });
+  });
+
+  it("lets a running timer pause when its target is no longer available", async () => {
+    useFocusTimerStore.getState().start({
+      selectedTarget: { type: "note", id: "deleted-note" },
+      sessionLength: 25 * 60,
+    });
+    render(<FocusWorkspace userId={userId} />);
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+    });
+
+    expect(screen.getByText(/no longer available/)).toBeInTheDocument();
+    const pause = screen.getByRole("button", { name: "Pause" });
+    expect(pause).not.toBeDisabled();
+    fireEvent.click(pause);
+
+    const paused = useFocusTimerStore.getState();
+    expect(paused.status).toBe("paused");
+    expect(paused.remainingSec).toBe(25 * 60 - 10);
+    // Continue needs a target again, so it stays disabled until recovery.
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(useFocusTimerStore.getState().status).toBe("idle");
+  });
+
+  for (const live of ["running", "paused"] as const) {
+    it(`queues a new duration preset for the next run while ${live} without touching the current run`, async () => {
+      render(<FocusWorkspace userId={userId} />);
+      fireEvent.click(screen.getByText("My Note"));
+      fireEvent.click(screen.getByText("Start focus"));
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+      });
+      if (live === "paused") fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+      const before = useFocusTimerStore.getState();
+
+      fireEvent.click(screen.getByRole("button", { name: /45 min/ }));
+
+      const after = useFocusTimerStore.getState();
+      expect(after.status).toBe(live);
+      expect(after.runId).toBe(before.runId);
+      expect(after.deadlineMs).toBe(before.deadlineMs);
+      expect(after.remainingSec).toBe(before.remainingSec);
+      expect(after.sessionLength).toBe(25 * 60);
+      expect(after.nextSessionLength).toBe(45 * 60);
+      expect(screen.getByText(/Next run: 45 min/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /45 min/ })).toHaveAttribute("aria-pressed", "true");
+
+      // Reset arms the queued length; the next start uses it.
+      fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+      expect(useFocusTimerStore.getState()).toMatchObject({
+        status: "idle",
+        sessionLength: 45 * 60,
+        nextSessionLength: null,
+        remainingSec: 45 * 60,
+      });
+    });
+  }
+
+  it("starts the next run at the queued length after the current run completes", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByText("Start focus"));
+    fireEvent.click(screen.getByRole("button", { name: /45 min/ }));
+    await act(async () => {
+      vi.advanceTimersByTime(25 * 60 * 1000 + 500);
+    });
+    expect(supabaseUpsert.mock.calls[0][0]).toMatchObject({ duration_seconds: 1500 });
+    fireEvent.click(screen.getByText("Start focus"));
+    expect(useFocusTimerStore.getState()).toMatchObject({
+      status: "running",
+      sessionLength: 45 * 60,
+      remainingSec: 45 * 60,
+      nextSessionLength: null,
+    });
+  });
+
+  describe("switching targets during a live run", () => {
+    const startNoteRun = async () => {
+      render(<FocusWorkspace userId={userId} />);
+      fireEvent.click(screen.getByText("My Note"));
+      fireEvent.click(screen.getByText("Start focus"));
+      await act(async () => {
+        vi.advanceTimersByTime(5 * 60 * 1000);
+      });
+      return useFocusTimerStore.getState();
+    };
+
+    it("keeps the run and its clock when the switch is declined", async () => {
+      const before = await startNoteRun();
+      fireEvent.click(screen.getByText("Gym"));
+
+      const dialog = screen.getByRole("alertdialog");
+      expect(dialog).toHaveTextContent("05:00 of elapsed work");
+      // Nothing changes while the question is open.
+      expect(useFocusTimerStore.getState().runId).toBe(before.runId);
+
+      fireEvent.click(screen.getByRole("button", { name: "Keep working" }));
+      const after = useFocusTimerStore.getState();
+      expect(after).toMatchObject({
+        status: "running",
+        runId: before.runId,
+        deadlineMs: before.deadlineMs,
+        selectedTarget: { type: "note", id: "note-1" },
+      });
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("stops the run without recording a completion when the switch is confirmed", async () => {
+      await startNoteRun();
+      fireEvent.click(screen.getByText("Gym"));
+      fireEvent.click(screen.getByRole("button", { name: "Switch target" }));
+
+      expect(useFocusTimerStore.getState()).toMatchObject({
+        status: "idle",
+        runId: null,
+        deadlineMs: null,
+        selectedTarget: { type: "task", id: "task-1" },
+        remainingSec: 25 * 60,
+      });
+      expect(supabaseUpsert).not.toHaveBeenCalled();
+      expect(awardXP).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("asks before an explicit Today handoff retargets a live run", async () => {
+      (useAppStore as any).getState = () => ({
+        tasks: [{ id: "task-1", title: "Gym" }],
+        setSelectedNote: vi.fn(),
+        setSelectedPaper: vi.fn(),
+      });
+      const before = await startNoteRun();
+      await act(async () => {
+        useTodayPlanStore.getState().setPendingFocusTaskId("task-1");
+      });
+
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      expect(useFocusTimerStore.getState().runId).toBe(before.runId);
+      fireEvent.click(screen.getByRole("button", { name: "Keep working" }));
+      expect(useFocusTimerStore.getState().selectedTarget).toEqual({ type: "note", id: "note-1" });
+    });
+
+    it("does not prompt when the run is idle", () => {
+      render(<FocusWorkspace userId={userId} />);
+      fireEvent.click(screen.getByText("My Note"));
+      fireEvent.click(screen.getByText("Gym"));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(useFocusTimerStore.getState().selectedTarget).toEqual({ type: "task", id: "task-1" });
+    });
+  });
+
+  it("keeps the failed completion bound and retries the same row without a duplicate", async () => {
+    supabaseUpsert.mockResolvedValueOnce({ error: { message: "network" } });
+    vi.setSystemTime(new Date("2026-06-15T23:58:00Z"));
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByText("Start focus"));
+    await act(async () => {
+      vi.advanceTimersByTime(25 * 60 * 1000 + 500);
+    });
+    expect(screen.getByText("Session save not confirmed")).toBeInTheDocument();
+    const first = supabaseUpsert.mock.calls[0][0];
+    expect(first.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(first.completed_at).toBe("2026-06-16T00:23:00.000Z");
+
+    // A later preference change and a later clock must not alter the retry.
+    fireEvent.click(screen.getByRole("button", { name: /45 min/ }));
+    await act(async () => {
+      vi.advanceTimersByTime(10 * 60 * 1000);
+    });
+    // The retry re-sends the same row; ignoreDuplicates makes it a no-op if the first committed.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry saving session" }));
+    });
+    expect(supabaseUpsert).toHaveBeenCalledTimes(2);
+    expect(supabaseUpsert.mock.calls[1][0]).toEqual(first);
+    expect(screen.getByText("Session recorded")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry saving session" })).toBeNull();
+    expect(awardXP).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a run owned by another tab", () => {
+    it("follows read-only: cannot pause, reset or complete, and never records", async () => {
+      useFocusTimerStore.getState().start({
+        selectedTarget: { type: "note", id: "note-1" },
+        sessionLength: 30,
+      });
+      claimFocusLease(useFocusTimerStore.getState().runId, Date.now(), "tab-a");
+      render(<FocusWorkspace userId={userId} />);
+
+      expect(screen.getByRole("button", { name: "Running in another tab" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Reset" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /45 min/ })).toBeDisabled();
+
+      await act(async () => {
+        vi.advanceTimersByTime(40_000); // inside the lease TTL
+      });
+      // The owning tab completes the run; this one never claims it.
+      expect(useFocusTimerStore.getState().status).toBe("running");
+      expect(supabaseUpsert).not.toHaveBeenCalled();
+      expect(awardXP).not.toHaveBeenCalled();
+    });
+
+    it("takes over explicitly and then completes exactly once", async () => {
+      useFocusTimerStore.getState().start({
+        selectedTarget: { type: "note", id: "note-1" },
+        sessionLength: 25 * 60,
+      });
+      claimFocusLease(useFocusTimerStore.getState().runId, Date.now(), "tab-a");
+      render(<FocusWorkspace userId={userId} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Take over here" }));
+      expect(screen.getByRole("button", { name: "Pause" })).not.toBeDisabled();
+      await act(async () => {
+        vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
+      });
+      expect(useFocusTimerStore.getState().status).toBe("complete");
+      expect(supabaseUpsert).toHaveBeenCalledTimes(1);
+      expect(awardXP).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("custom duration validation", () => {
     const enter = (value: string) => {
       const input = screen.getByRole("textbox", { name: "Custom duration" });

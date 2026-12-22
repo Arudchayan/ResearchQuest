@@ -341,6 +341,20 @@ describe("demoSupabase", () => {
     expect(result.data?.data?.title).not.toContain("Retrieval-Augmented");
   });
 
+  it("applies year bounds and offsets to the demo keyword search", async () => {
+    const search = async (body: Record<string, unknown>) =>
+      (await demoSupabase.functions.invoke("fetch-paper", {
+        body: { query: "transformer", rows: 1, ...body },
+      })).data;
+
+    const first = await search({ fromYear: 2018, toYear: 2022 });
+    expect(first?.data).toMatchObject([{ publicationDate: 2020 }]);
+    expect(first?.nextOffset).toBe(1);
+    const second = await search({ fromYear: 2018, toYear: 2022, offset: 1 });
+    expect(second?.data).toMatchObject([{ publicationDate: 2022 }]);
+    expect(second?.nextOffset).toBeNull();
+  });
+
   describe("fetch-paper Crossref fallback", () => {
     afterEach(() => {
       vi.unstubAllGlobals();
@@ -659,6 +673,23 @@ describe("demo restore_workspace_backup", () => {
     expect(links.data).toHaveLength(1);
   });
 
+  it("keeps archived_at on a restored note and when a note is archived and restored", async () => {
+    resetDemoTablesToSeed();
+    const archivedAt = "2026-12-03T00:00:00.000Z";
+    await demoSupabase.rpc("restore_workspace_backup", { p_data: {
+      notes: owned([{ id: "rb-archived", title: "Shelved", markdown_body: "x", archived_at: archivedAt }]),
+    } });
+    const restored = await demoSupabase.from("notes").select("*").eq("id", "rb-archived").single();
+    expect(restored.data).toMatchObject({ id: "rb-archived", title: "Shelved", archived_at: archivedAt });
+
+    await demoSupabase.from("notes").update({ archived_at: null }).eq("id", "rb-archived").eq("user_id", DEMO_USER_ID);
+    const active = await demoSupabase.from("notes").select("*").eq("id", "rb-archived").single();
+    expect(active.data).toMatchObject({ id: "rb-archived", title: "Shelved", archived_at: null });
+    await demoSupabase.from("notes").update({ archived_at: archivedAt }).eq("id", "rb-archived").eq("user_id", DEMO_USER_ID);
+    const again = await demoSupabase.from("notes").select("*").eq("id", "rb-archived").single();
+    expect(again.data).toMatchObject({ archived_at: archivedAt });
+  });
+
   it("rolls back every earlier insert when the final link insert fails", async () => {
     resetDemoTablesToSeed();
     const before = (await demoSupabase.from("notes").select("id", { count: "exact" })).count;
@@ -671,5 +702,45 @@ describe("demo restore_workspace_backup", () => {
     expect(error).toMatchObject({ code: "23503" });
     expect((await demoSupabase.from("notes").select("id", { count: "exact" })).count).toBe(before);
     expect((await demoSupabase.from("topics").select("id").eq("id", "rb-t2")).data).toEqual([]);
+  });
+});
+
+describe("demo promote_feed_item", () => {
+  const seedLead = async (id: string) => {
+    await demoSupabase.from("feed_items").insert({
+      id, user_id: DEMO_USER_ID, source_id: null, status: "new", type: "paper", title: "Lead", payload: { keep: true },
+    });
+  };
+  const promote = (id: string, row: Record<string, unknown>, target = "task") =>
+    demoSupabase.rpc("promote_feed_item", { p_user_id: DEMO_USER_ID, p_item_id: id, p_target: target, p_row: row });
+
+  it("creates one destination and confirms the item together, then reports a repeat", async () => {
+    resetDemoTablesToSeed();
+    await seedLead("lead-1");
+    const first = await promote("lead-1", { title: "Promoted", user_id: "someone-else" });
+    expect(first.data).toMatchObject({
+      outcome: "promoted",
+      entity: { title: "Promoted", user_id: DEMO_USER_ID },
+      item: { status: "promoted", payload: { keep: true, promotion: { target: "task" } } },
+    });
+    const entityId = (first.data as { entity: { id: string } }).entity.id;
+    expect((await demoSupabase.from("tasks").select("id").eq("id", entityId)).data).toHaveLength(1);
+    expect((await promote("lead-1", { title: "Again" })).data).toEqual({ outcome: "already_promoted" });
+    expect((await demoSupabase.from("tasks").select("id").eq("title", "Again")).data).toEqual([]);
+    expect((await promote("missing", { title: "x" })).data).toEqual({ outcome: "not_found" });
+    resetDemoTablesToSeed();
+    clearPersistedDemoTables();
+  });
+
+  it("rejects a bad row or target without touching the lead", async () => {
+    resetDemoTablesToSeed();
+    await seedLead("lead-2");
+    expect((await promote("lead-2", { title: "" })).error).toMatchObject({ code: "22023" });
+    expect((await promote("lead-2", { title: "x" }, "widget")).error).toMatchObject({ code: "22023" });
+    expect((await demoSupabase.from("feed_items").select("status").eq("id", "lead-2")).data).toEqual([{ status: "new" }]);
+    const other = await demoSupabase.rpc("promote_feed_item", { p_user_id: "other", p_item_id: "lead-2", p_target: "task", p_row: { title: "x" } });
+    expect(other.error).toMatchObject({ code: "42501" });
+    resetDemoTablesToSeed();
+    clearPersistedDemoTables();
   });
 });

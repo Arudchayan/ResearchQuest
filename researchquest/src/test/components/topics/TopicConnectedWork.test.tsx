@@ -322,7 +322,7 @@ describe("TopicDetailView connected work", () => {
     expect(within(rowB).queryByText(/Outside note/)).not.toBeInTheDocument();
 
     fireEvent.click(within(rowA).getByRole("link", { name: "Inside note" }));
-    expect(hoisted.navigateToView).toHaveBeenCalledWith("notes", "/notes/n-in");
+    expect(hoisted.navigateToView).toHaveBeenCalledWith("notes", "/notes/n-in?fromTopic=topic-a");
   });
 
   it("attaches an existing note found by name from the topic itself", async () => {

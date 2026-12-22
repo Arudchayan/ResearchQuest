@@ -33,6 +33,7 @@ const hookState = {
   refreshFeedItems: vi.fn(),
   retryFeedItems: vi.fn(),
   archiveFeedItem: vi.fn(),
+  restoreFeedItem: vi.fn(),
   markFeedItemTriaged: vi.fn(),
   promoteFeedItem: vi.fn(),
   previewFeedPromotion: vi.fn(),
@@ -276,6 +277,41 @@ describe("FeedsView", () => {
       screen.getByRole("button", { name: /archive all matching/i }),
     );
     expect(hookState.archiveMatchingFeedItems).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["0", "-1", "2.5"])("explains invalid age %s before any archive request", async (value) => {
+    hookState.totalCount = 18;
+    hookState.archiveMatchingFeedItems.mockClear();
+    const user = userEvent.setup();
+    render(<FeedsView />);
+
+    const input = screen.getByRole("spinbutton", { name: /older than n days/i });
+    await user.clear(input);
+    await user.type(input, value);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/whole number of days/i);
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    const button = screen.getByRole("button", { name: /archive all matching/i });
+    expect(button).toBeDisabled();
+    await user.click(button);
+    expect(hookState.archiveMatchingFeedItems).not.toHaveBeenCalled();
+  });
+
+  it("passes whole days through and null once the field is cleared", async () => {
+    hookState.totalCount = 18;
+    hookState.archiveMatchingFeedItems.mockClear();
+    const user = userEvent.setup();
+    render(<FeedsView />);
+
+    const input = screen.getByRole("spinbutton", { name: /older than n days/i });
+    await user.type(input, "30");
+    await user.click(screen.getByRole("button", { name: /archive all matching/i }));
+    expect(hookState.archiveMatchingFeedItems).toHaveBeenLastCalledWith(30);
+
+    await user.clear(input);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /archive all matching/i }));
+    expect(hookState.archiveMatchingFeedItems).toHaveBeenLastCalledWith(null);
   });
 
   it("offers Show all and Open Papers when the default New filter is empty", async () => {

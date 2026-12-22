@@ -26,6 +26,7 @@ import {
   type PaperIdentifierErrors,
 } from "../../utils/paperIdentifierEdit";
 import { PaperIdentifierFields } from "./PaperIdentifierFields";
+import { TopicReturn } from "../topics/TopicReturn";
 import { TopicSelector } from "../topics/TopicSelector";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { CitationDialog } from "../papers/CitationDialog";
@@ -42,6 +43,7 @@ import {
 } from "../../utils/export";
 import { logger } from "../../utils/logger";
 import { parseManualAuthors } from "../../utils/paperUtils";
+import { displayAuthors } from "../../utils/authorName";
 import { PinOffline } from "../offline/OfflinePins";
 
 const joinAuthors = (authors: string[]) => authors.join("; ");
@@ -278,6 +280,7 @@ export function PaperDetailView({
   return (
     <>
       <div ref={detailContainerRef} className="p-6 max-w-4xl mx-auto">
+        <TopicReturn view="papers" itemId={paper.id} />
         <div className="bg-bg-surface rounded-lg border border-border-subtle shadow-sm">
           {/* Header */}
           <div className="p-6 border-b border-border-subtle">
@@ -461,7 +464,7 @@ export function PaperDetailView({
                 />
               ) : (
                 <p className="text-lg text-text-secondary">
-                  {paper.authors.join(", ")}
+                  {displayAuthors(paper.authors)}
                 </p>
               )}
             </div>

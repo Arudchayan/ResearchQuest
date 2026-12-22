@@ -22,6 +22,7 @@ import {
 } from "./demoData";
 import { doisMatch, normalizeDoi } from "../utils/paperUtils";
 import { lookupDoiFromCrossref } from "../utils/doiLookup";
+import { PaperLookupError } from "../utils/paperLookupError";
 
 type Row = DemoRow;
 type TableName = string;
@@ -185,6 +186,21 @@ export function clearPersistedDemoTables(): void {
 /** Replace in-memory tables with the first-run seed without touching storage. */
 export function resetDemoTablesToSeed(): void {
   assignTables(buildDemoTables());
+  // The reset is deliberate, so do not re-adopt whatever storage still holds.
+  try {
+    lastDemoSnapshot = typeof localStorage === "undefined" ? null : localStorage.getItem(DEMO_TABLES_STORAGE_KEY);
+  } catch {
+    lastDemoSnapshot = null;
+  }
+}
+
+/**
+ * Adopt a snapshot another same-profile tab saved since this tab last read or
+ * wrote storage, so a stale tab never overwrites that work with its old copy.
+ */
+function syncTablesFromNewerSnapshot(): void {
+  const newer = readPersistedTables(true);
+  if (newer) assignTables(newer);
 }
 
 /** Simulate a document reload: hydrate in-memory tables from localStorage. */
@@ -859,7 +875,9 @@ class DemoQuery {
           id: input.id ?? generateId(this.tableName),
           ...(this.tableName === "focus_sessions" ? { completed_at: input.completed_at ?? now } : {}),
           created_at: input.created_at ?? now,
-          updated_at: now,
+          // Like the database: only the UPDATE trigger stamps updated_at, so an
+          // inserted row (for example a backup restore) keeps the value it carries.
+          updated_at: existing ? now : typeof input.updated_at === "string" ? input.updated_at : now,
         };
 
         if (existing) {
@@ -953,6 +971,7 @@ class DemoQuery {
   ): Promise<TResult1 | TResult2> {
     return new Promise((resolve, reject) => {
       try {
+        syncTablesFromNewerSnapshot();
         const result = this.execute();
         if (this.operation !== "read") persistDemoTables();
         resolve(result as QueryResult);
@@ -1021,7 +1040,7 @@ const demoAuth = {
 };
 
 const demoFunctions = {
-  async invoke(functionName: string, options?: { body?: unknown }) {
+  async invoke(functionName: string, options?: { body?: unknown; signal?: AbortSignal }) {
     const body = (options?.body ?? {}) as Record<string, unknown>;
 
     if (functionName === "fetch-paper") {
@@ -1070,7 +1089,18 @@ const demoFunctions = {
         if (match) {
           return { data: { data: match, error: null }, error: null };
         }
-        const paper = await lookupDoiFromCrossref(doi);
+        let paper;
+        try {
+          paper = await lookupDoiFromCrossref(doi, (url, init) =>
+            fetch(url, { ...init, signal: options?.signal }),
+          );
+        } catch (err) {
+          if (!(err instanceof PaperLookupError)) throw err;
+          return {
+            data: { error: { code: err.code, message: err.message } },
+            error: null,
+          };
+        }
         if (!paper) {
           return {
             data: {
@@ -1081,18 +1111,55 @@ const demoFunctions = {
         }
         return { data: { data: paper, error: null }, error: null };
       }
-      const isQuery = Boolean(body.query);
-      const result = isQuery ? mockPapers.slice(0, Number(body.rows) || 3) : mockPapers[0];
-      return { data: { data: result, error: null }, error: null };
+      if (!body.query) {
+        return { data: { data: mockPapers[0], error: null }, error: null };
+      }
+      const from = Number(body.fromYear) || 0;
+      const to = Number(body.toYear) || 9999;
+      const eligible = mockPapers.filter(
+        ({ publicationDate }) => publicationDate >= from && publicationDate <= to,
+      );
+      const offset = Number(body.offset) || 0;
+      const next = offset + (Number(body.rows) || 3);
+      return {
+        data: {
+          data: eligible.slice(offset, next),
+          nextOffset: next < eligible.length ? next : null,
+          error: null,
+        },
+        error: null,
+      };
     }
 
     if (functionName === "deep-research") {
       const query = String(body.query ?? "research");
       const demoTimestamp = new Date().toISOString();
+      if (Array.isArray(body.sources)) {
+        const sourceIds = body.sources.map((source) => String((source as { id?: unknown }).id));
+        return {
+          data: {
+            data: {
+              stage: "synthesis",
+              synthesisProvider: "demo",
+              sourceIds,
+              claims: [
+                {
+                  text: `Demo synthesis of ${sourceIds.length} selected source(s) on "${query}" (simulated, not real findings).`,
+                  sourceIds,
+                  supported: true,
+                },
+              ],
+              suggestedKeywords: ["retrieval-augmented generation", "attention mechanism"],
+            },
+          },
+          error: null,
+        };
+      }
       return {
         data: {
           data: {
             query,
+            synthesisAvailable: true,
             reasoningSteps: [
               "Parsed the query into key concepts and scope.",
               "Searched the seeded literature for high-signal sources.",
@@ -1149,6 +1216,16 @@ const demoFunctions = {
                   "The Transformer architecture relies entirely on attention mechanisms.",
                 url: null,
                 usedForSynthesis: true,
+              },
+              {
+                id: "S3",
+                title: "Demo record with missing metadata",
+                year: null,
+                citationCount: null,
+                authors: [],
+                abstract: null,
+                url: null,
+                usedForSynthesis: false,
               },
             ],
           },
@@ -1260,6 +1337,31 @@ function restoreDemoWorkspaceBackup(payload: unknown) {
   return { data: { imported, skipped, notRestored }, error: null };
 }
 
+/** Demo equivalent of public.promote_feed_item: destination and item status change together or not at all. */
+function promoteDemoFeedItem(userId: string, itemId: string, target: string, input: unknown) {
+  const failure = (message: string) => ({ data: null, error: { code: "22023", message } });
+  const table = ({ paper: "papers", task: "tasks", note: "notes" } as Record<string, TableName>)[target];
+  if (!table) return failure("Unknown promotion target");
+  if (!input || typeof input !== "object" || Array.isArray(input)) return failure("The destination row must be an object");
+  const item = (tables.feed_items ?? []).find((row) => row.id === itemId && row.user_id === userId);
+  if (!item) return { data: { outcome: "not_found" }, error: null };
+  if (item.status === "promoted") return { data: { outcome: "already_promoted" }, error: null };
+  const fields: Row = { ...(input as Row) };
+  delete fields.id;
+  if (typeof fields.title !== "string" || !fields.title) return failure('null value in column "title" violates not-null constraint');
+  const now = new Date().toISOString();
+  const entity: Row = { ...fields, id: crypto.randomUUID(), user_id: userId, created_at: now, updated_at: now };
+  const base = item.payload && typeof item.payload === "object" && !Array.isArray(item.payload) ? item.payload : {};
+  const promotion = { target, entity_id: entity.id, promoted_at: now };
+  const confirmed: Row = { ...item, status: "promoted", payload: { ...base, promotion }, updated_at: now };
+  (tables[table] ??= []).push(entity);
+  Object.assign(item, confirmed);
+  persistDemoTables();
+  emitTable(table, { eventType: "INSERT", new: entity });
+  emitTable("feed_items", { eventType: "UPDATE", old: {}, new: confirmed });
+  return { data: { outcome: "promoted", entity, item: confirmed }, error: null };
+}
+
 export const demoSupabase = {
   auth: demoAuth,
   functions: demoFunctions,
@@ -1269,6 +1371,7 @@ export const demoSupabase = {
     return new DemoQuery(tableName);
   },
   rpc(functionName: string, args: Record<string, unknown> = {}) {
+    syncTablesFromNewerSnapshot();
     const permissionDenied = {
       data: null,
       error: { message: "permission denied", code: "42501" },
@@ -1306,6 +1409,10 @@ export const demoSupabase = {
     if (functionName === "restore_workspace_backup") {
       if (currentSession?.user.id !== DEMO_USER_ID) return Promise.resolve(permissionDenied);
       return Promise.resolve(restoreDemoWorkspaceBackup(args.p_data));
+    }
+    if (functionName === "promote_feed_item") {
+      if (currentSession?.user.id !== DEMO_USER_ID || args.p_user_id !== DEMO_USER_ID) return Promise.resolve(permissionDenied);
+      return Promise.resolve(promoteDemoFeedItem(DEMO_USER_ID, String(args.p_item_id), String(args.p_target), args.p_row));
     }
     if (functionName === "global_search") {
       // Demo equivalent of the hardened global_search RPC: search_user_id
@@ -1444,11 +1551,6 @@ export const demoSupabase = {
     if (functionName === "save_idea_with_links") {
       if (String(args.p_user_id ?? "") !== DEMO_USER_ID) {
         return Promise.resolve(permissionDenied);
-      }
-      if (args.p_idea_id) {
-        // Merge an edit into the latest demo snapshot, not the tab’s stale copy.
-        const newerTables = readPersistedTables(true);
-        if (newerTables) assignTables(newerTables);
       }
       const ideas = (tables.ideas ??= []);
       const now = new Date().toISOString();

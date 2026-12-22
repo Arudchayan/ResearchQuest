@@ -14,6 +14,7 @@ import { invalidateWorkspaceListCache } from "../../lib/idbCache";
 import { clearBackedUpResearchData, downloadClearBackup, type ClearBackupReceipt } from "../../utils/clearBackup";
 import { countBackupConflicts } from "../../utils/backupConflictCount";
 import { readOwnedRows } from "../../utils/backupRows";
+import { findEligibleTopicLinks } from "../../utils/backupTopicLinks";
 import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
 import { importData } from "../../utils/import";
 import { readBackupForPreview, summarizeBackup, type BackupData, type BackupHealth } from "../../utils/backupHealth";
@@ -187,7 +188,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const deletingAccount = useRef(false);
   const deletionConfirmed = useRef(false);
-  const [importResult, setImportResult] = useState<{ readonly imported: number; readonly skipped: number; readonly notRestored?: number } | null>(null);
+  const [importResult, setImportResult] = useState<{ readonly imported: number; readonly skipped: number; readonly notRestored?: number; readonly connections?: number; readonly skippedConnections?: number } | null>(null);
   const [validationMessage, setValidationMessage] = useState("");
   const [error, setError] = useState<Error | null>(null);
 
@@ -229,8 +230,27 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   }, [isCheckingBackup, open, activeTab]);
   const skippedRecords = ENTITY_KEYS.reduce((sum, key) => sum + (importSelection[key] ? counts[tableForEntity(key)] ?? 0 : 0), 0);
   const newRecords = selectedRecords - skippedRecords;
+  // Connections whose related record is neither imported nor already stored are skipped.
+  const [linkCheck, setLinkCheck] = useState<{ backup: BackupData; topics: boolean; skipped: number; eligible: Record<(typeof TOPIC_LINK_TABLES)[number][0], number> } | null>(null);
+  const importOwner = user?.id;
+  useEffect(() => {
+    if (!backup || !importOwner || !importSelection.topics) { setLinkCheck(null); return; }
+    let cancelled = false;
+    void findEligibleTopicLinks({
+      topics: backup.topics ?? [],
+      notes: importSelection.notes ? backup.notes ?? [] : [],
+      papers: importSelection.papers ? backup.papers ?? [] : [],
+      ideas: importSelection.ideas ? backup.ideas ?? [] : [],
+      topicNotes: backup.topicNotes ?? [], topicPapers: backup.topicPapers ?? [], topicIdeas: backup.topicIdeas ?? [],
+    }, importOwner).then((result) => {
+      if (!cancelled) setLinkCheck({ backup, topics: true, skipped: result.skipped, eligible: { topicNotes: result.topicNotes.length, topicPapers: result.topicPapers.length, topicIdeas: result.topicIdeas.length } });
+    }).catch(() => { if (!cancelled) setLinkCheck(null); });
+    return () => { cancelled = true; };
+  }, [backup, importOwner, importSelection.topics, importSelection.notes, importSelection.papers, importSelection.ideas]);
+  const currentLinkCheck = linkCheck?.backup === backup && importSelection.topics ? linkCheck : null;
+  const skippedUnlinkable = currentLinkCheck?.skipped ?? 0;
   const topicLinkCounts = TOPIC_LINK_TABLES.map(([key, table]) => ({
-    total: importSelection.topics && Array.isArray(backup?.[key]) ? backup[key].length : 0,
+    total: importSelection.topics && Array.isArray(backup?.[key]) ? currentLinkCheck?.eligible[key] ?? backup[key].length : 0,
     conflicts: importSelection.topics ? counts[table] ?? 0 : 0,
   }));
   const skippedTopicLinks = topicLinkCounts.reduce((sum, entry) => sum + entry.conflicts, 0);
@@ -259,7 +279,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
         selectedRows<Note>("notes", notes), selectedRows<Paper>("papers", papers), selectedRows<Idea>("ideas", ideas),
       ]);
       const sequence = ++healthSequence.current;
-      const result = await exportData({ userId: user.id, completeWorkspace, includeResearchGoals: exportSelection.researchGoals, included: Object.fromEntries(ENTITY_KEYS.map((key) => [key, exportSelection[key]])), user: exportSelection.user ? user : null, notes: fullNotes, papers: fullPapers, ideas: fullIdeas, tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [] });
+      const result = await exportData({ userId: user.id, completeWorkspace, includeResearchGoals: exportSelection.researchGoals, included: Object.fromEntries(ENTITY_KEYS.map((key) => [key, exportSelection[key]])), user: exportSelection.user ? user : null, notes: fullNotes, papers: fullPapers, ideas: fullIdeas, tasks: exportSelection.tasks ? tasks : [], topics: exportSelection.topics ? Object.values(topics).map(({ id, user_id, name, description, kind, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), ...(kind ? { kind } : {}), created_at, updated_at })) : [] });
       if (healthSequence.current === sequence) setHealth({ owner: user.id, summary: result.health });
       if (result.unverified) setExportNotice(UNVERIFIED_BACKUP_NOTICE);
       else toast.success("Backup download started");
@@ -502,10 +522,11 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
               <p className="font-medium text-text-primary">What this backup contains</p>
               <ul className="mt-2 space-y-1 text-text-secondary">{ENTITY_KEYS.map((key) => <li key={key}>{labels[key]}: {manifestState(backup, key)}</li>)}</ul>
             </section>}
-            {importResult ? <section className="rounded-surface border border-success bg-success-bg p-4"><p className="text-small font-medium text-success">Import complete</p><p className="mt-1 text-small text-text-secondary">Added {countLabel(importResult.imported, "record", "records")}. Skipped {countLabel(importResult.skipped, "record", "records")} with IDs already in use.</p>{(importResult.notRestored ?? 0) > 0 && <p role="status" className="mt-1 text-small text-text-primary">{countLabel(importResult.notRestored ?? 0, "research goal was", "research goals were")} not restored.</p>}<div className="mt-4 flex justify-end"><button onClick={onClose} className="min-h-10 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Done</button></div></section> : <><section><h3 className="text-small font-medium text-text-primary">Import preview</h3><p className="mt-1 text-small text-text-secondary">Choose exactly what to add. {countLabel(selectedRecords + projectRecords, "record", "records")} selected.</p><div className="mt-3">{checkboxes(importCounts, importSelection, (key, checked) => setImportSelection((current) => ({ ...current, [key]: checked })), "found")}</div>{pairCount > 0 && <label className="mt-3 flex items-center gap-3 text-small">
+            {importResult ? <section className="rounded-surface border border-success bg-success-bg p-4"><p className="text-small font-medium text-success">Import complete</p><p className="mt-1 text-small text-text-secondary">Added {countLabel(importResult.imported - (importResult.connections ?? 0), "record", "records")}{(importResult.connections ?? 0) > 0 && <> and {countLabel(importResult.connections ?? 0, "topic connection", "topic connections")}</>}. Skipped {countLabel(importResult.skipped, "record", "records")} with IDs already in use.</p>{(importResult.skippedConnections ?? 0) > 0 && <p role="status" className="mt-1 text-small text-text-primary">{countLabel(importResult.skippedConnections ?? 0, "topic connection was", "topic connections were")} skipped because a related record was not imported.</p>}{(importResult.notRestored ?? 0) > 0 && <p role="status" className="mt-1 text-small text-text-primary">{countLabel(importResult.notRestored ?? 0, "research goal was", "research goals were")} not restored.</p>}<div className="mt-4 flex justify-end"><button onClick={onClose} className="min-h-10 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Done</button></div></section> : <><section><h3 className="text-small font-medium text-text-primary">Import preview</h3><p className="mt-1 text-small text-text-secondary">Choose exactly what to add. {countLabel(selectedRecords + projectRecords, "record", "records")} selected.</p><div className="mt-3">{checkboxes(importCounts, importSelection, (key, checked) => setImportSelection((current) => ({ ...current, [key]: checked })), "found")}</div>{pairCount > 0 && <label className="mt-3 flex items-center gap-3 text-small">
               <input type="checkbox" checked={includeProjectRestore} onChange={(event) => setIncludeProjectRestore(event.target.checked)} />
               Projects and Milestones ({countLabel(backup.researchProjects?.length ?? 0, "project", "projects")}, {countLabel(backup.researchMilestones?.length ?? 0, "milestone", "milestones")})
             </label>}</section><section className="rounded-surface border border-warning bg-warning-bg p-4"><div className="flex gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" /><div><p className="text-small font-medium text-warning">Conflict policy: preserve existing on conflict</p><p className="mt-1 text-small text-text-secondary">{verified && `${countLabel(skippedRecords, "matching-ID record", "matching-ID records")} will be skipped. `}Existing data is never replaced.</p>
+              {verified && skippedUnlinkable > 0 && <p role="status" className="mt-1 text-small text-text-secondary">{countLabel(skippedUnlinkable, "topic connection", "topic connections")} will be skipped because a related note, paper, or idea is not being imported and is not already saved.</p>}
               {verified && skippedTopicLinks > 0 && <p className="mt-1 text-small text-text-secondary">{countLabel(skippedTopicLinks, "matching topic connection", "matching topic connections")} will also be skipped.</p>}
             </div></div></section>
             {retryCategories.length > 0 && (

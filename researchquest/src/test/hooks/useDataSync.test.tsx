@@ -111,6 +111,28 @@ describe("useDataSync sync errors", () => {
     });
   });
 
+  test("reads notes directly so archived_at survives a gateway that omits it (#1135)", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
+    const gatewayFetch = vi.fn(async () => new Response(JSON.stringify({ data: [{ ...cachedNote, id: "from-gateway" }] }), { status: 200 }));
+    vi.stubGlobal("fetch", gatewayFetch);
+    const archived = { ...cachedNote, id: "archived-note", archived_at: "2026-02-01T00:00:00Z" };
+    mockSupabaseClient.from.mockImplementation((table: string) =>
+      queryResult({ data: table === "notes" ? [archived] : [], error: null }),
+    );
+    try {
+      renderHook(() => useDataSync("user-1"));
+      await waitFor(() => {
+        expect(useAppStore.getState().notes.map((note) => note.id)).toEqual(["archived-note"]);
+      });
+      expect(useAppStore.getState().notes[0]?.archived_at).toBe("2026-02-01T00:00:00Z");
+      const gatewayUrls = (gatewayFetch.mock.calls as unknown as [string][]).map(([url]) => url);
+      expect(gatewayUrls.some((url) => url.includes("/notes"))).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("retryDataSync clears the error and refetches the resource", async () => {
     const recoveredNote = {
       id: "note-1",

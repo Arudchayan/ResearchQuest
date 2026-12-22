@@ -367,10 +367,34 @@ test("Deep Research appends to the stored description when the open details are 
   await expect(staleDetails.getByText(text)).toHaveCount(0);
 
   // Demo Deep Research is local and synthetic, with no provider credentials.
-  await staleDetails.getByRole("button", { name: "Deep Research AI Reasoning" }).click();
+  await staleDetails.getByRole("button", { name: "Deep research", exact: true }).click();
+  await staleDetails.getByRole("button", { name: "Search sources" }).click();
+  await staleDetails.getByRole("button", { name: "Save source list" }).click();
   await expect(staleDetails.getByRole("heading", { name: "Deep Research Insights" })).toBeVisible();
   await stale.reload();
   const saved = await openIdea(stale, title);
   await expect(saved.getByText(text)).toBeVisible();
   await expect(saved.getByRole("heading", { name: "Deep Research Insights" })).toHaveCount(1);
+});
+
+test("Deep Research screens sources, synthesizes the kept ones and saves only on request", async ({
+  page,
+}) => {
+  const title = "Screened research";
+  await gotoDemoView(page, "/ideas");
+  await createIdea(page, title);
+  const details = await openIdea(page, title);
+  await details.getByRole("button", { name: "Deep research", exact: true }).click();
+  const panel = details.getByRole("region", { name: "Deep research" });
+  await expect(panel.getByLabel("Search query")).toHaveValue(title);
+  await panel.getByRole("button", { name: "Search sources" }).click();
+  await panel.getByRole("checkbox", { name: "Attention Is All You Need" }).uncheck();
+  await panel.getByRole("button", { name: /^Synthesize \d+ selected$/ }).click();
+  await expect(panel.getByRole("list", { name: "Summary claims" })).toBeVisible();
+  await expect(details.getByRole("heading", { name: "Deep Research Insights" })).toHaveCount(0);
+
+  await panel.getByRole("button", { name: "Save to description" }).click();
+  await expect(panel).toBeHidden();
+  await expect(details.getByRole("heading", { name: "Deep Research Insights" })).toHaveCount(1);
+  await expect(details.getByText("1 excluded during screening", { exact: false })).toBeVisible();
 });

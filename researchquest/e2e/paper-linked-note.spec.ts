@@ -30,7 +30,8 @@ test("a note from a topic paper inherits just its origin and it stays editable",
 
   await paper
     .getByRole("combobox", { name: "Add an existing topic" })
-    .selectOption({ label: otherTopic });
+    .fill(otherTopic);
+  await page.keyboard.press("Enter");
   await expect(
     paper.getByRole("button", { name: `Remove ${otherTopic}` }),
   ).toBeVisible();
@@ -58,7 +59,8 @@ test("a note from a topic paper inherits just its origin and it stays editable",
   await page.getByRole("button", { name: `Remove ${originTopic}` }).click();
   await page
     .getByRole("combobox", { name: "Add an existing topic" })
-    .selectOption({ label: otherTopic });
+    .fill(otherTopic);
+  await page.keyboard.press("Enter");
   await expect(
     page.getByRole("button", { name: `Remove ${otherTopic}` }),
   ).toBeVisible();
@@ -88,6 +90,7 @@ test("reopening the same paper from the Papers list clears the origin", async ({
     page.getByRole("combobox", { name: "Add an existing topic" }),
   ).toBeVisible();
   await expect(page.getByText("No topics linked yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Back to topic/ })).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: `Remove ${originTopic}` }),
   ).toHaveCount(0);

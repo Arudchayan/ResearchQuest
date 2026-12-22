@@ -12,6 +12,10 @@ CREATE TABLE ideas (
     stage_history JSONB NOT NULL DEFAULT '[]'::jsonb,
     next_review_date DATE,
     archived_at TIMESTAMP WITH TIME ZONE,
+    priority_impact SMALLINT CHECK (priority_impact BETWEEN 1 AND 5),
+    priority_effort SMALLINT CHECK (priority_effort BETWEEN 1 AND 5),
+    priority_confidence SMALLINT CHECK (priority_confidence BETWEEN 1 AND 5),
+    pin_order INTEGER CHECK (pin_order >= 0),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );

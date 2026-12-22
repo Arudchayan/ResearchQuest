@@ -156,7 +156,7 @@ describe("MobileTabBar (v2)", () => {
     );
   });
 
-  it("creates a real task from the sheet and deep-links to it, restoring FAB focus", async () => {
+  it("opens the task composer from the sheet without creating a placeholder task", async () => {
     renderTabBar();
 
     fireEvent.click(screen.getByRole("button", { name: "Quick add" }));
@@ -164,24 +164,11 @@ describe("MobileTabBar (v2)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "New Task" }));
 
-    await waitFor(() => {
-      expect(mocks.createTask).toHaveBeenCalledWith({ title: "Untitled Task" });
-    });
-    expect(useAppStore.getState().setSelectedTask).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "task-new" }),
-    );
+    expect(mocks.createTask).not.toHaveBeenCalled();
+    expect(useAppStore.getState().setSelectedTask).not.toHaveBeenCalled();
     expect(useAppStore.getState().currentView).toBe("tasks");
-    expect(window.history.pushState).toHaveBeenCalledWith(
-      null,
-      "",
-      "/tasks/task-new",
-    );
-    expect(
-      screen.queryByRole("dialog", { name: "Quick add" }),
-    ).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Quick add" })).toHaveFocus(),
-    );
+    expect(window.history.pushState).toHaveBeenCalledWith(null, "", "/tasks?new=1");
+    expect(screen.queryByRole("dialog", { name: "Quick add" })).not.toBeInTheDocument();
   });
 
   it("creates a real note from the sheet and deep-links to it", async () => {
@@ -206,7 +193,7 @@ describe("MobileTabBar (v2)", () => {
     );
   });
 
-  it("creates a real idea from the sheet and deep-links to it", async () => {
+  it("opens the idea composer from the sheet without creating a placeholder idea", async () => {
     renderTabBar();
 
     fireEvent.click(screen.getByRole("button", { name: "Quick add" }));
@@ -214,47 +201,35 @@ describe("MobileTabBar (v2)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "New Idea" }));
 
-    await waitFor(() => {
-      expect(mocks.createIdea).toHaveBeenCalledWith({ title: "Untitled Idea" });
-    });
-    expect(useAppStore.getState().setSelectedIdea).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "idea-new" }),
-    );
+    expect(mocks.createIdea).not.toHaveBeenCalled();
     expect(useAppStore.getState().currentView).toBe("ideas");
-    expect(window.history.pushState).toHaveBeenCalledWith(
-      null,
-      "",
-      "/ideas/idea-new",
-    );
+    expect(window.history.pushState).toHaveBeenCalledWith(null, "", "/ideas?new=1");
   });
 
-  it("wires entity hooks with the current user (tasks as non-owner)", () => {
+  it("wires the note hook with the current user", () => {
     renderTabBar();
 
     expect(hookArgs.useNotes?.[0]).toBe("test-user");
-    expect(hookArgs.useIdeas?.[0]).toBe("test-user");
-    expect(hookArgs.useTasks?.[0]).toBe("test-user");
-    expect(hookArgs.useTasks?.[1]).toEqual({ owner: false });
   });
 
-  it("keeps the sheet open for a retry when creation fails", async () => {
-    mocks.createTask.mockResolvedValueOnce(null);
+  it("keeps the sheet open for a retry when note creation fails", async () => {
+    mocks.createNote.mockResolvedValueOnce(null);
     renderTabBar();
 
     fireEvent.click(screen.getByRole("button", { name: "Quick add" }));
     await screen.findByRole("dialog", { name: "Quick add" });
 
-    fireEvent.click(screen.getByRole("button", { name: "New Task" }));
+    fireEvent.click(screen.getByRole("button", { name: "New Note" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Try again.");
-    expect(useAppStore.getState().setSelectedTask).not.toHaveBeenCalled();
+    expect(useAppStore.getState().setSelectedNote).not.toHaveBeenCalled();
     expect(useAppStore.getState().currentView).toBe("notes");
     expect(window.history.pushState).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "New Task" }));
+    fireEvent.click(screen.getByRole("button", { name: "New Note" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(mocks.createTask).toHaveBeenCalledTimes(2);
-    expect(window.history.pushState).toHaveBeenCalledWith(null, "", "/tasks/task-new");
+    expect(mocks.createNote).toHaveBeenCalledTimes(2);
+    expect(window.history.pushState).toHaveBeenCalledWith(null, "", "/notes/note-new");
   });
 
   it("closes the sheet with Escape and restores FAB focus", async () => {
@@ -296,21 +271,21 @@ describe("MobileTabBar (v2)", () => {
   });
 
   it("blocks duplicate submissions and hides background navigation while creating", async () => {
-    let finishCreate!: (task: { id: string }) => void;
-    mocks.createTask.mockReturnValueOnce(new Promise((resolve) => { finishCreate = resolve; }));
+    let finishCreate!: (note: { id: string }) => void;
+    mocks.createNote.mockReturnValueOnce(new Promise((resolve) => { finishCreate = resolve; }));
     renderTabBar();
 
     fireEvent.click(screen.getByRole("button", { name: "Quick add" }));
     await screen.findByRole("dialog", { name: "Quick add" });
-    const createButton = screen.getByRole("button", { name: "New Task" });
+    const createButton = screen.getByRole("button", { name: "New Note" });
 
     fireEvent.click(createButton);
     expect(screen.getByRole("status")).toHaveTextContent("Creating…");
     fireEvent.click(createButton);
-    expect(mocks.createTask).toHaveBeenCalledTimes(1);
+    expect(mocks.createNote).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
 
-    finishCreate({ id: "task-new" });
+    finishCreate({ id: "note-new" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 });

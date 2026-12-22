@@ -8,7 +8,9 @@ import { Skeleton } from "../ui/Skeleton";
 import type { Note, TopicPaperRole } from "../../types/database";
 import type { ConnectedCategory, PaperReferenceState } from "../../hooks/useTopicConnectedWork";
 import {
+  MEMO_LIMIT,
   PAGE_SIZE,
+  PIN_LIMIT,
   PAPER_ROLES,
   PAPER_ROLE_LABELS,
   PREVIEW_SIZE,
@@ -17,6 +19,7 @@ import {
   matchesConnectedQuery,
   type ConnectedItem,
   type ConnectedKind,
+  type LinkMeta,
   type PaperReference,
 } from "../../lib/topicConnectedWork";
 
@@ -35,6 +38,9 @@ interface Actions {
   onAddExisting: (kind: ConnectedKind) => void;
   onRemove: (kind: ConnectedKind, item: ConnectedItem) => void;
   onSetRole: (paperId: string, role: TopicPaperRole | null) => void;
+  onSaveMemo: (paperId: string, memo: string | null) => Promise<boolean>;
+  onPin: (kind: ConnectedKind, itemId: string, pinned: boolean) => void;
+  onOpenLatest: (kind: ConnectedKind) => void;
 }
 
 interface Props extends Actions {
@@ -43,6 +49,8 @@ interface Props extends Actions {
   references: PaperReferenceState;
   loading: boolean;
   onRefresh: () => void;
+  initialExpanded?: Partial<Record<ConnectedKind, number>> | undefined;
+  onExpandedChange?: (expanded: Record<ConnectedKind, boolean>) => void;
 }
 
 function describe(kind: ConnectedKind, item: ConnectedItem): string {
@@ -124,14 +132,73 @@ function PaperReferences({
   );
 }
 
-interface RowProps extends Pick<Actions, "onOpen" | "onOpenNote" | "onRemove" | "onSetRole"> {
+/** Why this paper belongs to this topic; other topics keep their own. */
+function PaperMemo({
+  title,
+  titleId,
+  memo,
+  onSave,
+}: {
+  title: string;
+  titleId: string;
+  memo: string | undefined;
+  onSave: (memo: string | null) => Promise<boolean>;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const save = async () => {
+    if (await onSave(draft?.trim() || null)) setDraft(null);
+  };
+  return (
+    <div className="space-y-1 px-4 pb-2 text-caption text-text-secondary">
+      {draft === null ? (
+        <p className="whitespace-pre-wrap wrap-break-word">
+          {memo && <span className="mr-2">Why it's here: {memo}</span>}
+          <button
+            type="button"
+            aria-describedby={titleId}
+            onClick={() => setDraft(memo ?? "")}
+            className={`underline hover:text-text-primary ${BUTTON_FOCUS}`}
+          >
+            {memo ? "Edit rationale" : "Add rationale"}
+          </button>
+        </p>
+      ) : (
+        <>
+          <textarea
+            autoFocus
+            rows={2}
+            maxLength={MEMO_LIMIT}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            aria-label={`Rationale for ${title} in this topic`}
+            className={`w-full rounded-control border border-border-subtle bg-bg-base px-2 py-1 text-small text-text-primary ${BUTTON_FOCUS}`}
+          />
+          <div className="flex gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => void save()}>
+              Save rationale
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setDraft(null)}>
+              Cancel
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+interface RowProps extends Pick<Actions, "onOpen" | "onOpenNote" | "onRemove" | "onSetRole" | "onSaveMemo" | "onPin"> {
   kind: ConnectedKind;
   item: ConnectedItem;
-  role: TopicPaperRole | null;
+  meta: LinkMeta | undefined;
+  /** Undefined before pins and rationales can be stored. */
+  pinsFull: boolean | undefined;
   referencedBy: PaperReference[] | null;
 }
 
-function ConnectedRow({ kind, item, role, referencedBy, onOpen, onOpenNote, onRemove, onSetRole }: RowProps) {
+function ConnectedRow({ kind, item, meta, pinsFull, referencedBy, onOpen, onOpenNote, onRemove, onSetRole, onSaveMemo, onPin }: RowProps) {
+  const role = meta?.role ?? null;
+  const pinned = Boolean(meta?.pinnedAt);
   const title = connectedItemTitle(kind, item);
   const titleId = useId();
   return (
@@ -147,6 +214,19 @@ function ConnectedRow({ kind, item, role, referencedBy, onOpen, onOpenNote, onRe
         {kind === "papers" && (
           <PaperRoleSelect title={title} role={role} onChange={(next) => onSetRole(item.id, next)} />
         )}
+        {pinned && <Badge variant="neutral">Pinned</Badge>}
+        {pinsFull !== undefined && (
+          <button
+            type="button"
+            onClick={() => onPin(kind, item.id, !pinned)}
+            disabled={!pinned && pinsFull}
+            aria-describedby={titleId}
+            title={!pinned && pinsFull ? `Up to ${PIN_LIMIT} pins. Unpin one first.` : "Pins apply to this topic only."}
+            className={`text-caption text-text-secondary underline hover:text-text-primary disabled:opacity-60 ${BUTTON_FOCUS}`}
+          >
+            {pinned ? "Unpin" : "Pin"}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => onRemove(kind, item)}
@@ -157,6 +237,9 @@ function ConnectedRow({ kind, item, role, referencedBy, onOpen, onOpenNote, onRe
           Remove from topic
         </button>
       </div>
+      {kind === "papers" && pinsFull !== undefined && (
+        <PaperMemo title={title} titleId={titleId} memo={meta?.memo} onSave={(memo) => onSaveMemo(item.id, memo)} />
+      )}
       {referencedBy && <PaperReferences referencedBy={referencedBy} onOpenNote={onOpenNote} />}
     </li>
   );
@@ -254,6 +337,9 @@ function CategoryBody(props: SectionProps) {
   }
   const complete = category.items.length >= category.total;
   const visible = searching || expanded ? shown : shown.slice(0, PREVIEW_SIZE);
+  const pinsFull = category.extended
+    ? Object.values(category.meta).filter((link) => link.pinnedAt).length >= PIN_LIMIT
+    : undefined;
   return (
     <ul className="space-y-2" aria-label={`Linked ${lower}`}>
       {visible.map((item) => (
@@ -261,7 +347,8 @@ function CategoryBody(props: SectionProps) {
           key={item.id}
           kind={kind}
           item={item}
-          role={kind === "papers" ? category.roles[item.id] ?? null : null}
+          meta={category.meta[item.id]}
+          pinsFull={pinsFull}
           referencedBy={
             kind === "papers" && references.status === "ready" ? references.byPaper[item.id] ?? [] : null
           }
@@ -269,6 +356,8 @@ function CategoryBody(props: SectionProps) {
           onOpenNote={props.onOpenNote}
           onRemove={props.onRemove}
           onSetRole={props.onSetRole}
+          onSaveMemo={props.onSaveMemo}
+          onPin={props.onPin}
         />
       ))}
       {searching && complete && shown.length === 0 && (
@@ -314,7 +403,7 @@ function CategorySection(props: SectionProps) {
         <div className="flex items-center gap-3">
           {first && !searching && (
             <button
-              onClick={() => props.onOpen(kind, first)}
+              onClick={() => props.onOpenLatest(kind)}
               className="inline-flex items-center gap-1 text-caption text-primary-500 hover:text-primary-600"
             >
               Open latest <ArrowRight className="w-3.5 h-3.5" />
@@ -356,14 +445,15 @@ function CategorySection(props: SectionProps) {
   );
 }
 
-export function ConnectedWork({ state, recordedCounts, references, loading, onRefresh, ...actions }: Props) {
+export function ConnectedWork({ state, recordedCounts, references, loading, onRefresh, initialExpanded, onExpandedChange, ...actions }: Props) {
   const { onLoadAll } = actions;
   const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState<Record<ConnectedKind, boolean>>({
-    notes: false,
-    papers: false,
-    ideas: false,
-  });
+  const [expanded, setExpanded] = useState<Record<ConnectedKind, boolean>>(() => ({
+    notes: Boolean(initialExpanded?.notes),
+    papers: Boolean(initialExpanded?.papers),
+    ideas: Boolean(initialExpanded?.ideas),
+  }));
+  useEffect(() => onExpandedChange?.(expanded), [expanded, onExpandedChange]);
   const searching = query.trim().length > 0;
 
   // A search needs every link of the topic, so page in whatever is missing.

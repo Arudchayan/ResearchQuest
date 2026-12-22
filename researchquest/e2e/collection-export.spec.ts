@@ -68,6 +68,17 @@ for (const { path, search, trigger, query, property, excluded } of cases) {
 
     if (path === "/papers") {
       await opener.click();
+      await expect(menu.getByRole("menuitemradio", { name: "Current results: 1 paper" })).toBeChecked();
+      const everything = menu.getByRole("menuitemradio", { name: /^Full library: \d+ papers$/ });
+      const total = Number(/\d+/.exec((await everything.textContent())!)![0]);
+      await everything.click();
+      const [full] = await Promise.all([
+        page.waitForEvent("download"),
+        menu.getByRole("menuitem", { name: "JSON (.json) — all papers", exact: true }).click(),
+      ]);
+      expect(JSON.parse(await readFile(await full.path(), "utf8"))).toHaveLength(total);
+
+      await opener.click();
       const [bib] = await Promise.all([
         page.waitForEvent("download"),
         menu.getByRole("menuitem", { name: "BibTeX (.bib) — filtered papers", exact: true }).click(),

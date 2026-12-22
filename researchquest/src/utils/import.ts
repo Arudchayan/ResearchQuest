@@ -7,6 +7,7 @@ import { restoreDemoProjectBackupPair } from "../lib/demoSupabase";
 import { toOwnedBackupGoal, validBackupGoals } from "./backupGoal";
 import { restoreBackupGoals } from "./restoreBackupGoals";
 import { isBackupQuest } from "./backupQuest";
+import { findEligibleTopicLinks } from "./backupTopicLinks";
 import type { ExportData } from "./export";
 import { toast } from "sonner";
 import { logger } from "./logger";
@@ -14,7 +15,7 @@ import { validateFileSize } from "./security";
 import { assertBackupFormat } from "./backupFormat";
 
 export type ImportDataResult =
-  | { success: true; imported: number; skipped: number; notRestored?: number }
+  | { success: true; imported: number; skipped: number; notRestored?: number; connections?: number; skippedConnections?: number }
   | { success: false; error: string };
 
 const REQUIRED_ARRAY_KEYS = [
@@ -182,6 +183,8 @@ export async function importData(
   let imported = 0;
   let skipped = 0;
   let notRestored = 0;
+  let connections = 0;
+  let skippedConnections = 0;
   let projectFailure: string | undefined;
   let couldNotVerifyCount = false;
   let workspaceFailure: "rolled-back" | "unconfirmed" | undefined;
@@ -261,9 +264,15 @@ export async function importData(
       }
     }
 
+    // Connect only records that are imported now or already stored, so a
+    // partial restore never saves a link to a record it left out.
+    const eligible = await findEligibleTopicLinks(data, userId);
+    skippedConnections = eligible.skipped;
+
     const plan = {
       topics: data.topics.map((t) => ({
         id: t.id, user_id: userId, name: t.name, description: t.description, created_at: t.created_at, updated_at: t.updated_at,
+        ...(t.kind ? { kind: t.kind } : {}),
       })),
       notes: data.notes.map((n) => ({ ...n, user_id: userId })),
       papers: data.papers.map((p) => ({ ...p, user_id: userId })),
@@ -273,9 +282,9 @@ export async function importData(
       topic_quests: (data.topicQuests ?? []).map(({ id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at }) => ({
         id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at, user_id: userId,
       })),
-      topic_notes: (Array.isArray(data.topicNotes) ? data.topicNotes : []).map((r) => ({ ...r, user_id: userId })),
-      topic_papers: (Array.isArray(data.topicPapers) ? data.topicPapers : []).map((r) => ({ ...r, user_id: userId })),
-      topic_ideas: (Array.isArray(data.topicIdeas) ? data.topicIdeas : []).map((r) => ({ ...r, user_id: userId })),
+      topic_notes: eligible.topicNotes.map((r) => ({ ...r, user_id: userId })),
+      topic_papers: eligible.topicPapers.map((r) => ({ ...r, user_id: userId })),
+      topic_ideas: eligible.topicIdeas.map((r) => ({ ...r, user_id: userId })),
     };
 
     // The workspace transaction cannot roll back the separately committed pair.
@@ -318,7 +327,8 @@ export async function importData(
       }
 
       for (const table of ["topic_quests", "topic_notes", "topic_papers", "topic_ideas"] as const) {
-        await upsertOnId(table, plan[table]);
+        const written = await upsertOnId(table, plan[table]);
+        if (table !== "topic_quests") connections += written.imported;
       }
     }
 
@@ -328,7 +338,12 @@ export async function importData(
     } else {
       toast.success(summary, { id: toastId });
     }
-    return { success: true, imported, skipped, ...(notRestored ? { notRestored } : {}) };
+    return {
+      success: true, imported, skipped,
+      ...(notRestored ? { notRestored } : {}),
+      ...(connections ? { connections } : {}),
+      ...(skippedConnections ? { skippedConnections } : {}),
+    };
   } catch (error) {
     logger.error("Import failed", error);
     const partial = imported > 0 ? `Already imported ${imported} records. ` : "";
