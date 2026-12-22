@@ -1,4 +1,5 @@
 import { ArrowLeft, FileText } from "lucide-react";
+import { UnavailableMessage } from "../ui/RouteUnavailable";
 
 export function EditorPlaceholder({ onBackToList, unavailable = false }: { readonly onBackToList?: () => void; readonly unavailable?: boolean }) {
   return (
@@ -17,9 +18,8 @@ export function EditorPlaceholder({ onBackToList, unavailable = false }: { reado
         <FileText className="h-8 w-8 text-text-tertiary" aria-hidden="true" />
       </div>
       {unavailable ? (
-        <div role="alert">
-          <h2 className="text-subtitle font-medium text-text-primary">Note unavailable</h2>
-          <p className="mt-2 max-w-xs text-small text-text-secondary">This note was removed or you don’t have access to it. Choose another note from the list.</p>
+        <div className="max-w-xs">
+          <UnavailableMessage noun="note" hint="Choose another note from the list." />
         </div>
       ) : (
         <>

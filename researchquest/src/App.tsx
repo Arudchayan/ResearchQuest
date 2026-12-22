@@ -576,6 +576,8 @@ function AppDataOwners({
       const selected = getSelected();
       if (selected?.id === id && selected.user_id === ownerId) return true;
       if (useShellStore.getState().dataSyncErrors[resource]) return false;
+      // Already answered for this link: keep whatever the reader opened since.
+      if (coldLinkRead.current?.applied) return true;
       if (selected) setSelected(null);
       // Other collections may finish loading while this read is in flight.
       // Share this request across those effect passes, including a null result.
@@ -585,7 +587,6 @@ function AppDataOwners({
         applied: false,
       };
       coldLinkRead.current = lookup;
-      if (lookup.applied) return true;
       const isCurrent = () => !cancelled && coldLinkRead.current === lookup &&
         window.location.pathname === pathname && useAppStore.getState().user?.id === ownerId &&
         !isKnownDeletedAccount(ownerId);
