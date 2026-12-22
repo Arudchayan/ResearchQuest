@@ -385,7 +385,7 @@ export function usePapers(userId: string | undefined) {
     updateReturnsData: true,
     clientAssignedId: true,
     resyncSelectedOnDeleteRevert: true,
-    onError: (op, err, setError, options) => {
+    onError: (op, err, setError, toastOptions, options) => {
       if (
         op === "create" &&
         err?.message === "This paper (DOI) is already in your library"
@@ -404,7 +404,7 @@ export function usePapers(userId: string | undefined) {
         if (err?.message === PAPER_DOI_ALREADY_IN_LIBRARY) {
           toast.warning(err.message);
         } else {
-          toast.error("Failed to update paper");
+          toast.error("Failed to update paper", toastOptions);
         }
       } else if (op === "delete") {
         setError(err?.message ?? null);

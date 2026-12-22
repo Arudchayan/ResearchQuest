@@ -10,6 +10,7 @@ import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { IdeaBoardLayout } from "./IdeaBoardLayout";
 import { IdeaBulkBar, IdeaPinnedShortlist } from "./IdeaBoardExtras";
 import { useTopicsStore } from "../../store/topicsStore";
+import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { useIdeaTopicFilter } from "./useIdeaTopicFilter";
 import {
   IdeaBoardCreateDialog,
@@ -30,6 +31,7 @@ import {
 import { IdeaStageReviewDialog } from "./IdeaStageReviewDialog";
 import { buildReviewQueue, isIdeaArchived, localDateISO } from "./ideaResearch";
 import { PageHeader } from "../ui/PageHeader";
+import { RouteUnavailableBanner } from "../ui/RouteUnavailable";
 import {
   buildSearchIndex,
   exportBoardIdeas,
@@ -113,8 +115,15 @@ export function IdeasBoard() {
     () => ideas.filter((idea) => actions.selectedIds.has(idea.id)),
     [ideas, actions.selectedIds],
   );
-  const exportIdeas =
-    view === "archived" ? archivedIdeas : view === "review" ? reviewIdeas : activeIdeas;
+  // "Current results" is whatever this view shows; "all" ignores search and topic.
+  const exportSets = [
+    view === "archived" ? archivedIdeas : view === "review" ? reviewIdeas : activeIdeas,
+    ideas.filter((idea) => !isIdeaArchived(idea)),
+  ];
+  const countIdeas = ({ length }: unknown[]) => `${length} ${length === 1 ? "idea" : "ideas"}`;
+  const hasOlderIdeas = useLibraryPagingStore(
+    (state) => state.pages.ideas?.done === false,
+  );
 
   return (
     <div className="relative flex h-full overflow-hidden bg-bg-base">
@@ -130,7 +139,11 @@ export function IdeasBoard() {
           description="Track the evolution of your research concepts"
           actions={
             <IdeaBoardHeaderActions
-              onExport={(format) => exportBoardIdeas(exportIdeas, format)}
+              exportScopes={[
+                `Current results: ${countIdeas(exportSets[0])}`,
+                `${hasOlderIdeas ? "All loaded active ideas" : "All active ideas"}: ${countIdeas(exportSets[1])}`,
+              ]}
+              onExport={(format, scope) => exportBoardIdeas(exportSets[scope], format)}
               onCreate={(event) => {
                 createFocus.remember(event.currentTarget);
                 setIsCreateDialogOpen(true);
@@ -158,7 +171,8 @@ export function IdeasBoard() {
           setLayout={setLayout}
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4 sm:p-6">
-          <SyncErrorNotice error={ideasSyncError} className="mb-4 shrink-0" />
+          <SyncErrorNotice error={ideasSyncError} resource="ideas" className="mb-4 shrink-0" />
+          <RouteUnavailableBanner resource="ideas" hasSelection={Boolean(selectedIdea)} />
           <div role="status" aria-live="polite" aria-label="Idea board announcements" className="sr-only">
             {actions.announcement}
           </div>

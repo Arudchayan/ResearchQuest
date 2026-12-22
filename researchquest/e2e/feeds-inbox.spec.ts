@@ -159,3 +159,50 @@ test(`Feeds links a later exact ${source} and Undo keeps both papers`, async ({ 
   expect(await readState()).toMatchObject({ status: "new", papers: linked.papers, count: linked.count });
 });
 }
+
+test("Feeds expands a long summary from the keyboard and collapses it in place", async ({ page, context }) => {
+  await enableDemoMode(context);
+  await gotoDemoView(page, "/tasks");
+  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  const paragraphs = [
+    "First paragraph: the abstract opens with the motivation for the study and the setting it addresses.",
+    "Second paragraph: the method section describes the corpus, the annotation protocol and the evaluation splits used in the experiments.",
+    "Third paragraph: the closing lines report the main result and the limitation that the authors themselves flag for follow-up work.",
+  ];
+  const summary = paragraphs.join("\n\n");
+  await page.evaluate(async ({ modulePath, summary }) => {
+    const { demoSupabase } = await import(modulePath);
+    const { error } = await demoSupabase.from("feed_items").insert({
+      id: "long-summary-lead",
+      user_id: "demo-user-0001",
+      source_id: null,
+      status: "new",
+      type: "paper",
+      title: "Long summary lead",
+      summary,
+      url: "https://arxiv.org/abs/1706.03762",
+      payload: {},
+      published_at: "2025-01-01T00:00:00.000Z",
+    });
+    if (error) throw new Error(error.message);
+  }, { modulePath: "/src/lib/demoSupabase.ts", summary });
+  const library = page.getByRole("button", { name: "Library", exact: true });
+  if (await library.isVisible()) await library.click();
+  await page.getByRole("link", { name: "Feeds", exact: true }).click();
+  const inbox = page.getByRole("region", { name: "Feed items", exact: true });
+  await expect(inbox.getByRole("heading", { name: "Long summary lead" })).toBeVisible();
+
+  // The name flips between "Show full summary" and "Show less", so match both.
+  const toggle = inbox.getByRole("button", { name: /^(Show full summary|Show less)$/ });
+  await toggle.focus();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle).toHaveText("Show less");
+  const text = inbox.locator("p[id]").filter({ hasText: "First paragraph" });
+  expect(await text.evaluate((element) => element.textContent)).toBe(summary);
+
+  await page.keyboard.press("Space");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toBeFocused();
+});

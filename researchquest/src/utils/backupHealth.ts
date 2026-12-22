@@ -52,7 +52,10 @@ export function summarizeBackup({
   };
 }
 
-export type BackupHealth = ReturnType<typeof summarizeBackup>;
+export type BackupHealth = ReturnType<typeof summarizeBackup> & {
+  /** Set for a file this app just wrote. */
+  totals?: { records: number; connections: number; quests: number; projects: number; milestones: number };
+};
 
 export async function readBackupForPreview(file: File): Promise<BackupData> {
   const size = validateFileSize(file);

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Dashboard } from "../../components/dashboard/Dashboard";
 import { useAppStore } from "../../store/appStore";
-import { useTodayPlanStore } from "../../store/todayPlanStore";
+import { completionActionDay, useTodayPlanStore } from "../../store/todayPlanStore";
 import { todayKey } from "../../utils/time";
 import type { Task } from "../../types/database";
 
@@ -68,11 +68,16 @@ vi.mock("../../hooks/useTasks", () => ({
       return true;
     },
     completeTask: async (id: string) => {
+      const previous = useAppStore.getState().tasks.find((task) => task.id === id);
       useAppStore.setState({
         tasks: useAppStore.getState().tasks.map((task) =>
           task.id === id ? { ...task, completed: !task.completed } : task,
         ),
       });
+      if (previous) {
+        const day = completionActionDay(previous, !previous.completed);
+        if (day) useTodayPlanStore.getState().recordCompletion(previous, !previous.completed, day);
+      }
       return true;
     },
   }),
@@ -124,6 +129,7 @@ describe("Dashboard Today plan", () => {
       orderedIds: [],
       displayOrder: [],
       carry: [],
+      completedIds: [],
       pendingFocusTaskId: null,
     });
     window.history.replaceState(null, "", "/");
@@ -285,6 +291,7 @@ describe("Dashboard Today plan behaviours", () => {
       orderedIds: [],
       displayOrder: [],
       carry: [],
+      completedIds: [],
       pendingFocusTaskId: null,
     });
     window.history.replaceState(null, "", "/");

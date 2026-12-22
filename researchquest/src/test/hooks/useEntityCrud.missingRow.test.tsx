@@ -57,7 +57,7 @@ describe("updates that reach no stored row", () => {
       ok = await result.current.updateNote("note-1", { title: "Edited elsewhere" });
     });
     expect(ok).toBe(false);
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("no longer exists"));
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("no longer exists"), undefined);
     expect(useAppStore.getState().notes[0]?.title).toBe("Draft");
   });
 

@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FeedItemCard } from "../../../components/feeds/FeedItemCard";
 import type { FeedItem } from "../../../types/database";
 
@@ -105,5 +105,55 @@ describe("FeedItemCard", () => {
 
     rerender(<FeedItemCard item={promoted} destination={{ kind: "unrecorded" }} />);
     expect(screen.getByText("Saved destination was not recorded")).toBeInTheDocument();
+  });
+});
+
+/** jsdom has no layout, so stub the clamp measurement the summary reads. */
+function stubClampHeights(scrollHeight: number, clientHeight: number) {
+  const scroll = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(scrollHeight);
+  const client = vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(clientHeight);
+  return () => {
+    scroll.mockRestore();
+    client.mockRestore();
+  };
+}
+
+describe("FeedItemCard full summary", () => {
+  const paragraphs = "First paragraph of the abstract.\n\nSecond paragraph with the rest of the text.";
+  const longItem: FeedItem = { ...feedItem, summary: paragraphs };
+  let restore: (() => void) | undefined;
+
+  afterEach(() => {
+    restore?.();
+    restore = undefined;
+  });
+
+  it("offers no expand control when the summary fits its clamp", () => {
+    restore = stubClampHeights(40, 40);
+    render(<FeedItemCard item={longItem} />);
+    expect(screen.queryByRole("button", { name: /summary/i })).not.toBeInTheDocument();
+  });
+
+  it("expands to the exact full text and collapses again with aria-expanded", async () => {
+    restore = stubClampHeights(200, 80);
+    const user = userEvent.setup();
+    const { container } = render(<FeedItemCard item={longItem} />);
+    const summary = container.querySelector("p.whitespace-pre-line") as HTMLElement;
+    expect(summary.className).toContain("line-clamp-4");
+
+    const toggle = screen.getByRole("button", { name: "Show full summary" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveAttribute("aria-controls", summary.id);
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveTextContent("Show less");
+    expect(summary.className).not.toContain("line-clamp");
+    expect(summary.textContent).toBe(paragraphs);
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(summary.className).toContain("line-clamp-4");
+    expect(toggle).toHaveFocus();
   });
 });

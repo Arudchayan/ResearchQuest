@@ -4,7 +4,7 @@ import { useDataSync } from "../../hooks/useDataSync";
 import { useNotes } from "../../hooks/useNotes";
 import { usePapers } from "../../hooks/usePapers";
 import { clearListCache } from "../../lib/idbCache";
-import { useAppStore } from "../../store/appStore";
+import { useAppStore, useShellStore } from "../../store/appStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { mockSupabaseClient } from "../mocks/supabase";
 
@@ -147,6 +147,20 @@ describe("connection gaps (#938)", () => {
     expect(selectedOf(table)?.id).toBe(table === "notes" ? "removed" : undefined);
   });
 
+  test.each(TABLES)("%s: a manual refresh reads current rows and stamps the check while events are silent", async (table) => {
+    await start({ [table]: [row("kept"), row("removed")] });
+    const checkedAt = () => useShellStore.getState().dataSyncStatus[table]?.checkedAt ?? 0;
+    const before = checkedAt();
+    expect(before).toBeGreaterThan(0);
+
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    replies[table] = [ok([row("added", REVISION.c), row("kept")])];
+    act(() => state().retryDataSync(table, true));
+    await waitFor(() => expect(ids(table)).toEqual(["added", "kept"]));
+    expect(checkedAt()).toBeGreaterThanOrEqual(before + 60_000);
+    expect(reads).toEqual([{ table, kind: "first" }]);
+  });
+
   test("a flapping connection causes one refresh", async () => {
     await start({ notes: [row("kept"), row("removed")] });
     replies.notes = [ok([row("kept")])];
@@ -158,7 +172,7 @@ describe("connection gaps (#938)", () => {
     expect(ids("notes")).toEqual(["kept"]);
   });
 
-  test("checks the older pages and the open record on screen", async () => {
+  test.each(["reconnect", "manual refresh"])("a %s checks the older pages and the open record on screen", async (trigger) => {
     const all = page(1, 150);
     const linked = row("row-900");
     await start({ papers: all.slice(0, 100) });
@@ -174,7 +188,8 @@ describe("connection gaps (#938)", () => {
     const later = page(151, 60);
     const remaining = [...all.filter((item) => item.id !== "row-120"), ...later];
     replies.papers = [ok(remaining.slice(0, 100)), ok(remaining.slice(100, 200)), ok(null)];
-    await reconnect("papers");
+    if (trigger === "reconnect") await reconnect("papers");
+    else act(() => state().retryDataSync("papers", true));
     await waitFor(() => expect(ids("papers")).not.toContain("row-120"));
     expect(ids("papers")).not.toContain("row-900");
     expect(state().selectedPaper).toBeNull();

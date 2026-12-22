@@ -20,6 +20,8 @@ export type FocusTimerStatus = "idle" | "running" | "paused" | "complete";
 export { FOCUS_TIMER_STORAGE_KEY };
 
 export const DEFAULT_FOCUS_SESSION_SECONDS = 25 * 60;
+/** Shortest active time that "Finish early" will record. */
+export const FOCUS_MIN_LOG_SECONDS = 60;
 
 export interface FocusTimerData {
   /** Target + length frozen at start for the live run. */
@@ -27,7 +29,7 @@ export interface FocusTimerData {
   sessionLength: number;
   /**
    * Length chosen for the next run while a run is live or just completed.
-   * The live run keeps its frozen `sessionLength` until Reset or a new start.
+   * That run keeps its frozen `sessionLength` until Reset or a new start.
    */
   nextSessionLength: number | null;
   status: FocusTimerStatus;
@@ -46,6 +48,13 @@ export interface FocusTimerData {
   sessionCount: number;
   /** Run whose completion effects have been claimed, including across restores. */
   awardedRunId: string | null;
+  /** Active seconds of the completed run (pauses excluded), else null. */
+  focusedSec: number | null;
+  /**
+   * XP the server credited for the completed run. "pending" while this document
+   * waits for the answer; null when it is not known (failed, or reloaded).
+   */
+  runXp: number | "pending" | null;
 }
 
 export const initialFocusTimerData: FocusTimerData = {
@@ -60,6 +69,8 @@ export const initialFocusTimerData: FocusTimerData = {
   runId: null,
   sessionCount: 0,
   awardedRunId: null,
+  focusedSec: null,
+  runXp: null,
 };
 
 /** Deadline-derived remaining. Pure + unit-testable. */
@@ -95,10 +106,15 @@ interface FocusTimerActions {
   resetRun: () => void;
   /** Pick (or re-pick) a target: stops any live run, arms an idle session. */
   selectTarget: (target: SelectedTarget | null) => void;
-  /** Set the idle session length; a live run keeps its frozen length and queues the choice for the next run. */
+  /** Set the idle session length; a live or completed run keeps its frozen length and queues the choice. */
   setSessionLength: (sessionLength: number) => void;
-  /** Finish an expired run and return its snapshot only to the first caller. */
-  completeRun: () => FocusTimerData | null;
+  /**
+   * Finish an expired run, or with `early` a live one with enough active time,
+   * and return its snapshot only to the first caller.
+   */
+  completeRun: (early?: boolean) => FocusTimerData | null;
+  /** Record the award outcome, only on the completed run it belongs to. */
+  setRunXp: (runId: string | null, runXp: FocusTimerData["runXp"]) => void;
 }
 
 export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
@@ -119,6 +135,8 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
           remainingSec: sessionLength,
           runId,
           sessionCount: get().sessionCount + 1,
+          focusedSec: null,
+          runXp: null,
         });
       },
       pause: (nowMs = Date.now()) => {
@@ -159,6 +177,8 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
             endsAt: null,
             runId: null,
             startedAtMs: null,
+            focusedSec: null,
+            runXp: null,
             remainingSec: sessionLength,
           };
         }),
@@ -174,46 +194,53 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
             endsAt: null,
             runId: null,
             startedAtMs: null,
+            focusedSec: null,
+            runXp: null,
             remainingSec: sessionLength,
           };
         }),
       setSessionLength: (sessionLength) => {
         const snapshot = get();
-        // A live run keeps its frozen length and deadline; the choice is
-        // queued for the next run. Choosing the active length clears it.
-        if (
-          snapshot.status === "running" ||
-          snapshot.status === "paused"
-        ) {
+        // A live run keeps its frozen length and deadline, and a completed one
+        // keeps the length its receipt reports; the choice is queued for the
+        // next run. Choosing the active length clears it.
+        if (snapshot.status !== "idle") {
           set({
             nextSessionLength:
               sessionLength === snapshot.sessionLength ? null : sessionLength,
           });
           return;
         }
-        // After completion the display stays at 00:00; the length applies to
-        // the next start.
-        if (snapshot.status === "complete") {
-          set({ sessionLength, nextSessionLength: null });
-          return;
-        }
         set({ sessionLength, nextSessionLength: null, remainingSec: sessionLength });
       },
-      completeRun: () => {
+      completeRun: (early = false) => {
         const snapshot = get();
-        const { runId, awardedRunId, status } = snapshot;
-        if (status !== "running" || !runId || remainingSecondsForRun(snapshot) > 0) {
-          return null;
-        }
+        const { awardedRunId, status } = snapshot;
+        const remaining = remainingSecondsForRun(snapshot);
+        const focusedSec = snapshot.sessionLength - remaining;
+        const finishable = early
+          ? (status === "running" || status === "paused") &&
+            focusedSec >= FOCUS_MIN_LOG_SECONDS
+          : status === "running" && remaining === 0;
+        // Imported pauses predate run ids.
+        const runId = snapshot.runId ?? (early ? makeFocusRunId() : null);
+        if (!finishable || !runId) return null;
 
         set({
           status: "complete",
           deadlineMs: null,
           endsAt: null,
           remainingSec: 0,
+          runId,
           awardedRunId: runId,
+          focusedSec,
+          runXp: null,
         });
         return awardedRunId === runId ? null : snapshot;
+      },
+      setRunXp: (runId, runXp) => {
+        const snapshot = get();
+        if (snapshot.status === "complete" && snapshot.runId === runId) set({ runXp });
       },
     }),
     {
@@ -230,6 +257,9 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
         runId: snapshot.runId,
         sessionCount: snapshot.sessionCount,
         awardedRunId: snapshot.awardedRunId,
+        focusedSec: snapshot.focusedSec,
+        // A request does not outlive its document, so never persist "pending".
+        runXp: snapshot.runXp === "pending" ? null : snapshot.runXp,
       }),
     },
   ),

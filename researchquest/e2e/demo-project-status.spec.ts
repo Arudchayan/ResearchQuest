@@ -1,10 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./demoNetwork";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test("project status saves explicitly and preserves a completed milestone on reload", async ({ page, context }) => {
   await enableDemoMode(context);
-  await context.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1"
-    ? route.continue() : route.abort());
   await gotoDemoView(page, "/topics");
   const projects = page.getByText("Projects", { exact: true });
   const picker = page.getByLabel("Research project");
@@ -48,8 +46,6 @@ test("project status saves explicitly and preserves a completed milestone on rel
 
 test("an already-open demo tab cannot overwrite a newer project status", async ({ page, context }) => {
   await enableDemoMode(context);
-  await context.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1"
-    ? route.continue() : route.abort());
   await gotoDemoView(page, "/topics");
   await page.getByText("Projects", { exact: true }).click();
   await page.getByRole("textbox", { name: "New project" }).fill("Shared status project");

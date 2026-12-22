@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useTasks } from "../../hooks/useTasks";
 import { useAppStore } from "../../store/appStore";
 import { mockSupabaseClient } from "../mocks/supabase";
+import { useTodayPlanStore } from "../../store/todayPlanStore";
 import type { Task } from "../../types/database";
 
 vi.mock("sonner", () => ({
@@ -14,6 +15,7 @@ vi.mock("sonner", () => ({
 
 vi.mock("../../utils/gamification", () => ({
   awardXP: vi.fn().mockResolvedValue(undefined),
+  notifyGamificationResult: vi.fn(),
   XP_REWARDS: {
     CREATE_TASK: 10,
     COMPLETE_TASK: 20,
@@ -87,6 +89,40 @@ describe("useTasks performance", () => {
     await act(async () => {
       expect(await result.current.markTaskDone("missing")).toBe(false);
     });
+  });
+
+  it("records one Today receipt for a new Focus completion, including after rehydration", async () => {
+    const owner = "focus-receipt-user";
+    const task = { id: "focus-receipt-task", user_id: owner, title: "Pinned focus task", completed: false } as Task;
+    const select = vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({
+      order: vi.fn().mockResolvedValue({ data: [task], error: null }),
+    }) });
+    const update = vi.fn().mockReturnValue({
+      eq: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({
+        select: vi.fn().mockResolvedValue({ data: [{ id: task.id, updated_at: "2026-12-22T10:00:00Z" }], error: null }),
+      }) }),
+    });
+    mockSupabaseClient.from.mockImplementation((table: string) => table === "tasks" ? { select, update } : {});
+    const previousUser = useAppStore.getState().user;
+    useAppStore.setState({ user: { id: owner } as NonNullable<typeof previousUser> });
+    const { result } = renderHook(() => useTasks(owner));
+    try {
+      await waitFor(() => expect(useAppStore.getState().tasks[0]?.id).toBe(task.id));
+      useTodayPlanStore.getState().setOwner(owner);
+      useTodayPlanStore.getState().pin(task.id);
+      await act(async () => {
+        expect(await result.current.markTaskDone(task.id)).toBe(true);
+        expect(await result.current.markTaskDone(task.id)).toBe(true);
+      });
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(useTodayPlanStore.getState().completedIds).toEqual([task.id]);
+      useTodayPlanStore.getState().setOwner(undefined);
+      useTodayPlanStore.getState().setOwner(owner);
+      expect(useTodayPlanStore.getState().completedIds).toEqual([task.id]);
+    } finally {
+      useAppStore.setState({ user: previousUser });
+      for (const key of Object.keys(localStorage)) if (key.includes(owner)) localStorage.removeItem(key);
+    }
   });
 
   it("does not refetch the full task list after a successful create", async () => {

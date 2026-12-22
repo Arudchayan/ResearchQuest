@@ -349,6 +349,7 @@ export function FeedsView() {
   const [status, setStatus] = useState<FeedStatusFilter>("new");
   const [source, setSource] = useState<FeedSourceFilter>(FEED_SOURCE_ALL);
   const [olderThanDays, setOlderThanDays] = useState("");
+  const [compactCards, setCompactCards] = useState(false);
   const userId = useAppStore((state) => state.user?.id);
   const feedSources = useFeedSources(userId);
   const sourcesLoaded = !feedSources.loading && feedSources.error === null;
@@ -450,11 +451,23 @@ export function FeedsView() {
 
         <section aria-label="Feed items">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <p role="status" className="text-small text-text-secondary">
-              {loading
-                ? "Loading feed items..."
-                : `${items.length} of ${totalCount} item${totalCount === 1 ? "" : "s"}`}
-            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p role="status" className="text-small text-text-secondary">
+                {loading
+                  ? "Loading feed items..."
+                  : `${items.length} of ${totalCount} item${totalCount === 1 ? "" : "s"}`}
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant={compactCards ? "secondary" : "outline"}
+                onClick={() => setCompactCards((prev) => !prev)}
+                aria-pressed={compactCards}
+                className="shrink-0 text-small"
+              >
+                Compact layout
+              </Button>
+            </div>
             {canArchiveMatching && (
               <FeedArchiveMatching
                 olderThanDays={olderThanDays}
@@ -489,6 +502,7 @@ export function FeedsView() {
                 <FeedItemCard
                   key={item.id}
                   item={item}
+                  compact={compactCards}
                   actionItemId={isItemBusy(item.id) ? item.id : null}
                   sourceAttribution={feedSourceAttribution(
                     item.source_id,

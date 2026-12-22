@@ -393,11 +393,11 @@ describe("CommandPalette", () => {
     expect(window.location.pathname).toBe("/tasks/task-new");
   });
 
-  it("labels nav-only Paper/Topic actions as Go to destinations", async () => {
+  it("names the Paper composer and Topic destination honestly", async () => {
     render(<CommandPalette />);
     await openPalette();
 
-    expect(screen.getByText("Go to Papers to add")).toBeInTheDocument();
+    expect(screen.getByText("Add Paper…")).toBeInTheDocument();
     expect(screen.getByText("Go to Topics to manage")).toBeInTheDocument();
     expect(screen.queryByText("New Paper")).not.toBeInTheDocument();
     expect(screen.queryByText("New Topic")).not.toBeInTheDocument();
