@@ -22,6 +22,7 @@ import {
 } from "./demoData";
 import { doisMatch, normalizeDoi } from "../utils/paperUtils";
 import { lookupDoiFromCrossref } from "../utils/doiLookup";
+import { PaperLookupError } from "../utils/paperLookupError";
 
 type Row = DemoRow;
 type TableName = string;
@@ -993,7 +994,16 @@ const demoFunctions = {
         if (match) {
           return { data: { data: match, error: null }, error: null };
         }
-        const paper = await lookupDoiFromCrossref(doi);
+        let paper;
+        try {
+          paper = await lookupDoiFromCrossref(doi);
+        } catch (err) {
+          if (!(err instanceof PaperLookupError)) throw err;
+          return {
+            data: { error: { code: err.code, message: err.message } },
+            error: null,
+          };
+        }
         if (!paper) {
           return {
             data: {

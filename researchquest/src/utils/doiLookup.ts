@@ -1,4 +1,5 @@
 import type { CrossrefPaper } from "../types/database";
+import { PaperLookupError } from "./paperLookupError";
 import { doisMatch, normalizeDoi } from "./paperUtils";
 
 const CROSSREF_WORKS_BASE = "https://api.crossref.org/works";
@@ -94,6 +95,10 @@ function extractCrossrefWork(payload: unknown): CrossrefWork | null {
   return null;
 }
 
+/**
+ * Resolves to null only when Crossref has no work for the DOI. An outage or an
+ * unreadable answer throws `PaperLookupError` instead.
+ */
 export async function lookupDoiFromCrossref(
   doi: string,
   fetchFn: typeof fetch = fetch,
@@ -101,20 +106,20 @@ export async function lookupDoiFromCrossref(
   const requestedDoi = normalizeDoi(doi);
   if (!requestedDoi) return null;
 
-  const response = await fetchFn(buildCrossrefWorkUrl(requestedDoi), {
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) return null;
-
-  let payload: unknown;
+  let response: Response;
   try {
-    payload = await response.json();
+    response = await fetchFn(buildCrossrefWorkUrl(requestedDoi), {
+      headers: { Accept: "application/json" },
+    });
   } catch {
-    return null;
+    throw new PaperLookupError("PROVIDER_UNAVAILABLE");
   }
+  if (response.status === 404) return null;
+  if (!response.ok) throw new PaperLookupError("PROVIDER_UNAVAILABLE");
 
+  const payload: unknown = await response.json().catch(() => null);
   const paper = formatCrossrefWork(extractCrossrefWork(payload));
-  if (!paper) return null;
+  if (!paper) throw new PaperLookupError("PROVIDER_INVALID_RESPONSE");
   if (paper.doi && !doisMatch(paper.doi, requestedDoi)) return null;
   return paper;
 }

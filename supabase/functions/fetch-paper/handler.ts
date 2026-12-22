@@ -91,24 +91,53 @@ function buildCorsHeaders(req: Request, readEnv: EdgePaperDependencies["readEnv"
   return headers;
 }
 
-async function fetchWithTimeout(
+/**
+ * Why Crossref gave no usable answer. Neither means "no such work": "unavailable"
+ * is worth retrying, "invalid" is an answer this function cannot read.
+ */
+class ProviderFailure extends Error {
+  constructor(readonly kind: "unavailable" | "invalid") {
+    super(`Crossref response ${kind}`);
+  }
+}
+
+const PROVIDER_FAILURES = {
+  unavailable: {
+    status: 503,
+    code: "PROVIDER_UNAVAILABLE",
+    message: "Crossref is unavailable right now. Try again in a few minutes.",
+  },
+  invalid: {
+    status: 502,
+    code: "PROVIDER_INVALID_RESPONSE",
+    message: "Crossref returned a response that could not be read. Try again later.",
+  },
+};
+
+async function fetchCrossref(
   fetch: typeof globalThis.fetch,
   url: string,
-  options: RequestInit = {},
-  timeoutMs = DEFAULT_TIMEOUT_MS,
 ): Promise<Response> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
   try {
     return await fetch(url, {
-      ...options,
+      headers: { Accept: "application/json", "User-Agent": APP_USER_AGENT },
       // The configured provider is the only destination.
       redirect: "error",
-      signal: controller.signal,
+      // One deadline for the request and the body read.
+      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
     });
-  } finally {
-    clearTimeout(timeoutId);
+  } catch (_error) {
+    throw new ProviderFailure("unavailable");
+  }
+}
+
+async function readCrossrefJson<T>(response: Response): Promise<T> {
+  try {
+    return await readProviderJson<T>(response);
+  } catch (error) {
+    const timedOut = error instanceof DOMException &&
+      (error.name === "TimeoutError" || error.name === "AbortError");
+    throw new ProviderFailure(timedOut ? "unavailable" : "invalid");
   }
 }
 
@@ -248,22 +277,19 @@ export async function handleFetchPaper(
         );
       }
       const crossrefUrl = `https://api.crossref.org/works/${encodeURIComponent(requestedDoi)}`;
-      const response = await fetchWithTimeout(fetch, crossrefUrl, {
-        headers: {
-          Accept: "application/json",
-          "User-Agent": APP_USER_AGENT,
-        },
-      });
+      const response = await fetchCrossref(fetch, crossrefUrl);
 
-      if (!response.ok) {
+      if (response.status === 404) {
         return jsonResponse(
           { error: { code: "NOT_FOUND", message: "Paper not found" } },
           404,
           corsHeaders,
         );
       }
+      if (!response.ok) throw new ProviderFailure("unavailable");
 
-      const data = await readProviderJson<{ message?: CrossrefWork }>(response);
+      const data = await readCrossrefJson<{ message?: CrossrefWork }>(response);
+      if (!data?.message || typeof data.message !== "object") throw new ProviderFailure("invalid");
       const paper = formatCrossrefWork(data?.message);
       if (paper.doi && normalizeDoi(paper.doi) !== requestedDoi) {
         return jsonResponse(
@@ -306,25 +332,13 @@ export async function handleFetchPaper(
       }
 
       const crossrefUrl = `https://api.crossref.org/works?${params.toString()}`;
-      const response = await fetchWithTimeout(fetch, crossrefUrl, {
-        headers: {
-          Accept: "application/json",
-          "User-Agent": APP_USER_AGENT,
-        },
-      });
+      const response = await fetchCrossref(fetch, crossrefUrl);
+      if (!response.ok) throw new ProviderFailure("unavailable");
 
-      if (!response.ok) {
-        return jsonResponse(
-          { error: { code: "SEARCH_FAILED", message: "Search failed" } },
-          502,
-          corsHeaders,
-        );
-      }
-
-      const data = await readProviderJson<{ message?: { items?: CrossrefWork[] } }>(response);
-      const papers = Array.isArray(data?.message?.items)
-        ? data.message.items.map(formatCrossrefWork)
-        : [];
+      const data = await readCrossrefJson<{ message?: { items?: CrossrefWork[] } }>(response);
+      // A body without a result list is not an empty result.
+      if (!Array.isArray(data?.message?.items)) throw new ProviderFailure("invalid");
+      const papers = data.message.items.map(formatCrossrefWork);
 
       return jsonResponse({ data: papers }, 200, corsHeaders);
     }
@@ -334,7 +348,11 @@ export async function handleFetchPaper(
       400,
       corsHeaders,
     );
-  } catch (_error) {
+  } catch (error) {
+    if (error instanceof ProviderFailure) {
+      const { status, code, message } = PROVIDER_FAILURES[error.kind];
+      return jsonResponse({ error: { code, message } }, status, corsHeaders);
+    }
     return jsonResponse(
       {
         error: {

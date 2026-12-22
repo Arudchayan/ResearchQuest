@@ -68,25 +68,23 @@ Deno.test("fetch-paper: mismatched DOI is not returned as the requested paper", 
   await assertError(await f.send({ doi: "10.1234/other" }), 404, "NOT_FOUND");
 });
 
-Deno.test("fetch-paper: lookup 404 and search 503 retain their documented error shapes", async () => {
-  const lookup = fixture(
-    handleFetchPaper,
-    () => new Response(null, { status: 404 }),
-  );
-  const search = fixture(
-    handleFetchPaper,
-    () => new Response(null, { status: 503 }),
-  );
-  await assertError(
-    await lookup.send({ doi: "10.1234/missing" }),
-    404,
-    "NOT_FOUND",
-  );
-  await assertError(
-    await search.send({ query: "fixture" }),
-    502,
-    "SEARCH_FAILED",
-  );
+Deno.test("fetch-paper: only a provider 404 means the DOI matched nothing", async () => {
+  const missing = fixture(handleFetchPaper, () => new Response(null, { status: 404 }));
+  await assertError(await missing.send({ doi: "10.1234/missing" }), 404, "NOT_FOUND");
+
+  for (const status of [429, 500, 503]) {
+    const down = fixture(handleFetchPaper, () => new Response(null, { status }));
+    await assertError(await down.send({ doi: "10.1234/x" }), 503, "PROVIDER_UNAVAILABLE");
+    await assertError(await down.send({ query: "fixture" }), 503, "PROVIDER_UNAVAILABLE");
+  }
+});
+
+Deno.test("fetch-paper: an unreadable 200 is neither a paper nor an empty result", async () => {
+  for (const body of ["not JSON", "{}", '{"message":"ok"}', "null"]) {
+    const f = fixture(handleFetchPaper, () => new Response(body));
+    await assertError(await f.send({ doi: "10.1234/x" }), 502, "PROVIDER_INVALID_RESPONSE");
+    await assertError(await f.send({ query: "fixture" }), 502, "PROVIDER_INVALID_RESPONSE");
+  }
 });
 
 Deno.test("fetch-paper: clamps rows and retains supported sort and order", async () => {
@@ -110,22 +108,11 @@ Deno.test("fetch-paper: clamps rows and retains supported sort and order", async
   strictEqual((await result.json()).data[0].title, paper.title[0]);
 });
 
-Deno.test("fetch-paper: malformed provider JSON and simulated abort use the error envelope", async () => {
-  const invalid = fixture(handleFetchPaper, () => new Response("not JSON"));
+Deno.test("fetch-paper: a transport failure or deadline is reported as unavailable", async () => {
   const aborted = fixture(handleFetchPaper, () => {
-    throw new DOMException("Fixture transport aborted", "AbortError");
+    throw new DOMException("Fixture transport aborted", "TimeoutError");
   });
-  await assertError(
-    await invalid.send({ query: "fixture" }),
-    500,
-    "FUNCTION_ERROR",
-  );
-  await assertError(
-    await aborted.send({ query: "fixture" }),
-    500,
-    "FUNCTION_ERROR",
-  );
-  strictEqual(invalid.calls.length, 1);
+  await assertError(await aborted.send({ query: "fixture" }), 503, "PROVIDER_UNAVAILABLE");
   strictEqual(aborted.calls.length, 1);
 });
 
@@ -139,7 +126,7 @@ Deno.test("fetch-paper: provider output above the byte budget returns the error 
         },
       }),
   );
-  await assertError(await f.send({ query: "fixture" }), 500, "FUNCTION_ERROR");
+  await assertError(await f.send({ query: "fixture" }), 502, "PROVIDER_INVALID_RESPONSE");
   strictEqual(f.calls.length, 1);
 });
 
@@ -151,7 +138,7 @@ Deno.test("fetch-paper: DOI and keyword provider requests disable redirects", as
       // Model the Fetch transport's redirect rejection, without any network.
       throw new TypeError("Fixture provider redirect rejected");
     });
-    await assertError(await f.send(body), 500, "FUNCTION_ERROR");
+    await assertError(await f.send(body), 503, "PROVIDER_UNAVAILABLE");
     deepStrictEqual(redirectModes, ["error"]);
     strictEqual(f.calls.length, 1);
   }
