@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useState, type RefObject } from "react";
+import { Button } from "../ui/button";
+import { isDemoMode } from "../../lib/supabase";
 import {
   type DeepResearchData,
   type DeepResearchPaper,
@@ -18,6 +20,56 @@ function Title({ paper }: { paper: DeepResearchPaper }) {
     </a>
   ) : (
     <>{paper.title}</>
+  );
+}
+
+export function QueryForm({
+  inputRef,
+  query,
+  onChange,
+  onSearch,
+  disabled,
+  saving,
+}: {
+  inputRef: RefObject<HTMLInputElement | null>;
+  query: string;
+  onChange: (query: string) => void;
+  onSearch: () => void;
+  disabled: boolean;
+  saving: boolean;
+}) {
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSearch();
+      }}
+      className="space-y-2"
+    >
+      <label htmlFor="deep-research-query" className="block text-sm font-medium text-text-secondary">
+        Search query
+      </label>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <input
+          ref={inputRef}
+          id="deep-research-query"
+          value={query}
+          onChange={(event) => onChange(event.target.value)}
+          disabled={disabled}
+          maxLength={2000}
+          aria-describedby="deep-research-destination"
+          className="flex-1 rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus disabled:opacity-60"
+        />
+        <Button type="submit" size="sm" disabled={disabled || saving || !query.trim()}>
+          Search sources
+        </Button>
+      </div>
+      <p id="deep-research-destination" className="text-caption text-text-tertiary">
+        {isDemoMode
+          ? "Demo mode: results are simulated and nothing is sent anywhere."
+          : "Searching sends only this query to Semantic Scholar. No AI is used at this step. Closing this panel discards anything not saved."}
+      </p>
+    </form>
   );
 }
 
@@ -59,7 +111,7 @@ export function ScreeningList({
                 id={`research-source-${id}`}
                 checked={!excluded.has(id)}
                 onChange={() => onToggle(id)}
-                className="mt-1 h-4 w-4 shrink-0 accent-primary-500"
+                className="mt-1 h-4 w-4 shrink-0"
               />
               <div className="min-w-0 space-y-1">
                 <label htmlFor={`research-source-${id}`} className="block text-small font-medium text-text-primary">
