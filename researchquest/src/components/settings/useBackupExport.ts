@@ -70,8 +70,9 @@ export function useBackupExport(partialTables: readonly PagedKey[], onDownloaded
     inFlight.current = true;
     setStep("reading");
     try {
-      const completeWorkspace = Object.values(selection).every(Boolean);
-      // Full signed-in export reads one coherent server snapshot in exportData.
+      const completeWorkspace = ENTITY_KEYS.every((key) => selection[key]);
+      // With every record type selected, a signed-in export reads one coherent
+      // server snapshot in exportData, with or without the profile.
       // For a selected-only export, #1614 still loads the older rows of included tables.
       const selectedRows = async <T extends { id: string; user_id: string }>(key: PagedKey, loaded: T[]) => {
         if (!selection[key]) return [];
@@ -84,7 +85,7 @@ export function useBackupExport(partialTables: readonly PagedKey[], onDownloaded
       const result = await exportData({
         userId: user.id, completeWorkspace, includeResearchGoals: selection.researchGoals,
         included: Object.fromEntries(ENTITY_KEYS.map((key) => [key, selection[key]])),
-        user: selection.user ? user : null, notes: fullNotes, papers: fullPapers, ideas: fullIdeas,
+        user: selection.user ? user : null, omitProfile: !selection.user, notes: fullNotes, papers: fullPapers, ideas: fullIdeas,
         tasks: selection.tasks ? tasks : [],
         topics: selection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [],
         onStep: () => setStep("writing"),

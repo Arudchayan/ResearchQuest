@@ -103,27 +103,34 @@ export type ExportDataInput = Omit<
 export const UNVERIFIED_BACKUP_NOTICE =
   "Backup download started. A full snapshot is unavailable, so this copy may be incomplete. Your reminder was not cleared.";
 
-export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean; included?: Partial<Record<ManifestKey, boolean>>; onStep?: () => void }) {
+export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean; included?: Partial<Record<ManifestKey, boolean>>; omitProfile?: boolean; onStep?: () => void }) {
   // onStep fires once, when every read has finished and the file is next.
-  const { userId, completeWorkspace, includeResearchGoals = false, included, onStep, ...entityPayload } = input;
+  const { userId, completeWorkspace, includeResearchGoals = false, included, omitProfile = false, onStep, ...entityPayload } = input;
   const manifestOptions = { included: { ...included, researchGoals: includeResearchGoals } };
+  // completeWorkspace means every record type. omitProfile leaves the profile
+  // out, and with it Projects and Milestones: the file format ties that pair to
+  // the profile's account. Such a copy is not a full backup, so it is never
+  // marked verified and never clears the reminder.
+  const withProfile = !omitProfile;
   if (completeWorkspace && userId !== DEMO_USER_ID) {
     const started = beginBackup(userId);
     // Project data can survive a UI rollback or be restored with editing off.
     // Only the inclusive atomic snapshot can verify a complete workspace copy.
-    const snapshot = await readCompleteBackupSnapshot(userId, true);
+    const snapshot = await readCompleteBackupSnapshot(userId, withProfile);
+    const profile = <T extends { user: ExportData["user"] }>(rows: T) => withProfile ? rows : { ...rows, user: null };
     if (!snapshot || (includeResearchGoals && snapshot.researchGoals === undefined)) {
       const rows = snapshot
-        ?? await readCompleteBackupSnapshot(userId)
-        ?? await readUnverifiedWorkspaceBackup(userId, entityPayload.user);
+        ?? (withProfile ? await readCompleteBackupSnapshot(userId) : null)
+        // The reader checks the rows belong to this account; the stub is dropped below.
+        ?? await readUnverifiedWorkspaceBackup(userId, entityPayload.user ?? { id: userId } as UserProfile);
       const goals = includeResearchGoals && rows.researchGoals === undefined ? await readBackupGoals(userId) : null;
       onStep?.();
-      const health = downloadBackup({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }, { requireRestorable: true, unverified: true, ...manifestOptions });
+      const health = downloadBackup(profile({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }), { requireRestorable: true, unverified: true, ...manifestOptions });
       return { unverified: true, health };
     }
     onStep?.();
-    const health = downloadBackup(snapshot, { requireRestorable: true, verified: true, ...manifestOptions });
-    recordBackupDownload(userId, started);
+    const health = downloadBackup(profile(snapshot), { requireRestorable: true, verified: withProfile, ...manifestOptions });
+    if (withProfile) recordBackupDownload(userId, started);
     return { unverified: false, health };
   }
 
@@ -147,7 +154,7 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
   onStep?.();
   const topicIds = new Set(input.topics.map(({ id }) => id));
   const unverified = includeResearchGoals && researchGoals === null;
-  const demoPair = completeWorkspace && userId === DEMO_USER_ID && isDemoMode
+  const demoPair = completeWorkspace && withProfile && userId === DEMO_USER_ID && isDemoMode
     ? readDemoProjectBackupPair() : null;
   const health = downloadBackup({
     ...entityPayload,

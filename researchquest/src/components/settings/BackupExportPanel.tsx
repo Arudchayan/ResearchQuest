@@ -2,7 +2,7 @@ import { Download, Loader2 } from "lucide-react";
 import { isDemoMode } from "../../lib/supabase";
 import { EntityCheckboxes } from "./EntityCheckboxes";
 import { countLabel, ENTITY_KEYS, labels, type Counts } from "./backupEntities";
-import type { useBackupExport } from "./useBackupExport";
+import { EVERYTHING, type useBackupExport } from "./useBackupExport";
 
 interface BackupExportPanelProps {
   backup: ReturnType<typeof useBackupExport>;
@@ -18,13 +18,31 @@ export function BackupExportPanel({ backup, counts, connections }: BackupExportP
   const nothingElse = records === 0 && unknown.length === 0 && !selection.user;
   const empty = nothingElse && connections === 0;
   const linksOnly = nothingElse && (connections ?? 0) > 0;
+  const everyRecordType = ENTITY_KEYS.every((key) => selection[key]);
+  const full = everyRecordType && selection.user;
+  const leftOut = [
+    ...ENTITY_KEYS.filter((key) => !selection[key]).map((key) => labels[key]),
+    ...(selection.user ? [] : ["your profile and progress"]),
+    ...(full ? [] : ["Projects and Milestones"]),
+    "feeds, focus history and API keys (never in a backup)",
+  ];
+  const preset = (label: string, value: typeof EVERYTHING) => {
+    const active = Object.entries(value).every(([key, on]) => selection[key as keyof typeof EVERYTHING] === on);
+    return <button type="button" aria-pressed={active} onClick={() => setSelection(value)} className="min-h-10 rounded-control border border-border-moderate px-3 text-small text-text-primary hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus aria-pressed:border-border-strong aria-pressed:font-medium">{label}</button>;
+  };
   return <>
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
       <section className="rounded-surface border border-border-subtle bg-bg-elevated p-4">
         <p className="text-small font-medium text-text-primary">Backup contents</p>
+        <div role="group" aria-label="Backup presets" className="my-2 flex flex-wrap gap-2">
+          {preset("Everything", EVERYTHING)}
+          {preset("Research data only", { ...EVERYTHING, user: false })}
+        </div>
         <p className="mt-1 text-small text-text-secondary">
-          Your download contains the selected records below{selection.user ? ", your profile and progress" : ""}, plus all topic connections stored for this account.{isDemoMode && Object.values(selection).every(Boolean) ? " Full demo backups also include Projects and Milestones." : ""}
+          Your download contains the selected records below{selection.user ? ", your profile and progress" : ""}, plus all topic connections stored for this account.{isDemoMode && full ? " Full demo backups also include Projects and Milestones." : ""}
         </p>
+        <p className="mt-1 text-small text-text-secondary">Left out: {leftOut.join("; ")}.</p>
+        {!selection.user && <p className="mt-1 text-small text-text-secondary">Records still carry your account ID and their full text, so check the file before sharing it. It does not count as a full backup.</p>}
         <p className="mt-3 font-mono text-small tabular-nums text-text-primary">
           {records} selected research records · {connections === null ? "topic connection count unavailable" : countLabel(connections, "topic connection", "topic connections")}
         </p>

@@ -173,19 +173,19 @@ describe("DataManagementDialog", () => {
     useLibraryPagingStore.getState().setPage("notes", {
       loadOlder: vi.fn(), loading: false, done: false, error: null,
     });
-    mockHeadCount.mockImplementation(async (table) => ({ count: table === "notes" ? 2 : 0, error: null }));
+    mockHeadCount.mockImplementation(async (table) => ({ count: table === "notes" ? 2 : table === "research_goals" ? 1 : 0, error: null }));
     mockReadOwnedRows.mockResolvedValue(allNotes);
 
     render(<DataManagementDialog open={true} onClose={onClose} />);
     const download = screen.getByRole("button", { name: /Download Backup/ });
-    await waitFor(() => expect(download).toHaveTextContent("(2 records)"));
-    await user.click(screen.getByRole("checkbox", { name: /Profile and progress/ }));
+    await waitFor(() => expect(download).toHaveTextContent("(3 records)"));
+    await user.click(screen.getByRole("checkbox", { name: /Research goals/ }));
     await user.click(download);
 
     await waitFor(() => expect(mockExportData).toHaveBeenCalled());
     expect(mockReadOwnedRows).toHaveBeenCalledWith("notes", "test-user");
     expect(mockReadOwnedRows).not.toHaveBeenCalledWith("papers", expect.anything());
-    expect(mockExportData.mock.calls[0][0]).toMatchObject({ notes: allNotes, user: null, completeWorkspace: false });
+    expect(mockExportData.mock.calls[0][0]).toMatchObject({ notes: allNotes, completeWorkspace: false });
   });
 
   it("delegates an all-selected export to the complete reader without fetching a table twice", async () => {
@@ -454,8 +454,7 @@ describe("DataManagementDialog", () => {
     let failRead!: (error: Error) => void;
     mockReadOwnedRows.mockReturnValueOnce(new Promise((_resolve, reject) => { failRead = reject; })).mockResolvedValue([]);
     render(<DataManagementDialog open onClose={onClose} />);
-    // Leaving the profile out of a partial selection reads the older notes first.
-    await user.click(screen.getByRole("checkbox", { name: /Profile and progress/ }));
+    // A partial selection reads the older notes first.
     await user.click(screen.getByRole("checkbox", { name: /Research goals/ }));
     const download = screen.getByRole("button", { name: /Download Backup/ });
     await user.click(download);
@@ -515,5 +514,19 @@ describe("DataManagementDialog", () => {
     expect(mockExportData.mock.calls.length).toBe(disabled === "true" ? 0 : 1);
     expect(screen.queryByText(/^Nothing to back up/) !== null).toBe(disabled === "true");
     expect(screen.queryByText(/^Connections only:/) !== null).toBe(disabled === "false");
+  });
+
+  it("offers a research-only preset that states what it leaves out", async () => {
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+    const preset = screen.getByRole("button", { name: "Research data only" });
+    expect(screen.getByRole("button", { name: "Everything" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(preset);
+    expect(preset).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("checkbox", { name: /Profile and progress/ })).not.toBeChecked();
+    expect(screen.getByText("Left out: your profile and progress; Projects and Milestones; feeds, focus history and API keys (never in a backup).")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Download Backup/ }));
+    await waitFor(() => expect(mockExportData).toHaveBeenCalled());
+    expect(mockExportData.mock.calls[0][0]).toMatchObject({ user: null, omitProfile: true, completeWorkspace: true, includeResearchGoals: true });
   });
 });

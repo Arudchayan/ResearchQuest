@@ -185,3 +185,16 @@ it("keeps a coherent legacy download unverified when the project snapshot is mis
   expect(from).not.toHaveBeenCalled();
   expect(beginBackup(userId)).toMatchObject({ changesSinceBackup: 50, lastBackupAt: null });
 });
+
+it("writes a research-only copy from the complete reader without profile, projects, verification or reminder reset", async () => {
+  await exportData({ ...full, omitProfile: true });
+  const payload = await readDownload();
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("read_backup_snapshot");
+  expect(payload.user).toBeNull();
+  expect(payload.notes).toEqual(snapshot.notes);
+  expect(payload.topicNotes).toEqual(snapshot.topicNotes);
+  expect(payload.metadata.appName).toBe("ResearchQuest");
+  expect(payload.metadata).not.toHaveProperty("consistency");
+  expect(payload).not.toHaveProperty("researchProjects");
+  expect(beginBackup(userId)).toMatchObject({ changesSinceBackup: 50, lastBackupAt: null });
+});
