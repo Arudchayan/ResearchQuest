@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { ArrowLeft, X } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
-import type { Idea } from "../../types/database";
+import type { Idea, IdeaStage } from "../../types/database";
+import { IDEA_STAGES } from "./ideaStages";
 import { IdeaDetailView } from "../entities/IdeaDetailView";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -115,6 +116,7 @@ export function IdeaBoardCreateDialog({
 }: CreateDialogProps) {
   const [newIdeaTitle, setNewIdeaTitle] = useState("");
   const [newIdeaDesc, setNewIdeaDesc] = useState("");
+  const [newIdeaStage, setNewIdeaStage] = useState<IdeaStage>("Seed");
   const [isTitleFocused, setIsTitleFocused] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
 
@@ -125,11 +127,12 @@ export function IdeaBoardCreateDialog({
       const idea = await createIdea({
         title: newIdeaTitle,
         description: newIdeaDesc,
-        stage: "Seed",
+        stage: newIdeaStage,
       });
       if (idea) {
         setNewIdeaTitle("");
         setNewIdeaDesc("");
+        setNewIdeaStage("Seed");
         setIsCreateDialogOpen(false);
       }
     } finally {
@@ -206,6 +209,27 @@ export function IdeaBoardCreateDialog({
                 maxLength={5000}
                 disabled={isCreating}
               />
+            </div>
+            <div>
+              <label
+                htmlFor="create-idea-stage"
+                className="mb-1 block text-small font-medium text-text-primary"
+              >
+                Starting stage (optional)
+              </label>
+              <select
+                id="create-idea-stage"
+                value={newIdeaStage}
+                onChange={(e) => setNewIdeaStage(e.target.value as IdeaStage)}
+                disabled={isCreating}
+                className="w-full rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-body text-text-primary outline-hidden focus:ring-2 focus:ring-focus disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {IDEA_STAGES.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="flex justify-end gap-3 pt-2">
               <Button
