@@ -28,6 +28,7 @@ function SaveButton({ run, editing, label }: { run: Run; editing: boolean; label
 
 function Screening({ run, editing }: { run: Run; editing: boolean }) {
   const canSynthesize = run.found?.synthesisAvailable;
+  const simulated = run.found?.provenance?.mode === "demo";
   return (
     <>
       <ScreeningList papers={run.papers} excluded={run.excluded} onToggle={run.toggle} />
@@ -35,9 +36,11 @@ function Screening({ run, editing }: { run: Run; editing: boolean }) {
         <p className="text-small text-text-secondary">Synthesis would read {evidenceBasis(run.selected)}</p>
       )}
       <p className="text-caption text-text-tertiary">
-        {canSynthesize
-          ? "Synthesising sends the query and the titles, authors, years and abstract excerpts of the selected sources to OpenAI. Saving the source list uses no AI."
-          : "AI synthesis is not configured, so you can save the source list only."}
+        {!canSynthesize && "AI synthesis is not configured, so you can save the source list only."}
+        {canSynthesize &&
+          (simulated
+            ? "Demo synthesis is simulated and sends nothing."
+            : "Synthesising sends the query and the titles, authors, years and abstract excerpts of the selected sources to OpenAI. Saving the source list uses no AI.")}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {canSynthesize && (
