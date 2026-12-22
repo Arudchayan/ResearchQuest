@@ -57,7 +57,7 @@ test("Feeds pages older leads, reconciles realtime counts, and undoes a promotio
   await expect(inbox.getByRole("button", { name: /load older/i })).toHaveCount(0);
 });
 
-test("Feeds restores an archived lead to New and rejects invalid bulk-archive ages", async ({ page, context }) => {
+test("Feeds restores an archived lead to New and explains a backwards date range", async ({ page, context }) => {
   await enableDemoMode(context);
   await gotoDemoView(page, "/tasks");
   await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
@@ -67,23 +67,103 @@ test("Feeds restores an archived lead to New and rejects invalid bulk-archive ag
   await page.getByRole("link", { name: "Feeds", exact: true }).click();
   const inbox = page.getByRole("region", { name: "Feed items", exact: true });
 
-  const age = page.getByRole("spinbutton", { name: "Archive items older than N days" });
-  for (const value of ["0", "-1", "2.5"]) {
-    await age.fill(value);
-    await expect(page.getByRole("alert").filter({ hasText: /whole number of days/i })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Archive all matching" })).toBeDisabled();
-  }
-  await age.fill("");
+  const from = page.getByLabel("Published or received from");
+  const to = page.getByLabel("Published or received to");
+  await from.fill("2025-02-01");
+  await to.fill("2025-01-01");
+  await expect(page.getByRole("alert").filter({ hasText: /on or before/i })).toBeVisible();
+  await from.fill("");
+  await to.fill("");
   await expect(page.getByRole("button", { name: "Archive all matching" })).toBeEnabled();
 
   await inbox.getByRole("button", { name: "Archive Restorable lead" }).click();
   await expect(inbox.getByRole("heading", { name: "Restorable lead" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  await page.getByRole("button", { name: /^Archived/ }).click();
   await inbox.getByRole("button", { name: "Restore Restorable lead to New" }).click();
   await expect(inbox.getByRole("heading", { name: "Restorable lead" })).toHaveCount(0);
-  await page.getByRole("button", { name: "New", exact: true }).click();
+  await page.getByRole("button", { name: /^New/ }).click();
   await expect(inbox.getByRole("heading", { name: "Restorable lead" })).toBeVisible();
   await expect(inbox.getByRole("button", { name: "Promote Restorable lead to Task" })).toBeVisible();
+});
+
+test("Feeds searches past the first page, counts each status and undoes an archive", async ({ page, context }) => {
+  await enableDemoMode(context);
+  await gotoDemoView(page, "/tasks");
+  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  const oldest = "Needle 100% (a_b)* lead";
+  await insertLeads(page, [oldest, ...Array.from({ length: 100 }, (_, index) => `Lead ${index + 1}`)]);
+  const library = page.getByRole("button", { name: "Library", exact: true });
+  if (await library.isVisible()) await library.click();
+  await page.getByRole("link", { name: "Feeds", exact: true }).click();
+  const inbox = page.getByRole("region", { name: "Feed items", exact: true });
+  const count = inbox.getByRole("status").filter({ hasText: /of \d+ items?/ });
+  const bucket = (name: string) => page.getByRole("button", { name: new RegExp(`^${name}\\b`) });
+  await expect(count).toHaveText("100 of 101 items");
+  await expect(bucket("New")).toHaveAccessibleName("New 101");
+
+  // The only match is beyond page one, and its punctuation is taken literally.
+  const search = page.getByRole("searchbox", { name: "Search titles and summaries" });
+  await search.fill("100% (A_B)*");
+  await expect(count).toHaveText("1 of 1 item");
+  await expect(inbox.getByRole("heading", { name: oldest })).toBeVisible();
+  await expect(bucket("New")).toHaveAccessibleName("New 1");
+  page.once("dialog", (dialog) => {
+    expect(dialog.message()).toContain("Archive 1 matching feed item?");
+    expect(dialog.message()).toContain("title or summary containing “100% (A_B)*”");
+    return dialog.dismiss();
+  });
+  await page.getByRole("button", { name: "Archive all matching" }).click();
+  await search.fill("");
+  await expect(count).toHaveText("100 of 101 items");
+
+  // Undo returns a Triaged lead to Triaged, also after a reload.
+  await inbox.getByRole("button", { name: "Mark Lead 100 as triaged" }).click();
+  await expect(inbox.getByRole("article", { name: "Lead 99" })).toBeFocused();
+  await expect(bucket("Triaged")).toHaveAccessibleName("Triaged 1");
+  await expect(bucket("New")).toHaveAccessibleName("New 100");
+  await bucket("Triaged").click();
+  await inbox.getByRole("button", { name: "Archive Lead 100" }).click();
+  await expect(bucket("Archived")).toHaveAccessibleName("Archived 1");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByText("Feed item restored to Triaged")).toBeVisible();
+  await page.reload();
+  await expect(bucket("Triaged")).toHaveAttribute("aria-pressed", "true");
+  await expect(inbox.getByRole("heading", { name: "Lead 100" })).toBeVisible();
+
+});
+
+test("Feeds returns to the same lead after opening its saved result from the second page", async ({ page, context }) => {
+  await enableDemoMode(context);
+  await gotoDemoView(page, "/tasks");
+  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  const oldest = "Second page lead";
+  await insertLeads(page, [oldest, ...Array.from({ length: 100 }, (_, index) => `Lead ${index + 1}`)]);
+  const library = page.getByRole("button", { name: "Library", exact: true });
+  if (await library.isVisible()) await library.click();
+  await page.getByRole("link", { name: "Feeds", exact: true }).click();
+  const inbox = page.getByRole("region", { name: "Feed items", exact: true });
+  const all = page.getByRole("button", { name: /^All\b/ });
+  await all.click();
+  await inbox.getByRole("button", { name: "Load older (1 remaining)" }).click();
+  await inbox.getByRole("button", { name: `Promote ${oldest} to Paper` }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Link existing Paper" }).click();
+  await inbox.getByRole("link", { name: `Open saved Paper for ${oldest}` }).click();
+  await expect(page).toHaveURL(/\/papers\//);
+  await page.goBack();
+  await expect(inbox.getByRole("article", { name: oldest })).toBeFocused();
+  await expect(inbox.getByRole("article", { name: oldest })).toBeInViewport();
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+});
+
+test("Feeds keeps source management out of the way until asked, on a phone", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await enableDemoMode(context);
+  await gotoDemoView(page, "/feeds");
+  const sources = page.getByRole("region", { name: "Feed sources" });
+  await expect(page.getByRole("group", { name: "Status" })).toBeInViewport();
+  await expect(sources).toBeHidden();
+  await page.getByRole("button", { name: "Manage sources" }).click();
+  await expect(sources).toBeVisible();
 });
 
 for (const source of ["DOI", "publisher URL"] as const) {

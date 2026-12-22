@@ -4,9 +4,20 @@ import { supabase } from "../lib/supabase";
 import type {
   FeedItem,
   FeedItemStatus,
-  FeedItemType,
   FeedPromoteTarget,
 } from "../types/database";
+import {
+  applyFeedItemListFilters,
+  DEFAULT_FEED_FILTERS,
+  describeFeedFilters,
+  FEED_ITEM_STATUSES,
+  FEED_SOURCE_ALL,
+  feedItemMatchesFilters,
+  isInvalidDateRange,
+  quotePostgrestValue,
+  type FeedFilters,
+  type FeedScope,
+} from "../lib/feedFilters";
 import { logger } from "../utils/logger";
 import {
   cacheKeyForList,
@@ -36,23 +47,8 @@ export interface FeedPromotionPreview {
   reusable: ReusableDestination | null;
 }
 
-export const FEED_ITEM_TYPES = ["paper", "job", "news", "custom"] as const;
-export const FEED_ITEM_STATUSES = [
-  "new",
-  "triaged",
-  "archived",
-  "promoted",
-] as const;
-
 /** Server page cap: the feed list is windowed, never unbounded. */
 export const FEED_ITEMS_PAGE_SIZE = 100;
-
-export type FeedTypeFilter = FeedItemType | "all";
-export type FeedStatusFilter = FeedItemStatus | "all";
-/** "all", leads without a source, or one source id. */
-export type FeedSourceFilter = string;
-export const FEED_SOURCE_ALL = "all";
-export const FEED_SOURCE_UNATTRIBUTED = "unattributed";
 
 export interface FeedListCursor {
   published_at: string | null;
@@ -63,53 +59,18 @@ export interface FeedListCursor {
 interface RealtimePayload {
   eventType: string;
   new: FeedItem | null;
-  old: {
-    id?: unknown;
-    type?: unknown;
-    status?: unknown;
-    user_id?: unknown;
-    source_id?: unknown;
-  } | null;
+  old: { id?: unknown } | null;
 }
 
-export interface RealtimeMergeOptions {
-  type: FeedTypeFilter;
-  status: FeedStatusFilter;
-  source?: FeedSourceFilter;
+export type RealtimeMergeOptions = Partial<FeedFilters> & {
   userId?: string;
   hasMore?: boolean;
   windowTail?: FeedListCursor | null;
-}
+};
 
 export interface RealtimeMergeResult {
   items: FeedItem[];
-  countDelta: number;
   refetch: boolean;
-  refetchCount: boolean;
-}
-
-export function quotePostgrestValue(value: string): string {
-  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-}
-
-export function feedItemMatchesSource(
-  item: FeedItem,
-  source: FeedSourceFilter = FEED_SOURCE_ALL,
-) {
-  if (source === FEED_SOURCE_ALL) return true;
-  if (source === FEED_SOURCE_UNATTRIBUTED) return !item.source_id;
-  return item.source_id === source;
-}
-
-export function feedItemMatchesFilters(
-  item: FeedItem,
-  type: FeedTypeFilter,
-  status: FeedStatusFilter,
-  source: FeedSourceFilter = FEED_SOURCE_ALL,
-) {
-  return (type === "all" || item.type === type) &&
-    (status === "all" || item.status === status) &&
-    feedItemMatchesSource(item, source);
 }
 
 export function compareFeedItems(a: FeedItem, b: FeedItem) {
@@ -152,57 +113,6 @@ function shouldMergeIntoLoadedWindow(
   return feedItemAtOrAboveCursor(row, options.windowTail);
 }
 
-function oldPayloadHasFilterColumns(
-  old: RealtimePayload["old"],
-  needsSource: boolean,
-): old is RealtimePayload["old"] & { type: FeedItemType; status: FeedItemStatus } {
-  return !!old &&
-    typeof old.type === "string" &&
-    typeof old.status === "string" &&
-    (!needsSource || old.source_id === null || typeof old.source_id === "string");
-}
-
-function oldItemFromPayload(
-  old: RealtimePayload["old"] & { type: FeedItemType; status: FeedItemStatus },
-): FeedItem {
-  return {
-    id: typeof old.id === "string" ? old.id : "",
-    user_id: typeof old.user_id === "string" ? old.user_id : "",
-    type: old.type,
-    status: old.status,
-    source_id: typeof old.source_id === "string" ? old.source_id : null,
-    title: "",
-    payload: {},
-    created_at: "",
-    updated_at: "",
-  };
-}
-
-type EqChain = {
-  eq: (column: string, value: string) => EqChain;
-  is: (column: string, value: null) => EqChain;
-};
-
-export function applyFeedItemListFilters<Q extends EqChain>(
-  query: Q,
-  params: {
-    userId: string;
-    type: FeedTypeFilter;
-    status: FeedStatusFilter;
-    source?: FeedSourceFilter;
-  },
-): Q {
-  let next: EqChain = query.eq("user_id", params.userId);
-  if (params.type !== "all") next = next.eq("type", params.type);
-  if (params.status !== "all") next = next.eq("status", params.status);
-  if (params.source === FEED_SOURCE_UNATTRIBUTED) {
-    next = next.is("source_id", null);
-  } else if (params.source && params.source !== FEED_SOURCE_ALL) {
-    next = next.eq("source_id", params.source);
-  }
-  return next as Q;
-}
-
 export function feedItemsKeysetOrFilter(cursor: FeedListCursor): string {
   const created = quotePostgrestValue(cursor.created_at);
   const id = quotePostgrestValue(cursor.id);
@@ -231,27 +141,6 @@ export function applyFeedItemKeysetCursor<Q extends OrChain>(
   return query.or(feedItemsKeysetOrFilter(cursor)) as Q;
 }
 
-export function applyFeedItemOlderThanFilter<Q extends OrChain>(
-  query: Q,
-  olderThanDays: number | null | undefined,
-  now: Date = new Date(),
-): Q {
-  if (
-    olderThanDays == null ||
-    !Number.isFinite(olderThanDays) ||
-    olderThanDays <= 0
-  ) {
-    return query;
-  }
-  const cutoff = new Date(
-    now.getTime() - olderThanDays * 24 * 60 * 60 * 1000,
-  ).toISOString();
-  const quoted = quotePostgrestValue(cutoff);
-  return query.or(
-    `published_at.lt.${quoted},and(published_at.is.null,created_at.lt.${quoted})`,
-  ) as Q;
-}
-
 export function feedItemCursorFromRow(item: FeedItem): FeedListCursor {
   return {
     published_at: item.published_at ?? null,
@@ -267,88 +156,26 @@ export function mergeRealtimeFeedItem(
 ): RealtimeMergeResult {
   if (payload.eventType === "DELETE") {
     const oldId = payload.old?.id;
-    if (typeof oldId !== "string") {
-      return { items: current, countDelta: 0, refetch: true, refetchCount: false };
-    }
-    const existed = current.some((item) => item.id === oldId);
-    return {
-      items: current.filter((item) => item.id !== oldId),
-      countDelta: existed ? -1 : 0,
-      refetch: false,
-      refetchCount: !existed,
-    };
+    if (typeof oldId !== "string") return { items: current, refetch: true };
+    return { items: current.filter((item) => item.id !== oldId), refetch: false };
   }
 
   const row = payload.new;
-  if (!row || typeof row.id !== "string") {
-    return { items: current, countDelta: 0, refetch: true, refetchCount: false };
-  }
-  if (options.userId && row.user_id !== options.userId) {
-    return { items: current, countDelta: 0, refetch: true, refetchCount: false };
+  if (!row || typeof row.id !== "string" || (options.userId && row.user_id !== options.userId)) {
+    return { items: current, refetch: true };
   }
 
-  const source = options.source ?? FEED_SOURCE_ALL;
-  const newMatches = feedItemMatchesFilters(row, options.type, options.status, source);
-  const existingIndex = current.findIndex((item) => item.id === row.id);
-  const mergeIntoList = newMatches && (
-    existingIndex !== -1 || shouldMergeIntoLoadedWindow(row, options)
-  );
-
-  const nextItems = (): FeedItem[] => {
-    if (!newMatches) {
-      return existingIndex === -1
-        ? current
-        : current.filter((item) => item.id !== row.id);
-    }
-    if (!mergeIntoList) return current;
-    const merged = existingIndex === -1
-      ? [row, ...current]
-      : current.map((item) => (item.id === row.id ? row : item));
-    return sortFeedItems(merged);
-  };
-
-  if (payload.eventType === "INSERT") {
-    if (!newMatches) {
-      return { items: current, countDelta: 0, refetch: false, refetchCount: false };
-    }
-    if (existingIndex !== -1) {
-      return {
-        items: nextItems(),
-        countDelta: 0,
-        refetch: false,
-        refetchCount: false,
-      };
-    }
-    return {
-      items: nextItems(),
-      countDelta: 1,
-      refetch: false,
-      refetchCount: false,
-    };
+  const existing = current.some((item) => item.id === row.id);
+  if (!feedItemMatchesFilters(row, options)) {
+    return { items: existing ? current.filter((item) => item.id !== row.id) : current, refetch: false };
   }
-
-  if (!oldPayloadHasFilterColumns(payload.old, source !== FEED_SOURCE_ALL)) {
-    return {
-      items: nextItems(),
-      countDelta: 0,
-      refetch: false,
-      refetchCount: true,
-    };
+  if (!existing && !shouldMergeIntoLoadedWindow(row, options)) {
+    return { items: current, refetch: false };
   }
-
-  const oldMatches = feedItemMatchesFilters(
-    oldItemFromPayload(payload.old),
-    options.type,
-    options.status,
-    source,
-  );
-  const countDelta = (newMatches ? 1 : 0) - (oldMatches ? 1 : 0);
-  return {
-    items: nextItems(),
-    countDelta,
-    refetch: false,
-    refetchCount: false,
-  };
+  const merged = existing
+    ? current.map((item) => (item.id === row.id ? row : item))
+    : [row, ...current];
+  return { items: sortFeedItems(merged), refetch: false };
 }
 
 export const FEED_LIST_ERROR_MESSAGE = "Couldn't load feeds. Retry?";
@@ -364,10 +191,6 @@ function toFeedErrorMessage(error: unknown, fallback: string) {
 
 type NeqChain = { neq: (column: string, value: string) => NeqChain };
 
-function isValidArchiveAge(days: number | null | undefined) {
-  return days == null || (Number.isInteger(days) && days >= 1);
-}
-
 const ARCHIVE_PREVIEW_SAMPLE_SIZE = 3;
 
 /** The confirmation names every filter the write will apply, the count, and a few example titles. */
@@ -375,77 +198,73 @@ function describeArchiveScope(
   count: number,
   sample: { title?: string | null }[],
   scope: FeedScope,
-  cutoffDays: number | null,
 ) {
-  const typeText = scope.type === "all" ? "any type" : `type ${scope.type}`;
-  const statusText = scope.status === "all"
-    ? "any status except archived or promoted"
-    : `status ${scope.status}`;
-  const sourceText = !scope.source || scope.source === FEED_SOURCE_ALL
-    ? "any source"
-    : scope.source === FEED_SOURCE_UNATTRIBUTED
-      ? "no source"
-      : "the selected source";
-  const ageText = cutoffDays
-    ? `older than ${cutoffDays} day${cutoffDays === 1 ? "" : "s"}`
-    : "of any age";
   const examples = sample.map((row) => `• ${row.title?.trim() || "Untitled lead"}`);
   const rest = count - examples.length;
   return [
     `Archive ${count} matching feed item${count === 1 ? "" : "s"}?`,
-    `Scope: ${typeText}, ${statusText}, ${sourceText}, ${ageText}.`,
+    `Scope: ${describeFeedFilters(scope)}.`,
     ...(examples.length ? ["Examples:", ...examples] : []),
     ...(rest > 0 ? [`…and ${rest} more.`] : []),
   ].join("\n");
 }
 
-function applyArchiveExclusions<Q extends NeqChain>(query: Q): Q {
-  return query.neq("status", "archived").neq("status", "promoted") as Q;
+/** The inbox scope, minus leads that bulk archive never touches. */
+function archiveQuery<T>(query: T, scope: FeedScope): T {
+  return (applyFeedItemListFilters(query, scope) as NeqChain)
+    .neq("status", "archived")
+    .neq("status", "promoted") as T;
 }
 
-function scopedFeedQuery<T>(
-  query: T,
-  params: FeedScope,
-  extras?: {
-    cursor?: FeedListCursor | null;
-    olderThanDays?: number | null;
-    olderThanNow?: Date;
-    excludeArchivedAndPromoted?: boolean;
-  },
-): T {
-  let next: EqChain & OrChain & NeqChain = applyFeedItemListFilters(
-    query as EqChain,
-    params,
-  ) as EqChain & OrChain & NeqChain;
-  if (extras?.cursor) {
-    next = applyFeedItemKeysetCursor(next, extras.cursor) as EqChain &
-      OrChain &
-      NeqChain;
+/** Preview, confirm, then write: one predicate for the list, the preview and the write. */
+async function archiveScope(scope: FeedScope): Promise<"archived" | "empty" | "cancelled"> {
+  const { data: sample, count, error } = await archiveQuery(
+    supabase.from("feed_items").select("title", { count: "exact" }),
+    scope,
+  )
+    .order("created_at", { ascending: false })
+    .limit(ARCHIVE_PREVIEW_SAMPLE_SIZE);
+  if (error) throw error;
+  if (!count) {
+    toast.info("No matching feed items to archive.");
+    return "empty";
   }
-  if (extras?.olderThanDays != null) {
-    next = applyFeedItemOlderThanFilter(
-      next,
-      extras.olderThanDays,
-      extras.olderThanNow ?? new Date(),
-    ) as EqChain & OrChain & NeqChain;
-  }
-  if (extras?.excludeArchivedAndPromoted) {
-    next = applyArchiveExclusions(next);
-  }
-  return next as T;
+  const preview = describeArchiveScope(count, (sample ?? []) as { title?: string | null }[], scope);
+  if (!window.confirm(preview)) return "cancelled";
+
+  const { data, error: updateError } = await archiveQuery(
+    supabase.from("feed_items").update({ status: "archived" }),
+    scope,
+  ).select("id");
+  if (updateError) throw updateError;
+  const archived = data?.length ?? count;
+  toast.success(`${archived} feed item${archived === 1 ? "" : "s"} archived`);
+  return "archived";
 }
 
-interface FeedScope {
-  userId: string;
-  type: FeedTypeFilter;
-  status: FeedStatusFilter;
-  source?: FeedSourceFilter;
+export type FeedStatusCounts = Record<FeedItemStatus, number>;
+
+/** One exact head count per status, under every other filter. */
+async function countByStatus(scope: FeedScope): Promise<FeedStatusCounts> {
+  const entries = await Promise.all(
+    FEED_ITEM_STATUSES.map(async (status) => {
+      const { count, error } = await applyFeedItemListFilters(
+        supabase.from("feed_items").select("*", { count: "exact", head: true }),
+        { ...scope, status },
+      );
+      if (error || count === null) throw error ?? new Error("No count");
+      return [status, count] as const;
+    }),
+  );
+  return Object.fromEntries(entries) as FeedStatusCounts;
 }
 
 const emptyInbox = {
   items: [] as FeedItem[],
   totalCount: 0,
   loading: false,
+  /** True once the server has answered; a cached copy alone is not it. */
+  loaded: false,
   loadingOlder: false,
   hasMore: false,
   error: null as string | null,
@@ -453,9 +272,15 @@ const emptyInbox = {
 type FeedInbox = typeof emptyInbox;
 type TriageStatus = Extract<FeedItemStatus, "new" | "triaged" | "archived">;
 
-function mountInbox(scope: FeedScope, publish: (inbox: FeedInbox) => void) {
-  const { userId, type, status } = scope;
-  const source = scope.source ?? FEED_SOURCE_ALL;
+let channelSequence = 0;
+
+function mountInbox(
+  scope: FeedScope & FeedFilters,
+  publish: (inbox: FeedInbox) => void,
+  publishCounts: (counts: FeedStatusCounts) => void,
+) {
+  const { userId, type, status, source } = scope;
+  const narrowed = !!(scope.q.trim() || scope.from || scope.to);
   const scopeSuffix = source === FEED_SOURCE_ALL ? "" : `:${source}`;
   const cacheKey = cacheKeyForList("feed_items", `${userId}:${type}:${status}${scopeSuffix}`);
   let inbox = emptyInbox;
@@ -477,18 +302,20 @@ function mountInbox(scope: FeedScope, publish: (inbox: FeedInbox) => void) {
   const recount = () => {
     if (countTimer) clearTimeout(countTimer);
     const version = ++countVersion;
-    // One exact count per burst. Mutation results and their realtime echoes
-    // share this path, so the same status change cannot be counted twice.
+    // One set of exact counts per burst. Mutation results and their realtime
+    // echoes share this path, so the same change cannot be counted twice.
     countTimer = setTimeout(async () => {
       try {
-        const { count, error } = await scopedFeedQuery(
-          supabase.from("feed_items").select("*", { count: "exact", head: true }),
-          scope,
-        );
+        const counts = await countByStatus(scope);
         if (!active || version !== countVersion) return;
-        if (error) throw error;
-        if (count !== null) update({ totalCount: count });
+        publishCounts(counts);
+        update({
+          totalCount: status === "all"
+            ? Object.values(counts).reduce((sum, count) => sum + count, 0)
+            : counts[status],
+        });
       } catch (error) {
+        // The last good counts stay on screen.
         logger.error("Failed to count feed items", error);
       }
     }, 75);
@@ -514,7 +341,8 @@ function mountInbox(scope: FeedScope, publish: (inbox: FeedInbox) => void) {
     update({ loading: !cursor, loadingOlder: !!cursor, error: null });
     failedCursor = cursor;
     try {
-      if (!cursor && inbox.items.length === 0) {
+      // The offline copy holds unsearched, undated lists only.
+      if (!cursor && !narrowed && inbox.items.length === 0) {
         const cached = await readListCache<FeedItem>(cacheKey);
         if (!isCurrent()) return;
         if (cached?.data.length && events.length === 0) {
@@ -522,10 +350,12 @@ function mountInbox(scope: FeedScope, publish: (inbox: FeedInbox) => void) {
         }
       }
 
-      const query = scopedFeedQuery(
-        supabase.from("feed_items").select("*", cursor ? undefined : { count: "exact" }),
-        scope,
-        { cursor },
+      const query = applyFeedItemKeysetCursor(
+        applyFeedItemListFilters(
+          supabase.from("feed_items").select("*", cursor ? undefined : { count: "exact" }),
+          scope,
+        ),
+        cursor,
       );
       const { data, count, error } = await query
         .order("published_at", { ascending: false, nullsFirst: false })
@@ -545,20 +375,20 @@ function mountInbox(scope: FeedScope, publish: (inbox: FeedInbox) => void) {
       let items = sortFeedItems([...byId.values()]);
       // A page response can predate an event delivered while it was loading.
       for (const event of events) items = merge(items, event, totalCount).items;
-      update({ items, totalCount });
+      update({ items, totalCount, loaded: true });
       failedCursor = null;
-      if (!cursor) void writeListCache(cacheKey, items.slice(0, FEED_ITEMS_PAGE_SIZE));
+      if (!cursor && !narrowed) void writeListCache(cacheKey, items.slice(0, FEED_ITEMS_PAGE_SIZE));
     } catch (error) {
       if (!isCurrent()) return;
       logger.error("Failed to fetch feed items", error);
       const message = toFeedErrorMessage(error, FEED_LIST_ERROR_MESSAGE);
-      update({ error: message });
+      update({ error: message, loaded: true });
       if (cursor) toast.error(message);
     } finally {
       if (isCurrent()) {
         pageEvents = null;
         update({ loading: false, loadingOlder: false });
-        if (events.length) recount();
+        if (!cursor || events.length) recount();
       }
     }
   };
@@ -571,12 +401,17 @@ function mountInbox(scope: FeedScope, publish: (inbox: FeedInbox) => void) {
       return;
     }
     pageEvents?.push(event);
-    if (result.items !== inbox.items) update({ items: result.items });
-    if (!pageEvents && (result.countDelta || result.refetchCount)) recount();
+    if (result.items !== inbox.items) {
+      // Keep "more to load" honest until the recount arrives.
+      const removed = result.items.length < inbox.items.length ? 1 : 0;
+      update({ items: result.items, totalCount: inbox.totalCount - removed });
+    }
+    if (!pageEvents) recount();
   };
 
   const subscription = supabase
-    .channel(`feed_items_inbox_${userId}_${type}_${status}${scopeSuffix.replace(":", "_")}`)
+    // Unique per mount: a reused channel name returns the one still closing.
+    .channel(`feed_items_inbox_${userId}_${++channelSequence}`)
     .on("postgres_changes", {
       event: "*",
       schema: "public",
@@ -613,12 +448,12 @@ function mountInbox(scope: FeedScope, publish: (inbox: FeedInbox) => void) {
   };
 }
 
-export function useFeedItems(
-  userId: string | undefined,
-  filters: { type: FeedTypeFilter; status: FeedStatusFilter; source?: FeedSourceFilter },
-) {
-  const { type, status, source = FEED_SOURCE_ALL } = filters;
-  const scopeKey = userId ? `${userId}:${type}:${status}:${source}` : "";
+export function useFeedItems(userId: string | undefined, filters: Partial<FeedFilters>) {
+  const { type, status, source, q, from, to } = { ...DEFAULT_FEED_FILTERS, ...filters };
+  // Counts ignore the status, so they stay put while switching between buckets.
+  const countKey = JSON.stringify([userId, type, source, q.trim(), from, to]);
+  const scopeKey = userId ? `${countKey}:${status}` : "";
+  const [counted, setCounted] = useState<{ key: string; counts: FeedStatusCounts } | null>(null);
   const [state, setState] = useState({ scopeKey: "", inbox: emptyInbox });
   const inbox = state.scopeKey === scopeKey ? state.inbox : { ...emptyInbox, loading: !!userId };
   const activeInbox = useRef<ReturnType<typeof mountInbox> | null>(null);
@@ -629,13 +464,17 @@ export function useFeedItems(
 
   useEffect(() => {
     if (!userId) return;
-    const mounted = mountInbox({ userId, type, status, source }, (inbox) => setState({ scopeKey, inbox }));
+    const mounted = mountInbox(
+      { userId, type, status, source, q, from, to },
+      (inbox) => setState({ scopeKey, inbox }),
+      (counts) => setCounted({ key: countKey, counts }),
+    );
     activeInbox.current = mounted;
     return () => {
       activeInbox.current = null;
       mounted.dispose();
     };
-  }, [scopeKey, source, status, type, userId]);
+  }, [countKey, from, q, scopeKey, source, status, to, type, userId]);
 
   const forUser = () => activeInbox.current?.userId === userId ? activeInbox.current : null;
   const reportError = (error: unknown, fallback: string) => {
@@ -658,20 +497,39 @@ export function useFeedItems(
     }
   };
 
-  const updateStatus = async (itemId: string, nextStatus: TriageStatus, restored = false) => {
+  const updateStatus = async (
+    itemId: string,
+    nextStatus: TriageStatus,
+    { receipt, onlyFrom }: { receipt?: string; onlyFrom?: FeedItemStatus } = {},
+  ) => {
     if (!userId) return false;
     return (await runItemAction(itemId, async () => {
+      const prior = forUser()?.find(itemId)?.status;
       try {
-        const { data, error } = await supabase.from("feed_items")
+        let update = supabase.from("feed_items")
           .update({ status: nextStatus })
           .eq("id", itemId)
-          .eq("user_id", userId)
-          .select("*")
-          .single();
+          .eq("user_id", userId);
+        // An Undo must not overwrite whatever happened to the lead since.
+        if (onlyFrom) update = update.eq("status", onlyFrom);
+        const { data, error } = await update.select("*").single();
         if (error || !data) throw error ?? new Error(FEED_MUTATION_ERROR_MESSAGE);
         forUser()?.applyRow(data);
-        if (nextStatus === "archived") toast.success("Feed item archived");
-        if (nextStatus === "new" && restored) toast.success("Feed item restored to New");
+        if (nextStatus === "archived") {
+          const previous = prior === "triaged" ? "triaged" : "new";
+          toast.success("Feed item archived", {
+            action: {
+              label: "Undo",
+              onClick: () => {
+                void updateStatus(itemId, previous, {
+                  onlyFrom: "archived",
+                  receipt: `Feed item restored to ${previous === "new" ? "New" : "Triaged"}`,
+                });
+              },
+            },
+          });
+        }
+        if (receipt) toast.success(receipt);
         return true;
       } catch (error) {
         reportError(error, FEED_MUTATION_ERROR_MESSAGE);
@@ -680,47 +538,15 @@ export function useFeedItems(
     })) ?? false;
   };
 
-  /** One predicate for the preview and the write: the same scope and filters objects feed both queries. */
-  const archiveMatchingFeedItems = async (olderThanDays?: number | null) => {
-    if (!userId || archiveRunning.current) return false;
-    const scope = { userId, type, status, source };
-    // null/undefined = every age; any other value must be a whole number of days >= 1.
-    if (!isValidArchiveAge(olderThanDays)) {
-      toast.error("Enter a whole number of days, 1 or more.");
-      return false;
-    }
-    const cutoffDays = olderThanDays ?? null;
-    const filters = {
-      olderThanDays: cutoffDays,
-      olderThanNow: new Date(),
-      excludeArchivedAndPromoted: true,
-    };
+  const archiveMatchingFeedItems = async () => {
+    const scope = { userId: userId ?? "", type, status, source, q, from, to };
+    if (!userId || archiveRunning.current || isInvalidDateRange(scope)) return false;
     archiveRunning.current = true;
     setArchiving(true);
     try {
-      const { data: sample, count, error } = await scopedFeedQuery(
-        supabase.from("feed_items").select("title", { count: "exact" }),
-        scope,
-        filters,
-      )
-        .order("created_at", { ascending: false })
-        .limit(ARCHIVE_PREVIEW_SAMPLE_SIZE);
-      if (error) throw error;
-      if (!count) {
-        toast.info("No matching feed items to archive.");
-        return true;
-      }
-      const preview = describeArchiveScope(count, (sample ?? []) as { title?: string | null }[], scope, cutoffDays);
-      if (!window.confirm(preview)) return false;
-
-      const { data, error: updateError } = await scopedFeedQuery(
-        supabase.from("feed_items").update({ status: "archived" }),
-        scope,
-        filters,
-      ).select("id");
-      if (updateError) throw updateError;
-      const archived = data?.length ?? count;
-      toast.success(`${archived} feed item${archived === 1 ? "" : "s"} archived`);
+      const outcome = await archiveScope(scope);
+      if (outcome === "cancelled") return false;
+      if (outcome === "empty") return true;
       await forUser()?.refresh();
       return true;
     } catch (error) {
@@ -799,14 +625,15 @@ export function useFeedItems(
 
   return {
     ...inbox,
+    counts: counted?.key === countKey ? counted.counts : null,
     archiving,
     isItemBusy: (itemId: string) => busyItemIds.has(`${userId}:${itemId}`),
     refreshFeedItems: () => forUser()?.refresh(),
     retryFeedItems: () => forUser()?.retry(),
     loadOlderFeedItems: () => forUser()?.loadOlder(),
     archiveFeedItem: (itemId: string) => updateStatus(itemId, "archived"),
-    restoreFeedItem: (itemId: string) => updateStatus(itemId, "new", true),
-    markFeedItemTriaged: (itemId: string) => updateStatus(itemId, "triaged"),
+    restoreFeedItem: (itemId: string) => updateStatus(itemId, "new", { receipt: "Feed item restored to New" }),
+    markFeedItemTriaged: (itemId: string) => updateStatus(itemId, "triaged", { receipt: "Marked as triaged" }),
     promoteFeedItem,
     previewFeedPromotion,
     archiveMatchingFeedItems,
