@@ -25,6 +25,11 @@ export interface FocusTimerData {
   /** Target + length frozen at start for the live run. */
   selectedTarget: SelectedTarget | null;
   sessionLength: number;
+  /**
+   * Length chosen for the next run while a run is live or just completed.
+   * The live run keeps its frozen `sessionLength` until Reset or a new start.
+   */
+  nextSessionLength: number | null;
   status: FocusTimerStatus;
   /** Wall-clock epoch ms the live run ends. Set while running. */
   deadlineMs: number | null;
@@ -46,6 +51,7 @@ export interface FocusTimerData {
 export const initialFocusTimerData: FocusTimerData = {
   selectedTarget: null,
   sessionLength: DEFAULT_FOCUS_SESSION_SECONDS,
+  nextSessionLength: null,
   status: "idle",
   deadlineMs: null,
   endsAt: null,
@@ -89,7 +95,7 @@ interface FocusTimerActions {
   resetRun: () => void;
   /** Pick (or re-pick) a target: stops any live run, arms an idle session. */
   selectTarget: (target: SelectedTarget | null) => void;
-  /** Set the idle session length (live runs keep their frozen length). */
+  /** Set the idle session length; a live run keeps its frozen length and queues the choice for the next run. */
   setSessionLength: (sessionLength: number) => void;
   /** Finish an expired run and return its snapshot only to the first caller. */
   completeRun: () => FocusTimerData | null;
@@ -105,6 +111,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
         set({
           selectedTarget,
           sessionLength,
+          nextSessionLength: null,
           status: "running",
           startedAtMs: nowMs,
           deadlineMs,
@@ -141,39 +148,56 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
         });
       },
       resetRun: () =>
-        set((snapshot) => ({
-          status: "idle",
-          deadlineMs: null,
-          endsAt: null,
-          runId: null,
-          startedAtMs: null,
-          remainingSec: snapshot.sessionLength,
-        })),
+        set((snapshot) => {
+          // An explicit reset is where a queued next-run length takes effect.
+          const sessionLength = snapshot.nextSessionLength ?? snapshot.sessionLength;
+          return {
+            status: "idle",
+            sessionLength,
+            nextSessionLength: null,
+            deadlineMs: null,
+            endsAt: null,
+            runId: null,
+            startedAtMs: null,
+            remainingSec: sessionLength,
+          };
+        }),
       selectTarget: (target) =>
-        set((snapshot) => ({
-          selectedTarget: target,
-          status: "idle",
-          deadlineMs: null,
-          endsAt: null,
-          runId: null,
-          startedAtMs: null,
-          remainingSec: snapshot.sessionLength,
-        })),
+        set((snapshot) => {
+          const sessionLength = snapshot.nextSessionLength ?? snapshot.sessionLength;
+          return {
+            selectedTarget: target,
+            status: "idle",
+            sessionLength,
+            nextSessionLength: null,
+            deadlineMs: null,
+            endsAt: null,
+            runId: null,
+            startedAtMs: null,
+            remainingSec: sessionLength,
+          };
+        }),
       setSessionLength: (sessionLength) => {
         const snapshot = get();
+        // A live run keeps its frozen length and deadline; the choice is
+        // queued for the next run. Choosing the active length clears it.
         if (
           snapshot.status === "running" ||
           snapshot.status === "paused"
         ) {
+          set({
+            nextSessionLength:
+              sessionLength === snapshot.sessionLength ? null : sessionLength,
+          });
           return;
         }
         // After completion the display stays at 00:00; the length applies to
         // the next start.
         if (snapshot.status === "complete") {
-          set({ sessionLength });
+          set({ sessionLength, nextSessionLength: null });
           return;
         }
-        set({ sessionLength, remainingSec: sessionLength });
+        set({ sessionLength, nextSessionLength: null, remainingSec: sessionLength });
       },
       completeRun: () => {
         const snapshot = get();
@@ -197,6 +221,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
       partialize: (snapshot) => ({
         selectedTarget: snapshot.selectedTarget,
         sessionLength: snapshot.sessionLength,
+        nextSessionLength: snapshot.nextSessionLength,
         status: snapshot.status,
         deadlineMs: snapshot.deadlineMs,
         endsAt: snapshot.endsAt,
