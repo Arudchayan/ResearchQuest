@@ -6,12 +6,17 @@ import {
   type DeepResearchPaper,
   type ResearchSort,
   evidenceBasis,
+  formatYears,
   paperMeta,
   sortSources,
+  type YearFilter,
 } from "../../utils/deepResearch";
+import { parseYearRange, type YearErrors } from "../../utils/deepResearchRun";
 
 const LINK_CLASS =
   "underline rounded focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
+const FIELD_CLASS =
+  "rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus disabled:opacity-60";
 
 function Title({ paper }: { paper: DeepResearchPaper }) {
   return paper.url ? (
@@ -34,15 +39,49 @@ export function QueryForm({
   inputRef: RefObject<HTMLInputElement | null>;
   query: string;
   onChange: (query: string) => void;
-  onSearch: () => void;
+  onSearch: (years: Partial<YearFilter>) => void;
   disabled: boolean;
   saving: boolean;
 }) {
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [errors, setErrors] = useState<YearErrors>({});
+
+  const yearField = (key: keyof YearErrors, label: string, value: string, set: (value: string) => void) => (
+    <div className="space-y-1">
+      <label htmlFor={`deep-research-${key}`} className="block text-caption text-text-secondary">
+        {label}
+      </label>
+      <input
+        id={`deep-research-${key}`}
+        value={value}
+        onChange={(event) => {
+          set(event.target.value);
+          setErrors({});
+        }}
+        disabled={disabled}
+        inputMode="numeric"
+        maxLength={4}
+        aria-invalid={Boolean(errors[key])}
+        aria-describedby={errors[key] ? `deep-research-${key}-error` : undefined}
+        className={`w-32 ${FIELD_CLASS}`}
+      />
+      {errors[key] && (
+        <p id={`deep-research-${key}-error`} role="alert" className="text-caption text-destructive">
+          {errors[key]}
+        </p>
+      )}
+    </div>
+  );
+
   return (
     <form
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        onSearch();
+        const range = parseYearRange(from, to);
+        if ("errors" in range) return setErrors(range.errors);
+        onSearch(range.years);
       }}
       className="space-y-2"
     >
@@ -58,16 +97,20 @@ export function QueryForm({
           disabled={disabled}
           maxLength={2000}
           aria-describedby="deep-research-destination"
-          className="flex-1 rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus disabled:opacity-60"
+          className={`flex-1 ${FIELD_CLASS}`}
         />
         <Button type="submit" size="sm" disabled={disabled || saving || !query.trim()}>
           Search sources
         </Button>
       </div>
+      <div className="flex flex-wrap items-start gap-2">
+        {yearField("from", "From year (optional)", from, setFrom)}
+        {yearField("to", "Through year (optional)", to, setTo)}
+      </div>
       <p id="deep-research-destination" className="text-caption text-text-tertiary">
         {isDemoMode
           ? "Demo mode: results are simulated and nothing is sent anywhere."
-          : "Searching sends only this query to Semantic Scholar. No AI is used at this step. Closing this panel discards anything not saved."}
+          : "Searching sends only this query and the years to Semantic Scholar. No AI is used at this step. Closing this panel discards anything not saved."}
       </p>
     </form>
   );
@@ -133,6 +176,46 @@ export function ScreeningList({
       })}
     </ul>
     </>
+  );
+}
+
+/** The filters behind the list, and whether there is more of it. */
+export function ResultsScope({
+  found,
+  hasMore,
+  busy,
+  onLoadMore,
+}: {
+  found: DeepResearchData;
+  hasMore: boolean;
+  busy: boolean;
+  onLoadMore: () => void;
+}) {
+  const asked = formatYears(found.requested);
+  const paged = found.nextOffset !== undefined;
+  const loaded = found.papers?.length ?? 0;
+  return (
+    <div className="space-y-2 text-caption text-text-tertiary">
+      {formatYears(found.filters) && <p>Showing works {formatYears(found.filters)}.</p>}
+      {asked && !found.filters && (
+        <p role="alert">
+          Year range not applied: the search service needs updating. These results cover all years.
+        </p>
+      )}
+      {hasMore && (
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onLoadMore}>
+          Load more
+        </Button>
+      )}
+      {!paged && <p>This version of the search service returns one page only.</p>}
+      {paged && !hasMore && loaded > 0 && (
+        <p>
+          {found.nextOffset === null
+            ? "End of results: there are no more for this search."
+            : `Showing the first ${loaded}. Refine the query to see others.`}
+        </p>
+      )}
+    </div>
   );
 }
 
