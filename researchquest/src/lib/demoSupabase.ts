@@ -333,8 +333,8 @@ function compareValues(a: unknown, b: unknown, column: string, table: TableName)
   if (table === "research_projects" && (column === "name" || column === "id")) {
     return compareDemoProjectText(String(a), String(b));
   }
-  // Date.parse treats demo library IDs such as note-0050 as dates.
-  if (column === "id" && ["notes", "papers", "ideas"].includes(table)) return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
+  // IDs order as text, like Postgres UUIDs; Date.parse reads IDs such as note-0050 as dates.
+  if (column === "id") return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
   const aDate = typeof a === "string" ? Date.parse(a) : NaN;
   const bDate = typeof b === "string" ? Date.parse(b) : NaN;
   if (!Number.isNaN(aDate) && !Number.isNaN(bDate)) {
