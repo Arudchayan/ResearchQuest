@@ -57,3 +57,39 @@ test("a written draft asks before it is discarded", async ({ page }) => {
   await page.getByRole("button", { name: "Discard draft" }).click();
   await expect(page.getByRole("form", { name: "New note draft" })).toHaveCount(0);
 });
+
+const startTypedDraft = async (page: Page) => {
+  await gotoDemoView(page, "/notes");
+  await page.getByRole("button", { name: "Create new note" }).click();
+  await page.getByRole("textbox", { name: "Title" }).fill("Unfinished thought");
+  await page.getByRole("textbox", { name: "Content (Markdown)" }).fill("Do not lose this");
+};
+
+test("an edited draft is still there after going to Papers and back", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await startTypedDraft(page);
+  const sidebar = page.getByRole("navigation", { name: "Primary" });
+  await sidebar.getByRole("link", { name: "Papers", exact: true }).click();
+  await page.waitForURL(/\/papers/);
+  await sidebar.getByRole("link", { name: "Notes", exact: true }).click();
+  await page.waitForURL(/\/notes/);
+  await expect(page.getByRole("textbox", { name: "Content (Markdown)" })).toHaveValue("Do not lose this");
+
+  await page.goBack();
+  await page.waitForURL(/\/papers/);
+  await page.goForward();
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("Unfinished thought");
+});
+
+test("an edited draft survives a reload and is offered back, until discarded", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await startTypedDraft(page);
+  await page.reload();
+  await page.getByRole("button", { name: "Resume draft" }).filter({ visible: true }).click();
+  await expect(page.getByRole("textbox", { name: "Content (Markdown)" })).toHaveValue("Do not lose this");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Discard draft" }).click();
+  await page.reload();
+  await expect(page.locator("[data-note-card]").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Resume draft" })).toHaveCount(0);
+});

@@ -27,6 +27,7 @@ import {
   downloadFile,
 } from "../../utils/export";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
+import { ResumeDraftBanner } from "./ResumeDraftBanner";
 import { ListSkeleton } from "../ui/Skeleton";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -63,6 +64,8 @@ interface NotesSidebarProps {
   readonly onDuplicateNote: (noteId: string) => void;
   readonly onStartTemplate: (template: NoteTemplate) => void;
   readonly onImportMarkdown: (file: File) => void;
+  /** Set while an unsaved draft is waiting; shown here when the editor pane is not. */
+  readonly onResumeDraft?: (() => void) | null;
 }
 
 
@@ -110,8 +113,7 @@ export function NotesSidebar({
   onArchiveNote,
   onUnarchiveNote,
   onDuplicateNote,
-  onStartTemplate,
-  onImportMarkdown,
+  onStartTemplate, onImportMarkdown, onResumeDraft,
 }: NotesSidebarProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -273,6 +275,7 @@ export function NotesSidebar({
       </div>
 
       <SyncErrorNotice error={notesSyncError} className="mx-4 mt-4 shrink-0" />
+      {onResumeDraft && <ResumeDraftBanner onResume={onResumeDraft} className="shrink-0 lg:hidden" />}
       <div ref={parentRef} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
         {notesLoading && notes.length === 0 ? (
           <div className="p-4"><ListSkeleton count={6} itemType="note" /></div>

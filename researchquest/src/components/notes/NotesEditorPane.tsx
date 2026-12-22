@@ -8,6 +8,7 @@ import { EditorPlaceholder } from "../editor/EditorPlaceholder";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { Button } from "../ui/button";
 import { NoteComposer } from "./NoteComposer";
+import { ResumeDraftBanner } from "./ResumeDraftBanner";
 import type { NoteComposeDraft } from "./noteCompose";
 import type { CopyNotice } from "./useNoteDuplicate";
 
@@ -42,12 +43,7 @@ export function NotesEditorPane(props: NotesEditorPaneProps) {
   if (compose) {
     return <NoteComposer draft={compose} isCreating={isCreating} onChange={props.onComposeChange} onCreate={props.onCreate} onCancel={props.onCancel} />;
   }
-  const resumeBanner = props.onResumeDraft && (
-    <Banner>
-      <span>Your unsaved new note is kept. It has not been created.</span>
-      <Button type="button" size="sm" variant="outline" onClick={props.onResumeDraft}>Resume draft</Button>
-    </Banner>
-  );
+  const resumeBanner = props.onResumeDraft && <ResumeDraftBanner onResume={props.onResumeDraft} />;
   if (!selectedNote) {
     return (
       <>

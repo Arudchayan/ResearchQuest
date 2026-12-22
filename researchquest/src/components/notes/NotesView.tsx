@@ -66,7 +66,7 @@ export function NotesView() {
     setFocusRequest({ noteId: null, nonce: ++focusNonce.current });
   }, []);
   const { compose, hasParkedDraft, resumeDraft, setCompose, isCreating, startBlank, startTemplate, importMarkdown, cancelCompose, leaveCompose, commitCompose } = useNoteCompose({
-    confirm, createNote, setSelectedNote, selectedNoteId: selectedNote?.id, openNote, onDiscarded: onDraftDiscarded,
+    userId, confirm, createNote, setSelectedNote, selectedNoteId: selectedNote?.id, openNote, onDiscarded: onDraftDiscarded,
   });
 
   const handleDeleteNote = useCallback(async (noteId: string) => {
@@ -146,6 +146,7 @@ export function NotesView() {
         onDuplicateNote={duplicateNote}
         onStartTemplate={startTemplate}
         onImportMarkdown={importMarkdown}
+        onResumeDraft={hasParkedDraft ? resumeDraft : null}
       />
 
       <section ref={editorRef} tabIndex={-1} className={`min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-bg-base lg:flex ${editorOpen ? "flex" : "hidden"}`} aria-label="Note editor">

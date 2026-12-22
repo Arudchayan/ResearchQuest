@@ -48,6 +48,7 @@ const created: Note = {
 describe("NotesView blank compose (#1138)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     window.history.replaceState(null, "", "/notes");
   });
 
@@ -132,7 +133,7 @@ describe("NotesView blank compose (#1138)", () => {
 
 describe("useNoteCompose draft safety (#1138)", () => {
   const options = {
-    confirm: vi.fn(), createNote: vi.fn(), setSelectedNote: vi.fn(), openNote: vi.fn(), onDiscarded: vi.fn(),
+    userId: "user-a", confirm: vi.fn(), createNote: vi.fn(), setSelectedNote: vi.fn(), openNote: vi.fn(), onDiscarded: vi.fn(),
   };
 
   it("sets an edited draft aside, not away, when a note is opened by link, and can resume it", async () => {
@@ -142,10 +143,6 @@ describe("useNoteCompose draft safety (#1138)", () => {
     );
     await act(async () => { await result.current.startBlank(); });
     act(() => { result.current.setCompose({ ...result.current.compose!, body: "typed" }); });
-    const warned = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(warned);
-    expect(warned.defaultPrevented).toBe(true);
-
     rerender({ selectedNoteId: "other" });
     expect(result.current.compose).toBeNull();
     expect(result.current.hasParkedDraft).toBe(true);
@@ -153,5 +150,78 @@ describe("useNoteCompose draft safety (#1138)", () => {
     act(() => { result.current.resumeDraft(); });
     rerender({ selectedNoteId: undefined });
     expect(result.current.compose?.body).toBe("typed");
+  });
+});
+
+describe("stored new-note draft (#1138)", () => {
+  const createNote = vi.fn(async () => ({ id: "new" }) as Note);
+  const options = {
+    confirm: vi.fn(async () => true), createNote, setSelectedNote: vi.fn(), openNote: vi.fn(),
+    onDiscarded: vi.fn(), selectedNoteId: undefined,
+  };
+  const mount = (userId = "user-a") =>
+    renderHook((props) => useNoteCompose({ ...options, userId: props.userId }), { initialProps: { userId } });
+  const type = async (result: ReturnType<typeof mount>["result"]) => {
+    await act(async () => { await result.current.startBlank(); });
+    act(() => { result.current.setCompose({ ...result.current.compose!, body: "typed" }); });
+  };
+  const warns = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+  });
+
+  it("is offered again after an unmount, without a leave warning", async () => {
+    const first = mount();
+    await type(first.result);
+    expect(warns()).toBe(false);
+    first.unmount();
+
+    const { result } = mount();
+    expect(result.current.compose).toBeNull();
+    expect(result.current.hasParkedDraft).toBe(true);
+    act(() => { result.current.resumeDraft(); });
+    expect(result.current.compose?.body).toBe("typed");
+  });
+
+  it.each([
+    ["created", "commitCompose"],
+    ["discarded", "cancelCompose"],
+  ] as const)("is removed once %s", async (_name, action) => {
+    const first = mount();
+    await type(first.result);
+    await act(async () => { await first.result.current[action](); });
+    first.unmount();
+    expect(mount().result.current.hasParkedDraft).toBe(false);
+  });
+
+  it("is never offered to another account", async () => {
+    const first = mount();
+    await type(first.result);
+    first.rerender({ userId: "user-b" });
+    expect(first.result.current.compose).toBeNull();
+    expect(first.result.current.hasParkedDraft).toBe(false);
+    first.unmount();
+    expect(mount("user-b").result.current.hasParkedDraft).toBe(false);
+    expect(mount("user-a").result.current.hasParkedDraft).toBe(true);
+  });
+
+  it("keeps working, and warns before leaving, when storage refuses the write", async () => {
+    const setItem = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    try {
+      const { result } = mount();
+      await type(result);
+      expect(result.current.compose?.body).toBe("typed");
+      expect(warns()).toBe(true);
+    } finally {
+      setItem.mockRestore();
+    }
   });
 });

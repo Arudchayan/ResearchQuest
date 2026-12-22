@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { NOTE_BODY_MAX_LENGTH, NOTE_TITLE_MAX_LENGTH } from "../../hooks/useNotes";
 import { readMarkdownFile } from "../../utils/markdownImport";
@@ -8,8 +8,10 @@ import type { Note } from "../../types/database";
 import type { NoteTemplate } from "../../utils/noteTemplates";
 import type { useConfirmDialog } from "../ui/ConfirmDialog";
 import { isComposeDirty, newComposeDraft, type NoteComposeDraft } from "./noteCompose";
+import { useStoredCompose } from "./useStoredCompose";
 
 interface NoteComposeOptions {
+  readonly userId: string | undefined;
   readonly confirm: ReturnType<typeof useConfirmDialog>["confirm"];
   readonly createNote: (input: Partial<Note>) => Promise<Note | null>;
   readonly setSelectedNote: (note: Note | null) => void;
@@ -26,49 +28,32 @@ interface NoteComposeOptions {
  * confirms, so backing out leaves no empty row. Starting text can come from
  * blank, a template or an imported file.
  */
-export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedNoteId, openNote, onDiscarded }: NoteComposeOptions) {
-  const [compose, setCompose] = useState<NoteComposeDraft | null>(null);
-  const composeRef = useRef(compose);
-  composeRef.current = compose;
+export function useNoteCompose({ userId, confirm, createNote, setSelectedNote, selectedNoteId, openNote, onDiscarded }: NoteComposeOptions) {
+  const { draft: compose, parked, current, setCompose, setParked } = useStoredCompose(userId);
   const [isCreating, setIsCreating] = useState(false);
 
   // Opening a note by link or history ends an untouched draft. An edited one
   // is set aside, never silently dropped, and can be resumed.
-  const [parked, setParked] = useState(false);
-  const parkedRef = useRef(parked);
-  parkedRef.current = parked;
   useEffect(() => {
     if (!selectedNoteId) return;
-    const draft = composeRef.current;
+    const { draft } = current.current;
     if (draft && isComposeDirty(draft)) setParked(true);
-    else setCompose(null);
-  }, [selectedNoteId]);
-
-  // The draft lives only in memory until created, so a reload would lose it.
-  const dirty = compose !== null && isComposeDirty(compose);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+    else if (draft) setCompose(null);
+  }, [selectedNoteId, current, setCompose, setParked]);
 
   const resumeDraft = useCallback(() => {
     setParked(false);
     setSelectedNote(null);
     navigateToView("notes", "/notes");
-  }, [setSelectedNote]);
+  }, [setParked, setSelectedNote]);
 
   // Only edited drafts ask; an untouched one is dropped without a dialog, and
   // without waiting, so the common path stays synchronous.
   const askDiscard = useCallback((message: string, confirmText: string) => {
-    const draft = composeRef.current;
+    const { draft } = current.current;
     if (!draft || !isComposeDirty(draft)) return null;
     return confirm({ title: "Discard draft", message, variant: "warning", confirmText });
-  }, [confirm]);
+  }, [confirm, current]);
 
   const openCompose = useCallback(async (next: NoteComposeDraft) => {
     const asked = askDiscard(
@@ -76,11 +61,10 @@ export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedN
       "Replace draft",
     );
     if (asked && !(await asked)) return;
-    setParked(false);
     setCompose(next);
     setSelectedNote(null);
     navigateToView("notes", "/notes");
-  }, [askDiscard, setSelectedNote]);
+  }, [askDiscard, setCompose, setSelectedNote]);
 
   const startBlank = useCallback(() => openCompose(newComposeDraft("Blank note")), [openCompose]);
   const startTemplate = useCallback(
@@ -105,7 +89,7 @@ export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedN
     if (asked && !(await asked)) return;
     setCompose(null);
     onDiscarded();
-  }, [askDiscard, onDiscarded]);
+  }, [askDiscard, onDiscarded, setCompose]);
 
   /**
    * Drops the draft to open another note. True at once for an untouched
@@ -113,7 +97,7 @@ export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedN
    */
   const leaveCompose = useCallback((): boolean | Promise<boolean> => {
     // A parked draft is not on screen; opening a note leaves it parked.
-    if (parkedRef.current) return true;
+    if (current.current.parked) return true;
     const asked = askDiscard(
       "The note you are writing has not been created. Opening another note discards it.",
       "Discard draft",
@@ -126,10 +110,10 @@ export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedN
       if (proceed) setCompose(null);
       return proceed;
     });
-  }, [askDiscard]);
+  }, [askDiscard, current, setCompose]);
 
   const commitCompose = useCallback(async () => {
-    const draft = composeRef.current;
+    const { draft } = current.current;
     if (!draft || isCreating) return;
     setIsCreating(true);
     try {
@@ -146,7 +130,7 @@ export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedN
     } finally {
       setIsCreating(false);
     }
-  }, [createNote, isCreating, openNote]);
+  }, [createNote, current, isCreating, openNote, setCompose]);
 
   return { compose: parked ? null : compose, hasParkedDraft: parked && compose !== null, resumeDraft, setCompose, isCreating, startBlank, startTemplate, importMarkdown, openCompose, cancelCompose, leaveCompose, commitCompose };
 }
