@@ -57,6 +57,35 @@ test("Feeds pages older leads, reconciles realtime counts, and undoes a promotio
   await expect(inbox.getByRole("button", { name: /load older/i })).toHaveCount(0);
 });
 
+test("Feeds restores an archived lead to New and rejects invalid bulk-archive ages", async ({ page, context }) => {
+  await enableDemoMode(context);
+  await gotoDemoView(page, "/tasks");
+  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  await insertLeads(page, ["Restorable lead", "Other lead"]);
+  const library = page.getByRole("button", { name: "Library", exact: true });
+  if (await library.isVisible()) await library.click();
+  await page.getByRole("link", { name: "Feeds", exact: true }).click();
+  const inbox = page.getByRole("region", { name: "Feed items", exact: true });
+
+  const age = page.getByRole("spinbutton", { name: "Archive items older than N days" });
+  for (const value of ["0", "-1", "2.5"]) {
+    await age.fill(value);
+    await expect(page.getByRole("alert").filter({ hasText: /whole number of days/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Archive all matching" })).toBeDisabled();
+  }
+  await age.fill("");
+  await expect(page.getByRole("button", { name: "Archive all matching" })).toBeEnabled();
+
+  await inbox.getByRole("button", { name: "Archive Restorable lead" }).click();
+  await expect(inbox.getByRole("heading", { name: "Restorable lead" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  await inbox.getByRole("button", { name: "Restore Restorable lead to New" }).click();
+  await expect(inbox.getByRole("heading", { name: "Restorable lead" })).toHaveCount(0);
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  await expect(inbox.getByRole("heading", { name: "Restorable lead" })).toBeVisible();
+  await expect(inbox.getByRole("button", { name: "Promote Restorable lead to Task" })).toBeVisible();
+});
+
 for (const source of ["DOI", "publisher URL"] as const) {
 test(`Feeds links a later exact ${source} and Undo keeps both papers`, async ({ page, context }) => {
   await enableDemoMode(context);

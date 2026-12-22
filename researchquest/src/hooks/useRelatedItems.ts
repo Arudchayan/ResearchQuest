@@ -3,19 +3,22 @@ import { supabase } from "../lib/supabase";
 import { useAppStore } from "../store/appStore";
 import { deriveTitleFromMarkdown } from "../utils/text";
 import { logger } from "../utils/logger";
+import { TOPIC_LINKS_CHANGED } from "../lib/topicLinkEvents";
 
 export interface RelatedItem {
   id: string;
   title: string;
   type: "note" | "paper" | "idea";
   sharedTopics: number;
+  /** The shared topics that are loaded, ordered by name. */
+  topics: Array<{ id: string; name: string }>;
   updated_at: string;
 }
 
 interface RelatedLink {
   id: string;
   type: "note" | "paper" | "idea";
-  topicCount: number;
+  topicIds: string[];
 }
 
 const LINK_CONFIG = [
@@ -98,8 +101,8 @@ async function loadRelatedLinks(
     for (const link of data as { [key: string]: string }[]) {
       const key = `${type}-${link[idColumn]}`;
       const existing = linkMap.get(key);
-      if (existing) existing.topicCount++;
-      else linkMap.set(key, { id: link[idColumn], type, topicCount: 1 });
+      if (existing) existing.topicIds.push(link.topic_id!);
+      else linkMap.set(key, { id: link[idColumn]!, type, topicIds: [link.topic_id!] });
     }
   }
 
@@ -134,8 +137,10 @@ export function useRelatedItems(
   const notes = useAppStore((state) => state.notes);
   const papers = useAppStore((state) => state.papers);
   const ideas = useAppStore((state) => state.ideas);
+  const topics = useAppStore((state) => state.topics);
 
-  const fetchRelatedLinks = useCallback(async () => {
+  /** `quiet` keeps the current list on screen while it is re-read. */
+  const fetchRelatedLinks = useCallback(async (quiet = false) => {
     const requestId = ++latestRequest.current;
     const isCurrent = () => latestRequest.current === requestId;
     const publish = (result: RelatedLinksResult) => {
@@ -154,7 +159,7 @@ export function useRelatedItems(
       return;
     }
 
-    setLoadingKey(requestKey);
+    if (!quiet) setLoadingKey(requestKey);
 
     try {
       publish(await loadRelatedLinks(entityId, entityType, userId));
@@ -169,7 +174,10 @@ export function useRelatedItems(
   // Cleanup supersedes any in-flight request so its completion is ignored.
   useEffect(() => {
     void fetchRelatedLinks();
+    const onTopicLinksChanged = () => void fetchRelatedLinks(true);
+    window.addEventListener(TOPIC_LINKS_CHANGED, onTopicLinksChanged);
     return () => {
+      window.removeEventListener(TOPIC_LINKS_CHANGED, onTopicLinksChanged);
       latestRequest.current++;
     };
   }, [fetchRelatedLinks]);
@@ -179,6 +187,7 @@ export function useRelatedItems(
     if (relatedLinks.length === 0) return [];
 
     const results: RelatedItem[] = [];
+    const topicsMap = new Map((topics ?? []).map((topic) => [topic.id, topic.name]));
 
     // ⚡ PERFORMANCE OPTIMIZATION:
     // Pre-compute Map lookups (O(1)) instead of repeated array scans (O(N*M)) when hydrating links from the store.
@@ -224,7 +233,13 @@ export function useRelatedItems(
           id: link.id,
           title,
           type: link.type,
-          sharedTopics: link.topicCount,
+          sharedTopics: link.topicIds.length,
+          topics: link.topicIds
+            .flatMap((id) => {
+              const name = topicsMap.get(id);
+              return name ? [{ id, name }] : [];
+            })
+            .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
           updated_at,
         });
       }
@@ -240,7 +255,7 @@ export function useRelatedItems(
       if (b.updated_at < a.updated_at) return -1;
       return 0;
     });
-  }, [relatedLinks, notes, papers, ideas]);
+  }, [relatedLinks, notes, papers, ideas, topics]);
 
   return {
     relatedItems,
@@ -249,6 +264,6 @@ export function useRelatedItems(
     error: current.failed,
     /** Types that could not be read while the rest loaded (a partial result). */
     unavailableTypes: current.unavailableTypes,
-    refresh: fetchRelatedLinks,
+    refresh: () => fetchRelatedLinks(),
   };
 }
