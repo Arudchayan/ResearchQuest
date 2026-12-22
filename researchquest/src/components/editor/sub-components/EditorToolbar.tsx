@@ -16,9 +16,12 @@ import {
   Eye,
   Pencil,
   MoreHorizontal,
+  Search,
+  SquareCode,
+  ChevronRight,
 } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import type { KeyboardEvent } from "react";
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import type { ViewMode } from "../hooks/useMarkdownEditor";
 
 type FormattingOption = "bold" | "italic" | "code" | "list" | "heading";
@@ -31,10 +34,72 @@ interface EditorToolbarProps {
   setCitationPickerOpen: (open: boolean) => void;
   handleExport: () => void;
   handlePrint: () => void;
+  handleFind: () => void;
+  insertCodeBlock: (language: string) => void;
   isZenMode: boolean;
   toggleZenMode: () => void;
   viewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
+}
+
+/** Fence info strings the preview's highlighter knows; "" leaves it to the reader. */
+const CODE_LANGUAGES = [
+  ["", "Plain text"], ["python", "Python"], ["r", "R"], ["javascript", "JavaScript"], ["typescript", "TypeScript"],
+  ["sql", "SQL"], ["bash", "Shell"], ["json", "JSON"], ["yaml", "YAML"], ["c", "C"], ["cpp", "C++"],
+  ["java", "Java"], ["go", "Go"], ["rust", "Rust"],
+] as const;
+
+const ICON_BUTTON = "rounded-control p-2 text-text-secondary min-h-11 min-w-11 transition-colors md:min-h-0 md:min-w-0 hover:bg-bg-surface hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2";
+const MENU_SURFACE = "z-dropdown rounded-surface border border-border-subtle bg-bg-surface p-1 shadow-md animate-in fade-in-0 zoom-in-95";
+const MENU_ITEM = "flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated";
+
+/**
+ * Menu content whose items can hand focus to the editor: an action passed to
+ * `later` runs after the menu has closed, in place of refocusing the trigger.
+ */
+function ActionMenuContent({ className, children }: { readonly className: string; readonly children: (later: (action: () => void) => () => void) => ReactNode }) {
+  const pending = useRef<(() => void) | null>(null);
+  return (
+    <DropdownMenu.Portal>
+      <DropdownMenu.Content
+        className={`${MENU_SURFACE} ${className}`}
+        align="end"
+        sideOffset={5}
+        onCloseAutoFocus={(event) => {
+          const action = pending.current;
+          if (!action) return;
+          pending.current = null;
+          event.preventDefault();
+          action();
+        }}
+      >
+        {children((action) => () => { pending.current = action; })}
+      </DropdownMenu.Content>
+    </DropdownMenu.Portal>
+  );
+}
+
+function CodeLanguageItems({ onPick }: { readonly onPick: (language: string) => void }) {
+  return CODE_LANGUAGES.map(([language, label]) => (
+    <DropdownMenu.Item key={label} className={MENU_ITEM} onSelect={() => onPick(language)}>{label}</DropdownMenu.Item>
+  ));
+}
+
+const CODE_MENU_SIZE = "max-h-(--radix-dropdown-menu-content-available-height) min-w-[160px] overflow-y-auto";
+
+function CodeBlockMenu({ insertCodeBlock }: { readonly insertCodeBlock: (language: string) => void }) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <button type="button" className={ICON_BUTTON} aria-label="Insert code block" title="Insert code block">
+          <SquareCode className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </DropdownMenu.Trigger>
+      <ActionMenuContent className={CODE_MENU_SIZE}>
+        {(later) => <CodeLanguageItems onPick={(language) => later(() => insertCodeBlock(language))()} />}
+      </ActionMenuContent>
+    </DropdownMenu.Root>
+  );
 }
 
 const VIEW_OPTIONS: {
@@ -77,6 +142,8 @@ export function EditorToolbar({
   setCitationPickerOpen,
   handleExport,
   handlePrint,
+  handleFind,
+  insertCodeBlock,
   isZenMode,
   toggleZenMode,
   viewMode,
@@ -98,6 +165,9 @@ export function EditorToolbar({
           <Divider />
           <ToolbarButton onClick={openLinkDialog} icon={Link2} label="Insert link" shortcut="Ctrl/Cmd+Shift+K" />
           <ToolbarButton onClick={() => setCitationPickerOpen(true)} icon={Quote} label="Insert Citation" shortcut="Ctrl/Cmd+Shift+R" />
+          <CodeBlockMenu insertCodeBlock={insertCodeBlock} />
+          <Divider />
+          <ToolbarButton onClick={handleFind} icon={Search} label="Find and replace" shortcut="Ctrl/Cmd+F" />
           <Divider />
           <ToolbarButton onClick={handleExport} icon={Download} label="Export to Markdown" />
           <ToolbarButton onClick={handlePrint} icon={Printer} label="Print Note" />
@@ -119,6 +189,8 @@ export function EditorToolbar({
             setCitationPickerOpen={setCitationPickerOpen}
             handleExport={handleExport}
             handlePrint={handlePrint}
+            handleFind={handleFind}
+            insertCodeBlock={insertCodeBlock}
             isZenMode={isZenMode}
             toggleZenMode={toggleZenMode}
           />
@@ -160,6 +232,8 @@ interface MoreMenuProps {
   setCitationPickerOpen: (open: boolean) => void;
   handleExport: () => void;
   handlePrint: () => void;
+  handleFind: () => void;
+  insertCodeBlock: (language: string) => void;
   isZenMode: boolean;
   toggleZenMode: () => void;
 }
@@ -171,6 +245,8 @@ function MoreMenu({
   setCitationPickerOpen,
   handleExport,
   handlePrint,
+  handleFind,
+  insertCodeBlock,
   isZenMode,
   toggleZenMode,
 }: MoreMenuProps) {
@@ -186,27 +262,38 @@ function MoreMenu({
           <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
         </button>
       </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          className="z-dropdown min-w-[220px] rounded-surface border border-border-subtle bg-bg-surface p-1 shadow-md animate-in fade-in-0 zoom-in-95"
-          align="end"
-          sideOffset={5}
-        >
-          <MoreMenuItem icon={Link2} label="Insert link" shortcut="Ctrl/Cmd+Shift+K" onSelect={openLinkDialog} />
-          <MoreMenuItem icon={Copy} label="Copy Markdown" onSelect={handleCopyMarkdown} />
-          <MoreMenuItem icon={ClipboardList} label="Copy Rich Text" onSelect={handleCopyRichText} />
-          <MoreMenuItem icon={Quote} label="Insert Citation" shortcut="Ctrl/Cmd+Shift+R" onSelect={() => setCitationPickerOpen(true)} />
-          <MoreMenuItem icon={Download} label="Export to Markdown" onSelect={handleExport} />
-          <MoreMenuItem icon={Printer} label="Print Note" onSelect={handlePrint} />
-          <MoreMenuItem
-            icon={isZenMode ? Minimize2 : Maximize2}
-            label={isZenMode ? "Exit Zen Mode" : "Enter Zen Mode"}
-            shortcut="Ctrl/Cmd+Shift+F"
-            active={isZenMode}
-            onSelect={toggleZenMode}
-          />
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
+      <ActionMenuContent className="min-w-[220px]">
+        {(later) => (
+          <>
+            <MoreMenuItem icon={Link2} label="Insert link" shortcut="Ctrl/Cmd+Shift+K" onSelect={openLinkDialog} />
+            <MoreMenuItem icon={Copy} label="Copy Markdown" onSelect={handleCopyMarkdown} />
+            <MoreMenuItem icon={ClipboardList} label="Copy Rich Text" onSelect={handleCopyRichText} />
+            <MoreMenuItem icon={Quote} label="Insert Citation" shortcut="Ctrl/Cmd+Shift+R" onSelect={() => setCitationPickerOpen(true)} />
+            <DropdownMenu.Sub>
+              <DropdownMenu.SubTrigger className={MENU_ITEM}>
+                <SquareCode className="h-4 w-4" aria-hidden="true" />
+                <span className="flex-1">Insert code block</span>
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </DropdownMenu.SubTrigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.SubContent className={`${MENU_SURFACE} ${CODE_MENU_SIZE}`}>
+                  <CodeLanguageItems onPick={(language) => later(() => insertCodeBlock(language))()} />
+                </DropdownMenu.SubContent>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Sub>
+            <MoreMenuItem icon={Search} label="Find and replace" shortcut="Ctrl/Cmd+F" onSelect={later(handleFind)} />
+            <MoreMenuItem icon={Download} label="Export to Markdown" onSelect={handleExport} />
+            <MoreMenuItem icon={Printer} label="Print Note" onSelect={handlePrint} />
+            <MoreMenuItem
+              icon={isZenMode ? Minimize2 : Maximize2}
+              label={isZenMode ? "Exit Zen Mode" : "Enter Zen Mode"}
+              shortcut="Ctrl/Cmd+Shift+F"
+              active={isZenMode}
+              onSelect={toggleZenMode}
+            />
+          </>
+        )}
+      </ActionMenuContent>
     </DropdownMenu.Root>
   );
 }

@@ -14,6 +14,7 @@ import { useFormatting } from "./hooks/useFormatting";
 import { useEditorActions } from "./hooks/useEditorActions";
 import { useLinkDialog } from "./hooks/useLinkDialog";
 import { useNoteDraft } from "./hooks/useNoteDraft";
+import { useEditorTools } from "./hooks/useEditorTools";
 
 // Sub-components
 import { EditorHeader } from "./sub-components/EditorHeader";
@@ -56,9 +57,10 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
 
   const { applyFormatting, handleCitationSelect } = useFormatting(editorViewRef);
   const { linkDialogOpen, openLinkDialog, closeLinkDialog, handleLinkSubmit, linkTextValue, setLinkTextValue, linkUrlValue, setLinkUrlValue, linkError, linkUrlInputRef } = useLinkDialog(editorViewRef);
+  const editorTools = useEditorTools(editorViewRef, setViewMode);
 
   const handleCitationPicked = useCallback(
-    (citation: string, paper: Paper, append?: boolean) => {
+    (citation: string, paper: Paper, append?: boolean, replaceSelection?: boolean) => {
       const note = useAppStore.getState().selectedNote;
       if (append) {
         const end = editorViewRef.current?.state.doc.length;
@@ -69,7 +71,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
         handleCitationSelect(citation, setCitationPickerOpen, true);
         return true;
       }
-      handleCitationSelect(citation, setCitationPickerOpen);
+      handleCitationSelect(citation, setCitationPickerOpen, false, replaceSelection);
       if (!note) return;
       const { next, changed } = appendUniqueId(note.linked_entity_ids, paper.id);
       if (!changed) return;
@@ -87,7 +89,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   const dirtyRef = useRef(false);
   dirtyRef.current = isDirty;
   const { pendingDraft, restoreDraft, discardDraft, draftToken } = useNoteDraft({ userId, selectedNote, title, content, isDirty, setContent, setTitle });
-  const { handleCopyMarkdown, handleCopyRichText, handleExport, handlePrint, saveNote, conflict, resolveConflict } = useEditorActions({ content, title, previewRef, selectedNote, userId, draftToken, updateNote, setSaveState, pendingClips, setContent, setTitle, createNote });
+  const { handleCopyMarkdown, handleCopyRichText, handleExport, handlePrint, saveNote, conflict, resolveConflict } = useEditorActions({ content, title, selectedNote, userId, draftToken, updateNote, setSaveState, pendingClips, setContent, setTitle, createNote });
   const saveNoteRef = useRef(saveNote);
   saveNoteRef.current = saveNote;
 
@@ -95,7 +97,6 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   // failed write stays an error until the next attempt starts.
   const isOverLimit = content.length > NOTE_BODY_MAX_LENGTH;
   const displayedSaveState: DisplaySaveState = conflict ? "conflict" : isOverLimit ? "too-long" : saveState === "error" ? "error" : isDirty ? "pending" : saveState;
-
 
   // Auto-save on a note-id key, not selectedNote object identity. Skips clean
   // drafts; the unmount flush below covers in-app note switches (the view
@@ -176,6 +177,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
         setCitationPickerOpen={setCitationPickerOpen}
         handleExport={handleExport}
         handlePrint={handlePrint}
+        {...editorTools}
         isZenMode={isZenMode}
         toggleZenMode={toggleZenMode}
         viewMode={viewMode}
@@ -220,6 +222,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
           open={citationPickerOpen}
           onOpenChange={setCitationPickerOpen}
           onSelect={handleCitationPicked}
+          hasSelection={editorViewRef.current?.state.selection?.main.empty === false}
         />
       )}
     </div>

@@ -1,8 +1,10 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { MarkdownEditor } from "../../components/editor/MarkdownEditor";
 
 // Mock dependencies
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("../../store/appStore", () => {
   const fn = vi.fn();
   (fn as any).getState = vi.fn().mockReturnValue({
@@ -62,20 +64,12 @@ vi.mock("@uiw/react-codemirror", () => ({
 
 // Mock the lazy-loaded EditorContent so it renders synchronously in JSDOM
 vi.mock("../../components/editor/sub-components/EditorContent", () => ({
-  default: ({ content, setContent, previewRef }: any) => (
+  default: ({ content, setContent }: any) => (
     <div>
       <textarea
         data-testid="codemirror-mock"
         value={content}
         onChange={(e) => setContent(e.target.value)}
-      />
-      {/* Include a preview area so handlePrint can read innerHTML */}
-      <div
-        ref={previewRef}
-        data-testid="preview-content"
-        dangerouslySetInnerHTML={{
-          __html: "<h1>Heading</h1><p>Some <strong>bold</strong> text.</p>",
-        }}
       />
     </div>
   ),
@@ -103,15 +97,15 @@ vi.mock("../../utils/text", () => ({
   PLACEHOLDER_NOTE_TITLE: "Untitled Note",
 }));
 
-describe("MarkdownEditor Print", () => {
+describe("MarkdownEditor print and rich-text copy", () => {
   const mockPrint = vi.fn();
-  const mockWrite = vi.fn();
-  const mockClose = vi.fn();
   const mockOpen = vi.fn();
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  let printDoc: Document;
 
   const mockNote = {
     id: "note-1",
-    title: "Test Note Title",
+    title: "Test <b>Note</b> Title",
     markdown_body: "# Heading\n\nSome **bold** text.",
     tags: [],
     user_id: "test-user",
@@ -122,21 +116,24 @@ describe("MarkdownEditor Print", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
 
-    // Mock window.open
-    const mockElement = { textContent: '', innerHTML: '' };
+    printDoc = document.implementation.createHTMLDocument("");
+    printDoc.write = (markup: string) => {
+      printDoc.documentElement.innerHTML = new DOMParser().parseFromString(markup, "text/html").documentElement.innerHTML;
+    };
+    let onLoad = () => {};
+    printDoc.close = () => onLoad();
     mockOpen.mockReturnValue({
-      document: {
-        write: mockWrite,
-        close: vi.fn(),
-        title: '',
-        getElementById: vi.fn().mockReturnValue(mockElement),
-      },
+      document: printDoc,
       print: mockPrint,
-      close: mockClose,
+      focus: vi.fn(),
+      close: vi.fn(),
+      addEventListener: (type: string, listener: () => void) => {
+        if (type === "load") onLoad = listener;
+      },
     });
     global.window.open = mockOpen;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
 
-    // Mock store
     const { useAppStore } = await import("../../store/appStore");
     const mockState = {
       selectedNote: mockNote,
@@ -163,48 +160,44 @@ describe("MarkdownEditor Print", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens print window with correct content when print button is clicked", async () => {
+  async function typeThen(buttonName: RegExp) {
     render(<MarkdownEditor />);
-
-    // Ensure note is loaded and lazy component is ready
-    const titleInput = await screen.findByDisplayValue("Test Note Title");
-    expect(titleInput).toBeInTheDocument();
-
-    // The EditorContent is lazy-loaded, so we must wait for it to be rendered
-    // to ensure previewRef is attached.
-    const mockCodeMirror = await screen.findByTestId("codemirror-mock");
-    expect(mockCodeMirror).toBeInTheDocument();
-
-    // Find print button
-    const printButton = screen.getByRole("button", { name: /Print Note/i });
-
-    // We need to wait for the markdown preview to be rendered, since that's what's printed
-    const previewHeading = await screen.findByText("Heading");
-    expect(previewHeading).toBeInTheDocument();
-
-    // Now click the print button
-    fireEvent.click(printButton);
-
-    // We need to wrap user interaction in act, wait a bit for references to attach
-    await waitFor(() => {
-      expect(mockOpen).toHaveBeenCalledWith("", "_blank");
+    await screen.findByDisplayValue(mockNote.title);
+    fireEvent.change(await screen.findByTestId("codemirror-mock"), {
+      target: { value: "Latest **text** ünï 🧪\n\na < b & \"c\"\n\n<img src=x onerror=alert(1)>\n\n[x](javascript:alert(1))" },
     });
+    fireEvent.click(screen.getByRole("button", { name: buttonName }));
+  }
 
-    // Check if document.write was called with the skeleton HTML
-    expect(mockWrite).toHaveBeenCalledWith(
-      expect.stringContaining("window.print()"),
-    );
+  it("prints the current text and title without scripts or controls", async () => {
+    await typeThen(/Print Note/i);
 
-    const returnedWindow = mockOpen.mock.results[0].value;
-    expect(returnedWindow.document.title).toBe("Test Note Title");
-    expect(mockWrite).toHaveBeenCalledWith(
-      expect.stringContaining('id="print-title"'),
-    );
-    expect(mockWrite).toHaveBeenCalledWith(
-      expect.stringContaining('id="print-content"'),
-    );
+    expect(mockOpen).toHaveBeenCalledWith("", "_blank");
+    expect(mockPrint).toHaveBeenCalledTimes(1);
+    expect(printDoc.title).toBe(mockNote.title);
+    expect(printDoc.getElementById("print-title")?.textContent).toBe(mockNote.title);
+    const printed = printDoc.getElementById("print-content");
+    expect(printed?.querySelector("strong")?.textContent).toBe("text");
+    expect(printed?.textContent).toContain("ünï 🧪");
+    expect(printed?.textContent).toContain('a < b & "c"');
+    expect(printDoc.querySelector("script, button, img, b")).toBeNull();
+    expect(printed?.innerHTML).not.toContain("javascript:");
+  });
 
-    // We can't directly check the mockElement's final state easily if it's the same object for both,
-    // but verifying getElementById is called is enough for DOM injection logic.
+  it("offers the Markdown export when the browser blocks the print window", async () => {
+    mockOpen.mockReturnValue(null);
+    await typeThen(/Print Note/i);
+
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining("blocked the print window"),
+      { action: expect.objectContaining({ label: "Export Markdown" }) },
+    );
+  });
+
+  it("copies the current text as plain text when HTML clipboard support is absent", async () => {
+    await typeThen(/Copy Rich Text/i);
+
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    expect(writeText.mock.calls[0]?.[0]).toContain("Latest text ünï 🧪");
   });
 });

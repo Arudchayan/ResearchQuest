@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import type { EditorView } from "@codemirror/view";
-import { citationInsertText } from "../../../utils/citationInsert";
+import { citationAfterSelection, citationInsertText } from "../../../utils/citationInsert";
 
 export function useFormatting(editorViewRef: React.MutableRefObject<EditorView | null>) {
   const applyWrappedFormatting = useCallback(
@@ -164,16 +164,22 @@ export function useFormatting(editorViewRef: React.MutableRefObject<EditorView |
     [applyListFormatting, applyWrappedFormatting, applyHeadingFormatting],
   );
 
-  const handleCitationSelect = useCallback((citation: string, setCitationPickerOpen: (open: boolean) => void, append?: boolean) => {
+  const handleCitationSelect = useCallback((citation: string, setCitationPickerOpen: (open: boolean) => void, append?: boolean, replaceSelection?: boolean) => {
     const view = editorViewRef.current;
     if (!view) return;
 
     const { state } = view;
     const end = state.doc.length;
-    const { from, to } = append ? { from: end, to: end } : state.selection.main;
-    const insert = append
-      ? `${end ? "\n\n" : ""}${citation}\n`
-      : citationInsertText(state.doc.toString(), from, citation);
+    let { from, to } = append ? { from: end, to: end } : state.selection.main;
+    let insert: string;
+    if (append) {
+      insert = `${end ? "\n\n" : ""}${citation}\n`;
+    } else if (from !== to && !replaceSelection) {
+      ({ from, insert } = citationAfterSelection(state.doc.toString(), from, to, citation));
+      to = from;
+    } else {
+      insert = citationInsertText(state.doc.toString(), from, citation);
+    }
 
     view.dispatch({
       changes: { from, to, insert },

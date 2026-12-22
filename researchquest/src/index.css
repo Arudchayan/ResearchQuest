@@ -616,3 +616,11 @@ html {
     perspective: 1000px;
   }
 }
+
+/* Code highlighting in the note preview. Prose code blocks are dark in both
+   themes, so one set of light token colours serves both. */
+.prose pre :is(.hljs-keyword, .hljs-literal, .hljs-selector-tag, .hljs-type) { color: #c4b5fd; }
+.prose pre :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: #86efac; }
+.prose pre :is(.hljs-number, .hljs-built_in, .hljs-symbol, .hljs-attr) { color: #fcd34d; }
+.prose pre :is(.hljs-title, .hljs-section, .hljs-name) { color: #93c5fd; }
+.prose pre :is(.hljs-comment, .hljs-quote, .hljs-deletion) { color: #a8b3c2; }
