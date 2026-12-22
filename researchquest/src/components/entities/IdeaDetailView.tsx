@@ -587,6 +587,7 @@ export function IdeaDetailView({
               <DeepResearchPanel
                 key={researchScope}
                 initialQuery={idea.title}
+                editing={isEditing}
                 onSave={(text) => appendResearch(idea.id, text)}
                 onClose={() => {
                   setResearchKey(null);

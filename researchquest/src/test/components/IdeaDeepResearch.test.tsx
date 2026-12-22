@@ -60,6 +60,49 @@ const papers = [
   },
 ];
 
+function searchResponse(overrides: Record<string, unknown> = {}) {
+  return {
+    error: null,
+    data: {
+      data: {
+        query: "Test Idea",
+        reasoningSteps: ["step"],
+        summary: "server summary",
+        suggestedKeywords: ["k"],
+        timestamp: retrievedAt,
+        outcome: "results",
+        synthesisAvailable: true,
+        provenance: {
+          mode: "metadata",
+          synthesisProvider: null,
+          retrievalProvider: "semantic_scholar",
+          retrievedAt,
+        },
+        papers,
+        ...overrides,
+      },
+    },
+  };
+}
+
+function synthesisResponse(sourceIds: string[]) {
+  return {
+    error: null,
+    data: {
+      data: {
+        stage: "synthesis",
+        synthesisProvider: "openai",
+        sourceIds,
+        claims: [
+          { text: "Backed claim.", sourceIds: [sourceIds[0]!], supported: true },
+          { text: "Loose claim.", sourceIds: [], supported: false },
+        ],
+        suggestedKeywords: ["k"],
+      },
+    },
+  };
+}
+
 function renderIdea(
   description: string,
   onUpdate = vi.fn().mockResolvedValue(true),
@@ -79,67 +122,79 @@ async function startSearch() {
 }
 
 describe("IdeaDetailView deep research", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    invoke.mockReset();
+  });
 
-  it("saves cited claims, unsupported claims, source roles and provenance", async () => {
-    invoke.mockResolvedValue({
-      error: null,
-      data: {
-        data: {
-          query: "Test Idea",
-          reasoningSteps: ["step"],
-          summary: "ignored",
-          suggestedKeywords: ["k"],
-          timestamp: retrievedAt,
-          outcome: "results",
-          provenance: {
-            mode: "ai",
-            synthesisProvider: "openai",
-            retrievalProvider: "semantic_scholar",
-            retrievedAt,
-          },
-          claims: [
-            { text: "Backed claim.", sourceIds: ["S1"], supported: true },
-            { text: "Loose claim.", sourceIds: [], supported: false },
-          ],
-          papers,
-        },
-      },
-    });
-    const onUpdate = renderIdea("Original");
+  it("searches without AI and saves a metadata source list", async () => {
+    invoke.mockResolvedValue(searchResponse());
+    renderIdea("Original");
     await startSearch();
+    await userEvent.click(await screen.findByRole("button", { name: "Save source list" }));
 
-    await waitFor(() => expect(appendResearch).toHaveBeenCalled());
+    await waitFor(() => expect(appendResearch).toHaveBeenCalledTimes(1));
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke.mock.calls[0][1].body).toEqual({ query: "Test Idea", synthesize: false });
+    const saved = appendResearch.mock.calls[0][1] as string;
+    expect(saved).toContain("**Provenance:** Metadata summary (no AI)");
+    expect(saved).toContain("No AI synthesis was run");
+    expect(saved).toContain('[S1] "Known paper"');
+    expect(saved).toContain('[S2] "Extra paper"');
+    expect(saved).not.toContain("used for synthesis");
+  });
+
+  it("sends exactly the screened sources to synthesis and records them", async () => {
+    const mercury = [
+      ["S1", "Mercury orbit"],
+      ["S2", "Mercury toxicity in fish"],
+      ["S3", "Mercury exosphere"],
+      ["S4", "Freddie Mercury"],
+      ["S5", "Mercury thermometers"],
+    ].map(([id, title]) => ({ ...papers[0], id: id!, title: title!, url: `https://example.org/${id}` }));
+    invoke
+      .mockResolvedValueOnce(searchResponse({ papers: mercury }))
+      .mockResolvedValueOnce(synthesisResponse(["S1", "S3"]));
+    renderIdea("Original");
+    await startSearch();
+    for (const title of ["Mercury toxicity in fish", "Freddie Mercury", "Mercury thermometers"]) {
+      await userEvent.click(await screen.findByRole("checkbox", { name: title }));
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Synthesize 2 selected" }));
+
+    expect(await screen.findByText("2 source(s) used, 3 excluded")).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke.mock.calls[1][1].body).toEqual({
+      query: "Test Idea",
+      sources: [mercury[0], mercury[2]].map((p) => ({
+        id: p!.id, title: p!.title, abstract: null, year: 2024, authors: ["A"],
+      })),
+    });
+    expect(appendResearch).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Save to description" }));
+    await waitFor(() => expect(appendResearch).toHaveBeenCalledTimes(1));
     const saved = appendResearch.mock.calls[0][1] as string;
     expect(saved).toContain("**Provenance:** AI synthesis (openai)");
-    expect(saved).toContain(retrievedAt);
-    expect(saved).toContain(
-      "Backed claim. [S1](https://www.semanticscholar.org/paper/known)",
-    );
+    expect(saved).toContain("Backed claim. [S1](https://example.org/S1)");
     expect(saved).toContain("Loose claim. [unsupported: no matching source]");
-    expect(saved).toContain('[S1] "Known paper"');
+    expect(saved).toContain("2 of 5 returned sources (S1, S3); 3 excluded during screening.");
     expect(saved).toContain("used for synthesis");
-    expect(saved).toContain('[S2] "Extra paper"');
-    expect(saved).toContain("returned by search, not used for synthesis");
+    expect(saved).not.toContain("Freddie Mercury");
   });
 
   it.each(["unknown", "ai", "metadata", "demo"] as const)(
     "reopens the saved %s response without inventing provenance",
     async (mode) => {
       const provenance = mode === "unknown" ? undefined : {
-        mode,
-        synthesisProvider: mode === "ai" ? "openai" : null,
+        mode: mode === "ai" ? "metadata" : mode,
+        synthesisProvider: null,
         retrievalProvider: "semantic_scholar",
         retrievedAt,
       };
-      invoke.mockResolvedValue({
-        error: null,
-        data: { data: {
-          query: "Test Idea", reasoningSteps: [], summary: "Synthetic summary",
-          suggestedKeywords: [], timestamp: retrievedAt,
-          ...(provenance ? { provenance } : {}),
-        } },
-      });
+      invoke
+        .mockResolvedValueOnce(searchResponse({ provenance }))
+        .mockResolvedValueOnce(synthesisResponse(["S1", "S2"]));
 
       const view = render(
         <TooltipProvider delayDuration={0}>
@@ -147,6 +202,12 @@ describe("IdeaDetailView deep research", () => {
         </TooltipProvider>,
       );
       await startSearch();
+      if (mode === "ai") {
+        await userEvent.click(await screen.findByRole("button", { name: "Synthesize 2 selected" }));
+        await userEvent.click(await screen.findByRole("button", { name: "Save to description" }));
+      } else {
+        await userEvent.click(await screen.findByRole("button", { name: "Save source list" }));
+      }
       await waitFor(() => expect(appendResearch).toHaveBeenCalledTimes(1));
       const saved = appendResearch.mock.calls[0][1] as string;
       view.unmount();
@@ -213,26 +274,31 @@ describe("IdeaDetailView deep research", () => {
     expect(appendResearch).not.toHaveBeenCalled();
   });
 
-  it("saves a zero-result search with query guidance", async () => {
-    invoke.mockResolvedValue({
-      error: null,
-      data: {
-        data: {
-          query: "Test Idea",
-          reasoningSteps: [],
-          summary: 'No papers found for "Test Idea". Try rephrasing.',
-          suggestedKeywords: [],
-          timestamp: retrievedAt,
-          outcome: "no_results",
-          claims: [],
-          papers: [],
-        },
+  it("shows query guidance for a zero-result search and offers nothing to save", async () => {
+    invoke.mockResolvedValue(searchResponse({ outcome: "no_results", papers: [] }));
+    renderIdea("Original");
+    await startSearch();
+    expect(await screen.findByText("No papers matched. Try rephrasing the query.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /save source list/i })).not.toBeInTheDocument();
+  });
+
+  it("keeps the selection when synthesis fails and will not save over an open edit", async () => {
+    invoke.mockResolvedValueOnce(searchResponse()).mockResolvedValueOnce({
+      data: null,
+      error: {
+        context: Response.json({ error: { code: "SYNTHESIS_UNAVAILABLE" } }, { status: 503 }),
       },
     });
-    const onUpdate = renderIdea("Original");
+    renderIdea("Original");
     await startSearch();
-    await waitFor(() => expect(appendResearch).toHaveBeenCalledTimes(1));
-    expect(toastSuccess.mock.calls[0][0]).toMatch(/rephras/i);
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Extra paper" }));
+    await userEvent.click(screen.getByRole("button", { name: "Synthesize 1 selected" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your selection is kept");
+    expect(screen.getByRole("checkbox", { name: "Extra paper" })).not.toBeChecked();
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit idea" }));
+    expect(screen.getByRole("button", { name: "Save source list" })).toBeDisabled();
+    expect(appendResearch).not.toHaveBeenCalled();
   });
 
   it("announces a running search and ignores a response that arrives after Cancel", async () => {

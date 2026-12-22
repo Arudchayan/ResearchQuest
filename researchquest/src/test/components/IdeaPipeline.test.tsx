@@ -581,9 +581,12 @@ describe("IdeaDetailView details", () => {
       ideas: [{ ...seedIdea, description: "Test idea description\n\nNew authored paragraph" }],
     });
     resolveInvoke({
-      data: { data: { summary: "Findings", suggestedKeywords: ["a"], reasoningSteps: ["s1"], papers: [] } },
+      data: { data: { query: "q", summary: "s", suggestedKeywords: ["a"], reasoningSteps: ["s1"], papers: [
+        { id: "S1", title: "Findings", year: 2024, citationCount: 1, authors: [], abstract: null },
+      ] } },
       error: null,
     });
+    fireEvent.click(await screen.findByRole("button", { name: "Save source list" }));
     await waitFor(() => expect(appendResearchMock).toHaveBeenCalledTimes(1));
     expect(appendResearchMock).toHaveBeenCalledWith(seedIdea.id, expect.stringContaining("Findings"));
     expect(appendResearchMock.mock.calls[0]?.[1]).not.toContain("New authored paragraph");

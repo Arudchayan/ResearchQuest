@@ -32,6 +32,52 @@ export interface DeepResearchData {
   provenance?: DeepResearchProvenance;
   claims?: DeepResearchClaim[];
   papers?: DeepResearchPaper[];
+  /** Whether the server can synthesise a screened source set. */
+  synthesisAvailable?: boolean;
+  /** Set when the reader screened the search results before saving. */
+  screening?: { returned: number };
+}
+
+/** The server's answer for a synthesis over an explicit source set. */
+export interface DeepResearchSynthesis {
+  stage: "synthesis";
+  synthesisProvider: string;
+  sourceIds: string[];
+  claims: DeepResearchClaim[];
+  suggestedKeywords: string[];
+}
+
+/** What a synthesis request sends for each selected paper: nothing beyond the model's input. */
+export function synthesisSources(papers: DeepResearchPaper[]) {
+  return papers.map(({ id, title, abstract, year, authors }) => ({ id, title, abstract, year, authors }));
+}
+
+/** The report for the papers the reader kept, with or without a synthesis over them. */
+export function buildReviewDraft(
+  search: DeepResearchData,
+  papers: DeepResearchPaper[],
+  synthesis: DeepResearchSynthesis | null,
+): DeepResearchData {
+  const demo = search.provenance?.mode === "demo";
+  const ids = papers.map((p) => p.id).join(", ");
+  return {
+    ...search,
+    summary: synthesis
+      ? synthesis.claims.map((claim) => claim.text).join(" ")
+      : `Source list from a literature search for "${search.query}". No AI synthesis was run.`,
+    claims: synthesis?.claims ?? [],
+    suggestedKeywords: synthesis?.suggestedKeywords ?? search.suggestedKeywords,
+    reasoningSteps: synthesis
+      ? [...search.reasoningSteps, `Synthesised ${papers.length} selected source(s): ${ids}`]
+      : search.reasoningSteps,
+    provenance: search.provenance && {
+      ...search.provenance,
+      mode: demo ? "demo" : synthesis ? "ai" : "metadata",
+      synthesisProvider: demo ? null : (synthesis?.synthesisProvider ?? null),
+    },
+    papers: papers.map((p) => ({ ...p, usedForSynthesis: synthesis ? true : undefined })),
+    screening: { returned: search.papers?.length ?? papers.length },
+  };
 }
 
 export const DEEP_RESEARCH_HEADING = "### Deep Research Insights";
@@ -96,9 +142,16 @@ export function formatDeepResearchBlock(result: DeepResearchData): string {
     return `- ${label}"${p.title}"${authors ? ` — ${authors}` : ""}${meta ? ` (${meta})` : ""}${role}${p.url ? ` ${p.url}` : ""}`;
   });
 
+  const excluded = result.screening ? result.screening.returned - papers.length : 0;
+  const selection = result.screening
+    ? `**Source selection:** ${papers.length} of ${result.screening.returned} returned sources (${papers.map((p) => p.id).join(", ")})` +
+      (excluded > 0 ? `; ${excluded} excluded during screening.\n\n` : ".\n\n")
+    : "";
+
   return (
     `\n\n${DEEP_RESEARCH_HEADING}\n${PROVENANCE_PREFIX}${provenance}\n\n` +
     `${claimLines.join("\n")}\n\n` +
+    selection +
     `**Suggested Keywords:** ${result.suggestedKeywords?.join(", ")}\n\n` +
     `**Reasoning Steps:**\n${result.reasoningSteps?.map((step, i) => `${i + 1}. ${step}`).join("\n")}` +
     (sourceLines.length ? `\n\n**Sources:**\n${sourceLines.join("\n")}` : "")

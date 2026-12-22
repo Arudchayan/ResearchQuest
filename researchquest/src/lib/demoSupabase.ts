@@ -1012,10 +1012,32 @@ const demoFunctions = {
     if (functionName === "deep-research") {
       const query = String(body.query ?? "research");
       const demoTimestamp = new Date().toISOString();
+      if (Array.isArray(body.sources)) {
+        const sourceIds = body.sources.map((source) => String((source as { id?: unknown }).id));
+        return {
+          data: {
+            data: {
+              stage: "synthesis",
+              synthesisProvider: "demo",
+              sourceIds,
+              claims: [
+                {
+                  text: `Demo synthesis of ${sourceIds.length} selected source(s) on "${query}" (simulated, not real findings).`,
+                  sourceIds,
+                  supported: true,
+                },
+              ],
+              suggestedKeywords: ["retrieval-augmented generation", "attention mechanism"],
+            },
+          },
+          error: null,
+        };
+      }
       return {
         data: {
           data: {
             query,
+            synthesisAvailable: true,
             reasoningSteps: [
               "Parsed the query into key concepts and scope.",
               "Searched the seeded literature for high-signal sources.",
