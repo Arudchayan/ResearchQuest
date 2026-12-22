@@ -29,3 +29,10 @@ export const PRIORITY_ORDER: Record<TaskPriority, number> = {
   medium: 1,
   low: 2,
 };
+
+/** Form value for a task with no category; stored as a null category. */
+export const UNASSIGNED = "" as const;
+/** Category-filter value that lists tasks with no category. */
+export const INBOX_FILTER = "inbox" as const;
+export type FormCategory = TaskCategory | typeof UNASSIGNED;
+export type CategoryFilter = "all" | typeof INBOX_FILTER | TaskCategory;

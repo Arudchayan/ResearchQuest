@@ -13,6 +13,7 @@ import {
 } from "./useEntityCrud";
 import { recordBackupChange } from "../store/backupStore";
 import { sortByUpdatedAt } from "../utils/sort";
+import { preferNewerByUpdatedAt } from "../utils/collections";
 import type { Idea, IdeaStage, IdeaStageEvent } from "../types/database";
 
 const IDEA_TRANSACTION_RPC = "save_idea_with_links" as const;
@@ -218,8 +219,8 @@ export function useIdeas(userId: string | undefined) {
       if (error) {
         setError(error.message);
       } else {
-        const rows: Idea[] = data ?? [];
         const state = useAppStore.getState();
+        const rows = preferNewerByUpdatedAt<Idea>(data ?? [], state.ideas);
         state.setIdeas(rows);
         const fresh = rows.find((idea) => idea.id === state.selectedIdea?.id);
         if (fresh) state.setSelectedIdea(fresh);

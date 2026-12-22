@@ -16,7 +16,8 @@ import {
 } from "lucide-react";
 import { useAppStore } from "../../../store/appStore";
 import { cn } from "../../../lib/utils";
-import { supabase, isDemoMode } from "../../../lib/supabase";
+import { isDemoMode } from "../../../lib/supabase";
+import { signOutOfWorkspace } from "../../../lib/signOut";
 import { navigateToView, pathForView } from "../../../lib/softNavigation";
 import { libraryItems, planItems } from "./navigation";
 import { XPExplainer } from "../XPExplainer";
@@ -99,7 +100,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   }, [modalFocus.remember]);
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    await signOutOfWorkspace(user?.id);
     // State update handled by auth listener in App.tsx
   };
 

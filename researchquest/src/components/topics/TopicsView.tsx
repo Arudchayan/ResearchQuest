@@ -13,7 +13,8 @@ import { Button } from "../ui/button";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { PageHeader } from "../ui/PageHeader";
 import { parseRoute } from "../../lib/router";
-import { disableDemoModeAndReload, isDemoMode } from "../../lib/supabase";
+import { isDemoMode } from "../../lib/supabase";
+import { DemoExitButton } from "../demo/DemoWorkspaceNotices";
 import { navigateToView } from "../../lib/softNavigation";
 import {
   TOPIC_KIND_LABELS,
@@ -44,15 +45,7 @@ function TopicsDemoBanner() {
       <p className="text-caption font-semibold uppercase tracking-wide text-primary-500">
         Demo workspace
       </p>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="min-h-11 shrink-0"
-        onClick={() => disableDemoModeAndReload("/")}
-      >
-        Exit demo
-      </Button>
+      <DemoExitButton />
     </section>
   );
 }
