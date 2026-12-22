@@ -1,12 +1,37 @@
 import { pathForView } from "./softNavigation";
+import { parseRoute } from "./router";
+import type { ConnectedKind } from "./topicConnectedWork";
 
 const topicOriginParam = "fromTopic";
 
-export function paperPathFromTopic(paperId: string, topicId: string): string {
-  return `${pathForView("papers", paperId)}?${new URLSearchParams({
+export function pathFromTopic(view: ConnectedKind, itemId: string, topicId: string): string {
+  return `${pathForView(view, itemId)}?${new URLSearchParams({
     [topicOriginParam]: topicId,
   })}`;
 }
+
+export function paperPathFromTopic(paperId: string, topicId: string): string {
+  return pathFromTopic("papers", paperId, topicId);
+}
+
+/** The record the URL says was opened from a topic, if any. */
+export function getTopicOrigin(
+  location: Pick<Location, "pathname" | "search"> = window.location,
+): { view: ConnectedKind; itemId: string; topicId: string } | null {
+  const topicId = new URLSearchParams(location.search).get(topicOriginParam);
+  const { view, itemId } = parseRoute(location.pathname);
+  if (!topicId || !itemId || (view !== "notes" && view !== "papers" && view !== "ideas")) return null;
+  return { view, itemId, topicId };
+}
+
+/** Where the user was on a topic page before opening one of its records. */
+export interface TopicPlace {
+  top: number;
+  /** Loaded row count of each expanded category. */
+  expanded: Partial<Record<ConnectedKind, number>>;
+}
+
+export const topicPlaces = new Map<string, TopicPlace>();
 
 export function getPaperTopicOrigin(
   paperId: string,

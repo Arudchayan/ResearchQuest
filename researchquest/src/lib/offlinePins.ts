@@ -20,6 +20,7 @@ export interface PinnableRecord {
   description?: string;
   success_criteria?: string | null;
   falsification_criteria?: string | null;
+  archived_at?: string | null;
 }
 
 export interface Pin {

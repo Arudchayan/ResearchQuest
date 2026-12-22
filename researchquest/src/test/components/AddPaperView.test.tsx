@@ -211,9 +211,89 @@ describe("AddPaperView Component", () => {
       await userEvent.click(searchButton);
 
       await waitFor(() => {
-        expect(mockSearchByDOI).toHaveBeenCalledWith("10.1234/test.doi");
+        expect(mockSearchByDOI).toHaveBeenCalledWith("10.1234/test.doi", expect.any(AbortSignal));
         expect(screen.getByText(mockCrossrefPaper.title)).toBeInTheDocument();
       });
+    });
+
+    it("cancels a stalled lookup, keeps the query and takes only the next answer", async () => {
+      const resolvers: Array<(paper: CrossrefPaper) => void> = [];
+      mockSearchByDOI.mockImplementation(
+        () => new Promise<CrossrefPaper>((resolve) => resolvers.push(resolve)),
+      );
+      const user = userEvent.setup();
+      render(
+        <TooltipProvider>
+          <AddPaperView onAdd={mockOnAdd} searchByDOI={mockSearchByDOI} searchByQuery={mockSearchByQuery} />
+        </TooltipProvider>,
+      );
+      const input = screen.getByLabelText(/enter doi/i);
+
+      await user.type(input, "10.1234/stalled{Enter}");
+      await user.click(screen.getByRole("button", { name: "Cancel lookup" }));
+      expect(mockSearchByDOI.mock.calls[0]![1].aborted).toBe(true);
+      expect(input).toHaveValue("10.1234/stalled");
+      expect(input).toHaveFocus();
+      expect(screen.queryByText(/no paper matched/i)).not.toBeInTheDocument();
+
+      await user.keyboard("{Enter}");
+      await act(async () => resolvers[0]!({ ...mockCrossrefPaper, title: "Late answer" }));
+      expect(screen.queryByText("Late answer")).not.toBeInTheDocument();
+      await act(async () => resolvers[1]!(mockCrossrefPaper));
+      expect(screen.getByText(mockCrossrefPaper.title)).toBeInTheDocument();
+    });
+
+    it("loads further pages once each, keeping earlier results and the selection", async () => {
+      const work = (n: number) => ({ ...mockCrossrefPaper, doi: `10.1234/${n}`, title: `Work ${n}` });
+      mockSearchByQuery
+        .mockResolvedValueOnce({ papers: [work(1), work(2)], nextOffset: 2 })
+        .mockRejectedValueOnce(new Error("Crossref is unavailable right now."))
+        .mockResolvedValueOnce({
+          papers: [{ ...work(2), doi: "https://doi.org/10.1234/2" }, work(3)],
+          nextOffset: null,
+        });
+      const user = userEvent.setup();
+      render(
+        <TooltipProvider>
+          <AddPaperView onAdd={mockOnAdd} searchByDOI={mockSearchByDOI} searchByQuery={mockSearchByQuery} />
+        </TooltipProvider>,
+      );
+      await user.click(screen.getByRole("tab", { name: TAB_NAMES.search }));
+      await user.type(screen.getByLabelText(/search by keywords/i), "paged{Enter}");
+      await user.click(await screen.findByRole("button", { name: /Work 2/ }));
+
+      await user.click(screen.getByRole("button", { name: "Load more results" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("unavailable");
+      expect(screen.getByRole("button", { name: /Work 1/ })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Load more results" }));
+      expect(await screen.findByRole("button", { name: /Work 3/ })).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: /Work \d/ })).toHaveLength(3);
+      expect(screen.getByRole("button", { name: /Work 2/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByText("End of results")).toBeInTheDocument();
+      expect(mockSearchByQuery.mock.calls[2]![1]).toMatchObject({ offset: 2, rows: 10 });
+    });
+
+    it("sends publication-year bounds and rejects reversed years before searching", async () => {
+      mockSearchByQuery.mockResolvedValue({ papers: [mockCrossrefPaper], nextOffset: null });
+      const user = userEvent.setup();
+      render(
+        <TooltipProvider>
+          <AddPaperView onAdd={mockOnAdd} searchByDOI={mockSearchByDOI} searchByQuery={mockSearchByQuery} />
+        </TooltipProvider>,
+      );
+      await user.click(screen.getByRole("tab", { name: TAB_NAMES.search }));
+      const from = screen.getByLabelText("Published from (year)");
+      await user.type(from, "2021");
+      await user.type(screen.getByLabelText("Published to (year)"), "2018");
+      await user.type(screen.getByLabelText(/search by keywords/i), "bounded{Enter}");
+      expect(screen.getByRole("alert")).toHaveTextContent("The start year is after the end year.");
+      expect(mockSearchByQuery).not.toHaveBeenCalled();
+
+      await user.clear(from);
+      await user.type(from, "2016");
+      await user.type(screen.getByLabelText(/search by keywords/i), "{Enter}");
+      expect(mockSearchByQuery.mock.calls[0]![1]).toMatchObject({ fromYear: 2016, toYear: 2018 });
     });
 
     it("should handle Enter key for DOI search", async () => {
@@ -231,7 +311,7 @@ describe("AddPaperView Component", () => {
       await userEvent.type(doiInput, "10.1234/test.doi{Enter}");
 
       await waitFor(() => {
-        expect(mockSearchByDOI).toHaveBeenCalledWith("10.1234/test.doi");
+        expect(mockSearchByDOI).toHaveBeenCalledWith("10.1234/test.doi", expect.any(AbortSignal));
       });
     });
 
@@ -419,7 +499,7 @@ describe("AddPaperView Component", () => {
   describe("Keyword Search", () => {
     it("should search papers by keywords", async () => {
       const mockResults = [mockCrossrefPaper];
-      mockSearchByQuery.mockResolvedValue(mockResults);
+      mockSearchByQuery.mockResolvedValue({ papers: mockResults, nextOffset: null });
 
       render(
         <TooltipProvider delayDuration={0}><AddPaperView
@@ -445,7 +525,7 @@ describe("AddPaperView Component", () => {
           rows: 10,
           sort: "score",
           order: "desc",
-        });
+        }, expect.any(AbortSignal));
         expect(screen.getAllByText(mockCrossrefPaper.title)).not.toHaveLength(
           0,
         );
@@ -461,7 +541,7 @@ describe("AddPaperView Component", () => {
 
     it("should add paper from keyword search results", async () => {
       const mockResults = [mockCrossrefPaper];
-      mockSearchByQuery.mockResolvedValue(mockResults);
+      mockSearchByQuery.mockResolvedValue({ papers: mockResults, nextOffset: null });
 
       render(
         <TooltipProvider delayDuration={0}><AddPaperView
@@ -506,7 +586,7 @@ describe("AddPaperView Component", () => {
     });
 
     it("should handle empty search results", async () => {
-      mockSearchByQuery.mockResolvedValue([]);
+      mockSearchByQuery.mockResolvedValue({ papers: [], nextOffset: null });
 
       render(
         <TooltipProvider delayDuration={0}><AddPaperView

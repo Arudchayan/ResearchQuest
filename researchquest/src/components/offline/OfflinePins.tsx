@@ -86,7 +86,7 @@ export function PinnedRecords({ userId }: { userId: string | undefined }) {
       {pins.map((pin) => (
         <details key={pin.key} className="rounded-control border border-border-subtle bg-bg-base p-3">
           <summary className="cursor-pointer wrap-break-word text-text-primary">
-            {pin.record.title || `Untitled ${pin.kind}`} <span className="text-caption text-text-tertiary">{pin.kind} · saved {savedTime(pin)}</span>
+            {pin.record.title || `Untitled ${pin.kind}`} <span className="text-caption text-text-tertiary">{pin.record.archived_at ? "archived " : ""}{pin.kind} · saved {savedTime(pin)}</span>
           </summary>
           <p className="my-2 max-h-64 overflow-y-auto whitespace-pre-wrap wrap-break-word text-text-secondary">{body(pin.record)}</p>
           <button type="button" className={BUTTON} onClick={() => void removePin(userId, pin.key).catch(() => setFailed(true))}>

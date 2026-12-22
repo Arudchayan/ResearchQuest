@@ -257,4 +257,87 @@ describe("deep-research unknown citation counts", () => {
     expect(data.reasoningSteps.join("\n")).not.toMatch(/most cited|citations/i);
     for (const p of data.papers) expect(p.citationCount).toBeNull();
   });
+
+  const post = (body: unknown, env: Record<string, string> = { OPENAI_API_KEY: "k" }) => {
+    const calls: string[] = [];
+    const bodies: string[] = [];
+    const response = handleDeepResearch(
+      new Request("https://edge.example/x", {
+        method: "POST",
+        headers: { Authorization: "Bearer ok", "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      {
+        authenticate: async () => `user-${Math.random()}`,
+        fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = new URL(String(input));
+          calls.push(url.hostname);
+          bodies.push(String(init?.body ?? ""));
+          return url.hostname === "api.openai.com"
+            ? Response.json({ choices: [{ message: { content: JSON.stringify({ claims: [{ text: "c", sources: ["S3", "S9"] }], keywords: ["k"] }) } }] })
+            : Response.json({ data: papers });
+        }) as typeof fetch,
+        readEnv: (name: string) => env[name],
+      },
+    );
+    return { response, calls, bodies };
+  };
+  const source = (id: string, title: string) => ({ id, title, abstract: "Planet", year: 2020, authors: ["A"] });
+
+  it("makes no AI call for a search-only request", async () => {
+    const { response, calls } = post({ query: "Mercury", synthesize: false });
+    const { data } = await (await response).json();
+    expect(calls).toEqual(["api.semanticscholar.org"]);
+    expect(data.provenance.mode).toBe("metadata");
+    expect(data.synthesisAvailable).toBe(true);
+    expect(data.papers.every((p: { usedForSynthesis: boolean }) => !p.usedForSynthesis)).toBe(true);
+  });
+
+  it("synthesises exactly the selected sources without searching again", async () => {
+    const { response, calls, bodies } = post({
+      query: "Mercury",
+      sources: [source("S1", "Orbit"), source("S3", "Exosphere")],
+    });
+    const { data } = await (await response).json();
+    expect(calls).toEqual(["api.openai.com"]);
+    const prompt = JSON.parse(bodies[0]!).messages[0].content as string;
+    expect(prompt).toContain('[S1] "Orbit"');
+    expect(prompt).toContain('[S3] "Exosphere"');
+    expect(prompt.match(/\[S\d\] "/g)).toHaveLength(2);
+    expect(data.sourceIds).toEqual(["S1", "S3"]);
+    expect(data.claims).toEqual([{ text: "c", sourceIds: ["S3"], supported: true }]);
+  });
+
+  it.each([
+    ["no sources", []],
+    ["too many", Array.from({ length: 9 }, (_, i) => source(`S${i + 1}`, "t"))],
+    ["a repeated id", [source("S1", "a"), source("S1", "b")]],
+    ["an oversized abstract", [{ ...source("S1", "a"), abstract: "a".repeat(1001) }]],
+  ])("rejects %s before any provider call", async (_label, sources) => {
+    const { response, calls } = post({ query: "q", sources });
+    expect((await response).status).toBe(400);
+    expect(calls).toEqual([]);
+  });
+
+  it("reports synthesis as unavailable when AI is not configured", async () => {
+    const { response, calls } = post({ query: "q", sources: [source("S1", "a")] }, {});
+    const res = await response;
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe("SYNTHESIS_UNAVAILABLE");
+    expect(calls).toEqual([]);
+  });
+
+  it("reports abstract coverage and the newest year without calling the field active", async () => {
+    const mixed = [
+      { ...basePaper, paperId: "a", title: "Full", year: 2021, abstract: "a".repeat(300) },
+      { ...basePaper, paperId: "b", title: "Partial", year: 2019, abstract: "a".repeat(301) },
+      { ...basePaper, paperId: "c", title: "Missing", year: null, abstract: null },
+    ];
+    const res = await run(() => Response.json({ data: mixed })).send();
+    const { data } = await res.json();
+    expect(data.papers.map((p: { abstractStatus: string }) => p.abstractStatus)).toEqual(["full", "partial", "missing"]);
+    expect(data.reasoningSteps).toContain("Newest publication year among these results: 2021");
+    expect(data.reasoningSteps.join(" ")).not.toMatch(/actively researched/);
+  });
 });
+

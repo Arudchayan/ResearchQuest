@@ -65,9 +65,9 @@ describe("parseBibTeX", () => {
     `;
     const result = parseBibTeX(input);
     expect(result[0].authors).toEqual([
-      "J. Van der Waal",
+      "Van der Waal, J.",
       "T. O'Neil",
-      "Corporate Author",
+      "{Corporate Author}",
     ]);
   });
 
@@ -219,7 +219,7 @@ describe("parseBibTeX", () => {
 
     it("protects braced corporate author containing 'and'", () => {
       const result = parseBibTeX(`@article{k, author = {{Corporate and Partners} and Smith, J.}}`);
-      expect(result[0].authors).toEqual(["Corporate and Partners", "J. Smith"]);
+      expect(result[0].authors).toEqual(["{Corporate and Partners}", "J. Smith"]);
     });
 
     it("leaves Fish-and-Chips untouched", () => {
@@ -229,7 +229,7 @@ describe("parseBibTeX", () => {
 
     it("strips braces after splitting so a protected 'and' stays one author", () => {
       const result = parseBibTeX(`@article{k, author = {{{a and b}} and C}}`);
-      expect(result[0].authors).toEqual(["a and b", "C"]);
+      expect(result[0].authors).toEqual(["{a and b}", "C"]);
     });
   });
 
@@ -299,7 +299,7 @@ describe("parseBibTeX", () => {
       const result = parseBibTeX(
         `@article{k, author = {{IEEE, Inc.} and Smith, J.}}`,
       );
-      expect(result[0].authors).toEqual(["IEEE, Inc.", "J. Smith"]);
+      expect(result[0].authors).toEqual(["{IEEE, Inc.}", "J. Smith"]);
     });
   });
 

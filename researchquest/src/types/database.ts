@@ -19,6 +19,8 @@ export interface Topic {
   user_id: string;
   name: string;
   description?: string;
+  /** NULL until classified (reads as Research); absent before the column exists. */
+  kind?: "research" | "area" | "subject" | null;
   created_at: string;
   updated_at: string;
 }
@@ -106,6 +108,8 @@ export interface Note {
   markdown_body: string;
   tags: string[];
   linked_entity_ids?: string[];
+  /** When the note was archived; absent or null while it is active. */
+  archived_at?: string | null;
   created_at: string;
   updated_at: string;
 }

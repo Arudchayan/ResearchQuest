@@ -87,7 +87,7 @@ export function useBackupExport(partialTables: readonly PagedKey[], onDownloaded
         included: Object.fromEntries(ENTITY_KEYS.map((key) => [key, selection[key]])),
         user: selection.user ? user : null, omitProfile: !selection.user, notes: fullNotes, papers: fullPapers, ideas: fullIdeas,
         tasks: selection.tasks ? tasks : [],
-        topics: selection.topics ? Object.values(topics).map(({ id, user_id, name, description, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), created_at, updated_at })) : [],
+        topics: selection.topics ? Object.values(topics).map(({ id, user_id, name, description, kind, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), ...(kind ? { kind } : {}), created_at, updated_at })) : [],
         onStep: () => setStep("writing"),
       });
       report(user.id, result.health);

@@ -113,6 +113,8 @@ test.describe("notes CRUD", () => {
 
     await gotoDemoView(page, "/notes");
     await page.getByRole("button", { name: "Create new note" }).click();
+    await page.getByRole("textbox", { name: "Content (Markdown)" }).fill("Seed text");
+    await page.getByRole("button", { name: "Create note", exact: true }).click();
 
     await page.waitForURL((url) => url.pathname.startsWith("/notes/"), {
       timeout: 15_000,

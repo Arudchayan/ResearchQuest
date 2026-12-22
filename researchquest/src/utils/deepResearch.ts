@@ -6,6 +6,7 @@ export interface DeepResearchPaper {
   authors: string[];
   abstract: string | null;
   url?: string | null;
+  abstractStatus?: "full" | "partial" | "missing";
   usedForSynthesis?: boolean;
 }
 
@@ -32,6 +33,52 @@ export interface DeepResearchData {
   provenance?: DeepResearchProvenance;
   claims?: DeepResearchClaim[];
   papers?: DeepResearchPaper[];
+  /** Whether the server can synthesise a screened source set. */
+  synthesisAvailable?: boolean;
+  /** Set when the reader screened the search results before saving. */
+  screening?: { returned: number };
+}
+
+/** The server's answer for a synthesis over an explicit source set. */
+export interface DeepResearchSynthesis {
+  stage: "synthesis";
+  synthesisProvider: string;
+  sourceIds: string[];
+  claims: DeepResearchClaim[];
+  suggestedKeywords: string[];
+}
+
+/** What a synthesis request sends for each selected paper: nothing beyond the model's input. */
+export function synthesisSources(papers: DeepResearchPaper[]) {
+  return papers.map(({ id, title, abstract, year, authors }) => ({ id, title, abstract, year, authors }));
+}
+
+/** The report for the papers the reader kept, with or without a synthesis over them. */
+export function buildReviewDraft(
+  search: DeepResearchData,
+  papers: DeepResearchPaper[],
+  synthesis: DeepResearchSynthesis | null,
+): DeepResearchData {
+  const demo = search.provenance?.mode === "demo";
+  const ids = papers.map((p) => p.id).join(", ");
+  return {
+    ...search,
+    summary: synthesis
+      ? synthesis.claims.map((claim) => claim.text).join(" ")
+      : `Source list from a literature search for "${search.query}". No AI synthesis was run.`,
+    claims: synthesis?.claims ?? [],
+    suggestedKeywords: synthesis?.suggestedKeywords ?? search.suggestedKeywords,
+    reasoningSteps: synthesis
+      ? [...search.reasoningSteps, `Synthesised ${papers.length} selected source(s): ${ids}`]
+      : search.reasoningSteps,
+    provenance: search.provenance && {
+      ...search.provenance,
+      mode: demo ? "demo" : synthesis ? "ai" : "metadata",
+      synthesisProvider: demo ? null : (synthesis?.synthesisProvider ?? null),
+    },
+    papers: papers.map((p) => ({ ...p, usedForSynthesis: synthesis ? true : undefined })),
+    screening: { returned: search.papers?.length ?? papers.length },
+  };
 }
 
 export const DEEP_RESEARCH_HEADING = "### Deep Research Insights";
@@ -62,6 +109,38 @@ function citationFor(id: string, papers: DeepResearchPaper[]): string {
   return url ? `[${id}](${url})` : `[${id}]`;
 }
 
+export type ResearchSort = "relevance" | "year" | "citations";
+
+/**
+ * A view order only. Unknown values go last and ties keep the provider's
+ * relevance order.
+ */
+export function sortSources(papers: DeepResearchPaper[], sort: ResearchSort): DeepResearchPaper[] {
+  if (sort === "relevance") return papers;
+  const value = (p: DeepResearchPaper) => (sort === "year" ? p.year : p.citationCount) ?? -1;
+  return [...papers].sort((a, b) => value(b) - value(a));
+}
+
+/** Authors, year and citations, naming what the provider did not report. */
+export function paperMeta(paper: DeepResearchPaper, maxAuthors: number): string[] {
+  return [
+    paper.authors.slice(0, maxAuthors).join(", ") || "unknown authors",
+    paper.year ? String(paper.year) : "year unknown",
+    paper.citationCount != null ? `${paper.citationCount} citations` : "citations unknown",
+  ];
+}
+
+/** What an AI summary of these papers can rest on: abstract excerpts, never full texts. */
+export function evidenceBasis(papers: DeepResearchPaper[]): string {
+  const count = (status: DeepResearchPaper["abstractStatus"]) =>
+    papers.filter((p) => (p.abstractStatus ?? (p.abstract ? "full" : "missing")) === status).length;
+  return (
+    `abstracts only, no full texts. Of ${papers.length} source(s): ` +
+    `${count("full")} complete abstract(s), ${count("partial")} cut off at 300 characters, ` +
+    `${count("missing")} with no abstract.`
+  );
+}
+
 /** Markdown-ish block appended to an idea description for one Deep Research run. */
 export function formatDeepResearchBlock(result: DeepResearchData): string {
   const papers = result.papers ?? [];
@@ -79,13 +158,7 @@ export function formatDeepResearchBlock(result: DeepResearchData): string {
     : [result.summary];
 
   const sourceLines = papers.map((p) => {
-    const authors = p.authors.slice(0, 2).join(", ");
-    const meta = [
-      p.year,
-      p.citationCount != null ? `${p.citationCount} citations` : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    const [authors, year, citations] = paperMeta(p, 2);
     const role =
       p.usedForSynthesis === undefined
         ? ""
@@ -93,12 +166,21 @@ export function formatDeepResearchBlock(result: DeepResearchData): string {
           ? " — used for synthesis"
           : " — returned by search, not used for synthesis";
     const label = p.id ? `[${p.id}] ` : "";
-    return `- ${label}"${p.title}"${authors ? ` — ${authors}` : ""}${meta ? ` (${meta})` : ""}${role}${p.url ? ` ${p.url}` : ""}`;
+    return `- ${label}"${p.title}" — ${authors} (${year} · ${citations})${role}${p.url ? ` ${p.url}` : ""}`;
   });
+
+  const excluded = result.screening ? result.screening.returned - papers.length : 0;
+  const read = papers.some((p) => p.usedForSynthesis) ? "AI read " : "no AI reading; search returned ";
+  const basis = result.screening ? `**Evidence basis:** ${read}${evidenceBasis(papers)}\n` : "";
+  const selection = result.screening
+    ? `${basis}**Source selection:** ${papers.length} of ${result.screening.returned} returned sources (${papers.map((p) => p.id).join(", ")})` +
+      (excluded > 0 ? `; ${excluded} excluded during screening.\n\n` : ".\n\n")
+    : "";
 
   return (
     `\n\n${DEEP_RESEARCH_HEADING}\n${PROVENANCE_PREFIX}${provenance}\n\n` +
     `${claimLines.join("\n")}\n\n` +
+    selection +
     `**Suggested Keywords:** ${result.suggestedKeywords?.join(", ")}\n\n` +
     `**Reasoning Steps:**\n${result.reasoningSteps?.map((step, i) => `${i + 1}. ${step}`).join("\n")}` +
     (sourceLines.length ? `\n\n**Sources:**\n${sourceLines.join("\n")}` : "")
@@ -138,16 +220,16 @@ export function readResearchProvenance(
   return entries;
 }
 
-/** True when a functions.invoke error carries the typed PROVIDER_UNAVAILABLE outcome. */
-export async function isProviderUnavailable(error: unknown): Promise<boolean> {
+/** The typed error code carried by a functions.invoke error, if any. */
+export async function readResearchErrorCode(error: unknown): Promise<string | undefined> {
   const context = (error as { context?: unknown } | null)?.context;
-  if (!(context instanceof Response)) return false;
+  if (!(context instanceof Response)) return undefined;
   try {
     const body = (await context.clone().json()) as {
       error?: { code?: string };
     };
-    return body?.error?.code === "PROVIDER_UNAVAILABLE";
+    return body?.error?.code;
   } catch {
-    return false;
+    return undefined;
   }
 }
