@@ -329,7 +329,7 @@ export function FeedItemCard({
                 className="text-caption text-text-tertiary"
                 dateTime={item.published_at ?? item.created_at}
               >
-                {dateLabel}
+                {item.published_at ? "Published" : "Received"} {dateLabel}
               </time>
             )}
           </div>

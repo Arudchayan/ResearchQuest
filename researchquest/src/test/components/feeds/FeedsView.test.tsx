@@ -331,6 +331,15 @@ describe("FeedsView", () => {
     expect(loadFeedFilters("test-user")).toEqual({ ...DEFAULT_FEED_FILTERS, type: "paper" });
   });
 
+  it("says whether a card's date is when it was published or received", () => {
+    hookState.items = [orphanItem, { ...orphanItem, id: "undated", title: "Undated lead", published_at: null }];
+    render(<FeedsView />);
+
+    const card = (name: string) => screen.getByRole("article", { name });
+    expect(within(card(orphanItem.title)).getByText(/^Published /)).toBeInTheDocument();
+    expect(within(card("Undated lead")).getByText(/^Received /)).toBeInTheDocument();
+  });
+
   it("shows each status count on its bucket", () => {
     hookState.counts = { new: 3, triaged: 2, promoted: 1, archived: 0 };
     render(<FeedsView />);
