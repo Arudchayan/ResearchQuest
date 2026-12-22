@@ -100,11 +100,11 @@ describe("project and milestone writes", () => {
     calls.push(log);
     const result = results.shift() ?? { data: null, error: null };
     const builder: Record<string, unknown> = {};
-    for (const method of ["insert", "update", "delete", "select", "eq", "order", "limit"]) {
+    for (const method of ["insert", "upsert", "update", "delete", "select", "eq", "order", "limit"]) {
       builder[method] = (...args: unknown[]) => { log.push([method, ...args]); return builder; };
     }
     builder.single = builder.maybeSingle = () => Promise.resolve(result);
-    builder.then = (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) =>
+    builder.then = (resolve?: (value: unknown) => unknown, reject?: (error: unknown) => unknown) =>
       (result instanceof Error ? Promise.reject(result) : Promise.resolve(result)).then(resolve, reject);
     return builder;
   }
@@ -165,14 +165,45 @@ describe("project and milestone writes", () => {
     expect(calls[1].filter(([method]) => method === "eq")).toEqual([["eq", "id", "project"], ["eq", "user_id", "owner"]]);
 
     calls.length = 0;
+    results.push({}, { data: project }, { data: [] }, {}, { data: [milestone] });
     await restoreResearchProject("owner", snapshot);
-    expect(from.mock.calls.slice(-2)).toEqual([["research_projects"], ["research_milestones"]]);
-    expect(calls.map((log) => log[0])).toEqual([["insert", project], ["insert", [milestone]]]);
+    expect(calls.map((log) => log[0][0])).toEqual(["upsert", "select", "select", "upsert", "select"]);
+    expect(calls[3][0]).toEqual(["upsert", [milestone], { onConflict: "id", ignoreDuplicates: true }]);
     await expect(restoreResearchProject("owner", { project, milestones: [{ ...milestone, user_id: "other" }] }))
       .rejects.toThrow("isn’t available");
 
     results.push({ data: [], error: null }, { data: null, error: null });
     await expect(deleteResearchProject("owner", project)).rejects.toThrow("changed");
+  });
+  it("reports a partial restore, retries only the missing rows, and is idempotent", async () => {
+    const second = { ...milestone, id: "other", title: "Second" };
+    const deleted = { project, milestones: [milestone, second] };
+    results.push({}, { data: project }, { data: [] }, new Error("child write rejected"), { data: [milestone] });
+    await expect(restoreResearchProject("owner", deleted)).rejects.toThrow("some milestones were not restored");
+    calls.length = 0;
+    results.push({}, { data: project }, { data: [milestone] }, new Error("lost reply after commit"), { data: [second, milestone] });
+    await expect(restoreResearchProject("owner", deleted)).resolves.toBeUndefined();
+    expect(calls[3][0]).toEqual(["upsert", [second], { onConflict: "id", ignoreDuplicates: true }]);
+    calls.length = 0;
+    results.push({}, { data: project }, { data: [milestone, second] });
+    await expect(restoreResearchProject("owner", deleted)).resolves.toBeUndefined();
+    expect(calls.map((log) => log[0][0])).toEqual(["upsert", "select", "select"]);
+  });
+
+  it("does not restore children into a changed project or change newer milestone rows", async () => {
+    const deleted = { project, milestones: [milestone] };
+    results.push({}, { data: { ...project, name: "New name" } });
+    await expect(restoreResearchProject("owner", deleted)).rejects.toThrow("existing data");
+    expect(calls).toHaveLength(2);
+    for (const existing of [
+      { ...milestone, title: "Edited" },
+      { ...milestone, id: "newer" },
+    ]) {
+      calls.length = 0;
+      results.push({}, { data: project }, { data: [existing] });
+      await expect(restoreResearchProject("owner", deleted)).rejects.toThrow("Existing rows were kept");
+      expect(calls.map((log) => log[0][0])).toEqual(["upsert", "select", "select"]);
+    }
   });
 });
 
