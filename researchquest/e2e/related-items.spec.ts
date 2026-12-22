@@ -19,7 +19,8 @@ test("Related follows topic changes on the open paper and links each shared topi
   await expect(related).toHaveCount(0);
   await expect(page.getByText("No related items found. Add topics to discover connections.")).toBeVisible();
 
-  await page.getByLabel("Add an existing topic").selectOption({ label: "Reproducible Science" });
+  await page.getByRole("combobox", { name: "Add an existing topic" }).fill("Reproducible Science");
+  await page.keyboard.press("Enter");
   await expect(related.first()).toBeVisible();
   await expect(page).toHaveURL(/\/papers\/paper-0003$/);
 
