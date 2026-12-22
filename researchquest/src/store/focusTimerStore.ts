@@ -20,6 +20,8 @@ export type FocusTimerStatus = "idle" | "running" | "paused" | "complete";
 export { FOCUS_TIMER_STORAGE_KEY };
 
 export const DEFAULT_FOCUS_SESSION_SECONDS = 25 * 60;
+/** Shortest active time that "Finish early" will record. */
+export const FOCUS_MIN_LOG_SECONDS = 60;
 
 export interface FocusTimerData {
   /** Target + length frozen at start for the live run. */
@@ -46,6 +48,8 @@ export interface FocusTimerData {
   sessionCount: number;
   /** Run whose completion effects have been claimed, including across restores. */
   awardedRunId: string | null;
+  /** Active seconds of the completed run (pauses excluded), else null. */
+  focusedSec: number | null;
 }
 
 export const initialFocusTimerData: FocusTimerData = {
@@ -60,6 +64,7 @@ export const initialFocusTimerData: FocusTimerData = {
   runId: null,
   sessionCount: 0,
   awardedRunId: null,
+  focusedSec: null,
 };
 
 /** Deadline-derived remaining. Pure + unit-testable. */
@@ -97,8 +102,11 @@ interface FocusTimerActions {
   selectTarget: (target: SelectedTarget | null) => void;
   /** Set the idle session length; a live or completed run keeps its frozen length and queues the choice. */
   setSessionLength: (sessionLength: number) => void;
-  /** Finish an expired run and return its snapshot only to the first caller. */
-  completeRun: () => FocusTimerData | null;
+  /**
+   * Finish an expired run, or with `early` a live one with enough active time,
+   * and return its snapshot only to the first caller.
+   */
+  completeRun: (early?: boolean) => FocusTimerData | null;
 }
 
 export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
@@ -119,6 +127,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
           remainingSec: sessionLength,
           runId,
           sessionCount: get().sessionCount + 1,
+          focusedSec: null,
         });
       },
       pause: (nowMs = Date.now()) => {
@@ -159,6 +168,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
             endsAt: null,
             runId: null,
             startedAtMs: null,
+            focusedSec: null,
             remainingSec: sessionLength,
           };
         }),
@@ -174,6 +184,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
             endsAt: null,
             runId: null,
             startedAtMs: null,
+            focusedSec: null,
             remainingSec: sessionLength,
           };
         }),
@@ -191,19 +202,27 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
         }
         set({ sessionLength, nextSessionLength: null, remainingSec: sessionLength });
       },
-      completeRun: () => {
+      completeRun: (early = false) => {
         const snapshot = get();
-        const { runId, awardedRunId, status } = snapshot;
-        if (status !== "running" || !runId || remainingSecondsForRun(snapshot) > 0) {
-          return null;
-        }
+        const { awardedRunId, status } = snapshot;
+        const remaining = remainingSecondsForRun(snapshot);
+        const focusedSec = snapshot.sessionLength - remaining;
+        const finishable = early
+          ? (status === "running" || status === "paused") &&
+            focusedSec >= FOCUS_MIN_LOG_SECONDS
+          : status === "running" && remaining === 0;
+        // Imported pauses predate run ids.
+        const runId = snapshot.runId ?? (early ? makeFocusRunId() : null);
+        if (!finishable || !runId) return null;
 
         set({
           status: "complete",
           deadlineMs: null,
           endsAt: null,
           remainingSec: 0,
+          runId,
           awardedRunId: runId,
+          focusedSec,
         });
         return awardedRunId === runId ? null : snapshot;
       },
@@ -222,6 +241,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
         runId: snapshot.runId,
         sessionCount: snapshot.sessionCount,
         awardedRunId: snapshot.awardedRunId,
+        focusedSec: snapshot.focusedSec,
       }),
     },
   ),

@@ -272,9 +272,9 @@ describe("FocusWorkspace", () => {
     });
 
     // Expect awardXP to be called
-    expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", {
+    expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", expect.objectContaining({
       durationMinutes: 25,
-    }); // 25 min * 2 XP/min = 50 XP
+    })); // 25 min * 2 XP/min = 50 XP
 
     // Expect toast to be shown; the "+N XP" toast is notifyGamificationResult's
     expect(toast.success).toHaveBeenCalledWith(
@@ -1107,9 +1107,9 @@ describe("FocusWorkspace", () => {
       <FocusWorkspace userId={userId} />,
     );
     expect(awardXP).toHaveBeenCalledTimes(1);
-    expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", {
+    expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", expect.objectContaining({
       durationMinutes: 25,
-    });
+    }));
     expect(supabaseUpsert).toHaveBeenCalledTimes(1);
 
     // A further remount must not re-award XP for the same session.
@@ -1209,9 +1209,9 @@ describe("FocusWorkspace", () => {
 
     // StrictMode double-invokes effects, but XP + insert must fire exactly once.
     expect(awardXP).toHaveBeenCalledTimes(1);
-    expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", {
+    expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", expect.objectContaining({
       durationMinutes: 25,
-    });
+    }));
     expect(supabaseUpsert).toHaveBeenCalledTimes(1);
 
     // A further remount must not re-award the same completed session.
@@ -1783,5 +1783,59 @@ describe("FocusWorkspace", () => {
     expect(screen.getByText(/Next run: 60 min. The finished 25-minute run/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
     expect(useFocusTimerStore.getState()).toMatchObject({ status: "running", sessionLength: 60 * 60 });
+  });
+
+  it("finishes early with the active minutes, leaving out the pause and the preset", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByRole("button", { name: /45 min/ }));
+    fireEvent.click(screen.getByText("Start focus"));
+    expect(screen.getByRole("button", { name: "Finish early" })).toBeDisabled();
+    const run = (minutes: number) =>
+      act(async () => {
+        vi.advanceTimersByTime(minutes * 60 * 1000);
+      });
+    await run(18);
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    await run(10);
+    fireEvent.click(screen.getByRole("button", { name: "Finish early" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("Records 18 min");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Finish and record" }));
+    });
+
+    expect(supabaseUpsert).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ duration_seconds: 18 * 60 }),
+      expect.anything(),
+    );
+    expect(awardXP).not.toHaveBeenCalled();
+    expect(playTimerCompleteSound).not.toHaveBeenCalled();
+    expect(screen.getByText(/18 MIN of 45/)).toBeInTheDocument();
+    expect(useFocusTimerStore.getState().completeRun(true)).toBeNull();
+    await run(30);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
+  });
+
+  it("awards an early finish of 25 minutes or more exactly once, keyed by run", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByRole("button", { name: /60 min/ }));
+    fireEvent.click(screen.getByText("Start focus"));
+    const { runId } = useFocusTimerStore.getState();
+    await act(async () => {
+      vi.advanceTimersByTime(30 * 60 * 1000);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Finish early" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Finish and record" }));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(60 * 60 * 1000);
+    });
+    expect(awardXP).toHaveBeenCalledExactlyOnceWith(userId, 60, "complete_focus_session", {
+      durationMinutes: 30,
+      idempotencyKey: `focus:${userId}:${runId}`,
+    });
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
   });
 });

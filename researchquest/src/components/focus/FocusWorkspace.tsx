@@ -5,6 +5,7 @@ import {
   Play,
   Pause,
   RotateCcw,
+  Flag,
   Target,
   BookOpen,
   FileText,
@@ -65,6 +66,7 @@ import {
 import {
   remainingSecondsForRun,
   initialFocusTimerData,
+  FOCUS_MIN_LOG_SECONDS,
   FOCUS_TIMER_STORAGE_KEY,
   useFocusTimerStore,
 } from "../../store/focusTimerStore";
@@ -92,6 +94,7 @@ function validateCustomDuration(raw: string): string | null {
 type PendingStep =
   | { kind: "switch"; target: SelectedTarget }
   | { kind: "reset" }
+  | { kind: "finish" }
   | { kind: "start"; minutes: number };
 
 const recordingLabels = {
@@ -131,6 +134,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const selectedTarget = useFocusTimerStore((state) => state.selectedTarget);
   const sessionLength = useFocusTimerStore((state) => state.sessionLength);
   const nextSessionLength = useFocusTimerStore((state) => state.nextSessionLength);
+  const focusedSec = useFocusTimerStore((state) => state.focusedSec);
   const isRunning = timerStatus === "running";
   const hasCompletedSession = timerStatus === "complete";
   // Only one tab drives a live run; others follow read-only until take-over.
@@ -246,16 +250,20 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     return _exhaustive;
   }, [notes, papers, tasks, selectedTarget]);
 
-  const completeSession = useCallback(() => {
-    const completed = useFocusTimerStore.getState().completeRun();
+  const completeSession = useCallback((early = false) => {
+    const completed = useFocusTimerStore.getState().completeRun(early);
     if (!completed) return;
-    const { selectedTarget: completedTarget, sessionLength: completedLength } = completed;
+    const { selectedTarget: completedTarget } = completed;
+    // What was actually focused, which "Finish early" makes shorter than the preset.
+    const { runId, focusedSec } = useFocusTimerStore.getState();
+    const completedLength = focusedSec ?? completed.sessionLength;
 
-    if (isSoundEnabled) {
+    // Whoever clicked "Finish early" is already looking; no alarm needed.
+    if (!early && isSoundEnabled) {
       playTimerCompleteSound();
     }
 
-    if (isNotificationEnabled) {
+    if (!early && isNotificationEnabled) {
       const targetName = resolveFocusTitle(completedTarget, selectedItem as Note | Paper | Task | null);
 
       showTimerCompleteNotification("Focus session complete!", {
@@ -273,9 +281,11 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       if (xpEarned > 0) {
         awardXP(userId, xpEarned, "complete_focus_session", {
           durationMinutes,
+          // One award per run, even if two documents both complete it.
+          idempotencyKey: `focus:${userId}:${runId}`,
         })
           .then((result) => {
-            if (useFocusTimerStore.getState().runId === completed.runId) {
+            if (useFocusTimerStore.getState().runId === runId) {
               setAwardedXp(result?.xpEarned ?? null);
             }
             notifyGamificationResult(result);
@@ -308,7 +318,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
             : null,
         completed_at: new Date().toISOString(),
       };
-      void saveFocusRecording({ runId: completed.runId, userId, status: "saving", row });
+      void saveFocusRecording({ runId, userId, status: "saving", row });
     }
   }, [
     userId,
@@ -383,13 +393,18 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const isPaused = timerStatus === "paused";
   const isLive = isRunning || isPaused;
   const elapsedSec = isLive ? Math.max(0, sessionLength - effectiveTimeLeft) : 0;
+  const receiptSec = focusedSec ?? sessionLength;
+  const elapsedMinutes = Math.floor(elapsedSec / 60);
 
   // The run can end (or be ended from another tab) while its dialog is open.
   useEffect(() => {
-    if (!isLive) setPending((step) => (step?.kind === "reset" ? null : step));
+    if (!isLive) setPending((step) => (step?.kind === "reset" || step?.kind === "finish" ? null : step));
   }, [isLive]);
   const progress =
-    sessionLength > 0 ? (sessionLength - effectiveTimeLeft) / sessionLength : 0;
+    sessionLength > 0
+      ? (hasCompletedSession ? (focusedSec ?? sessionLength) : sessionLength - effectiveTimeLeft) /
+        sessionLength
+      : 0;
   const durationMinutes = Math.floor(sessionLength / 60);
   const sessionOrdinal = Math.max(1, storeSessionCount);
 
@@ -617,6 +632,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     if (pending?.kind === "switch") applyTargetSelection(pending.target);
     else if (pending?.kind === "reset") resetRun();
     else if (pending?.kind === "start") startWith(pending.minutes * 60);
+    else if (pending?.kind === "finish" && !isFocusLeaseHeldByOtherTab()) completeSession(true);
   };
 
   const appliedMinutes = Math.floor(chosenLength / 60);
@@ -641,6 +657,17 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
               Start {appliedMinutes} min instead
             </Button>
           ),
+        }
+      : pending?.kind === "finish"
+      ? {
+          title: "Finish this session now?",
+          message: `Records ${elapsedMinutes} min of focused time, not counting pauses. ${
+            elapsedMinutes < FOCUS_MIN_SESSION_MINUTES
+              ? `Under ${FOCUS_MIN_SESSION_MINUTES} minutes earns no completion XP.`
+              : "It is eligible for completion XP."
+          }`,
+          confirmText: "Finish and record",
+          variant: "info" as const,
         }
       : pending?.kind === "reset"
       ? {
@@ -890,6 +917,18 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                           ? "Continue"
                           : "Start focus"}
                   </Button>
+                  {isLive && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="lg"
+                      disabled={following || elapsedSec < FOCUS_MIN_LOG_SECONDS}
+                      title={elapsedSec < FOCUS_MIN_LOG_SECONDS ? "Available after 1 minute" : undefined}
+                      onClick={() => askFirst({ kind: "finish" })}
+                    >
+                      <Flag className="h-4 w-4" aria-hidden="true" /> Finish early
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="outline"
@@ -1102,7 +1141,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     Colophon
                   </span>
                   <span className="font-mono text-caption font-semibold tabular-nums text-success">
-                    {durationMinutes} MIN · +{awardedXp ?? xpForFocusSession(durationMinutes)} XP
+                    {Math.floor(receiptSec / 60)} MIN
+                    {receiptSec < sessionLength && ` of ${durationMinutes}`} · +
+                    {awardedXp ?? xpForFocusSession(Math.floor(receiptSec / 60))} XP
                   </span>
                   {selectedTarget?.type === "task" &&
                     ((selectedItem as Task | null)?.completed ? (
