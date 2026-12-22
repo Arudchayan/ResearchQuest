@@ -17,7 +17,7 @@ Append the paths below to the deployed prefix: `/functions/v1/api/v1`.
 | GET | `/keys` | JWT or API key with `keys:read` | List API keys for the authenticated user |
 | POST | `/keys` | JWT only | Mint a scoped API key; the secret is returned once |
 | DELETE | `/keys/:id` | JWT or API key with `keys:write` | Revoke an API key |
-| GET | `/{resource}` | `{resource}:read` | List entities with `limit` and `offset` pagination |
+| GET | `/{resource}` | `{resource}:read` | List entities; page with `limit` and either `offset` or [`cursor`](#paging-through-a-collection) |
 | POST | `/{resource}` | `{resource}:write` | Create one entity |
 | GET | `/{resource}/:id` | `{resource}:read` | Fetch one entity by UUID |
 | PATCH | `/{resource}/:id` | `{resource}:write` | Update one entity |
@@ -49,6 +49,10 @@ Topic attach/detach accepts:
 ```
 
 `entity_type` may be `note`, `paper`, or `idea`.
+
+Detach is safe to repeat. If the link is already gone, the response is the same
+`200` with `{ "data": { "detached": true } }`. A `404` means the topic or the
+entity itself does not exist or is not yours.
 
 ## Discovery endpoints
 
@@ -82,6 +86,150 @@ curl "$SUPABASE_URL/functions/v1/api/v1/openapi.json"
 - **Rate limiting (alpha)** — authenticated requests are limited in-memory per
   Edge Function isolate, currently 60 requests per minute per JWT user or API
   key. Limits reset when isolates restart and are not globally coordinated.
+
+### When you are throttled
+
+A throttled request gets `429` with error code `RATE_LIMITED` and these headers:
+
+| Header | Meaning |
+| --- | --- |
+| `Retry-After` | Whole seconds to wait before the next request (cooldown) |
+| `X-RateLimit-Reset` | Unix time, in seconds, when a slot frees up (reset) |
+| `X-RateLimit-Limit` | Requests allowed per window |
+| `X-RateLimit-Remaining` | Always `0` on a `429` |
+
+`Retry-After` and `X-RateLimit-Reset` describe the same moment: the oldest
+request in your window expiring. Both are rounded up to a whole second, so they
+can differ by up to one second. Prefer `Retry-After`; it does not depend on your
+clock matching the server's. Slots come back one by one as earlier requests
+expire, not all at once.
+
+```ts
+async function send(request: () => Promise<Response>): Promise<Response> {
+  for (;;) {
+    const response = await request();
+    if (response.status !== 429) return response;
+    const seconds = Number(response.headers.get("Retry-After") ?? "60");
+    await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+  }
+}
+```
+
+## Paging through a collection
+
+Entity lists (`notes`, `papers`, `ideas`, `tasks`, `topics`, `goals`) support two
+ways to page. `limit` is 1-200 (default 100) for both.
+
+**Offset** (`?limit=100&offset=100`) is the default and is unchanged: most
+recently updated first (tasks by due date), and the response is `{ "data": [] }`.
+If something is added or edited while you page, rows can shift between pages and
+be repeated or missed.
+
+**Cursor** is opt-in and safe for a full export or sync. Start with
+`?cursor=start`, then pass back `next_cursor` until it is `null`:
+
+```bash
+curl "$SUPABASE_URL/functions/v1/api/v1/notes?limit=100&cursor=start" \
+  -H "Authorization: Bearer $RQ_API_KEY"
+# { "data": [ ... ], "next_cursor": "WzEsIm5vdGVzIi..." }
+
+curl "$SUPABASE_URL/functions/v1/api/v1/notes?limit=100&cursor=WzEsIm5vdGVzIi..." \
+  -H "Authorization: Bearer $RQ_API_KEY"
+```
+
+- Rows are ordered newest created first, with `id` breaking ties, so each row
+  that exists for the whole traversal is returned exactly once. Rows created
+  after you started are normally left for your next traversal.
+- A cursor is an opaque position. It works only for the collection that issued
+  it, does not expire, and grants no access by itself.
+- Sending `cursor` together with `offset`, or a cursor that is not valid for the
+  collection, returns `400`.
+
+## Retrying a create safely
+
+If a create times out or the connection drops, you cannot tell whether it took
+effect. Send an `Idempotency-Key` and you can repeat the request without
+creating anything twice. This is opt-in; a create without the header behaves as
+before.
+
+```bash
+curl -X POST "$SUPABASE_URL/functions/v1/api/v1/notes" \
+  -H "Authorization: Bearer $RQ_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: 0f8b1a52-8b1e-4d6e-9d0c-6f3f0a5f3c11" \
+  -d '{"markdown_body": "Key takeaways from today..."}'
+```
+
+- **Use a new key for each new create** (a random UUID is a good choice) and the
+  same key for every retry of it. 1-255 printable ASCII characters.
+- A retry returns the original status and body plus `Idempotency-Replayed: true`,
+  even if the item has been edited or deleted since. A batch replays its
+  original `errors` too; to retry only the failed items, send them with a new
+  key.
+- The same key with a different body returns `409` `CONFLICT`. A request that
+  fails outright (`4xx` or `5xx`) does not use up its key.
+- **Scope**: a key counts only for the same API key (or the same signed-in
+  user) and the same operation. Retrying with a different API key creates again.
+- **Retention**: 24 hours. The stored result, which repeats the created content,
+  is then no longer replayed and is removed as later keyed creates run.
+- **Supported on** `POST /{resource}` and `POST /{resource}:batchCreate` for
+  notes, papers, ideas, tasks, topics and goals. Other operations ignore the
+  header. For feed items, use `external_id` to avoid duplicates.
+
+## Avoiding overwritten edits
+
+The app and other tools can edit the same items as your client. To make sure an
+update does not overwrite a newer edit, send the revision you read. This is
+opt-in; a `PATCH` without `If-Match` still applies unconditionally.
+
+1. Fetch the item. Its revision is the `ETag` header, which is its `updated_at`
+   in quotes. Items from a list have the same `updated_at`.
+2. Send it back in `If-Match` with your `PATCH`.
+3. `200` means your edit was applied; the response carries the new `ETag`.
+   `412` with code `PRECONDITION_FAILED` means the item changed first and
+   nothing was written.
+4. After a `412`, fetch the item again, reapply your change and retry.
+
+```bash
+curl -X PATCH "$SUPABASE_URL/functions/v1/api/v1/notes/$NOTE_ID" \
+  -H "Authorization: Bearer $RQ_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H 'If-Match: "2026-12-21T10:15:30.123456+00:00"' \
+  -d '{"title": "Revised title"}'
+```
+
+```json
+{
+  "error": {
+    "code": "PRECONDITION_FAILED",
+    "message": "This item changed after the revision you sent. Fetch it again, reapply your edit and retry.",
+    "details": { "current_revision": "2026-12-21T10:16:02.654321+00:00" },
+    "request_id": "6f1f0f0e-3c1c-4b53-9a0e-0d8a1f3f7c55"
+  }
+}
+```
+
+`If-Match` applies to `PATCH` on notes, papers, ideas, tasks, topics and goals.
+Other operations ignore it.
+
+## Errors and request references
+
+Every error uses the same envelope:
+
+```json
+{
+  "error": {
+    "code": "INTERNAL_ERROR",
+    "message": "Failed to list notes",
+    "request_id": "6f1f0f0e-3c1c-4b53-9a0e-0d8a1f3f7c55"
+  }
+}
+```
+
+`request_id` is a random reference generated for that response and repeated in
+the `X-Request-Id` header. Quote it when you ask for help: it matches one entry
+in the gateway's logs. It says nothing about your data, and an `X-Request-Id`
+you send is ignored.
 
 ## Curl examples
 
@@ -217,6 +365,9 @@ A second promote of the same item returns `409 CONFLICT`.
 ```bash
 deno test --allow-env supabase/functions/api/tests/
 ```
+
+To compare a deployed gateway with this checkout's contract, see "Check the
+deployed API contract" in `docs/deploy-runbook.md`.
 
 ## Future live contract testing
 

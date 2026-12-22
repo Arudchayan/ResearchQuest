@@ -1,9 +1,9 @@
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { remarkGfmParse } from "../../utils/remarkGfmParse";
 import rehypeSanitize from "rehype-sanitize";
 import { sanitizeMarkdownUrl } from "../../utils/sanitizeMarkdown";
 
-const REMARK_PLUGINS = [remarkGfm];
+const REMARK_PLUGINS = [remarkGfmParse];
 const REHYPE_PLUGINS = [rehypeSanitize];
 
 /**

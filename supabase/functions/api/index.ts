@@ -18,6 +18,10 @@ import {
   sha256Hex,
 } from "./_shared/http.ts";
 import { getOpenApiDocument } from "./_shared/openapi.ts";
+import {
+  attachRequestReference,
+  internalError,
+} from "./_shared/requestReference.ts";
 import type { AuthContext } from "./_shared/auth.ts";
 import { handleEntityRoute } from "./routes/entities.ts";
 
@@ -98,11 +102,10 @@ async function handleListKeys(
     .order("created_at", { ascending: false });
 
   if (error) {
-    console.error("list keys", error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "list keys",
+      error,
       "Failed to list API keys",
-      500,
       corsHeaders,
     );
   }
@@ -207,11 +210,10 @@ async function handleCreateKey(
         corsHeaders,
       );
     }
-    console.error("create key failed");
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "create key",
+      error,
       "Failed to create API key",
-      500,
       corsHeaders,
     );
   }
@@ -257,11 +259,10 @@ async function handleRevokeKey(
     .maybeSingle();
 
   if (error) {
-    console.error("revoke key", error);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "revoke key",
+      error,
       "Failed to revoke API key",
-      500,
       corsHeaders,
     );
   }
@@ -273,15 +274,12 @@ async function handleRevokeKey(
   return new Response(null, { status: 204, headers: corsHeaders });
 }
 
-Deno.serve(async (req) => {
+async function handleRequest(req: Request, path: string): Promise<Response> {
   const corsHeaders = buildCorsHeaders(req);
 
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
-
-  const url = new URL(req.url);
-  const path = normalizePath(url.pathname);
 
   try {
     if (req.method === "GET" && (path === "/health" || path === "/v1/health")) {
@@ -329,12 +327,16 @@ Deno.serve(async (req) => {
       corsHeaders,
     );
   } catch (err) {
-    console.error("unhandled", err);
-    return errorResponse(
-      "INTERNAL_ERROR",
+    return internalError(
+      "unhandled",
+      err,
       "Unexpected server error",
-      500,
       corsHeaders,
     );
   }
+}
+
+Deno.serve(async (req) => {
+  const path = normalizePath(new URL(req.url).pathname);
+  return await attachRequestReference(req, path, await handleRequest(req, path));
 });

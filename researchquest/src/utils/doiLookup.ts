@@ -41,6 +41,18 @@ function yearFromDateParts(value: unknown): number | null {
   return typeof year === "number" && Number.isFinite(year) ? year : null;
 }
 
+/** "YYYY", "YYYY-MM" or "YYYY-MM-DD" from only the parts Crossref supplied. */
+function dateTextFromDateParts(value: unknown): string | undefined {
+  if (!isRecord(value) || !Array.isArray(value["date-parts"])) return undefined;
+  const [year, month, day] = value["date-parts"][0] ?? [];
+  if (!Number.isInteger(year) || year < 1000 || year > 9999) return undefined;
+  const text = String(year);
+  if (!Number.isInteger(month) || month < 1 || month > 12) return text;
+  const withMonth = `${text}-${String(month).padStart(2, "0")}`;
+  if (!Number.isInteger(day) || day < 1 || day > 31) return withMonth;
+  return `${withMonth}-${String(day).padStart(2, "0")}`;
+}
+
 export function buildCrossrefWorkUrl(doi: string): string {
   return `${CROSSREF_WORKS_BASE}/${encodeURIComponent(normalizeDoi(doi))}`;
 }
@@ -62,6 +74,8 @@ export function formatCrossrefWork(
     abstract: typeof work.abstract === "string" ? work.abstract : "",
     publicationDate:
       yearFromDateParts(work.published) ?? yearFromDateParts(work.issued),
+    publicationDateText:
+      dateTextFromDateParts(work.published) ?? dateTextFromDateParts(work.issued),
     sourceUrl: work.URL || (doi ? `https://doi.org/${doi}` : ""),
     containerTitle: firstString(work["container-title"]),
     publisher: work.publisher || "",
