@@ -109,6 +109,18 @@ function citationFor(id: string, papers: DeepResearchPaper[]): string {
   return url ? `[${id}](${url})` : `[${id}]`;
 }
 
+export type ResearchSort = "relevance" | "year" | "citations";
+
+/**
+ * A view order only. Unknown values go last and ties keep the provider's
+ * relevance order.
+ */
+export function sortSources(papers: DeepResearchPaper[], sort: ResearchSort): DeepResearchPaper[] {
+  if (sort === "relevance") return papers;
+  const value = (p: DeepResearchPaper) => (sort === "year" ? p.year : p.citationCount) ?? -1;
+  return [...papers].sort((a, b) => value(b) - value(a));
+}
+
 /** What an AI summary of these papers can rest on: abstract excerpts, never full texts. */
 export function evidenceBasis(papers: DeepResearchPaper[]): string {
   const count = (status: DeepResearchPaper["abstractStatus"]) =>

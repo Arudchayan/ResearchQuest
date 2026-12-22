@@ -1,7 +1,10 @@
+import { useState } from "react";
 import {
   type DeepResearchData,
   type DeepResearchPaper,
+  type ResearchSort,
   evidenceBasis,
+  sortSources,
 } from "../../utils/deepResearch";
 
 const LINK_CLASS =
@@ -36,9 +39,23 @@ export function ScreeningList({
   excluded: ReadonlySet<string>;
   onToggle: (id: string) => void;
 }) {
+  const [sort, setSort] = useState<ResearchSort>("relevance");
   return (
+    <>
+    <label className="flex items-center gap-2 text-caption text-text-secondary">
+      Sort by
+      <select
+        value={sort}
+        onChange={(event) => setSort(event.target.value as ResearchSort)}
+        className="rounded-control border border-border-subtle bg-bg-base px-2 py-1 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
+      >
+        <option value="relevance">Relevance</option>
+        <option value="year">Publication year, newest first</option>
+        <option value="citations">Citations, most first</option>
+      </select>
+    </label>
     <ul aria-label="Search results" className="space-y-2">
-      {papers.map((paper) => {
+      {sortSources(papers, sort).map((paper) => {
         const id = paper.id ?? paper.title;
         return (
           <li key={id} className="rounded-control border border-border-subtle bg-bg-base p-3">
@@ -69,6 +86,7 @@ export function ScreeningList({
         );
       })}
     </ul>
+    </>
   );
 }
 

@@ -352,5 +352,27 @@ describe("IdeaDetailView deep research", () => {
     await waitFor(() => expect(appendResearch).toHaveBeenCalled());
     expect(appendResearch.mock.calls[0][1]).toContain(`**Evidence basis:** AI read abstracts only, no full texts. ${counts}`);
   });
+
+  it("sorts the results without changing which sources are selected", async () => {
+    const paper = (id: string, year: number | null, citationCount: number | null) =>
+      ({ ...papers[0]!, id, title: `Paper ${id}`, year, citationCount, url: null });
+    invoke
+      .mockResolvedValueOnce(searchResponse({
+        papers: [paper("S1", 2001, null), paper("S2", 2020, 4), paper("S3", null, 9), paper("S4", 2020, 4)],
+      }))
+      .mockResolvedValueOnce(synthesisResponse(["S1", "S4"]));
+    renderIdea("Original");
+    await startSearch();
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Paper S2" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Paper S3" }));
+    const order = () => screen.getAllByRole("checkbox").map((box) => box.id.replace("research-source-", ""));
+    const sort = screen.getByRole("combobox", { name: "Sort by" });
+    await userEvent.selectOptions(sort, "year");
+    expect(order()).toEqual(["S2", "S4", "S1", "S3"]);
+    await userEvent.selectOptions(sort, "citations");
+    expect(order()).toEqual(["S3", "S2", "S4", "S1"]);
+    await userEvent.click(screen.getByRole("button", { name: "Synthesize 2 selected" }));
+    expect(invoke.mock.calls[1][1].body.sources.map((s: { id: string }) => s.id)).toEqual(["S1", "S4"]);
+  });
 });
 
