@@ -19,6 +19,8 @@ export interface Topic {
   user_id: string;
   name: string;
   description?: string;
+  /** NULL until classified (reads as Research); absent before the column exists. */
+  kind?: "research" | "area" | "subject" | null;
   created_at: string;
   updated_at: string;
 }
