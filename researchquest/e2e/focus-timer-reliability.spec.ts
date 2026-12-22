@@ -78,6 +78,7 @@ for (const status of ["running", "paused"] as const) {
       await expect(pause(page)).toBeVisible();
     }
     await page.getByRole("button", { name: "Reset", exact: true }).click();
+    await page.getByRole("button", { name: "Discard run" }).click();
     await expect(countdown(page)).toHaveText("45:00");
   });
 }

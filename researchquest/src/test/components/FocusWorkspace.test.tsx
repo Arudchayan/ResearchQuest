@@ -1137,6 +1137,7 @@ describe("FocusWorkspace", () => {
     expect(getByText("20:00")).toBeInTheDocument();
     expect(getByRole("button", { name: /^Pause$/i })).toBeInTheDocument();
     fireEvent.click(getByText("Reset"));
+    fireEvent.click(screen.getByRole("button", { name: "Discard run" }));
     expect(getByText("25:00")).toBeInTheDocument();
     expect(getByText("Start focus")).toBeInTheDocument();
     expect(queryByRole("button", { name: /^Continue$/i })).not.toBeInTheDocument();
@@ -1418,6 +1419,7 @@ describe("FocusWorkspace", () => {
     // Continue needs a target again, so it stays disabled until recovery.
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard run" }));
     expect(useFocusTimerStore.getState().status).toBe("idle");
   });
 
@@ -1446,6 +1448,7 @@ describe("FocusWorkspace", () => {
 
       // Reset arms the queued length; the next start uses it.
       fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+      fireEvent.click(screen.getByRole("button", { name: "Discard run" }));
       expect(useFocusTimerStore.getState()).toMatchObject({
         status: "idle",
         sessionLength: 45 * 60,
@@ -1700,5 +1703,35 @@ describe("FocusWorkspace", () => {
     expect(screen.getByText(/eligible for completion XP/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /15 min/ }));
     expect(screen.getByText(/recorded but earn no completion XP/)).toBeInTheDocument();
+  });
+
+  it("confirms a reset only once time has elapsed, and cancelling keeps the run", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByText("Start focus"));
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(useFocusTimerStore.getState().status).toBe("idle");
+
+    fireEvent.click(screen.getByText("Start focus"));
+    await act(async () => {
+      vi.advanceTimersByTime(5 * 60 * 1000);
+    });
+    const before = useFocusTimerStore.getState();
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("discards 05:00");
+    fireEvent.click(screen.getByRole("button", { name: "Keep working" }));
+    expect(useFocusTimerStore.getState()).toMatchObject({
+      status: "running",
+      runId: before.runId,
+      deadlineMs: before.deadlineMs,
+    });
+    expect(screen.getByText("20:00")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard run" }));
+    expect(useFocusTimerStore.getState().status).toBe("idle");
+    expect(screen.getByText("25:00")).toBeInTheDocument();
+    expect(supabaseUpsert).not.toHaveBeenCalled();
   });
 });

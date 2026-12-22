@@ -89,6 +89,10 @@ function validateCustomDuration(raw: string): string | null {
   return null;
 }
 
+type PendingStep =
+  | { kind: "switch"; target: SelectedTarget }
+  | { kind: "reset" };
+
 const recordingLabels = {
   saving: "Saving session…",
   retrying: "Saving session…",
@@ -139,9 +143,14 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     useFocusTimerStore.getState().selectTarget(target);
   }, []);
 
-  // A target switch while a run is live would discard its elapsed work, so it
-  // is held until the user confirms. Idle/complete runs switch immediately.
-  const [pendingSwitch, setPendingSwitch] = useState<SelectedTarget | null>(null);
+  // Anything that would end a live run is held until the user confirms. One
+  // dialog serves every such step; idle and finished runs act immediately.
+  const [pending, setPending] = useState<PendingStep | null>(null);
+  const dialogOpener = useRef<HTMLElement | null>(null);
+  const askFirst = useCallback((step: PendingStep) => {
+    dialogOpener.current = document.activeElement as HTMLElement | null;
+    setPending(step);
+  }, []);
   const requestTargetSelection = useCallback(
     (target: SelectedTarget) => {
       if (followingRef.current) {
@@ -154,12 +163,12 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
         return;
       }
       if (status === "running" || status === "paused") {
-        setPendingSwitch(target);
+        askFirst({ kind: "switch", target });
         return;
       }
       applyTargetSelection(target);
     },
-    [applyTargetSelection],
+    [applyTargetSelection, askFirst],
   );
 
   // Consumed on every change (not just mount) so KeepAlive-hidden panes
@@ -371,6 +380,13 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const isLoading = notesLoading || papersLoading || tasksLoading;
   const effectiveTimeLeft = Math.max(0, timeLeft);
   const isPaused = timerStatus === "paused";
+  const isLive = isRunning || isPaused;
+  const elapsedSec = isLive ? Math.max(0, sessionLength - effectiveTimeLeft) : 0;
+
+  // The run can end (or be ended from another tab) while its dialog is open.
+  useEffect(() => {
+    if (!isLive) setPending((step) => (step?.kind === "reset" ? null : step));
+  }, [isLive]);
   const progress =
     sessionLength > 0 ? (sessionLength - effectiveTimeLeft) / sessionLength : 0;
   const durationMinutes = Math.floor(sessionLength / 60);
@@ -569,6 +585,43 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   };
 
   const handleTargetSelection = requestTargetSelection;
+
+  const resetRun = () => {
+    setAwardedXp(null);
+    useFocusTimerStore.getState().resetRun();
+  };
+
+  const requestReset = () => {
+    const timer = useFocusTimerStore.getState();
+    const live = timer.status === "running" || timer.status === "paused";
+    if (live && timer.sessionLength > remainingSecondsForRun(timer)) {
+      askFirst({ kind: "reset" });
+      return;
+    }
+    resetRun();
+  };
+
+  const confirmPending = () => {
+    setPending(null);
+    if (followingRef.current) return;
+    if (pending?.kind === "switch") applyTargetSelection(pending.target);
+    else if (pending?.kind === "reset") resetRun();
+  };
+
+  const dialog =
+    pending?.kind === "reset"
+      ? {
+          title: "Discard this run?",
+          message: `Resetting discards ${formatTime(elapsedSec)} of focused time. No session is recorded.`,
+          confirmText: "Discard run",
+        }
+      : {
+          title: "Switch focus target?",
+          message: `Switching stops the current run${
+            elapsedSec > 0 ? ` and discards ${formatTime(elapsedSec)} of elapsed work` : ""
+          }. No session is recorded. The new target starts idle.`,
+          confirmText: "Switch target",
+        };
 
   const applySessionLength = (seconds: number) => {
     if (following) return;
@@ -794,10 +847,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     size="lg"
                     disabled={following}
                     ref={resetButton}
-                    onClick={() => {
-                      setAwardedXp(null);
-                      useFocusTimerStore.getState().resetRun();
-                    }}
+                    onClick={requestReset}
                   >
                     <RotateCcw className="h-4 w-4" aria-hidden="true" /> Reset
                   </Button>
@@ -1115,21 +1165,18 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
         </div>
 
         <ConfirmDialog
-          isOpen={pendingSwitch !== null}
-          onClose={() => setPendingSwitch(null)}
-          onConfirm={() => {
-            if (pendingSwitch) applyTargetSelection(pendingSwitch);
-            setPendingSwitch(null);
-          }}
-          title="Switch focus target?"
-          message={`Switching stops the current run${
-            effectiveTimeLeft < sessionLength
-              ? ` and discards ${formatTime(sessionLength - effectiveTimeLeft)} of elapsed work`
-              : ""
-          }. No session is recorded. The new target starts idle.`}
-          confirmText="Switch target"
+          isOpen={pending !== null}
+          onClose={() => setPending(null)}
+          onConfirm={confirmPending}
+          {...dialog}
           cancelText="Keep working"
           variant="warning"
+          // The control that asked may be gone or disabled by the time it closes.
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const opener = dialogOpener.current;
+            (opener?.isConnected && !opener.matches(":disabled") ? opener : resetButton.current)?.focus();
+          }}
         />
 
         <FocusTargetAside
