@@ -325,6 +325,28 @@ describe("FocusWorkspace", () => {
     expect(showTimerCompleteNotification).toHaveBeenCalledOnce();
   });
 
+  it("keeps the target title out of the notification only while asked to", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    const toggle = screen.getByRole("button", { name: "Hide title in alerts" });
+    const finishRun = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+      await act(async () => {
+        vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
+      });
+      return JSON.stringify(vi.mocked(showTimerCompleteNotification).mock.lastCall);
+    };
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)).toContain('"hideNotificationTitle":true');
+    expect(await finishRun()).not.toContain("My Note");
+
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(await finishRun()).toContain("My Note");
+  });
+
   it("remount mid-session resumes the live countdown from the deadline", async () => {
     const { unmount } = render(<FocusWorkspace userId={userId} />);
     fireEvent.click(screen.getByText("My Note"));

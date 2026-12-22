@@ -16,6 +16,8 @@ import {
   VolumeX,
   Bell,
   BellOff,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { useNotes } from "../../hooks/useNotes";
 import { usePapers } from "../../hooks/usePapers";
@@ -210,6 +212,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const [customMinutes, setCustomMinutes] = useState("");
   const [customDurationTouched, setCustomDurationTouched] = useState(false);
   const runXp = useFocusTimerStore((state) => state.runXp);
+  const hideTitle = useFocusTimerStore((state) => state.hideNotificationTitle);
   const focusRecording = useFocusRecording((state) => state.receipt);
   const recording = hasCompletedSession &&
     focusRecording?.runId === storeRunId && focusRecording.userId === userId
@@ -273,11 +276,12 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     }
 
     if (!early && isNotificationEnabled) {
-      const targetName = resolveFocusTitle(completedTarget, selectedItem as Note | Paper | Task | null);
+      // Lock screens can show the body, so the title is only there if wanted.
+      const body = useFocusTimerStore.getState().hideNotificationTitle
+        ? "Your focus session is complete."
+        : `You completed your session on ${resolveFocusTitle(completedTarget, selectedItem as Note | Paper | Task | null)}.`;
 
-      showTimerCompleteNotification("Focus session complete!", {
-        body: `You completed your session on ${targetName}.`,
-      });
+      showTimerCompleteNotification("Focus session complete!", { body });
     }
 
     if (userId) {
@@ -1132,6 +1136,17 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     {isNotificationEnabled ? "Notifications on" : "Notifications off"}
                   </Button>
 
+                  {isNotificationEnabled && (
+                    <Button
+                      type="button"
+                      variant={hideTitle ? "secondary" : "ghost"}
+                      aria-pressed={hideTitle}
+                      onClick={() => useFocusTimerStore.setState({ hideNotificationTitle: !hideTitle })}
+                    >
+                      {hideTitle ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                      Hide title in alerts
+                    </Button>
+                  )}
                 </div>
               </div>
 
