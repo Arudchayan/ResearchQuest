@@ -1674,4 +1674,20 @@ describe("FocusWorkspace", () => {
     expect(useTodayPlanStore.getState().pendingFocusTaskId).toBeNull();
     expect(useFocusTimerStore.getState().selectedTarget).toBeNull();
   });
+
+  it("clears an idle target without touching the record, and never offers it for a live run", () => {
+    render(<FocusWorkspace userId={userId} />);
+    expect(screen.queryByRole("button", { name: "Clear target" })).toBeNull();
+    fireEvent.click(screen.getByText("Gym"));
+    fireEvent.click(screen.getByRole("button", { name: "Clear target" }));
+    expect(useFocusTimerStore.getState().selectedTarget).toBeNull();
+    expect(screen.getByRole("button", { name: "Start focus" })).toBeDisabled();
+    expect(screen.getByText("Gym")).toBeInTheDocument();
+    expect(completeTaskMock).not.toHaveBeenCalled();
+    expect(markTaskDoneMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("Gym"));
+    fireEvent.click(screen.getByText("Start focus"));
+    expect(screen.queryByRole("button", { name: "Clear target" })).toBeNull();
+  });
 });

@@ -1035,12 +1035,28 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                   </h2>
                 </div>
                 {selectedTarget && (
-                  <Badge variant="neutral">
-                    {selectedTarget.type === "note" && "Note"}
-                    {selectedTarget.type === "paper" && "Paper"}
-                    {selectedTarget.type === "task" && "Task"}
-                    {selectedTarget.type === "freeform" && "Free"}
-                  </Badge>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="neutral">
+                      {selectedTarget.type === "note" && "Note"}
+                      {selectedTarget.type === "paper" && "Paper"}
+                      {selectedTarget.type === "task" && "Task"}
+                      {selectedTarget.type === "freeform" && "Free"}
+                    </Badge>
+                    {/* Idle only: a live run or a receipt is never dropped by clearing. */}
+                    {timerStatus === "idle" && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          useFocusTimerStore.getState().selectTarget(null);
+                          resetButton.current?.focus();
+                        }}
+                      >
+                        Clear target
+                      </Button>
+                    )}
+                  </div>
                 )}
               </div>
             </CardHeader>
