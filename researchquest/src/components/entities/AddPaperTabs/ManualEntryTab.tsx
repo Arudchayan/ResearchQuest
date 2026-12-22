@@ -239,7 +239,8 @@ export function ManualEntryTab({
           className="w-full px-3 py-2 border rounded-lg bg-bg-base"
         />
         <p id="manual-authors-hint" className="mt-1 text-xs text-text-secondary">
-          Separate authors with semicolons.
+          Separate authors with semicolons. Write “Family, Given” for a multiword
+          surname and {"{braces}"} around an organization.
         </p>
         <p id="manual-authors-count" aria-live="polite" className="mt-1 text-xs text-text-secondary">
           {manualAuthors.length}/{MANUAL_AUTHORS_MAX_LENGTH}

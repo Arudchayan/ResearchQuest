@@ -341,6 +341,20 @@ describe("demoSupabase", () => {
     expect(result.data?.data?.title).not.toContain("Retrieval-Augmented");
   });
 
+  it("applies year bounds and offsets to the demo keyword search", async () => {
+    const search = async (body: Record<string, unknown>) =>
+      (await demoSupabase.functions.invoke("fetch-paper", {
+        body: { query: "transformer", rows: 1, ...body },
+      })).data;
+
+    const first = await search({ fromYear: 2018, toYear: 2022 });
+    expect(first?.data).toMatchObject([{ publicationDate: 2020 }]);
+    expect(first?.nextOffset).toBe(1);
+    const second = await search({ fromYear: 2018, toYear: 2022, offset: 1 });
+    expect(second?.data).toMatchObject([{ publicationDate: 2022 }]);
+    expect(second?.nextOffset).toBeNull();
+  });
+
   describe("fetch-paper Crossref fallback", () => {
     afterEach(() => {
       vi.unstubAllGlobals();
