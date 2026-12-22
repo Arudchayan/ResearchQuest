@@ -130,7 +130,7 @@ export function PaperSelectionBar({
             aria-label="New reading status"
             value={status}
             onChange={(event) => setStatus(event.target.value as ReadingStatus | "")}
-            className="min-h-11 w-28 cursor-pointer rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
+            className="min-h-11 cursor-pointer max-sm:w-28 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
           >
             <option value="">Set status…</option>
             <option value="To Read">To Read</option>

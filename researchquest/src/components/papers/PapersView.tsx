@@ -256,7 +256,7 @@ export function PapersView() {
       default:
         return 0;
     }
-}, [sortOption]);
+  }, [sortOption]);
 
   const filteredPapers = useFilteredList(
     papers,
