@@ -1,9 +1,9 @@
 import { IDBFactory } from "fake-indexeddb";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { SyncErrorNotice } from "../../components/layout/SyncErrorNotice";
 import { cacheKeyForList, closeListCacheConnection, writeListCache } from "../../lib/idbCache";
-import { useAppStore } from "../../store/appStore";
+import { useAppStore, useShellStore } from "../../store/appStore";
 
 const error = { resource: "notes" as const, message: "Failed to load notes." };
 const owner = (id: string) => useAppStore.setState({ user: { id } as never, notes: [] });
@@ -35,4 +35,35 @@ it("never describes another account's copy", async () => {
   owner("me");
   render(<SyncErrorNotice error={error} />);
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("no saved copy"));
+});
+
+it("offers a refresh and the last check time on a list without an error", () => {
+  useShellStore.getState().clearDataSyncErrors();
+  render(<SyncErrorNotice error={null} resource="papers" />);
+  expect(screen.getByText("Not checked yet")).toBeInTheDocument();
+
+  const at = Date.UTC(2026, 0, 2, 12);
+  vi.spyOn(Date, "now").mockReturnValue(at);
+  act(() => useShellStore.getState().markDataSynced("papers"));
+  vi.restoreAllMocks();
+  const checked = `Last checked ${new Date(at).toLocaleTimeString()}`;
+  expect(screen.getByText(checked)).toBeInTheDocument();
+
+  const before = useShellStore.getState().dataSyncRetryCounters.papers;
+  fireEvent.click(screen.getByRole("button", { name: "Refresh papers" }));
+  expect(useShellStore.getState().dataSyncRetryCounters.papers).toBe(before + 1);
+
+  act(() => useShellStore.getState().beginDataSync("papers"));
+  expect(screen.getByText("Checking…")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Refresh papers" }));
+  expect(useShellStore.getState().dataSyncRetryCounters.papers).toBe(before + 1);
+
+  // A failed read keeps the last successful time.
+  act(() => useShellStore.getState().setDataSyncError("papers", "down"));
+  expect(screen.getByText(checked)).toBeInTheDocument();
+});
+
+it("stays hidden on screens that only report errors", () => {
+  const { container } = render(<SyncErrorNotice error={null} />);
+  expect(container).toBeEmptyDOMElement();
 });

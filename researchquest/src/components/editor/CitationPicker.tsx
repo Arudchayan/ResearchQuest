@@ -8,23 +8,29 @@ import { useAppStore } from "../../store/appStore";
 import { extractYear } from "../../utils/citation";
 import { displayAuthors, parseAuthorName } from "../../utils/authorName";
 import type { Paper } from "../../types/database";
+// The dialog's styles; otherwise only present once the command palette has loaded.
+import "../layout/CommandPalette.css";
 
 interface CitationPickerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSelect: (citation: string, paper: Paper, append?: boolean) => void | boolean;
+  onSelect: (citation: string, paper: Paper, append?: boolean, replaceSelection?: boolean) => void | boolean;
+  /** The editor has selected text, which is kept unless the user asks to replace it. */
+  hasSelection?: boolean;
 }
 
 export function CitationPicker({
   open,
   onOpenChange,
   onSelect,
+  hasSelection,
 }: CitationPickerProps) {
   const userId = useAppStore(useShallow((state) => state.user?.id));
   const { papers, loading } = usePapers(userId);
 
   const [capture, setCapture] = useState(false);
   const [clipPaper, setClipPaper] = useState<Paper | null>(null);
+  const [replace, setReplace] = useState(false);
   const handleSelect = (paper: Paper) => {
     if (capture) {
       setClipPaper(paper);
@@ -46,7 +52,7 @@ export function CitationPicker({
     // If no link, just text: (Smith et al., 2023)
     const markdownCitation = link ? `[${citationText}](${link})` : citationText;
 
-    onSelect(markdownCitation, paper);
+    onSelect(markdownCitation, paper, false, replace);
     onOpenChange(false);
   };
 
@@ -68,16 +74,18 @@ export function CitationPicker({
         />
       )}
       {!clipPaper && <div className="px-3 pt-3">
-        <button
-          type="button"
-          aria-pressed={capture}
-          className="rounded border border-border-moderate px-2 py-1 text-small"
-          onClick={() => setCapture(!capture)}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") event.stopPropagation();
-          }}
-        >Capture evidence clip</button>
+        <div className="flex flex-wrap gap-2">
+          <OptionToggle pressed={capture} onToggle={() => setCapture(!capture)}>Capture evidence clip</OptionToggle>
+          {hasSelection && !capture && (
+            <OptionToggle pressed={replace} onToggle={() => setReplace(!replace)}>Replace selected text</OptionToggle>
+          )}
+        </div>
         {capture && <p className="py-1 text-caption">Choose a paper to clip.</p>}
+        {hasSelection && !capture && (
+          <p className="py-1 text-caption">
+            {replace ? "The citation will replace your selection." : "The citation goes after your selection."}
+          </p>
+        )}
       </div>}
       {!clipPaper && <div
         className="flex items-center border-b border-border-subtle px-3"
@@ -117,5 +125,20 @@ export function CitationPicker({
         </>}
       </Command.List>
     </Command.Dialog>
+  );
+}
+
+/** A pressed/unpressed option above the paper list; its keys stay out of cmdk. */
+function OptionToggle({ pressed, onToggle, children }: { readonly pressed: boolean; readonly onToggle: () => void; readonly children: string }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      className="rounded border border-border-moderate px-2 py-1 text-small aria-pressed:bg-primary-500 aria-pressed:text-bg-base"
+      onClick={onToggle}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") event.stopPropagation();
+      }}
+    >{children}</button>
   );
 }

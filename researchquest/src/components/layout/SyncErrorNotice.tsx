@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { useShellStore, type DataSyncError } from "../../store/shellStore";
+import { useShellStore, type DataSyncError, type DataSyncResource } from "../../store/shellStore";
 import { useAppStore } from "../../store/appStore";
 import { cacheKeyForList, readListCache } from "../../lib/idbCache";
 import { InlineError } from "../ui/ErrorFallback";
+import { Button } from "../ui/button";
 
 /**
  * What this device holds for a list that failed to load, so missing data is
@@ -32,15 +33,41 @@ function useSavedCopyNote(error: DataSyncError | null): string {
   return shown ? "" : ` The list was empty when it was saved ${when}.`;
 }
 
+/** When a list was last read, and a way to read it again if live updates stall. */
+function SyncStatus({ resource, className }: { resource: DataSyncResource; className: string }) {
+  const { checking, checkedAt } = useShellStore((state) => state.dataSyncStatus[resource]) ?? {};
+  const checked = checkedAt ? `Last checked ${new Date(checkedAt).toLocaleTimeString()}` : "Not checked yet";
+
+  return (
+    <div className={`flex items-center justify-end gap-2 text-caption text-text-tertiary ${className}`}>
+      <span aria-live="polite">{checking ? "Checking…" : checked}</span>
+      {/* aria-disabled keeps focus on the button while the read runs. */}
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        aria-disabled={checking}
+        aria-label={`Refresh ${resource}`}
+        onClick={() => { if (!checking) useShellStore.getState().retryDataSync(resource, true); }}
+      >
+        Refresh
+      </Button>
+    </div>
+  );
+}
+
 export function SyncErrorNotice({
   error,
+  resource,
   className = "",
 }: {
   error: DataSyncError | null;
+  /** Pass on a list's own screen to offer a refresh while there is no error. */
+  resource?: DataSyncResource;
   className?: string;
 }) {
   const note = useSavedCopyNote(error);
-  if (!error) return null;
+  if (!error) return resource ? <SyncStatus resource={resource} className={className} /> : null;
 
   return (
     <InlineError

@@ -60,6 +60,8 @@ vi.mock("../../store/appStore", () => ({
 }));
 vi.mock("../../utils/gamification", () => ({
   XP_REWARDS: { FOCUS_SESSION_MINUTE: 2 },
+  FOCUS_MIN_SESSION_MINUTES: 25,
+  FOCUS_XP_DAILY_CAP: 240,
   xpForFocusSession: (durationMinutes: number) =>
     Number.isFinite(durationMinutes) && durationMinutes >= 25
       ? Math.floor(durationMinutes) * 2
@@ -209,7 +211,7 @@ describe("Focus timer persistence (deadline-based)", () => {
       "user-123",
       50,
       "complete_focus_session",
-      { durationMinutes: 25 },
+      expect.objectContaining({ durationMinutes: 25 }),
     );
     expect(supabaseUpsert).toHaveBeenCalledTimes(1);
 

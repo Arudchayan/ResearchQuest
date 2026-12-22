@@ -16,7 +16,7 @@ import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { usePapers } from "../../hooks/usePapers";
-import { takePaperShare, type PaperShareDraft } from "../../lib/paperShareTarget";
+import { subscribeAddPaper, takePaperShare, type PaperShareDraft } from "../../lib/paperShareTarget";
 import { AddPaperView } from "../entities/AddPaperView";
 import { PaperDetailView } from "../entities/PaperDetailView";
 import { PaperCard } from "./PaperCard";
@@ -31,6 +31,7 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { PaperCardSkeleton } from "../ui/Skeleton";
+import { RouteUnavailableBanner } from "../ui/RouteUnavailable";
 import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
 import { Button } from "../ui/button";
@@ -133,6 +134,7 @@ export function PapersView() {
       setIsAddDialogOpen(true);
     }
   }, []);
+  useEffect(() => subscribeAddPaper(() => setIsAddDialogOpen(true)), []);
   const changeAddDialog = (open: boolean) => {
     if (!open) setShareDraft(undefined);
     setIsAddDialogOpen(open);
@@ -479,7 +481,8 @@ export function PapersView() {
           <PaperYearFilterControls value={yearFilter} onChange={setYearFilter} />
         </div>
 
-        <SyncErrorNotice error={papersSyncError} className="mx-4 mt-4 shrink-0 sm:mx-6" />
+        <SyncErrorNotice error={papersSyncError} resource="papers" className="mx-4 mt-4 shrink-0 sm:mx-6" />
+        <RouteUnavailableBanner resource="papers" hasSelection={Boolean(selectedPaper)} className="mx-4 mt-4 sm:mx-6" />
         <div ref={parentRef} className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
           {papersLoading && papers.length === 0 ? (
             <div

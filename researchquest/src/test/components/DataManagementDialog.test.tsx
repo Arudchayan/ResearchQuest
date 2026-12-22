@@ -4,12 +4,15 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 import { DataManagementDialog } from "../../components/settings/DataManagementDialog";
 import { useAppStore } from "../../store/appStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
+import { backupDigest } from "../../utils/backupIntegrity";
 
 // Mock dependencies
 const mockExportData = vi.fn();
+const totals = vi.hoisted(() => ({ records: 1, connections: 0, quests: 0, projects: 0, milestones: 0 }));
 vi.mock("../../utils/export", () => ({
   exportData: vi.fn(async (data: unknown) => {
     mockExportData(data);
+    return { unverified: false, health: { verified: true, counts: [0, 1, 0, 0], totals } };
   }),
 }));
 
@@ -23,7 +26,10 @@ vi.mock("../../lib/accountDeletion", () => ({
 }));
 const mockClearBackup = vi.fn();
 const mockClearRpc = vi.fn();
-const receipt = { ownerId: "test-user", attemptId: "attempt", fingerprint: "a".repeat(64) };
+const receipt = {
+  ownerId: "test-user", attemptId: "attempt", fingerprint: "a".repeat(64),
+  counts: { notes: 4, papers: 3, ideas: 2, tasks: 2, topics: 1, connections: 3, quests: 0 },
+};
 vi.mock("../../utils/clearBackup", () => ({
   downloadClearBackup: (id: string) => mockClearBackup(id),
   clearBackedUpResearchData: (value: unknown) => mockClearRpc(value),
@@ -171,19 +177,19 @@ describe("DataManagementDialog", () => {
     useLibraryPagingStore.getState().setPage("notes", {
       loadOlder: vi.fn(), loading: false, done: false, error: null,
     });
-    mockHeadCount.mockImplementation(async (table) => ({ count: table === "notes" ? 2 : null, error: null }));
+    mockHeadCount.mockImplementation(async (table) => ({ count: table === "notes" ? 2 : table === "research_goals" ? 1 : 0, error: null }));
     mockReadOwnedRows.mockResolvedValue(allNotes);
 
     render(<DataManagementDialog open={true} onClose={onClose} />);
     const download = screen.getByRole("button", { name: /Download Backup/ });
-    await waitFor(() => expect(download).toHaveTextContent("(2 records)"));
-    await user.click(screen.getByRole("checkbox", { name: /Profile and progress/ }));
+    await waitFor(() => expect(download).toHaveTextContent("(3 records)"));
+    await user.click(screen.getByRole("checkbox", { name: /Research goals/ }));
     await user.click(download);
 
     await waitFor(() => expect(mockExportData).toHaveBeenCalled());
     expect(mockReadOwnedRows).toHaveBeenCalledWith("notes", "test-user");
     expect(mockReadOwnedRows).not.toHaveBeenCalledWith("papers", expect.anything());
-    expect(mockExportData.mock.calls[0][0]).toMatchObject({ notes: allNotes, user: null, completeWorkspace: false });
+    expect(mockExportData.mock.calls[0][0]).toMatchObject({ notes: allNotes, completeWorkspace: false });
   });
 
   it("delegates an all-selected export to the complete reader without fetching a table twice", async () => {
@@ -191,7 +197,7 @@ describe("DataManagementDialog", () => {
     useLibraryPagingStore.getState().setPage("notes", {
       loadOlder: vi.fn(), loading: false, done: false, error: null,
     });
-    mockHeadCount.mockImplementation(async (table) => ({ count: table === "notes" ? 2 : null, error: null }));
+    mockHeadCount.mockImplementation(async (table) => ({ count: table === "notes" ? 2 : 0, error: null }));
     render(<DataManagementDialog open={true} onClose={onClose} />);
     const download = screen.getByRole("button", { name: /Download Backup/ });
     await waitFor(() => expect(download).toHaveTextContent("(2 records)"));
@@ -407,6 +413,10 @@ describe("DataManagementDialog", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Backup download started");
     expect(screen.getByRole("alertdialog")).toBe(confirmation);
     expect(screen.getByRole("button", { name: "Delete everything" })).toBeEnabled();
+    expect(screen.getByText("Deleting 12 records:")).toBeInTheDocument();
+    expect(screen.getByText("4 notes, 3 papers, 2 ideas, 2 tasks, 1 topic")).toBeInTheDocument();
+    expect(screen.getByText("Also 3 topic connections and 0 review quests.")).toBeInTheDocument();
+    expect(screen.getByText(/profile and progress, goals, Projects and feeds stay/)).toBeInTheDocument();
     expect(mockClearBackup).toHaveBeenCalledTimes(2);
     expect(mockClearBackup).toHaveBeenCalledWith("test-user");
     expect(mockDelete).not.toHaveBeenCalled();
@@ -444,5 +454,108 @@ describe("DataManagementDialog", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(mockClearRpc.mock.calls).toEqual([[receipt], [receipt]]);
     expect(useAppStore.getState().notes.map((note) => note.id)).toEqual(["n1"]);
+  });
+
+  it("runs one export for rapid activations and recovers after a failure", async () => {
+    const user = userEvent.setup();
+    useLibraryPagingStore.getState().setPage("notes", { loadOlder: vi.fn(), loading: false, done: false, error: null });
+    let failRead!: (error: Error) => void;
+    mockReadOwnedRows.mockReturnValueOnce(new Promise((_resolve, reject) => { failRead = reject; })).mockResolvedValue([]);
+    render(<DataManagementDialog open onClose={onClose} />);
+    // A partial selection reads the older notes first.
+    await user.click(screen.getByRole("checkbox", { name: /Research goals/ }));
+    const download = screen.getByRole("button", { name: /Download Backup/ });
+    await user.click(download);
+    await user.click(download);
+    await user.click(download);
+    expect(mockReadOwnedRows).toHaveBeenCalledTimes(1);
+    expect(download).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText("Reading your records and connections…")).toBeInTheDocument();
+
+    // Switching tabs must not forget the running export.
+    await user.click(screen.getByRole("tab", { name: "Import Data" }));
+    await user.click(screen.getByRole("tab", { name: "Export Data" }));
+    await user.click(screen.getByRole("button", { name: /Download Backup/ }));
+    expect(mockReadOwnedRows).toHaveBeenCalledTimes(1);
+
+    failRead(new Error("Read failed"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Read failed");
+    expect(mockExportData).not.toHaveBeenCalled();
+    const retry = screen.getByRole("button", { name: /Download Backup/ });
+    expect(retry).toHaveAttribute("aria-disabled", "false");
+    expect(screen.queryByText("Reading your records and connections…")).not.toBeInTheDocument();
+    await user.click(retry);
+    await waitFor(() => expect(mockExportData).toHaveBeenCalledTimes(1));
+  });
+
+  const linkCounts = (perTable: Record<string, number | null>) => mockHeadCount.mockImplementation(async (table) => ({
+    count: perTable[table] ?? 0, error: perTable[table] === null ? new Error("offline") : null,
+  }));
+
+  it("shows record and connection totals separately", async () => {
+    linkCounts({ topic_notes: 4, topic_papers: 2, topic_ideas: 1 });
+    useAppStore.setState({ notes: [{ id: "n1" }, { id: "n2" }] });
+    render(<DataManagementDialog open onClose={onClose} />);
+    expect(await screen.findByText("2 selected research records · 7 topic connections")).toBeInTheDocument();
+  });
+
+  it("says when a count is unknown instead of showing zero", async () => {
+    linkCounts({ topic_notes: 4, topic_papers: null, research_goals: null });
+    render(<DataManagementDialog open onClose={onClose} />);
+    expect(await screen.findByText("1 selected research records · topic connection count unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Count unavailable, so not in the total: Research goals.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Download Backup/ })).toHaveTextContent("(at least 1 records)");
+  });
+
+  it.each([
+    [0, "true"],
+    [3, "false"],
+  ])("with nothing selected and %i connections the download is disabled: %s", async (links, disabled) => {
+    linkCounts({ topic_notes: links });
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+    await user.click(screen.getByRole("checkbox", { name: /Profile and progress/ }));
+    await user.click(screen.getByRole("checkbox", { name: /Notes/ }));
+    const download = screen.getByRole("button", { name: /Download Backup/ });
+    await waitFor(() => expect(download).toHaveAttribute("aria-disabled", disabled));
+    await user.click(download);
+    expect(mockExportData.mock.calls.length).toBe(disabled === "true" ? 0 : 1);
+    expect(screen.queryByText(/^Nothing to back up/) !== null).toBe(disabled === "true");
+    expect(screen.queryByText(/^Connections only:/) !== null).toBe(disabled === "false");
+  });
+
+  it("offers a research-only preset that states what it leaves out", async () => {
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+    const preset = screen.getByRole("button", { name: "Research data only" });
+    expect(screen.getByRole("button", { name: "Everything" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(preset);
+    expect(preset).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("checkbox", { name: /Profile and progress/ })).not.toBeChecked();
+    expect(screen.getByText("Left out: your profile and progress; Projects and Milestones; feeds, focus history and API keys (never in a backup).")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Download Backup/ }));
+    await waitFor(() => expect(mockExportData).toHaveBeenCalled());
+    expect(mockExportData.mock.calls[0][0]).toMatchObject({ user: null, omitProfile: true, completeWorkspace: true, includeResearchGoals: true });
+  });
+
+  it("checks a copied file on the health tab without asking the workspace anything", async () => {
+    const backup = { metadata: { appName: "ResearchQuest", version: "1.0" }, notes: [{ id: "existing-n", markdown_body: "kept" }], papers: [], ideas: [], tasks: [], topics: [] };
+    const digest = await backupDigest(backup);
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+    await user.click(screen.getByRole("tab", { name: "Backup health" }));
+    const check = (notes: unknown[], integrity: object | undefined) => user.upload(
+      screen.getByLabelText("Backup file to check"),
+      new File([JSON.stringify({ ...backup, notes, metadata: { ...backup.metadata, integrity } })], "copy.json", { type: "application/json" }),
+    );
+    const saved = { algorithm: "SHA-256", digest };
+    await check(backup.notes, saved);
+    expect(await screen.findByText(/^Integrity check passed/)).toBeInTheDocument();
+    await check([{ id: "existing-n", markdown_body: "altered" }], saved);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Integrity check failed");
+    await check(backup.notes, undefined);
+    expect(await screen.findByText(/^Integrity cannot be checked/)).toBeInTheDocument();
+    expect(mockCount).not.toHaveBeenCalled();
+    expect(mockUpsert).not.toHaveBeenCalled();
   });
 });

@@ -46,3 +46,11 @@ test("an unknown hash on a cold load leaves the route usable without stealing fo
   await input.fill("Still usable");
   await expect(input).toHaveValue("Still usable");
 });
+
+test("a cold link to another section scrolls to its heading and focuses it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await gotoDemoView(page, "/dashboard#progress-heading");
+  const heading = page.locator("#progress-heading");
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 0.99 });
+});

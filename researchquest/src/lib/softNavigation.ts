@@ -129,6 +129,8 @@ export function shouldSoftNavigateAnchor(
   if (anchor.hasAttribute("download")) return null;
   // First-run demo CTA intentionally full-navigates after arming localStorage.
   if (anchor.hasAttribute("data-rq-demo-entry")) return null;
+  // The link's own handler decides when (and whether) to navigate.
+  if (anchor.hasAttribute("data-rq-self-navigate")) return null;
 
   const target = anchor.getAttribute("target");
   if (target && target !== "" && target !== "_self") return null;

@@ -1,5 +1,6 @@
 import { parseProjectBackupPair, PROJECT_BACKUP_APP, PROJECT_BACKUP_VERSION, type ResearchProjectBackupPair } from "./projectBackup";
 import { summarizeBackup } from "./backupHealth";
+import { backupDigest } from "./backupIntegrity";
 import { beginBackup, recordBackupDownload } from "../store/backupStore";
 import { readCompleteBackupSnapshot, readBackupGoals, readOwnedRows, readUnverifiedWorkspaceBackup } from "./backupRows";
 import { DEMO_USER_ID } from "../lib/demoData";
@@ -55,6 +56,8 @@ export interface ExportData {
     timestamp: string;
     appName: string;
     consistency?: "verified" | "unverified";
+    /** Accidental-corruption digest; see backupIntegrity. Older files have none. */
+    integrity?: { algorithm: "SHA-256"; digest: string };
     /** Which collections the user chose to include, with their row counts. */
     manifest?: BackupManifest;
   };
@@ -99,30 +102,55 @@ export type ExportDataInput = Omit<
 >;
 
 /**
+ * Every record type, read by the complete server reader. A copy without the
+ * profile is not a full backup, so it is never marked verified and never
+ * clears the reminder.
+ */
+async function exportSignedInWorkspace({ userId, profile, omitProfile, includeResearchGoals, manifestOptions, onStep }: {
+  userId: string;
+  profile: ExportData["user"];
+  omitProfile: boolean;
+  includeResearchGoals: boolean;
+  manifestOptions: { included: Partial<Record<ManifestKey, boolean>> };
+  onStep?: () => void;
+}) {
+  const withProfile = !omitProfile;
+  const scoped = <T extends { user: ExportData["user"] }>(rows: T) => withProfile ? rows : { ...rows, user: null };
+  const started = beginBackup(userId);
+  // Project data can survive a UI rollback or be restored with editing off.
+  // Only the inclusive atomic snapshot can verify a complete workspace copy.
+  const snapshot = await readCompleteBackupSnapshot(userId, withProfile);
+  if (!snapshot || (includeResearchGoals && snapshot.researchGoals === undefined)) {
+    const rows = snapshot
+      ?? (withProfile ? await readCompleteBackupSnapshot(userId) : null)
+      // The reader checks the rows belong to this account; the stub is dropped by scoped().
+      ?? await readUnverifiedWorkspaceBackup(userId, profile ?? { id: userId } as UserProfile);
+    const goals = includeResearchGoals && rows.researchGoals === undefined ? await readBackupGoals(userId) : null;
+    onStep?.();
+    const health = await downloadBackup(scoped({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }), { requireRestorable: true, unverified: true, ...manifestOptions });
+    return { unverified: true, health };
+  }
+  onStep?.();
+  const health = await downloadBackup(scoped(snapshot), { requireRestorable: true, verified: withProfile, ...manifestOptions });
+  if (withProfile) recordBackupDownload(userId, started);
+  return { unverified: false, health };
+}
+
+/**
  * Builds a full backup JSON and triggers download, including topic junction rows.
  */
 export const UNVERIFIED_BACKUP_NOTICE =
   "Backup download started. A full snapshot is unavailable, so this copy may be incomplete. Your reminder was not cleared.";
 
-export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean; included?: Partial<Record<ManifestKey, boolean>> }) {
-  const { userId, completeWorkspace, includeResearchGoals = false, included, ...entityPayload } = input;
+export async function exportData(input: ExportDataInput & { userId: string; completeWorkspace?: boolean; includeResearchGoals?: boolean; included?: Partial<Record<ManifestKey, boolean>>; omitProfile?: boolean; onStep?: () => void }) {
+  // onStep fires once, when every read has finished and the file is next.
+  const { userId, completeWorkspace, includeResearchGoals = false, included, omitProfile = false, onStep, ...entityPayload } = input;
   const manifestOptions = { included: { ...included, researchGoals: includeResearchGoals } };
+  // completeWorkspace means every record type. omitProfile leaves the profile
+  // out, and with it Projects and Milestones: the file format ties that pair to
+  // the profile's account.
   if (completeWorkspace && userId !== DEMO_USER_ID) {
-    const started = beginBackup(userId);
-    // Project data can survive a UI rollback or be restored with editing off.
-    // Only the inclusive atomic snapshot can verify a complete workspace copy.
-    const snapshot = await readCompleteBackupSnapshot(userId, true);
-    if (!snapshot || (includeResearchGoals && snapshot.researchGoals === undefined)) {
-      const rows = snapshot
-        ?? await readCompleteBackupSnapshot(userId)
-        ?? await readUnverifiedWorkspaceBackup(userId, entityPayload.user);
-      const goals = includeResearchGoals && rows.researchGoals === undefined ? await readBackupGoals(userId) : null;
-      const health = downloadBackup({ ...rows, ...(goals === null ? {} : { researchGoals: goals }) }, { requireRestorable: true, unverified: true, ...manifestOptions });
-      return { unverified: true, health };
-    }
-    const health = downloadBackup(snapshot, { requireRestorable: true, verified: true, ...manifestOptions });
-    recordBackupDownload(userId, started);
-    return { unverified: false, health };
+    return exportSignedInWorkspace({ userId, profile: entityPayload.user, omitProfile, includeResearchGoals, manifestOptions, onStep });
   }
 
   const [topicNotesRes, topicPapersRes, topicIdeasRes, quests, researchGoals] = await Promise.all([
@@ -142,11 +170,12 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
     throw new Error(`Could not read your topic connections (${failed.map(([table]) => table).join(", ")}). No backup was downloaded. Try again.`);
   }
 
+  onStep?.();
   const topicIds = new Set(input.topics.map(({ id }) => id));
   const unverified = includeResearchGoals && researchGoals === null;
-  const demoPair = completeWorkspace && userId === DEMO_USER_ID && isDemoMode
+  const demoPair = completeWorkspace && !omitProfile && userId === DEMO_USER_ID && isDemoMode
     ? readDemoProjectBackupPair() : null;
-  const health = downloadBackup({
+  const health = await downloadBackup({
     ...entityPayload,
     ...(demoPair ? { researchProjects: demoPair.researchProjects, researchMilestones: demoPair.researchMilestones } : {}),
     ...(researchGoals === null ? {} : { researchGoals }),
@@ -167,7 +196,7 @@ export function buildManifest(data: Omit<ExportData, "metadata">, included: Part
   })) as BackupManifest;
 }
 
-export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false, unverified = false, verified = false, included }: { requireRestorable?: boolean; unverified?: boolean; verified?: boolean; included?: Partial<Record<ManifestKey, boolean>> } = {}) {
+export async function downloadBackup(data: Omit<ExportData, "metadata">, { requireRestorable = false, unverified = false, verified = false, included }: { requireRestorable?: boolean; unverified?: boolean; verified?: boolean; included?: Partial<Record<ManifestKey, boolean>> } = {}) {
   const projectPair = data.researchProjects === undefined && data.researchMilestones === undefined
     ? null : parseProjectBackupPair(data as unknown as Record<string, unknown>, data.user?.id);
   const exportPayload: ExportData = {
@@ -192,6 +221,8 @@ export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRest
     ...(projectPair ? { researchProjects: projectPair.researchProjects, researchMilestones: projectPair.researchMilestones } : {}),
   };
 
+  await addDigest(exportPayload);
+
   const jsonString = requireRestorable ? JSON.stringify(exportPayload) : JSON.stringify(exportPayload, null, 2);
   const dateStr = new Date().toISOString().split("T")[0];
   const filename = `researchquest_backup${projectPair ? "_projects" : ""}${unverified ? "_unverified" : ""}_${dateStr}.json`;
@@ -201,7 +232,24 @@ export function downloadBackup(data: Omit<ExportData, "metadata">, { requireRest
     throw new Error(`This backup exceeds the ${MAX_FILE_SIZE_BYTES / (1024 * 1024)} MiB restore limit. Keep your original workspace for full recovery. Choosing fewer record types creates a partial backup and may omit linked records.`);
   }
   downloadFile(blob, filename, "application/json");
-  return summarizeBackup(exportPayload);
+  return { ...summarizeBackup(exportPayload), totals: backupTotals(exportPayload) };
+}
+
+async function addDigest(payload: ExportData) {
+  // Hash what will be read back: JSON drops undefined values and applies toJSON.
+  const digest = await backupDigest(JSON.parse(JSON.stringify(payload)) as ExportData);
+  if (digest) payload.metadata.integrity = { algorithm: "SHA-256", digest };
+}
+
+/** What is in a finished backup file, counted from the rows written to it. */
+function backupTotals(data: ExportData) {
+  return {
+    records: MANIFEST_KEYS.reduce((sum, key) => sum + (data[key]?.length ?? 0), 0),
+    connections: data.topicNotes.length + data.topicPapers.length + data.topicIdeas.length,
+    quests: data.topicQuests?.length ?? 0,
+    projects: data.researchProjects?.length ?? 0,
+    milestones: data.researchMilestones?.length ?? 0,
+  };
 }
 
 export function convertPapersToMarkdown(papers: Paper[]): string {

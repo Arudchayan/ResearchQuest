@@ -16,6 +16,8 @@ function Harness() {
       setCitationPickerOpen={vi.fn()}
       handleExport={vi.fn()}
       handlePrint={vi.fn()}
+      handleFind={vi.fn()}
+      insertCodeBlock={vi.fn()}
       isZenMode={false}
       toggleZenMode={vi.fn()}
       viewMode={viewMode}

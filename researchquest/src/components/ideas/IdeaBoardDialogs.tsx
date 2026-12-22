@@ -1,9 +1,11 @@
 import { useRef, useState } from "react";
 import { ArrowLeft, X } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
-import type { Idea } from "../../types/database";
+import type { Idea, IdeaStage } from "../../types/database";
+import { IDEA_STAGES } from "./ideaStages";
+import { IdeaFieldLimit } from "./IdeaFieldLimit";
+import { IDEA_DESCRIPTION_MAX_LENGTH, IDEA_TITLE_MAX_LENGTH } from "../../lib/ideaLimits";
 import { IdeaDetailView } from "../entities/IdeaDetailView";
-import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import type { IdeaBoardActions } from "./useIdeaBoardActions";
@@ -115,21 +117,26 @@ export function IdeaBoardCreateDialog({
 }: CreateDialogProps) {
   const [newIdeaTitle, setNewIdeaTitle] = useState("");
   const [newIdeaDesc, setNewIdeaDesc] = useState("");
-  const [isTitleFocused, setIsTitleFocused] = useState(false);
+  const [newIdeaStage, setNewIdeaStage] = useState<IdeaStage>("Seed");
   const [isCreating, setIsCreating] = useState(false);
 
+  const overLimit =
+    newIdeaTitle.trim().length > IDEA_TITLE_MAX_LENGTH ||
+    newIdeaDesc.trim().length > IDEA_DESCRIPTION_MAX_LENGTH;
+
   const handleCreate = async () => {
-    if (!newIdeaTitle.trim() || isCreating) return;
+    if (!newIdeaTitle.trim() || overLimit || isCreating) return;
     setIsCreating(true);
     try {
       const idea = await createIdea({
         title: newIdeaTitle,
         description: newIdeaDesc,
-        stage: "Seed",
+        stage: newIdeaStage,
       });
       if (idea) {
         setNewIdeaTitle("");
         setNewIdeaDesc("");
+        setNewIdeaStage("Seed");
         setIsCreateDialogOpen(false);
       }
     } finally {
@@ -171,24 +178,15 @@ export function IdeaBoardCreateDialog({
                 placeholder="e.g. Quantum Entanglement in Biology"
                 value={newIdeaTitle}
                 onChange={(e) => setNewIdeaTitle(e.target.value)}
-                onFocus={() => setIsTitleFocused(true)}
-                onBlur={() => setIsTitleFocused(false)}
-                maxLength={255}
+                aria-describedby="create-idea-title-limit"
+                aria-invalid={newIdeaTitle.trim().length > IDEA_TITLE_MAX_LENGTH}
                 disabled={isCreating}
               />
-              <div className="flex justify-end h-5 mt-1">
-                {/* Keep the node mounted: removing it while focus moves makes the
-                    dialog focus trap pull focus back to the wrapper on Tab. */}
-                <span
-                  aria-hidden={!isTitleFocused || undefined}
-                  className={cn(
-                    "text-caption text-text-tertiary",
-                    !isTitleFocused && "invisible",
-                  )}
-                >
-                  {newIdeaTitle.length}/255
-                </span>
-              </div>
+              <IdeaFieldLimit
+                id="create-idea-title-limit"
+                value={newIdeaTitle}
+                max={IDEA_TITLE_MAX_LENGTH}
+              />
             </div>
             <div>
               <label
@@ -203,9 +201,36 @@ export function IdeaBoardCreateDialog({
                 placeholder="Briefly describe your hypothesis..."
                 value={newIdeaDesc}
                 onChange={(e) => setNewIdeaDesc(e.target.value)}
-                maxLength={5000}
+                aria-describedby="create-idea-description-limit"
+                aria-invalid={newIdeaDesc.trim().length > IDEA_DESCRIPTION_MAX_LENGTH}
                 disabled={isCreating}
               />
+              <IdeaFieldLimit
+                id="create-idea-description-limit"
+                value={newIdeaDesc}
+                max={IDEA_DESCRIPTION_MAX_LENGTH}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="create-idea-stage"
+                className="mb-1 block text-small font-medium text-text-primary"
+              >
+                Starting stage (optional)
+              </label>
+              <select
+                id="create-idea-stage"
+                value={newIdeaStage}
+                onChange={(e) => setNewIdeaStage(e.target.value as IdeaStage)}
+                disabled={isCreating}
+                className="w-full rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-body text-text-primary outline-hidden focus:ring-2 focus:ring-focus disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {IDEA_STAGES.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="flex justify-end gap-3 pt-2">
               <Button
@@ -218,7 +243,7 @@ export function IdeaBoardCreateDialog({
               </Button>
               <Button
                 type="submit"
-                disabled={!newIdeaTitle.trim() || isCreating}
+                disabled={!newIdeaTitle.trim() || overLimit || isCreating}
               >
                 {isCreating ? "Creating…" : "Create Idea"}
               </Button>
