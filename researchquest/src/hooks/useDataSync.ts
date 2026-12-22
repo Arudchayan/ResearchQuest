@@ -9,6 +9,7 @@ import {
   DELETION_STORAGE_PREFIX,
 } from "../lib/idbCache";
 import { createLibraryList, type LibraryRow } from "../lib/libraryList";
+import { afterGap, GAP_AWARE_CHANNEL } from "../lib/realtimeGap";
 import { useLibraryPagingStore } from "../store/libraryPagingStore";
 import { useLibraryStore } from "../store/libraryStore";
 import { useShellStore } from "../store/shellStore";
@@ -210,18 +211,6 @@ export function useDataSync(userId: string | undefined) {
         pendingDebounceTimers.add(timer);
       };
     };
-    // Changes made while a channel was down are never replayed, so refetch once
-    // it is back. The debounce keeps a flapping connection to one refetch.
-    const afterGap = (refetch: () => void) => {
-      let missed = false;
-      return (status: string) => {
-        if (status !== "SUBSCRIBED") missed = true;
-        else if (missed) {
-          missed = false;
-          refetch();
-        }
-      };
-    };
     for (const resource of LIBRARY_RESOURCES) {
       void lists[resource].refresh("initial");
     }
@@ -233,9 +222,7 @@ export function useDataSync(userId: string | undefined) {
       list: ReturnType<typeof createLibraryList<T>>,
     ) =>
       supabase
-        // Report SUBSCRIBED only once changes are streaming; otherwise a change
-        // could fall between the recovery read and the first event.
-        .channel(`${table}_realtime_sync_${userId}`, { config: { postgres_changes_options: { wait: true } } })
+        .channel(`${table}_realtime_sync_${userId}`, GAP_AWARE_CHANNEL)
         .on(
           "postgres_changes",
           {
