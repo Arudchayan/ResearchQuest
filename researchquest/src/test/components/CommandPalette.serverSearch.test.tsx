@@ -8,6 +8,7 @@ import {
   beforeAll,
   afterAll,
 } from "vitest";
+import { fullText } from "./fullText";
 import { CommandPalette } from "../../components/layout/CommandPalette";
 import { useAppStore } from "../../store/appStore";
 
@@ -239,16 +240,16 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
       );
     });
     await waitFor(() => {
-      expect(screen.getByText("Test Task")).toBeInTheDocument();
-      expect(screen.getByText("task excerpt")).toBeInTheDocument();
-      expect(screen.getByText("Test Topic")).toBeInTheDocument();
-      expect(screen.getByText("topic excerpt")).toBeInTheDocument();
+      expect(screen.getByText(fullText("Test Task"))).toBeInTheDocument();
+      expect(screen.getByText(fullText("task excerpt"))).toBeInTheDocument();
+      expect(screen.getByText(fullText("Test Topic"))).toBeInTheDocument();
+      expect(screen.getByText(fullText("topic excerpt"))).toBeInTheDocument();
       // Locally cached matches the response lacks stay searchable, once each.
-      expect(screen.getAllByText("Test Paper")).toHaveLength(1);
-      expect(screen.getAllByText("Test Note")).toHaveLength(1);
+      expect(screen.getAllByText(fullText("Test Paper"))).toHaveLength(1);
+      expect(screen.getAllByText(fullText("Test Note"))).toHaveLength(1);
     });
     // task-1 exists in both server rows and the client index: deduped to one.
-    expect(screen.getAllByText("Test Task")).toHaveLength(1);
+    expect(screen.getAllByText(fullText("Test Task"))).toHaveLength(1);
   });
 
   it("unions client task/topic extras when the server returns other types", async () => {
@@ -279,12 +280,12 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
     searchFor("Test");
 
     await waitFor(() => {
-      expect(screen.getByText("server note excerpt")).toBeInTheDocument();
+      expect(screen.getByText(fullText("server note excerpt"))).toBeInTheDocument();
     });
     // Union fallback intact: client task/topic matches join server rows.
     await waitFor(() => {
-      expect(screen.getByText("Test Task")).toBeInTheDocument();
-      expect(screen.getByText("Test Topic", { selector: "span" })).toBeInTheDocument();
+      expect(screen.getByText(fullText("Test Task"))).toBeInTheDocument();
+      expect(screen.getByText(fullText("Test Topic"))).toBeInTheDocument();
     });
   });
 
@@ -306,7 +307,7 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
     await openPalette();
     searchFor("neuroplasticity");
 
-    expect(await screen.findByText("An experiment on longitudinal neuroplasticity")).toBeVisible();
+    expect(await screen.findByText(fullText("An experiment on longitudinal neuroplasticity"))).toBeVisible();
     expect(screen.getByRole("option", { name: /Test Note/ })).toBeVisible();
     expect(screen.queryByText("No results found.")).not.toBeInTheDocument();
 

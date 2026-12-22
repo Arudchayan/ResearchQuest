@@ -1,11 +1,13 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
 } from "react";
-import { Command } from "cmdk";
+import { Command, defaultFilter } from "cmdk";
 import {
   FileText,
   BookOpen,
@@ -20,6 +22,8 @@ import {
   Database,
   Hash,
   Maximize2,
+  History,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAppStore } from "../../store/appStore";
@@ -30,6 +34,7 @@ import { useIdeas } from "../../hooks/useIdeas";
 import { useTasks } from "../../hooks/useTasks";
 import {
   findSavedPaperByDoi,
+  SEARCH_RESULT_LIMIT,
   serverSearch,
   type GlobalSearchRow,
   type GlobalSearchScope,
@@ -41,6 +46,13 @@ import { navigateToView } from "../../lib/softNavigation";
 import type { AppView } from "../../lib/router";
 import { libraryItems, planItems } from "./v2/navigation";
 import { normalizePhraseText, parseSearchQuery } from "../../lib/searchPhrases";
+import {
+  readRecentResults,
+  recordRecentResult,
+  writeRecentResults,
+} from "../../lib/paletteRecents";
+import { requestAddPaper } from "../../lib/paperShareTarget";
+import { highlightMatch } from "../../utils/highlight";
 import "./CommandPalette.css";
 
 type SearchEntryType = GlobalSearchRow["entity_type"];
@@ -95,8 +107,35 @@ function paperEntry(paper: Paper): SearchEntry {
   };
 }
 
-/** Client-side page size: ranking runs over the full collection BEFORE capping. */
-const SEARCH_PAGE_SIZE = 50;
+/** Rows listed for a query until "Show all"; ranking covers the full collection first. */
+const SEARCH_PAGE_SIZE = 20;
+/** Catalog rows listed before anything is typed. */
+const BROWSE_SIZE = 50;
+const SHOW_ALL_VALUE = "palette:show-all";
+/** Other words people use for a destination. Matched by cmdk only; never sent to search. */
+const COMMAND_KEYWORDS: Partial<Record<AppView, string[]>> = {
+  dashboard: ["home", "dashboard"],
+  tasks: ["todo", "checklist"],
+  focus: ["pomodoro", "timer"],
+  notes: ["notebook", "memo"],
+  papers: ["bibliography", "references", "citations"],
+  ideas: ["brainstorm", "hypotheses"],
+  topics: ["subjects", "themes"],
+  feeds: ["rss", "subscriptions"],
+  insights: ["analytics", "statistics"],
+};
+
+/**
+ * Result rows are already matched and ranked here. A constant score stops cmdk
+ * from re-sorting them by how their ids happen to resemble the query.
+ */
+const paletteFilter: typeof defaultFilter = (value, search, keywords) =>
+  value.startsWith("entity:") || value === SHOW_ALL_VALUE
+    ? 1
+    : defaultFilter(value, search, keywords);
+
+/** One palette create at a time, even across closing and reopening the palette. */
+let createInFlight = false;
 const GLOBAL_SEARCH_DEBOUNCE_MS = 250;
 const navigationItems = [...planItems, ...libraryItems];
 const searchIcons = {
@@ -189,6 +228,33 @@ function createNoteOptionValue(query: string) {
 /** Matches no option, so Enter does nothing until the user navigates. */
 const INERT_SELECTION = "palette:inert";
 
+/**
+ * cmdk 1.1.1 leaves the input's aria-activedescendant unset or stale when the
+ * selection is controlled, so mirror the highlighted option from the DOM.
+ */
+function useActiveDescendant() {
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!root) return;
+    const sync = () => {
+      const input = root.querySelector("[cmdk-input]");
+      const id = root.querySelector('[cmdk-item][aria-selected="true"]')?.id ?? null;
+      if (!input || input.getAttribute("aria-activedescendant") === id) return;
+      if (id) input.setAttribute("aria-activedescendant", id);
+      else input.removeAttribute("aria-activedescendant");
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(root, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["aria-selected", "aria-activedescendant"],
+    });
+    return () => observer.disconnect();
+  }, [root]);
+  return setRoot;
+}
+
 function usePaletteSelection(entries: SearchEntry[], query: string) {
   const [selectedValue, setSelectedValue] = useState("");
   const [selectionMoved, setSelectionMoved] = useState(false);
@@ -217,6 +283,10 @@ function usePaletteSelection(entries: SearchEntry[], query: string) {
       else if (next !== value) setInertTick((tick) => tick + 1);
     },
     reset: () => setSelectionMoved(false),
+    choose: (next: string) => {
+      setSelectedValue(next);
+      setSelectionMoved(true);
+    },
     onKeyDownCapture: (event: KeyboardEvent) => {
       if (!query || !isSelectionKey(event)) return;
       if (event.target instanceof Element && event.target.closest("[data-search-scope]")) return;
@@ -236,27 +306,40 @@ function usePaletteSelection(entries: SearchEntry[], query: string) {
   };
 }
 
-function SearchResultsGroup({ entries, onSelect }: {
+function SearchResultsGroup({
+  entries,
+  onSelect,
+  heading = "Search Results",
+  valuePrefix = "",
+  terms = [],
+  children,
+}: {
   entries: SearchEntry[];
   onSelect: (entry: SearchEntry) => void;
+  heading?: string;
+  valuePrefix?: string;
+  terms?: string[];
+  children?: ReactNode;
 }) {
   if (!entries.length) return null;
   return (
-    <Command.Group heading="Search Results" forceMount>
+    <Command.Group heading={heading} forceMount>
       {entries.map((entry) => {
         const { icon: Icon, className } = searchIcons[entry.type];
         return (
           <Command.Item
             key={`${entry.type}-${entry.item.id}`}
             onSelect={() => onSelect(entry)}
-            value={searchEntryValue(entry)}
+            value={valuePrefix + searchEntryValue(entry)}
             className="command-palette-result"
           >
             <Icon className={className} />
             <div className="flex min-w-0 flex-col">
-              <span>{entry.label}</span>
+              <span>{highlightMatch(entry.label, terms)}</span>
               {entry.snippet && (
-                <span className="command-palette-snippet">{entry.snippet}</span>
+                <span className="command-palette-snippet">
+                  {highlightMatch(entry.snippet, terms)}
+                </span>
               )}
               {entry.matched && (
                 <span className="command-palette-snippet">{MATCH_LABELS[entry.matched]}</span>
@@ -268,6 +351,7 @@ function SearchResultsGroup({ entries, onSelect }: {
           </Command.Item>
         );
       })}
+      {children}
     </Command.Group>
   );
 }
@@ -291,6 +375,10 @@ export function CommandPaletteIndex({
   const [recent, setRecent] = useState(false);
   const [yearFrom, setYearFrom] = useState("");
   const [yearTo, setYearTo] = useState("");
+  const [showAll, setShowAll] = useState(false);
+  const [creation, setCreation] = useState<{ type: SearchEntryType; failed: boolean } | null>(null);
+  const mounted = useRef(true);
+  const rootRef = useActiveDescendant();
   const [remote, setRemote] = useState<{
     userId: string;
     query: string;
@@ -327,6 +415,17 @@ export function CommandPaletteIndex({
   );
 
   const topicsArray = useMemo(() => Object.values(topics), [topics]);
+  const [recents, setRecents] = useState(() => (user?.id ? readRecentResults(user.id) : null));
+  const saveRecents = (next: string[] | null) => {
+    if (user?.id) writeRecentResults(user.id, next);
+    setRecents(next);
+  };
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // Fetch data for search (create* fns back the honest "New X" actions)
   const { notes, createNote } = useNotes(user?.id);
@@ -392,8 +491,6 @@ export function CommandPaletteIndex({
     onActionClose();
   };
 
-  // Honest "New X" actions: create the entity for real, then deep-link to it.
-  // (The crud hooks own their success/error toasts.)
   const openEntry = (type: SearchEntryType, item: { id: string }) => {
     const [select, view] = {
       note: [setSelectedNote, "notes"],
@@ -403,31 +500,50 @@ export function CommandPaletteIndex({
       topic: [setSelectedTopic, "topics"],
     }[type] as [(entity: never) => void, AppView];
     select(item as never);
-    navigateToView(view, `/${view}/${item.id}`);
+    if (navigateToView(view, `/${view}/${item.id}`) && userId) {
+      recordRecentResult(userId, `${type}:${item.id}`);
+    }
   };
 
   // Honest "New X" actions: create the entity for real, then deep-link to it.
-  // (The crud hooks own their success/error toasts.)
-  const handleCreateNote = async (title?: string) => {
-    const trimmed = title?.trim();
-    const created = await createNote({
-      ...(trimmed ? { title: trimmed } : {}),
-      markdown_body: trimmed ?? "",
-    });
-    if (created) openEntry("note", created);
-    onActionClose();
+  // The crud hooks own their toasts; a failure keeps the palette and the typed
+  // title so the same command can be activated again.
+  const runCreate = async (
+    type: SearchEntryType,
+    create: () => Promise<{ id: string } | null>,
+  ) => {
+    setCreation({ type, failed: false });
+    if (createInFlight) return;
+    createInFlight = true;
+    let created: { id: string } | null = null;
+    try {
+      created = await create();
+    } catch {
+      // Reported below, the same as a rejected write.
+    } finally {
+      createInFlight = false;
+    }
+    if (created) openEntry(type, created);
+    // A palette dismissed meanwhile must not close the one opened after it.
+    if (!mounted.current) return;
+    if (created) onActionClose();
+    else setCreation({ type, failed: true });
   };
 
-  const handleCreateIdea = async (title?: string) => {
-    const created = await createIdea({ title: title?.trim() || "Untitled Idea" });
-    if (created) openEntry("idea", created);
-    onActionClose();
-  };
+  const handleCreateNote = (title = "") =>
+    void runCreate("note", () =>
+      createNote({ ...(title ? { title } : {}), markdown_body: title }),
+    );
 
-  const handleCreateTask = async (title?: string) => {
-    const created = await createTask({ title: title?.trim() || "Untitled Task" });
-    if (created) openEntry("task", created);
-    onActionClose();
+  const handleCreateIdea = () =>
+    void runCreate("idea", () => createIdea({ title: "Untitled Idea" }));
+
+  const handleCreateTask = () =>
+    void runCreate("task", () => createTask({ title: "Untitled Task" }));
+
+  const handleAddPaper = () => {
+    handleNavigate("papers");
+    requestAddPaper();
   };
 
   const selectEntry = ({ type, item }: SearchEntry) => {
@@ -491,6 +607,7 @@ export function CommandPaletteIndex({
   };
 
   const changeScope = (apply: () => void) => {
+    setShowAll(false);
     setRemote(null);
     selection.reset();
     apply();
@@ -506,6 +623,8 @@ export function CommandPaletteIndex({
 
   const updateQuery = (next: string) => {
     if (next.trim() !== trimmedQuery) {
+      setShowAll(false);
+      setCreation((current) => (current?.failed ? null : current));
       setRemote(null);
       selection.reset();
     }
@@ -544,8 +663,8 @@ export function CommandPaletteIndex({
     })),
   ], [notes, papers, ideas, tasks, topicsArray, remotePaper]);
 
-  const searchEntries = useMemo(() => {
-    if (!trimmedQuery) return index.slice(0, SEARCH_PAGE_SIZE);
+  const matches = useMemo(() => {
+    if (!trimmedQuery) return index.slice(0, BROWSE_SIZE);
     const isExactDoi = (entry: SearchEntry) =>
       !!(doiQuery && entry.doi && normalizeDoi(entry.doi) === doiQuery);
     if (parsedQuery.unclosedQuote) return [];
@@ -564,15 +683,12 @@ export function CommandPaletteIndex({
       })
       .filter(({ score }) => score >= 0)
       .sort((a, b) => b.score - a.score)
-      .slice(0, SEARCH_PAGE_SIZE)
       .map(({ entry }) => entry);
     if (!serverRows) return clientEntries;
 
     const byKey = new Map(index.map(({ type, item }) => [`${type}:${item.id}`, item]));
-    const serverEntries = serverRows.slice(0, SEARCH_PAGE_SIZE).map((row) => {
-      const type = Object.prototype.hasOwnProperty.call(searchIcons, row.entity_type)
-        ? row.entity_type
-        : "note";
+    const serverEntries = serverRows.map((row) => {
+      const type = row.entity_type;
       return {
         type,
         item: byKey.get(`${type}:${row.entity_id}`) ?? { id: row.entity_id },
@@ -608,19 +724,71 @@ export function CommandPaletteIndex({
       const paperIds = new Set(clientEntries.filter(isExactDoi).map(({ item }) => item.id));
       const isDoiPaper = (entry: SearchEntry) =>
         entry.type === "paper" && paperIds.has(entry.item.id);
-      return [...merged.filter(isDoiPaper), ...merged.filter((entry) => !isDoiPaper(entry))]
-        .slice(0, SEARCH_PAGE_SIZE);
+      return [...merged.filter(isDoiPaper), ...merged.filter((entry) => !isDoiPaper(entry))];
     }
-    return merged.slice(0, SEARCH_PAGE_SIZE);
+    return merged;
   }, [index, serverRows, trimmedQuery, doiQuery, parsedQuery, scope, years.from, years.to, recent]);
+
+  // Totals are exact up to the limit; past it only "more than" is known.
+  const total = Math.min(matches.length, SEARCH_RESULT_LIMIT);
+  const searchEntries = useMemo(
+    () => trimmedQuery
+      ? matches.slice(0, showAll ? SEARCH_RESULT_LIMIT : SEARCH_PAGE_SIZE)
+      : matches,
+    [matches, trimmedQuery, showAll],
+  );
+  const recentEntries = !trimmedQuery && recents
+    ? recents.flatMap((key) => index.find(({ type, item }) => `${type}:${item.id}` === key) ?? [])
+    : [];
+  const terms = useMemo(() => trimmedQuery
+    ? [
+        parsedQuery.rest,
+        ...Array.from(trimmedQuery.matchAll(/"([^"]*)"/g), (match) => match[1]),
+        ...parsedQuery.rest.split(/\s+/).filter((token) => token.length > 1),
+      ]
+    : [], [trimmedQuery, parsedQuery]);
+
+  // One live region, so each settled state is announced once.
+  let status = "";
+  if (creation) {
+    status = creation.failed
+      ? `Could not create the ${creation.type}. Your text is kept; select the command again to retry.`
+      : `Creating ${creation.type}…`;
+  } else if (unclosedQuote) {
+    status = "Close the quotation mark to search for an exact phrase.";
+  } else if (searching) {
+    status = "Searching your workspace…";
+  } else if (trimmedQuery && total) {
+    const count = matches.length > SEARCH_RESULT_LIMIT ? `${total}+` : total;
+    status = `${count} ${total === 1 ? "result" : "results"}${scoped ? " in this scope" : ""}` +
+      (searchEntries.length < matches.length ? `, showing ${searchEntries.length}.` : ".");
+  }
 
   const selection = usePaletteSelection(searchEntries, trimmedQuery);
   const resultGroup = (
-    <SearchResultsGroup entries={searchEntries} onSelect={selectEntry} />
+    <SearchResultsGroup entries={searchEntries} onSelect={selectEntry} terms={terms}>
+      {!!trimmedQuery && total > searchEntries.length && (
+        <Command.Item
+          value={SHOW_ALL_VALUE}
+          onSelect={() => {
+            // Carry on from the first newly revealed result.
+            selection.choose(searchEntryValue(matches[searchEntries.length]));
+            setShowAll(true);
+          }}
+        >
+          <Search />
+          <span>
+            {matches.length > SEARCH_RESULT_LIMIT ? `Show first ${total} results` : `Show all ${total} results`}
+          </span>
+        </Command.Item>
+      )}
+    </SearchResultsGroup>
   );
 
   return (
       <Command.Dialog
+        ref={rootRef}
+        filter={paletteFilter}
         className="w-[calc(100vw-2rem)] max-w-xl"
         open
         onOpenChange={onOpenChange}
@@ -699,21 +867,13 @@ export function CommandPaletteIndex({
           </div>
         )}
 
-        {unclosedQuote && (
-          <div role="status" aria-live="polite" className="command-palette-snippet px-3 py-2">
-            Close the quotation mark to search for an exact phrase.
-          </div>
-        )}
-
-        {searching && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="command-palette-snippet px-3 py-2"
-          >
-            Searching your workspace…
-          </div>
-        )}
+        <div
+          role="status"
+          aria-live="polite"
+          className={status ? "command-palette-snippet command-palette-status" : "sr-only"}
+        >
+          {status}
+        </div>
 
         {limited && (
           <div
@@ -740,9 +900,27 @@ export function CommandPaletteIndex({
             </Command.Empty>
           )}
 
+          {recentEntries.length > 0 && (
+            <SearchResultsGroup
+              heading="Recent"
+              valuePrefix="recent:"
+              entries={recentEntries}
+              onSelect={selectEntry}
+            >
+              <Command.Item onSelect={() => saveRecents([])}>
+                <X />
+                <span>Clear recent results</span>
+              </Command.Item>
+            </SearchResultsGroup>
+          )}
+
           <Command.Group heading="Navigation">
             {navigationItems.map(({ id, label, icon: Icon }) => (
-              <Command.Item key={id} onSelect={() => handleNavigate(id)}>
+              <Command.Item
+                key={id}
+                keywords={COMMAND_KEYWORDS[id]}
+                onSelect={() => handleNavigate(id)}
+              >
                 <Icon />
                 <span>Go to {id === "focus" ? "Focus" : label}</span>
               </Command.Item>
@@ -750,22 +928,22 @@ export function CommandPaletteIndex({
           </Command.Group>
 
           <Command.Group heading="Actions">
-            <Command.Item onSelect={() => void handleCreateNote()}>
+            <Command.Item onSelect={() => handleCreateNote()}>
               <Plus />
               <span>New Note</span>
             </Command.Item>
 
-            <Command.Item onSelect={() => handleNavigate("papers")}>
+            <Command.Item onSelect={handleAddPaper}>
               <BookOpen />
-              <span>Go to Papers to add</span>
+              <span>Add Paper…</span>
             </Command.Item>
 
-            <Command.Item onSelect={() => void handleCreateIdea()}>
+            <Command.Item onSelect={handleCreateIdea}>
               <Plus />
               <span>New Idea</span>
             </Command.Item>
 
-            <Command.Item onSelect={() => void handleCreateTask()}>
+            <Command.Item onSelect={handleCreateTask}>
               <Plus />
               <span>New Task</span>
             </Command.Item>
@@ -778,10 +956,17 @@ export function CommandPaletteIndex({
             {trimmedQuery && (
               <Command.Item
                 value={createNoteOptionValue(trimmedQuery)}
-                onSelect={() => void handleCreateNote(trimmedQuery)}
+                onSelect={() => handleCreateNote(trimmedQuery)}
               >
                 <Plus />
                 <span>Create note &ldquo;{trimmedQuery}&rdquo;</span>
+              </Command.Item>
+            )}
+
+            {userId && (
+              <Command.Item onSelect={() => saveRecents(recents ? null : [])}>
+                <History />
+                <span>{recents ? "Stop remembering" : "Remember"} recent results</span>
               </Command.Item>
             )}
 

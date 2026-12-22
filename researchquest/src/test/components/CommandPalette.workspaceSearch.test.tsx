@@ -281,7 +281,11 @@ describe("CommandPalette workspace search", () => {
     await waitFor(() =>
       expect(screen.queryByText("Searching your workspace…")).not.toBeInTheDocument(),
     );
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    // The live region empties: there is nothing left to announce.
+    await waitFor(() =>
+      expect(screen.getAllByRole("status").map((status) => status.textContent))
+        .toEqual([""]),
+    );
   });
 
   it("labels degraded results as limited and retries a failed search", async () => {

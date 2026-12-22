@@ -15,7 +15,7 @@ import { CollectionExportMenu } from "../ui/CollectionExportMenu";
 import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { usePapers } from "../../hooks/usePapers";
-import { takePaperShare, type PaperShareDraft } from "../../lib/paperShareTarget";
+import { subscribeAddPaper, takePaperShare, type PaperShareDraft } from "../../lib/paperShareTarget";
 import { AddPaperView } from "../entities/AddPaperView";
 import { PaperDetailView } from "../entities/PaperDetailView";
 import { PaperCard } from "./PaperCard";
@@ -112,6 +112,7 @@ export function PapersView() {
       setIsAddDialogOpen(true);
     }
   }, []);
+  useEffect(() => subscribeAddPaper(() => setIsAddDialogOpen(true)), []);
   const changeAddDialog = (open: boolean) => {
     if (!open) setShareDraft(undefined);
     setIsAddDialogOpen(open);
