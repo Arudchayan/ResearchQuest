@@ -1,6 +1,7 @@
 /**
  * Production fetch-paper: resolves a DOI via the Crossref public API and returns
  * title, authors, abstract, publication year, container (journal), DOI, and URLs.
+ * arXiv DOIs (10.48550/arXiv.*) are registered with DataCite, so those are read there.
  * Non-DOI identifiers are not implemented; extend before calling this production-ready for broader search.
  */
 import type { EdgePaperDependencies } from "../_shared/edge-paper-dependencies.ts";
@@ -99,8 +100,11 @@ function buildCorsHeaders(req: Request, readEnv: EdgePaperDependencies["readEnv"
  * is worth retrying, "invalid" is an answer this function cannot read.
  */
 class ProviderFailure extends Error {
-  constructor(readonly kind: "unavailable" | "invalid") {
-    super(`Crossref response ${kind}`);
+  constructor(
+    readonly kind: "unavailable" | "invalid",
+    readonly provider = "Crossref",
+  ) {
+    super(`${provider} response ${kind}`);
   }
 }
 
@@ -108,18 +112,19 @@ const PROVIDER_FAILURES = {
   unavailable: {
     status: 503,
     code: "PROVIDER_UNAVAILABLE",
-    message: "Crossref is unavailable right now. Try again in a few minutes.",
+    message: "is unavailable right now. Try again in a few minutes.",
   },
   invalid: {
     status: 502,
     code: "PROVIDER_INVALID_RESPONSE",
-    message: "Crossref returned a response that could not be read. Try again later.",
+    message: "returned a response that could not be read. Try again later.",
   },
 };
 
-async function fetchCrossref(
+async function fetchProvider(
   fetch: typeof globalThis.fetch,
   url: string,
+  provider = "Crossref",
 ): Promise<Response> {
   try {
     return await fetch(url, {
@@ -130,17 +135,17 @@ async function fetchCrossref(
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
     });
   } catch (_error) {
-    throw new ProviderFailure("unavailable");
+    throw new ProviderFailure("unavailable", provider);
   }
 }
 
-async function readCrossrefJson<T>(response: Response): Promise<T> {
+async function readJson<T>(response: Response, provider = "Crossref"): Promise<T> {
   try {
     return await readProviderJson<T>(response);
   } catch (error) {
     const timedOut = error instanceof DOMException &&
       (error.name === "TimeoutError" || error.name === "AbortError");
-    throw new ProviderFailure(timedOut ? "unavailable" : "invalid");
+    throw new ProviderFailure(timedOut ? "unavailable" : "invalid", provider);
   }
 }
 
@@ -260,6 +265,56 @@ function formatCrossrefWork(work: CrossrefWork | null | undefined) {
   };
 }
 
+interface DataCiteWork {
+  doi?: string;
+  titles?: { title?: string }[];
+  creators?: {
+    name?: string;
+    givenName?: string;
+    familyName?: string;
+    nameType?: string;
+  }[];
+  descriptions?: { description?: string; descriptionType?: string }[];
+  publicationYear?: number;
+}
+
+/** An arXiv record in the same shape as a Crossref one. */
+async function fetchArxivWork(fetch: typeof globalThis.fetch, doi: string) {
+  const response = await fetchProvider(
+    fetch,
+    `https://api.datacite.org/dois/${encodeURIComponent(doi)}`,
+    "DataCite",
+  );
+  if (response.status === 404) return null;
+  if (!response.ok) throw new ProviderFailure("unavailable", "DataCite");
+  const body = await readJson<{ data?: { attributes?: DataCiteWork } }>(response, "DataCite");
+  const work = body?.data?.attributes;
+  const title = work?.titles?.[0]?.title;
+  if (!work || !title) throw new ProviderFailure("invalid", "DataCite");
+  // A response without the work's own DOI cannot be verified.
+  if (!work.doi || normalizeDoi(work.doi) !== doi) return null;
+  const year = work.publicationYear;
+  return {
+    ...formatCrossrefWork({
+      DOI: work.doi,
+      title: [title],
+      published: year ? { "date-parts": [[year]] } : undefined,
+      "container-title": ["arXiv"],
+      publisher: "arXiv",
+      type: "preprint",
+    }),
+    authors: (work.creators ?? []).map((creator) => {
+      const { givenName: given, familyName: family, name, nameType } = creator;
+      // A personal name without parts is already "Family, Given".
+      if (!family && nameType !== "Organizational" && name?.includes(",")) return name;
+      return authorName({ given, family, name });
+    }),
+    abstract: normalizeAbstract(
+      work.descriptions?.find((item) => item.descriptionType === "Abstract")?.description,
+    ),
+  };
+}
+
 function jsonResponse(body: unknown, status: number, corsHeaders: HeadersInit) {
   return new Response(JSON.stringify(body), {
     status,
@@ -358,8 +413,16 @@ export async function handleFetchPaper(
           corsHeaders,
         );
       }
+      if (requestedDoi.startsWith("10.48550/arxiv.")) {
+        const arxiv = await fetchArxivWork(fetch, requestedDoi);
+        return arxiv ? jsonResponse({ data: arxiv }, 200, corsHeaders) : jsonResponse(
+          { error: { code: "NOT_FOUND", message: "Paper not found" } },
+          404,
+          corsHeaders,
+        );
+      }
       const crossrefUrl = `https://api.crossref.org/works/${encodeURIComponent(requestedDoi)}`;
-      const response = await fetchCrossref(fetch, crossrefUrl);
+      const response = await fetchProvider(fetch, crossrefUrl);
 
       if (response.status === 404) {
         return jsonResponse(
@@ -370,7 +433,7 @@ export async function handleFetchPaper(
       }
       if (!response.ok) throw new ProviderFailure("unavailable");
 
-      const data = await readCrossrefJson<{ message?: CrossrefWork }>(response);
+      const data = await readJson<{ message?: CrossrefWork }>(response);
       if (!data?.message || typeof data.message !== "object") throw new ProviderFailure("invalid");
       const paper = formatCrossrefWork(data?.message);
       // A provider response without the work's own DOI cannot be verified.
@@ -435,10 +498,10 @@ export async function handleFetchPaper(
       }
 
       const crossrefUrl = `https://api.crossref.org/works?${params.toString()}`;
-      const response = await fetchCrossref(fetch, crossrefUrl);
+      const response = await fetchProvider(fetch, crossrefUrl);
       if (!response.ok) throw new ProviderFailure("unavailable");
 
-      const data = await readCrossrefJson<{
+      const data = await readJson<{
         message?: { items?: CrossrefWork[]; "total-results"?: number };
       }>(response);
       // A body without a result list is not an empty result.
@@ -462,7 +525,11 @@ export async function handleFetchPaper(
   } catch (error) {
     if (error instanceof ProviderFailure) {
       const { status, code, message } = PROVIDER_FAILURES[error.kind];
-      return jsonResponse({ error: { code, message } }, status, corsHeaders);
+      return jsonResponse(
+        { error: { code, message: `${error.provider} ${message}` } },
+        status,
+        corsHeaders,
+      );
     }
     return jsonResponse(
       {
