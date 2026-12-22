@@ -785,6 +785,7 @@ class DemoQuery {
 
   private execute(): QueryResult {
     if (this.tableName === "ideas" ||
+      (this.tableName === "tasks" && this.operation === "update" && typeof this.updatePatch.completed === "boolean") ||
       (this.tableName === "research_projects" && this.operation === "update") ||
       (this.tableName === "research_milestones" && this.operation !== "read")) {
       // Read the latest saved rows before persisting a whole demo snapshot.
