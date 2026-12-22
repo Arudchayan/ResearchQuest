@@ -4,6 +4,7 @@ import {
   type DeepResearchPaper,
   type ResearchSort,
   evidenceBasis,
+  paperMeta,
   sortSources,
 } from "../../utils/deepResearch";
 
@@ -20,15 +21,8 @@ function Title({ paper }: { paper: DeepResearchPaper }) {
   );
 }
 
-function meta(paper: DeepResearchPaper): string {
-  return [
-    paper.authors.slice(0, 3).join(", "),
-    paper.year,
-    paper.citationCount != null ? `${paper.citationCount} citations` : null,
-  ]
-    .filter((part) => part !== null && part !== "")
-    .join(" · ");
-}
+const meta = (paper: DeepResearchPaper) =>
+  [...paperMeta(paper, 3), ...(paper.abstract ? [] : ["no abstract"])].join(" · ");
 
 export function ScreeningList({
   papers,

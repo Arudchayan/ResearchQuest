@@ -121,6 +121,15 @@ export function sortSources(papers: DeepResearchPaper[], sort: ResearchSort): De
   return [...papers].sort((a, b) => value(b) - value(a));
 }
 
+/** Authors, year and citations, naming what the provider did not report. */
+export function paperMeta(paper: DeepResearchPaper, maxAuthors: number): string[] {
+  return [
+    paper.authors.slice(0, maxAuthors).join(", ") || "unknown authors",
+    paper.year ? String(paper.year) : "year unknown",
+    paper.citationCount != null ? `${paper.citationCount} citations` : "citations unknown",
+  ];
+}
+
 /** What an AI summary of these papers can rest on: abstract excerpts, never full texts. */
 export function evidenceBasis(papers: DeepResearchPaper[]): string {
   const count = (status: DeepResearchPaper["abstractStatus"]) =>
@@ -149,13 +158,7 @@ export function formatDeepResearchBlock(result: DeepResearchData): string {
     : [result.summary];
 
   const sourceLines = papers.map((p) => {
-    const authors = p.authors.slice(0, 2).join(", ");
-    const meta = [
-      p.year,
-      p.citationCount != null ? `${p.citationCount} citations` : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    const [authors, year, citations] = paperMeta(p, 2);
     const role =
       p.usedForSynthesis === undefined
         ? ""
@@ -163,7 +166,7 @@ export function formatDeepResearchBlock(result: DeepResearchData): string {
           ? " — used for synthesis"
           : " — returned by search, not used for synthesis";
     const label = p.id ? `[${p.id}] ` : "";
-    return `- ${label}"${p.title}"${authors ? ` — ${authors}` : ""}${meta ? ` (${meta})` : ""}${role}${p.url ? ` ${p.url}` : ""}`;
+    return `- ${label}"${p.title}" — ${authors} (${year} · ${citations})${role}${p.url ? ` ${p.url}` : ""}`;
   });
 
   const excluded = result.screening ? result.screening.returned - papers.length : 0;

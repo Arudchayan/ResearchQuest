@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IdeaDetailView } from "../../components/entities/IdeaDetailView";
 import { TooltipProvider } from "../../components/ui/tooltip";
@@ -373,6 +373,29 @@ describe("IdeaDetailView deep research", () => {
     expect(order()).toEqual(["S3", "S2", "S4", "S1"]);
     await userEvent.click(screen.getByRole("button", { name: "Synthesize 2 selected" }));
     expect(invoke.mock.calls[1][1].body.sources.map((s: { id: string }) => s.id)).toEqual(["S1", "S4"]);
+  });
+
+  it("keeps every sparsely described source and names what is unknown", async () => {
+    const base = { abstract: "Text", url: null };
+    invoke.mockResolvedValue(searchResponse({ papers: [
+      { ...base, id: "S1", title: "Described", authors: ["Ada"], year: 2022, citationCount: 7 },
+      { ...base, id: "S2", title: "Uncited", authors: ["Bo"], year: 2023, citationCount: 0 },
+      { ...base, id: "S3", title: "Bare", authors: [], year: null, citationCount: null, abstract: null },
+    ] }));
+    renderIdea("Original");
+    await startSearch();
+    const rows = within(await screen.findByRole("list", { name: "Search results" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent("Ada · 2022 · 7 citations");
+    expect(rows[1]).toHaveTextContent("0 citations");
+    expect(rows[2]).toHaveTextContent("unknown authors · year unknown · citations unknown · no abstract");
+
+    await userEvent.click(screen.getByRole("button", { name: "Save source list" }));
+    await waitFor(() => expect(appendResearch).toHaveBeenCalled());
+    const saved = appendResearch.mock.calls[0][1] as string;
+    expect(saved).toContain('[S2] "Uncited" — Bo (2023 · 0 citations)');
+    expect(saved).toContain('[S3] "Bare" — unknown authors (year unknown · citations unknown)');
+    expect(saved + rows.map((row) => row.textContent).join(" ")).not.toMatch(/\bnull\b|undefined/);
   });
 });
 
