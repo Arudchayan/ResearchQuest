@@ -10,6 +10,7 @@
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
+import { beginSave, endSave } from "../lib/rowRevisions";
 import { awardXP, notifyGamificationResult } from "../utils/gamification";
 import { sortByUpdatedAt } from "../utils/sort";
 import { dedupeById } from "../utils/collections";
@@ -28,6 +29,8 @@ export interface CrudError {
 export interface CrudResult<T> {
   data: T | null;
   error: CrudError | null;
+  /** The saved row's `updated_at` when the row itself is not returned. */
+  revision?: string;
 }
 
 /**
@@ -354,12 +357,13 @@ export function useEntityCrud<
       if (!cfg.updateReturnsData) {
         // Ask for the affected ids: an update that matched no row (deleted
         // elsewhere, or not this user's) must not report success (#1515).
-        const res = await chain.select("id");
+        // The revision replaces this device's clock on the visible row.
+        const res = await chain.select("id,updated_at");
         if (res.error) return { data: null, error: res.error };
         if (!Array.isArray(res.data) || res.data.length === 0) {
           return { data: null, error: missingRowError(cfg.entityLabel) };
         }
-        return { data: null, error: null };
+        return { data: null, error: null, revision: res.data[0].updated_at };
       }
       const res = await chain.select().single();
       return { data: res.data ?? null, error: res.error };
@@ -520,9 +524,11 @@ export function useEntityCrud<
       trackers.set(id, tracker);
       const seq = ++tracker.latest;
       tracker.pending += 1;
+      beginSave(id);
       const settle = () => {
         tracker.pending -= 1;
         if (tracker.pending === 0 && trackers.get(id) === tracker) trackers.delete(id);
+        endSave(id);
       };
 
       let merged: T | null = null;
@@ -535,7 +541,9 @@ export function useEntityCrud<
       const before = current as unknown as Record<string, unknown> | null;
       const optimistic = merged as unknown as Record<string, unknown> | null;
       const fields = optimistic && before
-        ? Object.keys(optimistic).filter((key) => repeated.has(key) || !Object.is(optimistic[key], before[key]))
+        ? Object.keys(optimistic)
+          // Two edits can share a millisecond, but each save has its own revision.
+          .filter((key) => key === "updated_at" || repeated.has(key) || !Object.is(optimistic[key], before[key]))
         : [];
       for (const key of fields) {
         let field = tracker.fields.get(key);
@@ -553,7 +561,7 @@ export function useEntityCrud<
         }
         return newest.value;
       };
-      const reconcile = (succeeded: boolean, confirmed?: T | null) => {
+      const reconcile = (succeeded: boolean, confirmed?: T | null, revision?: string) => {
         const fresh = currentItems();
         const target = fresh.find((item) => item.id === id);
         const record = target as unknown as Record<string, unknown> | undefined;
@@ -569,7 +577,9 @@ export function useEntityCrud<
           const sent = field.optimistic.get(seq);
           field.optimistic.delete(seq);
           if (succeeded && seq > field.confirmed.seq) {
-            field.confirmed = { seq, value: response && Object.prototype.hasOwnProperty.call(response, key) ? response[key] : sent };
+            field.confirmed = { seq, value: response && Object.prototype.hasOwnProperty.call(response, key)
+              ? response[key]
+              : key === "updated_at" && revision ? revision : sent };
           }
           const value = visible(field);
           if (next === confirmed || !record || !Object.is(record[key], previous) || Object.is(previous, value)) continue;
@@ -606,7 +616,7 @@ export function useEntityCrud<
       try {
         result = await (cfg.update ?? updatePrimitive)(id, payload);
         const error = result.error ?? (cfg.updateReturnsData && !result.data ? missingRowError(cfg.entityLabel) : null);
-        reconcile(!error, !error && cfg.updateReturnsData ? result.data : null);
+        reconcile(!error, !error && cfg.updateReturnsData ? result.data : null, result.revision);
         if (error) {
           handleError("update", error);
           if (!current) cfg.onSnapshotMissing?.(setError);
@@ -726,7 +736,8 @@ export function useEntityCrud<
       const payload = {
         ...entity,
         user_id: cfg.userId,
-        updated_at: new Date().toISOString(),
+        // The database stamps the revision; this device's clock may run ahead.
+        updated_at: undefined,
       };
       const result = await (cfg.restore ?? restorePrimitive)(payload);
       if (result.error) {
