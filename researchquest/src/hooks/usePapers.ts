@@ -364,9 +364,14 @@ const CREATE_FAIL_REASON_MESSAGE: Record<
   "doi-invalid": "Invalid DOI format. Expected e.g. 10.1038/nature12373.",
 };
 
+/** `silent`: the caller reports the outcome itself (a change to many papers). */
+export interface PaperUpdateOptions {
+  silent?: boolean;
+}
+
 export function usePapers(userId: string | undefined) {
 
-  const crud = useEntityCrud<Paper, PaperDraft>({
+  const crud = useEntityCrud<Paper, PaperDraft, PaperUpdateOptions>({
     userId,
     items: selectPapers,
     setItems: selectSetPapers,
@@ -380,7 +385,7 @@ export function usePapers(userId: string | undefined) {
     updateReturnsData: true,
     clientAssignedId: true,
     resyncSelectedOnDeleteRevert: true,
-    onError: (op, err, setError) => {
+    onError: (op, err, setError, options) => {
       if (
         op === "create" &&
         err?.message === "This paper (DOI) is already in your library"
@@ -395,6 +400,7 @@ export function usePapers(userId: string | undefined) {
         toast.error(`Failed to add paper: ${message}`, { duration: 5000 });
       } else if (op === "update") {
         setError(err?.message ?? null);
+        if (options?.silent) return;
         if (err?.message === PAPER_DOI_ALREADY_IN_LIBRARY) {
           toast.warning(err.message);
         } else {
@@ -510,13 +516,14 @@ export function usePapers(userId: string | undefined) {
     afterCreate: (uid, paper) => {
       void createReadingTaskForPaper(uid, paper);
     },
-    afterUpdateSuccess: (uid, payload) => {
+    afterUpdateSuccess: (uid, payload, _before, options) => {
       if (payload.status) {
-        toast.success(`Paper marked as ${payload.status}`);
+        if (!options?.silent) toast.success(`Paper marked as ${payload.status}`);
         awardXPAndNotify(
           uid,
           XP_REWARDS.UPDATE_PAPER_STATUS,
           "update_paper_status",
+          options?.silent,
         );
       }
     },

@@ -208,6 +208,7 @@ export interface EntityCrudConfig<
     op: CrudOp,
     error: CrudError | null,
     setError: (message: string | null) => void,
+    extra?: Extra,
   ) => void;
 
   /** Insert succeeded but returned no row (ideas RPC). */
@@ -315,10 +316,10 @@ export function useEntityCrud<
   }, []);
 
   const handleError = useCallback(
-    (op: CrudOp, crudError: CrudError | null) => {
+    (op: CrudOp, crudError: CrudError | null, extra?: Extra) => {
       const custom = configRef.current.onError;
       if (custom) {
-        custom(op, crudError, setError);
+        custom(op, crudError, setError, extra);
         return;
       }
       if (op === "restore") {
@@ -618,7 +619,7 @@ export function useEntityCrud<
         const error = result.error ?? (cfg.updateReturnsData && !result.data ? missingRowError(cfg.entityLabel) : null);
         reconcile(!error, !error && cfg.updateReturnsData ? result.data : null, result.revision);
         if (error) {
-          handleError("update", error);
+          handleError("update", error, extra);
           if (!current) cfg.onSnapshotMissing?.(setError);
           return false;
         }

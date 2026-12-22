@@ -1,7 +1,7 @@
 import { compareNewestLibraryRows } from "../../lib/libraryContinuation";
 import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
 import { logger } from "../../utils/logger";
-import { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo, lazy, Suspense } from "react";
 import { useFilteredList } from "../../hooks/useFilteredList";
 import {
   Plus,
@@ -10,8 +10,14 @@ import {
   X,
   ArrowUpDown,
   ArrowLeft,
+  ListChecks,
 } from "lucide-react";
-import { CollectionExportMenu, type PaperExportScope } from "../ui/CollectionExportMenu";
+import {
+  CollectionExportMenu,
+  type PaperExportFormat,
+  type PaperExportScope,
+} from "../ui/CollectionExportMenu";
+import type { CitationStyle } from "../../utils/citation";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
@@ -51,6 +57,10 @@ import {
 import { useUndoDelete } from "../../hooks/useUndoDelete";
 import { clearPaperTopicOrigin, getPaperTopicOrigin } from "../../lib/paperTopicOrigin";
 import { displayAuthor } from "../../utils/authorName";
+
+const PaperSelectionBar = lazy(() =>
+  import("./PaperSelectionBar").then((m) => ({ default: m.PaperSelectionBar })),
+);
 
 type SortOption =
   | "updated_desc"
@@ -138,6 +148,22 @@ export function PapersView() {
     setIsAddDialogOpen(open);
   };
 
+  // `null` while selection mode is off. Held by id, so a paper stays picked
+  // however the list is searched, filtered, sorted or virtualised.
+  const [selection, setSelection] = useState<ReadonlySet<string> | null>(null);
+  const selectButtonRef = useRef<HTMLButtonElement>(null);
+  const toggleSelected = useCallback((paperId: string) => {
+    setSelection((current) => {
+      const next = new Set(current);
+      if (!next.delete(paperId)) next.add(paperId);
+      return next;
+    });
+  }, []);
+  const exitSelection = () => {
+    setSelection(null);
+    selectButtonRef.current?.focus();
+  };
+
   const searchInputRef = useRef<HTMLInputElement>(null);
   const parentRef = useRef<HTMLDivElement>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
@@ -199,6 +225,39 @@ export function PapersView() {
     setSelectedPaper(null);
   };
 
+  const comparePapers = useCallback((a: Paper, b: Paper) => {
+    switch (sortOption) {
+      case "updated_desc":
+        return compareNewestLibraryRows(a, b);
+      case "updated_asc":
+        return a.updated_at > b.updated_at ? 1 : -1;
+      case "created_desc":
+        return b.created_at > a.created_at ? 1 : -1;
+      case "created_asc":
+        return a.created_at > b.created_at ? 1 : -1;
+      case "title_asc":
+        // Optimization: Use direct string comparison instead of localeCompare for better performance
+        return (a.title || "") > (b.title || "")
+          ? 1
+          : (a.title || "") < (b.title || "")
+            ? -1
+            : 0;
+      case "title_desc":
+        // Optimization: Use direct string comparison instead of localeCompare for better performance
+        return (b.title || "") > (a.title || "")
+          ? 1
+          : (b.title || "") < (a.title || "")
+            ? -1
+            : 0;
+      case "year_desc":
+        return comparePapersByYear(a, b, -1);
+      case "year_asc":
+        return comparePapersByYear(a, b, 1);
+      default:
+        return 0;
+    }
+}, [sortOption]);
+
   const filteredPapers = useFilteredList(
     papers,
     searchQuery,
@@ -212,38 +271,7 @@ export function PapersView() {
         ].join(" "),
       [],
     ),
-    useCallback((a: Paper, b: Paper) => {
-      switch (sortOption) {
-        case "updated_desc":
-          return compareNewestLibraryRows(a, b);
-        case "updated_asc":
-          return a.updated_at > b.updated_at ? 1 : -1;
-        case "created_desc":
-          return b.created_at > a.created_at ? 1 : -1;
-        case "created_asc":
-          return a.created_at > b.created_at ? 1 : -1;
-        case "title_asc":
-          // Optimization: Use direct string comparison instead of localeCompare for better performance
-          return (a.title || "") > (b.title || "")
-            ? 1
-            : (a.title || "") < (b.title || "")
-              ? -1
-              : 0;
-        case "title_desc":
-          // Optimization: Use direct string comparison instead of localeCompare for better performance
-          return (b.title || "") > (a.title || "")
-            ? 1
-            : (b.title || "") < (a.title || "")
-              ? -1
-              : 0;
-        case "year_desc":
-          return comparePapersByYear(a, b, -1);
-        case "year_asc":
-          return comparePapersByYear(a, b, 1);
-        default:
-          return 0;
-      }
-    }, [sortOption]),
+    comparePapers,
     useCallback(
       (paper: Paper) => {
         if (!matchesYearFilter(paper, yearFilter)) return false;
@@ -255,6 +283,12 @@ export function PapersView() {
       },
       [yearFilter, statusFilter, topicFilter, paperTopicLinks],
     ),
+  );
+
+  // In library sort order, whatever the current search and filters show.
+  const selectedPapers = useMemo(
+    () => (selection ? papers.filter((paper) => selection.has(paper.id)).sort(comparePapers) : []),
+    [papers, selection, comparePapers],
   );
 
   // Grid rows of cards. Year sorts put a heading row before the undated group.
@@ -303,11 +337,13 @@ export function PapersView() {
         : `years ${yearFilter.from.trim() || "any"}–${yearFilter.to.trim() || "any"}${yearFilter.undated === "include" ? " and undated" : ""}`),
   ].filter((part): part is string => Boolean(part));
 
-  const handleExport = (
-    format: "markdown" | "bibtex" | "csv" | "json",
+  const handleExport = async (
+    format: PaperExportFormat,
     exportScope: PaperExportScope,
+    style: CitationStyle,
   ) => {
-    const exported = exportScope === "all" ? papers : filteredPapers;
+    const exported =
+      exportScope === "selected" ? selectedPapers : exportScope === "all" ? papers : filteredPapers;
     if (exported.length === 0) {
       toast.error("No papers to export");
       return;
@@ -335,6 +371,16 @@ export function PapersView() {
           filename = `research-library-${exportScope}-${timestamp}.csv`;
           type = "text/csv";
           break;
+        case "ris":
+          content = (await import("../../utils/paperBibliography")).convertPapersToRIS(exported);
+          filename = `research-library-${exportScope}-${timestamp}.ris`;
+          type = "application/x-research-info-systems";
+          break;
+        case "references":
+          content = (await import("../../utils/paperBibliography")).convertPapersToReferences(exported, style);
+          filename = `references-${style}-${exportScope}-${timestamp}.md`;
+          type = "text/markdown";
+          break;
         case "json":
           content = convertPapersToJSON(exported);
           filename = `research-library-${exportScope}-${timestamp}.json`;
@@ -344,7 +390,7 @@ export function PapersView() {
 
       downloadFile(content, filename, type);
       toast.success(
-        `Exported ${exported.length} ${exportScope} papers as ${format.toUpperCase()}`,
+        `Exported ${exported.length} ${exportScope} papers as ${format === "references" ? `${style.toUpperCase()} references` : format.toUpperCase()}`,
       );
     } catch (err) {
       logger.error("Export failed", err);
@@ -360,6 +406,10 @@ export function PapersView() {
           "flex min-w-0 flex-1 flex-col",
           selectedPaper && "max-lg:invisible",
         )}
+        onKeyDown={(event) => {
+          // An open menu has already claimed its own Escape.
+          if (selection && event.key === "Escape" && !event.defaultPrevented) exitSelection();
+        }}
       >
         <PageHeader
           className="bg-bg-surface"
@@ -367,15 +417,35 @@ export function PapersView() {
           description="Manage and organize your research papers"
           actions={
             <>
-              <CollectionExportMenu
-                papers={{
-                  filters: activeFilters,
-                  filteredCount: filteredPapers.length,
-                  totalCount: papers.length,
-                  partial: !!olderPage && !olderPage.done,
+              {!selection && (
+                <CollectionExportMenu
+                  papers={{
+                    filters: activeFilters,
+                    filteredCount: filteredPapers.length,
+                    totalCount: papers.length,
+                    partial: !!olderPage && !olderPage.done,
+                  }}
+                  onExport={handleExport}
+                />
+              )}
+
+              <Button
+                ref={selectButtonRef}
+                type="button"
+                variant="outline"
+                disabled={!selection && papers.length === 0}
+                onClick={() => {
+                  if (selection) {
+                    exitSelection();
+                  } else {
+                    if (selectedPaper) closePaperDetails();
+                    setSelection(new Set());
+                  }
                 }}
-                onExport={handleExport}
-              />
+              >
+                <ListChecks aria-hidden="true" />
+                {selection ? "Done selecting" : "Select"}
+              </Button>
 
               <Button
                 type="button"
@@ -479,6 +549,18 @@ export function PapersView() {
           <PaperYearFilterControls value={yearFilter} onChange={setYearFilter} />
         </div>
 
+        {selection && (
+          <Suspense fallback={<p role="status" className="p-4 text-small text-text-secondary">Loading selection tools…</p>}>
+            <PaperSelectionBar
+              selected={selectedPapers}
+              shown={filteredPapers}
+              onSelectionChange={setSelection}
+              onExport={handleExport}
+              onUpdate={updatePaper}
+            />
+          </Suspense>
+        )}
+
         <SyncErrorNotice error={papersSyncError} className="mx-4 mt-4 shrink-0 sm:mx-6" />
         <div ref={parentRef} className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
           {papersLoading && papers.length === 0 ? (
@@ -568,6 +650,8 @@ export function PapersView() {
                           paper={paper}
                           highlightQuery={searchQuery}
                           onSelect={handleSelectPaper}
+                          onToggle={selection ? toggleSelected : undefined}
+                          selected={selection?.has(paper.id)}
                         />
                       </div>
                     ))}
@@ -578,6 +662,8 @@ export function PapersView() {
           )}
         </div>
         <LibraryLoadOlder table="papers" />
+        {/* Room to scroll the last card out from under the phone action bar. */}
+        {selection && <div aria-hidden="true" className="h-48 shrink-0 lg:hidden" />}
       </div>
 
       {/* Detail Drawer (Sheet) — Radix Dialog in non-modal mode: provides
