@@ -5,10 +5,12 @@ import { EmptyState } from "../ui/EmptyState";
 import type { Task } from "../../types/database";
 import { TaskCard } from "./TaskCard";
 import type { TaskCardProps } from "./TaskCard";
+import { groupTasks, type TaskGrouping } from "./taskGroups";
 
 export type TaskListProps = Pick<TaskCardProps,
   "onToggleComplete" | "onEdit" | "onDelete" | "onFocus" | "onAssignCategory" | "onPinToday" | "compact"> & {
   tasks: Task[];
+  groupBy: TaskGrouping;
   query: string;
   selectedTaskId: string | null;
   pinnedTodayIds: readonly string[];
@@ -19,7 +21,7 @@ export type TaskListProps = Pick<TaskCardProps,
   onClearFilters?: (() => void) | undefined;
 };
 
-export function TaskList({ tasks, query, selectedTaskId, pinnedTodayIds, hasSyncError, onNewTask, onClearFilters, onDelete, ...cardProps }: TaskListProps) {
+export function TaskList({ tasks, groupBy, query, selectedTaskId, pinnedTodayIds, hasSyncError, onNewTask, onClearFilters, onDelete, ...cardProps }: TaskListProps) {
   // Scrolls the deep-linked (selected) task card into view whenever it is
   // attached to the list — covers both initial navigation and re-appearing
   // after a filter/search change. Stable callback: only fires on attach.
@@ -54,26 +56,40 @@ export function TaskList({ tasks, query, selectedTaskId, pinnedTodayIds, hasSync
     );
   }
 
+  const card = (task: Task, titleAs: "h2" | "h3") => {
+    const isSelected = selectedTaskId != null && task.id === selectedTaskId;
+    return (
+      <div
+        key={task.id}
+        ref={isSelected ? handleSelectedCardRef : undefined}
+        className={isSelected ? "rounded-surface ring-2 ring-primary-500" : undefined}
+      >
+        <TaskCard
+          {...cardProps}
+          task={task}
+          titleAs={titleAs}
+          onDelete={() => onDelete(task.id)}
+          pinnedToday={pinnedTodayIds.includes(task.id)}
+          highlightQuery={query}
+        />
+      </div>
+    );
+  };
+
+  if (groupBy === "none") {
+    return <div className="space-y-3">{tasks.map((task) => card(task, "h2"))}</div>;
+  }
+
   return (
-    <div className="space-y-3">
-      {tasks.map((task) => {
-        const isSelected = selectedTaskId != null && task.id === selectedTaskId;
-        return (
-          <div
-            key={task.id}
-            ref={isSelected ? handleSelectedCardRef : undefined}
-            className={isSelected ? "rounded-surface ring-2 ring-primary-500" : undefined}
-          >
-            <TaskCard
-              {...cardProps}
-              task={task}
-              onDelete={() => onDelete(task.id)}
-              pinnedToday={pinnedTodayIds.includes(task.id)}
-              highlightQuery={query}
-            />
-          </div>
-        );
-      })}
+    <div className="space-y-6">
+      {groupTasks(tasks, groupBy).map((group) => (
+        <section key={group.label} aria-label={group.label} className="space-y-3">
+          <h2 className="font-serif text-body-lg font-semibold text-text-primary">
+            {group.label} <span className="font-mono text-small font-normal text-text-tertiary">({group.tasks.length})</span>
+          </h2>
+          {group.tasks.map((task) => card(task, "h3"))}
+        </section>
+      ))}
     </div>
   );
 }

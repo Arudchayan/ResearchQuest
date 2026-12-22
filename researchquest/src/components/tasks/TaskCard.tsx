@@ -45,6 +45,8 @@ export interface TaskCardProps {
   pinnedToday?: boolean;
   compact?: boolean;
   highlightQuery?: string;
+  /** h3 when the card sits under a group heading. */
+  titleAs?: "h2" | "h3";
 }
 
 export function TaskCard({
@@ -58,6 +60,7 @@ export function TaskCard({
   pinnedToday = false,
   compact = false,
   highlightQuery = "",
+  titleAs: Title = "h2",
 }: TaskCardProps) {
   const [isCompleting, setIsCompleting] = useState(false);
 
@@ -130,7 +133,7 @@ export function TaskCard({
           <div
             className={`contents sm:flex sm:flex-wrap sm:items-start sm:justify-between sm:gap-2 ${compact ? "mb-1" : "mb-2"}`}
           >
-            <h2
+            <Title
               className={`col-span-full row-start-1 min-w-0 wrap-break-word sm:flex-1 text-small font-semibold ${
                 task.completed
                   ? "text-text-secondary line-through"
@@ -138,7 +141,7 @@ export function TaskCard({
               }`}
             >
               {highlightMatch(task.title, highlightQuery)}
-            </h2>
+            </Title>
 
             <div className="col-start-2 row-start-2 flex flex-wrap items-center gap-1 sm:shrink-0 sm:flex-nowrap">
               {onFocus && !task.completed && (

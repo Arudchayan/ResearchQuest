@@ -32,6 +32,7 @@ import { SubtaskEditor } from "./SubtaskEditor";
 import { projectLabel, projectLabels } from "./taskProjects";
 import type { ProjectChoice } from "./taskProjects";
 import { TaskList } from "./TaskList";
+import type { TaskGrouping } from "./taskGroups";
 import {
   clearLearningDraft,
   clearLearningTaskHandoff,
@@ -130,6 +131,7 @@ export function TaskManager() {
   const [allowDuplicateLesson, setAllowDuplicateLesson] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [sortOption, setSortOption] = useState<SortOption>("due_date");
+  const [groupBy, setGroupBy] = useState<TaskGrouping>("none");
   const [compactView, setCompactView] = useState(false);
 
   const [form, setForm] = useState<TaskFormValues>(EMPTY_TASK_FORM);
@@ -486,6 +488,8 @@ export function TaskManager() {
           courseCounts={courseCounts}
           sort={sortOption}
           onSortChange={setSortOption}
+          groupBy={groupBy}
+          onGroupByChange={setGroupBy}
           compact={compactView}
           onCompactChange={setCompactView}
         />
@@ -505,6 +509,7 @@ export function TaskManager() {
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <TaskList
           tasks={sortedTasks}
+          groupBy={groupBy}
           query={filters.query}
           selectedTaskId={selectedTaskId}
           pinnedTodayIds={pinnedTodayIds}

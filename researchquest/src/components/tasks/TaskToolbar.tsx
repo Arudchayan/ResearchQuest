@@ -4,6 +4,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { atlasCourseLabel } from "./savedLessonLink";
 import type { TaskFilters } from "./taskFilters";
+import type { TaskGrouping } from "./taskGroups";
 import { projectLabel } from "./taskProjects";
 import { CATEGORIES, INBOX_FILTER, PRIORITIES } from "./taskTypes";
 import type { CategoryFilter, SortOption, TaskFilter } from "./taskTypes";
@@ -16,11 +17,13 @@ interface TaskToolbarProps {
   courseCounts: ReadonlyArray<readonly [string, number]>;
   sort: SortOption;
   onSortChange: (sort: SortOption) => void;
+  groupBy: TaskGrouping;
+  onGroupByChange: (groupBy: TaskGrouping) => void;
   compact: boolean;
   onCompactChange: (compact: boolean) => void;
 }
 
-export function TaskToolbar({ filters, onChange, projectIds, projectNames, courseCounts, sort, onSortChange, compact, onCompactChange }: TaskToolbarProps) {
+export function TaskToolbar({ filters, onChange, projectIds, projectNames, courseCounts, sort, onSortChange, groupBy, onGroupByChange, compact, onCompactChange }: TaskToolbarProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   return (
     <div className="flex flex-col gap-3">
@@ -177,6 +180,22 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
               <option value="due_date">Due date</option>
               <option value="priority">Priority</option>
               <option value="recent">Recently added</option>
+            </select>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <label htmlFor="task-group" className="text-small text-text-tertiary">
+              Group by
+            </label>
+            <select
+              id="task-group"
+              value={groupBy}
+              onChange={(event) => onGroupByChange(event.target.value as TaskGrouping)}
+              className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
+            >
+              <option value="none">Nothing</option>
+              <option value="category">Category</option>
+              <option value="deadline">Deadline</option>
             </select>
           </div>
 

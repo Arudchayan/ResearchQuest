@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskManager } from "../../components/tasks/TaskManager";
@@ -147,5 +147,32 @@ describe("TaskManager clear filters", () => {
     expect(screen.getByRole("searchbox", { name: "Search tasks" })).toHaveValue("");
     expect(screen.getByLabelText("Filter by category")).toHaveValue("all");
     expect(window.location.search).toBe("");
+  });
+});
+
+describe("TaskManager grouping", () => {
+  const sections = () => screen.queryAllByRole("region").map((section) =>
+    `${section.getAttribute("aria-label")}: ${within(section).getAllByRole("heading", { level: 3 }).map((h) => h.textContent).sort().join(", ")}`);
+
+  it("sections the visible tasks by category and by deadline period", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 4, 15, 12) });
+    mount([
+      row("write", { category: "Writing", due_date: "2026-05-15" }),
+      row("read", { category: "Reading", due_date: "2026-05-20" }),
+      row("loose", { due_date: null }),
+      row("late", { due_date: "2026-05-14" }),
+    ]);
+    const group = screen.getByLabelText("Group by");
+
+    fireEvent.change(group, { target: { value: "category" } });
+    expect(sections()).toEqual(["Reading: Task read", "Writing: Task write", "Unassigned: Task late, Task loose"]);
+
+    fireEvent.change(group, { target: { value: "deadline" } });
+    expect(sections()).toEqual(["Overdue: Task late", "Today: Task write", "Upcoming: Task read", "No due date: Task loose"]);
+
+    fireEvent.change(group, { target: { value: "none" } });
+    expect(sections()).toEqual([]);
+    expect(titles()).toHaveLength(4);
+    vi.useRealTimers();
   });
 });
