@@ -454,9 +454,7 @@ export function validateEntityPayload(
         optionalTrimmedString(payload, value, "abstract", 5000);
         if (value.publication_date !== undefined) {
           const raw = trimString(value.publication_date);
-          payload.publication_date = raw && /^\d{4}$/.test(raw)
-            ? `${raw}-01-01`
-            : raw || null;
+          payload.publication_date = raw || null;
         }
         break;
       }
