@@ -183,32 +183,34 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
             </select>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <label htmlFor="task-group" className="text-small text-text-tertiary">
-              Group by
-            </label>
-            <select
-              id="task-group"
-              value={groupBy}
-              onChange={(event) => onGroupByChange(event.target.value as TaskGrouping)}
-              className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
-            >
-              <option value="none">Nothing</option>
-              <option value="category">Category</option>
-              <option value="deadline">Deadline</option>
-            </select>
-          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-3">
+            <div className="flex shrink-0 items-center gap-2">
+              <label htmlFor="task-group" className="text-small text-text-tertiary">
+                Group by
+              </label>
+              <select
+                id="task-group"
+                value={groupBy}
+                onChange={(event) => onGroupByChange(event.target.value as TaskGrouping)}
+                className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
+              >
+                <option value="none">Nothing</option>
+                <option value="category">Category</option>
+                <option value="deadline">Deadline</option>
+              </select>
+            </div>
 
-          <Button
-            type="button"
-            size="sm"
-            variant={compact ? "secondary" : "outline"}
-            onClick={() => onCompactChange(!compact)}
-            aria-pressed={compact}
-            className="shrink-0 text-small"
-          >
-            Compact layout
-          </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={compact ? "secondary" : "outline"}
+              onClick={() => onCompactChange(!compact)}
+              aria-pressed={compact}
+              className="shrink-0 text-small"
+            >
+              Compact layout
+            </Button>
+          </div>
         </div>
       </div>
     </div>
