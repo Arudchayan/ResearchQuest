@@ -101,7 +101,7 @@ describe("NotesView blank compose (#1138)", () => {
 
   it("opens a template as an editable draft, and canceling it creates nothing (#1137)", () => {
     renderView();
-    fireEvent.keyDown(screen.getByRole("button", { name: "New note from template" }), { key: "Enter" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "New note from template or file" }), { key: "Enter" });
     fireEvent.click(screen.getByRole("menuitem", { name: "Lab template" }));
     const body = screen.getByRole("textbox", { name: "Content (Markdown)" });
     for (const heading of ["## Objective", "## Procedure", "## Results", "## Next steps"]) {
@@ -111,6 +111,20 @@ describe("NotesView blank compose (#1138)", () => {
     // An untouched template has nothing to lose, so no prompt.
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("form", { name: "New note draft" })).not.toBeInTheDocument();
+    expect(createNote).not.toHaveBeenCalled();
+  });
+
+  it("previews an imported file as plain text and writes nothing until confirmed (#1139)", async () => {
+    const source = "# Imported\n\n<img src=x onerror=alert(1)>\n";
+    renderView();
+    fireEvent.change(screen.getByTestId("markdown-import-input"), {
+      target: { files: [new File([source], "lab.md", { type: "text/markdown" })] },
+    });
+    const body = await screen.findByRole("textbox", { name: "Content (Markdown)" });
+    expect(body).toHaveValue(source);
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Imported");
+    expect(document.querySelector("img[onerror]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(createNote).not.toHaveBeenCalled();
   });
 });

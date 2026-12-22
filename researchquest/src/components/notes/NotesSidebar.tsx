@@ -62,6 +62,7 @@ interface NotesSidebarProps {
   readonly onUnarchiveNote: (noteId: string) => void;
   readonly onDuplicateNote: (noteId: string) => void;
   readonly onStartTemplate: (template: NoteTemplate) => void;
+  readonly onImportMarkdown: (file: File) => void;
 }
 
 
@@ -110,6 +111,7 @@ export function NotesSidebar({
   onUnarchiveNote,
   onDuplicateNote,
   onStartTemplate,
+  onImportMarkdown,
 }: NotesSidebarProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -242,7 +244,7 @@ export function NotesSidebar({
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
-            <NewNoteMenu disabled={isCreating} onTemplate={onStartTemplate} />
+            <NewNoteMenu disabled={isCreating} onTemplate={onStartTemplate} onImport={onImportMarkdown} />
             <Button type="button" size="icon" onClick={onCreateNote} disabled={isCreating} aria-label={isCreating ? "Creating note" : "Create new note"}>
               {isCreating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             </Button>

@@ -13,7 +13,7 @@ test("a Lab template is editable before an independent note is created", async (
   const before = await cards.count();
 
   const chooseLab = async () => {
-    await page.getByRole("button", { name: "New note from template" }).click();
+    await page.getByRole("button", { name: "New note from template or file" }).click();
     await page.getByRole("menuitem", { name: "Lab template" }).click();
   };
   const body = page.getByRole("textbox", { name: "Content (Markdown)" });

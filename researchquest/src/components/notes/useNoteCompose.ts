@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { NOTE_BODY_MAX_LENGTH, NOTE_TITLE_MAX_LENGTH } from "../../hooks/useNotes";
+import { readMarkdownFile } from "../../utils/markdownImport";
 import { navigateToView } from "../../lib/softNavigation";
 import { extractNoteTags } from "../../utils/noteTags";
 import type { Note } from "../../types/database";
@@ -58,6 +61,15 @@ export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedN
     [openCompose],
   );
 
+  const importMarkdown = useCallback(async (file: File) => {
+    const result = await readMarkdownFile(file, { maxBody: NOTE_BODY_MAX_LENGTH, maxTitle: NOTE_TITLE_MAX_LENGTH });
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+    await openCompose(newComposeDraft(`Imported from ${result.fileName}`, result.title, result.body));
+  }, [openCompose]);
+
   const cancelCompose = useCallback(async () => {
     const asked = askDiscard(
       "This note has not been created. Discarding it loses what you wrote.",
@@ -107,5 +119,5 @@ export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedN
     }
   }, [createNote, isCreating, openNote]);
 
-  return { compose, setCompose, isCreating, startBlank, startTemplate, openCompose, cancelCompose, leaveCompose, commitCompose };
+  return { compose, setCompose, isCreating, startBlank, startTemplate, importMarkdown, openCompose, cancelCompose, leaveCompose, commitCompose };
 }

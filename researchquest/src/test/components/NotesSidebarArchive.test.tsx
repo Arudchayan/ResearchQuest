@@ -19,7 +19,7 @@ const active: Note = { ...base, id: "a1", title: "Active note", markdown_body: "
 const archived: Note = { ...base, id: "z1", title: "Shelved note", markdown_body: "old", tags: ["old"], archived_at: "2026-12-03T00:00:00Z" };
 
 function renderSidebar(overrides: Partial<React.ComponentProps<typeof NotesSidebar>> = {}) {
-  const handlers = { onArchiveNote: vi.fn(), onUnarchiveNote: vi.fn(), onDeleteNote: vi.fn(), onSelectNote: vi.fn(), onCreateNote: vi.fn(), onDuplicateNote: vi.fn(), onStartTemplate: vi.fn() };
+  const handlers = { onArchiveNote: vi.fn(), onUnarchiveNote: vi.fn(), onDeleteNote: vi.fn(), onSelectNote: vi.fn(), onCreateNote: vi.fn(), onDuplicateNote: vi.fn(), onStartTemplate: vi.fn(), onImportMarkdown: vi.fn() };
   render(
     <TooltipProvider>
       <NotesSidebar
