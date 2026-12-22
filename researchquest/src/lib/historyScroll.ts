@@ -20,20 +20,26 @@ export function installHistoryScroll(main: HTMLElement): () => void {
   const positions = new Map<number, { main: number; outer: number }>();
   let entry = currentEntry();
   let frame = 0;
+  // Set while the layout still shows the offset of the entry just left.
+  let borrowed = false;
   const stop = () => {
     window.cancelAnimationFrame(frame);
     frame = 0;
   };
 
-  const restoreEntry = (position: { main: number; outer: number } | undefined, fresh: boolean) => {
+  const restoreEntry = (position: { main: number; outer: number } | undefined, fresh: boolean, cold = false) => {
+    borrowed = !cold;
     const hash = window.location.hash.slice(1);
     let anchorId = hash;
     try { anchorId = decodeURIComponent(hash); } catch { /* malformed fragment */ }
-    const deadline = performance.now() + 2500;
+    let deadline = performance.now() + 2500;
 
     const restore = () => {
+      const loading = main.querySelector("[data-route-loading]");
+      // A linked section can only be looked for once its lazy route has mounted.
+      if (loading && anchorId) deadline = performance.now() + 2500;
       const anchor = !position && anchorId ? document.getElementById(anchorId) : null;
-      const pending = main.querySelector("[data-route-loading]") ||
+      const pending = loading ||
         (position && (main.scrollHeight - main.clientHeight + 1 < position.main ||
           outer.scrollHeight - outer.clientHeight + 1 < position.outer)) ||
         (!position && anchorId && !anchor);
@@ -44,8 +50,12 @@ export function installHistoryScroll(main: HTMLElement): () => void {
       frame = 0;
       if (anchor && (anchor === main || main.contains(anchor))) {
         anchor.scrollIntoView({ behavior: "instant" });
-        if (fresh && anchor.id === "today-heading") anchor.focus({ preventScroll: true });
-      } else {
+        // A followed link to a heading moves reading and keyboard position there.
+        if (fresh && /^H[1-6]$/.test(anchor.tagName)) {
+          if (!anchor.hasAttribute("tabindex")) anchor.tabIndex = -1;
+          anchor.focus({ preventScroll: true });
+        }
+      } else if (!cold) {
         main.scrollTop = position?.main ?? 0;
         outer.scrollTop = position?.outer ?? 0;
       }
@@ -60,14 +70,15 @@ export function installHistoryScroll(main: HTMLElement): () => void {
     const next = currentEntry();
     if (next === entry) return;
     // During pending restoration the old offset is not yet this entry's own.
-    if (!frame) positions.set(entry, { main: main.scrollTop, outer: outer.scrollTop });
+    if (!frame || !borrowed) positions.set(entry, { main: main.scrollTop, outer: outer.scrollTop });
     stop();
     entry = next;
     restoreEntry(positions.get(entry), fresh);
   };
   const onHistory = () => transition(false);
   const onSoftNavigation = () => transition(true);
-  if (window.location.hash === "#today-heading") restoreEntry(undefined, true);
+  // A cold load of a section link; an unknown fragment leaves the route alone.
+  if (window.location.hash) restoreEntry(undefined, true, true);
 
   const onScrollKey = (event: KeyboardEvent) => {
     if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) stop();
