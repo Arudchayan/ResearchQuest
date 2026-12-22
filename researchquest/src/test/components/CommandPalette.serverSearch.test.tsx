@@ -135,7 +135,7 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
     try {
       searchFor("field");
       searchFor('"field note');
-      expect(screen.getByRole("combobox")).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByRole("combobox", { name: "Command Menu" })).toHaveAttribute("aria-invalid", "true");
       expect(screen.getByText("Close the quotation mark to search for an exact phrase.")).toBeVisible();
       expect(screen.queryByText("Searching your workspace…")).not.toBeInTheDocument();
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
@@ -284,7 +284,7 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
     // Union fallback intact: client task/topic matches join server rows.
     await waitFor(() => {
       expect(screen.getByText("Test Task")).toBeInTheDocument();
-      expect(screen.getByText("Test Topic")).toBeInTheDocument();
+      expect(screen.getByText("Test Topic", { selector: "span" })).toBeInTheDocument();
     });
   });
 
@@ -342,7 +342,7 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
     render(<CommandPalette />);
     await openPalette();
     searchFor("neuroplasticity");
-    const input = screen.getByRole("combobox");
+    const input = screen.getByRole("combobox", { name: "Command Menu" });
     const create = screen.getByRole("option", { name: /Create note/ });
     await waitFor(() => expect(create).toHaveAttribute("aria-selected", "true"));
 
@@ -363,7 +363,7 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
     render(<CommandPalette />);
     await openPalette();
     searchFor("neuroplasticity");
-    const input = screen.getByRole("combobox");
+    const input = screen.getByRole("combobox", { name: "Command Menu" });
     const task = screen.getByRole("option", { name: /neuroplasticity task/ });
     const create = screen.getByRole("option", { name: /Create note/ });
     await waitFor(() => expect(task).toHaveAttribute("aria-selected", "true"));
@@ -398,7 +398,7 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
     render(<CommandPalette />);
     await openPalette();
     searchFor("remote");
-    const input = screen.getByRole("combobox");
+    const input = screen.getByRole("combobox", { name: "Command Menu" });
     await screen.findByRole("option", { name: /Remote two/ });
     // Deliberately highlight the second result.
     fireEvent.keyDown(input, { key: "ArrowDown" });
