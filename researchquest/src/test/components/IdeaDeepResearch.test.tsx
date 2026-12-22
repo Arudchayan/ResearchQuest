@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IdeaDetailView } from "../../components/entities/IdeaDetailView";
 import { TooltipProvider } from "../../components/ui/tooltip";
@@ -72,6 +72,12 @@ function renderIdea(
   return onUpdate;
 }
 
+/** Opens the research panel and starts a search with the idea title. */
+async function startSearch() {
+  await userEvent.click(screen.getByRole("button", { name: "Deep research" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Search sources" }));
+}
+
 describe("IdeaDetailView deep research", () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -101,9 +107,7 @@ describe("IdeaDetailView deep research", () => {
       },
     });
     const onUpdate = renderIdea("Original");
-    await userEvent.click(
-      screen.getByRole("button", { name: /deep research/i }),
-    );
+    await startSearch();
 
     await waitFor(() => expect(appendResearch).toHaveBeenCalled());
     const saved = appendResearch.mock.calls[0][1] as string;
@@ -142,7 +146,7 @@ describe("IdeaDetailView deep research", () => {
           <IdeaDetailView idea={idea} onUpdate={vi.fn()} />
         </TooltipProvider>,
       );
-      await userEvent.click(screen.getByRole("button", { name: /deep research/i }));
+      await startSearch();
       await waitFor(() => expect(appendResearch).toHaveBeenCalledTimes(1));
       const saved = appendResearch.mock.calls[0][1] as string;
       view.unmount();
@@ -203,12 +207,9 @@ describe("IdeaDetailView deep research", () => {
       },
     });
     const onUpdate = renderIdea("Original");
-    await userEvent.click(
-      screen.getByRole("button", { name: /deep research/i }),
-    );
+    await startSearch();
 
-    await waitFor(() => expect(toastError).toHaveBeenCalled());
-    expect(toastError.mock.calls[0][0]).toMatch(/unavailable.*try again/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/unavailable.*try again/i);
     expect(appendResearch).not.toHaveBeenCalled();
   });
 
@@ -229,10 +230,26 @@ describe("IdeaDetailView deep research", () => {
       },
     });
     const onUpdate = renderIdea("Original");
-    await userEvent.click(
-      screen.getByRole("button", { name: /deep research/i }),
-    );
+    await startSearch();
     await waitFor(() => expect(appendResearch).toHaveBeenCalledTimes(1));
     expect(toastSuccess.mock.calls[0][0]).toMatch(/rephras/i);
+  });
+
+  it("announces a running search and ignores a response that arrives after Cancel", async () => {
+    let respond!: (value: unknown) => void;
+    invoke.mockReturnValue(new Promise((resolve) => { respond = resolve; }));
+    renderIdea("Original");
+    await startSearch();
+    expect(screen.getByText(/Searching Semantic Scholar/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancel search" }));
+    expect(screen.queryByText(/Searching Semantic Scholar/)).not.toBeInTheDocument();
+    expect(screen.getByText("Search cancelled. Nothing was saved.")).toBeInTheDocument();
+    expect(invoke.mock.calls[0][1].signal.aborted).toBe(true);
+
+    await act(async () => respond({ error: null, data: { data: { query: "q", summary: "late", reasoningSteps: [], suggestedKeywords: [], timestamp: retrievedAt } } }));
+    expect(appendResearch).not.toHaveBeenCalled();
+    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(screen.queryByText("late")).not.toBeInTheDocument();
   });
 });

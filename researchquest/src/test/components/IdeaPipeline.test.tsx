@@ -573,7 +573,8 @@ describe("IdeaDetailView details", () => {
     let resolveInvoke!: (value: unknown) => void;
     invokeMock.mockReturnValue(new Promise((resolve) => (resolveInvoke = resolve)));
     renderDetail(seedIdea);
-    fireEvent.click(screen.getByRole("button", { name: "Deep Research AI Reasoning" }));
+    fireEvent.click(screen.getByRole("button", { name: "Deep research" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Search sources" }));
     // The author saves a new paragraph before the response arrives.
     setStore({
       ...defaultStore,

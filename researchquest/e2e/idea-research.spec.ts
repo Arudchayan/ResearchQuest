@@ -367,7 +367,8 @@ test("Deep Research appends to the stored description when the open details are 
   await expect(staleDetails.getByText(text)).toHaveCount(0);
 
   // Demo Deep Research is local and synthetic, with no provider credentials.
-  await staleDetails.getByRole("button", { name: "Deep Research AI Reasoning" }).click();
+  await staleDetails.getByRole("button", { name: "Deep research", exact: true }).click();
+  await staleDetails.getByRole("button", { name: "Search sources" }).click();
   await expect(staleDetails.getByRole("heading", { name: "Deep Research Insights" })).toBeVisible();
   await stale.reload();
   const saved = await openIdea(stale, title);

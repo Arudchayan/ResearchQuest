@@ -138,16 +138,16 @@ export function readResearchProvenance(
   return entries;
 }
 
-/** True when a functions.invoke error carries the typed PROVIDER_UNAVAILABLE outcome. */
-export async function isProviderUnavailable(error: unknown): Promise<boolean> {
+/** The typed error code carried by a functions.invoke error, if any. */
+export async function readResearchErrorCode(error: unknown): Promise<string | undefined> {
   const context = (error as { context?: unknown } | null)?.context;
-  if (!(context instanceof Response)) return false;
+  if (!(context instanceof Response)) return undefined;
   try {
     const body = (await context.clone().json()) as {
       error?: { code?: string };
     };
-    return body?.error?.code === "PROVIDER_UNAVAILABLE";
+    return body?.error?.code;
   } catch {
-    return false;
+    return undefined;
   }
 }
