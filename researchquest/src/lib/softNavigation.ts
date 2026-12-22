@@ -25,14 +25,18 @@ function currentLocationPath(): string {
   return `${window.location.pathname}${window.location.search}${window.location.hash}`;
 }
 
-function applyViewFromPath(path: string): void {
+function routeForPath(path: string) {
   let pathname = path;
   try {
     pathname = new URL(path, window.location.origin).pathname;
   } catch {
     pathname = path.split("?")[0]?.split("#")[0] || path;
   }
-  const route = parseRoute(pathname);
+  return parseRoute(pathname);
+}
+
+function applyViewFromPath(path: string): void {
+  const route = routeForPath(path);
   if (route.isValid && route.view) {
     useShellStore.getState().setCurrentView(route.view);
   }
@@ -67,18 +71,29 @@ export function softNavigate(path: string): void {
 }
 
 /**
- * Programmatic SPA navigation. No-ops when the store already shows `view`
- * and the URL is already `path`, so overlapping interceptors/handlers
- * cannot fan out extra renders.
+ * Programmatic SPA navigation. The destination is resolved from `path` first;
+ * a path that does not resolve to `view` is rejected (returns `false`) without
+ * publishing any view or URL. A valid transition selects its destination once
+ * (via `softNavigate`) and no-ops when the store already shows `view` at
+ * `path`, so overlapping interceptors/handlers cannot fan out extra renders.
  */
-export function navigateToView(view: AppView, path?: string): void {
+export function navigateToView(view: AppView, path?: string): boolean {
   const resolved = path ?? pathForView(view);
-  const store = useShellStore.getState();
-  if (store.currentView === view && currentLocationPath() === resolved) {
-    return;
+  const route = routeForPath(resolved);
+  if (!route.isValid || route.view !== view) return false;
+  if (
+    useShellStore.getState().currentView === view &&
+    currentLocationPath() === resolved
+  ) {
+    return true;
   }
-  store.setCurrentView(view);
-  softNavigate(resolved);
+  try {
+    softNavigate(resolved);
+  } catch {
+    // History rejected the change (e.g. sandboxed frame); keep the current view.
+    return false;
+  }
+  return true;
 }
 
 function isModifiedClick(event: {

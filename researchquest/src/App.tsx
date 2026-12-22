@@ -27,7 +27,8 @@ import { useTopics } from "./hooks/useTopics";
 import { useTasks } from "./hooks/useTasks";
 import { useDataSync } from "./hooks/useDataSync";
 import { selectLibraryItem, type LibraryResource } from "./lib/apiGateway";
-import { isDeletedAccount, isKnownDeletedAccount } from "./lib/idbCache";
+import { isDeletedAccount, isKnownDeletedAccount, trimListCache } from "./lib/idbCache";
+import { signOutOfWorkspace } from "./lib/signOut";
 import { sortByUpdatedAt } from "./utils/sort";
 import { useDocumentTitle } from "./lib/documentTitle";
 import { AuthScreen } from "./components/auth/AuthScreen";
@@ -244,6 +245,7 @@ function App() {
           if (data) {
             setUserProfile(data);
             hydrateGamification(data);
+            void trimListCache(profileUserId);
           } else if (!error || error.code === "PGRST116") {
             issue = "missing";
           } else {
@@ -406,8 +408,9 @@ function App() {
     return (
       <ProfileStartupScreen
         issue={profileIssue}
+        userId={user.id}
         onRetry={retryProfile}
-        onSignOut={() => void supabase.auth.signOut()}
+        onSignOut={() => void signOutOfWorkspace(user.id)}
       />
     );
   }

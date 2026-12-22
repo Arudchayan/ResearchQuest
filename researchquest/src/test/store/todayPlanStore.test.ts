@@ -4,11 +4,13 @@ import {
   useTodayPlanStore,
 } from "../../store/todayPlanStore";
 import { todayKey } from "../../utils/time";
-import type { Task } from "../../types/database";
+import type { Task, UserProfile } from "../../types/database";
 import {
   tipForView,
   useOnboardingTipsStore,
 } from "../../store/onboardingTipsStore";
+import { useShellStore } from "../../store/shellStore";
+import { useTasksStore } from "../../store/tasksStore";
 
 function task(overrides: Partial<Task>): Task {
   return {
@@ -29,6 +31,7 @@ describe("todayPlanStore", () => {
       dayKey: todayKey(),
       orderedIds: [],
       displayOrder: [],
+      carry: [],
       pendingFocusTaskId: null,
     });
     useOnboardingTipsStore.setState({ doneIds: [] });
@@ -61,14 +64,59 @@ describe("todayPlanStore", () => {
     }).map(({ id }) => id)).toEqual(["first", "second"]);
   });
 
-  it("hydrates pins created before display order was persisted", async () => {
-    localStorage.setItem("researchquest-today-plan", JSON.stringify({
-      state: { dayKey: todayKey(), orderedIds: ["b", "a"] },
-      version: 0,
-    }));
-    await useTodayPlanStore.persist.rehydrate();
-    const tasks = [task({ id: "a" }), task({ id: "b" })];
-    expect(resolveTodayTasks(tasks, useTodayPlanStore.getState()).map(({ id }) => id)).toEqual(["b", "a"]);
+  describe("per account (#1200)", () => {
+    const signIn = (id: string | null) =>
+      useShellStore.setState({ user: id ? ({ id } as UserProfile) : null });
+    const order = (...tasks: Task[]) =>
+      resolveTodayTasks(tasks, useTodayPlanStore.getState()).map(({ id }) => id);
+    const legacy = () => JSON.parse(localStorage.getItem("researchquest-today-plan") ?? "null")?.state;
+
+    beforeEach(() => {
+      localStorage.clear();
+      useTasksStore.setState({ tasks: [] });
+      signIn(null);
+    });
+
+    it("restores each account's own pins and order when they switch", () => {
+      const tasks = ["a1", "a2", "demo1", "demo2"].map((id) => task({ id }));
+      signIn("account-a");
+      for (const id of ["a1", "a2"]) useTodayPlanStore.getState().pin(id);
+      useTodayPlanStore.getState().setDisplayOrder(["a2", "a1"]);
+      signIn("demo-user-0001");
+      expect(order(...tasks)).toEqual([]);
+      for (const id of ["demo1", "demo2"]) useTodayPlanStore.getState().pin(id);
+      signIn("account-a");
+      expect(order(...tasks)).toEqual(["a2", "a1"]);
+      signIn("demo-user-0001");
+      expect(order(...tasks)).toEqual(["demo1", "demo2"]);
+    });
+
+    it("gives each account only its own tasks from the old shared plan", () => {
+      localStorage.setItem("researchquest-today-plan", JSON.stringify({
+        state: { dayKey: todayKey(), orderedIds: ["b1", "a2", "a1"] },
+        version: 0,
+      }));
+      const mine = [task({ id: "a1", user_id: "a" }), task({ id: "a2", user_id: "a" })];
+      signIn("a");
+      // Nothing moves until tasks prove who owns an ID.
+      expect(useTodayPlanStore.getState().orderedIds).toEqual([]);
+      useTasksStore.setState({ tasks: mine });
+      expect(order(...mine)).toEqual(["a2", "a1"]);
+      expect(legacy().orderedIds).toEqual(["b1"]);
+      useTasksStore.setState({ tasks: [task({ id: "b1", user_id: "b" })] });
+      expect(useTodayPlanStore.getState().orderedIds).toEqual(["a2", "a1"]);
+      signIn("b");
+      expect(useTodayPlanStore.getState().orderedIds).toEqual(["b1"]);
+      expect(localStorage.getItem("researchquest-today-plan")).toBeNull();
+    });
+
+    it("picks up a change another tab made to this account's plan", () => {
+      signIn("a");
+      const key = "researchquest-today-plan:a";
+      localStorage.setItem(key, JSON.stringify({ state: { dayKey: todayKey(), orderedIds: ["x"] } }));
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+      expect(useTodayPlanStore.getState().orderedIds).toEqual(["x"]);
+    });
   });
 
   it("consumes a pending focus target once", () => {
