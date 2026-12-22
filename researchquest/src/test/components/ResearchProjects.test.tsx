@@ -219,6 +219,43 @@ describe("Project and milestone editing", () => {
     expect(screen.queryByText(/XP/)).not.toBeInTheDocument();
   });
 
+  it("keeps a pending milestone focused and retries without duplicate saves", async () => {
+    projects.mockResolvedValue({ rows: [project("one", "Thesis")], more: false });
+    const draft = milestone("a", "Draft", false, "2026-01-01");
+    milestones.mockResolvedValue({ rows: [draft], more: false });
+    let rejectSave!: (reason: Error) => void;
+    lib.setMilestoneCompleted.mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }))
+      .mockResolvedValueOnce({ ...draft, completed: true });
+    render(<ResearchProjects owner="owner" />);
+    openProjects();
+    fireEvent.change(await screen.findByRole("combobox"), { target: { value: "one" } });
+    const box = await screen.findByRole("checkbox", { name: "Draft" });
+
+    box.focus();
+    fireEvent.click(box);
+    expect(box).toHaveFocus();
+    expect(box).toBeEnabled();
+    expect(box).toHaveAttribute("aria-disabled", "true");
+    expect(box).toBeChecked();
+
+    fireEvent.click(box);
+    fireEvent.click(screen.getByText("Draft", { selector: "label" }));
+    expect(box).toBeChecked();
+    expect(lib.setMilestoneCompleted).toHaveBeenCalledTimes(1);
+
+    await act(async () => rejectSave(new Error("Could not update the milestone")));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not update the milestone");
+    expect(box).not.toBeChecked();
+    expect(box).toHaveFocus();
+    expect(box).toHaveAttribute("aria-disabled", "false");
+
+    fireEvent.click(box);
+    await waitFor(() => expect(box).toHaveAttribute("aria-disabled", "false"));
+    expect(box).toBeChecked();
+    expect(box).toHaveFocus();
+    expect(lib.setMilestoneCompleted).toHaveBeenCalledTimes(2);
+  });
+
   it("adds a milestone, deletes it and restores it with undo", async () => {
     projects.mockResolvedValue({ rows: [project("one", "Thesis")], more: false });
     milestones.mockResolvedValue({ rows: [], more: false });
