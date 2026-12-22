@@ -168,11 +168,12 @@ describe("Project rename", () => {
 
 });
 
-type Toast = { action: { label: string; onClick: () => Promise<void> } };
-const undoLast = async () => {
+type Toast = { action: { label: string; onClick: (event: { preventDefault: () => void }) => Promise<void> } };
+const toastClick = () => ({ preventDefault: vi.fn() });
+const undoLast = async (label = "Undo") => {
   const options = toastSuccess.mock.lastCall?.[1] as Toast;
-  expect(options.action.label).toBe("Undo");
-  await act(() => options.action.onClick());
+  expect(options.action.label).toBe(label);
+  await act(() => options.action.onClick(toastClick()));
 };
 const milestone = (id: string, title: string, completed: boolean, created_at: string) => ({
   id, title, completed, created_at, user_id: "owner", project_id: "one",
@@ -285,13 +286,13 @@ describe("Project and milestone editing", () => {
     expect(retry.label).toBe("Retry Undo");
     expect(screen.queryByRole("checkbox", { name: "Submit" })).not.toBeInTheDocument();
 
-    await act(() => retry.onClick());
+    await act(() => retry.onClick(toastClick()));
     expect(await screen.findByRole("checkbox", { name: "Submit" })).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(lib.restoreProjectMilestone).toHaveBeenCalledTimes(2);
   });
 
-  it("deletes a project with its milestones and undo restores the same snapshot", async () => {
+  it.each([5900, 6100])("keeps partial Project Undo usable when its reply arrives at %i ms", async (replyAt) => {
     const thesis = project("one", "Thesis");
     projects.mockResolvedValueOnce({ rows: [thesis], more: false })
       .mockResolvedValueOnce({ rows: [], more: false })
@@ -300,15 +301,44 @@ describe("Project and milestone editing", () => {
     milestones.mockResolvedValue({ rows, more: false });
     const snapshot = { project: thesis, milestones: rows };
     lib.deleteResearchProject.mockResolvedValue(snapshot);
-    lib.restoreResearchProject.mockResolvedValue(undefined);
+    let rejectPartial!: (error: Error) => void;
+    lib.restoreResearchProject.mockImplementationOnce(() => new Promise<void>((_, reject) => {
+      rejectPartial = reject;
+    })).mockResolvedValue(undefined);
     render(<ResearchProjects owner="owner" />);
     openProjects();
     fireEvent.change(await screen.findByRole("combobox"), { target: { value: "one" } });
     fireEvent.click(await screen.findByRole("button", { name: "Delete project" }));
     expect(await screen.findByText("No research projects yet.")).toBeVisible();
     await waitFor(() => expect(screen.getByRole("textbox", { name: "New project" })).toHaveFocus());
-    expect(toastSuccess).toHaveBeenCalledWith("Project deleted", expect.anything());
-    await undoLast();
+    const deletedAt = Number((toastSuccess.mock.lastCall?.[1] as Toast & { id: string }).id.split("-").at(-1)) - 6000;
+    const now = vi.spyOn(Date, "now");
+    try {
+      expect(toastSuccess).toHaveBeenCalledWith("Project deleted", expect.anything());
+      const first = (toastSuccess.mock.lastCall?.[1] as Toast).action;
+      now.mockReturnValue(deletedAt + 5800);
+      const click = toastClick();
+      const inFlight = first.onClick(click);
+      expect(click.preventDefault).toHaveBeenCalledOnce();
+      expect(lib.restoreResearchProject).toHaveBeenCalledTimes(1);
+      await first.onClick(toastClick());
+      expect(lib.restoreResearchProject).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(deletedAt + replyAt);
+      await act(async () => {
+        rejectPartial(new Error("The project is back, but some milestones were not restored."));
+        await inFlight;
+      });
+      expect((toastSuccess.mock.lastCall?.[1] as Toast).action.label).toBe("Retry Undo");
+      expect(screen.getByRole("alert")).toHaveTextContent("The project is back, but some milestones were not restored.");
+      now.mockReturnValue(deletedAt + 6200);
+      await first.onClick(toastClick());
+      expect(lib.restoreResearchProject).toHaveBeenCalledTimes(1);
+      await undoLast("Retry Undo");
+    } finally {
+      now.mockRestore();
+    }
+    expect(lib.restoreResearchProject).toHaveBeenCalledTimes(2);
     expect(lib.restoreResearchProject).toHaveBeenCalledWith("owner", snapshot);
     expect(await screen.findByRole("checkbox", { name: "Draft" })).toBeChecked();
     expect(screen.getByRole("combobox", { name: "Research project" })).toHaveValue("one");
