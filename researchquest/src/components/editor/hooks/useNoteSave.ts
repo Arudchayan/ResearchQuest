@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { NOTE_BODY_MAX_LENGTH } from "../../../hooks/useNotes";
 import { useAppStore } from "../../../store/appStore";
 import { clearNoteDraft } from "../../../utils/noteDraft";
-import { extractNoteTags } from "../../../utils/noteTags";
+import { mergeNoteTags } from "../../../utils/noteTags";
 import { persistedNoteTitle } from "../../../utils/text";
 import type { Note } from "../../../types/database";
 import type { SaveState } from "./useMarkdownEditor";
@@ -38,6 +38,12 @@ function clipPaperLinks(noteId: string, note: Note | null, paperIds: string[]) {
   const previous = (current?.id === noteId ? current : note)?.linked_entity_ids ?? [];
   const next = [...new Set([...previous, ...paperIds])];
   return next.length > previous.length ? next : undefined;
+}
+
+/** Tags to store: the body's hashtags plus tags assigned outside the body. */
+function tagsAfterEdit(noteId: string, note: Note | null, body: string): string[] {
+  const stored = useAppStore.getState().notes.find((entry) => entry.id === noteId) ?? note;
+  return mergeNoteTags(stored?.tags, stored?.markdown_body, body);
 }
 
 /** True when a draft would persist the same body and title as `text`. */
@@ -101,9 +107,11 @@ export function useNoteSave({ content, title, selectedNote, userId, draftToken, 
       sentRef.current = { content: draftContent, title };
 
       // Clip source fragments, code and URL fragments are not note tags.
+      // Tags with no marker in the stored body were assigned explicitly and
+      // survive body edits (#1133).
       const updates: Partial<Note> = {
         markdown_body: draftContent,
-        tags: extractNoteTags(draftContent),
+        tags: tagsAfterEdit(noteId, note, draftContent),
         title,
       };
 
