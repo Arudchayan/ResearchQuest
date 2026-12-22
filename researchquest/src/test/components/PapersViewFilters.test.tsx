@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { PapersView } from "../../components/papers/PapersView";
 import { useTopicsStore } from "../../store/topicsStore";
@@ -141,5 +141,43 @@ describe("PapersView reading-status and topic filters", () => {
     linksRef.current = new Map([["3", new Set(["t1"])]]);
     rerender(<PapersView />);
     expect(titles()).toEqual(["Graph gamma"]);
+  });
+});
+
+describe("PapersView publication-year sorting", () => {
+  const original = mockState.papers;
+  afterEach(() => {
+    mockState.papers = original;
+  });
+
+  it("keeps undated papers last under their own heading, with a stable tie order", () => {
+    const paper = (id: string, title: string, publication_date?: string) => ({
+      ...original[0]!,
+      id,
+      title,
+      publication_date,
+    });
+    mockState.papers = [
+      paper("1", "Undated b"),
+      paper("2", "Dated 2019", "2019-04-01"),
+      paper("3", "Undated a"),
+      paper("4", "Dated 2023", "2023"),
+    ];
+    const { rerender } = render(<PapersView />);
+    const sort = screen.getByLabelText("Sort papers");
+
+    fireEvent.change(sort, { target: { value: "year_desc" } });
+    expect(titles()).toEqual(["Dated 2023", "Dated 2019", "Undated a", "Undated b"]);
+    expect(screen.getByRole("heading", { name: "Unknown publication year (2)" })).toBeInTheDocument();
+
+    fireEvent.change(sort, { target: { value: "year_asc" } });
+    expect(titles()).toEqual(["Dated 2019", "Dated 2023", "Undated a", "Undated b"]);
+
+    mockState.papers = [...mockState.papers].reverse();
+    rerender(<PapersView />);
+    expect(titles()).toEqual(["Dated 2019", "Dated 2023", "Undated a", "Undated b"]);
+
+    fireEvent.change(sort, { target: { value: "title_asc" } });
+    expect(screen.queryByRole("heading", { name: /Unknown publication year/ })).not.toBeInTheDocument();
   });
 });

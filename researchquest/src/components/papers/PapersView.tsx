@@ -1,7 +1,7 @@
 import { compareNewestLibraryRows } from "../../lib/libraryContinuation";
 import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
 import { logger } from "../../utils/logger";
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { useFilteredList } from "../../hooks/useFilteredList";
 import {
   Plus,
@@ -24,6 +24,7 @@ import {
   EMPTY_YEAR_FILTER,
   isYearFilterActive,
   matchesYearFilter,
+  paperPublicationYear,
   type PaperYearFilter,
 } from "../../utils/paperYearFilter";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -58,6 +59,24 @@ type SortOption =
   | "title_desc"
   | "year_desc"
   | "year_asc";
+
+/**
+ * Papers with no publication year go last in both directions. Equal years, and
+ * the undated group, are ordered by title then id so ties never move.
+ */
+function comparePapersByYear(a: Paper, b: Paper, direction: 1 | -1): number {
+  const yearA = paperPublicationYear(a);
+  const yearB = paperPublicationYear(b);
+  if (yearA !== yearB) {
+    if (yearA === null) return 1;
+    if (yearB === null) return -1;
+    return (yearA - yearB) * direction;
+  }
+  const titleA = a.title || "";
+  const titleB = b.title || "";
+  if (titleA !== titleB) return titleA > titleB ? 1 : -1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
 
 export function PapersView() {
   // ⚡ PERFORMANCE OPTIMIZATION:
@@ -215,24 +234,10 @@ export function PapersView() {
             : (b.title || "") < (a.title || "")
               ? -1
               : 0;
-        case "year_desc": {
-          const yearA = a.publication_date
-            ? parseInt(a.publication_date.substring(0, 4), 10) || 0
-            : 0;
-          const yearB = b.publication_date
-            ? parseInt(b.publication_date.substring(0, 4), 10) || 0
-            : 0;
-          return yearB - yearA;
-        }
-        case "year_asc": {
-          const yearA = a.publication_date
-            ? parseInt(a.publication_date.substring(0, 4), 10) || 0
-            : 0;
-          const yearB = b.publication_date
-            ? parseInt(b.publication_date.substring(0, 4), 10) || 0
-            : 0;
-          return yearA - yearB;
-        }
+        case "year_desc":
+          return comparePapersByYear(a, b, -1);
+        case "year_asc":
+          return comparePapersByYear(a, b, 1);
         default:
           return 0;
       }
@@ -250,10 +255,29 @@ export function PapersView() {
     ),
   );
 
-  const rowCount = Math.ceil(filteredPapers.length / columnCount);
+  // Grid rows of cards. Year sorts put a heading row before the undated group.
+  const rows = useMemo(() => {
+    const result: (Paper[] | string)[] = [];
+    const addCards = (cards: Paper[]) => {
+      for (let i = 0; i < cards.length; i += columnCount) {
+        result.push(cards.slice(i, i + columnCount));
+      }
+    };
+    const undatedAt = sortOption.startsWith("year_")
+      ? filteredPapers.findIndex((paper) => paperPublicationYear(paper) === null)
+      : -1;
+    if (undatedAt < 0) {
+      addCards(filteredPapers);
+    } else {
+      addCards(filteredPapers.slice(0, undatedAt));
+      result.push(`Unknown publication year (${filteredPapers.length - undatedAt})`);
+      addCards(filteredPapers.slice(undatedAt));
+    }
+    return result;
+  }, [filteredPapers, columnCount, sortOption]);
 
   const rowVirtualizer = useVirtualizer({
-    count: rowCount,
+    count: rows.length,
     getScrollElement: () => parentRef.current,
     estimateSize: () => 240,
     overscan: 2,
@@ -487,11 +511,8 @@ export function PapersView() {
               }}
             >
               {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-                const startIndex = virtualRow.index * columnCount;
-                const rowPapers = filteredPapers.slice(
-                  startIndex,
-                  startIndex + columnCount,
-                );
+                const row = rows[virtualRow.index] ?? [];
+                const heading = typeof row === "string" ? row : null;
 
                 return (
                   <div
@@ -514,7 +535,12 @@ export function PapersView() {
                     }}
                     className="gap-6 pb-6"
                   >
-                    {rowPapers.map((paper) => (
+                    {heading && (
+                      <h2 className="col-span-full text-small font-semibold text-text-secondary">
+                        {heading}
+                      </h2>
+                    )}
+                    {typeof row !== "string" && row.map((paper) => (
                       <div key={paper.id} className="min-w-0">
                         <PaperCard
                           paper={paper}
