@@ -154,7 +154,8 @@ describe("TopicSelector", () => {
     render(<TopicSelector entityId="note-1" entityType="note" />);
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Create and link new topic"), "Field Methods");
-    await user.click(screen.getByRole("button", { name: "Add", exact: true }));
+    // The mocked list already holds the name, so the button reads as a deliberate duplicate.
+    await user.click(screen.getByRole("button", { name: "Create anyway" }));
 
     const retry = await screen.findByRole("button", { name: "Retry attachment" });
     expect(screen.getByText(/Field Methods.*not linked/i)).toBeVisible();
@@ -192,7 +193,8 @@ describe("TopicSelector", () => {
     const { rerender } = render(<TopicSelector entityId="note-1" entityType="note" />);
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Create and link new topic"), "Field Methods");
-    await user.click(screen.getByRole("button", { name: "Add", exact: true }));
+    // The mocked list already holds the name, so the button reads as a deliberate duplicate.
+    await user.click(screen.getByRole("button", { name: "Create anyway" }));
     expect(createTopic).toHaveBeenCalledOnce();
     rerender(<TopicSelector entityId="note-2" entityType="note" />);
     await act(async () => { finishCreate({ id: "new-topic", name: "Field Methods" }); });
@@ -200,4 +202,25 @@ describe("TopicSelector", () => {
     expect(screen.queryByRole("button", { name: "Retry attachment" })).not.toBeInTheDocument();
   });
 
+  it("offers to link the existing topic instead of creating a variant", async () => {
+    const attachTopicToEntity = vi.fn().mockResolvedValue(true);
+    const createTopic = vi.fn();
+    useTopicsMock.mockReturnValue({
+      topics: [{ id: "topic-1", name: "Data Cleaning", created_at: "2024-01-01T00:00:00Z" }],
+      loading: false,
+      attachTopicToEntity,
+      detachTopicFromEntity: vi.fn(),
+      getTopicIdsForEntity: vi.fn().mockResolvedValue([]),
+      createTopic,
+    });
+
+    render(<TopicSelector entityId="note-1" entityType="note" />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Create and link new topic"), "data  cleaning");
+    await user.click(screen.getByRole("button", { name: "Link “Data Cleaning”" }));
+
+    expect(attachTopicToEntity).toHaveBeenCalledWith("topic-1", "note-1", "note");
+    expect(createTopic).not.toHaveBeenCalled();
+    expect(await screen.findByRole("button", { name: "Remove Data Cleaning" })).toBeVisible();
+  });
 });

@@ -370,7 +370,15 @@ export function TopicsView() {
         />
 
         <div className="space-y-4 border-b border-border-subtle p-4">
-          <NewTopicForm open={isCreating} onCreate={handleCreateTopic} />
+          <NewTopicForm
+            open={isCreating}
+            topics={topics}
+            onCreate={handleCreateTopic}
+            onOpenExisting={(topic) => {
+              setIsCreating(false);
+              handleSelectTopic(topic);
+            }}
+          />
           <div className="flex flex-col gap-2">
             <div className="relative">
               <label htmlFor="topics-search-input" className="sr-only">Search topics</label>
