@@ -1,11 +1,18 @@
 // Today = checklist view only. This store owns the user's manual Today
 // ordering/pinning for the current calendar day. It is not a data authority:
 // due dates live on tasks, XP aggregates live in the shell store.
+//
+// Each account has its own stored plan. The fields below are the signed-in
+// account's plan and switch with the shell's user.
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 import { parseDateInput, todayKey } from "../utils/time";
 import type { Task } from "../types/database";
 import { completeOnboardingTip } from "./onboardingTipsStore";
+import { useShellStore } from "./shellStore";
+import { useTasksStore } from "./tasksStore";
+
+// The pre-account plan. Also the prefix of each account's key.
+const PLAN_KEY = "researchquest-today-plan";
 
 interface TodayPlanDay {
   dayKey: string;
@@ -15,7 +22,11 @@ interface TodayPlanDay {
 }
 
 interface TodayPlanState extends TodayPlanDay {
+  ownerId: string | undefined;
   pendingFocusTaskId: string | null;
+  setOwner: (ownerId: string | undefined) => void;
+  /** Move the pre-account plan's IDs that are this account's tasks. */
+  adoptLegacyPlan: (tasks: Task[]) => void;
   pin: (id: string) => void;
   unpin: (id: string) => void;
   setDisplayOrder: (ids: string[]) => void;
@@ -23,56 +34,130 @@ interface TodayPlanState extends TodayPlanDay {
   consumePendingFocusTaskId: () => string | null;
 }
 
-function rollDay({ dayKey, orderedIds, displayOrder }: TodayPlanDay): TodayPlanDay {
-  const today = todayKey();
-  return dayKey === today
-    ? { dayKey, orderedIds, displayOrder }
-    : { dayKey: today, orderedIds: [], displayOrder: [] };
+const emptyPlan = (): TodayPlanDay => ({ dayKey: todayKey(), orderedIds: [], displayOrder: [] });
+
+const planKey = (ownerId: string) => `${PLAN_KEY}:${encodeURIComponent(ownerId)}`;
+
+const ids = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+
+function readPlan(key: string): TodayPlanDay | null {
+  try {
+    // `state` is the envelope the plan has always been stored in.
+    const stored = JSON.parse(localStorage.getItem(key) ?? "null")?.state;
+    if (typeof stored?.dayKey !== "string") return null;
+    return {
+      dayKey: stored.dayKey,
+      orderedIds: ids(stored.orderedIds),
+      displayOrder: ids(stored.displayOrder),
+    };
+  } catch {
+    return null;
+  }
 }
 
-export const useTodayPlanStore = create<TodayPlanState>()(
-  persist(
-    (set, get) => ({
-      dayKey: todayKey(),
-      orderedIds: [],
-      displayOrder: [],
-      pendingFocusTaskId: null,
-      pin: (id) => {
-        const rolled = rollDay(get());
-        if (rolled.orderedIds.includes(id)) {
-          set(rolled);
-          return;
-        }
-        set({ ...rolled, orderedIds: [...rolled.orderedIds, id] });
-        completeOnboardingTip("plan-today");
-      },
-      unpin: (id) => {
-        const rolled = rollDay(get());
-        set({
-          ...rolled,
-          orderedIds: rolled.orderedIds.filter((itemId) => itemId !== id),
-          displayOrder: rolled.displayOrder.filter((itemId) => itemId !== id),
-        });
-      },
-      setDisplayOrder: (ids) =>
-        set({ ...rollDay(get()), displayOrder: [...new Set(ids)] }),
-      setPendingFocusTaskId: (pendingFocusTaskId) => set({ pendingFocusTaskId }),
-      consumePendingFocusTaskId: () => {
-        const id = get().pendingFocusTaskId;
-        if (id) set({ pendingFocusTaskId: null });
-        return id;
-      },
-    }),
-    {
-      name: "researchquest-today-plan",
-      partialize: (state) => ({
-        dayKey: state.dayKey,
-        orderedIds: state.orderedIds,
-        displayOrder: state.displayOrder,
-      }),
+function writePlan(key: string, { dayKey, orderedIds, displayOrder }: TodayPlanDay) {
+  try {
+    localStorage.setItem(key, JSON.stringify({ state: { dayKey, orderedIds, displayOrder } }));
+    return true;
+  } catch {
+    // Storage may be unavailable; the plan still works until reload.
+    return false;
+  }
+}
+
+function rollDay({ dayKey, orderedIds, displayOrder }: TodayPlanDay): TodayPlanDay {
+  return dayKey === todayKey() ? { dayKey, orderedIds, displayOrder } : emptyPlan();
+}
+
+export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
+  const save = (plan: TodayPlanDay) => {
+    set(plan);
+    const { ownerId } = get();
+    if (ownerId) writePlan(planKey(ownerId), plan);
+  };
+  return {
+    ...emptyPlan(),
+    ownerId: undefined,
+    pendingFocusTaskId: null,
+    setOwner: (ownerId) => {
+      if (ownerId === get().ownerId) return;
+      set({
+        ...((ownerId && readPlan(planKey(ownerId))) || emptyPlan()),
+        ownerId,
+        pendingFocusTaskId: null,
+      });
     },
-  ),
-);
+    adoptLegacyPlan: (tasks) => {
+      const { ownerId } = get();
+      const legacy = ownerId ? readPlan(PLAN_KEY) : null;
+      if (!legacy) return;
+      // The old plan names no account, so task ownership decides.
+      const own = new Set(tasks.filter((task) => task.user_id === ownerId).map(({ id }) => id));
+      const mine = (list: string[]) => list.filter((id) => own.has(id));
+      const rest = (list: string[]) => list.filter((id) => !own.has(id));
+      const adopted = { ...legacy, orderedIds: mine(legacy.orderedIds), displayOrder: mine(legacy.displayOrder) };
+      if (!adopted.orderedIds.length && !adopted.displayOrder.length) return;
+      const current = rollDay(get());
+      const older = rollDay(adopted);
+      const merged = {
+        dayKey: current.dayKey,
+        orderedIds: [...new Set([...current.orderedIds, ...older.orderedIds])],
+        displayOrder: [...new Set([...current.displayOrder, ...older.displayOrder])],
+      };
+      // Drop the originals only once this account's copy is stored.
+      if (!writePlan(planKey(ownerId!), merged)) return;
+      set(merged);
+      const remaining = { ...legacy, orderedIds: rest(legacy.orderedIds), displayOrder: rest(legacy.displayOrder) };
+      if (remaining.orderedIds.length || remaining.displayOrder.length) writePlan(PLAN_KEY, remaining);
+      else localStorage.removeItem(PLAN_KEY);
+    },
+    pin: (id) => {
+      const rolled = rollDay(get());
+      if (rolled.orderedIds.includes(id)) {
+        save(rolled);
+        return;
+      }
+      save({ ...rolled, orderedIds: [...rolled.orderedIds, id] });
+      completeOnboardingTip("plan-today");
+    },
+    unpin: (id) => {
+      const rolled = rollDay(get());
+      save({
+        ...rolled,
+        orderedIds: rolled.orderedIds.filter((itemId) => itemId !== id),
+        displayOrder: rolled.displayOrder.filter((itemId) => itemId !== id),
+      });
+    },
+    setDisplayOrder: (order) => save({ ...rollDay(get()), displayOrder: [...new Set(order)] }),
+    setPendingFocusTaskId: (pendingFocusTaskId) => set({ pendingFocusTaskId }),
+    consumePendingFocusTaskId: () => {
+      const id = get().pendingFocusTaskId;
+      if (id) set({ pendingFocusTaskId: null });
+      return id;
+    },
+  };
+});
+
+function syncPlanOwner() {
+  const plan = useTodayPlanStore.getState();
+  plan.setOwner(useShellStore.getState().user?.id);
+  useTodayPlanStore.getState().adoptLegacyPlan(useTasksStore.getState().tasks);
+}
+
+useShellStore.subscribe((state, previous) => {
+  if (state.user?.id !== previous.user?.id) syncPlanOwner();
+});
+useTasksStore.subscribe((state, previous) => {
+  if (state.tasks !== previous.tasks) syncPlanOwner();
+});
+// Another tab changed this account's plan.
+window.addEventListener("storage", (event) => {
+  const { ownerId } = useTodayPlanStore.getState();
+  if (!ownerId || event.key !== planKey(ownerId)) return;
+  useTodayPlanStore.setState(readPlan(event.key) ?? emptyPlan());
+});
+syncPlanOwner();
 
 export function isLocalDueToday(dueDate: string | undefined | null): boolean {
   const parsed = parseDateInput(dueDate);
