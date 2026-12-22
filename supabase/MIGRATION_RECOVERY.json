@@ -93,6 +93,10 @@
     "1796913710_global_search_scopes_weights_matched_field.sql": {
       "decision": "forward-only",
       "recovery": "Replaces global_search(uuid, text, int) with a version that adds optional scope arguments and a matched_field column; no data is rewritten. To go back, first deploy a client that does not send the scope arguments, then DROP the nine-argument function and recreate the previous three-argument definition and its grants in a new forward migration."
+    },
+    "1796914600_topic_kind_memo_pins.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds nullable columns only: topics.kind, topic_papers.memo, and pinned_at on topic_papers, topic_notes and topic_ideas, with two CHECK constraints. Older clients ignore them and the current client falls back without them, so deploy the previous client to back out. Dropping the columns in a new forward migration would delete the kinds, rationales and pins users saved."
     }
   }
 }
