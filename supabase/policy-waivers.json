@@ -1,0 +1,4 @@
+{
+  "$comment": "Approved exceptions for scripts/policy-receipt.mjs. Each waiver needs table, policy, owner, reason and an ISO expires date; an expired waiver fails the receipt. Currently none: prod and staging are expected to return zero permissive policies.",
+  "waivers": []
+}

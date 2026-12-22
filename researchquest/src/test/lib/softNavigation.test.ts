@@ -181,4 +181,48 @@ describe("softNavigate + link interception", () => {
     unsubscribe();
     pushSpy.mockRestore();
   });
+
+  it("rejects a view/path mismatch without publishing a mismatched view or URL", () => {
+    window.history.replaceState(null, "", "/notes");
+    useShellStore.getState().setCurrentView("notes");
+    const views: string[] = [];
+    const unsubscribeStore = useShellStore.subscribe((state) => views.push(state.currentView));
+    const listener = vi.fn();
+    const unsubscribe = subscribeSoftNavigation(listener);
+
+    expect(navigateToView("ideas", "/papers")).toBe(false);
+    expect(navigateToView("ideas", "/not-a-route")).toBe(false);
+
+    expect(views).toEqual([]);
+    expect(listener).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe("/notes");
+    expect(useShellStore.getState().currentView).toBe("notes");
+    unsubscribe();
+    unsubscribeStore();
+  });
+
+  it("selects the destination exactly once on a normal transition", () => {
+    window.history.replaceState(null, "", "/notes");
+    useShellStore.getState().setCurrentView("notes");
+    const views: string[] = [];
+    const unsubscribeStore = useShellStore.subscribe((state) => views.push(state.currentView));
+
+    expect(navigateToView("papers", "/papers/p1?from=topic#x")).toBe(true);
+
+    expect(views).toEqual(["papers"]);
+    expect(window.location.pathname).toBe("/papers/p1");
+    unsubscribeStore();
+  });
+
+  it("keeps the current view when history rejects the change", () => {
+    window.history.replaceState(null, "", "/notes");
+    useShellStore.getState().setCurrentView("notes");
+    const pushSpy = vi.spyOn(window.history, "pushState").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+
+    expect(navigateToView("tasks")).toBe(false);
+    expect(useShellStore.getState().currentView).toBe("notes");
+    pushSpy.mockRestore();
+  });
 });

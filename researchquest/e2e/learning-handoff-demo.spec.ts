@@ -67,7 +67,7 @@ test("a failed save keeps the handoff draft editable", async ({ page }) => {
   await dialog.getByLabel("Description (Optional)").fill("x".repeat(1001));
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("alert")).toContainText("Task was not saved");
+  await expect(dialog.getByRole("alert")).toContainText("Description must be 1000 characters or fewer");
   await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Review cells");
   await expect(dialog.getByLabel("Description (Optional)")).toHaveValue("x".repeat(1001));
   await dialog.getByLabel("Description (Optional)").fill("A shorter investigation.");
@@ -143,7 +143,9 @@ test("a second handoff for a queued lesson offers the first task before any dupl
   await dialog.getByRole("button", { name: "Open existing task" }).click();
   await expect(page.getByRole("heading", { name: "Edit Task" })).toBeVisible();
   await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Review cells");
+  // The existing task opens pristine, so closing it asks nothing.
   await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Review cells", exact: true })).toHaveCount(1);
 });
 
@@ -159,6 +161,14 @@ test("a new handoff is staged while the composer holds unsaved edits", async ({ 
   await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("My unsaved edit");
   await dialog.getByRole("button", { name: "Replace my draft" }).click();
   await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Second lesson");
+  // The replacement is a new starting point; only edits to it need confirming.
+  await dialog.getByLabel("Title", { exact: true }).fill("Second lesson, edited");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Discard changes?" });
+  await confirm.getByRole("button", { name: "Keep editing" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill("Second lesson");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("lesson tasks group by course with counts and a manual Study task stays outside", async ({ page }) => {

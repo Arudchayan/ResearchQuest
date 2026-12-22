@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../../components/layout/v2/AppShell";
 import { useAppStore } from "../../store/appStore";
@@ -102,5 +102,34 @@ describe("AppShell responsive drawer accessibility", () => {
     );
 
     expect(screen.getByTestId("right-panel")).toHaveClass("hidden", "xl:flex", "w-80");
+  });
+
+  it("releases the drawer's scroll lock and inert state when the viewport reaches desktop", async () => {
+    const original = window.matchMedia;
+    let matches = false;
+    const listeners = new Set<() => void>();
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      get matches() { return matches; },
+      media: query,
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    })) as unknown as typeof window.matchMedia;
+    try {
+      renderShell();
+      fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
+      await screen.findByRole("dialog", { name: "Main navigation" });
+      expect(document.body.style.overflow).toBe("hidden");
+      expect(screen.getByTestId("app-shell-content")).toHaveAttribute("inert");
+
+      matches = true;
+      act(() => listeners.forEach((listener) => listener()));
+
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Main navigation" })).toBeNull());
+      expect(document.body.style.overflow).not.toBe("hidden");
+      expect(screen.getByTestId("app-shell-content")).not.toHaveAttribute("inert");
+      expect(useAppStore.getState().isMobileSidebarOpen).toBe(false);
+    } finally {
+      window.matchMedia = original;
+    }
   });
 });

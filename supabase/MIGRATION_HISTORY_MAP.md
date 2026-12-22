@@ -70,6 +70,8 @@ Live apply order for the 2026-09-28 batch was `1765600000` then `1765500000` the
 
 ## How to add a row
 
+Run `pnpm run ledger:propose -- --live <dump>` (from `researchquest/`) to get proposed rows and flags from a read-only history dump; see `docs/schema-operations.md`. `pnpm run check:migration-replay` replays both orders recorded here.
+
 After each live `apply_migration`:
 
 1. Confirm the new row in `supabase_migrations.schema_migrations` (version + name).

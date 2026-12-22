@@ -23,6 +23,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import type { Idea, IdeaStage } from "../../types/database";
 import { toast } from "sonner";
 import { TopicSelector } from "../topics/TopicSelector";
+import { IdeaPriorityRatings } from "../ideas/IdeaPriorityRatings";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../ui/tooltip";
 import { Badge } from "../ui/Badge";
@@ -48,6 +49,7 @@ import { supabase } from "../../lib/supabase";
 import { logger } from "../../utils/logger";
 import { IdeaDescription } from "../ideas/IdeaDescription";
 import { downloadIdeasExport, type IdeaExportFormat } from "../ideas/ideaBoardData";
+import { PinOffline } from "../offline/OfflinePins";
 import {
   type DeepResearchData,
   formatDeepResearchBlock,
@@ -568,6 +570,8 @@ export function IdeaDetailView({
               </div>
             </div>
 
+            <div className="mb-4"><PinOffline kind="idea" record={idea} /></div>
+
             {/* Stage Selector */}
             <div className="space-y-2">
               <label
@@ -616,6 +620,10 @@ export function IdeaDetailView({
                   {`Archived on ${new Date(idea.archived_at as string).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}. It will return to ${idea.stage} when restored.`}
                 </p>
               )}
+              <IdeaPriorityRatings
+                idea={idea}
+                onChange={(updates) => void updateIdea(idea.id, updates, idea.stage)}
+              />
             </div>
           </div>
 

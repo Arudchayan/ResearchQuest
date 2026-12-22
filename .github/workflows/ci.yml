@@ -130,6 +130,9 @@ jobs:
       - name: Migration order lint
         run: pnpm run lint:migrations
 
+      - name: Migration rollback / recovery receipt
+        run: pnpm run check:migration-recovery
+
       - name: Design-token gate
         run: pnpm run check:design-tokens
 
