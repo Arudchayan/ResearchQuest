@@ -6,7 +6,13 @@ import { useAppStore } from "../../../store/appStore";
 import type { Note, Paper } from "../../../types/database";
 
 vi.mock("../../../hooks/useRelatedItems", () => ({
-  useRelatedItems: () => ({ relatedItems: [], loading: false }),
+  useRelatedItems: () => ({
+    relatedItems: [],
+    loading: false,
+    error: false,
+    unavailableTypes: [],
+    refresh: vi.fn(),
+  }),
 }));
 
 const weeklyReflection: Note = {
