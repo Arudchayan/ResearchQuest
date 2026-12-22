@@ -40,7 +40,11 @@ const dateOffset = (days: number) => {
   return localDateString(date);
 };
 
+const { toastSuccess } = vi.hoisted(() => ({ toastSuccess: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: vi.fn() } }));
+
 vi.mock("../../hooks/useTasks", () => ({
+  completionToastId: (id: string) => `task-completed-${id}`,
   useTasks: () => ({
     createTask: async (data: Partial<Task>) => {
       await beforeCreate();
@@ -55,10 +59,18 @@ vi.mock("../../hooks/useTasks", () => ({
       });
       return task;
     },
+    updateTask: async (id: string, updates: Partial<Task>) => {
+      useAppStore.setState({
+        tasks: useAppStore.getState().tasks.map((task) =>
+          task.id === id ? { ...task, ...updates } : task,
+        ),
+      });
+      return true;
+    },
     completeTask: async (id: string) => {
       useAppStore.setState({
         tasks: useAppStore.getState().tasks.map((task) =>
-          task.id === id ? { ...task, completed: true } : task,
+          task.id === id ? { ...task, completed: !task.completed } : task,
         ),
       });
       return true;
@@ -111,6 +123,7 @@ describe("Dashboard Today plan", () => {
       dayKey: todayKey(),
       orderedIds: [],
       displayOrder: [],
+      carry: [],
       pendingFocusTaskId: null,
     });
     window.history.replaceState(null, "", "/");
@@ -271,6 +284,7 @@ describe("Dashboard Today plan behaviours", () => {
       dayKey: todayKey(),
       orderedIds: [],
       displayOrder: [],
+      carry: [],
       pendingFocusTaskId: null,
     });
     window.history.replaceState(null, "", "/");
@@ -416,5 +430,105 @@ describe("Dashboard Today plan behaviours", () => {
     expect(row).not.toHaveAttribute("draggable");
     expect(screen.getByRole("button", { name: "Open task: First" })).not.toHaveAttribute("draggable");
     expect(screen.getByRole("button", { name: "Open in Focus: First" })).not.toHaveAttribute("draggable");
+  });
+
+  it("undoes a completion back to the same position (#1030)", async () => {
+    resetStore({
+      tasks: ["a", "b", "c"].map((id) => fakeTask({ id, title: id.toUpperCase() })),
+    });
+    useTodayPlanStore.setState({ dayKey: todayKey(), orderedIds: ["a", "b", "c"], displayOrder: [] });
+    render(<Dashboard />);
+    const rows = () => screen.getAllByRole("button", { name: /^Open task:/ }).map((row) => row.textContent);
+    toastSuccess.mockClear();
+    await act(async () => fireEvent.click(screen.getByRole("checkbox", { name: "Mark complete: B" })));
+    expect(rows()).toEqual(["A", "C"]);
+    // Reordering the remaining rows must not give away B's slot.
+    fireEvent.click(screen.getByRole("button", { name: "Move C up" }));
+    expect(toastSuccess).toHaveBeenCalledWith("Completed “B”", expect.objectContaining({ id: "task-completed-b" }));
+    const { action } = toastSuccess.mock.calls[0]![1];
+    await act(async () => action.onClick());
+    expect(rows()).toEqual(["C", "B", "A"]);
+    expect(useAppStore.getState().tasks.find(({ id }) => id === "b")?.completed).toBe(false);
+    await act(async () => action.onClick());
+    expect(rows()).toEqual(["C", "B", "A"]);
+  });
+
+  it("shows a finished day with its history, and a new day next morning (#1031)", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      vi.setSystemTime(new Date(2026, 5, 10, 18, 0, 0));
+      resetStore({ tasks: ["a", "b", "c"].map((id) => fakeTask({ id, title: id.toUpperCase() })) });
+      useTodayPlanStore.setState({ dayKey: "2026-06-10", orderedIds: ["a", "b", "c"], displayOrder: [] });
+      render(<Dashboard />);
+      for (const title of ["A", "B", "C"]) {
+        await act(async () => fireEvent.click(screen.getByRole("checkbox", { name: `Mark complete: ${title}` })));
+      }
+      expect(screen.getByText(/Today's plan is finished/)).toBeInTheDocument();
+      const summary = screen.getByText("Completed today (3)");
+      expect(summary.closest("details")).not.toHaveAttribute("open");
+      expect(screen.getAllByRole("button", { name: /^Reopen /, hidden: true })).toHaveLength(3);
+      act(() => {
+        vi.setSystemTime(new Date(2026, 5, 11, 8, 0, 0));
+        vi.advanceTimersByTime(14 * 60 * 60 * 1000);
+      });
+      expect(screen.queryByText(/^Completed today/)).toBeNull();
+      expect(screen.getByText(/Add what you'll do today/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("offers yesterday's unfinished pins without changing dates (#1032)", () => {
+    resetStore({
+      tasks: [
+        fakeTask({ id: "keep", title: "Keep me" }),
+        fakeTask({ id: "skip", title: "Skip me" }),
+        fakeTask({ id: "done", title: "Already done", completed: true }),
+      ],
+    });
+    useTodayPlanStore.setState({ dayKey: "2000-01-01", orderedIds: ["keep", "skip", "done"], displayOrder: [], carry: [] });
+    render(<Dashboard />);
+    expect(screen.queryByRole("button", { name: /^Open task:/ })).toBeNull();
+    const review = screen.getByText("Unfinished from an earlier day (2)").closest("details")!;
+    expect(review).not.toHaveAttribute("open");
+    fireEvent.click(within(review).getByRole("button", { name: "Add Keep me to Today", hidden: true }));
+    expect(screen.getByRole("button", { name: "Open task: Keep me" })).toBeInTheDocument();
+    expect(useTodayPlanStore.getState()).toMatchObject({ orderedIds: ["keep"], carry: ["skip", "done"] });
+    fireEvent.click(within(review).getByRole("button", { name: "Dismiss the rest", hidden: true }));
+    expect(screen.queryByText(/^Unfinished from an earlier day/)).toBeNull();
+    expect(useAppStore.getState().tasks.every(({ due_date }) => due_date === null)).toBe(true);
+  });
+
+  it("moves an overdue task to tomorrow and undoes it (#1033)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 31, 9, 0, 0));
+      const original = fakeTask({ id: "o", title: "Late one", due_date: "2026-12-01", priority: "high" });
+      const stored = { ...original, due_date: "2026-12-01T00:00:00+00:00" };
+      resetStore({ tasks: [stored] });
+      render(<Dashboard />);
+      toastSuccess.mockClear();
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: /^Move Late one to tomorrow, .*Jan 1/ })));
+      expect(screen.queryByRole("heading", { name: /^Needs attention/ })).toBeNull();
+      expect(useAppStore.getState().tasks).toEqual([{ ...original, due_date: "2027-01-01" }]);
+      expect(toastSuccess.mock.calls[0]![0]).toMatch(/Jan 1/);
+      await act(async () => toastSuccess.mock.calls[0]![1].action.onClick());
+      expect(useAppStore.getState().tasks).toEqual([original]);
+      expect(screen.getByRole("heading", { name: "Needs attention (1)" })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("captures a pin-only item with no due date (#1035)", async () => {
+    render(<Dashboard />);
+    const dated = screen.getByRole("checkbox", { name: "Set due date to today" });
+    expect(dated).toBeChecked();
+    fireEvent.click(dated);
+    fireEvent.change(screen.getByLabelText("Add what you will do today"), { target: { value: "Maybe" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add" })));
+    expect(useAppStore.getState().tasks[0]).toMatchObject({ title: "Maybe", due_date: null });
+    expect(useTodayPlanStore.getState().orderedIds).toEqual(["created-Maybe"]);
+    expect(screen.getByRole("button", { name: "Open task: Maybe" })).toBeInTheDocument();
   });
 });

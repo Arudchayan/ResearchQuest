@@ -31,6 +31,8 @@ export interface CachedList<T> {
   data: T[];
   /** True when the entry is past TTL and shown pending revalidation. */
   stale: boolean;
+  /** When the copy was fetched. 0 when the stored time can't be trusted. */
+  fetchedAt: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -47,8 +49,12 @@ export const DELETION_STORAGE_PREFIX = "rq-account-cache:";
 const accountDigests = new Map<string, Promise<string>>();
 let deletionChannel: BroadcastChannel | undefined;
 
-function ownerForCacheKey(key: string): string | null {
-  return key.startsWith("list:") ? key.slice(key.lastIndexOf(":") + 1) : null;
+/**
+ * `list:<resource>:<userId>`, optionally followed by a scope such as a feed
+ * filter, or `pin:<kind>:<userId>:<recordId>` (see `offlinePins.ts`).
+ */
+export function ownerForCacheKey(key: string): string | null {
+  return /^(list|pin):/.test(key) ? key.split(":")[2] || null : null;
 }
 
 function belongsToDeletedAccount(key: string): boolean {
@@ -79,7 +85,7 @@ function getDeletionChannel(): BroadcastChannel | undefined {
   return deletionChannel;
 }
 
-function deletionMarker(userId: string): Promise<string> {
+export function deletionMarker(userId: string): Promise<string> {
   const existing = accountDigests.get(userId);
   if (existing) return existing;
   // Keep only a digest, not the account ID or research data, in the durable marker.
@@ -101,42 +107,97 @@ function idbAvailable(): boolean {
 const DB_NAME = "rq-list-cache";
 const STORE_NAME = "lists";
 
+/** A held connection in another window can keep an open pending forever. */
+export const CACHE_OPEN_TIMEOUT_MS = 2_000;
+const OPEN_RETRY_MS = 30_000;
+let skipOpensUntil = 0;
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    let abandoned = false;
+    const giveUp = () => {
+      abandoned = true;
+      clearTimeout(timer);
+      skipOpensUntil = performance.now() + OPEN_RETRY_MS;
+      reject(new Error("IndexedDB open blocked"));
+    };
     const request = indexedDB.open(DB_NAME, 1);
+    const timer = setTimeout(giveUp, CACHE_OPEN_TIMEOUT_MS);
+    request.onblocked = giveUp;
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE_NAME)) {
         request.result.createObjectStore(STORE_NAME);
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () =>
+    request.onsuccess = () => {
+      clearTimeout(timer);
+      skipOpensUntil = 0;
+      // Nobody is waiting for a late connection. Holding it could block other tabs.
+      if (abandoned) request.result.close();
+      else resolve(request.result);
+    };
+    request.onerror = () => {
+      clearTimeout(timer);
       reject(request.error ?? new Error("IndexedDB open failed"));
+    };
   });
 }
 
+/** The tab's only connection, shared by every operation until it is released. */
+let connection: Promise<IDBDatabase> | undefined;
+
+/** Close the shared connection once its running transactions finish. The next operation reopens it. */
+export function closeListCacheConnection(): void {
+  const closing = connection;
+  connection = undefined;
+  skipOpensUntil = 0;
+  closing?.then((db) => db.close(), () => {});
+}
+
+/** Purges pass `retryNow`: they must try the disk even just after a blocked open. */
+function connect(retryNow: boolean): Promise<IDBDatabase> {
+  if (connection) return connection;
+  // One stalled open is enough: later list reads go straight to memory for a while.
+  if (!retryNow && performance.now() < skipOpensUntil) {
+    return Promise.reject(new Error("IndexedDB is blocked"));
+  }
+  const opening = openDb();
+  const release = () => { if (connection === opening) connection = undefined; };
+  connection = opening;
+  opening.then((db) => {
+    // Another tab wants to upgrade or delete the database: let go at once.
+    db.onversionchange = () => { release(); db.close(); };
+    db.onclose = release;
+  }, release);
+  if (typeof window !== "undefined") window.addEventListener("pagehide", closeListCacheConnection);
+  return opening;
+}
+
+export async function beginListCacheTransaction(mode: IDBTransactionMode, retryNow = false): Promise<IDBTransaction> {
+  const db = await connect(retryNow);
+  try {
+    return db.transaction(STORE_NAME, mode);
+  } catch {
+    // The shared connection was closed under us, so use a new one.
+    closeListCacheConnection();
+    return (await connect(true)).transaction(STORE_NAME, mode);
+  }
+}
+
 function idbRequest<T>(
+  mode: IDBTransactionMode,
   make: (store: IDBObjectStore) => IDBRequest<T>,
   owner?: { userId: string; marker: string },
-  mode: IDBTransactionMode = "readwrite",
 ): Promise<T | undefined> {
-  return openDb().then((db) => new Promise<T | undefined>((resolve, reject) => {
+  return beginListCacheTransaction(mode).then((tx) => new Promise<T | undefined>((resolve, reject) => {
     let result: T | undefined;
-    const tx = db.transaction(STORE_NAME, mode);
-    tx.oncomplete = () => {
-      db.close();
-      resolve(result);
-    };
-    tx.onabort = () => {
-      db.close();
-      reject(tx.error ?? new Error("IndexedDB transaction aborted"));
-    };
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
     const run = (store: IDBObjectStore) => {
       let request: IDBRequest<T>;
       try {
         request = make(store);
       } catch (error) {
-        db.close();
         reject(error);
         return;
       }
@@ -186,7 +247,7 @@ export async function isDeletedAccount(userId: string): Promise<boolean> {
         // Storage may be disabled; continue with IndexedDB.
       }
       if (idbAvailable()) {
-        const removed = await idbRequest((store) => store.get(marker), undefined, "readonly");
+        const removed = await idbRequest("readonly", (store) => store.get(marker));
         if (removed) rememberDeletedAccount(userId);
       }
     } catch {
@@ -205,7 +266,20 @@ function isValidEnvelope(value: CacheEnvelope | null | undefined): value is Cach
   return value != null
     && value.version === LIST_CACHE_VERSION
     && Number.isFinite(value.fetchedAt)
+    && value.fetchedAt >= 0
     && Array.isArray(value.data);
+}
+
+/** Tolerates small clock corrections between the write and the read. */
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * Drop unusable rows. Rows from the future keep their data but lose their time,
+ * so they read as stale and never outrank a newer copy.
+ */
+function usableEnvelope(value: CacheEnvelope | null | undefined): CacheEnvelope | undefined {
+  if (!isValidEnvelope(value)) return undefined;
+  return value.fetchedAt > Date.now() + CLOCK_SKEW_MS ? { ...value, fetchedAt: 0 } : value;
 }
 
 async function backendGet(key: string): Promise<CacheEnvelope | null> {
@@ -215,7 +289,8 @@ async function backendGet(key: string): Promise<CacheEnvelope | null> {
   const atReadStart = memoryStore.get(key);
   let disk: CacheEnvelope | undefined;
   try {
-    disk = await idbRequest<CacheEnvelope | undefined>((store) => store.get(key), await markerForKey(key));
+    const owner = await markerForKey(key);
+    disk = usableEnvelope(await idbRequest<CacheEnvelope | undefined>("readonly", (store) => store.get(key), owner));
   } catch {
     return belongsToDeletedAccount(key) ? null : memoryStore.get(key) ?? null;
   }
@@ -225,7 +300,7 @@ async function backendGet(key: string): Promise<CacheEnvelope | null> {
   const state = local && uncommitted.get(local);
   // A read that started before a write cannot retire that write's snapshot.
   const canUpdateMemory = local && local === atReadStart && state !== "pending";
-  if (!isValidEnvelope(disk)) {
+  if (!disk) {
     // A successful read with no usable row is authoritative for committed entries.
     if (isValidEnvelope(local) && state) return local;
     if (canUpdateMemory) memoryStore.delete(key);
@@ -247,7 +322,7 @@ async function backendSet(key: string, envelope: CacheEnvelope): Promise<void> {
     return;
   }
   try {
-    await idbRequest((store) => store.put(envelope, key), await markerForKey(key));
+    await idbRequest("readwrite", (store) => store.put(envelope, key), await markerForKey(key));
     uncommitted.delete(envelope);
   } catch {
     uncommitted.set(envelope, "memory-only");
@@ -259,24 +334,80 @@ async function deleteMatchingEntries(
   matches: (key: IDBValidKey) => boolean,
   marker?: string,
 ): Promise<void> {
-  const db = await openDb();
+  const tx = await beginListCacheTransaction("readwrite", true);
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("Account cache purge aborted"));
+    const store = tx.objectStore(STORE_NAME);
+    if (marker) store.put(true, marker);
+    const request = store.openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      if (matches(cursor.primaryKey)) cursor.delete();
+      cursor.continue();
+    };
+  });
+}
+
+/** Other accounts' copies stay for a quick return, but not without limit. */
+export const CACHE_RETENTION = {
+  otherAccounts: 2,
+  maxAgeMs: 30 * 24 * 60 * 60 * 1000,
+  maxChars: 10_000_000,
+};
+
+/**
+ * Trim snapshots nobody can reach: unreadable rows, other accounts past the
+ * age or count limit, then the oldest rows over the size limit. The active
+ * account is never aged out, and its newest row always stays.
+ */
+export async function trimListCache(activeUserId: string): Promise<void> {
+  if (!idbAvailable()) return;
   try {
+    const tx = await beginListCacheTransaction("readwrite");
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
       tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error ?? new Error("Account cache purge aborted"));
+      tx.onabort = () => reject(tx.error);
       const store = tx.objectStore(STORE_NAME);
-      if (marker) store.put(true, marker);
+      const rows: { key: string; owner: string; time: number; size: number }[] = [];
+      const drop = (key: string) => {
+        store.delete(key);
+        memoryStore.delete(key);
+      };
       const request = store.openCursor();
       request.onsuccess = () => {
         const cursor = request.result;
-        if (!cursor) return;
-        if (matches(cursor.primaryKey)) cursor.delete();
-        cursor.continue();
+        if (cursor) {
+          const key = String(cursor.primaryKey);
+          const owner = ownerForCacheKey(key);
+          const envelope = usableEnvelope(cursor.value as CacheEnvelope);
+          if (key.startsWith("pin:")) {
+            // Deliberately kept by its owner, so never retired here.
+          } else if (owner && envelope) {
+            rows.push({ key, owner, time: envelope.fetchedAt, size: JSON.stringify(envelope.data).length });
+          } else if (!key.startsWith(DELETION_MARKER_PREFIX)) drop(key);
+          cursor.continue();
+          return;
+        }
+        // The active account first, then newest first.
+        const rank = (owner: string) => Number(owner === activeUserId);
+        rows.sort((a, b) => rank(b.owner) - rank(a.owner) || b.time - a.time);
+        const others = new Set<string>();
+        let size = 0;
+        rows.forEach((row, index) => {
+          if (row.owner !== activeUserId) {
+            const full = !others.has(row.owner) && others.size >= CACHE_RETENTION.otherAccounts;
+            if (full || Date.now() - row.time > CACHE_RETENTION.maxAgeMs) return drop(row.key);
+            others.add(row.owner);
+          }
+          if (index > 0 && size + row.size > CACHE_RETENTION.maxChars) return drop(row.key);
+          size += row.size;
+        });
       };
     });
-  } finally {
-    db.close();
+  } catch {
+    // Trimming is housekeeping. The next sign-in tries again.
   }
 }
 
@@ -306,7 +437,11 @@ export async function readListCache<T>(
   }
   if (belongsToDeletedAccount(key) || !isValidEnvelope(envelope)) return null;
   const age = Date.now() - envelope.fetchedAt;
-  return { data: envelope.data as T[], stale: age > ttlMs };
+  return {
+    data: envelope.data as T[],
+    stale: envelope.fetchedAt === 0 || age > ttlMs,
+    fetchedAt: envelope.fetchedAt,
+  };
 }
 
 export async function writeListCache<T>(
@@ -349,10 +484,24 @@ export async function invalidateWorkspaceListCache(userId: string): Promise<void
   }
   if (!idbAvailable()) return;
   try {
-    await deleteMatchingEntries((key) => typeof key === "string" && keys.has(key));
+    // Pinned records are copies of the cleared data too.
+    await deleteMatchingEntries((key) => typeof key === "string" &&
+      (keys.has(key) || (key.startsWith("pin:") && ownerForCacheKey(key) === userId)));
   } catch {
     // The in-memory copies are gone; a failed purge must not undo a clear.
   }
+}
+
+/**
+ * Remove one account's list snapshots from this device. Cloud rows, pinned
+ * records and preferences are untouched. Rejects if the disk copies remain.
+ */
+export async function clearAccountListCache(userId: string): Promise<void> {
+  const owns = (key: IDBValidKey) =>
+    typeof key === "string" && key.startsWith("list:") && ownerForCacheKey(key) === userId;
+  for (const key of memoryStore.keys()) if (owns(key)) memoryStore.delete(key);
+  staleSnapshot.filter(owns).forEach(clearStaleKeys);
+  if (idbAvailable()) await deleteMatchingEntries(owns);
 }
 
 /**

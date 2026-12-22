@@ -43,6 +43,7 @@ import {
 import { logger } from "../../utils/logger";
 import { parseManualAuthors } from "../../utils/paperUtils";
 import { displayAuthors } from "../../utils/authorName";
+import { PinOffline } from "../offline/OfflinePins";
 
 const joinAuthors = (authors: string[]) => authors.join("; ");
 
@@ -441,6 +442,8 @@ export function PaperDetailView({
                 )}
               </div>
             </div>
+
+            <div className="mb-4"><PinOffline kind="paper" record={paper} /></div>
 
             {/* Authors */}
             <div className="space-y-2 mb-4">
