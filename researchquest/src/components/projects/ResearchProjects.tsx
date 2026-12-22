@@ -10,6 +10,7 @@ import {
   type ResearchProject,
 } from "../../lib/researchProjects";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
+import { useLocalDayKey } from "../../hooks/useLocalDayKey";
 import RenameProject from "./RenameProject";
 
 type ReadState<T> = { status: "loading" } | { status: "error" } | { status: "ready"; data: T };
@@ -271,6 +272,10 @@ function ProjectDateEditor({ owner, project }: { owner: string; project: Researc
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
+  const localDay = useLocalDayKey();
+  const target = project.status === "active" ? saved.target_date : null;
+  const targetStatus = target === localDay ? "Project target is today."
+    : target && target < localDay ? "Project target date has passed." : null;
   const changed = saved.start_date !== draft.start_date || saved.target_date !== draft.target_date;
   async function submit() {
     if (saving || !changed) return;
@@ -305,6 +310,7 @@ function ProjectDateEditor({ owner, project }: { owner: string; project: Researc
       )}
       <Button type="submit" size="sm" disabled={!changed}>Save dates</Button>
     </fieldset>
+    {targetStatus && <p className="font-medium">{targetStatus}</p>}
     {problem && <p role="alert">{problem}</p>}
     <p role="status">{notice}</p>
   </form>;
