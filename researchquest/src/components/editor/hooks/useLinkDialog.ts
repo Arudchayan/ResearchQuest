@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import type { EditorView } from "@codemirror/view";
 import { isValidUrl } from "../../../utils/security";
+import { markdownLink } from "../../../utils/markdownLink";
 
 export function useLinkDialog(editorViewRef: React.MutableRefObject<EditorView | null>) {
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
@@ -57,10 +58,9 @@ export function useLinkDialog(editorViewRef: React.MutableRefObject<EditorView |
         return;
       }
 
-      const safeText = text.length > 0 ? text : url;
-      const insert = `[${safeText}](${url})`;
+      const { markdown: insert, label } = markdownLink(text.length > 0 ? text : url, url);
       const anchor = pendingLinkRange.from + 1;
-      const head = anchor + safeText.length;
+      const head = anchor + label.length;
 
       view.dispatch({
         changes: { from: pendingLinkRange.from, to: pendingLinkRange.to, insert },
