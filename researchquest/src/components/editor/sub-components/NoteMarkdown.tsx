@@ -3,9 +3,11 @@ import rehypeSanitize from "rehype-sanitize";
 import rehypeHighlight from "rehype-highlight";
 import { remarkGfmParse } from "../../../utils/remarkGfmParse";
 import { sanitizeMarkdownUrl } from "../../../utils/sanitizeMarkdown";
+import { rehypeHeadingAnchors } from "../../../utils/headingAnchors";
 
 const REMARK_PLUGINS = [remarkGfmParse];
-const REHYPE_PLUGINS = [rehypeSanitize, rehypeHighlight];
+// Anchors come after sanitizing, which would otherwise rewrite their ids.
+const REHYPE_PLUGINS = [rehypeSanitize, rehypeHeadingAnchors, rehypeHighlight];
 
 const COMPONENTS: Components = {
   img: ({ src, alt, title }) => {

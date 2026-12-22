@@ -400,6 +400,16 @@ describe("Idea mutations across tabs", () => {
     expect(useAppStore.getState().selectedIdea).toEqual(saved);
   });
 
+  it("does not append the same research twice when a landed write is retried", async () => {
+    const landed = { ...latest, description: latest.description + "\n\nFindings" };
+    response(landed);
+    const write = response(landed);
+
+    const { result } = renderHook(() => useIdeas(stale.user_id));
+    await act(async () => result.current.appendResearch(stale.id, "\n\nFindings"));
+    expect(write.update).toHaveBeenCalledWith({ description: landed.description });
+  });
+
   it("does not truncate existing work or recreate a deleted idea", async () => {
     const { result } = renderHook(() => useIdeas(stale.user_id));
     const tooLong = response({ ...latest, description: "x".repeat(5_000) });

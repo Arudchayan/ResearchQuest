@@ -6,6 +6,7 @@ import { BookOpen, Search } from "lucide-react";
 import { usePapers } from "../../hooks/usePapers";
 import { useAppStore } from "../../store/appStore";
 import { extractYear } from "../../utils/citation";
+import { displayAuthors, parseAuthorName } from "../../utils/authorName";
 import type { Paper } from "../../types/database";
 
 interface CitationPickerProps {
@@ -35,22 +36,8 @@ export function CitationPicker({
     }
     const year = extractYear(paper.publication_date);
 
-    let firstAuthor = "Anonymous";
-    if (paper.authors && paper.authors.length > 0) {
-      // Parse "Last, First" or "First Last"
-      // Simple heuristic: split by comma if exists, else space
-      const author = paper.authors[0];
-      if (author) {
-        if (author.includes(",")) {
-          const commaParts = author.split(",");
-          firstAuthor = commaParts[0] ? commaParts[0].trim() : "Anonymous";
-        } else {
-          const parts = author.split(" ");
-          const lastName = parts[parts.length - 1];
-          firstAuthor = lastName ?? "Anonymous";
-        }
-      }
-    }
+    const first = paper.authors?.[0];
+    const firstAuthor = (first && parseAuthorName(first).family) || "Anonymous";
 
     const authorText =
       paper.authors?.length > 1 ? `${firstAuthor} et al.` : firstAuthor;
@@ -119,14 +106,14 @@ export function CitationPicker({
           {papers.map((paper) => (
             <Command.Item
               key={paper.id}
-              value={`${paper.title} ${paper.authors?.join(" ") || ""} ${extractYear(paper.publication_date)}`}
+              value={`${paper.title} ${displayAuthors(paper.authors ?? [])} ${extractYear(paper.publication_date)}`}
               onSelect={() => handleSelect(paper)}
             >
               <BookOpen className="w-4 h-4 text-primary-500 shrink-0" />
               <div className="flex flex-col overflow-hidden">
                 <span className="truncate font-medium">{paper.title}</span>
                 <span className="text-xs text-text-tertiary truncate">
-                  {paper.authors?.join(", ") || "Unknown Author"} •{" "}
+                  {displayAuthors(paper.authors ?? []) || "Unknown Author"} •{" "}
                   {extractYear(paper.publication_date)}
                 </span>
               </div>

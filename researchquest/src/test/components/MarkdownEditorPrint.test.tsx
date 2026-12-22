@@ -164,7 +164,7 @@ describe("MarkdownEditor print and rich-text copy", () => {
     render(<MarkdownEditor />);
     await screen.findByDisplayValue(mockNote.title);
     fireEvent.change(await screen.findByTestId("codemirror-mock"), {
-      target: { value: "Latest **text** ünï 🧪\n\na < b & \"c\"\n\n<img src=x onerror=alert(1)>\n\n[x](javascript:alert(1))" },
+      target: { value: "## Latest section\n\nLatest **text** ünï 🧪\n\na < b & \"c\"\n\n<img src=x onerror=alert(1)>\n\n[x](javascript:alert(1))" },
     });
     fireEvent.click(screen.getByRole("button", { name: buttonName }));
   }
@@ -178,6 +178,9 @@ describe("MarkdownEditor print and rich-text copy", () => {
     expect(printDoc.getElementById("print-title")?.textContent).toBe(mockNote.title);
     const printed = printDoc.getElementById("print-content");
     expect(printed?.querySelector("strong")?.textContent).toBe("text");
+    // Section anchors come through; the preview's "copy link" button does not.
+    expect(printed?.querySelector("h2")?.id).toBe("user-content-latest-section");
+    expect(printed?.querySelector("svg")).toBeNull();
     expect(printed?.textContent).toContain("ünï 🧪");
     expect(printed?.textContent).toContain('a < b & "c"');
     expect(printDoc.querySelector("script, button, img, b")).toBeNull();
@@ -198,6 +201,6 @@ describe("MarkdownEditor print and rich-text copy", () => {
     await typeThen(/Copy Rich Text/i);
 
     await waitFor(() => expect(writeText).toHaveBeenCalled());
-    expect(writeText.mock.calls[0]?.[0]).toContain("Latest text ünï 🧪");
+    expect(writeText.mock.calls[0]?.[0]).toContain("Latest section\nLatest text ünï 🧪");
   });
 });

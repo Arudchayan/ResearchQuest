@@ -108,6 +108,17 @@ describe("MarkdownEditor autosave dirty-check", () => {
     expect(useAppStore.getState().notes[0]?.tags).toEqual(["real-tag"]);
   });
 
+  it("keeps an explicit tag that has no body marker while the body is edited (#1133)", () => {
+    const seeded = { ...savedNote, tags: ["imported-tag", "old"], markdown_body: "Kept body #old" };
+    useAppStore.setState({ selectedNote: seeded, notes: [seeded] });
+    render(<MarkdownEditor />);
+    fireEvent.change(screen.getByTestId("codemirror-mock"), { target: { value: "Edited body #fresh" } });
+    act(() => {
+      vi.advanceTimersByTime(1200);
+    });
+    expect(useAppStore.getState().notes[0]?.tags).toEqual(["fresh", "imported-tag"]);
+  });
+
   it("shows unsaved changes immediately and Saved only after the write is acknowledged", async () => {
     render(<MarkdownEditor />);
     expect(screen.getByText("Saved")).toBeInTheDocument();

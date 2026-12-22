@@ -6,9 +6,11 @@ import { search } from "@codemirror/search";
 import { githubLight, githubDark } from "@uiw/codemirror-theme-github";
 import { NoteMarkdown } from "./NoteMarkdown";
 import { CodeBlock } from "./CodeBlock";
+import { sectionHeadings, useSectionScroll } from "./SectionLinks";
 import type { ViewMode } from "../hooks/useMarkdownEditor";
 
 interface EditorContentProps {
+  noteId: string;
   content: string;
   setContent: (content: string) => void;
   debouncedContent: string;
@@ -23,9 +25,8 @@ interface EditorContentProps {
   toggleZenMode: () => void;
 }
 
-const PREVIEW_COMPONENTS = { pre: CodeBlock };
-
 export default function EditorContent({
+  noteId,
   content,
   setContent,
   debouncedContent,
@@ -39,6 +40,8 @@ export default function EditorContent({
   setViewMode,
   toggleZenMode,
 }: EditorContentProps) {
+  const previewComponents = useMemo(() => ({ ...sectionHeadings(noteId), pre: CodeBlock }), [noteId]);
+  useSectionScroll(previewRef, noteId, debouncedContent);
   const extensions = useMemo(
     () => [
       markdown(),
@@ -95,7 +98,7 @@ export default function EditorContent({
 
       <div className={`${viewMode === "split" ? "lg:w-2/5" : "w-full"} ${viewMode === "edit" ? "hidden" : "block"} h-full min-h-0 overflow-auto bg-bg-base p-4 sm:p-6`}>
         <div ref={previewRef} className="prose prose-sm max-w-none dark:prose-invert">
-          <NoteMarkdown markdown={debouncedContent || "*Start typing to see preview...*"} components={PREVIEW_COMPONENTS} />
+          <NoteMarkdown markdown={debouncedContent || "*Start typing to see preview...*"} components={previewComponents} />
         </div>
       </div>
     </div>

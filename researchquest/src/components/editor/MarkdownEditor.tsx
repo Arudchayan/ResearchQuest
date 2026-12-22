@@ -1,12 +1,10 @@
 import { useEffect, useCallback, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
 import { CitationPicker } from "./CitationPicker";
+import { TopicReturn } from "../topics/TopicReturn";
 import { TopicSelector } from "../topics/TopicSelector";
 import { NOTE_BODY_MAX_LENGTH } from "../../hooks/useNotes";
 import { persistedNoteTitle } from "../../utils/text";
-import { appendUniqueId } from "../../utils/collections";
-import { useAppStore } from "../../store/appStore";
-import type { Paper } from "../../types/database";
 
 // Hooks
 import { useMarkdownEditor, type DisplaySaveState } from "./hooks/useMarkdownEditor";
@@ -15,6 +13,7 @@ import { useEditorActions } from "./hooks/useEditorActions";
 import { useLinkDialog } from "./hooks/useLinkDialog";
 import { useNoteDraft } from "./hooks/useNoteDraft";
 import { useEditorTools } from "./hooks/useEditorTools";
+import { useCitationInsert } from "./hooks/useCitationInsert";
 
 // Sub-components
 import { EditorHeader } from "./sub-components/EditorHeader";
@@ -58,27 +57,8 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   const { applyFormatting, handleCitationSelect } = useFormatting(editorViewRef);
   const { linkDialogOpen, openLinkDialog, closeLinkDialog, handleLinkSubmit, linkTextValue, setLinkTextValue, linkUrlValue, setLinkUrlValue, linkError, linkUrlInputRef } = useLinkDialog(editorViewRef);
   const editorTools = useEditorTools(editorViewRef, setViewMode);
+  const handleCitationPicked = useCitationInsert({ editorViewRef, pendingClips, handleCitationSelect, setCitationPickerOpen, updateNote });
 
-  const handleCitationPicked = useCallback(
-    (citation: string, paper: Paper, append?: boolean, replaceSelection?: boolean) => {
-      const note = useAppStore.getState().selectedNote;
-      if (append) {
-        const end = editorViewRef.current?.state.doc.length;
-        if (!note || end === undefined || end + (end ? 2 : 0) + citation.length + 1 > NOTE_BODY_MAX_LENGTH) {
-          return false;
-        }
-        pendingClips.current.push({ noteId: note.id, paperId: paper.id, clip: citation });
-        handleCitationSelect(citation, setCitationPickerOpen, true);
-        return true;
-      }
-      handleCitationSelect(citation, setCitationPickerOpen, false, replaceSelection);
-      if (!note) return;
-      const { next, changed } = appendUniqueId(note.linked_entity_ids, paper.id);
-      if (!changed) return;
-      void updateNote(note.id, { linked_entity_ids: next });
-    },
-    [handleCitationSelect, updateNote],
-  );
 
   // Dirty-check against the stored note so clean mounts/switches never write.
   const isDirty =
@@ -166,6 +146,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg-base" onKeyDown={handleEditorKeyDown}>
        <EditorHeader title={title} setTitle={setTitle} saveState={displayedSaveState} onSaveNow={handleSaveNow} {...(onBackToList ? { onBackToList } : {})} />
+      <TopicReturn view="notes" itemId={selectedNote.id} />
       {pendingDraft && <DraftNotice onRestore={restoreDraft} onDiscard={discardDraft} />}
       {conflict && <ConflictNotice onResolve={(choice) => void resolveConflict(choice)} />}
 
@@ -189,6 +170,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
       </div>
 
        <EditorContent
+          noteId={selectedNote.id}
           content={content}
           setContent={setContent}
           debouncedContent={debouncedContent}

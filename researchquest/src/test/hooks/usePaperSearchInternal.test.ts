@@ -9,11 +9,11 @@ const mockPaper = {
   doi: "10.1234/found",
 } as CrossrefPaper;
 
-function setup(searchByDOI: (doi: string) => Promise<CrossrefPaper | null>) {
+function setup(searchByDOI: (doi: string, signal?: AbortSignal) => Promise<CrossrefPaper | null>) {
   return renderHook(() =>
     usePaperSearch({
       searchByDOI,
-      searchByQuery: vi.fn().mockResolvedValue([]),
+      searchByQuery: vi.fn().mockResolvedValue({ papers: [], nextOffset: null }),
     }),
   );
 }
@@ -68,6 +68,33 @@ describe("usePaperSearchInternal DOI fallback + error passthrough", () => {
     });
 
     expect(result.current.error).toBe("Crossref is down");
+  });
+
+  it("aborts a cancelled lookup and never lets it replace the next one", async () => {
+    const pending: Array<{ signal: AbortSignal; resolve: (paper: CrossrefPaper) => void }> = [];
+    const { result } = setup(
+      (_doi, signal) =>
+        new Promise<CrossrefPaper | null>((resolve) => pending.push({ signal: signal!, resolve })),
+    );
+
+    act(() => {
+      void result.current.performDOISearch("10.1234/first");
+    });
+    act(() => result.current.cancel());
+    expect(pending[0]!.signal.aborted).toBe(true);
+    expect(result.current.loading).toBe(false);
+
+    act(() => {
+      void result.current.performDOISearch("10.1234/second");
+    });
+    await act(async () => pending[0]!.resolve({ ...mockPaper, title: "Stale" }));
+    expect(result.current.doiResult).toBeNull();
+    expect(result.current.loading).toBe(true);
+    expect(result.current.error).toBe("");
+
+    await act(async () => pending[1]!.resolve({ ...mockPaper, title: "Current" }));
+    expect(result.current.doiResult?.title).toBe("Current");
+    expect(result.current.loading).toBe(false);
   });
 
   it("falls back to the generic message only when the thrown error has none", async () => {

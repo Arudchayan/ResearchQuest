@@ -116,25 +116,23 @@ Deno.test("fetch-paper: abstract normalization never leaves tag-like or script c
   }
 });
 
-Deno.test("fetch-paper: lookup 404 and search 503 retain their documented error shapes", async () => {
-  const lookup = fixture(
-    handleFetchPaper,
-    () => new Response(null, { status: 404 }),
-  );
-  const search = fixture(
-    handleFetchPaper,
-    () => new Response(null, { status: 503 }),
-  );
-  await assertError(
-    await lookup.send({ doi: "10.1234/missing" }),
-    404,
-    "NOT_FOUND",
-  );
-  await assertError(
-    await search.send({ query: "fixture" }),
-    502,
-    "SEARCH_FAILED",
-  );
+Deno.test("fetch-paper: only a provider 404 means the DOI matched nothing", async () => {
+  const missing = fixture(handleFetchPaper, () => new Response(null, { status: 404 }));
+  await assertError(await missing.send({ doi: "10.1234/missing" }), 404, "NOT_FOUND");
+
+  for (const status of [429, 500, 503]) {
+    const down = fixture(handleFetchPaper, () => new Response(null, { status }));
+    await assertError(await down.send({ doi: "10.1234/x" }), 503, "PROVIDER_UNAVAILABLE");
+    await assertError(await down.send({ query: "fixture" }), 503, "PROVIDER_UNAVAILABLE");
+  }
+});
+
+Deno.test("fetch-paper: an unreadable 200 is neither a paper nor an empty result", async () => {
+  for (const body of ["not JSON", "{}", '{"message":"ok"}', "null"]) {
+    const f = fixture(handleFetchPaper, () => new Response(body));
+    await assertError(await f.send({ doi: "10.1234/x" }), 502, "PROVIDER_INVALID_RESPONSE");
+    await assertError(await f.send({ query: "fixture" }), 502, "PROVIDER_INVALID_RESPONSE");
+  }
 });
 
 Deno.test("fetch-paper: clamps rows and retains supported sort and order", async () => {
@@ -158,22 +156,11 @@ Deno.test("fetch-paper: clamps rows and retains supported sort and order", async
   strictEqual((await result.json()).data[0].title, paper.title[0]);
 });
 
-Deno.test("fetch-paper: malformed provider JSON and simulated abort use the error envelope", async () => {
-  const invalid = fixture(handleFetchPaper, () => new Response("not JSON"));
+Deno.test("fetch-paper: a transport failure or deadline is reported as unavailable", async () => {
   const aborted = fixture(handleFetchPaper, () => {
-    throw new DOMException("Fixture transport aborted", "AbortError");
+    throw new DOMException("Fixture transport aborted", "TimeoutError");
   });
-  await assertError(
-    await invalid.send({ query: "fixture" }),
-    500,
-    "FUNCTION_ERROR",
-  );
-  await assertError(
-    await aborted.send({ query: "fixture" }),
-    500,
-    "FUNCTION_ERROR",
-  );
-  strictEqual(invalid.calls.length, 1);
+  await assertError(await aborted.send({ query: "fixture" }), 503, "PROVIDER_UNAVAILABLE");
   strictEqual(aborted.calls.length, 1);
 });
 
@@ -187,7 +174,7 @@ Deno.test("fetch-paper: provider output above the byte budget returns the error 
         },
       }),
   );
-  await assertError(await f.send({ query: "fixture" }), 500, "FUNCTION_ERROR");
+  await assertError(await f.send({ query: "fixture" }), 502, "PROVIDER_INVALID_RESPONSE");
   strictEqual(f.calls.length, 1);
 });
 
@@ -199,8 +186,82 @@ Deno.test("fetch-paper: DOI and keyword provider requests disable redirects", as
       // Model the Fetch transport's redirect rejection, without any network.
       throw new TypeError("Fixture provider redirect rejected");
     });
-    await assertError(await f.send(body), 500, "FUNCTION_ERROR");
+    await assertError(await f.send(body), 503, "PROVIDER_UNAVAILABLE");
     deepStrictEqual(redirectModes, ["error"]);
     strictEqual(f.calls.length, 1);
   }
+});
+
+Deno.test("fetch-paper: offset continues a search and nextOffset marks where it ends", async () => {
+  const page = (total: number) =>
+    fixture(handleFetchPaper, () =>
+      Response.json({ message: { items: [paper, paper], "total-results": total } }));
+
+  const first = page(5);
+  strictEqual((await (await first.send({ query: "fixture", rows: 2 })).json()).nextOffset, 2);
+  strictEqual(first.calls[0].searchParams.has("offset"), false);
+  const second = page(5);
+  strictEqual((await (await second.send({ query: "fixture", rows: 2, offset: 2 })).json()).nextOffset, 4);
+  strictEqual(second.calls[0].searchParams.get("offset"), "2");
+
+  // The provider total, or a short page, ends the search.
+  strictEqual((await (await page(4).send({ query: "fixture", rows: 2, offset: 2 })).json()).nextOffset, null);
+  strictEqual((await (await page(50).send({ query: "fixture", rows: 3 })).json()).nextOffset, null);
+
+  for (const offset of [-1, 1.5, "2", 10_001]) {
+    const f = fixture(handleFetchPaper);
+    await assertError(await f.send({ query: "fixture", offset }), 400, "INVALID_REQUEST");
+    strictEqual(f.calls.length, 0);
+  }
+});
+
+Deno.test("fetch-paper: publication years become inclusive provider filters", async () => {
+  // Honors the filter the way Crossref does, so only eligible works come back.
+  const works = [2017, 2018, 2020, 2021].map((year) => ({
+    ...paper,
+    published: { "date-parts": [[year]] },
+  }));
+  const provider = () =>
+    fixture(handleFetchPaper, (url) => {
+      const filter = url.searchParams.get("filter") ?? "";
+      const from = Number(/from-pub-date:(\d+)/.exec(filter)?.[1] ?? 0);
+      const until = Number(/until-pub-date:(\d+)/.exec(filter)?.[1] ?? 9999);
+      const items = works.filter((work) => {
+        const year = work.published["date-parts"][0][0];
+        return year >= from && year <= until;
+      });
+      return Response.json({ message: { items } });
+    });
+  const years = async (body: Record<string, unknown>) => {
+    const response = await provider().send({ query: "fixture", ...body });
+    return (await response.json()).data.map((work: { publicationDate: number }) => work.publicationDate);
+  };
+
+  deepStrictEqual(await years({ fromYear: 2018, toYear: 2020 }), [2018, 2020]);
+  deepStrictEqual(await years({ fromYear: 2020 }), [2020, 2021]);
+  deepStrictEqual(await years({ toYear: 2017 }), [2017]);
+  deepStrictEqual(await years({}), [2017, 2018, 2020, 2021]);
+
+  for (const bounds of [{ fromYear: 2021, toYear: 2018 }, { fromYear: "2018" }, { toYear: 18 }]) {
+    const f = fixture(handleFetchPaper);
+    await assertError(await f.send({ query: "fixture", ...bounds }), 400, "INVALID_REQUEST");
+    strictEqual(f.calls.length, 0);
+  }
+});
+
+Deno.test("fetch-paper: keeps multiword surnames and organizations recognisable", async () => {
+  const author = [
+    { given: "Gabriel", family: "García Márquez" },
+    { given: "Vincent", family: "van Gogh" },
+    { name: "ATLAS Collaboration" },
+    { family: "Sukarno" },
+  ];
+  const f = fixture(handleFetchPaper, () => Response.json({ message: { ...paper, author } }));
+  const data = (await (await f.send({ doi: paper.DOI })).json()).data;
+  deepStrictEqual(data.authors, [
+    "García Márquez, Gabriel",
+    "Vincent van Gogh",
+    "{ATLAS Collaboration}",
+    "Sukarno",
+  ]);
 });
