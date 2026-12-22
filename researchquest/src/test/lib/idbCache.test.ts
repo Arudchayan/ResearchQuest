@@ -1,7 +1,7 @@
 import { IDBDatabase as FakeDatabase, IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
-  CACHE_OPEN_TIMEOUT_MS, CACHE_RETENTION, cacheKeyForList, clearListCache, closeListCacheConnection, clearStaleKeys, getStaleKeysSnapshot,
+  CACHE_OPEN_TIMEOUT_MS, CACHE_RETENTION, cacheKeyForList, clearAccountListCache, clearListCache, closeListCacheConnection, clearStaleKeys, getStaleKeysSnapshot,
   DELETION_STORAGE_PREFIX, forgetDeletedAccountCache, isDeletedAccount, isKnownDeletedAccount,
   LIST_CACHE_TTL_MS, LIST_CACHE_VERSION, markStaleKeys, readListCache,
   invalidateWorkspaceListCache, subscribeDeletedAccounts, subscribeStaleKeys, trimListCache, writeListCache,
@@ -557,4 +557,15 @@ it("forgets a deleted account's scoped feed snapshots", async () => {
   expect(await readListCache(feed)).toBeNull();
   expect(await storedKeys([feed])).toEqual([]);
   localStorage.clear();
+});
+
+it("clears one account's snapshots and leaves other accounts alone", async () => {
+  const feed = cacheKeyForList("feed_items", "demo-a:all:new");
+  await writeListCache(key, ["mine"]);
+  await writeListCache(feed, ["feed"]);
+  await writeListCache(otherKey, ["theirs"]);
+  markStaleKeys(key);
+  await clearAccountListCache("demo-a");
+  expect(getStaleKeysSnapshot()).not.toContain(key);
+  expect(await storedKeys([key, feed, otherKey])).toEqual([otherKey]);
 });

@@ -486,6 +486,18 @@ export async function invalidateWorkspaceListCache(userId: string): Promise<void
 }
 
 /**
+ * Remove one account's list snapshots from this device. Cloud rows, pinned
+ * records and preferences are untouched. Rejects if the disk copies remain.
+ */
+export async function clearAccountListCache(userId: string): Promise<void> {
+  const owns = (key: IDBValidKey) =>
+    typeof key === "string" && key.startsWith("list:") && ownerForCacheKey(key) === userId;
+  for (const key of memoryStore.keys()) if (owns(key)) memoryStore.delete(key);
+  staleSnapshot.filter(owns).forEach(clearStaleKeys);
+  if (idbAvailable()) await deleteMatchingEntries(owns);
+}
+
+/**
  * Forget one deleted account. Resolve only after IndexedDB commits the purge.
  * The in-memory marker also rejects late writes from in-flight list requests.
  */
