@@ -302,6 +302,11 @@ export function Dashboard() {
   const handlePapersNavigation = useCallback(() => navigateTo("papers"), [navigateTo]);
   const handleIdeasNavigation = useCallback(() => navigateTo("ideas"), [navigateTo]);
   const handleTasksNavigation = useCallback(() => navigateTo("tasks"), [navigateTo]);
+  const syncErrors = useShellStore((state) => state.dataSyncErrors);
+  // A list that failed to load is unknown, not zero.
+  const count = (resource: DataSyncResource, length: number) =>
+    length === 0 && syncErrors?.[resource] ? "—" : length;
+
   const handleTopicsNavigation = useCallback(() => navigateTo("topics"), [navigateTo]);
 
   const handleOpenNote = useCallback(
@@ -382,11 +387,11 @@ export function Dashboard() {
         aria-label="Library counts"
         className="grid grid-cols-2 gap-x-4 gap-y-2 p-4 text-small text-text-secondary sm:grid-cols-3 lg:grid-cols-5"
       >
-        <span>Notes <strong className="font-mono font-medium text-text-primary">{notes.length}</strong></span>
-        <span>Papers <strong className="font-mono font-medium text-text-primary">{papers.length}</strong></span>
-        <span>Ideas <strong className="font-mono font-medium text-text-primary">{ideas.length}</strong></span>
-        <span>Tasks <strong className="font-mono font-medium text-text-primary">{tasks.length}</strong></span>
-        <span>Topics <strong className="font-mono font-medium text-text-primary">{topics.length}</strong></span>
+        <span>Notes <strong className="font-mono font-medium text-text-primary">{count("notes", notes.length)}</strong></span>
+        <span>Papers <strong className="font-mono font-medium text-text-primary">{count("papers", papers.length)}</strong></span>
+        <span>Ideas <strong className="font-mono font-medium text-text-primary">{count("ideas", ideas.length)}</strong></span>
+        <span>Tasks <strong className="font-mono font-medium text-text-primary">{count("tasks", tasks.length)}</strong></span>
+        <span>Topics <strong className="font-mono font-medium text-text-primary">{count("topics", topics.length)}</strong></span>
       </Card>
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         <div className="space-y-8">
