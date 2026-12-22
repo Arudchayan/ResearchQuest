@@ -1,6 +1,6 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useState } from "react";
-import { Check, Download, FileJson, FileText, Table } from "lucide-react";
+import { Download, FileJson, FileText, Table } from "lucide-react";
 import { Button } from "./button";
 import { cn } from "../../lib/utils";
 
@@ -60,8 +60,8 @@ export function CollectionExportMenu(props: Props) {
                   onSelect={(event) => event.preventDefault()}
                   className="relative cursor-pointer rounded-control py-2 pl-9 pr-3 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus"
                 >
-                  <DropdownMenu.ItemIndicator className="absolute left-3 top-2.5">
-                    <Check className="h-4 w-4" aria-hidden="true" />
+                  <DropdownMenu.ItemIndicator className="absolute left-3">
+                    <span aria-hidden="true">✓</span>
                   </DropdownMenu.ItemIndicator>
                   {label} ({count})
                 </DropdownMenu.RadioItem>
