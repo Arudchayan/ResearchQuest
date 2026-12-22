@@ -59,6 +59,14 @@ vi.mock("../../hooks/useTasks", () => ({
       });
       return task;
     },
+    updateTask: async (id: string, updates: Partial<Task>) => {
+      useAppStore.setState({
+        tasks: useAppStore.getState().tasks.map((task) =>
+          task.id === id ? { ...task, ...updates } : task,
+        ),
+      });
+      return true;
+    },
     completeTask: async (id: string) => {
       useAppStore.setState({
         tasks: useAppStore.getState().tasks.map((task) =>
@@ -489,5 +497,26 @@ describe("Dashboard Today plan behaviours", () => {
     fireEvent.click(within(review).getByRole("button", { name: "Dismiss the rest", hidden: true }));
     expect(screen.queryByText(/^Unfinished from an earlier day/)).toBeNull();
     expect(useAppStore.getState().tasks.every(({ due_date }) => due_date === null)).toBe(true);
+  });
+
+  it("moves an overdue task to tomorrow and undoes it (#1033)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 31, 9, 0, 0));
+      const original = fakeTask({ id: "o", title: "Late one", due_date: "2026-12-01", priority: "high" });
+      const stored = { ...original, due_date: "2026-12-01T00:00:00+00:00" };
+      resetStore({ tasks: [stored] });
+      render(<Dashboard />);
+      toastSuccess.mockClear();
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: /^Move Late one to tomorrow, .*Jan 1/ })));
+      expect(screen.queryByRole("heading", { name: /^Needs attention/ })).toBeNull();
+      expect(useAppStore.getState().tasks).toEqual([{ ...original, due_date: "2027-01-01" }]);
+      expect(toastSuccess.mock.calls[0]![0]).toMatch(/Jan 1/);
+      await act(async () => toastSuccess.mock.calls[0]![1].action.onClick());
+      expect(useAppStore.getState().tasks).toEqual([original]);
+      expect(screen.getByRole("heading", { name: "Needs attention (1)" })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

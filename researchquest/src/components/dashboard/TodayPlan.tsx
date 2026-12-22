@@ -13,7 +13,7 @@ import {
   rollDay,
   useTodayPlanStore,
 } from "../../store/todayPlanStore";
-import { todayKey } from "../../utils/time";
+import { formatDateLabel, todayKey } from "../../utils/time";
 import type { Task } from "../../types/database";
 import { isOverdue } from "../tasks/TaskCard";
 import { useLocalDayKey } from "../../hooks/useLocalDayKey";
@@ -57,7 +57,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
   const tasksSyncError = useShellStore((state) => state.dataSyncErrors?.tasks ?? null);
   const tasks = useTasksStore((state) => state.tasks);
   const setSelectedTask = useTasksStore((state) => state.setSelectedTask);
-  const { createTask, completeTask } = useTasks(userId, { owner: false });
+  const { createTask, completeTask, updateTask } = useTasks(userId, { owner: false });
   const { dayKey, orderedIds, displayOrder, carry, pin, unpin, dismissCarry, setDisplayOrder, setPendingFocusTaskId } = useTodayPlanStore(
     useShallow((state) => ({
       carry: state.carry,
@@ -194,6 +194,28 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
         id: completionToastId(task.id),
         duration: UNDO_WINDOW_MS,
         action: { label: "Undo", onClick: () => reopenTask(task.id) },
+      });
+    });
+  };
+
+  // The next calendar day; re-read when the local day changes.
+  const tomorrow = useMemo(() => {
+    const now = new Date();
+    return todayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+  }, [localDay]);
+
+  const moveToTomorrow = (task: Task) => {
+    // A date-only value comes back as UTC midnight; restore that calendar day,
+    // not the local day of the instant.
+    const original = task.due_date?.replace(/T00:00:00(\.0+)?(Z|\+00(:00)?)$/, "");
+    const label = formatDateLabel(tomorrow);
+    void updateTask(task.id, { due_date: tomorrow }).then((ok) => {
+      if (!ok) return;
+      setAnnouncement(`Moved ${task.title} to tomorrow, ${label}`);
+      toast.success(`Moved “${task.title}” to tomorrow (${label})`, {
+        id: `task-rescheduled-${task.id}`,
+        duration: UNDO_WINDOW_MS,
+        action: { label: "Undo", onClick: () => void updateTask(task.id, { due_date: original }) },
       });
     });
   };
@@ -458,12 +480,12 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
             </h3>
             <ul className="space-y-1">
               {overdueTasks.slice(0, OVERDUE_PREVIEW_LIMIT).map((task) => (
-                <li key={task.id}>
+                <li key={task.id} className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => handleOpenTask(task.id)}
                     aria-label={`Open overdue task: ${task.title}`}
-                    className="flex w-full items-center justify-between gap-3 p-2 text-left hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                    className="flex min-w-0 flex-1 items-center justify-between gap-3 p-2 text-left hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                   >
                     <span className="flex min-w-0 items-center gap-2">
                       <CheckSquare
@@ -478,6 +500,17 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                       Overdue
                     </Badge>
                   </button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => moveToTomorrow(task)}
+                    aria-label={`Move ${task.title} to tomorrow, ${formatDateLabel(tomorrow)}`}
+                    title={`Due ${formatDateLabel(tomorrow)}`}
+                    className="min-h-11 shrink-0"
+                  >
+                    Tomorrow
+                  </Button>
                 </li>
               ))}
             </ul>

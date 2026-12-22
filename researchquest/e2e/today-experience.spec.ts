@@ -53,3 +53,18 @@ test("undoing a completion returns the task to its place", async ({ page }) => {
   await expect(rows).toHaveText(["First pin", "Second pin", "Third pin"]);
   await expect(today.getByRole("checkbox", { name: "Mark complete: Second pin" })).not.toBeChecked();
 });
+
+test("an overdue task can move to tomorrow and back", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 5, 10, 9, 0) });
+  const today = await openToday(page);
+  await add(today, "Persist the seeded tasks");
+  await page.clock.setSystemTime(new Date(2026, 5, 11, 9, 0));
+  await page.reload();
+  // The first write persisted the seeded tasks, which are now overdue.
+
+  const move = today.getByRole("button", { name: /^Move Update portfolio research narrative to tomorrow, .*12/ });
+  await move.click();
+  await expect(move).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(move).toBeVisible();
+});
