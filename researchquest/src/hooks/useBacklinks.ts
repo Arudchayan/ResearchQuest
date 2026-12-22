@@ -1,12 +1,15 @@
 import { useMemo } from "react";
 import { useAppStore } from "../store/appStore";
 import { deriveTitleFromMarkdown } from "../utils/text";
+import { noteLinkPassages, type LinkPassage } from "../utils/noteLinks";
 
 export interface BacklinkItem {
   id: string;
   title: string;
   type: "note" | "idea";
   updated_at: string;
+  /** Where a referring note links here in its text; none for a stored relationship alone. */
+  passages?: LinkPassage[];
 }
 
 export function useBacklinks(
@@ -30,12 +33,16 @@ export function useBacklinks(
 
     const results: BacklinkItem[] = [];
 
-    // 1. Find notes that link to this entity
-    // notes have linked_entity_ids array
+    // 1. Find notes that link to this entity, by stored relationship
+    // (linked_entity_ids) or, for a note, by a link in their text
     for (let i = 0; i < notes.length; i++) {
       const note = notes[i];
-      if (note.linked_entity_ids && note.linked_entity_ids.includes(entityId)) {
+      const passages = entityType === "note" && note.id !== entityId
+        ? noteLinkPassages(note.markdown_body ?? "", entityId)
+        : [];
+      if (passages.length > 0 || note.linked_entity_ids?.includes(entityId)) {
         results.push({
+          passages,
           id: note.id,
           title:
             note.title?.trim() || deriveTitleFromMarkdown(note.markdown_body),

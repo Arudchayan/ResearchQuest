@@ -105,6 +105,22 @@ function CodeBlockMenu({ insertCodeBlock }: { readonly insertCodeBlock: (languag
   );
 }
 
+/** Mounted only while the menu is open, so it reads the preview as it is now. */
+function OutlineItems({ previewRef, pick }: { readonly previewRef: EditorToolbarProps["previewRef"]; readonly pick: (line: number) => () => void }) {
+  const headings = Array.from(previewRef.current?.querySelectorAll<HTMLElement>(":is(h1,h2,h3,h4,h5,h6)[data-line]") ?? []);
+  if (headings.length === 0) return <DropdownMenu.Item disabled className={MENU_ITEM}>No headings in this note</DropdownMenu.Item>;
+  return headings.map((heading) => (
+    <DropdownMenu.Item
+      key={heading.id}
+      className={MENU_ITEM}
+      style={{ paddingLeft: `${Number(heading.tagName[1]) * 0.75}rem` }}
+      onSelect={pick(Number(heading.dataset["line"]))}
+    >
+      {heading.getAttribute("aria-label")}
+    </DropdownMenu.Item>
+  ));
+}
+
 /** The preview's headings, so code that merely looks like one is never listed. */
 function OutlineMenu({ previewRef, onJump }: Pick<EditorToolbarProps, "previewRef" | "onJump">) {
   return (
@@ -115,20 +131,7 @@ function OutlineMenu({ previewRef, onJump }: Pick<EditorToolbarProps, "previewRe
         </button>
       </DropdownMenu.Trigger>
       <ActionMenuContent className={`${CODE_MENU_SIZE} max-w-[min(20rem,90vw)]`}>
-        {(later) => {
-          const headings = Array.from(previewRef.current?.querySelectorAll<HTMLElement>(":is(h1,h2,h3,h4,h5,h6)[data-line]") ?? []);
-          if (headings.length === 0) return <DropdownMenu.Item disabled className={MENU_ITEM}>No headings in this note</DropdownMenu.Item>;
-          return headings.map((heading) => (
-            <DropdownMenu.Item
-              key={heading.id}
-              className={MENU_ITEM}
-              style={{ paddingLeft: `${Number(heading.tagName[1]) * 0.75}rem` }}
-              onSelect={later(() => onJump(Number(heading.dataset["line"])))}
-            >
-              {heading.getAttribute("aria-label")}
-            </DropdownMenu.Item>
-          ));
-        }}
+        {(later) => <OutlineItems previewRef={previewRef} pick={(line) => later(() => onJump(line))} />}
       </ActionMenuContent>
     </DropdownMenu.Root>
   );

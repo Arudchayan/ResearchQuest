@@ -19,6 +19,17 @@ function textOf(node: HastNode): string {
   return node.type === "text" ? node.value ?? "" : (node.children ?? []).map(textOf).join("");
 }
 
+/** Names a task's checkbox after its own text, not that of tasks nested under it. */
+function nameTaskCheckbox(item: HastNode) {
+  const isBox = (node: HastNode) => node.tagName === "input";
+  // A loose list wraps the item's content in a paragraph.
+  const holder = item.children?.some(isBox) ? item : item.children?.find((child) => child.tagName === "p");
+  const box = holder?.children?.find(isBox);
+  if (!holder || !box) return;
+  const text = textOf({ ...holder, children: holder.children?.filter((child) => child.tagName !== "ul" && child.tagName !== "ol") ?? [] });
+  box.properties = { ...box.properties, ariaLabel: text.trim() };
+}
+
 /** The blocks a jump can land on. */
 const BLOCK_TAG = /^(h[1-6]|p|li|pre|blockquote|tr)$/;
 
@@ -34,6 +45,7 @@ export function rehypeHeadingAnchors() {
       if (node.position && BLOCK_TAG.test(node.tagName ?? "")) {
         node.properties = { ...node.properties, dataLine: node.position.start.line };
       }
+      if (node.tagName === "li") nameTaskCheckbox(node);
       if (node.type === "element" && /^h[1-6]$/.test(node.tagName ?? "")) {
         const base = headingSlug(textOf(node));
         let slug = base;

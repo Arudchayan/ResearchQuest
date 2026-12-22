@@ -44,6 +44,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
     title,
     setTitle,
     debouncedContent,
+    setDebouncedContent,
     viewMode,
     setViewMode,
     saveState,
@@ -190,6 +191,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
           content={content}
           setContent={setContent}
           debouncedContent={debouncedContent}
+          refreshPreview={setDebouncedContent}
           viewMode={viewMode}
           effectiveTheme={effectiveTheme}
           editorViewRef={editorViewRef}

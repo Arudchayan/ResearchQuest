@@ -76,4 +76,24 @@ describe("useBacklinks", () => {
     // Note: The current implementation DOES call Supabase, so we expect this to fail initially
     expect(supabase.from).not.toHaveBeenCalled();
   });
+
+  it("adds the passage for a body link and keeps relationship-only links note-level", () => {
+    const note = (id: string, markdown_body: string, linked_entity_ids: string[] = []) => ({
+      id, title: id, markdown_body, linked_entity_ids, updated_at: "2023-01-01", user_id: "user-1",
+    });
+    useAppStore.setState({
+      notes: [
+        note("by-text", "# A\n\n## B\nSee [target](/notes/target-id) here"),
+        note("by-relationship", "No link", ["target-id"]),
+        note("target-id", "[self](/notes/target-id)"),
+      ] as any,
+    });
+
+    const { result } = renderHook(() => useBacklinks("target-id", "note", "user-1"));
+
+    expect(result.current.backlinks.map((item) => [item.id, item.passages])).toEqual([
+      ["by-text", [{ line: 4, excerpt: "See target here" }]],
+      ["by-relationship", []],
+    ]);
+  });
 });

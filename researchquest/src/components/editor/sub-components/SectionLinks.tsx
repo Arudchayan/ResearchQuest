@@ -50,8 +50,8 @@ function sectionFromLocation(noteId: string): string | null {
 }
 
 /**
- * Brings source line `line` into view in the editor and the preview, whichever
- * are showing, and moves focus there. Nothing in the note changes.
+ * Brings source line `line` into view in the editor, or in the preview when
+ * that is all there is, and moves focus there. Nothing in the note changes.
  */
 export function jumpToLine(preview: HTMLElement | null, view: EditorView | null, line: number) {
   let target: HTMLElement | undefined;
@@ -59,32 +59,56 @@ export function jumpToLine(preview: HTMLElement | null, view: EditorView | null,
     if (Number(block.dataset["line"]) <= line) target = block;
   });
   target?.scrollIntoView({ block: "start" });
+  const editorShown = !!view && view.dom.getClientRects().length > 0;
   if (view) {
     const at = view.state.doc.line(Math.min(line, view.state.doc.lines)).from;
-    view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "start" }) });
+    // After the preview, so the editor wins where both share one scroller. A
+    // hidden editor must not scroll, or it would undo the preview's.
+    view.dispatch({ selection: { anchor: at }, ...(editorShown ? { effects: EditorView.scrollIntoView(at, { y: "start" }) } : {}) });
   }
-  if (view && view.dom.getClientRects().length > 0) view.focus();
+  if (view && editorShown) view.focus();
   else if (target) {
     target.tabIndex = -1;
     target.focus({ preventScroll: true });
   }
 }
 
-/** Scrolls the preview to the heading named by /notes/:id#section, once it has rendered. */
-export function useSectionScroll(previewRef: RefObject<HTMLDivElement | null>, noteId: string, rendered: string) {
+/**
+ * Scrolls to what /notes/:id#fragment names, once it has rendered: a heading
+ * anchor, or #L12 for a source line (a backlink's passage).
+ */
+export function useSectionScroll(
+  previewRef: RefObject<HTMLDivElement | null>,
+  editorViewRef: RefObject<EditorView | null>,
+  noteId: string,
+  rendered: string,
+) {
   const done = useRef<string | null>(null);
   useEffect(() => {
     let frame = 0;
     const scroll = () => {
       const slug = sectionFromLocation(noteId);
       if (!slug || done.current === slug) return;
-      frame = requestAnimationFrame(() => {
+      let tries = 0;
+      const attempt = () => {
+        const line = /^L([1-9]\d*)$/.exec(slug)?.[1];
+        if (line) {
+          // The editor is created a few frames after the preview.
+          if (!editorViewRef.current && ++tries < 30) {
+            frame = requestAnimationFrame(attempt);
+            return;
+          }
+          done.current = slug;
+          jumpToLine(previewRef.current, editorViewRef.current, Number(line));
+          return;
+        }
         const id = `${HEADING_ID_PREFIX}${slug}`;
         const target = Array.from(previewRef.current?.querySelectorAll("[id]") ?? []).find((element) => element.id === id);
         if (!target) return;
         done.current = slug;
         target.scrollIntoView({ block: "start" });
-      });
+      };
+      frame = requestAnimationFrame(attempt);
     };
     const rescroll = () => {
       done.current = null;
@@ -96,5 +120,5 @@ export function useSectionScroll(previewRef: RefObject<HTMLDivElement | null>, n
       cancelAnimationFrame(frame);
       window.removeEventListener("hashchange", rescroll);
     };
-  }, [previewRef, noteId, rendered]);
+  }, [previewRef, editorViewRef, noteId, rendered]);
 }
