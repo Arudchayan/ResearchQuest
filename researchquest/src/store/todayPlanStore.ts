@@ -19,11 +19,15 @@ interface TodayPlanDay {
   // Keep the persisted field name for older plans; these IDs are manual pins.
   orderedIds: string[];
   displayOrder: string[];
+  // Pins from earlier days that the user has not yet reviewed.
+  carry?: string[];
 }
 
 interface TodayPlanState extends TodayPlanDay {
   ownerId: string | undefined;
+  carry: string[];
   pendingFocusTaskId: string | null;
+  dismissCarry: () => void;
   setOwner: (ownerId: string | undefined) => void;
   /** Move the pre-account plan's IDs that are this account's tasks. */
   adoptLegacyPlan: (tasks: Task[]) => void;
@@ -34,14 +38,15 @@ interface TodayPlanState extends TodayPlanDay {
   consumePendingFocusTaskId: () => string | null;
 }
 
-const emptyPlan = (): TodayPlanDay => ({ dayKey: todayKey(), orderedIds: [], displayOrder: [] });
+const emptyPlan = (): Required<TodayPlanDay> =>
+  ({ dayKey: todayKey(), orderedIds: [], displayOrder: [], carry: [] });
 
 const planKey = (ownerId: string) => `${PLAN_KEY}:${encodeURIComponent(ownerId)}`;
 
 const ids = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
 
-function readPlan(key: string): TodayPlanDay | null {
+function readPlan(key: string): Required<TodayPlanDay> | null {
   try {
     // `state` is the envelope the plan has always been stored in.
     const stored = JSON.parse(localStorage.getItem(key) ?? "null")?.state;
@@ -50,15 +55,16 @@ function readPlan(key: string): TodayPlanDay | null {
       dayKey: stored.dayKey,
       orderedIds: ids(stored.orderedIds),
       displayOrder: ids(stored.displayOrder),
+      carry: ids(stored.carry),
     };
   } catch {
     return null;
   }
 }
 
-function writePlan(key: string, { dayKey, orderedIds, displayOrder }: TodayPlanDay) {
+function writePlan(key: string, { dayKey, orderedIds, displayOrder, carry = [] }: TodayPlanDay) {
   try {
-    localStorage.setItem(key, JSON.stringify({ state: { dayKey, orderedIds, displayOrder } }));
+    localStorage.setItem(key, JSON.stringify({ state: { dayKey, orderedIds, displayOrder, carry } }));
     return true;
   } catch {
     // Storage may be unavailable; the plan still works until reload.
@@ -66,8 +72,11 @@ function writePlan(key: string, { dayKey, orderedIds, displayOrder }: TodayPlanD
   }
 }
 
-function rollDay({ dayKey, orderedIds, displayOrder }: TodayPlanDay): TodayPlanDay {
-  return dayKey === todayKey() ? { dayKey, orderedIds, displayOrder } : emptyPlan();
+/** The plan as of today: a new day starts empty and offers old pins for review. */
+export function rollDay({ dayKey, orderedIds, displayOrder, carry = [] }: TodayPlanDay): Required<TodayPlanDay> {
+  return dayKey === todayKey()
+    ? { dayKey, orderedIds, displayOrder, carry }
+    : { ...emptyPlan(), carry: [...new Set([...carry, ...orderedIds])] };
 }
 
 export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
@@ -104,6 +113,7 @@ export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
         dayKey: current.dayKey,
         orderedIds: [...new Set([...current.orderedIds, ...older.orderedIds])],
         displayOrder: [...new Set([...current.displayOrder, ...older.displayOrder])],
+        carry: [...new Set([...current.carry, ...older.carry])],
       };
       // Drop the originals only once this account's copy is stored.
       if (!writePlan(planKey(ownerId!), merged)) return;
@@ -114,11 +124,12 @@ export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
     },
     pin: (id) => {
       const rolled = rollDay(get());
+      const carry = rolled.carry.filter((itemId) => itemId !== id);
       if (rolled.orderedIds.includes(id)) {
-        save(rolled);
+        save({ ...rolled, carry });
         return;
       }
-      save({ ...rolled, orderedIds: [...rolled.orderedIds, id] });
+      save({ ...rolled, carry, orderedIds: [...rolled.orderedIds, id] });
       completeOnboardingTip("plan-today");
     },
     unpin: (id) => {
@@ -138,6 +149,7 @@ export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
       });
       save({ ...rolled, displayOrder: next });
     },
+    dismissCarry: () => save({ ...rollDay(get()), carry: [] }),
     setPendingFocusTaskId: (pendingFocusTaskId) => set({ pendingFocusTaskId }),
     consumePendingFocusTaskId: () => {
       const id = get().pendingFocusTaskId;

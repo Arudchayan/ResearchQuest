@@ -10,6 +10,7 @@ import {
   isLocalDueToday,
   resolveCompletedToday,
   resolveTodayTasks,
+  rollDay,
   useTodayPlanStore,
 } from "../../store/todayPlanStore";
 import { todayKey } from "../../utils/time";
@@ -57,8 +58,10 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
   const tasks = useTasksStore((state) => state.tasks);
   const setSelectedTask = useTasksStore((state) => state.setSelectedTask);
   const { createTask, completeTask } = useTasks(userId, { owner: false });
-  const { dayKey, orderedIds, displayOrder, pin, unpin, setDisplayOrder, setPendingFocusTaskId } = useTodayPlanStore(
+  const { dayKey, orderedIds, displayOrder, carry, pin, unpin, dismissCarry, setDisplayOrder, setPendingFocusTaskId } = useTodayPlanStore(
     useShallow((state) => ({
+      carry: state.carry,
+      dismissCarry: state.dismissCarry,
       dayKey: state.dayKey,
       orderedIds: state.orderedIds,
       displayOrder: state.displayOrder,
@@ -101,6 +104,12 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
     () => resolveCompletedToday(tasks, { dayKey, orderedIds, displayOrder }),
     [tasks, dayKey, orderedIds, displayOrder, localDay],
   );
+  // Earlier unfinished pins that are not already on today's list.
+  const carryTasks = useMemo(() => {
+    const ids = new Set(rollDay({ dayKey, orderedIds, displayOrder, carry }).carry);
+    const listed = new Set(todayTasks.map(({ id }) => id));
+    return tasks.filter((task) => !task.completed && ids.has(task.id) && !listed.has(task.id));
+  }, [tasks, dayKey, orderedIds, displayOrder, carry, todayTasks]);
   const pinnedIds = useMemo(() => new Set(orderedIds), [orderedIds]);
 
   const overdueTasks = useMemo(
@@ -254,6 +263,37 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
         <p className="sr-only" aria-live="polite">
           {announcement}
         </p>
+
+        {carryTasks.length > 0 && (
+          <details className="mb-3 rounded-sm border border-border-subtle px-3">
+            <summary className="min-h-11 cursor-pointer py-3 text-small text-text-secondary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">
+              Unfinished from an earlier day ({carryTasks.length})
+            </summary>
+            <ul className="space-y-1">
+              {carryTasks.map((task) => (
+                <li key={task.id} className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate text-small text-text-primary">{task.title}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      pin(task.id);
+                      setAnnouncement(`Added ${task.title} to Today`);
+                    }}
+                    aria-label={`Add ${task.title} to Today`}
+                    className="shrink-0"
+                  >
+                    Add to Today
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            <Button type="button" variant="ghost" size="sm" onClick={dismissCarry} className="my-2">
+              Dismiss the rest
+            </Button>
+          </details>
+        )}
 
         {todayTasks.length === 0 ? (
           tasksLoading ? (

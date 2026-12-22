@@ -31,6 +31,7 @@ describe("todayPlanStore", () => {
       dayKey: todayKey(),
       orderedIds: [],
       displayOrder: [],
+      carry: [],
       pendingFocusTaskId: null,
     });
     useOnboardingTipsStore.setState({ doneIds: [] });

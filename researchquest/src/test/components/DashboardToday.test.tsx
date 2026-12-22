@@ -115,6 +115,7 @@ describe("Dashboard Today plan", () => {
       dayKey: todayKey(),
       orderedIds: [],
       displayOrder: [],
+      carry: [],
       pendingFocusTaskId: null,
     });
     window.history.replaceState(null, "", "/");
@@ -275,6 +276,7 @@ describe("Dashboard Today plan behaviours", () => {
       dayKey: todayKey(),
       orderedIds: [],
       displayOrder: [],
+      carry: [],
       pendingFocusTaskId: null,
     });
     window.history.replaceState(null, "", "/");
@@ -466,5 +468,26 @@ describe("Dashboard Today plan behaviours", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("offers yesterday's unfinished pins without changing dates (#1032)", () => {
+    resetStore({
+      tasks: [
+        fakeTask({ id: "keep", title: "Keep me" }),
+        fakeTask({ id: "skip", title: "Skip me" }),
+        fakeTask({ id: "done", title: "Already done", completed: true }),
+      ],
+    });
+    useTodayPlanStore.setState({ dayKey: "2000-01-01", orderedIds: ["keep", "skip", "done"], displayOrder: [], carry: [] });
+    render(<Dashboard />);
+    expect(screen.queryByRole("button", { name: /^Open task:/ })).toBeNull();
+    const review = screen.getByText("Unfinished from an earlier day (2)").closest("details")!;
+    expect(review).not.toHaveAttribute("open");
+    fireEvent.click(within(review).getByRole("button", { name: "Add Keep me to Today", hidden: true }));
+    expect(screen.getByRole("button", { name: "Open task: Keep me" })).toBeInTheDocument();
+    expect(useTodayPlanStore.getState()).toMatchObject({ orderedIds: ["keep"], carry: ["skip", "done"] });
+    fireEvent.click(within(review).getByRole("button", { name: "Dismiss the rest", hidden: true }));
+    expect(screen.queryByText(/^Unfinished from an earlier day/)).toBeNull();
+    expect(useAppStore.getState().tasks.every(({ due_date }) => due_date === null)).toBe(true);
   });
 });
