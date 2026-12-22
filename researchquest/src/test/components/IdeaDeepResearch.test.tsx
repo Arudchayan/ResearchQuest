@@ -365,7 +365,7 @@ describe("IdeaDetailView deep research", () => {
     await startSearch();
     await userEvent.click(await screen.findByRole("checkbox", { name: "Paper S2" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Paper S3" }));
-    const order = () => screen.getAllByRole("checkbox").map((box) => box.id.replace("research-source-", ""));
+    const order = () => within(screen.getByRole("list", { name: "Search results" })).getAllByRole("checkbox").map((box) => box.id.replace("research-source-", ""));
     const sort = screen.getByRole("combobox", { name: "Sort by" });
     await userEvent.selectOptions(sort, "year");
     expect(order()).toEqual(["S2", "S4", "S1", "S3"]);
