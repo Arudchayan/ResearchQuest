@@ -191,6 +191,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
       <EditorFooter wordCount={wordCount} readingTime={readingTime} characterCount={content.length} />
 
       <LinkDialog
+        noteId={selectedNote.id}
         isOpen={linkDialogOpen}
         onClose={closeLinkDialog}
         onSubmit={handleLinkSubmit}
