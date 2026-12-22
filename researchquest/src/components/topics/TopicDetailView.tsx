@@ -259,21 +259,6 @@ export function TopicDetailView({
     }
   };
 
-  const handleDelete = async () => {
-    const shouldDelete = await confirmDialog({
-      title: "Delete Topic",
-      message: "Delete this topic? This will remove its links to notes, papers, and ideas.",
-      confirmText: "Delete",
-      variant: "danger",
-    });
-    if (!shouldDelete) return;
-
-    const success = await onDelete(topic.id);
-    if (success) {
-      toast.success("Topic deleted");
-    }
-  };
-
   const handleNavigate = useCallback(
     (view: "notes" | "papers" | "ideas", item: Note | Paper | Idea) => {
       rememberPlace();
@@ -600,7 +585,7 @@ export function TopicDetailView({
                   Edit
                 </button>
                 <button
-                  onClick={handleDelete}
+                  onClick={() => void onDelete(topic.id)}
                   className="inline-flex items-center gap-2 rounded-control bg-destructive-bg px-3 py-2 text-destructive transition-colors hover:bg-destructive/20 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 >
                   <Trash2 className="w-4 h-4" />

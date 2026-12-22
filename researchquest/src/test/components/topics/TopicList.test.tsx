@@ -93,7 +93,7 @@ describe("TopicList", () => {
     expect(handleSelect).toHaveBeenCalledWith(baseTopics[0]);
   });
 
-  it("confirms deletion without triggering the parent click handler", async () => {
+  it("asks the view to delete without triggering the parent click handler", () => {
     const handleSelect = vi.fn();
     const handleDelete = vi.fn().mockResolvedValue(true);
 
@@ -108,18 +108,9 @@ describe("TopicList", () => {
       </TooltipProvider>,
     );
 
-    const deleteButton = screen.getAllByRole("button", { name: /^Delete/i })[0];
-    fireEvent.click(deleteButton);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Delete/i })[0]!);
 
-    // Wait for ConfirmDialog to appear and click confirm
-    const confirmButton = await screen.findByRole("button", { name: "Delete" });
-    fireEvent.click(confirmButton);
-
-    // Wait for the async click handler and the delete promise
-    await vi.waitFor(() => {
-      expect(handleDelete).toHaveBeenCalledWith("topic-1");
-    });
-
+    expect(handleDelete).toHaveBeenCalledWith("topic-1");
     expect(handleSelect).not.toHaveBeenCalled();
   });
 });
