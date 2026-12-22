@@ -49,8 +49,9 @@ export const DELETION_STORAGE_PREFIX = "rq-account-cache:";
 const accountDigests = new Map<string, Promise<string>>();
 let deletionChannel: BroadcastChannel | undefined;
 
+/** `list:<resource>:<userId>`, optionally followed by a scope such as a feed filter. */
 function ownerForCacheKey(key: string): string | null {
-  return key.startsWith("list:") ? key.slice(key.lastIndexOf(":") + 1) : null;
+  return key.startsWith("list:") ? key.split(":")[2] || null : null;
 }
 
 function belongsToDeletedAccount(key: string): boolean {
@@ -344,6 +345,65 @@ async function deleteMatchingEntries(
       cursor.continue();
     };
   });
+}
+
+/** Other accounts' copies stay for a quick return, but not without limit. */
+export const CACHE_RETENTION = {
+  otherAccounts: 2,
+  maxAgeMs: 30 * 24 * 60 * 60 * 1000,
+  maxChars: 10_000_000,
+};
+
+/**
+ * Trim snapshots nobody can reach: unreadable rows, other accounts past the
+ * age or count limit, then the oldest rows over the size limit. The active
+ * account is never aged out, and its newest row always stays.
+ */
+export async function trimListCache(activeUserId: string): Promise<void> {
+  if (!idbAvailable()) return;
+  try {
+    const tx = await beginTransaction("readwrite");
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      const store = tx.objectStore(STORE_NAME);
+      const rows: { key: string; owner: string; time: number; size: number }[] = [];
+      const drop = (key: string) => {
+        store.delete(key);
+        memoryStore.delete(key);
+      };
+      const request = store.openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (cursor) {
+          const key = String(cursor.primaryKey);
+          const owner = ownerForCacheKey(key);
+          const envelope = usableEnvelope(cursor.value as CacheEnvelope);
+          if (owner && envelope) {
+            rows.push({ key, owner, time: envelope.fetchedAt, size: JSON.stringify(envelope.data).length });
+          } else if (!key.startsWith(DELETION_MARKER_PREFIX)) drop(key);
+          cursor.continue();
+          return;
+        }
+        // The active account first, then newest first.
+        const rank = (owner: string) => Number(owner === activeUserId);
+        rows.sort((a, b) => rank(b.owner) - rank(a.owner) || b.time - a.time);
+        const others = new Set<string>();
+        let size = 0;
+        rows.forEach((row, index) => {
+          if (row.owner !== activeUserId) {
+            const full = !others.has(row.owner) && others.size >= CACHE_RETENTION.otherAccounts;
+            if (full || Date.now() - row.time > CACHE_RETENTION.maxAgeMs) return drop(row.key);
+            others.add(row.owner);
+          }
+          if (index > 0 && size + row.size > CACHE_RETENTION.maxChars) return drop(row.key);
+          size += row.size;
+        });
+      };
+    });
+  } catch {
+    // Trimming is housekeeping. The next sign-in tries again.
+  }
 }
 
 async function backendClear(): Promise<void> {

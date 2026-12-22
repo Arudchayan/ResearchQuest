@@ -1,10 +1,10 @@
 import { IDBDatabase as FakeDatabase, IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
-  CACHE_OPEN_TIMEOUT_MS, cacheKeyForList, clearListCache, closeListCacheConnection, clearStaleKeys, getStaleKeysSnapshot,
+  CACHE_OPEN_TIMEOUT_MS, CACHE_RETENTION, cacheKeyForList, clearListCache, closeListCacheConnection, clearStaleKeys, getStaleKeysSnapshot,
   DELETION_STORAGE_PREFIX, forgetDeletedAccountCache, isDeletedAccount, isKnownDeletedAccount,
   LIST_CACHE_TTL_MS, LIST_CACHE_VERSION, markStaleKeys, readListCache,
-  invalidateWorkspaceListCache, subscribeDeletedAccounts, subscribeStaleKeys, writeListCache,
+  invalidateWorkspaceListCache, subscribeDeletedAccounts, subscribeStaleKeys, trimListCache, writeListCache,
 } from "../../lib/idbCache";
 
 const key = cacheKeyForList("notes", "demo-a");
@@ -23,7 +23,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function seedRaw(value: unknown) {
+async function seedRaw(value: unknown, at = key) {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const open = indexedDB.open("rq-list-cache", 1);
     open.onsuccess = () => resolve(open.result);
@@ -33,7 +33,7 @@ async function seedRaw(value: unknown) {
     const tx = db.transaction("lists", "readwrite");
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
-    tx.objectStore("lists").put(value, key);
+    tx.objectStore("lists").put(value, at);
   });
   db.close();
 }
@@ -488,4 +488,73 @@ it("still loads a sound snapshot written before the time checks", async () => {
   const fetchedAt = Date.now() - LIST_CACHE_TTL_MS - 1;
   await seedRaw({ version: LIST_CACHE_VERSION, fetchedAt, data: ["legacy"] });
   expect(await readListCache(key)).toEqual({ data: ["legacy"], stale: true, fetchedAt });
+});
+
+/** Keys as a new tab sees them, without this module's memory copies. */
+async function storedKeys(keys: string[]) {
+  vi.resetModules();
+  const reader = await import("../../lib/idbCache");
+  const found = await Promise.all(keys.map(async (name) => (await reader.readListCache(name)) && name));
+  return found.filter(Boolean);
+}
+
+it("trims old and unreadable workspaces and keeps the active account", async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  const at = (owner: string) => cacheKeyForList("notes", owner);
+  const row = (age: number) => ({ version: LIST_CACHE_VERSION, fetchedAt: now - age, data: ["row"] });
+  await readListCache(key);
+  await seedRaw(row(90 * day), at("active"));
+  await seedRaw(row(1 * day), at("recent"));
+  await seedRaw(row(2 * day), at("second"));
+  await seedRaw(row(3 * day), at("over-limit"));
+  const activeFeed = cacheKeyForList("feed_items", "active:all:new");
+  const oldFeed = cacheKeyForList("feed_items", "over-limit:all:new");
+  await seedRaw(row(80 * day), activeFeed);
+  await seedRaw(row(4 * day), oldFeed);
+  const obsolete = cacheKeyForList("papers", "recent");
+  await seedRaw({ ...row(0), version: "obsolete" }, obsolete);
+  await forgetDeletedAccountCache("gone-account");
+
+  await trimListCache("active");
+
+  expect(await storedKeys([at("active"), activeFeed, at("recent"), at("second"), at("over-limit"), oldFeed, obsolete]))
+    .toEqual([at("active"), activeFeed, at("recent"), at("second")]);
+  localStorage.clear();
+  vi.resetModules();
+  const fresh = await import("../../lib/idbCache");
+  expect(await fresh.isDeletedAccount("gone-account")).toBe(true);
+});
+
+it("drops other workspaces once they pass the age limit, even under the count limit", async () => {
+  await readListCache(key);
+  await seedRaw({
+    version: LIST_CACHE_VERSION, fetchedAt: Date.now() - CACHE_RETENTION.maxAgeMs - 60_000, data: ["row"],
+  }, otherKey);
+  await trimListCache("demo-a");
+  expect(await storedKeys([otherKey])).toEqual([]);
+});
+
+it("trims the oldest rows first when the store is over its size limit", async () => {
+  const now = Date.now();
+  const half = "x".repeat(CACHE_RETENTION.maxChars / 2 - 100);
+  const papers = cacheKeyForList("papers", "demo-a");
+  const ideas = cacheKeyForList("ideas", "demo-a");
+  await readListCache(key);
+  const row = (age: number) => ({ version: LIST_CACHE_VERSION, fetchedAt: now - age, data: [half] });
+  await seedRaw(row(0), otherKey);
+  await seedRaw(row(1_000), key);
+  await seedRaw(row(2_000), papers);
+  await seedRaw(row(3_000), ideas);
+  await trimListCache("demo-a");
+  expect(await storedKeys([otherKey, key, papers, ideas])).toEqual([key, papers]);
+});
+
+it("forgets a deleted account's scoped feed snapshots", async () => {
+  const feed = cacheKeyForList("feed_items", "feed-owner:paper:new");
+  await writeListCache(feed, ["feed"]);
+  await forgetDeletedAccountCache("feed-owner");
+  expect(await readListCache(feed)).toBeNull();
+  expect(await storedKeys([feed])).toEqual([]);
+  localStorage.clear();
 });
