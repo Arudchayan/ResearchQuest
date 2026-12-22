@@ -55,6 +55,18 @@ describe("shouldSoftNavigateAnchor", () => {
       ),
     ).toBeNull();
 
+    const selfNavigating = anchor('<a href="/ideas/idea-1" data-rq-self-navigate>Idea</a>');
+    expect(
+      shouldSoftNavigateAnchor(selfNavigating, {
+        button: 0,
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+        defaultPrevented: false,
+      }),
+    ).toBeNull();
+
     const demo = anchor(
       '<a href="/topics/topic-ai-agents" data-rq-demo-entry>Demo</a>',
     );
