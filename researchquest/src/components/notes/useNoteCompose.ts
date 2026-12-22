@@ -11,7 +11,8 @@ interface NoteComposeOptions {
   readonly setSelectedNote: (note: Note | null) => void;
   /** Id of the open note; opening one by link or history ends the draft. */
   readonly selectedNoteId: string | undefined;
-  readonly setIsMobileEditorOpen: (open: boolean) => void;
+  /** Select a note, show the editor and route to its link. */
+  readonly openNote: (note: Note) => void;
   /** Return focus to the list after a draft is dropped. */
   readonly onDiscarded: () => void;
 }
@@ -21,7 +22,7 @@ interface NoteComposeOptions {
  * confirms, so backing out leaves no empty row. Starting text can come from
  * blank, a template or an imported file.
  */
-export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedNoteId, setIsMobileEditorOpen, onDiscarded }: NoteComposeOptions) {
+export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedNoteId, openNote, onDiscarded }: NoteComposeOptions) {
   const [compose, setCompose] = useState<NoteComposeDraft | null>(null);
   const composeRef = useRef(compose);
   composeRef.current = compose;
@@ -94,14 +95,12 @@ export function useNoteCompose({ confirm, createNote, setSelectedNote, selectedN
       // A failed create keeps the draft open with its text.
       if (note) {
         setCompose(null);
-        setSelectedNote(note);
-        setIsMobileEditorOpen(true);
-        navigateToView("notes", `/notes/${note.id}`);
+        openNote(note);
       }
     } finally {
       setIsCreating(false);
     }
-  }, [createNote, isCreating, setIsMobileEditorOpen, setSelectedNote]);
+  }, [createNote, isCreating, openNote]);
 
   return { compose, setCompose, isCreating, startBlank, openCompose, cancelCompose, leaveCompose, commitCompose };
 }

@@ -58,6 +58,7 @@ interface NotesSidebarProps {
   readonly onDeleteNote: (noteId: string) => void;
   readonly onArchiveNote: (noteId: string) => void;
   readonly onUnarchiveNote: (noteId: string) => void;
+  readonly onDuplicateNote: (noteId: string) => void;
 }
 
 
@@ -104,6 +105,7 @@ export function NotesSidebar({
   onDeleteNote,
   onArchiveNote,
   onUnarchiveNote,
+  onDuplicateNote,
 }: NotesSidebarProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -275,7 +277,7 @@ export function NotesSidebar({
           <div role="list" aria-label="Note results" aria-describedby="notes-list-keys" onKeyDown={handleListKeyDown} style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: "relative" }}>
             {rowVirtualizer.getVirtualItems().map((virtualRow) => {
               const note = filteredNotes[virtualRow.index];
-              return note ? <div key={note.id} role="listitem" aria-posinset={virtualRow.index + 1} aria-setsize={filteredNotes.length} ref={rowVirtualizer.measureElement} data-index={virtualRow.index} style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }} className="border-b border-border-subtle"><NoteCard note={note} isSelected={selectedNote?.id === note.id} highlightQuery={searchQuery} onSelect={onSelectNote} onDelete={onDeleteNote} onArchive={onArchiveNote} onUnarchive={onUnarchiveNote} /></div> : null;
+              return note ? <div key={note.id} role="listitem" aria-posinset={virtualRow.index + 1} aria-setsize={filteredNotes.length} ref={rowVirtualizer.measureElement} data-index={virtualRow.index} style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }} className="border-b border-border-subtle"><NoteCard note={note} isSelected={selectedNote?.id === note.id} highlightQuery={searchQuery} onSelect={onSelectNote} onDelete={onDeleteNote} onArchive={onArchiveNote} onUnarchive={onUnarchiveNote} onDuplicate={onDuplicateNote} /></div> : null;
             })}
           </div>
         )}

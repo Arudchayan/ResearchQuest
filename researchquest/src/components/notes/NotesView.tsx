@@ -1,24 +1,18 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useNotes } from "../../hooks/useNotes";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
 import { useAppStore } from "../../store/appStore";
 import { useRouteLookupStore } from "../../store/routeLookupStore";
-import { MarkdownEditor } from "../editor/MarkdownEditor";
-import { EditorPlaceholder } from "../editor/EditorPlaceholder";
 import { ConfirmDialog, useConfirmDialog } from "../ui/ConfirmDialog";
 import type { Note } from "../../types/database";
-import { parseRoute } from "../../lib/router";
-import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
+import { navigateToView } from "../../lib/softNavigation";
 import { NotesSidebar, type NoteFocusRequest } from "./NotesSidebar";
-import { SyncErrorNotice } from "../layout/SyncErrorNotice";
-import type { DataSyncError } from "../../store/shellStore";
-import { Button } from "../ui/button";
-import { isArchivedNote } from "../../utils/noteArchive";
-import { NoteComposer } from "./NoteComposer";
-import type { NoteComposeDraft } from "./noteCompose";
 import { useNoteCompose } from "./useNoteCompose";
 import { useNoteArchive } from "./useNoteArchive";
+import { useNoteDuplicate } from "./useNoteDuplicate";
+import { NotesEditorPane } from "./NotesEditorPane";
+import { useNotesRouteSync } from "./useNotesRouteSync";
 
 export function NotesView() {
   const { selectedNote, setSelectedNote, userId, notesSyncError } = useAppStore(
@@ -56,61 +50,23 @@ export function NotesView() {
 
   const focusNonce = useRef(0);
   const [focusRequest, setFocusRequest] = useState<NoteFocusRequest | null>(null);
-  const pendingRouteNoteId = useRef<string | null>(null);
-
-  useEffect(() => {
-    const syncNotesRoute = () => {
-      const route = parseRoute(window.location.pathname);
-      if (route.view !== "notes") return;
-
-      const isEditorRoute = route.itemId !== null;
-      setIsMobileEditorOpen(isEditorRoute);
-      if (!isEditorRoute) {
-        pendingRouteNoteId.current = null;
-        setSelectedNote(null);
-        return;
-      }
-
-      const routedNote = useAppStore.getState().notes.find((note) => note.id === route.itemId);
-      if (routedNote) {
-        pendingRouteNoteId.current = null;
-        setSelectedNote(routedNote);
-      } else {
-        // Notes may not have loaded yet — retry when the list arrives.
-        pendingRouteNoteId.current = route.itemId;
-      }
-    };
-
-    syncNotesRoute();
-    window.addEventListener("popstate", syncNotesRoute);
-    // Soft navigations don't fire popstate — subscribe so deep-links like
-    // /notes/:id select the note the same way back/forward does.
-    const unsubscribeSoft = subscribeSoftNavigation(syncNotesRoute);
-    return () => {
-      window.removeEventListener("popstate", syncNotesRoute);
-      unsubscribeSoft();
-    };
-  }, [setSelectedNote]);
-
-  // Consume a pending deep-link id once the notes list has loaded.
-  useEffect(() => {
-    if (!pendingRouteNoteId.current) return;
-    const routedNote = notes.find((note) => note.id === pendingRouteNoteId.current);
-    if (routedNote) {
-      pendingRouteNoteId.current = null;
-      setSelectedNote(routedNote);
-    }
-  }, [notes, setSelectedNote]);
+  useNotesRouteSync(notes, setSelectedNote, setIsMobileEditorOpen);
 
   const navigateToNote = useCallback((noteId?: string) => {
     navigateToView("notes", noteId ? `/notes/${noteId}` : "/notes");
   }, []);
 
+  const openNote = useCallback((note: Note) => {
+    setSelectedNote(note);
+    setIsMobileEditorOpen(true);
+    navigateToNote(note.id);
+  }, [navigateToNote, setSelectedNote]);
+  const { duplicateNote, copyNotice, dismissCopyNotice } = useNoteDuplicate({ createNote, openNote });
   const onDraftDiscarded = useCallback(() => {
     setFocusRequest({ noteId: null, nonce: ++focusNonce.current });
   }, []);
   const { compose, setCompose, isCreating, startBlank, cancelCompose, leaveCompose, commitCompose } = useNoteCompose({
-    confirm, createNote, setSelectedNote, selectedNoteId: selectedNote?.id, setIsMobileEditorOpen, onDiscarded: onDraftDiscarded,
+    confirm, createNote, setSelectedNote, selectedNoteId: selectedNote?.id, openNote, onDiscarded: onDraftDiscarded,
   });
 
   const handleDeleteNote = useCallback(async (noteId: string) => {
@@ -128,6 +84,11 @@ export function NotesView() {
   }, [confirm, handleDeleteWithUndo]);
 
   const { handleArchive: handleArchiveNote, handleUnarchive: handleUnarchiveNote } = useNoteArchive({ archiveNote, unarchiveNote });
+
+  const handleOpenOriginal = useCallback((noteId: string) => {
+    const original = useAppStore.getState().notes.find((note) => note.id === noteId);
+    if (original) openNote(original);
+  }, [openNote]);
 
   const handleSelectNote = useCallback(async (note: Note, keyboardActivation: boolean) => {
     const left = leaveCompose();
@@ -182,20 +143,24 @@ export function NotesView() {
         onDeleteNote={handleDeleteNote}
         onArchiveNote={handleArchiveNote}
         onUnarchiveNote={handleUnarchiveNote}
+        onDuplicateNote={duplicateNote}
       />
 
       <section ref={editorRef} tabIndex={-1} className={`min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-bg-base lg:flex ${editorOpen ? "flex" : "hidden"}`} aria-label="Note editor">
-        <EditorPane
+        <NotesEditorPane
           compose={compose}
           selectedNote={selectedNote}
           notesSyncError={notesSyncError}
           unavailable={noteUnavailable && isMobileEditorOpen}
           isCreating={isCreating}
+          copyNotice={copyNotice}
           onComposeChange={setCompose}
           onCreate={() => void commitCompose()}
           onCancel={() => void cancelCompose()}
           onBackToList={handleBackToList}
           onUnarchive={handleUnarchiveNote}
+          onOpenOriginal={handleOpenOriginal}
+          onDismissCopyNotice={dismissCopyNotice}
         />
       </section>
 
@@ -211,44 +176,5 @@ export function NotesView() {
         {...(config.isLoading !== undefined ? { isLoading: config.isLoading } : {})}
       />
     </div>
-  );
-}
-
-interface EditorPaneProps {
-  readonly compose: NoteComposeDraft | null;
-  readonly selectedNote: Note | null;
-  readonly notesSyncError: DataSyncError | null;
-  readonly unavailable: boolean;
-  readonly isCreating: boolean;
-  readonly onComposeChange: (draft: NoteComposeDraft) => void;
-  readonly onCreate: () => void;
-  readonly onCancel: () => void;
-  readonly onBackToList: () => void;
-  readonly onUnarchive: (noteId: string) => void;
-}
-
-function EditorPane({ compose, selectedNote, notesSyncError, unavailable, isCreating, onComposeChange, onCreate, onCancel, onBackToList, onUnarchive }: EditorPaneProps) {
-  if (compose) {
-    return <NoteComposer draft={compose} isCreating={isCreating} onChange={onComposeChange} onCreate={onCreate} onCancel={onCancel} />;
-  }
-  if (selectedNote && isArchivedNote(selectedNote)) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-bg-elevated px-4 py-2 text-small text-text-secondary sm:px-6">
-          <span>This note is archived. It stays linked and searchable, but is out of your active notes.</span>
-          <Button type="button" size="sm" variant="outline" onClick={() => onUnarchive(selectedNote.id)}>Restore note</Button>
-        </div>
-        <div className="min-h-0 flex-1">
-          <MarkdownEditor key={selectedNote.id} onBackToList={onBackToList} />
-        </div>
-      </div>
-    );
-  }
-  if (selectedNote) return <MarkdownEditor key={selectedNote.id} onBackToList={onBackToList} />;
-  return (
-    <>
-      <SyncErrorNotice error={notesSyncError} className="m-4 shrink-0 lg:hidden" />
-      <EditorPlaceholder onBackToList={onBackToList} unavailable={unavailable} />
-    </>
   );
 }

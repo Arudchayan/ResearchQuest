@@ -1,5 +1,5 @@
 import React from "react";
-import { Archive, ArchiveRestore, Clock, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Clock, Copy, Trash2 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import type { Note } from "../../types/database";
 import { highlightMatch } from "../../utils/highlight";
@@ -32,6 +32,7 @@ interface NoteCardProps {
   onDelete: (noteId: string) => void;
   onArchive: (noteId: string) => void;
   onUnarchive: (noteId: string) => void;
+  onDuplicate: (noteId: string) => void;
 }
 
 const ACTION_CLASS =
@@ -79,6 +80,7 @@ export const NoteCard = React.memo(function NoteCard({
   onDelete,
   onArchive,
   onUnarchive,
+  onDuplicate,
 }: NoteCardProps) {
   const archived = isArchivedNote(note);
 
@@ -126,6 +128,9 @@ export const NoteCard = React.memo(function NoteCard({
               <Archive className="h-4 w-4" aria-hidden="true" />
             </CardAction>
           )}
+          <CardAction label="Duplicate note" tone="neutral" onClick={(event) => { event.stopPropagation(); onDuplicate(note.id); }}>
+            <Copy className="h-4 w-4" aria-hidden="true" />
+          </CardAction>
           <CardAction label="Delete note" tone="danger" onClick={(event) => { event.stopPropagation(); onDelete(note.id); }}>
             <Trash2 className="h-4 w-4" aria-hidden="true" />
           </CardAction>
