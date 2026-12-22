@@ -22,6 +22,7 @@ import { ConflictNotice, DraftNotice } from "./sub-components/EditorNotices";
 import { EditorFooter } from "./sub-components/EditorFooter";
 import { LinkDialog } from "./sub-components/LinkDialog";
 import EditorContent from "./sub-components/EditorContent";
+import { jumpToLine } from "./sub-components/SectionLinks";
 
 interface MarkdownEditorProps {
   readonly onBackToList?: () => void;
@@ -163,6 +164,8 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
         toggleZenMode={toggleZenMode}
         viewMode={viewMode}
         setViewMode={setViewMode}
+        previewRef={previewRef}
+        onJump={(line) => jumpToLine(previewRef.current, editorViewRef.current, line)}
       />
 
        <div className="border-b border-border-subtle bg-bg-surface px-4 py-3 sm:px-6 sm:py-4">

@@ -2,6 +2,7 @@ import { useEffect, useRef, type ComponentPropsWithoutRef, type RefObject } from
 import { Link2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Components } from "react-markdown";
+import { EditorView } from "@codemirror/view";
 import { HEADING_ID_PREFIX } from "../../../utils/headingAnchors";
 
 type HeadingProps = ComponentPropsWithoutRef<"h2"> & { readonly node?: unknown };
@@ -45,6 +46,27 @@ function sectionFromLocation(noteId: string): string | null {
     return decodeURIComponent(hash.slice(1));
   } catch {
     return null;
+  }
+}
+
+/**
+ * Brings source line `line` into view in the editor and the preview, whichever
+ * are showing, and moves focus there. Nothing in the note changes.
+ */
+export function jumpToLine(preview: HTMLElement | null, view: EditorView | null, line: number) {
+  let target: HTMLElement | undefined;
+  preview?.querySelectorAll<HTMLElement>("[data-line]").forEach((block) => {
+    if (Number(block.dataset["line"]) <= line) target = block;
+  });
+  target?.scrollIntoView({ block: "start" });
+  if (view) {
+    const at = view.state.doc.line(Math.min(line, view.state.doc.lines)).from;
+    view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: "start" }) });
+  }
+  if (view && view.dom.getClientRects().length > 0) view.focus();
+  else if (target) {
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
   }
 }
 
