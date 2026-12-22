@@ -7,6 +7,8 @@ export interface ClearBackupReceipt {
   ownerId: string;
   fingerprint: string;
   attemptId: string;
+  /** Rows in the backed-up snapshot, which are exactly the rows a clear deletes. */
+  counts: Record<"notes" | "papers" | "ideas" | "tasks" | "topics" | "connections" | "quests", number>;
 }
 
 export async function downloadClearBackup(userId: string): Promise<ClearBackupReceipt> {
@@ -41,7 +43,13 @@ export async function downloadClearBackup(userId: string): Promise<ClearBackupRe
     throw new Error("Some related records changed while the backup loaded. Try again.");
   }
   downloadBackup({ ...rows, user: null }, { requireRestorable: true });
-  return { ownerId: userId, fingerprint: snapshot.fingerprint, attemptId };
+  const counts = {
+    notes: rows.notes.length, papers: rows.papers.length, ideas: rows.ideas.length,
+    tasks: rows.tasks.length, topics: rows.topics.length,
+    connections: rows.topicNotes.length + rows.topicPapers.length + rows.topicIdeas.length,
+    quests: rows.topicQuests?.length ?? 0,
+  };
+  return { ownerId: userId, fingerprint: snapshot.fingerprint, attemptId, counts };
 }
 
 export type ClearResult = "cleared" | "replayed" | "stale" | "busy" | "ownership_conflict";

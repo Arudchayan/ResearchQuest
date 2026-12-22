@@ -25,7 +25,10 @@ vi.mock("../../lib/accountDeletion", () => ({
 }));
 const mockClearBackup = vi.fn();
 const mockClearRpc = vi.fn();
-const receipt = { ownerId: "test-user", attemptId: "attempt", fingerprint: "a".repeat(64) };
+const receipt = {
+  ownerId: "test-user", attemptId: "attempt", fingerprint: "a".repeat(64),
+  counts: { notes: 4, papers: 3, ideas: 2, tasks: 2, topics: 1, connections: 3, quests: 0 },
+};
 vi.mock("../../utils/clearBackup", () => ({
   downloadClearBackup: (id: string) => mockClearBackup(id),
   clearBackedUpResearchData: (value: unknown) => mockClearRpc(value),
@@ -409,6 +412,10 @@ describe("DataManagementDialog", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Backup download started");
     expect(screen.getByRole("alertdialog")).toBe(confirmation);
     expect(screen.getByRole("button", { name: "Delete everything" })).toBeEnabled();
+    expect(screen.getByText("Deleting 12 records:")).toBeInTheDocument();
+    expect(screen.getByText("4 notes, 3 papers, 2 ideas, 2 tasks, 1 topic")).toBeInTheDocument();
+    expect(screen.getByText("Also 3 topic connections and 0 review quests.")).toBeInTheDocument();
+    expect(screen.getByText(/profile and progress, goals, Projects and feeds stay/)).toBeInTheDocument();
     expect(mockClearBackup).toHaveBeenCalledTimes(2);
     expect(mockClearBackup).toHaveBeenCalledWith("test-user");
     expect(mockDelete).not.toHaveBeenCalled();
