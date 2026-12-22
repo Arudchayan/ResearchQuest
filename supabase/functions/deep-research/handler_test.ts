@@ -50,6 +50,10 @@ Deno.test("deep-research: trims search input and bounds the returned metadata", 
     authors: ["One", "Two", "Three"],
     abstract: "a".repeat(400),
     abstractStatus: "partial",
+    sourceKey: "fixture-paper-id",
+    doi: null,
+    venue: null,
+    allAuthors: ["One", "Two", "Three", "Four"],
   }]);
   ok(data.suggestedKeywords.length > 0);
 });
@@ -305,4 +309,61 @@ Deno.test("deep-research: unknown citation counts are never ranked or printed as
   const none = (await (await unknown.send({ query: "fixture" })).json()).data;
   ok(!/most-cited|\b0 citations/i.test(none.summary));
   ok(!/most cited/i.test(none.reasoningSteps.join("\n")));
+});
+
+Deno.test("deep-research: an older caller's request reaches the provider unfiltered from the first result", async () => {
+  const f = fixture(handleDeepResearch, papersResponse);
+  const { data } = await (await f.send({ query: "fixture" })).json();
+  strictEqual(f.calls[0].searchParams.get("year"), null);
+  strictEqual(f.calls[0].searchParams.get("offset"), null);
+  deepStrictEqual(data.filters, { fromYear: null, toYear: null });
+  strictEqual(data.offset, 0);
+  strictEqual(data.nextOffset, null);
+});
+
+Deno.test("deep-research: year bounds are sent to the provider and enforced inclusively", async () => {
+  const f = fixture(handleDeepResearch, () =>
+    Response.json({
+      data: [2018, 2019, 2023, 2024, null].map((year, i) => ({ ...paper, paperId: `p${i}`, year })),
+    }));
+  const { data } = await (await f.send({ query: "fixture", fromYear: 2019, toYear: 2023 })).json();
+  strictEqual(f.calls[0].searchParams.get("year"), "2019-2023");
+  deepStrictEqual(data.papers.map((p: { year: number }) => p.year), [2019, 2023]);
+  deepStrictEqual(data.filters, { fromYear: 2019, toYear: 2023 });
+  await f.send({ query: "fixture", toYear: 2023 });
+  strictEqual(f.calls[1].searchParams.get("year"), "-2023");
+});
+
+Deno.test("deep-research: an unusable year range or offset makes no provider request", async () => {
+  const f = fixture(handleDeepResearch, papersResponse);
+  for (
+    const body of [
+      { fromYear: 2023, toYear: 2019 },
+      { fromYear: "2019" },
+      { toYear: 19 },
+      { offset: -1 },
+      { offset: 993 },
+      { offset: 1.5 },
+    ]
+  ) {
+    await assertError(await f.send({ query: "fixture", ...body }), 400, "INVALID_REQUEST");
+  }
+  strictEqual(f.calls.length, 0);
+});
+
+Deno.test("deep-research: pages by the provider's next offset, sending no user identity", async () => {
+  let sent: RequestInit | undefined;
+  const f = fixture(handleDeepResearch, (_url, options) => {
+    sent = options;
+    return Response.json({ data: [{ ...paper, externalIds: { DOI: "10.1234/abc" } }], next: 16 });
+  });
+  const { data } = await (await f.send({ query: "fixture", synthesize: false, offset: 8 })).json();
+  strictEqual(f.calls[0].searchParams.get("offset"), "8");
+  strictEqual(data.nextOffset, 16);
+  strictEqual(data.papers[0].doi, "10.1234/abc");
+  deepStrictEqual(
+    [...f.calls[0].searchParams.keys()].sort(),
+    ["fields", "limit", "offset", "query"],
+  );
+  deepStrictEqual(Object.keys(sent?.headers ?? {}).sort(), ["Accept", "User-Agent"]);
 });

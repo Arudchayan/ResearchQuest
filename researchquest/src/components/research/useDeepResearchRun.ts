@@ -8,14 +8,20 @@ import {
   type DeepResearchSynthesis,
   buildReviewDraft,
   formatDeepResearchBlock,
+  formatYears,
   readResearchErrorCode,
   synthesisSources,
+  type YearFilter,
 } from "../../utils/deepResearch";
+import { addPage, firstPage, MAX_LOADED_SOURCES } from "../../utils/deepResearchRun";
 
-export type ResearchPhase = "setup" | "searching" | "results" | "synthesizing" | "report";
+export type ResearchPhase = "setup" | "searching" | "results" | "loading" | "synthesizing" | "report";
+
+/** How many sources one synthesis reads. */
+export const MAX_SYNTHESIS_SOURCES = 8;
 
 export interface ResearchFailure {
-  step: "search" | "synthesis";
+  step: "search" | "more" | "synthesis";
   message: string;
 }
 
@@ -28,7 +34,8 @@ export interface ResearchSaveTarget {
 }
 
 async function failureMessage(step: ResearchFailure["step"], error: unknown): Promise<string> {
-  const kept = step === "synthesis" ? "Your selection is kept." : "Nothing was saved.";
+  const kept =
+    step === "search" ? "Nothing was saved." : step === "more" ? "Loaded results are kept." : "Your selection is kept.";
   switch (await readResearchErrorCode(error)) {
     case "PROVIDER_UNAVAILABLE":
       return `Literature search is unavailable right now. ${kept} Try again in a few minutes.`;
@@ -37,20 +44,22 @@ async function failureMessage(step: ResearchFailure["step"], error: unknown): Pr
     case "RATE_LIMITED":
       return `Too many research requests. ${kept} Wait a minute and try again.`;
     default:
-      return `${step === "search" ? "The literature search" : "AI synthesis"} failed. ${kept}`;
+      return `${step === "synthesis" ? "AI synthesis" : "The literature search"} failed. ${kept}`;
   }
 }
 
-function statusText(phase: ResearchPhase, sources: number, selected: number): string {
+function statusText(phase: ResearchPhase, sources: number, selected: number, filtered: boolean): string {
   switch (phase) {
     case "searching":
       return "Searching Semantic Scholar…";
+    case "loading":
+      return "Loading more results…";
     case "synthesizing":
       return `Synthesising ${selected} selected source(s)…`;
     case "results":
       return sources
         ? `${sources} source(s) found. Choose which to keep.`
-        : "No papers matched. Try rephrasing the query.";
+        : `No papers matched. Try rephrasing the query${filtered ? " or widening the years" : ""}.`;
     case "report":
       return "Summary ready. Review it before saving.";
     default:
@@ -130,9 +139,9 @@ export function useDeepResearchRun(target: ResearchSaveTarget) {
   const [synthesis, setSynthesis] = useState<DeepResearchSynthesis | null>(null);
   const { send, abandon } = useResearchRequest();
   const { saving, saveError, clearSaveError, save } = useResearchSave(target);
-  const lastQuery = useRef("");
+  const lastSearch = useRef<{ query: string; years: Partial<YearFilter> }>({ query: "", years: {} });
 
-  const busy = phase === "searching" || phase === "synthesizing";
+  const busy = phase === "searching" || phase === "loading" || phase === "synthesizing";
   const papers: DeepResearchPaper[] = found?.papers ?? [];
   const selected = papers.filter((p) => !excluded.has(p.id ?? ""));
   const draft = found ? buildReviewDraft(found, selected, synthesis) : null;
@@ -140,7 +149,7 @@ export function useDeepResearchRun(target: ResearchSaveTarget) {
   const attempt = async <T,>(step: ResearchFailure["step"], body: Record<string, unknown>) => {
     setNotice("");
     setFailure(null);
-    setPhase(step === "search" ? "searching" : "synthesizing");
+    setPhase(step === "search" ? "searching" : step === "more" ? "loading" : "synthesizing");
     const outcome = await send<T>(step, body);
     if (!outcome) return null;
     if ("data" in outcome) return outcome.data;
@@ -149,22 +158,41 @@ export function useDeepResearchRun(target: ResearchSaveTarget) {
     return null;
   };
 
-  const search = async (query = lastQuery.current) => {
+  const search = async (query = lastSearch.current.query, years = lastSearch.current.years) => {
     const text = query.trim();
     if (!text || busy || saving) return;
-    lastQuery.current = text;
+    lastSearch.current = { query: text, years };
     setFound(null);
     setSynthesis(null);
     setExcluded(new Set());
     clearSaveError();
-    const result = await attempt<DeepResearchData>("search", { query: text, synthesize: false });
+    const result = await attempt<DeepResearchData>("search", { query: text, synthesize: false, ...years });
     if (!result) return;
-    setFound(result);
+    setFound(firstPage(result, years));
     setPhase("results");
   };
 
+  const loadMore = async () => {
+    const offset = found?.nextOffset;
+    if (!found || typeof offset !== "number" || busy || saving) return;
+    clearSaveError();
+    const { query, years } = lastSearch.current;
+    const result = await attempt<DeepResearchData>("more", { query, synthesize: false, ...years, offset });
+    if (!result) return;
+    const next = addPage(found, result);
+    setFound(next.found);
+    // New arrivals start unchecked, so a longer list never changes the selection.
+    setExcluded((current) => new Set([...current, ...next.added.map((p) => p.id ?? "")]));
+    setPhase("results");
+    setNotice(
+      next.added.length
+        ? `${next.added.length} more source(s) added, unchecked. ${next.found.papers?.length} listed.`
+        : "That page held no new sources.",
+    );
+  };
+
   const synthesize = async () => {
-    if (!found || selected.length === 0 || busy || saving) return;
+    if (!found || selected.length === 0 || selected.length > MAX_SYNTHESIS_SOURCES || busy || saving) return;
     clearSaveError();
     const result = await attempt<DeepResearchSynthesis>("synthesis", {
       query: found.query,
@@ -184,7 +212,13 @@ export function useDeepResearchRun(target: ResearchSaveTarget) {
   const cancel = () => {
     abandon();
     const searching = phase === "searching";
-    setNotice(searching ? "Search cancelled. Nothing was saved." : "Synthesis cancelled. Your selection is kept.");
+    setNotice(
+      searching
+        ? "Search cancelled. Nothing was saved."
+        : phase === "loading"
+          ? "Loading cancelled. Loaded results are kept."
+          : "Synthesis cancelled. Your selection is kept.",
+    );
     setPhase(searching ? "setup" : "results");
   };
 
@@ -206,16 +240,20 @@ export function useDeepResearchRun(target: ResearchSaveTarget) {
   return {
     phase,
     busy,
-    status: notice || statusText(phase, papers.length, selected.length),
+    status: notice || statusText(phase, papers.length, selected.length, Boolean(formatYears(found?.filters))),
     failure,
     found,
     papers,
     selected,
     excluded,
     draft: synthesis ? draft : null,
+    /** The report as it would be saved now, with or without synthesis. */
+    current: draft,
+    hasMore: typeof found?.nextOffset === "number" && papers.length < MAX_LOADED_SOURCES,
     saving,
     saveError,
     search,
+    loadMore,
     synthesize,
     cancel,
     toggle,

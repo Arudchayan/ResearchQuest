@@ -546,7 +546,8 @@ function isFullyBraceWrapped(s: string): boolean {
   return false;
 }
 
-function normalizeAuthorName(raw: string): string {
+/** One stored author spelling from a reference-file name. */
+export function normalizeAuthorName(raw: string): string {
   let clean = raw.trim().replace(/[\r\n\s]+/g, " ");
   if (!clean) return "";
   const wrappedLiteral = isFullyBraceWrapped(clean);
