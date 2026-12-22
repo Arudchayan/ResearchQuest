@@ -63,6 +63,7 @@ describe("backup before clear", () => {
     expect(receipt).toMatchObject({ ownerId: "owner", fingerprint });
     const [backup, options] = download.mock.calls[0];
     expect(options).toEqual({ requireRestorable: true });
+    expect(receipt.counts).toEqual({ notes: 2, papers: 0, ideas: 0, tasks: 0, topics: 1, connections: 0, quests: 1 });
     expect(backup.notes).toHaveLength(2);
     expect(backup.topicQuests).toEqual([quest]);
     const file = jsonFile({ ...backup, metadata: { version: "1.0", appName: "ResearchQuest" } });
