@@ -273,7 +273,7 @@ describe("AddPaperView Component", () => {
           doi: mockCrossrefPaper.doi,
           source_url: mockCrossrefPaper.sourceUrl,
           abstract: mockCrossrefPaper.abstract,
-          publication_date: "2024-01-01",
+          publication_date: "2024",
         });
       });
     });
@@ -500,7 +500,7 @@ describe("AddPaperView Component", () => {
           doi: mockCrossrefPaper.doi,
           source_url: mockCrossrefPaper.sourceUrl,
           abstract: mockCrossrefPaper.abstract,
-          publication_date: "2024-01-01",
+          publication_date: "2024",
         });
       });
     });

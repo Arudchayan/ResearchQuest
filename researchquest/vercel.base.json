@@ -1,7 +1,7 @@
 {
   "framework": "vite",
   "installCommand": "pnpm install --frozen-lockfile",
-  "buildCommand": "pnpm run build",
+  "buildCommand": "pnpm run build && node scripts/write-build-identity.mjs",
   "outputDirectory": "dist",
   "rewrites": [
     {
