@@ -219,6 +219,43 @@ describe("Project and milestone editing", () => {
     expect(screen.queryByText(/XP/)).not.toBeInTheDocument();
   });
 
+  it("keeps a demo milestone focused and blocks repeat activation while its save is pending", async () => {
+    mode.demo = true;
+    canRename.mockReturnValue(true);
+    projects.mockResolvedValue({ rows: [project("one", "Thesis")], more: false });
+    const row = milestone("a", "Draft", false, "2026-01-01");
+    milestones.mockResolvedValue({ rows: [row], more: false });
+    let rejectSave!: (error: Error) => void;
+    lib.setMilestoneCompleted
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }))
+      .mockResolvedValueOnce({ ...row, completed: true });
+    render(<ResearchProjects owner="owner" />);
+    openProjects();
+    fireEvent.change(await screen.findByRole("combobox", { name: "Research project" }), { target: { value: "one" } });
+    const checkbox = await screen.findByRole("checkbox", { name: "Draft" });
+    checkbox.focus();
+    fireEvent.click(checkbox);
+    expect(checkbox).toHaveFocus();
+    expect(checkbox).not.toBeDisabled();
+    expect(checkbox).toHaveAttribute("aria-disabled", "true");
+    expect(checkbox).toBeChecked();
+    fireEvent.click(checkbox);
+    expect(lib.setMilestoneCompleted).toHaveBeenCalledTimes(1);
+    expect(checkbox).toBeChecked();
+
+    await act(async () => rejectSave(new Error("Save failed")));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Save failed");
+    expect(checkbox).not.toBeChecked();
+    expect(checkbox).toHaveFocus();
+    expect(checkbox).not.toHaveAttribute("aria-disabled");
+
+    fireEvent.click(checkbox);
+    await waitFor(() => expect(checkbox).not.toHaveAttribute("aria-disabled"));
+    expect(checkbox).toBeChecked();
+    expect(checkbox).toHaveFocus();
+    expect(lib.setMilestoneCompleted).toHaveBeenCalledTimes(2);
+  });
+
   it("adds a milestone, deletes it and restores it with undo", async () => {
     projects.mockResolvedValue({ rows: [project("one", "Thesis")], more: false });
     milestones.mockResolvedValue({ rows: [], more: false });

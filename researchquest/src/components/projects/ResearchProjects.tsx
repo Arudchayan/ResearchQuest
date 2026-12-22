@@ -162,7 +162,9 @@ function MilestoneChecklist({ owner, project, initial, more, editable }: {
         {rows.map((row) => <li className={openOnly && row.completed ? "hidden" : "flex flex-wrap items-center gap-2 break-words"} key={row.id} data-milestone={row.id}>
           {editable ? <>
             <input type="checkbox" id={`${listId}-${row.id}`} className="h-4 w-4 shrink-0"
-              checked={row.completed === true} disabled={busy.has(row.id)}
+              checked={row.completed === true} disabled={!isDemoMode && busy.has(row.id)}
+              aria-disabled={isDemoMode && busy.has(row.id) ? true : undefined}
+              onClick={(event) => { if (busy.has(row.id)) event.preventDefault(); }}
               onChange={(event) => { void toggle(row, event.target.checked); }} />
             <label className="min-w-0 flex-1 font-medium" htmlFor={`${listId}-${row.id}`}>{row.title}</label>
             {isDemoMode && <RenameProject name={row.title} label="Milestone name" kind="milestone" maxLength={200}
