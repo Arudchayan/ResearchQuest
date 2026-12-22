@@ -982,7 +982,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
 
                 {nextSessionLength !== null && (
                   <p role="status" className="w-full text-center text-small text-text-secondary">
-                    Next run: {Math.floor(nextSessionLength / 60)} min. The current{" "}
+                    Next run: {Math.floor(nextSessionLength / 60)} min. The {isLive ? "current" : "finished"}{" "}
                     {durationMinutes}-minute run is unchanged; Reset applies the new length now.
                   </p>
                 )}

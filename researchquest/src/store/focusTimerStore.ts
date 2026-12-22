@@ -27,7 +27,7 @@ export interface FocusTimerData {
   sessionLength: number;
   /**
    * Length chosen for the next run while a run is live or just completed.
-   * The live run keeps its frozen `sessionLength` until Reset or a new start.
+   * That run keeps its frozen `sessionLength` until Reset or a new start.
    */
   nextSessionLength: number | null;
   status: FocusTimerStatus;
@@ -95,7 +95,7 @@ interface FocusTimerActions {
   resetRun: () => void;
   /** Pick (or re-pick) a target: stops any live run, arms an idle session. */
   selectTarget: (target: SelectedTarget | null) => void;
-  /** Set the idle session length; a live run keeps its frozen length and queues the choice for the next run. */
+  /** Set the idle session length; a live or completed run keeps its frozen length and queues the choice. */
   setSessionLength: (sessionLength: number) => void;
   /** Finish an expired run and return its snapshot only to the first caller. */
   completeRun: () => FocusTimerData | null;
@@ -179,22 +179,14 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
         }),
       setSessionLength: (sessionLength) => {
         const snapshot = get();
-        // A live run keeps its frozen length and deadline; the choice is
-        // queued for the next run. Choosing the active length clears it.
-        if (
-          snapshot.status === "running" ||
-          snapshot.status === "paused"
-        ) {
+        // A live run keeps its frozen length and deadline, and a completed one
+        // keeps the length its receipt reports; the choice is queued for the
+        // next run. Choosing the active length clears it.
+        if (snapshot.status !== "idle") {
           set({
             nextSessionLength:
               sessionLength === snapshot.sessionLength ? null : sessionLength,
           });
-          return;
-        }
-        // After completion the display stays at 00:00; the length applies to
-        // the next start.
-        if (snapshot.status === "complete") {
-          set({ sessionLength, nextSessionLength: null });
           return;
         }
         set({ sessionLength, nextSessionLength: null, remainingSec: sessionLength });

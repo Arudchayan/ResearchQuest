@@ -1769,4 +1769,19 @@ describe("FocusWorkspace", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(useFocusTimerStore.getState()).toMatchObject({ status: "running", sessionLength: 35 * 60 });
   });
+
+  it("keeps the finished length on the receipt when the next run is changed", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByText("Start focus"));
+    await act(async () => {
+      vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /60 min/ }));
+    expect(screen.getByText(/25 MIN · \+/)).toBeInTheDocument();
+    expect(screen.getByText(/Next run: 60 min. The finished 25-minute run/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+    expect(useFocusTimerStore.getState()).toMatchObject({ status: "running", sessionLength: 60 * 60 });
+  });
 });
