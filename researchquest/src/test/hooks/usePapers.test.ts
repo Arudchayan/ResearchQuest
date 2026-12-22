@@ -327,6 +327,7 @@ describe("usePapers Hook", () => {
       await waitFor(() => {
         expect(mockSupabaseClient.channel).toHaveBeenCalledWith(
           expect.stringContaining("papers_realtime_"),
+          expect.anything(),
         );
       });
     });
