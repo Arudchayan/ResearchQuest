@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { handleDeepResearch } from "../../../../supabase/functions/deep-research/handler";
 
 const basePaper = {
@@ -18,6 +18,7 @@ const papers = Array.from({ length: 7 }, (_, i) => ({
 function run(
   respond: (url: URL, init?: RequestInit) => Response,
   env: Record<string, string> = {},
+  extra: { now?: () => number } = {},
 ) {
   const calls: URL[] = [];
   const bodies: string[] = [];
@@ -41,6 +42,7 @@ function run(
           return respond(url, init);
         }) as typeof fetch,
         readEnv: (name: string) => env[name],
+        ...extra,
       },
     );
   return { send, calls, bodies };
@@ -128,5 +130,131 @@ describe("deep-research handler", () => {
       "S5",
       "S6",
     ]);
+  });
+});
+
+describe("deep-research request latency budget", () => {
+  const withKey = { OPENAI_API_KEY: "fixture-only" };
+  const synthesis = () =>
+    Response.json({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              claims: [{ text: "Known", sources: ["S1"] }],
+              keywords: ["k"],
+            }),
+          },
+        },
+      ],
+    });
+
+  it("keeps late-retrieved papers and starts no synthesis call that cannot finish", async () => {
+    let clock = 1_000_000;
+    const fixture = run(
+      (url) => {
+        if (url.hostname !== "api.semanticscholar.org") return synthesis();
+        clock += 21_000; // retrieval answers late, leaving about 3s of the 24s budget
+        return Response.json({ data: papers });
+      },
+      withKey,
+      { now: () => clock },
+    );
+    const res = await fixture.send();
+    expect(res.status).toBe(200);
+    const { data } = await res.json();
+    expect(fixture.calls.map((u) => u.hostname)).toEqual([
+      "api.semanticscholar.org",
+    ]);
+    expect(data.papers).toHaveLength(7);
+    expect(data.outcome).toBe("results");
+    expect(data.provenance).toMatchObject({
+      mode: "metadata",
+      synthesisProvider: null,
+    });
+    expect(data.claims[0]).toMatchObject({ supported: true });
+    expect(data.reasoningSteps.join("\n")).toMatch(
+      /synthesis skipped.*request budget/i,
+    );
+    expect(data.reasoningSteps.join("\n")).not.toMatch(
+      /synthesis unavailable/i,
+    );
+  });
+
+  it("still synthesises when enough of the budget remains and caps the call by it", async () => {
+    let clock = 0;
+    const delays: number[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    const spy = vi
+      .spyOn(globalThis, "setTimeout")
+      .mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => {
+        if (typeof ms === "number" && ms >= 1_000) delays.push(ms);
+        return realSetTimeout(fn, ms, ...rest);
+      }) as typeof setTimeout);
+    try {
+      const fixture = run(
+        (url) => {
+          if (url.hostname !== "api.semanticscholar.org") return synthesis();
+          clock += 11_000; // 13s left: synthesis timeout is trimmed below its 15s default
+          return Response.json({ data: papers });
+        },
+        withKey,
+        { now: () => clock },
+      );
+      const { data } = await (await fixture.send()).json();
+      expect(fixture.calls).toHaveLength(2);
+      expect(data.provenance.mode).toBe("ai");
+      expect(delays).toEqual([12_000, 12_500]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("deep-research unknown citation counts", () => {
+  const counted = (title: string, citationCount: number | null) => ({
+    ...basePaper,
+    paperId: title,
+    title,
+    citationCount,
+    abstract: null,
+  });
+
+  it("calls only the known maximum most cited, without inventing zeros", async () => {
+    const { data } = await (
+      await run(() =>
+        Response.json({
+          data: [
+            counted("Unknown count", null),
+            counted("Zero count", 0),
+            counted("Seven count", 7),
+          ],
+        }),
+      ).send()
+    ).json();
+    expect(data.summary).toContain('most-cited work is "Seven count"');
+    expect(data.summary).toContain("(7 citations)");
+    expect(data.reasoningSteps.join("\n")).toContain(
+      'Most cited: "Seven count" (2024) — 7 citations',
+    );
+    expect(data.papers.map((p: { citationCount: number | null }) => p.citationCount)).toEqual([
+      null,
+      0,
+      7,
+    ]);
+  });
+
+  it("omits ranking language when no count is known", async () => {
+    const { data } = await (
+      await run(() =>
+        Response.json({
+          data: [counted("First", null), counted("Second", null)],
+        }),
+      ).send()
+    ).json();
+    expect(data.summary).not.toMatch(/most-cited|\b0 citations|\(0 /i);
+    expect(data.summary).toContain("Citation counts were not reported");
+    expect(data.reasoningSteps.join("\n")).not.toMatch(/most cited|citations/i);
+    for (const p of data.papers) expect(p.citationCount).toBeNull();
   });
 });

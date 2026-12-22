@@ -8,7 +8,8 @@ import {
   parseBearerToken,
   sha256Hex,
 } from "./http.ts";
-import { checkRateLimit, rateLimitHeaders } from "./rateLimit.ts";
+import { logSideEffectFailure, withCause } from "./requestReference.ts";
+import { checkRateLimit, throttledHeaders } from "./rateLimit.ts";
 
 export interface AuthContext {
   userId: string;
@@ -124,7 +125,7 @@ export async function authenticateRequest(
           "RATE_LIMITED",
           "Rate limit exceeded",
           429,
-          { ...corsHeaders, ...rateLimitHeaders(rl), "Retry-After": "60" },
+          { ...corsHeaders, ...throttledHeaders(rl) },
         );
       }
 
@@ -162,7 +163,7 @@ export async function authenticateRequest(
         "RATE_LIMITED",
         "Rate limit exceeded",
         429,
-        { ...corsHeaders, ...rateLimitHeaders(rl), "Retry-After": "60" },
+        { ...corsHeaders, ...throttledHeaders(rl) },
       );
     }
 
@@ -175,12 +176,15 @@ export async function authenticateRequest(
       supabaseUser,
     };
   } catch (err) {
-    console.error("auth error", err);
-    return errorResponse(
-      "CONFIG_ERROR",
-      "Authentication configuration error",
-      500,
-      corsHeaders,
+    return withCause(
+      errorResponse(
+        "CONFIG_ERROR",
+        "Authentication configuration error",
+        500,
+        corsHeaders,
+      ),
+      "authenticate",
+      err,
     );
   }
 }
@@ -223,6 +227,6 @@ export async function writeAudit(
       metadata,
     });
   } catch (err) {
-    console.error("audit write failed", err);
+    logSideEffectFailure("write audit", err);
   }
 }

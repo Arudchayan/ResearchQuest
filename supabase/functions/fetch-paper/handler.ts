@@ -119,6 +119,18 @@ function normalizeDoi(doi: string): string {
   return value;
 }
 
+/** "YYYY", "YYYY-MM" or "YYYY-MM-DD" from only the parts Crossref supplied. */
+function dateTextFromWork(work: CrossrefWork | null | undefined): string | undefined {
+  const parts = work?.published?.["date-parts"]?.[0];
+  const [year, month, day] = parts ?? [];
+  if (!Number.isInteger(year) || year < 1000 || year > 9999) return undefined;
+  const text = String(year);
+  if (!Number.isInteger(month) || month < 1 || month > 12) return text;
+  const withMonth = `${text}-${String(month).padStart(2, "0")}`;
+  if (!Number.isInteger(day) || day < 1 || day > 31) return withMonth;
+  return `${withMonth}-${String(day).padStart(2, "0")}`;
+}
+
 function formatCrossrefWork(work: CrossrefWork | null | undefined) {
   return {
     doi: work?.DOI || "",
@@ -129,6 +141,7 @@ function formatCrossrefWork(work: CrossrefWork | null | undefined) {
       ) || [],
     abstract: work?.abstract || "",
     publicationDate: work?.published?.["date-parts"]?.[0]?.[0] || null,
+    publicationDateText: dateTextFromWork(work),
     sourceUrl: work?.URL || (work?.DOI ? `https://doi.org/${work.DOI}` : ""),
     containerTitle: work?.["container-title"]?.[0] || "",
     publisher: work?.publisher || "",

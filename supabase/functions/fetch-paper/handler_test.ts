@@ -44,6 +44,7 @@ Deno.test("fetch-paper: normalizes DOI and maps Crossref metadata", async () => 
     authors: ["Ada Fixture"],
     abstract: "",
     publicationDate: 2024,
+    publicationDateText: "2024",
     sourceUrl: `https://doi.org/${paper.DOI}`,
     containerTitle: "Fixture journal",
     publisher: "",
