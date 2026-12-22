@@ -5,6 +5,7 @@ import { readCompleteBackupSnapshot, readBackupGoals, readOwnedRows, readUnverif
 import { DEMO_USER_ID } from "../lib/demoData";
 import { taskSubtasks } from "./taskSubtasks";
 import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest, ResearchGoal } from "../types/database";
+import { displayAuthors } from "./authorName";
 import { generateBibTeX } from "./citation";
 import { PAPER_WORK_TYPE_LABELS, normalizePaperWorkType } from "./paperWorkType";
 import { isDemoMode, supabase } from "../lib/supabase";
@@ -210,7 +211,7 @@ export function convertPapersToMarkdown(papers: Paper[]): string {
       const title = p.title || "Untitled Paper";
       const date = new Date(p.created_at).toLocaleDateString();
       const status = p.status ? `\nStatus: ${p.status}` : "";
-      const authors = p.authors?.length ? `\nAuthors: ${p.authors.join(", ")}` : "";
+      const authors = p.authors?.length ? `\nAuthors: ${displayAuthors(p.authors)}` : "";
       const publicationDate = p.publication_date ? `\nPublication Date: ${p.publication_date}` : "";
       const type = p.work_type ? `\nType: ${PAPER_WORK_TYPE_LABELS[normalizePaperWorkType(p.work_type) ?? "other"]}` : "";
       const venue = p.venue ? `\nVenue: ${p.venue}` : "";

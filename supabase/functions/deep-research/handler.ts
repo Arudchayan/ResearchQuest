@@ -28,6 +28,8 @@ interface DeepResearchPaper {
   authors: string[];
   abstract: string | null;
   url: string | null;
+  /** How much of the abstract synthesis would read. */
+  abstractStatus: "full" | "partial" | "missing";
   /** True when this paper was part of the input the summary was written from. */
   usedForSynthesis: boolean;
 }
@@ -48,6 +50,13 @@ interface DeepResearchResult {
   };
   claims: SummaryClaim[];
   papers: DeepResearchPaper[];
+  synthesisAvailable: boolean;
+}
+
+/** A paper the reader picked from a previous search, sent back for synthesis. */
+interface SelectedSource {
+  id: string;
+  paper: Pick<SemanticPaper, "title" | "abstract" | "year" | "authors">;
 }
 
 interface AIClaim {
@@ -64,6 +73,8 @@ type SearchOutcome =
   | { ok: true; papers: SemanticPaper[] }
   | { ok: false; status: number };
 
+/** How much of each abstract synthesis reads. */
+const SYNTHESIS_ABSTRACT_CHARS = 300;
 /** Papers handed to synthesis; also the "used for synthesis" source set shown to the reader. */
 const SYNTHESIS_SOURCE_LIMIT = 6;
 const MAX_RETURNED_PAPERS = 8;
@@ -227,14 +238,40 @@ function sourceId(index: number): string {
   return `S${index + 1}`;
 }
 
-function buildPaperContext(papers: SemanticPaper[]): string {
+/**
+ * Validate a client-selected source set. It becomes model input, so every
+ * field is bounded to what a search response could have returned.
+ */
+function parseSources(value: unknown): SelectedSource[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_RETURNED_PAPERS) return null;
+  const text = (v: unknown, max: number): v is string => typeof v === "string" && v.length <= max;
+  const sources: SelectedSource[] = [];
+  for (const item of value) {
+    const { id, title, abstract, year, authors } = (item ?? {}) as Record<string, unknown>;
+    if (
+      !text(id, 3) || !/^S[1-9]\d?$/.test(id) || sources.some((s) => s.id === id) ||
+      !text(title, 1000) || !(abstract === null || text(abstract, 1000)) ||
+      !(year === null || Number.isInteger(year)) ||
+      !Array.isArray(authors) || authors.length > 3 || !authors.every((a) => text(a, 200))
+    ) {
+      return null;
+    }
+    sources.push({
+      id,
+      paper: { title, abstract, year: year as number | null, authors: (authors as string[]).map((name) => ({ name })) },
+    });
+  }
+  return sources;
+}
+
+function buildPaperContext(papers: SelectedSource["paper"][], ids: string[]): string {
   return papers
     .map((p, i) => {
       const authors = p.authors?.slice(0, 2).map((a) => a.name).join(", ") || "Unknown";
       const abstract = p.abstract
-        ? p.abstract.slice(0, 300) + (p.abstract.length > 300 ? "..." : "")
+        ? p.abstract.slice(0, SYNTHESIS_ABSTRACT_CHARS) + (p.abstract.length > SYNTHESIS_ABSTRACT_CHARS ? "..." : "")
         : "No abstract available.";
-      return `[${sourceId(i)}] "${p.title}" (${p.year ?? "n.d."}) by ${authors}\n   Abstract: ${abstract}`;
+      return `[${ids[i]}] "${p.title}" (${p.year ?? "n.d."}) by ${authors}\n   Abstract: ${abstract}`;
     })
     .join("\n\n");
 }
@@ -272,13 +309,14 @@ const AI_PROMPT_SUFFIX = `\n\nRespond ONLY with JSON: {"claims": [{"text": "one 
 
 async function synthesiseWithOpenAI(
   query: string,
-  papers: SemanticPaper[],
+  papers: SelectedSource["paper"][],
+  ids: string[],
   apiKey: string,
   fetch: typeof globalThis.fetch,
   timeoutMs: number,
 ): Promise<AISynthesisResult | null> {
   const prompt =
-    `You are a research assistant. Based on these papers for the query "${query}", write a concise 3-4 sentence research landscape summary, one claim per sentence, covering the current state, key themes, and notable gaps. Also provide 6-8 specific search keywords.\n\nPapers:\n${buildPaperContext(papers)}` +
+    `You are a research assistant. Based on these papers for the query "${query}", write a concise 3-4 sentence summary of what these abstract excerpts report (do not judge how active the field is), one claim per sentence, covering the current state, key themes, and notable gaps. Also provide 6-8 specific search keywords.\n\nPapers:\n${buildPaperContext(papers, ids)}` +
     AI_PROMPT_SUFFIX;
 
   try {
@@ -311,6 +349,27 @@ async function synthesiseWithOpenAI(
   } catch {
     return null;
   }
+}
+
+/** Keep only ids that name a paper actually supplied to synthesis. */
+function verifyClaims(claims: AIClaim[], knownIds: Set<string>): SummaryClaim[] {
+  return claims.map((claim) => {
+    const sourceIds = [...new Set(claim.sources)].filter((id) => knownIds.has(id));
+    return { text: claim.text, sourceIds, supported: sourceIds.length > 0 };
+  });
+}
+
+function synthesisUnavailable(corsHeaders: HeadersInit) {
+  return jsonResponse(
+    {
+      error: {
+        code: "SYNTHESIS_UNAVAILABLE",
+        message: "AI synthesis is unavailable right now. Try again in a few minutes.",
+      },
+    },
+    503,
+    corsHeaders,
+  );
 }
 
 function extractKeywords(query: string, papers: SemanticPaper[]): string[] {
@@ -415,7 +474,9 @@ export async function handleDeepResearch(
       );
     }
 
-    const { query } = await req.json();
+    // `synthesize: false` searches without AI; `sources` synthesises a screened
+    // set without searching again. Neither field: search and synthesise at once.
+    const { query, synthesize, sources } = await req.json();
     if (!query || typeof query !== "string" || query.trim() === "") {
       return jsonResponse(
         { error: { code: "INVALID_REQUEST", message: "Query is required and must be a non-empty string" } },
@@ -432,6 +493,45 @@ export async function handleDeepResearch(
     }
 
     const trimmedQuery = query.trim();
+
+    if (sources !== undefined) {
+      const selected = parseSources(sources);
+      if (!selected) {
+        return jsonResponse(
+          { error: { code: "INVALID_REQUEST", message: "Sources must be 1 to 8 papers from a search response" } },
+          400,
+          corsHeaders,
+        );
+      }
+      const apiKey = readEnv("OPENAI_API_KEY");
+      const budget = remainingMs() - RESPONSE_MARGIN_MS;
+      if (!apiKey || budget < MIN_SYNTHESIS_MS) return synthesisUnavailable(corsHeaders);
+      const ids = selected.map((s) => s.id);
+      const ai = await synthesiseWithOpenAI(
+        trimmedQuery,
+        selected.map((s) => s.paper),
+        ids,
+        apiKey,
+        fetch,
+        Math.min(SYNTHESIS_TIMEOUT_MS, budget),
+      );
+      if (!ai) return synthesisUnavailable(corsHeaders);
+      return jsonResponse(
+        {
+          data: {
+            stage: "synthesis",
+            synthesisProvider: "openai",
+            sourceIds: ids,
+            claims: verifyClaims(ai.claims, new Set(ids)),
+            suggestedKeywords: ai.keywords,
+          },
+        },
+        200,
+        corsHeaders,
+      );
+    }
+
+    const searchOnly = synthesize === false;
     const reasoningSteps: string[] = [];
 
     reasoningSteps.push(`Searching Semantic Scholar for papers on "${trimmedQuery}"`);
@@ -474,20 +574,23 @@ export async function handleDeepResearch(
         );
       }
 
-      const recentCount = papers.filter((p) => p.year && p.year >= 2020).length;
-      if (recentCount > 0) {
-        reasoningSteps.push(`${recentCount} paper(s) published since 2020 — field is actively researched`);
+      // A measured fact only: a handful of search matches cannot show how active a field is.
+      const years = papers.map((p) => p.year).filter(Boolean) as number[];
+      if (years.length > 0) {
+        reasoningSteps.push(`Newest publication year among these results: ${Math.max(...years)}`);
       }
-      reasoningSteps.push(
-        `Summary source set: ${sourceSet.length} of ${papers.length} papers (${sourceSet.map((_, i) => sourceId(i)).join(", ")})`,
-      );
+      if (!searchOnly) {
+        reasoningSteps.push(
+          `Summary source set: ${sourceSet.length} of ${papers.length} papers (${sourceSet.map((_, i) => sourceId(i)).join(", ")})`,
+        );
+      }
     }
 
     const openaiKey = readEnv("OPENAI_API_KEY");
     let aiResult: AISynthesisResult | null = null;
 
     let synthesisSkipped = false;
-    if (sourceSet.length > 0 && openaiKey) {
+    if (!searchOnly && sourceSet.length > 0 && openaiKey) {
       const synthesisBudget = remainingMs() - RESPONSE_MARGIN_MS;
       if (synthesisBudget < MIN_SYNTHESIS_MS) {
         // A call that cannot finish inside the request deadline is not started:
@@ -501,6 +604,7 @@ export async function handleDeepResearch(
         aiResult = await synthesiseWithOpenAI(
           trimmedQuery,
           sourceSet,
+          sourceSet.map((_, i) => sourceId(i)),
           openaiKey,
           fetch,
           Math.min(SYNTHESIS_TIMEOUT_MS, synthesisBudget),
@@ -510,18 +614,12 @@ export async function handleDeepResearch(
 
     if (aiResult) {
       reasoningSteps.push("AI synthesis complete — summary and keywords generated from paper abstracts");
-    } else if (sourceSet.length > 0 && openaiKey && !synthesisSkipped) {
+    } else if (!searchOnly && sourceSet.length > 0 && openaiKey && !synthesisSkipped) {
       reasoningSteps.push("AI synthesis unavailable — using metadata-based synthesis");
     }
 
     const knownIds = new Set(sourceSet.map((_, i) => sourceId(i)));
-    const claims: SummaryClaim[] = aiResult
-      ? aiResult.claims.map((claim) => {
-        // Keep only ids that name a paper actually supplied to synthesis.
-        const sourceIds = [...new Set(claim.sources)].filter((id) => knownIds.has(id));
-        return { text: claim.text, sourceIds, supported: sourceIds.length > 0 };
-      })
-      : [];
+    const claims: SummaryClaim[] = aiResult ? verifyClaims(aiResult.claims, knownIds) : [];
     const summary = aiResult
       ? claims.map((claim) => claim.text).join(" ")
       : buildFallbackSummary(trimmedQuery, sourceSet);
@@ -530,7 +628,7 @@ export async function handleDeepResearch(
     }
     const suggestedKeywords = aiResult ? aiResult.keywords : extractKeywords(trimmedQuery, sourceSet);
 
-    if (!aiResult && sourceSet.length > 0) {
+    if (!searchOnly && !aiResult && sourceSet.length > 0) {
       reasoningSteps.push("Extracted keywords from paper titles, fields of study, and query terms");
     }
 
@@ -548,17 +646,21 @@ export async function handleDeepResearch(
         retrievedAt,
       },
       claims,
+      synthesisAvailable: Boolean(openaiKey),
       papers: papers.map((p, i) => ({
         id: sourceId(i),
         title: p.title,
-        year: p.year,
-        citationCount: p.citationCount,
+        year: p.year ?? null,
+        citationCount: p.citationCount ?? null,
         authors: p.authors?.slice(0, 3).map((a) => a.name) ?? [],
         abstract: p.abstract ? p.abstract.slice(0, 400) : null,
+        abstractStatus: !p.abstract
+          ? "missing"
+          : p.abstract.length > SYNTHESIS_ABSTRACT_CHARS ? "partial" : "full",
         url: p.paperId
           ? `https://www.semanticscholar.org/paper/${encodeURIComponent(p.paperId)}`
           : null,
-        usedForSynthesis: i < sourceSet.length,
+        usedForSynthesis: !searchOnly && i < sourceSet.length,
       })),
     };
 

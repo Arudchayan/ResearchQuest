@@ -103,6 +103,17 @@ describe("TaskManager edit-clear", () => {
     );
   });
 
+  it("shows and keeps a deadline the database returns as UTC midnight", async () => {
+    resetApp([fakeTask({ due_date: "2026-05-01T00:00:00+00:00" })]);
+    render(<TaskManager />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(await screen.findByLabelText("Due Date")).toHaveValue("2026-05-01");
+    submitDialogForm();
+
+    expect(updateTaskMock).toHaveBeenCalledWith("task-1", expect.objectContaining({ due_date: "2026-05-01" }));
+  });
+
 const UUID_A = "11111111-1111-4111-8111-111111111111";
 const UUID_B = "22222222-2222-4222-8222-222222222222";
 

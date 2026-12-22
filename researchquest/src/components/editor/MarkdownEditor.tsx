@@ -1,6 +1,7 @@
 import { useEffect, useCallback, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
 import { CitationPicker } from "./CitationPicker";
+import { TopicReturn } from "../topics/TopicReturn";
 import { TopicSelector } from "../topics/TopicSelector";
 import { NOTE_BODY_MAX_LENGTH } from "../../hooks/useNotes";
 import { persistedNoteTitle } from "../../utils/text";
@@ -165,6 +166,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg-base" onKeyDown={handleEditorKeyDown}>
        <EditorHeader title={title} setTitle={setTitle} saveState={displayedSaveState} onSaveNow={handleSaveNow} {...(onBackToList ? { onBackToList } : {})} />
+      <TopicReturn view="notes" itemId={selectedNote.id} />
       {pendingDraft && <DraftNotice onRestore={restoreDraft} onDiscard={discardDraft} />}
       {conflict && <ConflictNotice onResolve={(choice) => void resolveConflict(choice)} />}
 
@@ -187,6 +189,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
       </div>
 
        <EditorContent
+          noteId={selectedNote.id}
           content={content}
           setContent={setContent}
           debouncedContent={debouncedContent}

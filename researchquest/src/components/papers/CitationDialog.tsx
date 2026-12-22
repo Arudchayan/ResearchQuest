@@ -10,6 +10,7 @@ import {
   generateMLA,
   generateChicago,
   generateHarvard,
+  splitCitationEmphasis,
 } from "../../utils/citation";
 import { toast } from "sonner";
 
@@ -21,6 +22,32 @@ interface CitationDialogProps {
 }
 
 type CitationFormat = "bibtex" | "apa" | "mla" | "chicago" | "harvard";
+
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/**
+ * Puts the citation on the clipboard as plain text, plus HTML carrying its
+ * italics for rich editors. Where rich writing is unavailable or refused, the
+ * plain text still lands.
+ */
+async function copyCitation(plain: string, before: string, emphasis: string, after: string) {
+  if (emphasis && typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
+    const html = `${escapeHtml(before)}<i>${escapeHtml(emphasis)}</i>${escapeHtml(after)}`;
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          "text/html": new Blob([html], { type: "text/html" }),
+          "text/plain": new Blob([plain], { type: "text/plain" }),
+        }),
+      ]);
+      return;
+    } catch (err) {
+      logger.warn("Rich clipboard write failed; copying plain text", err);
+    }
+  }
+  await navigator.clipboard.writeText(plain);
+}
 
 export function CitationDialog({
   paper,
@@ -61,9 +88,14 @@ export function CitationDialog({
     setCitation(text);
   };
 
+  const { before, emphasis, after } =
+    format === "bibtex"
+      ? { before: citation, emphasis: "", after: "" }
+      : splitCitationEmphasis(paper, format, citation);
+
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(citation);
+      await copyCitation(citation, before, emphasis, after);
       setCopied(true);
       toast.success(
         `${format === "bibtex" ? "BibTeX" : format.toUpperCase()} copied to clipboard`,
@@ -131,7 +163,9 @@ export function CitationDialog({
             <div className="p-6 pt-4 flex-1">
               <div className="relative">
                 <pre className="w-full max-h-[400px] overflow-x-auto rounded-lg border border-border-subtle bg-bg-elevated p-4 text-sm font-mono text-text-secondary whitespace-pre-wrap">
-                  {citation}
+                  {before}
+                  {emphasis && <em>{emphasis}</em>}
+                  {after}
                 </pre>
                 <button
                   onClick={handleCopy}

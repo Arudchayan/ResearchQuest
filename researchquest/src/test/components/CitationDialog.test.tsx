@@ -107,4 +107,62 @@ describe("CitationDialog", () => {
 
     expect(writeTextMock).toHaveBeenCalled();
   });
+
+  const journalPaper: Paper = { ...mockPaper, title: "Cells & <Tissues>", venue: "Journal of Fixtures" };
+
+  const openApa = async (write: ReturnType<typeof vi.fn>) => {
+    const user = userEvent.setup();
+    const writeText = vi.fn();
+    Object.defineProperty(navigator, "clipboard", {
+      value: { write, writeText },
+      writable: true,
+      configurable: true,
+    });
+    render(<CitationDialog paper={journalPaper} isOpen onOpenChange={() => {}} />);
+    await user.click(screen.getByRole("tab", { name: "APA" }));
+    await user.click(screen.getByRole("button", { name: /Copy APA/i }));
+    return writeText;
+  };
+
+  it("copies italics as HTML alongside markup-free plain text", async () => {
+    const items: Record<string, Blob>[] = [];
+    vi.stubGlobal(
+      "ClipboardItem",
+      class {
+        constructor(data: Record<string, Blob>) {
+          items.push(data);
+        }
+      },
+    );
+    try {
+      const writeText = await openApa(vi.fn().mockResolvedValue(undefined));
+      const read = (blob: Blob) =>
+        new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.readAsText(blob);
+        });
+
+      expect(screen.getByText("Journal of Fixtures").tagName).toBe("EM");
+      expect(await read(items[0]!["text/html"]!)).toContain(
+        "Cells &amp; &lt;Tissues&gt;. <i>Journal of Fixtures</i>.",
+      );
+      expect(await read(items[0]!["text/plain"]!)).toContain(
+        "Cells & <Tissues>. Journal of Fixtures.",
+      );
+      expect(writeText).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("falls back to plain text when rich copy is refused", async () => {
+    vi.stubGlobal("ClipboardItem", class {});
+    try {
+      const writeText = await openApa(vi.fn().mockRejectedValue(new Error("denied")));
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Journal of Fixtures."));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

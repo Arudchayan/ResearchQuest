@@ -3,6 +3,7 @@ import { ArrowLeft, X } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { Idea } from "../../types/database";
 import { IdeaDetailView } from "../entities/IdeaDetailView";
+import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import type { IdeaBoardActions } from "./useIdeaBoardActions";
@@ -103,12 +104,14 @@ interface CreateDialogProps {
   isCreateDialogOpen: boolean;
   setIsCreateDialogOpen: (open: boolean) => void;
   createIdea: IdeaBoardActions["createIdea"];
+  onCloseAutoFocus: (event: Event) => void;
 }
 
 export function IdeaBoardCreateDialog({
   isCreateDialogOpen,
   setIsCreateDialogOpen,
   createIdea,
+  onCloseAutoFocus,
 }: CreateDialogProps) {
   const [newIdeaTitle, setNewIdeaTitle] = useState("");
   const [newIdeaDesc, setNewIdeaDesc] = useState("");
@@ -139,8 +142,9 @@ export function IdeaBoardCreateDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-overlay bg-overlay backdrop-blur-xs animate-fade-in" />
         <Dialog.Content
-          className="fixed left-1/2 top-1/2 z-modal max-h-[85vh] w-11/12 max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-surface border border-border-subtle bg-bg-surface p-6 shadow-lg focus:outline-hidden animate-slide-in"
+          className="fixed left-1/2 top-1/2 z-modal max-h-[calc(100dvh-1rem)] w-11/12 overflow-y-auto overscroll-contain max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-surface border border-border-subtle bg-bg-surface p-6 shadow-lg focus:outline-hidden animate-slide-in"
           aria-describedby={undefined}
+          onCloseAutoFocus={onCloseAutoFocus}
         >
           <Dialog.Title className="mb-4 font-serif text-subtitle font-bold text-text-primary">
             Capture New Idea
@@ -173,11 +177,17 @@ export function IdeaBoardCreateDialog({
                 disabled={isCreating}
               />
               <div className="flex justify-end h-5 mt-1">
-                {isTitleFocused && (
-                  <span className="text-caption text-text-tertiary animate-in fade-in duration-fast">
-                    {newIdeaTitle.length}/255
-                  </span>
-                )}
+                {/* Keep the node mounted: removing it while focus moves makes the
+                    dialog focus trap pull focus back to the wrapper on Tab. */}
+                <span
+                  aria-hidden={!isTitleFocused || undefined}
+                  className={cn(
+                    "text-caption text-text-tertiary",
+                    !isTitleFocused && "invisible",
+                  )}
+                >
+                  {newIdeaTitle.length}/255
+                </span>
               </div>
             </div>
             <div>

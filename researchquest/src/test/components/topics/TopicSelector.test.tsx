@@ -122,8 +122,9 @@ describe("TopicSelector", () => {
 
     render(<TopicSelector entityId="note-1" entityType="note" />);
 
-    const select = await screen.findByRole("combobox");
-    await userEvent.selectOptions(select, "topic-2");
+    const picker = await screen.findByRole("combobox");
+    await userEvent.type(picker, "model");
+    await userEvent.click(screen.getByRole("option", { name: /Modeling/ }));
     expect(attachMock).toHaveBeenCalledWith("topic-2", "note-1", "note");
 
     const input = screen.getByPlaceholderText("e.g. Literature Review");

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import {
   Clock,
@@ -39,12 +38,12 @@ import {
   warmupAudio,
 } from "../../utils/alerts";
 import { toast } from "sonner";
-import { supabase } from "../../lib/supabase";
 import { logger } from "../../utils/logger";
 import { formatDueCaption, formatDueDate } from "../../utils/time";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/button";
 import { Card, CardContent, CardHeader } from "../ui/card";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Input } from "../ui/input";
 import { PageHeader } from "../ui/PageHeader";
 import {
@@ -67,7 +66,10 @@ import {
   FOCUS_TIMER_STORAGE_KEY,
   useFocusTimerStore,
 } from "../../store/focusTimerStore";
+import { saveFocusRecording, useFocusRecording, type FocusSessionRow } from "./focusRecording";
 import { FocusTargetAside } from "./FocusTargetAside";
+import { isArchivedNote } from "../../utils/noteArchive";
+import { claimFocusLease, isFocusLeaseHeldByOtherTab, useFocusTabLease } from "./focusTabLease";
 
 const MIN_CUSTOM_MINUTES = 1;
 const MAX_CUSTOM_MINUTES = 180;
@@ -93,23 +95,6 @@ const recordingLabels = {
   unconfirmed: "Session save not confirmed",
 };
 
-interface FocusRecording {
-  runId: string | null;
-  userId: string;
-  status: keyof typeof recordingLabels;
-  row: {
-    id: string;
-    user_id: string;
-    duration_seconds: number;
-    target_type: SelectedTarget["type"] | null;
-    target_id: string | null;
-    completed_at: string;
-  };
-}
-
-// Keep the receipt across workspace remounts without serializing it with the timer.
-const useFocusRecording = create<FocusRecording | null>(() => null);
-
 interface FocusWorkspaceProps {
   userId: string | undefined;
 }
@@ -117,7 +102,7 @@ interface FocusWorkspaceProps {
 export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const { notes, loading: notesLoading } = useNotes(userId);
   const { papers, loading: papersLoading } = usePapers(userId);
-  const { tasks, loading: tasksLoading, completeTask } = useTasks(userId, {
+  const { tasks, loading: tasksLoading, completeTask, markTaskDone } = useTasks(userId, {
     owner: false,
   });
   const todayPlan = useTodayPlanStore(
@@ -126,7 +111,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const pendingFocusTaskId = useTodayPlanStore(
     (state) => state.pendingFocusTaskId,
   );
-  const selectedTaskId = useAppStore((state) => state.selectedTask?.id ?? null);
 
   const setSelectedNote = useAppStore((state) => state.setSelectedNote);
   const setSelectedPaper = useAppStore((state) => state.setSelectedPaper);
@@ -140,17 +124,48 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const storeSessionCount = useFocusTimerStore((state) => state.sessionCount);
   const selectedTarget = useFocusTimerStore((state) => state.selectedTarget);
   const sessionLength = useFocusTimerStore((state) => state.sessionLength);
+  const nextSessionLength = useFocusTimerStore((state) => state.nextSessionLength);
   const isRunning = timerStatus === "running";
   const hasCompletedSession = timerStatus === "complete";
+  // Only one tab drives a live run; others follow read-only until take-over.
+  const rehydrateTimer = useCallback(() => useFocusTimerStore.persist.rehydrate(), []);
+  const { following, takeOver } = useFocusTabLease(isRunning, storeRunId, rehydrateTimer);
+  const followingRef = useRef(following);
+  followingRef.current = following;
 
   const applyTargetSelection = useCallback((target: SelectedTarget) => {
     setAwardedXp(null);
     useFocusTimerStore.getState().selectTarget(target);
   }, []);
 
+  // A target switch while a run is live would discard its elapsed work, so it
+  // is held until the user confirms. Idle/complete runs switch immediately.
+  const [pendingSwitch, setPendingSwitch] = useState<SelectedTarget | null>(null);
+  const requestTargetSelection = useCallback(
+    (target: SelectedTarget) => {
+      if (followingRef.current) {
+        toast.info("Another tab is running this session. Take over there to change it.");
+        return;
+      }
+      const { selectedTarget: current, status } = useFocusTimerStore.getState();
+      if (current?.type === target.type && current.id === target.id &&
+          (target.type !== "freeform" || current.title === target.title)) {
+        return;
+      }
+      if (status === "running" || status === "paused") {
+        setPendingSwitch(target);
+        return;
+      }
+      applyTargetSelection(target);
+    },
+    [applyTargetSelection],
+  );
+
   // Consumed on every change (not just mount) so KeepAlive-hidden panes
   // still pick up Today → Focus navigations, including soft-navigation
-  // no-ops where the component never remounts.
+  // no-ops where the component never remounts. This explicit handoff is the
+  // only global path that retargets Focus; browsing tasks elsewhere
+  // (selectedTask) never does.
   useEffect(() => {
     if (typeof pendingFocusTaskId !== "string" || !pendingFocusTaskId) return;
     const pendingId =
@@ -161,25 +176,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     const task = tasks.find((t) => t.id === pendingId);
     if (!task) return;
 
-    const { selectedTarget: current, status } = useFocusTimerStore.getState();
-    if (
-      current?.type === "task" &&
-      current.id === pendingId &&
-      (status === "running" || status === "paused")
-    ) {
-      return;
-    }
-    applyTargetSelection({ type: "task", id: pendingId });
-  }, [pendingFocusTaskId, applyTargetSelection]);
-
-  // Today sets selectedTask alongside pendingFocus; force the workspace onto
-  // that task even if the pending id was already consumed elsewhere.
-  useEffect(() => {
-    if (typeof selectedTaskId !== "string" || !selectedTaskId) return;
-    const current = useFocusTimerStore.getState().selectedTarget;
-    if (current?.type === "task" && current.id === selectedTaskId) return;
-    applyTargetSelection({ type: "task", id: selectedTaskId });
-  }, [selectedTaskId, applyTargetSelection]);
+    requestTargetSelection({ type: "task", id: pendingId });
+  }, [pendingFocusTaskId, requestTargetSelection]);
   // Displayed countdown. While running it is re-derived from the deadline on
   // every tick; otherwise it mirrors the store's frozen remaining.
   const [timeLeft, setTimeLeft] = useState(() =>
@@ -189,36 +187,13 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const [customDurationTouched, setCustomDurationTouched] = useState(false);
   // Completion XP display (lands async after the colophon first renders).
   const [awardedXp, setAwardedXp] = useState<number | null>(null);
-  const focusRecording = useFocusRecording();
+  const focusRecording = useFocusRecording((state) => state.receipt);
   const recording = hasCompletedSession &&
     focusRecording?.runId === storeRunId && focusRecording.userId === userId
     ? focusRecording
     : null;
   const recordingLabel = recording ? recordingLabels[recording.status] : "";
   const resetButton = useRef<HTMLButtonElement>(null);
-  const recordSession = useCallback((pending: FocusRecording, onRecorded?: () => void) => {
-    const { row } = pending;
-    const current = useFocusRecording.getState();
-    if (current?.row.id === row.id && current.status !== "unconfirmed") return;
-    useFocusRecording.setState({ ...pending, status: pending.status === "unconfirmed" ? "retrying" : "saving" }, true);
-    const finish = (status: "recorded" | "unconfirmed") =>
-      useFocusRecording.setState(receipt => receipt?.row.id === row.id ? { ...receipt, status } : receipt, true);
-
-    void (async () => {
-      try {
-        // A lost response does not tell us whether the insert committed.
-        const { error } = await supabase.from("focus_sessions")
-          .upsert(row, { onConflict: "id", ignoreDuplicates: true });
-        if (error) throw error;
-        onRecorded?.();
-        finish("recorded");
-        document.dispatchEvent(new CustomEvent("focus-session-recorded", { detail: pending.userId }));
-      } catch (error) {
-        logger.error("[RQ] focus_sessions save failed", error);
-        finish("unconfirmed");
-      }
-    })();
-  }, []);
   const [showOnboarding, setShowOnboarding] = useState(() => {
     if (typeof window === "undefined") {
       return true;
@@ -303,7 +278,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                 action: {
                   label: "Mark task done?",
                   onClick: () => {
-                    void completeTask(completedTarget.id);
+                    void markTaskDone(completedTarget.id);
                   },
                 },
               }
@@ -311,27 +286,26 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
         });
       }
 
-      recordSession({
-        runId: completed.runId,
-        userId,
-        status: "saving",
-        row: {
-          id: crypto.randomUUID(),
-          user_id: userId,
-          duration_seconds: completedLength,
-          target_type: completedTarget?.type ?? null,
-          target_id: completedTarget?.type === "freeform" ? null : completedTarget?.id ?? null,
-          completed_at: new Date().toISOString(),
-        },
-      });
+      const row: FocusSessionRow = {
+        id: crypto.randomUUID(),
+        user_id: userId,
+        duration_seconds: completedLength,
+        target_type: completedTarget?.type ?? null,
+        // Free focus has no entity; its "freeform" sentinel is not a UUID.
+        target_id:
+          completedTarget && completedTarget.type !== "freeform"
+            ? completedTarget.id
+            : null,
+        completed_at: new Date().toISOString(),
+      };
+      void saveFocusRecording({ runId: completed.runId, userId, status: "saving", row });
     }
   }, [
     userId,
     isSoundEnabled,
     isNotificationEnabled,
     selectedItem,
-    completeTask,
-    recordSession,
+    markTaskDone,
   ]);
 
   const completeSessionRef = useRef(completeSession);
@@ -345,7 +319,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   useLayoutEffect(() => {
     if (!isFocusDocumentReload()) return;
     const timerState = useFocusTimerStore.getState();
-    if (timerState.status === "running") {
+    if (timerState.status === "running" && !isFocusLeaseHeldByOtherTab()) {
       timerState.pause();
     }
   }, []);
@@ -370,7 +344,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       if (timer.status !== "running") return;
       const remaining = remainingSecondsForRun(timer);
       setTimeLeft(remaining);
-      if (remaining <= 0) {
+      // The tab that owns the clock completes the run; followers wait for it.
+      if (remaining <= 0 && !followingRef.current) {
         completeSessionRef.current();
       }
     };
@@ -385,7 +360,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [timerStatus, storeDeadlineMs, storeRunId]);
+  }, [timerStatus, storeDeadlineMs, storeRunId, following]);
 
   // While idle/paused/complete the display mirrors the store's frozen value.
   useEffect(() => {
@@ -429,6 +404,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     for (let i = 0; i < notes.length; i++) {
       if (noteItems.length === 4) break;
       const note = notes[i];
+      if (isArchivedNote(note)) continue;
       noteItems.push({
         id: note.id,
         title: extractNoteSummary(note),
@@ -521,7 +497,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
 
     let notesWithoutTitles = 0;
     for (const n of notes) {
-      if (!n.title || n.title.trim() === "") notesWithoutTitles++;
+      if (!isArchivedNote(n) && (!n.title || n.title.trim() === "")) notesWithoutTitles++;
     }
 
     if (unreadPapers > 0) {
@@ -593,21 +569,22 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     }
   };
 
-  const handleTargetSelection = applyTargetSelection;
+  const handleTargetSelection = requestTargetSelection;
 
   const applySessionLength = (seconds: number) => {
-    const timerState = useFocusTimerStore.getState();
-    if (timerState.status === "running" || timerState.status === "paused") {
-      // A live run keeps its frozen length; retargeting the length stops it
-      // (same observable behavior as before) and arms the next session.
-      timerState.resetRun();
-      setAwardedXp(null);
-    }
-    timerState.setSessionLength(seconds);
+    if (following) return;
+    // A live run keeps its frozen length and deadline; the store queues the
+    // choice for the next run. Reset applies it immediately.
+    useFocusTimerStore.getState().setSessionLength(seconds);
   };
 
   const toggleTimer = () => {
     const timerState = useFocusTimerStore.getState();
+    if (following) return;
+    if (timerState.status !== "running" && isFocusLeaseHeldByOtherTab()) {
+      toast.info("Another tab is running a Focus session. Take over there first.");
+      return;
+    }
     if (timerState.status === "running") {
       // Pause: capture deadline-derived remaining; the paused gap never counts.
       timerState.pause();
@@ -623,19 +600,25 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       if (isNotificationEnabled) {
         requestNotificationPermission();
       }
+      // Claim the clock before publishing so mirroring tabs see the owner.
+      claimFocusLease(timerState.runId);
       timerState.resume();
       dismissOnboarding();
       return;
     }
     if (hasCompletedSession || timeLeft <= 0) {
-      setTimeLeft(sessionLength);
+      setTimeLeft(timerState.nextSessionLength ?? sessionLength);
     }
     setAwardedXp(null);
     warmupAudio();
     if (isNotificationEnabled) {
       requestNotificationPermission();
     }
-    timerState.start({ selectedTarget, sessionLength });
+    claimFocusLease(null);
+    timerState.start({
+      selectedTarget,
+      sessionLength: timerState.nextSessionLength ?? sessionLength,
+    });
     dismissOnboarding();
   };
 
@@ -661,12 +644,22 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const handleFreeformSubmit = () => {
     const title = freeformDraft.trim();
     if (!title) return;
-    applyTargetSelection({ type: "freeform", id: "freeform", title });
+    requestTargetSelection({ type: "freeform", id: "freeform", title });
   };
+
+  const targetUnavailable =
+    !isLoading &&
+    selectedTarget !== null &&
+    selectedTarget.type !== "freeform" &&
+    !selectedItem;
 
   const canStartFocus =
     sessionLength !== 0 &&
     (Boolean(selectedItem) || selectedTarget?.type === "freeform");
+
+  // What the presets show as selected: the queued next-run length while a run
+  // is live, otherwise the active one.
+  const chosenLength = nextSessionLength ?? sessionLength;
 
   const presets = [
     { label: "warm-up", minutes: 15, value: 15 * 60 },
@@ -778,7 +771,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     type="button"
                     size="lg"
                     onClick={toggleTimer}
-                    disabled={!canStartFocus}
+                    // A live run must always be pausable, even if its target was
+                    // deleted or evicted; only starting/continuing needs a target.
+                    disabled={following || (!isRunning && !canStartFocus)}
                     aria-describedby={!selectedTarget ? "focus-start-hint" : undefined}
                   >
                     {isRunning ? (
@@ -786,12 +781,19 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     ) : (
                       <Play className="h-5 w-5" aria-hidden="true" />
                     )}
-                    {isRunning ? "Pause" : isPaused ? "Continue" : "Start focus"}
+                    {following
+                      ? "Running in another tab"
+                      : isRunning
+                        ? "Pause"
+                        : isPaused
+                          ? "Continue"
+                          : "Start focus"}
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
                     size="lg"
+                    disabled={following}
                     ref={resetButton}
                     onClick={() => {
                       setAwardedXp(null);
@@ -811,6 +813,31 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     <Info className="h-4 w-4" aria-hidden="true" /> Tips
                   </Button>
                 </div>
+                {following && (
+                  <div
+                    role="status"
+                    className="flex w-full flex-wrap items-center justify-between gap-3 rounded-control border border-border-moderate bg-bg-elevated p-3 text-small text-text-secondary"
+                  >
+                    <span>
+                      This session is running in another tab. You are following it
+                      read-only, so it can only be completed and recorded once.
+                    </span>
+                    <Button type="button" variant="outline" size="sm" onClick={takeOver}>
+                      Take over here
+                    </Button>
+                  </div>
+                )}
+                {targetUnavailable && (
+                  <p
+                    role="status"
+                    className="w-full rounded-control border border-border-moderate bg-bg-elevated p-3 text-center text-small text-text-secondary"
+                  >
+                    This focus target is no longer available.
+                    {isRunning
+                      ? " You can still pause the timer; pick another target or reset to continue."
+                      : " Pick another target or reset to continue."}
+                  </p>
+                )}
                 {!selectedTarget && (
                   <p id="focus-start-hint" className="text-center text-small text-text-secondary">
                     Select a target from Today or the library, or enter a freeform intention.
@@ -831,11 +858,12 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                       key={preset.value}
                       type="button"
                       variant={
-                        sessionLength === preset.value ? "default" : "outline"
+                        chosenLength === preset.value ? "default" : "outline"
                       }
                       size="sm"
+                      disabled={following}
                       onClick={() => applySessionLength(preset.value)}
-                      aria-pressed={sessionLength === preset.value}
+                      aria-pressed={chosenLength === preset.value}
                       className="h-auto min-h-11 justify-start"
                     >
                       <span className="font-mono tabular-nums">
@@ -845,6 +873,13 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     </Button>
                   ))}
                 </div>
+
+                {nextSessionLength !== null && (
+                  <p role="status" className="w-full text-center text-small text-text-secondary">
+                    Next run: {Math.floor(nextSessionLength / 60)} min. The current{" "}
+                    {durationMinutes}-minute run is unchanged; Reset applies the new length now.
+                  </p>
+                )}
 
                 <form
                   className="flex w-full flex-col gap-3 rounded-control border border-border-moderate bg-bg-elevated p-4 sm:flex-row sm:items-end"
@@ -893,7 +928,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     <span id="custom-duration-hint">
                       whole minutes, {MIN_CUSTOM_MINUTES}–{MAX_CUSTOM_MINUTES}
                     </span>
-                    <Button type="submit" size="sm" disabled={!customMinutes.trim()}>
+                    <Button type="submit" size="sm" disabled={!customMinutes.trim() || following}>
                       Apply
                     </Button>
                   </div>
@@ -944,7 +979,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
               </p>
               {(recording?.status === "unconfirmed" || recording?.status === "retrying") && (
                 <Button type="button" variant="outline" aria-disabled={recording.status === "retrying"}
-                  onClick={({ currentTarget }) => recordSession(recording, () => {
+                  onClick={({ currentTarget }) => void saveFocusRecording(recording, () => {
                     if (document.activeElement === currentTarget) resetButton.current?.focus();
                   })}>
                   Retry saving session
@@ -958,17 +993,31 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                   <span className="font-mono text-caption font-semibold tabular-nums text-success">
                     {durationMinutes} MIN · +{awardedXp ?? xpForFocusSession(durationMinutes)} XP
                   </span>
-                  {selectedTarget?.type === "task" && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        void completeTask(selectedTarget.id);
-                      }}
-                    >
-                      Mark task done?
-                    </Button>
-                  )}
+                  {selectedTarget?.type === "task" &&
+                    ((selectedItem as Task | null)?.completed ? (
+                      <span className="flex items-center gap-2">
+                        <Badge variant="success">Task completed</Badge>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => {
+                            void completeTask(selectedTarget.id);
+                          }}
+                        >
+                          Reopen task
+                        </Button>
+                      </span>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          void markTaskDone(selectedTarget.id);
+                        }}
+                      >
+                        Mark task done?
+                      </Button>
+                    ))}
                 </div>
               )}
             </CardContent>
@@ -1041,6 +1090,24 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
             </CardContent>
           </Card>
         </div>
+
+        <ConfirmDialog
+          isOpen={pendingSwitch !== null}
+          onClose={() => setPendingSwitch(null)}
+          onConfirm={() => {
+            if (pendingSwitch) applyTargetSelection(pendingSwitch);
+            setPendingSwitch(null);
+          }}
+          title="Switch focus target?"
+          message={`Switching stops the current run${
+            effectiveTimeLeft < sessionLength
+              ? ` and discards ${formatTime(sessionLength - effectiveTimeLeft)} of elapsed work`
+              : ""
+          }. No session is recorded. The new target starts idle.`}
+          confirmText="Switch target"
+          cancelText="Keep working"
+          variant="warning"
+        />
 
         <FocusTargetAside
           isLoading={isLoading}

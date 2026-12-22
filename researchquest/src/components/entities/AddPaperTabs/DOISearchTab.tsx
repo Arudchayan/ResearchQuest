@@ -2,11 +2,12 @@ import { useRef } from "react";
 import { Loader, Search, X, Plus } from "lucide-react";
 import type { CrossrefPaper } from "../../../types/database";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../../ui/tooltip";
+import { displayAuthors } from "../../../utils/authorName";
 
 function formatAuthorsLine(authors: string[]) {
   if (authors.length === 0) return "";
-  if (authors.length <= 6) return authors.join(", ");
-  return `${authors.slice(0, 6).join(", ")}, et al.`;
+  if (authors.length <= 6) return displayAuthors(authors);
+  return `${displayAuthors(authors.slice(0, 6))}, et al.`;
 }
 
 interface DOISearchTabProps {

@@ -92,6 +92,10 @@ vi.mock("sonner", () => ({
 vi.mock("lucide-react", () => {
   const iconStub = () => null;
   const icons = [
+    "GripVertical",
+    "Pin",
+    "ArrowUp",
+    "ArrowDown",
     "Plus",
     "Trash2",
     "Lightbulb",
@@ -573,16 +577,20 @@ describe("IdeaDetailView details", () => {
     let resolveInvoke!: (value: unknown) => void;
     invokeMock.mockReturnValue(new Promise((resolve) => (resolveInvoke = resolve)));
     renderDetail(seedIdea);
-    fireEvent.click(screen.getByRole("button", { name: "Deep Research AI Reasoning" }));
+    fireEvent.click(screen.getByRole("button", { name: "Deep research" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Search sources" }));
     // The author saves a new paragraph before the response arrives.
     setStore({
       ...defaultStore,
       ideas: [{ ...seedIdea, description: "Test idea description\n\nNew authored paragraph" }],
     });
     resolveInvoke({
-      data: { data: { summary: "Findings", suggestedKeywords: ["a"], reasoningSteps: ["s1"], papers: [] } },
+      data: { data: { query: "q", summary: "s", suggestedKeywords: ["a"], reasoningSteps: ["s1"], papers: [
+        { id: "S1", title: "Findings", year: 2024, citationCount: 1, authors: [], abstract: null },
+      ] } },
       error: null,
     });
+    fireEvent.click(await screen.findByRole("button", { name: "Save source list" }));
     await waitFor(() => expect(appendResearchMock).toHaveBeenCalledTimes(1));
     expect(appendResearchMock).toHaveBeenCalledWith(seedIdea.id, expect.stringContaining("Findings"));
     expect(appendResearchMock.mock.calls[0]?.[1]).not.toContain("New authored paragraph");

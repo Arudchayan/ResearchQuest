@@ -3,6 +3,7 @@ import { renderHook, waitFor, act } from "@testing-library/react";
 import { useAppStore } from "../../store/appStore";
 import { useRelatedItems } from "../../hooks/useRelatedItems";
 import { supabase } from "../../lib/supabase";
+import { notifyTopicLinksChanged } from "../../lib/topicLinkEvents";
 
 vi.mock("../../lib/supabase", () => ({
   supabase: { from: vi.fn(), auth: { getUser: vi.fn() } },
@@ -128,4 +129,44 @@ describe("useRelatedItems stale results", () => {
     await act(async () => a.resolve(topicRows));
     expect(result.current.relatedItems).toEqual([]);
   });
+
+  it("names shared topics in a stable order and re-reads them when topic links change", async () => {
+    let peers = [
+      { paper_id: "other", topic_id: "t-rep" },
+      { paper_id: "other", topic_id: "t-met" },
+    ];
+    useAppStore.setState({
+      topics: [
+        { id: "t-rep", name: "Replication" },
+        { id: "t-met", name: "Methods" },
+      ] as never,
+    });
+    (supabase.from as unknown as ReturnType<typeof vi.fn>).mockImplementation((table: string) => {
+      let own = false;
+      const chain: Record<string, unknown> = {};
+      chain.select = () => chain;
+      chain.in = () => chain;
+      chain.neq = () => chain;
+      chain.eq = (column: string) => {
+        if (column === "paper_id") own = true;
+        return chain;
+      };
+      chain.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
+        Promise.resolve({
+          data: table !== "topic_papers" ? [] : own ? [{ topic_id: "t-rep" }, { topic_id: "t-met" }] : peers,
+          error: null,
+        }).then(resolve, reject);
+      return chain;
+    });
+
+    const { result } = renderHook(() => useRelatedItems("paper-a", "paper", "user-1"));
+    await waitFor(() => expect(result.current.relatedItems).toHaveLength(1));
+    expect(result.current.relatedItems[0]!.topics.map((t) => t.name)).toEqual(["Methods", "Replication"]);
+
+    peers = [];
+    act(() => notifyTopicLinksChanged());
+    expect(result.current.loading).toBe(false);
+    await waitFor(() => expect(result.current.relatedItems).toHaveLength(0));
+  });
 });
+

@@ -133,6 +133,30 @@ describe("lookupDoiFromCrossref", () => {
     await expect(lookupDoiFromCrossref(NATURE_DOI, fetchFn)).resolves.toBeNull();
   });
 
+  it.each([429, 500, 503])("reports HTTP %i as unavailable, not as no match", async (status) => {
+    const fetchFn = vi.fn().mockResolvedValue(jsonResponse("", false, status));
+
+    await expect(lookupDoiFromCrossref(NATURE_DOI, fetchFn)).rejects.toMatchObject({
+      code: "PROVIDER_UNAVAILABLE",
+    });
+  });
+
+  it("reports a network failure as unavailable", async () => {
+    const fetchFn = vi.fn().mockRejectedValue(new TypeError("offline"));
+
+    await expect(lookupDoiFromCrossref(NATURE_DOI, fetchFn)).rejects.toMatchObject({
+      code: "PROVIDER_UNAVAILABLE",
+    });
+  });
+
+  it.each([{}, "<html>", null])("reports the 200 body %j as unreadable", async (body) => {
+    const fetchFn = vi.fn().mockResolvedValue(jsonResponse(body));
+
+    await expect(lookupDoiFromCrossref(NATURE_DOI, fetchFn)).rejects.toMatchObject({
+      code: "PROVIDER_INVALID_RESPONSE",
+    });
+  });
+
   it("returns null when the returned DOI does not match the request", async () => {
     const fetchFn = vi.fn().mockResolvedValue(
       jsonResponse({

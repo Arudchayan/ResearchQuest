@@ -185,7 +185,12 @@ export function createLibraryList<T extends LibraryRow>({
   }
 
   async function fetchSnapshot({ known, verify }: ListRead<T>, isCurrent: () => boolean): Promise<Snapshot<T>> {
-    let { data: rows } = await listWithGatewayFallback<T>(table, { limit: PAGE_SIZE }, directPage);
+    // The gateway lists a fixed set of columns. Notes are read directly so every
+    // column, including archived_at, arrives even when the gateway or the
+    // database is a version behind.
+    let rows = table === "notes"
+      ? await directPage()
+      : (await listWithGatewayFallback<T>(table, { limit: PAGE_SIZE }, directPage)).data;
     let next = continuationAfterPage(rows, PAGE_SIZE);
     if (!verify) return { rows, next };
     // A row can also have been removed from an older page, so read as many

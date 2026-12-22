@@ -62,6 +62,10 @@ function DoiRefresh({
         return;
       }
       setPreview({ paper: current, changes: buildPaperRefreshChanges(current, incoming) });
+    } catch (err) {
+      if (currentPaper.current) {
+        toast.error(err instanceof Error ? err.message : "Failed to look up this DOI");
+      }
     } finally {
       if (currentPaper.current) setLoading(false);
     }

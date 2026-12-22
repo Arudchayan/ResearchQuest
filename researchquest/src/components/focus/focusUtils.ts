@@ -17,6 +17,30 @@ export type CollapsiblePanel = "suggestions";
 
 export const FOCUS_SESSION_STORAGE_KEY = "rq_focus_session";
 export const FOCUS_TIMER_STORAGE_KEY = "researchquest-focus-timer";
+export const FOCUS_LEASE_STORAGE_KEY = "researchquest-focus-owner";
+/** Longer than a fully throttled hidden-tab heartbeat so its owner keeps the run. */
+export const FOCUS_LEASE_TTL_MS = 75_000;
+
+/** Heartbeat record of the tab that is running the shared Focus clock. */
+export interface FocusLease {
+  tabId: string;
+  runId: string | null;
+  at: number;
+}
+
+export function readFocusLease(): FocusLease | null {
+  try {
+    const raw = window.localStorage.getItem(FOCUS_LEASE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<FocusLease> | null;
+    if (!parsed || typeof parsed.tabId !== "string" || typeof parsed.at !== "number") {
+      return null;
+    }
+    return { tabId: parsed.tabId, runId: parsed.runId ?? null, at: parsed.at };
+  } catch {
+    return null;
+  }
+}
 
 export interface FocusSessionSnapshot {
   version: 1;
@@ -210,6 +234,12 @@ export function prepareFocusTimerStorageForNewDocument(now = Date.now()): void {
   if (typeof window === "undefined") return;
   try {
     const current = readPersistedFocusTimer();
+    const lease = readFocusLease();
+    if (current?.state["status"] === "running" && lease && now - lease.at < FOCUS_LEASE_TTL_MS) {
+      // Another live tab owns this run. Opening a new document must not pause
+      // it: the new tab follows read-only until an explicit take-over.
+      return;
+    }
     if (current?.state["status"] === "running") {
       window.localStorage.setItem(FOCUS_TIMER_STORAGE_KEY, JSON.stringify({
         ...current,
