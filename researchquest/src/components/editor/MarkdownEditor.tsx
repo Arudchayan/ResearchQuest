@@ -183,7 +183,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
 
        <div className="border-b border-border-subtle bg-bg-surface px-4 py-3 sm:px-6 sm:py-4">
         <TopicSelector entityId={selectedNote.id} entityType="note" />
-        <LinkedPapers ids={selectedNote.linked_entity_ids ?? []} onRemove={(id) => void removePaperLink(id)} />
+        <LinkedPapers ids={selectedNote.linked_entity_ids} onRemove={(id) => void removePaperLink(id)} />
       </div>
 
        <EditorContent

@@ -3,7 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useAppStore } from "../../../store/appStore";
 
 interface LinkedPapersProps {
-  readonly ids: readonly string[];
+  readonly ids?: readonly string[] | undefined;
   readonly onRemove: (id: string) => void;
 }
 
@@ -11,7 +11,7 @@ interface LinkedPapersProps {
  * The paper associations stored on the note (`linked_entity_ids`), which exist
  * apart from whatever the text says. Removing one never edits the text.
  */
-export function LinkedPapers({ ids, onRemove }: LinkedPapersProps) {
+export function LinkedPapers({ ids = [], onRemove }: LinkedPapersProps) {
   const { papers, ideas, topics } = useAppStore(
     useShallow((state) => ({ papers: state.papers, ideas: state.ideas, topics: state.topics })),
   );

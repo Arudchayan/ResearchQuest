@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useAppStore } from "../store/appStore";
 import { deriveTitleFromMarkdown } from "../utils/text";
 import { noteLinkPassages, type LinkPassage } from "../utils/noteLinks";
+import type { Note } from "../types/database";
 
 export interface BacklinkItem {
   id: string;
@@ -10,6 +11,24 @@ export interface BacklinkItem {
   updated_at: string;
   /** Where a referring note links here in its text; none for a stored relationship alone. */
   passages?: LinkPassage[];
+}
+
+/**
+ * A note refers to the entity by stored relationship (linked_entity_ids) or,
+ * when the entity is a note, by a link in its text.
+ */
+function noteBacklink(note: Note, entityId: string, entityType: "note" | "paper" | "idea"): BacklinkItem | null {
+  const passages = entityType === "note" && note.id !== entityId
+    ? noteLinkPassages(note.markdown_body ?? "", entityId)
+    : [];
+  if (passages.length === 0 && !note.linked_entity_ids?.includes(entityId)) return null;
+  return {
+    id: note.id,
+    title: note.title?.trim() || deriveTitleFromMarkdown(note.markdown_body),
+    type: "note",
+    updated_at: note.updated_at,
+    passages,
+  };
 }
 
 export function useBacklinks(
@@ -33,23 +52,10 @@ export function useBacklinks(
 
     const results: BacklinkItem[] = [];
 
-    // 1. Find notes that link to this entity, by stored relationship
-    // (linked_entity_ids) or, for a note, by a link in their text
+    // 1. Find notes that link to this entity
     for (let i = 0; i < notes.length; i++) {
-      const note = notes[i];
-      const passages = entityType === "note" && note.id !== entityId
-        ? noteLinkPassages(note.markdown_body ?? "", entityId)
-        : [];
-      if (passages.length > 0 || note.linked_entity_ids?.includes(entityId)) {
-        results.push({
-          passages,
-          id: note.id,
-          title:
-            note.title?.trim() || deriveTitleFromMarkdown(note.markdown_body),
-          type: "note" as const,
-          updated_at: note.updated_at,
-        });
-      }
+      const item = noteBacklink(notes[i], entityId, entityType);
+      if (item) results.push(item);
     }
 
     // 2. Find ideas that link to this entity
