@@ -23,6 +23,7 @@ import {
 import { IdeaStageReviewDialog } from "./IdeaStageReviewDialog";
 import { buildReviewQueue, isIdeaArchived, localDateISO } from "./ideaResearch";
 import { PageHeader } from "../ui/PageHeader";
+import { RouteUnavailableBanner } from "../ui/RouteUnavailable";
 import {
   buildSearchIndex,
   exportBoardIdeas,
@@ -121,6 +122,7 @@ export function IdeasBoard() {
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4 sm:p-6">
           <SyncErrorNotice error={ideasSyncError} className="mb-4 shrink-0" />
+          <RouteUnavailableBanner resource="ideas" hasSelection={Boolean(selectedIdea)} />
           {view === "board" ? (
             <div className="flex min-h-0 min-w-0 flex-1 gap-4 overflow-x-auto pb-2 sm:gap-6">
               {IDEA_STAGES.map((stage) => (
