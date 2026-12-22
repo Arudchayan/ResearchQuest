@@ -1,5 +1,6 @@
 import type { Task, TaskSubtask } from "../../types/database";
 import { taskSubtasks } from "../../utils/taskSubtasks";
+import { dateInputValue } from "../../utils/time";
 import { UNASSIGNED } from "./taskTypes";
 import type { FormCategory, TaskCategory, TaskPriority } from "./taskTypes";
 
@@ -29,7 +30,7 @@ export function taskFormValues(task: Task): TaskFormValues {
     description: task.description || "",
     priority: task.priority,
     category: (task.category as TaskCategory) || UNASSIGNED,
-    dueDate: task.due_date || "",
+    dueDate: dateInputValue(task.due_date),
     projectId: task.project_id || "",
     subtasks: taskSubtasks(task),
   };

@@ -67,6 +67,7 @@ async function limitLibraryList(
               ...data[0],
               id: \`newer-\${table}-\${i}\`,
               title: \`Newer item \${i}\`,
+              updated_at: new Date().toISOString(),
               linked_note_ids: [],
               linked_paper_ids: [],
               topic_ids: [],
