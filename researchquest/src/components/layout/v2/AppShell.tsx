@@ -10,6 +10,7 @@ import { installHistoryScroll } from "../../../lib/historyScroll";
 import { useShallow } from "zustand/react/shallow";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../../ui/tooltip";
 import { OnboardingGuide } from "../OnboardingGuide";
+import { DemoStorageNotice } from "../../demo/DemoWorkspaceNotices";
 import { isDemoFirstRunPath } from "../../../lib/demoData";
 
 interface AppShellProps {
@@ -125,6 +126,19 @@ export function AppShell({ children }: AppShellProps) {
     };
   }, [isMobileSidebarOpen, setIsMobileSidebarOpen]);
 
+  // The drawer is `lg:hidden`; crossing the desktop breakpoint must also release
+  // its scroll lock and the inert page behind it.
+  useEffect(() => {
+    if (!isMobileSidebarOpen) return;
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) setIsMobileSidebarOpen(false);
+    };
+    closeOnDesktop();
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, [isMobileSidebarOpen, setIsMobileSidebarOpen]);
+
   const showChrome = !isDemoFirstRunSurface && !isZenMode;
 
   // Bound desktop chrome to the viewport; long pages scroll inside main.
@@ -215,6 +229,8 @@ export function AppShell({ children }: AppShellProps) {
             </button>
           </header>
         )}
+
+        <DemoStorageNotice />
 
         {/* Content Area */}
           <main

@@ -8,6 +8,7 @@ import { requestAchievementGrant } from "../../utils/achievementGrant";
 import { getLevelTitle } from "../../utils/gamification";
 import { ActivityHeatmap } from "../dashboard/ActivityHeatmap";
 import { ProfileAchievements } from "./ProfileAchievements";
+import { ProfileDailyAllowance } from "./ProfileDailyAllowance";
 
 interface ProfileDialogProps {
   open: boolean;
@@ -154,6 +155,8 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
                 </div>
               </div>
             </section>
+
+            {user && open && <ProfileDailyAllowance owner={user.id} totalXp={totalXP} />}
 
             {user && <ActivityHeatmap owner={user.id} profile />}
 

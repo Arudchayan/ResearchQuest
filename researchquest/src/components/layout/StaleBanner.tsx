@@ -23,7 +23,7 @@ export function StaleBanner() {
       aria-live="polite"
       className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-1.5 text-center text-xs text-amber-700 dark:text-amber-300"
     >
-      Showing cached data while fresh results load…
+      Showing cached data that may be out of date.
     </div>
   );
 }
