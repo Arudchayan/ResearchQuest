@@ -252,7 +252,8 @@ export function createLibraryList<T extends LibraryRow>({
       setLoading(true);
     }
     const current = startRead(unverified);
-    const { setDataSyncError, clearDataSyncError } = useShellStore.getState();
+    const { setDataSyncError, beginDataSync, markDataSynced } = useShellStore.getState();
+    beginDataSync(table);
     try {
       // Retry keeps the current list, which can have newer realtime changes.
       if (mode === "initial") await restoreCache(current, isCurrent);
@@ -264,7 +265,7 @@ export function createLibraryList<T extends LibraryRow>({
       cursor = snapshot.next;
       unverified = false;
       publish(snapshot, current);
-      clearDataSyncError(table);
+      markDataSynced(table);
       clearStaleKeys(cacheKey);
     } catch (error) {
       if (isCurrent()) {

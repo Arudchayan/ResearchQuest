@@ -807,7 +807,7 @@ export function TaskManager() {
           ]}
         />
       )}
-      <SyncErrorNotice error={tasksSyncError} className="mx-4 mt-4 shrink-0 sm:mx-6" />
+      <SyncErrorNotice error={tasksSyncError} resource="tasks" className="mx-4 mt-4 shrink-0 sm:mx-6" />
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         {sortedTasks.length === 0 ? !tasksSyncError && (
           <EmptyState

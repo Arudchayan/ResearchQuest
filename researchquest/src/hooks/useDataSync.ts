@@ -283,7 +283,7 @@ export function useDataSync(userId: string | undefined) {
     const retryUnsub = useShellStore.subscribe((state, prevState) => {
       for (const resource of LIBRARY_RESOURCES) {
         if (state.dataSyncRetryCounters[resource] !== prevState.dataSyncRetryCounters[resource]) {
-          void lists[resource].refresh();
+          void lists[resource].refresh(state.dataSyncStatus[resource]?.verifyAll ? "recover" : "retry");
         }
       }
     });

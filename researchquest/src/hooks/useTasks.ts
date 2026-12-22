@@ -308,6 +308,7 @@ export function useTasks(
     // A background reread must not swap a filled screen for a loading state.
     if (initial || useAppStore.getState().tasks.length === 0) setGlobalTasksLoading(true);
     setFetchError(null);
+    useAppStore.getState().beginDataSync("tasks");
 
     try {
       const cacheKey = cacheKeyForList("tasks", userId);
@@ -358,6 +359,7 @@ export function useTasks(
       }
       if (!isCurrent()) return;
       setGlobalTasks(sortTasksByDueDate(mergeTaskRead(rows, known, userId)));
+      useAppStore.getState().markDataSynced("tasks");
       try {
         await writeListCache(cacheKey, rows);
       } catch {

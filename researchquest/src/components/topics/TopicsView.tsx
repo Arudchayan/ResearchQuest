@@ -439,7 +439,7 @@ export function TopicsView() {
           {user && !selectedTopic && (
             <Suspense fallback={null}><ResearchProjects key={user.id} owner={user.id} /></Suspense>
           )}
-          <SyncErrorNotice error={topicsSyncError} className="mb-4" />
+          <SyncErrorNotice error={topicsSyncError} resource="topics" className="mb-4" />
           {(!topicsSyncError || filteredTopics.length > 0 || loading) && (
             <TopicList
               topics={filteredTopics}

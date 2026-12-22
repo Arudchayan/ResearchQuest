@@ -250,7 +250,7 @@ export function NotesSidebar({
         </div>
       </div>
 
-      <SyncErrorNotice error={notesSyncError} className="mx-4 mt-4 shrink-0" />
+      <SyncErrorNotice error={notesSyncError} resource="notes" className="mx-4 mt-4 shrink-0" />
       <div ref={parentRef} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
         {notesLoading && notes.length === 0 ? (
           <div className="p-4"><ListSkeleton count={6} itemType="note" /></div>
