@@ -40,4 +40,21 @@ test.describe("nightly cross-browser matrix", () => {
       page.getByRole("button", { name: "New Task" }).first(),
     ).toBeVisible();
   });
+
+  test("a Today task hands off to Focus and its run can be finished", async ({ page }) => {
+    await page.clock.install();
+    await gotoDemoView(page, "/");
+    const handoff = page.getByRole("button", { name: /^Open in Focus: / }).first();
+    await expect(handoff).toBeVisible({ timeout: 30_000 });
+    const title = (await handoff.getAttribute("aria-label"))!.replace("Open in Focus: ", "");
+    await handoff.click();
+
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await page.getByRole("button", { name: "Start focus", exact: true }).click();
+    await page.clock.fastForward(2 * 60_000);
+    await page.getByRole("button", { name: "Finish early" }).click();
+    await page.getByRole("button", { name: "Finish and record" }).click();
+    await expect(page.getByText("2 MIN of 25 · No XP under 25 min")).toBeVisible();
+    await expect(page.getByText("Session recorded")).toBeVisible();
+  });
 });
