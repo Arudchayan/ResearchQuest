@@ -28,6 +28,8 @@ interface DeepResearchPaper {
   authors: string[];
   abstract: string | null;
   url: string | null;
+  /** How much of the abstract synthesis would read. */
+  abstractStatus: "full" | "partial" | "missing";
   /** True when this paper was part of the input the summary was written from. */
   usedForSynthesis: boolean;
 }
@@ -71,6 +73,8 @@ type SearchOutcome =
   | { ok: true; papers: SemanticPaper[] }
   | { ok: false; status: number };
 
+/** How much of each abstract synthesis reads. */
+const SYNTHESIS_ABSTRACT_CHARS = 300;
 /** Papers handed to synthesis; also the "used for synthesis" source set shown to the reader. */
 const SYNTHESIS_SOURCE_LIMIT = 6;
 const MAX_RETURNED_PAPERS = 8;
@@ -265,7 +269,7 @@ function buildPaperContext(papers: SelectedSource["paper"][], ids: string[]): st
     .map((p, i) => {
       const authors = p.authors?.slice(0, 2).map((a) => a.name).join(", ") || "Unknown";
       const abstract = p.abstract
-        ? p.abstract.slice(0, 300) + (p.abstract.length > 300 ? "..." : "")
+        ? p.abstract.slice(0, SYNTHESIS_ABSTRACT_CHARS) + (p.abstract.length > SYNTHESIS_ABSTRACT_CHARS ? "..." : "")
         : "No abstract available.";
       return `[${ids[i]}] "${p.title}" (${p.year ?? "n.d."}) by ${authors}\n   Abstract: ${abstract}`;
     })
@@ -312,7 +316,7 @@ async function synthesiseWithOpenAI(
   timeoutMs: number,
 ): Promise<AISynthesisResult | null> {
   const prompt =
-    `You are a research assistant. Based on these papers for the query "${query}", write a concise 3-4 sentence research landscape summary, one claim per sentence, covering the current state, key themes, and notable gaps. Also provide 6-8 specific search keywords.\n\nPapers:\n${buildPaperContext(papers, ids)}` +
+    `You are a research assistant. Based on these papers for the query "${query}", write a concise 3-4 sentence summary of what these abstract excerpts report (do not judge how active the field is), one claim per sentence, covering the current state, key themes, and notable gaps. Also provide 6-8 specific search keywords.\n\nPapers:\n${buildPaperContext(papers, ids)}` +
     AI_PROMPT_SUFFIX;
 
   try {
@@ -570,9 +574,10 @@ export async function handleDeepResearch(
         );
       }
 
-      const recentCount = papers.filter((p) => p.year && p.year >= 2020).length;
-      if (recentCount > 0) {
-        reasoningSteps.push(`${recentCount} paper(s) published since 2020 — field is actively researched`);
+      // A measured fact only: a handful of search matches cannot show how active a field is.
+      const years = papers.map((p) => p.year).filter(Boolean) as number[];
+      if (years.length > 0) {
+        reasoningSteps.push(`Newest publication year among these results: ${Math.max(...years)}`);
       }
       if (!searchOnly) {
         reasoningSteps.push(
@@ -649,6 +654,9 @@ export async function handleDeepResearch(
         citationCount: p.citationCount ?? null,
         authors: p.authors?.slice(0, 3).map((a) => a.name) ?? [],
         abstract: p.abstract ? p.abstract.slice(0, 400) : null,
+        abstractStatus: !p.abstract
+          ? "missing"
+          : p.abstract.length > SYNTHESIS_ABSTRACT_CHARS ? "partial" : "full",
         url: p.paperId
           ? `https://www.semanticscholar.org/paper/${encodeURIComponent(p.paperId)}`
           : null,

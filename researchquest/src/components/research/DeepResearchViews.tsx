@@ -1,4 +1,8 @@
-import type { DeepResearchData, DeepResearchPaper } from "../../utils/deepResearch";
+import {
+  type DeepResearchData,
+  type DeepResearchPaper,
+  evidenceBasis,
+} from "../../utils/deepResearch";
 
 const LINK_CLASS =
   "underline rounded focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
@@ -78,6 +82,7 @@ export function ReportView({
   const papers = draft.papers ?? [];
   return (
     <div className="space-y-3 text-small text-text-secondary">
+      <p className="font-medium text-text-primary">The AI read {evidenceBasis(papers)}</p>
       <ul aria-label="Summary claims" className="space-y-2">
         {draft.claims?.map((claim, i) => (
           <li key={i}>

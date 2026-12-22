@@ -6,6 +6,7 @@ export interface DeepResearchPaper {
   authors: string[];
   abstract: string | null;
   url?: string | null;
+  abstractStatus?: "full" | "partial" | "missing";
   usedForSynthesis?: boolean;
 }
 
@@ -108,6 +109,17 @@ function citationFor(id: string, papers: DeepResearchPaper[]): string {
   return url ? `[${id}](${url})` : `[${id}]`;
 }
 
+/** What an AI summary of these papers can rest on: abstract excerpts, never full texts. */
+export function evidenceBasis(papers: DeepResearchPaper[]): string {
+  const count = (status: DeepResearchPaper["abstractStatus"]) =>
+    papers.filter((p) => (p.abstractStatus ?? (p.abstract ? "full" : "missing")) === status).length;
+  return (
+    `abstracts only, no full texts. Of ${papers.length} source(s): ` +
+    `${count("full")} complete abstract(s), ${count("partial")} cut off at 300 characters, ` +
+    `${count("missing")} with no abstract.`
+  );
+}
+
 /** Markdown-ish block appended to an idea description for one Deep Research run. */
 export function formatDeepResearchBlock(result: DeepResearchData): string {
   const papers = result.papers ?? [];
@@ -143,8 +155,10 @@ export function formatDeepResearchBlock(result: DeepResearchData): string {
   });
 
   const excluded = result.screening ? result.screening.returned - papers.length : 0;
+  const read = papers.some((p) => p.usedForSynthesis) ? "AI read " : "no AI reading; search returned ";
+  const basis = result.screening ? `**Evidence basis:** ${read}${evidenceBasis(papers)}\n` : "";
   const selection = result.screening
-    ? `**Source selection:** ${papers.length} of ${result.screening.returned} returned sources (${papers.map((p) => p.id).join(", ")})` +
+    ? `${basis}**Source selection:** ${papers.length} of ${result.screening.returned} returned sources (${papers.map((p) => p.id).join(", ")})` +
       (excluded > 0 ? `; ${excluded} excluded during screening.\n\n` : ".\n\n")
     : "";
 

@@ -334,4 +334,23 @@ describe("IdeaDetailView deep research", () => {
     expect(appendResearch).toHaveBeenCalledTimes(2);
     expect(appendResearch.mock.calls[1]).toEqual(appendResearch.mock.calls[0]);
   });
+
+  it("states exact abstract coverage before synthesis, in the report and in the saved block", async () => {
+    const mixed = (["full", "partial", "missing"] as const).map((abstractStatus, i) => ({
+      ...papers[0]!, id: `S${i + 1}`, title: `Paper ${abstractStatus}`, abstractStatus,
+    }));
+    invoke
+      .mockResolvedValueOnce(searchResponse({ papers: mixed }))
+      .mockResolvedValueOnce(synthesisResponse(["S1", "S2", "S3"]));
+    renderIdea("Original");
+    await startSearch();
+    const counts = "Of 3 source(s): 1 complete abstract(s), 1 cut off at 300 characters, 1 with no abstract.";
+    expect(await screen.findByText((text) => text.startsWith("Synthesis would read") && text.includes(counts))).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Synthesize 3 selected" }));
+    expect(await screen.findByText((text) => text.startsWith("The AI read abstracts only") && text.includes(counts))).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save to description" }));
+    await waitFor(() => expect(appendResearch).toHaveBeenCalled());
+    expect(appendResearch.mock.calls[0][1]).toContain(`**Evidence basis:** AI read abstracts only, no full texts. ${counts}`);
+  });
 });
+

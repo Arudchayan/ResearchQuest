@@ -8,6 +8,7 @@ import {
   type DeepResearchData,
   type DeepResearchSynthesis,
   buildReviewDraft,
+  evidenceBasis,
   formatDeepResearchBlock,
   readResearchErrorCode,
   synthesisSources,
@@ -281,6 +282,9 @@ export default function DeepResearchPanel({
       {found && phase === "results" && papers.length > 0 && (
         <>
           <ScreeningList papers={papers} excluded={excluded} onToggle={toggle} />
+          {found.synthesisAvailable && (
+            <p className="text-small text-text-secondary">Synthesis would read {evidenceBasis(selected)}</p>
+          )}
           <p className="text-caption text-text-tertiary">
             {found.synthesisAvailable
               ? "Synthesising sends the query and the titles, authors, years and abstract excerpts of the selected sources to OpenAI. Saving the source list uses no AI."

@@ -326,5 +326,18 @@ describe("deep-research unknown citation counts", () => {
     expect((await res.json()).error.code).toBe("SYNTHESIS_UNAVAILABLE");
     expect(calls).toEqual([]);
   });
+
+  it("reports abstract coverage and the newest year without calling the field active", async () => {
+    const mixed = [
+      { ...basePaper, paperId: "a", title: "Full", year: 2021, abstract: "a".repeat(300) },
+      { ...basePaper, paperId: "b", title: "Partial", year: 2019, abstract: "a".repeat(301) },
+      { ...basePaper, paperId: "c", title: "Missing", year: null, abstract: null },
+    ];
+    const res = await run(() => Response.json({ data: mixed })).send();
+    const { data } = await res.json();
+    expect(data.papers.map((p: { abstractStatus: string }) => p.abstractStatus)).toEqual(["full", "partial", "missing"]);
+    expect(data.reasoningSteps).toContain("Newest publication year among these results: 2021");
+    expect(data.reasoningSteps.join(" ")).not.toMatch(/actively researched/);
+  });
 });
 
