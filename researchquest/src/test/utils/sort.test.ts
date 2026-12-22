@@ -61,4 +61,19 @@ describe("sortByUpdatedAt", () => {
     expect(sorted).not.toBe(items);
     expect(items[0].id).toBe(1); // Original order preserved
   });
+
+  it("orders equal instants and ties the same way from any input order", () => {
+    const rows = [
+      { id: "b", updated_at: "2026-01-01T12:00:00+00:00" },
+      { id: "a", updated_at: "2026-01-01T14:00:00+02:00" },
+      { id: "c", updated_at: "2026-01-01T12:00:00Z" },
+      { id: "newer", updated_at: "2026-01-01T12:00:00.000001Z" },
+      { id: "earlier", updated_at: "2026-01-01T13:00:00+02:00" },
+      { id: "none", updated_at: null },
+    ];
+    const permutations = [rows, [...rows].reverse(), [rows[2]!, rows[5]!, rows[0]!, rows[4]!, rows[1]!, rows[3]!]];
+    for (const input of permutations) {
+      expect(sortByUpdatedAt(input).map((row) => row.id)).toEqual(["newer", "a", "b", "c", "earlier", "none"]);
+    }
+  });
 });

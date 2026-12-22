@@ -34,7 +34,7 @@ export function useNotes(userId: string | undefined) {
     tableName: "notes",
     clientAssignedId: true,
     deferSelectionClear: true,
-    onError: (op, error, setError) => {
+    onError: (op, error, setError, toastOptions) => {
       const detail = error?.message || "Unknown error occurred";
       if (op === "restore") {
         toast.error(`Failed to restore note: ${detail}`);
@@ -52,7 +52,7 @@ export function useNotes(userId: string | undefined) {
         delete: `Failed to delete note: ${detail}. The note was kept.`,
       }[op];
       setError(message);
-      toast.error(message);
+      toast.error(message, toastOptions);
     },
     onSnapshotMissing: async (setError) => {
       if (!userId) return;

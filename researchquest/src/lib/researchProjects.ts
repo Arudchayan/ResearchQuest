@@ -27,10 +27,10 @@ export type DeletedResearchProject = {
   milestones: ProjectMilestone[];
 };
 
-const PROJECT_COLUMNS = "id,user_id,name,description,status,start_date,target_date,created_at,updated_at";
+export const PROJECT_COLUMNS = "id,user_id,name,description,status,start_date,target_date,created_at,updated_at";
 // xp_reward is kept only so an undo restores the stored row unchanged. The
 // client never awards milestone XP.
-const MILESTONE_COLUMNS = "id,user_id,project_id,title,description,completed,xp_reward,completed_at,created_at";
+export const MILESTONE_COLUMNS = "id,user_id,project_id,title,description,completed,xp_reward,completed_at,created_at";
 const NAME_LIMIT = 160;
 const TITLE_LIMIT = 200;
 const UNDO_MILESTONE_LIMIT = 500;

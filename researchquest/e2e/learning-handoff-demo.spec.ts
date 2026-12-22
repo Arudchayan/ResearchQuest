@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./demoNetwork";
 import { seededTopicDetailHeading } from "./a11y";
 
 const lessonUrl = "https://lp.arudchayan.com/learn/bioinformatics-algorithms-lab/sequence-to-alignment/";

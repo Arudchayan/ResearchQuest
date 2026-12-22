@@ -74,7 +74,7 @@ describe("RightSidebar backlinks", () => {
     renderSidebar();
 
     expect(
-      screen.getByRole("button", {
+      screen.getByRole("link", {
         name: "Navigate to note Weekly reflection",
       }),
     ).toBeInTheDocument();
@@ -100,7 +100,7 @@ describe("RightSidebar backlinks", () => {
     });
 
     expect(
-      screen.getByRole("button", {
+      screen.getByRole("link", {
         name: "Navigate to note Weekly reflection",
       }),
     ).toBeInTheDocument();
@@ -137,29 +137,29 @@ describe("RightSidebar paper backlinks list", () => {
     renderSidebar();
 
     expect(
-      screen.getAllByRole("button", { name: /^Navigate to/ }),
+      screen.getAllByRole("link", { name: /^Navigate to/ }),
     ).toHaveLength(5);
     await user.click(screen.getByRole("button", { name: /Show all 11/ }));
     expect(
-      screen.getAllByRole("button", { name: /^Navigate to/ }),
+      screen.getAllByRole("link", { name: /^Navigate to/ }),
     ).toHaveLength(11);
 
     await user.click(screen.getByRole("button", { name: /Ideas \(2\)/ }));
-    const ideaButtons = screen.getAllByRole("button", {
+    const ideaButtons = screen.getAllByRole("link", {
       name: /^Navigate to idea/,
     });
     expect(ideaButtons).toHaveLength(2);
     expect(
-      screen.queryByRole("button", { name: /^Navigate to note/ }),
+      screen.queryByRole("link", { name: /^Navigate to note/ }),
     ).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /Notes \(9\)/ }));
     expect(
-      screen.getAllByRole("button", { name: /^Navigate to note/ }),
+      screen.getAllByRole("link", { name: /^Navigate to note/ }),
     ).toHaveLength(9);
     await user.click(screen.getByRole("button", { name: "Show fewer" }));
     expect(
-      screen.getAllByRole("button", { name: /^Navigate to/ }),
+      screen.getAllByRole("link", { name: /^Navigate to/ }),
     ).toHaveLength(5);
   });
 });

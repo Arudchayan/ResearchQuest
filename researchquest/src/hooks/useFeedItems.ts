@@ -368,6 +368,37 @@ function isValidArchiveAge(days: number | null | undefined) {
   return days == null || (Number.isInteger(days) && days >= 1);
 }
 
+const ARCHIVE_PREVIEW_SAMPLE_SIZE = 3;
+
+/** The confirmation names every filter the write will apply, the count, and a few example titles. */
+function describeArchiveScope(
+  count: number,
+  sample: { title?: string | null }[],
+  scope: FeedScope,
+  cutoffDays: number | null,
+) {
+  const typeText = scope.type === "all" ? "any type" : `type ${scope.type}`;
+  const statusText = scope.status === "all"
+    ? "any status except archived or promoted"
+    : `status ${scope.status}`;
+  const sourceText = !scope.source || scope.source === FEED_SOURCE_ALL
+    ? "any source"
+    : scope.source === FEED_SOURCE_UNATTRIBUTED
+      ? "no source"
+      : "the selected source";
+  const ageText = cutoffDays
+    ? `older than ${cutoffDays} day${cutoffDays === 1 ? "" : "s"}`
+    : "of any age";
+  const examples = sample.map((row) => `• ${row.title?.trim() || "Untitled lead"}`);
+  const rest = count - examples.length;
+  return [
+    `Archive ${count} matching feed item${count === 1 ? "" : "s"}?`,
+    `Scope: ${typeText}, ${statusText}, ${sourceText}, ${ageText}.`,
+    ...(examples.length ? ["Examples:", ...examples] : []),
+    ...(rest > 0 ? [`…and ${rest} more.`] : []),
+  ].join("\n");
+}
+
 function applyArchiveExclusions<Q extends NeqChain>(query: Q): Q {
   return query.neq("status", "archived").neq("status", "promoted") as Q;
 }
@@ -649,6 +680,7 @@ export function useFeedItems(
     })) ?? false;
   };
 
+  /** One predicate for the preview and the write: the same scope and filters objects feed both queries. */
   const archiveMatchingFeedItems = async (olderThanDays?: number | null) => {
     if (!userId || archiveRunning.current) return false;
     const scope = { userId, type, status, source };
@@ -666,20 +698,20 @@ export function useFeedItems(
     archiveRunning.current = true;
     setArchiving(true);
     try {
-      const { count, error } = await scopedFeedQuery(
-        supabase.from("feed_items").select("*", { count: "exact", head: true }),
+      const { data: sample, count, error } = await scopedFeedQuery(
+        supabase.from("feed_items").select("title", { count: "exact" }),
         scope,
         filters,
-      );
+      )
+        .order("created_at", { ascending: false })
+        .limit(ARCHIVE_PREVIEW_SAMPLE_SIZE);
       if (error) throw error;
       if (!count) {
         toast.info("No matching feed items to archive.");
         return true;
       }
-      const daysLabel = cutoffDays
-        ? ` older than ${cutoffDays} day${cutoffDays === 1 ? "" : "s"}`
-        : " of any age";
-      if (!window.confirm(`Archive ${count} matching feed item${count === 1 ? "" : "s"}${daysLabel}?`)) return false;
+      const preview = describeArchiveScope(count, (sample ?? []) as { title?: string | null }[], scope, cutoffDays);
+      if (!window.confirm(preview)) return false;
 
       const { data, error: updateError } = await scopedFeedQuery(
         supabase.from("feed_items").update({ status: "archived" }),

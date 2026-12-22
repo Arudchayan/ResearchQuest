@@ -3,8 +3,6 @@ import type { MouseEvent } from "react";
 import {
   CheckCircle2,
   Circle,
-  Clock,
-  AlertCircle,
   Trash2,
   Target,
   Plus,
@@ -19,6 +17,8 @@ import { highlightMatch } from "../../utils/highlight";
 import type { TaskCategory, TaskPriority } from "./taskTypes";
 import { CATEGORIES } from "./taskTypes";
 import { savedAtlasLessonUrl } from "./savedLessonLink";
+import { TaskDueDate } from "./TaskDueDate";
+import { TaskCardMenu } from "./TaskCardMenu";
 
 const priorityBadgeVariants: Record<TaskPriority, BadgeVariant> = {
   high: "priority-high",
@@ -39,12 +39,15 @@ export interface TaskCardProps {
   onToggleComplete: (task: Task) => Promise<void>;
   onEdit: (task: Task, opener?: HTMLElement) => void;
   onDelete: (id: string) => void;
+  onDuplicate?: (task: Task, opener?: HTMLElement) => void;
   onFocus?: (task: Task) => void;
   onAssignCategory?: (task: Task, category: TaskCategory) => void;
   onPinToday?: (task: Task) => void;
   pinnedToday?: boolean;
   compact?: boolean;
   highlightQuery?: string;
+  /** h3 when the card sits under a group heading. */
+  titleAs?: "h2" | "h3";
 }
 
 export function TaskCard({
@@ -52,12 +55,14 @@ export function TaskCard({
   onToggleComplete,
   onEdit,
   onDelete,
+  onDuplicate,
   onFocus,
   onAssignCategory,
   onPinToday,
   pinnedToday = false,
   compact = false,
   highlightQuery = "",
+  titleAs: Title = "h2",
 }: TaskCardProps) {
   const [isCompleting, setIsCompleting] = useState(false);
 
@@ -105,6 +110,7 @@ export function TaskCard({
           variant="ghost"
           size="icon"
           onClick={handleToggle}
+          data-task-action="toggle"
           className={`col-start-1 row-start-2 mt-0.5 shrink-0 rounded-control transition-transform duration-fast ${
             isCompleting ? "scale-125" : ""
           }`}
@@ -130,7 +136,7 @@ export function TaskCard({
           <div
             className={`contents sm:flex sm:flex-wrap sm:items-start sm:justify-between sm:gap-2 ${compact ? "mb-1" : "mb-2"}`}
           >
-            <h2
+            <Title
               className={`col-span-full row-start-1 min-w-0 wrap-break-word sm:flex-1 text-small font-semibold ${
                 task.completed
                   ? "text-text-secondary line-through"
@@ -138,7 +144,7 @@ export function TaskCard({
               }`}
             >
               {highlightMatch(task.title, highlightQuery)}
-            </h2>
+            </Title>
 
             <div className="col-start-2 row-start-2 flex flex-wrap items-center gap-1 sm:shrink-0 sm:flex-nowrap">
               {onFocus && !task.completed && (
@@ -198,12 +204,14 @@ export function TaskCard({
                 variant="ghost"
                 size="icon"
                 onClick={handleDelete}
+                data-task-action="delete"
                 className="text-text-tertiary hover:bg-destructive-bg hover:text-destructive"
                 title="Delete task"
                 aria-label="Delete task"
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
               </Button>
+              {onDuplicate && <TaskCardMenu task={task} onDuplicate={onDuplicate} />}
             </div>
           </div>
 
@@ -259,6 +267,7 @@ export function TaskCard({
                   <select
                     value=""
                     onChange={(e) => onAssignCategory(task, e.target.value as TaskCategory)}
+                    data-task-action="category"
                     aria-label={`Assign category for ${task.title}`}
                     className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-2 py-1 text-small text-text-secondary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
                   >
@@ -267,33 +276,7 @@ export function TaskCard({
                   </select>
             )}
 
-            {/* Due Date */}
-            {dueDate && (
-              overdue ? (
-                <Badge variant="priority-overdue" className="font-medium text-small">
-                  <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                  <span>
-                    {dueDate.toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
-                  </span>
-                  <span>(Overdue)</span>
-                </Badge>
-              ) : (
-                <span className="inline-flex items-center gap-1 text-caption text-text-tertiary">
-                  <Clock className="h-3 w-3" aria-hidden="true" />
-                  <span>
-                    {dueDate.toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
-                  </span>
-                </span>
-              )
-            )}
+            {dueDate && <TaskDueDate dueDate={dueDate} completed={task.completed} />}
           </div>
         </div>
       </div>

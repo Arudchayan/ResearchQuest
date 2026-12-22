@@ -1,10 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./demoNetwork";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test("a stale demo milestone completion preserves a newer project status", async ({ page, context }) => {
   await enableDemoMode(context);
-  await context.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1"
-    ? route.continue() : route.abort());
   const title = "Cross-tab milestone project";
   const milestone = "Submit first draft";
 

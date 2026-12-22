@@ -1,10 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./demoNetwork";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test("completed demo milestone can be renamed by keyboard and keeps its progress after reload", async ({ page, context }) => {
   await enableDemoMode(context);
-  await context.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1"
-    ? route.continue() : route.abort());
   await gotoDemoView(page, "/topics");
   const projects = page.getByText("Projects", { exact: true });
   await projects.click();

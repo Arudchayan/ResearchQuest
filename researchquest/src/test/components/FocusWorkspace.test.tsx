@@ -12,7 +12,8 @@ import {
   useFocusHydrateEpoch,
 } from "../../components/focus/focusSessionGuard";
 
-const { supabaseUpsert, completeTaskMock, markTaskDoneMock, taskDueFixture } = vi.hoisted(() => ({
+const { supabaseUpsert, completeTaskMock, markTaskDoneMock, taskDueFixture, taskLoad } = vi.hoisted(() => ({
+  taskLoad: { loading: false },
   supabaseUpsert: vi.fn().mockResolvedValue({ error: null }),
   completeTaskMock: vi.fn().mockResolvedValue(true),
   markTaskDoneMock: vi.fn().mockResolvedValue(true),
@@ -73,15 +74,17 @@ vi.mock("../../hooks/usePapers", () => ({
 }));
 vi.mock("../../hooks/useTasks", () => ({
   useTasks: () => ({
-    tasks: [
-      {
-        id: "task-1",
-        title: "Gym",
-        completed: taskDueFixture.completed,
-        due_date: taskDueFixture.due_date,
-      },
-    ],
-    loading: false,
+    tasks: taskLoad.loading
+      ? []
+      : [
+          {
+            id: "task-1",
+            title: "Gym",
+            completed: taskDueFixture.completed,
+            due_date: taskDueFixture.due_date,
+          },
+        ],
+    loading: taskLoad.loading,
     completeTask: completeTaskMock,
     markTaskDone: markTaskDoneMock,
   }),
@@ -91,6 +94,8 @@ vi.mock("../../store/appStore", () => ({
 }));
 vi.mock("../../utils/gamification", () => ({
   XP_REWARDS: { FOCUS_SESSION_MINUTE: 2 },
+  FOCUS_MIN_SESSION_MINUTES: 25,
+  FOCUS_XP_DAILY_CAP: 240,
   // Mirror of the real client gate (sessions below 25 min earn 0 XP).
   xpForFocusSession: (durationMinutes: number) =>
     Number.isFinite(durationMinutes) && durationMinutes >= 25
@@ -102,6 +107,7 @@ vi.mock("../../utils/gamification", () => ({
 vi.mock("sonner", () => ({
   toast: {
     success: vi.fn(),
+    info: vi.fn(),
   },
 }));
 
@@ -120,6 +126,7 @@ describe("FocusWorkspace", () => {
     vi.useFakeTimers();
     taskDueFixture.due_date = "2026-09-28";
     taskDueFixture.completed = false;
+    taskLoad.loading = false;
     // The recording store only accepts a receipt for the signed-in shell user.
     useShellStore.setState({ user: { id: userId } as never });
     window.localStorage.clear();
@@ -265,9 +272,9 @@ describe("FocusWorkspace", () => {
     });
 
     // Expect awardXP to be called
-    expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", {
+    expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", expect.objectContaining({
       durationMinutes: 25,
-    }); // 25 min * 2 XP/min = 50 XP
+    })); // 25 min * 2 XP/min = 50 XP
 
     // Expect toast to be shown; the "+N XP" toast is notifyGamificationResult's
     expect(toast.success).toHaveBeenCalledWith(
@@ -1100,9 +1107,9 @@ describe("FocusWorkspace", () => {
       <FocusWorkspace userId={userId} />,
     );
     expect(awardXP).toHaveBeenCalledTimes(1);
-    expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", {
+    expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", expect.objectContaining({
       durationMinutes: 25,
-    });
+    }));
     expect(supabaseUpsert).toHaveBeenCalledTimes(1);
 
     // A further remount must not re-award XP for the same session.
@@ -1130,6 +1137,7 @@ describe("FocusWorkspace", () => {
     expect(getByText("20:00")).toBeInTheDocument();
     expect(getByRole("button", { name: /^Pause$/i })).toBeInTheDocument();
     fireEvent.click(getByText("Reset"));
+    fireEvent.click(screen.getByRole("button", { name: "Discard run" }));
     expect(getByText("25:00")).toBeInTheDocument();
     expect(getByText("Start focus")).toBeInTheDocument();
     expect(queryByRole("button", { name: /^Continue$/i })).not.toBeInTheDocument();
@@ -1201,9 +1209,9 @@ describe("FocusWorkspace", () => {
 
     // StrictMode double-invokes effects, but XP + insert must fire exactly once.
     expect(awardXP).toHaveBeenCalledTimes(1);
-    expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", {
+    expect(awardXP).toHaveBeenCalledWith(userId, 50, "complete_focus_session", expect.objectContaining({
       durationMinutes: 25,
-    });
+    }));
     expect(supabaseUpsert).toHaveBeenCalledTimes(1);
 
     // A further remount must not re-award the same completed session.
@@ -1269,7 +1277,22 @@ describe("FocusWorkspace", () => {
     expect(next.getByText(/SESSION 02 · 25 MIN · NOTE/)).toBeInTheDocument();
   });
 
-  it("renders the completion colophon with the estimated XP when the award fails", async () => {
+  const credited = (xpEarned: number) => ({
+    xpEarned,
+    level: 1,
+    leveledUp: false,
+    streak: 1,
+    achievementsEarned: [],
+  });
+
+  it.each([
+    ["the award fails", () => Promise.resolve(null), "XP not confirmed"],
+    ["the award rejects", () => Promise.reject(new Error("offline")), "XP not confirmed"],
+    ["the award is still in flight", () => new Promise<never>(() => {}), "XP pending"],
+    ["the daily cap is reached", () => Promise.resolve(credited(0)), "No XP added (daily cap reached)"],
+    ["the cap clips the award", () => Promise.resolve(credited(10)), "+10 XP (daily cap)"],
+  ])("never shows the nominal XP as earned when %s", async (_name, answer, label) => {
+    vi.mocked(awardXP).mockImplementationOnce(answer);
     render(<FocusWorkspace userId={userId} />);
     fireEvent.click(screen.getByText("My Note"));
     fireEvent.click(screen.getByText("Start focus"));
@@ -1278,8 +1301,24 @@ describe("FocusWorkspace", () => {
       vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
     });
 
-    expect(screen.getByText("Colophon")).toBeInTheDocument();
-    expect(screen.getByText(/25 MIN · \+50 XP/)).toBeInTheDocument();
+    expect(screen.getByText(`25 MIN · ${label}`)).toBeInTheDocument();
+    expect(screen.queryByText(/\+50 XP/)).toBeNull();
+  });
+
+  it("keeps the awarded XP on the receipt across a remount and a rehydrate", async () => {
+    vi.mocked(awardXP).mockResolvedValueOnce(credited(50));
+    const first = render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByText("Start focus"));
+    await act(async () => {
+      vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
+    });
+    first.unmount();
+    await act(async () => {
+      await useFocusTimerStore.persist.rehydrate();
+    });
+    render(<FocusWorkspace userId={userId} />);
+    expect(screen.getByText("25 MIN · +50 XP")).toBeInTheDocument();
   });
 
   it("renders the completion colophon with the actually awarded (boosted) XP", async () => {
@@ -1411,6 +1450,7 @@ describe("FocusWorkspace", () => {
     // Continue needs a target again, so it stays disabled until recovery.
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard run" }));
     expect(useFocusTimerStore.getState().status).toBe("idle");
   });
 
@@ -1439,6 +1479,7 @@ describe("FocusWorkspace", () => {
 
       // Reset arms the queued length; the next start uses it.
       fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+      fireEvent.click(screen.getByRole("button", { name: "Discard run" }));
       expect(useFocusTimerStore.getState()).toMatchObject({
         status: "idle",
         sessionLength: 45 * 60,
@@ -1646,5 +1687,186 @@ describe("FocusWorkspace", () => {
       render(<FocusWorkspace userId={userId} />);
       expect(screen.getByText(/whole minutes, 1–180/)).toBeInTheDocument();
     });
+  });
+
+  it("holds a Today handoff until tasks load, then applies it once", () => {
+    taskLoad.loading = true;
+    useTodayPlanStore.getState().setPendingFocusTaskId("task-1");
+    const view = render(<FocusWorkspace userId={userId} />);
+    expect(useTodayPlanStore.getState().pendingFocusTaskId).toBe("task-1");
+    expect(toast.info).not.toHaveBeenCalled();
+
+    taskLoad.loading = false;
+    view.rerender(<FocusWorkspace userId={userId} />);
+    expect(useFocusTimerStore.getState().selectedTarget).toEqual({ type: "task", id: "task-1" });
+    expect(useTodayPlanStore.getState().pendingFocusTaskId).toBeNull();
+    expect(screen.getByRole("heading", { name: "Gym" })).toBeInTheDocument();
+  });
+
+  it("says a handed-off task is unavailable once loading settles without it", () => {
+    useTodayPlanStore.getState().setPendingFocusTaskId("gone");
+    render(<FocusWorkspace userId={userId} />);
+    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("no longer available"));
+    expect(useTodayPlanStore.getState().pendingFocusTaskId).toBeNull();
+    expect(useFocusTimerStore.getState().selectedTarget).toBeNull();
+  });
+
+  it("clears an idle target without touching the record, and never offers it for a live run", () => {
+    render(<FocusWorkspace userId={userId} />);
+    expect(screen.queryByRole("button", { name: "Clear target" })).toBeNull();
+    fireEvent.click(screen.getByText("Gym"));
+    fireEvent.click(screen.getByRole("button", { name: "Clear target" }));
+    expect(useFocusTimerStore.getState().selectedTarget).toBeNull();
+    expect(screen.getByRole("button", { name: "Start focus" })).toBeDisabled();
+    expect(screen.getByText("Gym")).toBeInTheDocument();
+    expect(completeTaskMock).not.toHaveBeenCalled();
+    expect(markTaskDoneMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("Gym"));
+    fireEvent.click(screen.getByText("Start focus"));
+    expect(screen.queryByRole("button", { name: "Clear target" })).toBeNull();
+  });
+
+  it("states XP eligibility for the chosen length before starting", () => {
+    render(<FocusWorkspace userId={userId} />);
+    expect(screen.getByRole("button", { name: /15 min.*no XP/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /45 min/ })).not.toHaveTextContent("no XP");
+    expect(screen.getByText(/eligible for completion XP/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /15 min/ }));
+    expect(screen.getByText(/recorded but earn no completion XP/)).toBeInTheDocument();
+  });
+
+  it("confirms a reset only once time has elapsed, and cancelling keeps the run", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByText("Start focus"));
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(useFocusTimerStore.getState().status).toBe("idle");
+
+    fireEvent.click(screen.getByText("Start focus"));
+    await act(async () => {
+      vi.advanceTimersByTime(5 * 60 * 1000);
+    });
+    const before = useFocusTimerStore.getState();
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("discards 05:00");
+    fireEvent.click(screen.getByRole("button", { name: "Keep working" }));
+    expect(useFocusTimerStore.getState()).toMatchObject({
+      status: "running",
+      runId: before.runId,
+      deadlineMs: before.deadlineMs,
+    });
+    expect(screen.getByText("20:00")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard run" }));
+    expect(useFocusTimerStore.getState().status).toBe("idle");
+    expect(screen.getByText("25:00")).toBeInTheDocument();
+    expect(supabaseUpsert).not.toHaveBeenCalled();
+  });
+
+  it("resolves a typed but unapplied custom duration before starting", () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    const input = screen.getByRole("textbox", { name: "Custom duration" });
+    const start = () => fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+    fireEvent.change(input, { target: { value: "35" } });
+    expect(screen.getByText(/35 min typed, not applied yet/)).toBeInTheDocument();
+
+    start();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(useFocusTimerStore.getState().status).toBe("idle");
+
+    start();
+    fireEvent.click(screen.getByRole("button", { name: "Start 25 min instead" }));
+    expect(useFocusTimerStore.getState()).toMatchObject({ status: "running", sessionLength: 25 * 60 });
+    expect(input).toHaveValue("");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    fireEvent.change(input, { target: { value: "35" } });
+    start();
+    fireEvent.click(screen.getByRole("button", { name: "Start 35 min" }));
+    expect(useFocusTimerStore.getState()).toMatchObject({ status: "running", sessionLength: 35 * 60 });
+  });
+
+  it("starts without a prompt once the custom duration is applied", () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    const input = screen.getByRole("textbox", { name: "Custom duration" });
+    fireEvent.change(input, { target: { value: "35" } });
+    fireEvent.submit(input.closest("form")!);
+    fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(useFocusTimerStore.getState()).toMatchObject({ status: "running", sessionLength: 35 * 60 });
+  });
+
+  it("keeps the finished length on the receipt when the next run is changed", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByText("Start focus"));
+    await act(async () => {
+      vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /60 min/ }));
+    expect(screen.getByText(/25 MIN · XP not confirmed/)).toBeInTheDocument();
+    expect(screen.getByText(/Next run: 60 min. The finished 25-minute run/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+    expect(useFocusTimerStore.getState()).toMatchObject({ status: "running", sessionLength: 60 * 60 });
+  });
+
+  it("finishes early with the active minutes, leaving out the pause and the preset", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByRole("button", { name: /45 min/ }));
+    fireEvent.click(screen.getByText("Start focus"));
+    expect(screen.getByRole("button", { name: "Finish early" })).toBeDisabled();
+    const run = (minutes: number) =>
+      act(async () => {
+        vi.advanceTimersByTime(minutes * 60 * 1000);
+      });
+    await run(18);
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    await run(10);
+    fireEvent.click(screen.getByRole("button", { name: "Finish early" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("Records 18 min");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Finish and record" }));
+    });
+
+    expect(supabaseUpsert).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ duration_seconds: 18 * 60 }),
+      expect.anything(),
+    );
+    expect(awardXP).not.toHaveBeenCalled();
+    expect(playTimerCompleteSound).not.toHaveBeenCalled();
+    expect(screen.getByText(/18 MIN of 45/)).toBeInTheDocument();
+    expect(useFocusTimerStore.getState().completeRun(true)).toBeNull();
+    await run(30);
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
+  });
+
+  it("awards an early finish of 25 minutes or more exactly once, keyed by run", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByRole("button", { name: /60 min/ }));
+    fireEvent.click(screen.getByText("Start focus"));
+    const { runId } = useFocusTimerStore.getState();
+    await act(async () => {
+      vi.advanceTimersByTime(30 * 60 * 1000);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Finish early" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Finish and record" }));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(60 * 60 * 1000);
+    });
+    expect(awardXP).toHaveBeenCalledExactlyOnceWith(userId, 60, "complete_focus_session", {
+      durationMinutes: 30,
+      idempotencyKey: `focus:${userId}:${runId}`,
+    });
+    expect(supabaseUpsert).toHaveBeenCalledTimes(1);
   });
 });

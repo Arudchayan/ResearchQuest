@@ -1,11 +1,13 @@
+import { compareNewestLibraryRows } from "../lib/libraryContinuation";
+
+/**
+ * Newest first by instant (to the microsecond, whatever the offset), then by
+ * `id`, so the order never depends on how the rows arrived. Rows without a
+ * time come last.
+ */
 export function sortByUpdatedAt<
-  T extends { updated_at: string | null | undefined },
+  T extends { id?: string; updated_at: string | null | undefined },
 >(items: T[]): T[] {
-  // Optimization: Use string comparison for ISO dates to avoid expensive Date object creation
-  return [...items].sort((a, b) => {
-    const timeA = a.updated_at || "";
-    const timeB = b.updated_at || "";
-    if (timeA === timeB) return 0;
-    return timeB > timeA ? 1 : -1;
-  });
+  const key = (item: T) => ({ id: item.id ?? "", updated_at: item.updated_at || null });
+  return [...items].sort((a, b) => compareNewestLibraryRows(key(a), key(b)));
 }

@@ -89,6 +89,8 @@ describe("CitationPicker", () => {
     expect(handleSelect).toHaveBeenCalledWith(
       "[(Smith et al., 2023)](https://doi.org/10.1000/1)",
       expect.objectContaining({ id: "paper-1" }),
+      false,
+      false,
     );
   });
 
@@ -109,6 +111,8 @@ describe("CitationPicker", () => {
     expect(handleSelect).toHaveBeenCalledWith(
       "[(Turing, 1950)](https://example.com/2)",
       expect.objectContaining({ id: "paper-2" }),
+      false,
+      false,
     );
   });
 });

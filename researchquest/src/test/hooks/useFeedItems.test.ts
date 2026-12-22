@@ -1211,7 +1211,64 @@ describe("useFeedItems paged inbox", () => {
     const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "new" }));
     await waitFor(() => expect(result.current.totalCount).toBe(2));
     await act(async () => { await result.current.archiveMatchingFeedItems(null); });
-    expect(confirmSpy).toHaveBeenCalledWith("Archive 2 matching feed items of any age?");
+    expect(confirmSpy).toHaveBeenCalledWith(
+      "Archive 2 matching feed items?\nScope: any type, status new, any source, of any age.\nExamples:\n• Untitled lead\n• Untitled lead",
+    );
+    confirmSpy.mockRestore();
+  });
+
+  it("names the typed and dated scope, the count and examples, and writes nothing on cancel", async () => {
+    const builders: ReturnType<typeof createBuilder>[] = [];
+    mockSupabaseClient.from.mockImplementation(() => {
+      const next = builders.length === 0
+        ? createBuilder({ data: [createFeedItem()], count: 1 })
+        : builders.length === 1
+          ? createBuilder({ data: [{ title: "Lead A" }, { title: "Lead B" }], count: 5 })
+          : createBuilder({ data: [] });
+      builders.push(next);
+      return next;
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const { result } = renderHook(() =>
+      useFeedItems("user-1", { type: "paper", status: "new", source: "source-a" }),
+    );
+    await waitFor(() => expect(result.current.totalCount).toBe(1));
+
+    let archived = true;
+    await act(async () => { archived = await result.current.archiveMatchingFeedItems(30); });
+
+    expect(archived).toBe(false);
+    expect(confirmSpy).toHaveBeenCalledWith(
+      "Archive 5 matching feed items?\nScope: type paper, status new, the selected source, older than 30 days.\nExamples:\n• Lead A\n• Lead B\n…and 3 more.",
+    );
+    expect(builders.some((builder) => builder.calls.some((call) => call[0] === "update"))).toBe(false);
+    confirmSpy.mockRestore();
+  });
+
+  it("applies the same predicate to the preview and the archive write", async () => {
+    const builders: ReturnType<typeof createBuilder>[] = [];
+    mockSupabaseClient.from.mockImplementation(() => {
+      const next = builders.length === 0
+        ? createBuilder({ data: [createFeedItem()], count: 2 })
+        : builders.length === 1
+          ? createBuilder({ data: [{ title: "Lead A" }], count: 2 })
+          : createBuilder({ data: [{ id: "a" }, { id: "b" }] });
+      builders.push(next);
+      return next;
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { result } = renderHook(() =>
+      useFeedItems("user-1", { type: "news", status: "triaged", source: "unattributed" }),
+    );
+    await waitFor(() => expect(result.current.totalCount).toBe(2));
+
+    await act(async () => { await result.current.archiveMatchingFeedItems(14); });
+
+    const predicate = (builder: ReturnType<typeof createBuilder>) =>
+      builder.calls.filter((call) => call[0] !== "select" && call[0] !== "update" && call[0] !== "order" && call[0] !== "limit");
+    expect(predicate(builders[1]).length).toBeGreaterThan(0);
+    expect(predicate(builders[2])).toEqual(predicate(builders[1]));
+    expect(builders[2].calls.find((call) => call[0] === "update")?.[1]).toEqual({ status: "archived" });
     confirmSpy.mockRestore();
   });
 
