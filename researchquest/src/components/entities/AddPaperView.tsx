@@ -57,7 +57,7 @@ const TAB_LABELS: Record<"doi" | "search" | "import" | "manual", string> = {
 const TAB_DESCRIPTIONS: Record<keyof typeof TAB_LABELS, string> = {
   doi: "Look up a DOI or arXiv link and review the record before adding it.",
   search: "Search Crossref by title or keywords, then select the result you want to save.",
-  import: "Preview BibTeX or RIS entries before importing the selected records into your library.",
+  import: "Preview BibTeX or RIS entries, or a list of DOIs, before adding the selected records to your library.",
   manual: "Create a record yourself when a DOI or Crossref result is unavailable.",
 };
 
@@ -126,6 +126,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
     importStats,
     parseWarnings,
     handleFileChange,
+    handleDoiList,
     handleImport,
   } = useBibTeXImport(onAdd, onAddBatch);
 
@@ -346,6 +347,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
       const paperData: PaperDraft = {
         title: manualTitle.trim(),
         authors,
+        captured_from: "manual",
         ...(trimmedDoi ? { doi: sanitizeDoiInput(trimmedDoi) } : {}),
         ...(trimmedUrl ? { source_url: trimmedUrl } : {}),
         ...(trimmedYear ? { publication_date: trimmedYear } : {}),
@@ -401,7 +403,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
             !importLoading &&
             !importError &&
             parsedEntries.length === 0
-          ? "Upload a .bib or .ris file to preview its entries before importing."
+          ? "Upload a .bib or .ris file, or paste DOIs, to preview them before importing."
           : activeTab === "manual" &&
               !manualLoading &&
               Object.values(manualErrors).every((value) => !value) &&
@@ -520,7 +522,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
             <LoaderCircle className="h-4 w-4 animate-spin text-primary-500" aria-hidden="true" />
             {activeTab === "doi" && "Looking up this record…"}
             {activeTab === "search" && "Searching Crossref…"}
-            {activeTab === "import" && (importProgress ? `Importing ${importProgress.current} of ${importProgress.total} papers…` : "Reading your file…")}
+            {activeTab === "import" && (importProgress ? `Importing ${importProgress.current} of ${importProgress.total} papers…` : "Reading your entries…")}
             {activeTab === "manual" && "Adding your paper to the library…"}
             {isSearchTab && (
               <Button type="button" variant="outline" size="sm" onClick={handleCancelSearch}>
@@ -583,6 +585,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
             <BibTeXImportTab
               onFileSelect={handleFileChange}
               onImport={handleImportAction}
+              onLookupDois={(text) => void handleDoiList(text, searchByDOI)}
               loading={importLoading}
               error={importError}
               rows={importRows}

@@ -42,11 +42,15 @@ function risRecord(paper: Paper): string {
   const day = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(paper.publication_date ?? "");
   const fields: [string, string | null | undefined][] = [
     ["TY", RIS_TYPES[type]],
-    ["ID", paper.id],
+    ["ID", paper.citation_key || paper.id],
     ...(paper.authors ?? []).map((author): [string, string] => ["AU", risAuthor(author)]),
     ["TI", paper.title || "Untitled"],
     ["T2", paper.venue],
     ["PB", paper.publisher],
+    ["VL", paper.volume],
+    ["IS", paper.issue],
+    ["SP", paper.pages?.split("-")[0]],
+    ["EP", paper.pages?.split("-").slice(1).join("-")],
     ["PY", year === "n.d." ? null : year],
     ["DA", day ? `${day[1]}/${day[2]}/${day[3] ?? ""}/` : null],
     ["DO", paper.doi],

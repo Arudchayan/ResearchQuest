@@ -327,6 +327,13 @@
     "venue": {},
     "publisher": {},
     "work_type": {},
+    "volume": {},
+    "issue": {},
+    "pages": {},
+    "citation_key": {},
+    "reading_position": {},
+    "captured_from": {},
+    "access_links": {},
     "created_at": {},
     "updated_at": {}
    }

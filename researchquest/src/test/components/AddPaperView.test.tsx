@@ -354,6 +354,7 @@ describe("AddPaperView Component", () => {
           source_url: mockCrossrefPaper.sourceUrl,
           abstract: mockCrossrefPaper.abstract,
           publication_date: "2024",
+          captured_from: "crossref",
         });
       });
     });
@@ -581,6 +582,7 @@ describe("AddPaperView Component", () => {
           source_url: mockCrossrefPaper.sourceUrl,
           abstract: mockCrossrefPaper.abstract,
           publication_date: "2024",
+          captured_from: "crossref",
         });
       });
     });
@@ -642,6 +644,7 @@ describe("AddPaperView Component", () => {
         expect(mockOnAdd).toHaveBeenCalledWith({
           title: "Manual Test Paper",
           authors: ["Author One", "Author Two"],
+          captured_from: "manual",
         });
       });
     });
@@ -716,6 +719,7 @@ describe("AddPaperView Component", () => {
           authors: [],
           doi: "10.1234/manual.doi",
           source_url: "https://example.com/manual",
+          captured_from: "manual",
         });
       });
     });
@@ -745,6 +749,7 @@ describe("AddPaperView Component", () => {
         expect(mockOnAdd).toHaveBeenCalledWith({
           title: "Workshop paper",
           authors: [],
+          captured_from: "manual",
           publication_date: "2019",
           venue: "Proc. Example Symposium",
           work_type: "proceedings-article",
@@ -764,6 +769,7 @@ describe("AddPaperView Component", () => {
         expect(mockOnAdd).toHaveBeenCalledWith({
           title: "Workshop paper",
           authors: [],
+          captured_from: "manual",
           abstract: "First paragraph.\n\nSecond paragraph.",
         });
       });
