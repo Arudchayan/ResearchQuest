@@ -1,3 +1,4 @@
+import { parkedFocusTimerKey } from "../components/focus/focusUtils";
 import { DEMO_FIRST_RUN_PATH, DEMO_WORKSPACE_ENTERED_KEY } from "./demoData";
 import { clearPersistedDemoTables, resetDemoTablesToSeed } from "./demoSupabase";
 import { forgetDeletedAccountCache } from "./idbCache";
@@ -49,7 +50,10 @@ export async function deleteOwnAccount(
   };
   // Drafts are keyed by account, so they go even if another account signed in
   // meanwhile. Last, so an editor closing on sign-out cannot leave one behind.
-  const results = await Promise.allSettled([purge, logout().finally(() => removeAllNoteDrafts(userId))]);
+  const results = await Promise.allSettled([purge, logout().finally(() => {
+    removeAllNoteDrafts(userId);
+    window.localStorage.removeItem(parkedFocusTimerKey(userId));
+  })]);
   return { localCleanupFailed: results.some(({ status }) => status === "rejected") };
 }
 
