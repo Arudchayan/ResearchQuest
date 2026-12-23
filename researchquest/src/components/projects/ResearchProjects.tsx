@@ -264,6 +264,16 @@ function formatDate(date: string) {
 function ProjectDateEditor({ owner, project }: { owner: string; project: ResearchProject }) {
   const id = useId();
   const startInput = useRef<HTMLInputElement>(null);
+  const focusReturn = useRef<{ leftForm: boolean } | null>(null);
+  useEffect(() => {
+    function trackFocus(event: FocusEvent) {
+      const restore = focusReturn.current;
+      if (restore && event.target instanceof Node && event.target !== document.body &&
+          !startInput.current?.form?.contains(event.target)) restore.leftForm = true;
+    }
+    document.addEventListener("focusin", trackFocus, true);
+    return () => document.removeEventListener("focusin", trackFocus, true);
+  }, []);
   const [saved, setSaved] = useState<ProjectDates>({
     start_date: project.start_date ?? null, target_date: project.target_date ?? null,
   });
@@ -274,6 +284,8 @@ function ProjectDateEditor({ owner, project }: { owner: string; project: Researc
   const changed = saved.start_date !== draft.start_date || saved.target_date !== draft.target_date;
   async function submit() {
     if (saving || !changed) return;
+    const restore = { leftForm: false };
+    focusReturn.current = restore;
     setSaving(true);
     setProblem("");
     setNotice("");
@@ -285,7 +297,14 @@ function ProjectDateEditor({ owner, project }: { owner: string; project: Researc
       setProblem(failure(error, "Could not save the project dates. Try again."));
     } finally {
       setSaving(false);
-      requestAnimationFrame(() => startInput.current?.focus());
+      requestAnimationFrame(() => {
+        if (focusReturn.current !== restore) return;
+        focusReturn.current = null;
+        if (restore.leftForm) return;
+        const input = startInput.current;
+        const focused = document.activeElement;
+        if (input && (focused === document.body || input.form?.contains(focused))) input.focus();
+      });
     }
   }
   return <form className="space-y-1" onSubmit={(event) => { event.preventDefault(); void submit(); }}>

@@ -7,7 +7,7 @@ const { projects, milestones, canRename, rename, lib, toastSuccess, mode } = vi.
   mode: { demo: false },
   lib: {
     createResearchProject: vi.fn(), deleteResearchProject: vi.fn(), restoreResearchProject: vi.fn(),
-    createProjectMilestone: vi.fn(), setMilestoneCompleted: vi.fn(),
+    createProjectMilestone: vi.fn(), setMilestoneCompleted: vi.fn(), setDemoProjectDates: vi.fn(),
     deleteProjectMilestone: vi.fn(), restoreProjectMilestone: vi.fn(),
   },
 }));
@@ -181,6 +181,45 @@ const milestone = (id: string, title: string, completed: boolean, created_at: st
 
 describe("Project and milestone editing", () => {
   beforeEach(() => canRename.mockReturnValue(true));
+
+  it.each(["saved", "failed", "no new focus", "left then blurred"] as const)(
+    "restores date-form focus only when appropriate after a delayed save (%s)",
+    async (result) => {
+      mode.demo = true;
+      projects.mockResolvedValue({ rows: [project("one", "Thesis")], more: false });
+      milestones.mockResolvedValue({ rows: [], more: false });
+      let resolveSave!: () => void;
+      let rejectSave!: (error: Error) => void;
+      lib.setDemoProjectDates.mockReturnValue(new Promise<void>((resolve, reject) => {
+        resolveSave = resolve;
+        rejectSave = reject;
+      }));
+
+      render(<ResearchProjects owner="owner" />);
+      openProjects();
+      const picker = await screen.findByRole("combobox", { name: "Research project" });
+      fireEvent.change(picker, { target: { value: "one" } });
+      const start = await screen.findByLabelText("Start date");
+      const target = screen.getByLabelText("Target date");
+      fireEvent.change(target, { target: { value: "2027-03-15" } });
+      const save = screen.getByRole("button", { name: "Save dates" });
+      save.focus();
+      fireEvent.click(save);
+      expect(lib.setDemoProjectDates).toHaveBeenCalledTimes(1);
+      if (result !== "no new focus") picker.focus();
+      if (result === "left then blurred") picker.blur();
+      await act(async () => {
+        if (result === "failed") rejectSave(new Error("Save failed"));
+        else resolveSave();
+      });
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const focus = result === "no new focus" ? start : result === "left then blurred" ? document.body : picker;
+      expect(document.activeElement).toBe(focus);
+      expect(target).toHaveValue("2027-03-15");
+      const message = result === "failed" ? "Save failed" : "Project dates saved.";
+      expect(screen.getByText(message)).toBeVisible();
+    },
+  );
 
   it("adds a project and selects it", async () => {
     projects.mockResolvedValueOnce({ rows: [], more: false })
