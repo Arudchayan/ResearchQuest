@@ -122,6 +122,7 @@ vi.mock("lucide-react", () => {
     "ArchiveRestore",
     "CalendarClock",
     "BookOpen",
+    "Link2",
     "Link2Off",
     "Pencil",
     "CheckCircle2",

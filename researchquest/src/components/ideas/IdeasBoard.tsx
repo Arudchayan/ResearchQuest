@@ -12,7 +12,7 @@ import { IdeaBulkBar, IdeaPinnedShortlist } from "./IdeaBoardExtras";
 import { useTopicsStore } from "../../store/topicsStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { useIdeaTopicFilter } from "./useIdeaTopicFilter";
-import { useIdeaBoardRoute } from "./useIdeaBoardRoute";
+import { ideaBoardPlaces, useIdeaBoardRoute } from "./useIdeaBoardRoute";
 import { IdeaUnsavedDialog, useIdeaEditGuard } from "./IdeaUnsavedDialog";
 import {
   IdeaBoardCreateDialog,
@@ -43,15 +43,6 @@ import {
 } from "./ideaBoardData";
 import { useIdeaBoardActions } from "./useIdeaBoardActions";
 
-/** The filters and view each account last used, for the way back to the board. */
-const places = new Map<string | undefined, {
-  searchQuery: string;
-  sortOption: IdeaSortOption;
-  topicId: string;
-  layout: "columns" | "list";
-  view: IdeaBoardView;
-}>();
-
 export function IdeasBoard() {
   // ⚡ PERFORMANCE OPTIMIZATION:
   // Using useShallow to prevent unnecessary re-renders of the entire IdeasBoard
@@ -76,7 +67,7 @@ export function IdeasBoard() {
 
   const actions = useIdeaBoardActions(userId);
   useIdeaBoardRoute();
-  const place = places.get(userId);
+  const place = ideaBoardPlaces.get(userId);
   const guard = useIdeaEditGuard(userId, selectedIdea, setSelectedIdea);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const createFocus = useDialogFocusReturn();
@@ -108,7 +99,7 @@ export function IdeasBoard() {
   );
   const [view, setView] = useState<IdeaBoardView>(place?.view ?? "board");
   useEffect(() => {
-    places.set(userId, { searchQuery, sortOption, topicId, layout, view });
+    ideaBoardPlaces.set(userId, { searchQuery, sortOption, topicId, layout, view });
   }, [userId, searchQuery, sortOption, topicId, layout, view]);
   const activeIdeas = useMemo(
     () => filteredIdeas.filter((idea) => !isIdeaArchived(idea)),

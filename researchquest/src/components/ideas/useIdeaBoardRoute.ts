@@ -4,6 +4,17 @@ import { parseRoute } from "../../lib/router";
 import { navigateToView, pathForView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { useAppStore } from "../../store/appStore";
 import { heldIdeaEdit, ideaEditKey } from "./ideaEditGuard";
+import type { IdeaSortOption } from "./ideaBoardData";
+import type { IdeaBoardView } from "./IdeaBoardViews";
+
+/** The filters and view each account last used, for the way back to the board. */
+export const ideaBoardPlaces = new Map<string | undefined, {
+  searchQuery: string;
+  sortOption: IdeaSortOption;
+  topicId: string;
+  layout: "columns" | "list";
+  view: IdeaBoardView;
+}>();
 
 /** Keeps the open idea and `/ideas/:id` in step, so links and Back work. */
 export function useIdeaBoardRoute() {
