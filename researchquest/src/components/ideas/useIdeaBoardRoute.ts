@@ -3,18 +3,24 @@ import { toast } from "sonner";
 import { parseRoute } from "../../lib/router";
 import { navigateToView, pathForView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { useAppStore } from "../../store/appStore";
-import { heldIdeaEdit, ideaEditKey } from "./ideaEditGuard";
+import { dropIdeaEdit, heldIdeaEdit, ideaEditKey } from "./ideaEditGuard";
 import type { IdeaSortOption } from "./ideaBoardData";
 import type { IdeaBoardView } from "./IdeaBoardViews";
 
 /** The filters and view each account last used, for the way back to the board. */
-export const ideaBoardPlaces = new Map<string | undefined, {
+export const ideaBoardPlaces = new Map<string | undefined, IdeaBoardPlace>();
+
+interface IdeaBoardPlace {
   searchQuery: string;
   sortOption: IdeaSortOption;
   topicId: string;
   layout: "columns" | "list";
   view: IdeaBoardView;
-}>();
+}
+
+export const FIRST_IDEA_BOARD_PLACE: IdeaBoardPlace = {
+  searchQuery: "", sortOption: "updated_desc", topicId: "", layout: "columns", view: "board",
+};
 
 /** Keeps the open idea and `/ideas/:id` in step, so links and Back work. */
 export function useIdeaBoardRoute() {
@@ -47,8 +53,12 @@ export function useIdeaBoardRoute() {
     previous.current = selectedId;
     if (before === selectedId) return;
     reveal.current = selectedId ?? before;
-    if (before && heldIdeaEdit(ideaEditKey(userId, before))) {
-      toast.info("Your unsaved edits are kept in this tab. Reopen the idea to finish them.");
+    const key = before ? ideaEditKey(userId, before) : "";
+    if (heldIdeaEdit(key)) {
+      // A deleted idea has nothing to come back to.
+      if (useAppStore.getState().ideas.some((idea) => idea.id === before)) {
+        toast.info("Your unsaved edits are kept in this tab. Reopen the idea to finish them.");
+      } else dropIdeaEdit(key);
     }
     const route = parseRoute(window.location.pathname);
     if (route.view !== "ideas") return;

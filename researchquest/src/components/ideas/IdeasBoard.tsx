@@ -12,8 +12,9 @@ import { IdeaBulkBar, IdeaPinnedShortlist } from "./IdeaBoardExtras";
 import { useTopicsStore } from "../../store/topicsStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { useIdeaTopicFilter } from "./useIdeaTopicFilter";
-import { ideaBoardPlaces, useIdeaBoardRoute } from "./useIdeaBoardRoute";
-import { IdeaUnsavedDialog, useIdeaEditGuard } from "./IdeaUnsavedDialog";
+import { FIRST_IDEA_BOARD_PLACE, ideaBoardPlaces, useIdeaBoardRoute } from "./useIdeaBoardRoute";
+import { IdeaUnsavedDialog } from "./IdeaUnsavedDialog";
+import { useIdeaEditGuard } from "./useIdeaEditGuard";
 import {
   IdeaBoardCreateDialog,
   IdeaBoardDeleteDialog,
@@ -67,7 +68,7 @@ export function IdeasBoard() {
 
   const actions = useIdeaBoardActions(userId);
   useIdeaBoardRoute();
-  const place = ideaBoardPlaces.get(userId);
+  const place = ideaBoardPlaces.get(userId) ?? FIRST_IDEA_BOARD_PLACE;
   const guard = useIdeaEditGuard(userId, selectedIdea, setSelectedIdea);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const createFocus = useDialogFocusReturn();
@@ -86,18 +87,18 @@ export function IdeasBoard() {
       window.removeEventListener("popstate", openRequestedComposer);
     };
   }, [rememberCreateOpener]);
-  const [searchQuery, setSearchQuery] = useState(place?.searchQuery ?? "");
-  const [sortOption, setSortOption] = useState<IdeaSortOption>(place?.sortOption ?? "updated_desc");
+  const [searchQuery, setSearchQuery] = useState(place.searchQuery);
+  const [sortOption, setSortOption] = useState<IdeaSortOption>(place.sortOption);
   const searchableIdeas = useMemo(() => buildSearchIndex(ideas), [ideas]);
-  const [topicId, setTopicId] = useState(place?.topicId ?? "");
-  const [layout, setLayout] = useState<"columns" | "list">(place?.layout ?? "columns");
+  const [topicId, setTopicId] = useState(place.topicId);
+  const [layout, setLayout] = useState<"columns" | "list">(place.layout);
   const topics = useTopicsStore((state) => state.topics);
   const topicIdeaIds = useIdeaTopicFilter(userId, topicId, selectedIdea);
   const filteredIdeas = useMemo(
     () => filterAndSortIdeas(ideas, searchableIdeas, searchQuery, sortOption, topicIdeaIds),
     [ideas, searchableIdeas, searchQuery, sortOption, topicIdeaIds],
   );
-  const [view, setView] = useState<IdeaBoardView>(place?.view ?? "board");
+  const [view, setView] = useState<IdeaBoardView>(place.view);
   useEffect(() => {
     ideaBoardPlaces.set(userId, { searchQuery, sortOption, topicId, layout, view });
   }, [userId, searchQuery, sortOption, topicId, layout, view]);

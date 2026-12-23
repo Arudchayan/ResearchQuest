@@ -555,6 +555,20 @@ describe("IdeaDetailView details", () => {
     expect(screen.getByRole("textbox", { name: "Idea description" })).toHaveValue(markdown);
   });
 
+  it("keeps a typed title when the stage changes elsewhere", () => {
+    const view = renderDetail(seedIdea);
+    fireEvent.click(screen.getByRole("button", { name: "Edit idea" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Idea title" }), { target: { value: "Typed" } });
+    view.rerender(
+      <TooltipProvider delayDuration={0}>
+        <IdeaDetailView idea={{ ...seedIdea, stage: "Developing" }} onUpdate={updateIdeaMock} />
+      </TooltipProvider>,
+    );
+    expect(screen.getByRole("textbox", { name: "Idea title" })).toHaveValue("Typed");
+    expect(screen.getByRole("combobox", { name: "Development Stage" })).toHaveValue("Developing");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  });
+
   it("downloads each export with a matching MIME type and extension", async () => {
     renderDetail(seedIdea);
     const cases = [

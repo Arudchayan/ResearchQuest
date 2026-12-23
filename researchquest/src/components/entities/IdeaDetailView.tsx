@@ -58,6 +58,7 @@ import {
   heldIdeaEdit,
   holdIdeaEdit,
   ideaEditKey,
+  mergeIdeaEdit,
   openIdeaEditor,
   type IdeaEdit,
 } from "../ideas/ideaEditGuard";
@@ -97,6 +98,8 @@ export function IdeaDetailView({
   } | null>(null);
   const [archiving, setArchiving] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Set before the optimistic write, which shows the new values as stored.
+  const savingRef = useRef(false);
   const [saveError, setSaveError] = useState("");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -142,7 +145,9 @@ export function IdeaDetailView({
   useEffect(() => {
     // Edits left unsaved come back, also when a failed save rolls the row back.
     const held = heldIdeaEdit(editKey);
-    fill(held ?? stored);
+    const edit = held ? mergeIdeaEdit(held, stored) : stored;
+    if (held && !savingRef.current) holdIdeaEdit(editKey, { edit, base: stored });
+    fill(edit);
     setIsEditing(Boolean(held));
     if (!held) setSaveError("");
   }, [
@@ -189,15 +194,18 @@ export function IdeaDetailView({
   useEffect(() => {
     openIdeaEditor.save = handleSave;
     // While saving, the row already shows the new values.
-    if (!isEditing || saving) return;
+    if (!isEditing || savingRef.current) return;
     if (Object.keys(changes()).length === 0) return dropIdeaEdit(editKey);
     holdIdeaEdit(editKey, {
-      title: editedTitle,
-      description: editedDescription,
-      stage: editedStage,
-      success: editedSuccess,
-      falsification: editedFalsification,
-      reviewDate: editedReviewDate,
+      base: stored,
+      edit: {
+        title: editedTitle,
+        description: editedDescription,
+        stage: editedStage,
+        success: editedSuccess,
+        falsification: editedFalsification,
+        reviewDate: editedReviewDate,
+      },
     });
   });
 
@@ -238,7 +246,9 @@ export function IdeaDetailView({
   const commitSave = async (updates: Partial<Idea>) => {
     setSaving(true);
     setSaveError("");
+    savingRef.current = true;
     const success = await onUpdate(idea.id, updates, idea.stage);
+    savingRef.current = false;
     setSaving(false);
 
     if (success) {

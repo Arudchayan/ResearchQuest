@@ -1,10 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useIdeaEditGuard } from "../../components/ideas/IdeaUnsavedDialog";
+import { useIdeaEditGuard } from "../../components/ideas/useIdeaEditGuard";
 import {
   dropIdeaEdit,
   holdIdeaEdit,
   ideaEditKey,
+  mergeIdeaEdit,
   openIdeaEditor,
   type IdeaEdit,
 } from "../../components/ideas/ideaEditGuard";
@@ -13,9 +14,10 @@ import { useAppStore } from "../../store/appStore";
 import type { Idea } from "../../types/database";
 
 const idea = (id: string) => ({ id, user_id: "user", title: id, stage: "Seed" }) as Idea;
-const edit: IdeaEdit = {
-  title: "typed", description: "", stage: "Seed", success: "", falsification: "", reviewDate: "",
+const base: IdeaEdit = {
+  title: "a", description: "", stage: "Seed", success: "", falsification: "", reviewDate: "",
 };
+const edit = { base, edit: { ...base, title: "typed" } };
 const key = ideaEditKey("user", "a");
 
 afterEach(() => dropIdeaEdit(key));
@@ -54,6 +56,11 @@ describe("unsaved idea edits", () => {
     act(() => result.current.select(null));
     await act(() => result.current.save());
     expect(select).toHaveBeenCalledWith(null);
+  });
+
+  it("keeps what was typed and follows newer values elsewhere", () => {
+    const merged = mergeIdeaEdit(edit, { ...base, title: "renamed", stage: "Developing" });
+    expect(merged).toEqual({ ...base, title: "typed", stage: "Developing" });
   });
 
   it("warns before the tab closes only while edits are held", () => {
