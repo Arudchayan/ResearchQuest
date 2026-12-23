@@ -1,6 +1,6 @@
 import { useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Check, Download, FileJson, FileText, Table } from "lucide-react";
+import { CalendarDays, Check, Download, FileJson, FileText, Table } from "lucide-react";
 import { Button } from "./button";
 import { cn } from "../../lib/utils";
 import type { CitationStyle } from "../../utils/citation";
@@ -43,15 +43,19 @@ type Props =
       papers?: never;
       /** Row sets to choose between, described with their counts. The first is preselected. */
       scopes?: string[];
+      /** Offered only where rows have dates. */
+      onCalendar?: (scope: number) => void;
       onExport: (format: StandardFormat, scope: number) => void;
     }
   | {
       iconLabel?: never;
       scopes?: never;
+      onCalendar?: never;
       papers: PaperExportPreview | PaperSelectionPreview;
       onExport: (format: PaperExportFormat, scope: PaperExportScope, style: CitationStyle) => void;
     };
 
+const ITEM = "flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small outline-hidden hover:bg-bg-elevated";
 const note = "px-3 py-1.5 text-xs text-text-secondary";
 const count = (n: number) => `${n} ${n === 1 ? "paper" : "papers"}`;
 
@@ -172,7 +176,7 @@ export function CollectionExportMenu(props: Props) {
                   else if (format !== "bibtex" && format !== "ris" && format !== "references") props.onExport(format, Number(chosen));
                 }}
                 className={cn(
-                  "flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small outline-hidden hover:bg-bg-elevated",
+                  ITEM,
                   papers ? "text-text-primary" : "text-text-secondary transition-colors hover:text-text-primary",
                   iconLabel ? "focus-visible:bg-bg-elevated" : "focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus",
                 )}
@@ -182,6 +186,15 @@ export function CollectionExportMenu(props: Props) {
               </DropdownMenu.Item>
             );
           })}
+          {props.onCalendar && (
+            <DropdownMenu.Item
+              onSelect={() => props.onCalendar?.(Number(chosen))}
+              className={cn(ITEM, "text-text-secondary transition-colors hover:text-text-primary focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus")}
+            >
+              <CalendarDays className="h-4 w-4" aria-hidden="true" />
+              Calendar (.ics)
+            </DropdownMenu.Item>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

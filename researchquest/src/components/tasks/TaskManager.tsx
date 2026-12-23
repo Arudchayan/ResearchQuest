@@ -18,8 +18,10 @@ import { logger } from "../../utils/logger";
 import { useAppStore } from "../../store/appStore";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { PageHeader } from "../ui/PageHeader";
-import type { TaskFilter, SortOption } from "./taskTypes";
+import type { TaskFilter } from "./taskTypes";
 import { DEFAULT_TASK_FILTERS, hasActiveTaskFilters, matchesTaskFilters, type TaskFilters } from "./taskFilters";
+import { DEFAULT_TASK_VIEW, loadTaskView, saveTaskView, type TaskView } from "./taskView";
+import { BulkEditBar } from "./BulkEditBar";
 import { EMPTY_TASK_FORM, duplicateTaskForm, newTaskInput, taskFormValues, type TaskFormValues } from "./taskForm";
 import { TaskFormFields } from "./TaskFormFields";
 import { ComposerNotices, SaveAndAddAnother } from "./ComposerExtras";
@@ -34,7 +36,7 @@ import { SubtaskEditor } from "./SubtaskEditor";
 import { projectLabel, projectLabels } from "./taskProjects";
 import type { ProjectChoice } from "./taskProjects";
 import { TaskList } from "./TaskList";
-import type { TaskGrouping } from "./taskGroups";
+import { listSections, PAGE_SIZE } from "./taskGroups";
 import {
   clearLearningDraft,
   clearLearningTaskHandoff,
@@ -51,9 +53,9 @@ import { todayKey } from "../../utils/time";
 
 const NO_PINS: string[] = [];
 
-function taskFilterFromUrl(url: URL): TaskFilter {
+function taskFilterFromUrl(url: URL): TaskFilter | undefined {
   const value = url.searchParams.get("filter");
-  return value === "pending" || value === "completed" || value === "overdue" ? value : "all";
+  return value === "all" || value === "pending" || value === "completed" || value === "overdue" ? value : undefined;
 }
 
 export function TaskManager() {
@@ -104,10 +106,20 @@ export function TaskManager() {
   const pinnedTodayIds = useTodayPlanStore((state) =>
     state.dayKey === todayKey() ? state.orderedIds : NO_PINS,
   );
-  const [filters, setFilters] = useState<TaskFilters>(() => ({
-    ...DEFAULT_TASK_FILTERS,
-    status: taskFilterFromUrl(new URL(window.location.href)),
+  const [view, setView] = useState<TaskView>(() => ({
+    ...DEFAULT_TASK_VIEW,
+    filters: { ...DEFAULT_TASK_FILTERS, status: taskFilterFromUrl(new URL(window.location.href)) ?? "all" },
   }));
+  const { filters, sort: sortOption, groupBy, compact: compactView } = view;
+  // The remembered view of this account. A status in the URL wins over it, and
+  // so does a choice made before the account was known.
+  const viewTouchedRef = useRef(false);
+  useEffect(() => {
+    if (!userId || viewTouchedRef.current) return;
+    const stored = loadTaskView(userId);
+    const status = taskFilterFromUrl(new URL(window.location.href)) ?? stored.filters.status;
+    setView({ ...stored, filters: { ...stored.filters, status } });
+  }, [userId]);
   const taskFocus = useDialogFocusReturn();
   const [showAddModal, setShowAddModal] = useState(false);
   const [isLearningHandoff, setIsLearningHandoff] = useState(false);
@@ -122,9 +134,6 @@ export function TaskManager() {
   const [duplicateOf, setDuplicateOf] = useState<string | null>(null);
   // Title just written by "Save and add another".
   const [savedTitle, setSavedTitle] = useState<string | null>(null);
-  const [sortOption, setSortOption] = useState<SortOption>("due_date");
-  const [groupBy, setGroupBy] = useState<TaskGrouping>("none");
-  const [compactView, setCompactView] = useState(false);
 
   const [form, setForm] = useState<TaskFormValues>(EMPTY_TASK_FORM);
   const changeForm = useCallback(
@@ -166,7 +175,8 @@ export function TaskManager() {
     const applyRoute = () => {
       const url = new URL(window.location.href);
       const status = taskFilterFromUrl(url);
-      setFilters((current) => ({ ...current, status }));
+      // Without one in the URL the remembered status stays.
+      if (status) setView((current) => ({ ...current, filters: { ...current.filters, status } }));
       if (consumeComposeIntent(url)) {
         taskFocus.remember(null);
         setShowAddModal(true);
@@ -209,21 +219,35 @@ export function TaskManager() {
     });
   }, [taskFocus.remember]);
 
+  const changeView = (patch: Partial<TaskView>) => {
+    viewTouchedRef.current = true;
+    const next = { ...view, ...patch };
+    setView(next);
+    if (userId) saveTaskView(userId, next);
+  };
+
   // The status filter also lives in the URL.
+  function syncStatusUrl(status: TaskFilter) {
+    const url = new URL(window.location.href);
+    if (status === "all") url.searchParams.delete("filter");
+    else url.searchParams.set("filter", status);
+    window.history.replaceState(window.history.state, "", url);
+  }
   function changeFilters(patch: Partial<TaskFilters>) {
-    if (patch.status) {
-      const url = new URL(window.location.href);
-      if (patch.status === "all") url.searchParams.delete("filter");
-      else url.searchParams.set("filter", patch.status);
-      window.history.replaceState(window.history.state, "", url);
-    }
-    setFilters((current) => ({ ...current, ...patch }));
+    if (patch.status) syncStatusUrl(patch.status);
+    changeView({ filters: { ...filters, ...patch } });
   }
 
   const filtered = hasActiveTaskFilters(filters);
   // The button unmounts with the empty state, so hand focus to the search box.
   function clearFilters() {
     changeFilters(DEFAULT_TASK_FILTERS);
+    document.getElementById("task-search-input")?.focus();
+  }
+  function resetView() {
+    syncStatusUrl("all");
+    setView(DEFAULT_TASK_VIEW);
+    if (userId) saveTaskView(userId, null);
     document.getElementById("task-search-input")?.focus();
   }
 
@@ -267,6 +291,27 @@ export function TaskManager() {
     useCallback((a: Task, b: Task) => compareTasks(a, b, sortOption), [sortOption]),
     useCallback((task: Task) => matchesTaskFilters(task, filters), [filters]),
   );
+
+  // A long list is rendered a page at a time; a different view starts at the first page.
+  const viewKey = JSON.stringify([filters, sortOption, groupBy]);
+  const [page, setPage] = useState({ viewKey, limit: PAGE_SIZE });
+  const limit = page.viewKey === viewKey ? page.limit : PAGE_SIZE;
+  const { sections, listed } = useMemo(() => listSections(sortedTasks, groupBy, limit), [sortedTasks, groupBy, limit]);
+
+  // The opened task can be outside the listed rows: hidden by a filter, or further down.
+  const [revealedId, setRevealedId] = useState<string | null>(null);
+  const openedTask = selectedTaskId ? tasks.find((task) => task.id === selectedTaskId) : undefined;
+  const openedHidden = openedTask !== undefined && !sortedTasks.includes(openedTask);
+  const extraTask = openedTask && (openedHidden ? revealedId === openedTask.id : !listed.includes(openedTask))
+    ? openedTask : undefined;
+  const onScreen = useMemo(() => extraTask ? [extraTask, ...listed] : listed, [extraTask, listed]);
+
+  // Only rows on screen can stay selected, so a bulk edit never reaches a task unseen.
+  const [selection, setSelection] = useState<ReadonlySet<string> | null>(null);
+  const selected = useMemo(() => onScreen.filter((task) => selection?.has(task.id)), [onScreen, selection]);
+  useEffect(() => {
+    if (selection && selection.size !== selected.length) setSelection(new Set(selected.map((task) => task.id)));
+  }, [selection, selected]);
 
   const allSortedTasks = useMemo(
     () => [...tasks].sort((a, b) => compareTasks(a, b, sortOption)),
@@ -474,7 +519,10 @@ export function TaskManager() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-bg-base">
+    <div
+      className="flex h-full min-h-0 flex-col bg-bg-base"
+      onKeyDown={(event) => { if (selection && event.key === "Escape" && !event.defaultPrevented) setSelection(null); }}
+    >
       <PageHeader
         className="bg-bg-surface"
         title="Task Manager"
@@ -499,11 +547,12 @@ export function TaskManager() {
           projectNames={projectNames}
           courseCounts={courseCounts}
           sort={sortOption}
-          onSortChange={setSortOption}
+          onSortChange={(sort) => changeView({ sort })}
           groupBy={groupBy}
-          onGroupByChange={setGroupBy}
+          onGroupByChange={(groupBy) => changeView({ groupBy })}
           compact={compactView}
-          onCompactChange={setCompactView}
+          onCompactChange={(compact) => changeView({ compact })}
+          onReset={JSON.stringify(view) === JSON.stringify(DEFAULT_TASK_VIEW) ? undefined : resetView}
         />
       </div>
 
@@ -519,9 +568,28 @@ export function TaskManager() {
       )}
       <SyncErrorNotice error={tasksSyncError} resource="tasks" className="mx-4 mt-4 shrink-0 sm:mx-6" />
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+        <BulkEditBar
+          listed={onScreen}
+          selected={selected}
+          selecting={selection !== null}
+          onSelect={setSelection}
+          updateTask={updateTask}
+        />
         <TaskList
-          tasks={sortedTasks}
-          groupBy={groupBy}
+          tasks={onScreen}
+          sections={sections}
+          total={sortedTasks.length}
+          onShowMore={(count) => setPage({ viewKey, limit: count })}
+          extra={extraTask}
+          extraHidden={openedHidden}
+          hiddenTask={openedHidden && !extraTask ? openedTask : undefined}
+          onReveal={setRevealedId}
+          selection={selection ? new Set(selected.map((task) => task.id)) : undefined}
+          onToggleSelected={(id) => setSelection((current) => {
+            const next = new Set(current);
+            if (!next.delete(id)) next.add(id);
+            return next;
+          })}
           query={filters.query}
           selectedTaskId={selectedTaskId}
           pinnedTodayIds={pinnedTodayIds}

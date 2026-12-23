@@ -62,6 +62,8 @@ const titles = () => screen.queryAllByRole("heading", { name: /^Task (?!Manager)
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
 beforeEach(() => {
+  // The view is remembered per account; each case starts from the default.
+  localStorage.clear();
   vi.clearAllMocks();
   mockSupabaseClient.auth.getUser.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
   window.history.replaceState(null, "", "/tasks");
@@ -112,6 +114,7 @@ describe("TaskManager completion scope", () => {
 });
 
 describe("TaskManager export scope", () => {
+
   it.each([
     ["Shown tasks (4)", 4, "shown", "Exported 4 shown tasks as JSON"],
     ["All tasks (12)", 12, "all", "Exported 12 tasks (all) as JSON"],
