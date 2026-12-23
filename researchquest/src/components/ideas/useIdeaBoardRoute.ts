@@ -1,0 +1,59 @@
+import { useEffect, useRef } from "react";
+import { toast } from "sonner";
+import { parseRoute } from "../../lib/router";
+import { navigateToView, pathForView, subscribeSoftNavigation } from "../../lib/softNavigation";
+import { useAppStore } from "../../store/appStore";
+import { heldIdeaEdit, ideaEditKey } from "./ideaEditGuard";
+
+/** Keeps the open idea and `/ideas/:id` in step, so links and Back work. */
+export function useIdeaBoardRoute() {
+  const userId = useAppStore((state) => state.user?.id);
+  const selectedId = useAppStore((state) => state.selectedIdea?.id ?? null);
+  const previous = useRef(selectedId);
+  // The card to bring back into view, once it is on the page.
+  const reveal = useRef(selectedId);
+
+  useEffect(() => {
+    const open = useAppStore.getState().selectedIdea?.id;
+    if (open && window.location.pathname === pathForView("ideas")) {
+      window.history.replaceState(window.history.state, "", pathForView("ideas", open));
+    }
+    // Back, Forward or a link to the board itself closes the open idea.
+    const closeOnBoard = () => {
+      const route = parseRoute(window.location.pathname);
+      if (route.view === "ideas" && !route.itemId) useAppStore.getState().setSelectedIdea(null);
+    };
+    window.addEventListener("popstate", closeOnBoard);
+    const unsubscribe = subscribeSoftNavigation(closeOnBoard);
+    return () => {
+      window.removeEventListener("popstate", closeOnBoard);
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = selectedId;
+    if (before === selectedId) return;
+    reveal.current = selectedId ?? before;
+    if (before && heldIdeaEdit(ideaEditKey(userId, before))) {
+      toast.info("Your unsaved edits are kept in this tab. Reopen the idea to finish them.");
+    }
+    const route = parseRoute(window.location.pathname);
+    if (route.view !== "ideas") return;
+    if (selectedId) {
+      if (route.itemId !== selectedId) navigateToView("ideas", pathForView("ideas", selectedId));
+    } else if (route.itemId === before) {
+      navigateToView("ideas", pathForView("ideas"));
+    }
+  }, [selectedId, userId]);
+
+  useEffect(() => {
+    if (!reveal.current) return;
+    const card = document.querySelector<HTMLElement>(`[data-idea-card="${CSS.escape(reveal.current)}"]`);
+    if (!card) return;
+    reveal.current = null;
+    card.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    if (!selectedId && document.activeElement === document.body) card.focus({ preventScroll: true });
+  });
+}
