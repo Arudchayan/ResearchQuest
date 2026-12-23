@@ -12,6 +12,9 @@ import { IdeaBulkBar, IdeaPinnedShortlist } from "./IdeaBoardExtras";
 import { useTopicsStore } from "../../store/topicsStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { useIdeaTopicFilter } from "./useIdeaTopicFilter";
+import { FIRST_IDEA_BOARD_PLACE, ideaBoardPlaces, useIdeaBoardRoute } from "./useIdeaBoardRoute";
+import { IdeaUnsavedDialog } from "./IdeaUnsavedDialog";
+import { useIdeaEditGuard } from "./useIdeaEditGuard";
 import {
   IdeaBoardCreateDialog,
   IdeaBoardDeleteDialog,
@@ -64,6 +67,9 @@ export function IdeasBoard() {
   );
 
   const actions = useIdeaBoardActions(userId);
+  useIdeaBoardRoute();
+  const place = ideaBoardPlaces.get(userId) ?? FIRST_IDEA_BOARD_PLACE;
+  const guard = useIdeaEditGuard(userId, selectedIdea, setSelectedIdea);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const createFocus = useDialogFocusReturn();
   const { remember: rememberCreateOpener } = createFocus;
@@ -81,18 +87,21 @@ export function IdeasBoard() {
       window.removeEventListener("popstate", openRequestedComposer);
     };
   }, [rememberCreateOpener]);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortOption, setSortOption] = useState<IdeaSortOption>("updated_desc");
+  const [searchQuery, setSearchQuery] = useState(place.searchQuery);
+  const [sortOption, setSortOption] = useState<IdeaSortOption>(place.sortOption);
   const searchableIdeas = useMemo(() => buildSearchIndex(ideas), [ideas]);
-  const [topicId, setTopicId] = useState("");
-  const [layout, setLayout] = useState<"columns" | "list">("columns");
+  const [topicId, setTopicId] = useState(place.topicId);
+  const [layout, setLayout] = useState<"columns" | "list">(place.layout);
   const topics = useTopicsStore((state) => state.topics);
   const topicIdeaIds = useIdeaTopicFilter(userId, topicId, selectedIdea);
   const filteredIdeas = useMemo(
     () => filterAndSortIdeas(ideas, searchableIdeas, searchQuery, sortOption, topicIdeaIds),
     [ideas, searchableIdeas, searchQuery, sortOption, topicIdeaIds],
   );
-  const [view, setView] = useState<IdeaBoardView>("board");
+  const [view, setView] = useState<IdeaBoardView>(place.view);
+  useEffect(() => {
+    ideaBoardPlaces.set(userId, { searchQuery, sortOption, topicId, layout, view });
+  }, [userId, searchQuery, sortOption, topicId, layout, view]);
   const activeIdeas = useMemo(
     () => filteredIdeas.filter((idea) => !isIdeaArchived(idea)),
     [filteredIdeas],
@@ -180,7 +189,7 @@ export function IdeasBoard() {
             <>
               <IdeaPinnedShortlist
                 ideas={ideas}
-                setSelectedIdea={setSelectedIdea}
+                setSelectedIdea={guard.select}
                 setPinOrder={actions.setPinOrder}
               />
               <IdeaBulkBar selected={selectedIdeas} actions={actions} />
@@ -196,7 +205,7 @@ export function IdeasBoard() {
               hasSyncError={Boolean(ideasSyncError)}
               hasFilter={Boolean(searchQuery || topicId)}
               searchQuery={searchQuery}
-              setSelectedIdea={setSelectedIdea}
+              setSelectedIdea={guard.select}
               actions={actions}
             />
           ) : (
@@ -205,21 +214,21 @@ export function IdeasBoard() {
                 <IdeaPriorityList
                   ideas={activeIdeas}
                   searchQuery={searchQuery}
-                  setSelectedIdea={setSelectedIdea}
+                  setSelectedIdea={guard.select}
                 />
               ) : view === "review" ? (
                 <IdeaReviewQueue
                   ideas={activeIdeas}
                   today={today}
                   searchQuery={searchQuery}
-                  setSelectedIdea={setSelectedIdea}
+                  setSelectedIdea={guard.select}
                   actions={actions}
                 />
               ) : (
                 <IdeaArchivedList
                   ideas={archivedIdeas}
                   searchQuery={searchQuery}
-                  setSelectedIdea={setSelectedIdea}
+                  setSelectedIdea={guard.select}
                   actions={actions}
                 />
               )}
@@ -230,10 +239,11 @@ export function IdeasBoard() {
       </div>
       <IdeaBoardDetails
         selectedIdea={selectedIdea}
-        setSelectedIdea={setSelectedIdea}
+        setSelectedIdea={guard.select}
         updateIdea={actions.updateIdea}
         handleDeleteWithUndo={actions.handleDeleteWithUndo}
       />
+      <IdeaUnsavedDialog guard={guard} />
       <IdeaBoardCreateDialog
         isCreateDialogOpen={isCreateDialogOpen}
         setIsCreateDialogOpen={setIsCreateDialogOpen}

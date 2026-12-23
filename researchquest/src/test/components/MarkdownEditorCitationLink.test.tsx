@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useEditorActions } from "../../components/editor/hooks/useEditorActions";
 import { MarkdownEditor } from "../../components/editor/MarkdownEditor";
@@ -80,7 +80,8 @@ async function citeLibraryPaper() {
   fireEvent.click(
     screen.getByRole("button", { name: /Insert Citation \(Ctrl/i }),
   );
-  fireEvent.click(await screen.findByText("Attention Is All You Need"));
+  // The note's linked-papers list names the paper too; pick it in the picker.
+  fireEvent.click(await within(await screen.findByRole("dialog")).findByText("Attention Is All You Need"));
 }
 
 describe("MarkdownEditor citation linking", () => {

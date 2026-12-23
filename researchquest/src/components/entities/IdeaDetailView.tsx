@@ -16,6 +16,7 @@ import {
   PenLine,
   Archive,
   ArchiveRestore,
+  Link2,
   CalendarClock,
 } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -44,7 +45,7 @@ import {
   stageNeedsReadinessReview,
 } from "../ideas/ideaResearch";
 import { useAppStore } from "../../store/appStore";
-import { navigateToView } from "../../lib/softNavigation";
+import { navigateToView, pathForView } from "../../lib/softNavigation";
 import { logger } from "../../utils/logger";
 import { IdeaDescription } from "../ideas/IdeaDescription";
 import { IdeaFieldLimit } from "../ideas/IdeaFieldLimit";
@@ -52,6 +53,15 @@ import { IDEA_DESCRIPTION_MAX_LENGTH, IDEA_TITLE_MAX_LENGTH } from "../../lib/id
 import { downloadIdeasExport, type IdeaExportFormat } from "../ideas/ideaBoardData";
 import { PinOffline } from "../offline/OfflinePins";
 import { readResearchProvenance } from "../../utils/deepResearch";
+import {
+  dropIdeaEdit,
+  heldIdeaEdit,
+  holdIdeaEdit,
+  ideaEditKey,
+  mergeIdeaEdit,
+  openIdeaEditor,
+  type IdeaEdit,
+} from "../ideas/ideaEditGuard";
 
 const DeepResearchPanel = lazy(() => import("../research/DeepResearchPanel"));
 
@@ -88,6 +98,8 @@ export function IdeaDetailView({
   } | null>(null);
   const [archiving, setArchiving] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Set before the optimistic write, which shows the new values as stored.
+  const savingRef = useRef(false);
   const [saveError, setSaveError] = useState("");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -112,15 +124,32 @@ export function IdeaDetailView({
     };
   }, []);
 
+  const editKey = ideaEditKey(userId, idea.id);
+  const stored: IdeaEdit = {
+    title: idea.title,
+    description: idea.description || "",
+    stage: idea.stage,
+    success: idea.success_criteria ?? "",
+    falsification: idea.falsification_criteria ?? "",
+    reviewDate: idea.next_review_date ?? "",
+  };
+  const fill = (edit: IdeaEdit) => {
+    setEditedTitle(edit.title);
+    setEditedDescription(edit.description);
+    setEditedStage(edit.stage);
+    setEditedSuccess(edit.success);
+    setEditedFalsification(edit.falsification);
+    setEditedReviewDate(edit.reviewDate);
+  };
+
   useEffect(() => {
-    setEditedTitle(idea.title);
-    setEditedDescription(idea.description || "");
-    setEditedStage(idea.stage);
-    setEditedSuccess(idea.success_criteria ?? "");
-    setEditedFalsification(idea.falsification_criteria ?? "");
-    setEditedReviewDate(idea.next_review_date ?? "");
-    setIsEditing(false);
-    setSaveError("");
+    // Edits left unsaved come back, also when a failed save rolls the row back.
+    const held = heldIdeaEdit(editKey);
+    const edit = held ? mergeIdeaEdit(held, stored) : stored;
+    if (held && !savingRef.current) holdIdeaEdit(editKey, { edit, base: stored });
+    fill(edit);
+    setIsEditing(Boolean(held));
+    if (!held) setSaveError("");
   }, [
     idea.id,
     idea.title,
@@ -131,15 +160,9 @@ export function IdeaDetailView({
     idea.next_review_date,
   ]);
 
-  const handleSave = async () => {
+  const changes = (): Partial<Idea> => {
     const nextTitle = editedTitle.trim();
     const nextDescription = editedDescription.trim();
-
-    if (!nextTitle) {
-      setSaveError("Title is required to save changes.");
-      return;
-    }
-
     const updates: Partial<Idea> = {};
     if (nextTitle !== idea.title) {
       updates.title = nextTitle;
@@ -165,36 +188,67 @@ export function IdeaDetailView({
     if (editedReviewDate !== (idea.next_review_date ?? "")) {
       updates.next_review_date = editedReviewDate || null;
     }
+    return updates;
+  };
 
+  useEffect(() => {
+    openIdeaEditor.save = handleSave;
+    // While saving, the row already shows the new values.
+    if (!isEditing || savingRef.current) return;
+    if (Object.keys(changes()).length === 0) return dropIdeaEdit(editKey);
+    holdIdeaEdit(editKey, {
+      base: stored,
+      edit: {
+        title: editedTitle,
+        description: editedDescription,
+        stage: editedStage,
+        success: editedSuccess,
+        falsification: editedFalsification,
+        reviewDate: editedReviewDate,
+      },
+    });
+  });
+
+  const handleSave = async (): Promise<boolean> => {
+    const nextTitle = editedTitle.trim();
+
+    if (!nextTitle) {
+      setSaveError("Title is required to save changes.");
+      return false;
+    }
+
+    const updates = changes();
     if (Object.keys(updates).length === 0) {
       setSaveError("No changes to save yet.");
-      return;
+      return false;
     }
 
     // A title-only rename leaves the stored description alone, so older text
     // that is already too long does not block it.
     if (
       nextTitle.length > IDEA_TITLE_MAX_LENGTH ||
-      (nextDescription.length > IDEA_DESCRIPTION_MAX_LENGTH &&
+      (editedDescription.trim().length > IDEA_DESCRIPTION_MAX_LENGTH &&
         Object.keys(updates).some((key) => key !== "title"))
     ) {
       setSaveError("Shorten the text that is over its limit, then save.");
-      return;
+      return false;
     }
 
     // Moving into an evidence-backed stage is reviewed first; it never blocks.
     if (updates.stage && stageNeedsReadinessReview(idea.stage, updates.stage)) {
       setReviewingStage({ updates });
-      return;
+      return false;
     }
 
-    await commitSave(updates);
+    return commitSave(updates);
   };
 
   const commitSave = async (updates: Partial<Idea>) => {
     setSaving(true);
     setSaveError("");
+    savingRef.current = true;
     const success = await onUpdate(idea.id, updates, idea.stage);
+    savingRef.current = false;
     setSaving(false);
 
     if (success) {
@@ -202,6 +256,7 @@ export function IdeaDetailView({
       const hasContentUpdates = Object.keys(updates).some(
         (key) => key !== "stage",
       );
+      dropIdeaEdit(editKey);
       setIsEditing(false);
       if (hasContentUpdates || !stageChanged) {
         toast.success("Idea updated successfully");
@@ -209,6 +264,7 @@ export function IdeaDetailView({
     } else {
       setSaveError("Unable to save changes. Please try again.");
     }
+    return success;
   };
 
   const handleToggleArchive = async () => {
@@ -234,12 +290,8 @@ export function IdeaDetailView({
   };
 
   const handleCancel = () => {
-    setEditedTitle(idea.title);
-    setEditedDescription(idea.description || "");
-    setEditedStage(idea.stage);
-    setEditedSuccess(idea.success_criteria ?? "");
-    setEditedFalsification(idea.falsification_criteria ?? "");
-    setEditedReviewDate(idea.next_review_date ?? "");
+    dropIdeaEdit(editKey);
+    fill(stored);
     setIsEditing(false);
     setSaveError("");
   };
@@ -251,7 +303,7 @@ export function IdeaDetailView({
   const handleConfirmDelete = async () => {
     if (!onDelete) return;
     setDeleting(true);
-    await onDelete(idea.id);
+    if (await onDelete(idea.id)) dropIdeaEdit(editKey);
 
     if (isMounted.current) {
       setDeleting(false);
@@ -331,6 +383,14 @@ export function IdeaDetailView({
     }
   };
 
+  // The id alone: a link never carries the title or description.
+  const copyLink = () => {
+    navigator.clipboard.writeText(`${window.location.origin}${pathForView("ideas", idea.id)}`).then(
+      () => toast.success("Idea link copied"),
+      () => toast.error("Failed to copy the idea link"),
+    );
+  };
+
   const editedStageDef =
     IDEA_STAGES.find(({ id }) => id === editedStage) ?? IDEA_STAGES[0];
   const currentStageDef =
@@ -392,7 +452,7 @@ export function IdeaDetailView({
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <button
-                          onClick={handleSave}
+                          onClick={() => void handleSave()}
                           disabled={saving}
                           className="p-2 bg-primary-500 text-white rounded-md hover:bg-primary-600 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                           aria-label="Save changes"
@@ -498,7 +558,10 @@ export function IdeaDetailView({
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <button
-                          onClick={() => setIsEditing(true)}
+                          onClick={() => {
+                            fill(stored);
+                            setIsEditing(true);
+                          }}
                           className="p-2 bg-bg-elevated text-text-secondary rounded-md hover:bg-bg-base transition-colors"
                           aria-label="Edit idea"
                         >
@@ -506,6 +569,18 @@ export function IdeaDetailView({
                         </button>
                       </TooltipTrigger>
                       <TooltipContent>Edit idea</TooltipContent>
+                    </Tooltip>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          onClick={copyLink}
+                          className="p-2 bg-bg-elevated text-text-secondary rounded-md hover:bg-bg-base transition-colors"
+                          aria-label="Copy link to idea"
+                        >
+                          <Link2 className="w-5 h-5" aria-hidden="true" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>Copy link</TooltipContent>
                     </Tooltip>
                     <Tooltip>
                       <TooltipTrigger asChild>
