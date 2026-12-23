@@ -66,7 +66,7 @@ export function TaskList({ tasks, sections, total, onShowMore, extra, extraHidde
           <label className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center">
             <input
               type="checkbox"
-              className="h-5 w-5 accent-primary-500"
+              className="h-5 w-5 cursor-pointer focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
               checked={selection.has(task.id)}
               onChange={() => onToggleSelected(task.id)}
               aria-label={`Select task: ${task.title}`}
