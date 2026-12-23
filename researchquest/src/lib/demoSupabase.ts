@@ -359,13 +359,13 @@ function matchesFilter(
       return typeof actual === "string" && filter.value instanceof RegExp &&
         filter.value.test(actual);
     case "gt":
-      return compareValues(actual, filter.value, filter.column) > 0;
+      return actual != null && compareValues(actual, filter.value, filter.column) > 0;
     case "gte":
-      return compareValues(actual, filter.value, filter.column) >= 0;
+      return actual != null && compareValues(actual, filter.value, filter.column) >= 0;
     case "lt":
-      return compareValues(actual, filter.value, filter.column) < 0;
+      return actual != null && compareValues(actual, filter.value, filter.column) < 0;
     case "lte":
-      return compareValues(actual, filter.value, filter.column) <= 0;
+      return actual != null && compareValues(actual, filter.value, filter.column) <= 0;
     case "is":
       return filter.value == null ? actual == null : actual === filter.value;
     case "in": {
@@ -467,6 +467,25 @@ function countTopicLinks(table: string, row: Row): number {
   ).length;
 }
 
+/** Mirrors the schema's ON DELETE CASCADE foreign keys: child table and column. */
+const DELETE_CASCADES: Partial<Record<string, readonly (readonly [string, string])[]>> = {
+  research_projects: [["research_milestones", "project_id"]],
+  topics: [["topic_notes", "topic_id"], ["topic_papers", "topic_id"], ["topic_ideas", "topic_id"], ["topic_quests", "topic_id"]],
+  notes: [["topic_notes", "note_id"]],
+  papers: [["topic_papers", "paper_id"]],
+  ideas: [["topic_ideas", "idea_id"]],
+};
+
+function cascadeDelete(parent: string, removed: Row[]) {
+  for (const [table, column] of DELETE_CASCADES[parent] ?? []) {
+    const gone = (row: Row) =>
+      removed.some((item) => item.id === row[column] && item.user_id === row.user_id);
+    const rows = tables[table] ?? [];
+    rows.filter(gone).forEach((row) => emitTable(table, { eventType: "DELETE", old: row }));
+    tables[table] = rows.filter((row) => !gone(row));
+  }
+}
+
 function projectRow(row: Row, select: string): Row {
   const parsed = parseSelect(select);
   if (parsed.all && parsed.relationships.length === 0 && parsed.scalarColumns.length === 0) {
@@ -509,7 +528,12 @@ function splitTopLevel(input: string): string[] {
   let inQuotes = false;
   for (let i = 0; i < input.length; i++) {
     const char = input[i];
-    if (char === '"' && input[i - 1] !== "\\") {
+    // A backslash inside quotes takes the next character with it.
+    if (inQuotes && char === "\\") {
+      current += char + (input[++i] ?? "");
+      continue;
+    }
+    if (char === '"') {
       inQuotes = !inQuotes;
       current += char;
       continue;
@@ -535,7 +559,7 @@ function parsePostgrestValue(raw: string): unknown {
   if (trimmed === "true") return true;
   if (trimmed === "false") return false;
   if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
-    return trimmed.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+    return trimmed.slice(1, -1).replace(/\\(.)/g, "$1");
   }
   return trimmed;
 }
@@ -546,7 +570,7 @@ function parseScalarCondition(raw: string): {
   value: unknown;
 } {
   const match = raw.match(
-    /^([a-zA-Z0-9_]+)\.(eq|neq|lt|lte|gt|gte|is|ilike)\.(.*)$/,
+    /^([a-zA-Z0-9_]+)\.(eq|neq|lt|lte|gt|gte|is|ilike|imatch)\.(.*)$/,
   );
   if (!match) {
     return { column: raw, operator: "eq", value: raw };
@@ -554,7 +578,9 @@ function parseScalarCondition(raw: string): {
   return {
     column: match[1],
     operator: match[2],
-    value: parsePostgrestValue(match[3]),
+    value: match[2] === "imatch"
+      ? new RegExp(String(parsePostgrestValue(match[3])), "i")
+      : parsePostgrestValue(match[3]),
   };
 }
 
@@ -946,15 +972,7 @@ class DemoQuery {
       emitTable(this.tableName, { eventType: "DELETE", old: row }),
     );
     if (this.tableName === "feed_sources") nullRemovedSourceLinks(matching);
-    if (this.tableName === "research_projects" && matching.length) {
-      // Mirror ON DELETE CASCADE from research_milestones_project_owner_fkey.
-      const gone = (row: Row) => matching.some(project =>
-        project.id === row.project_id && project.user_id === row.user_id);
-      const milestones = tables.research_milestones ?? [];
-      milestones.filter(gone).forEach((row) =>
-        emitTable("research_milestones", { eventType: "DELETE", old: row }));
-      tables.research_milestones = milestones.filter((row) => !gone(row));
-    }
+    if (matching.length) cascadeDelete(this.tableName, matching);
     const data = this.returnSelected
       ? matching.map((row) => projectRow(row, this.selectColumns))
       : null;
@@ -1306,12 +1324,14 @@ function restoreDemoWorkspaceBackup(payload: unknown) {
   let skipped = 0;
   let notRestored = 0;
   const added: { table: string; row: Row }[] = [];
+  const perTable: Record<string, { imported: number; skipped: number; notRestored: number }> = {};
   try {
     for (const table of RESTORE_ORDER) {
       const rows = input[table];
       if (rows === undefined || rows === null) continue;
       if (!Array.isArray(rows)) throw Object.assign(new Error(`Collection ${table} must be an array`), { code: "22023" });
       const target = (tables[table] ??= []);
+      const start = { imported, skipped, notRestored };
       for (const row of [...rows as Row[]].sort((a, b) => String(a?.id).localeCompare(String(b?.id)))) {
         assertDemoRestoreRow(table, row);
         const pair = UNIQUE_PAIRS[table];
@@ -1328,6 +1348,7 @@ function restoreDemoWorkspaceBackup(payload: unknown) {
         added.push({ table, row: stored });
         imported++;
       }
+      perTable[table] = { imported: imported - start.imported, skipped: skipped - start.skipped, notRestored: notRestored - start.notRestored };
     }
   } catch (caught) {
     for (const table of Object.keys(before)) tables[table] = before[table]!;
@@ -1336,7 +1357,7 @@ function restoreDemoWorkspaceBackup(payload: unknown) {
   }
   persistDemoTables();
   for (const { table, row } of added) emitTable(table as TableName, { eventType: "INSERT", new: row });
-  return { data: { imported, skipped, notRestored }, error: null };
+  return { data: { imported, skipped, notRestored, tables: perTable }, error: null };
 }
 
 /** Mirror ON DELETE SET NULL on feed_items.source_id: removed sources' leads stay, unattributed. */

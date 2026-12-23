@@ -5,6 +5,7 @@ import { useAppStore } from "../../../store/appStore";
 import { useTopics } from "../../../hooks/useTopics";
 
 const demo = vi.hoisted(() => ({ enabled: false, exit: vi.fn() }));
+const confirmSpy = vi.hoisted(() => vi.fn());
 
 vi.mock("../../../lib/supabase", async () => {
   const { mockSupabaseClient } = await import("../../mocks/supabase");
@@ -22,7 +23,7 @@ vi.mock("../../../hooks/useTopics");
 vi.mock("../../../components/ui/ConfirmDialog", () => ({
   ConfirmDialog: () => null,
   useConfirmDialog: () => ({
-    confirm: vi.fn().mockResolvedValue(true),
+    confirm: confirmSpy,
     isOpen: false,
     config: {},
   }),
@@ -83,6 +84,7 @@ describe("TopicsView", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     demo.enabled = false;
+    confirmSpy.mockResolvedValue(true);
     window.history.replaceState(null, "", "/topics");
     useAppStore.setState({
       user: { id: "test-user-id" } as any,
@@ -96,6 +98,7 @@ describe("TopicsView", () => {
       quests: [],
       createTopic: vi.fn().mockResolvedValue({ id: "new-id", name: "New Topic" }),
       updateTopic: vi.fn().mockResolvedValue(true),
+      fetchTopicById: vi.fn().mockResolvedValue("found"),
       deleteTopic: vi.fn().mockResolvedValue(true),
       upsertTopic: vi.fn().mockResolvedValue(true),
       removeTopic: vi.fn().mockResolvedValue(true),
@@ -160,6 +163,7 @@ describe("TopicsView", () => {
       loading: false,
       createTopic: mockCreateTopic,
       updateTopic: vi.fn(),
+      fetchTopicById: vi.fn(),
       deleteTopic: vi.fn(),
     });
 
@@ -191,6 +195,7 @@ describe("TopicsView", () => {
       loading: false,
       createTopic: vi.fn(),
       updateTopic: vi.fn(),
+      fetchTopicById: vi.fn(),
       deleteTopic: mockDeleteTopic,
     });
 
@@ -205,6 +210,49 @@ describe("TopicsView", () => {
     });
   });
 
+  it("confirms with the current link counts and keeps the topic when cancelled", async () => {
+    confirmSpy.mockResolvedValue(false);
+    const fetchTopicById = vi.fn(async () => {
+      useAppStore.setState({ topics: [{ ...mockTopics[0]!, user_id: "test-user-id", note_count: 3, paper_count: 2, idea_count: 1 }] });
+    });
+    const deleteTopic = vi.fn();
+    vi.mocked(useTopics).mockReturnValue({ topics: mockTopics, loading: false, fetchTopicById, deleteTopic } as unknown as ReturnType<typeof useTopics>);
+    render(<TopicsView />);
+    await act(async () => { fireEvent.click(screen.getByLabelText("Delete Machine Learning")); });
+    expect(confirmSpy).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining("links to 3 notes, 2 papers and 1 idea. The notes, papers and ideas themselves are kept."),
+    }));
+    expect(screen.getByText("Machine Learning")).toBeInTheDocument();
+    expect(deleteTopic).not.toHaveBeenCalled();
+  });
+
+  it("waits for a slow lookup before calling a linked topic unavailable", async () => {
+    let finish!: (result: "missing") => void;
+    const fetchTopicById = vi.fn(() => new Promise<"missing">((resolve) => { finish = resolve; }));
+    vi.mocked(useTopics).mockReturnValue({ topics: [], loading: false, fetchTopicById } as unknown as ReturnType<typeof useTopics>);
+    useAppStore.setState({ topics: [] });
+    window.history.replaceState(null, "", "/topics/gone");
+    render(<TopicsView />);
+    expect(fetchTopicById).toHaveBeenCalledWith("gone");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(async () => { finish("missing"); });
+    expect(screen.getByRole("alert")).toHaveTextContent("Topic unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Back to topics" }));
+    expect(window.location.pathname).toBe("/topics");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("closes a listed topic that turns out to be removed", async () => {
+    const fetchTopicById = vi.fn().mockResolvedValue("missing");
+    vi.mocked(useTopics).mockReturnValue({ topics: mockTopics, loading: false, fetchTopicById } as unknown as ReturnType<typeof useTopics>);
+    useAppStore.setState({ topics: [{ ...mockTopics[0]!, user_id: "test-user-id" }] });
+    window.history.replaceState(null, "", "/topics/topic-1");
+    await act(async () => { render(<TopicsView />); });
+    expect(screen.queryByText("Detail Machine Learning")).not.toBeInTheDocument();
+    expect(useAppStore.getState().topics).toHaveLength(0);
+    expect(screen.getByRole("alert")).toHaveTextContent("Topic unavailable");
+  });
+
   describe("pending deletion after the undo window", () => {
     const useTopicsMock = (value: unknown) =>
       vi.mocked(useTopics).mockReturnValue(value as ReturnType<typeof useTopics>);
@@ -213,12 +261,13 @@ describe("TopicsView", () => {
       loading: false,
       createTopic: vi.fn(),
       updateTopic: vi.fn(),
+      fetchTopicById: vi.fn(),
       deleteTopic,
     });
-    function setup(deleteTopic: () => Promise<boolean>) {
+    async function setup(deleteTopic: () => Promise<boolean>) {
       useTopicsMock(hook(mockTopics, deleteTopic));
       const view = render(<TopicsView />);
-      fireEvent.click(screen.getByLabelText("Delete Machine Learning"));
+      await act(async () => { fireEvent.click(screen.getByLabelText("Delete Machine Learning")); });
       expect(screen.queryByText("Machine Learning")).not.toBeInTheDocument();
       return { view, deleteTopic };
     }
@@ -228,7 +277,7 @@ describe("TopicsView", () => {
       try {
         let finish!: (ok: boolean) => void;
         const deleteTopic = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
-        const { view } = setup(deleteTopic);
+        const { view } = await setup(deleteTopic);
         await act(async () => { await vi.advanceTimersByTimeAsync(6100); });
         expect(deleteTopic).toHaveBeenCalledTimes(1);
         expect(screen.queryByText("Machine Learning")).not.toBeInTheDocument();
@@ -244,11 +293,24 @@ describe("TopicsView", () => {
       }
     });
 
+    it("keeps the undo window open when the delete function changes identity", async () => {
+      const first = vi.fn().mockResolvedValue(true);
+      const { view } = await setup(first);
+      const second = vi.fn().mockResolvedValue(true);
+      useTopicsMock(hook(mockTopics, second));
+      view.rerender(<TopicsView />);
+      expect(first).not.toHaveBeenCalled();
+      expect(second).not.toHaveBeenCalled();
+      // Leaving the view ends the window.
+      view.unmount();
+      expect(second).toHaveBeenCalledWith("topic-1");
+    });
+
     it("restores the topic only when the deletion fails", async () => {
       vi.useFakeTimers();
       try {
         let finish!: (ok: boolean) => void;
-        setup(vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; })));
+        await setup(vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; })));
         await act(async () => { await vi.advanceTimersByTimeAsync(6100); });
         expect(screen.queryByText("Machine Learning")).not.toBeInTheDocument();
         await act(async () => { finish(false); });

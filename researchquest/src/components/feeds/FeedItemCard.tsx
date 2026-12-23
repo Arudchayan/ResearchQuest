@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileText,
   Newspaper,
+  Pin,
   Sparkles,
   Undo2,
 } from "lucide-react";
@@ -16,6 +17,9 @@ import type { FeedItem, FeedItemType, FeedPromoteTarget } from "../../types/data
 import type { FeedDestination } from "../../lib/feedPromotions";
 import type { FeedSourceAttribution } from "../../utils/feedSources";
 import { isValidUrl } from "../../utils/security";
+import { feedLeadDomId } from "../../hooks/useFeedPlace";
+import { isSnoozed } from "../../lib/feedFilters";
+import { DISMISS_REASONS, feedIntakeLabel } from "../../lib/feedTriage";
 
 const TYPE_LABELS: Record<FeedItemType, string> = {
   paper: "Paper",
@@ -133,25 +137,48 @@ function FeedSummary({ compact, summary }: { compact: boolean; summary: string }
 
 function FeedSourceAttributionLine({
   attribution,
+  intake,
 }: {
   attribution?: FeedSourceAttribution;
+  intake: string | null;
 }) {
-  if (!attribution) return null;
+  if (!attribution && !intake) return null;
   return (
     <p
       className="text-caption text-text-tertiary"
-      data-source-state={attribution.state}
+      data-source-state={attribution?.state}
     >
-      Source:{" "}
-      <span
-        className={cn(
-          "font-medium",
-          attribution.state === "known" ? "text-text-secondary" : "italic",
-        )}
-      >
-        {attribution.label}
-      </span>
+      {attribution && (
+        <>
+          Source:{" "}
+          <span
+            className={cn(
+              "font-medium",
+              attribution.state === "known" ? "text-text-secondary" : "italic",
+            )}
+          >
+            {attribution.label}
+          </span>
+        </>
+      )}
+      {intake && `${attribution ? " · " : ""}${intake}`}
     </p>
+  );
+}
+
+/** What the owner recorded about the lead, shown before any decision on it. */
+function FeedTriageLines({ item }: { item: FeedItem }) {
+  const reason = item.status === "archived" && item.dismiss_reason;
+  const snoozed = isSnoozed(item);
+  if (!reason && !snoozed && !item.triage_note) return null;
+  return (
+    <div className="space-y-1 text-caption text-text-secondary">
+      {reason && <p>Dismissed: {DISMISS_REASONS[reason]}</p>}
+      {snoozed && <p>Snoozed until {formatFeedDate(`${item.snoozed_until}T00:00:00`)}</p>}
+      {item.triage_note && (
+        <p className="line-clamp-4 whitespace-pre-line wrap-break-word">My note: {item.triage_note}</p>
+      )}
+    </div>
   );
 }
 
@@ -264,6 +291,47 @@ function FeedRestoreButton({
   );
 }
 
+function FeedPinButton({ item, onPin }: { item: FeedItem; onPin?: ((item: FeedItem) => void) | undefined }) {
+  if (!onPin) return null;
+  return (
+    <button
+      type="button"
+      // Not disabled while saving: that would drop keyboard focus.
+      onClick={() => onPin(item)}
+      aria-pressed={!!item.pinned_at}
+      aria-label={`Pin ${item.title}`}
+      title={item.pinned_at ? "Unpin" : "Pin"}
+      className="-m-2 shrink-0 rounded-control p-2 text-text-tertiary hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+    >
+      <Pin className={cn("h-4 w-4", item.pinned_at && "fill-current text-primary-500")} aria-hidden="true" />
+    </button>
+  );
+}
+
+function FeedDetailsButton({
+  item,
+  disabled,
+  onDetails,
+}: {
+  item: FeedItem;
+  disabled: boolean;
+  onDetails?: ((item: FeedItem) => void) | undefined;
+}) {
+  if (!onDetails) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => onDetails(item)}
+      disabled={disabled}
+      aria-haspopup="dialog"
+      aria-label={`Triage details for ${item.title}`}
+      className="rounded-md px-1 text-caption font-medium text-text-secondary underline underline-offset-4 hover:text-text-primary disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+    >
+      Details
+    </button>
+  );
+}
+
 interface FeedItemCardProps {
   item: FeedItem;
   compact?: boolean;
@@ -277,6 +345,9 @@ interface FeedItemCardProps {
     itemId: string,
     target: FeedPromoteTarget,
   ) => void | Promise<unknown>;
+  /** Present when the database can store pins, notes and snooze. */
+  onPin?: (item: FeedItem) => void;
+  onDetails?: (item: FeedItem) => void;
   className?: string;
 }
 
@@ -290,9 +361,12 @@ export function FeedItemCard({
   onRestore,
   onMarkTriaged,
   onPromote,
+  onPin,
+  onDetails,
   className,
 }: FeedItemCardProps) {
   const isBusy = actionItemId === item.id;
+  const titleId = useId();
   const dateLabel = formatFeedDate(item.published_at ?? item.created_at);
   const isArchived = item.status === "archived";
   const isPromoted = item.status === "promoted";
@@ -300,22 +374,26 @@ export function FeedItemCard({
 
   return (
     <article
+      id={feedLeadDomId(item.id)}
+      data-feed-lead={item.id}
+      tabIndex={-1}
+      aria-labelledby={titleId}
       className={cn(
-        "surface-card p-4",
+        "surface-card p-4 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus",
         compact && "p-3",
         className,
       )}
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-2">
+        <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`status-chip ${TYPE_CHIP_STYLES[item.type]}`}
+              className={`status-chip inline-flex items-center gap-1 ${TYPE_CHIP_STYLES[item.type]}`}
             >
               <FeedTypeIcon type={item.type} />
               {TYPE_LABELS[item.type]}
             </span>
-            <span className={`status-chip ${STATUS_CHIP_STYLES[item.status] ?? STATUS_CHIP_STYLES.new}`}>
+            <span className={`status-chip inline-flex items-center gap-1 ${STATUS_CHIP_STYLES[item.status] ?? STATUS_CHIP_STYLES.new}`}>
               {item.status}
             </span>
             {dateLabel && (
@@ -323,12 +401,13 @@ export function FeedItemCard({
                 className="text-caption text-text-tertiary"
                 dateTime={item.published_at ?? item.created_at}
               >
-                {dateLabel}
+                {item.published_at ? "Published" : "Received"} {dateLabel}
               </time>
             )}
           </div>
 
           <h3
+            id={titleId}
             className={cn(
               "font-serif font-semibold text-text-primary",
               compact ? "line-clamp-2 text-small" : "text-lg leading-snug",
@@ -339,11 +418,13 @@ export function FeedItemCard({
 
           {item.summary && <FeedSummary compact={compact} summary={item.summary} />}
 
-          <FeedSourceAttributionLine attribution={sourceAttribution} />
+          <FeedSourceAttributionLine attribution={sourceAttribution} intake={feedIntakeLabel(item)} />
+          <FeedTriageLines item={item} />
 
           <FeedSourceLink compact={compact} url={item.url} />
           <FeedDestinationLine destination={destination} title={item.title} />
         </div>
+        <FeedPinButton item={item} onPin={onPin} />
       </div>
 
         <div
@@ -386,6 +467,7 @@ export function FeedItemCard({
             ))}
           </div>
         )}
+        <FeedDetailsButton item={item} disabled={isBusy} onDetails={onDetails} />
       </div>
     </article>
   );
