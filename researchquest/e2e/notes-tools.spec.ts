@@ -114,6 +114,16 @@ test("a note link picked by title opens the target, and its backlink opens the c
   await page.keyboard.press("Enter");
   await page.waitForURL((url) => url.pathname === target);
 
+  // Renaming the target and reloading the source leaves the link working.
+  const title = page.getByRole("textbox", { name: "Note title" });
+  await title.fill("Sampling protocol");
+  await page.waitForTimeout(1500);
+  await page.goto(source);
+  await page.getByRole("link", { name: "Sampling plan", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL((url) => url.pathname === target);
+  await expect(title).toHaveValue("Sampling protocol");
+
   await press(page, "Open context panel");
   const passage = page.getByRole("link", { name: /^Open passage in Review: We follow this/ });
   await passage.focus();
