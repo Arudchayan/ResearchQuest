@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import { useAppStore } from "../store/appStore";
+import { hasSnapshot } from "../store/shellStore";
+import { abortable, RowContractError, withDeadline } from "../lib/boundedRead";
+import { describeReadFailure } from "../lib/readFailure";
 import { awardXP, XP_REWARDS } from "../utils/gamification";
 import { todayKey } from "../utils/time";
 import { isLiveQuest as isLive, useQuestFailures } from "../lib/topicQuests";
@@ -125,10 +128,6 @@ function isTopicRow(value: unknown): value is TopicRow {
     typeof record["created_at"] === "string" &&
     typeof record["updated_at"] === "string"
   );
-}
-
-function isTopicRowArray(value: unknown): value is TopicRow[] {
-  return Array.isArray(value) && value.every(isTopicRow);
 }
 
 function mapQuestRow(row: TopicQuestRow): TopicQuestWithTopic {
@@ -264,14 +263,23 @@ export function useTopics(
       const generation = ++topicFetchGeneration.current;
       const requestUserId = userId;
 
-      setLoading(true);
-      setTopicsLoading(true);
+      // Only a list with nothing to show is loading; otherwise this is a refresh.
+      const firstLoad = !hasSnapshot(useAppStore.getState().dataSyncStatus.topics) &&
+        currentTopics[0]?.user_id !== userId;
+      setLoading(firstLoad);
+      setTopicsLoading(firstLoad);
       useAppStore.getState().beginDataSync("topics");
-      const { data, error: fetchError } = await supabase
-        .from("topics")
-        .select(TOPIC_SELECT)
-        .eq("user_id", userId)
-        .order("updated_at", { ascending: false });
+      let data: unknown;
+      let fetchError: unknown;
+      try {
+        ({ data, error: fetchError } = await withDeadline((signal) => abortable(supabase
+          .from("topics")
+          .select(TOPIC_SELECT)
+          .eq("user_id", userId)
+          .order("updated_at", { ascending: false }), signal)));
+      } catch (thrown) {
+        fetchError = thrown;
+      }
 
       if (
         generation !== topicFetchGeneration.current ||
@@ -281,32 +289,30 @@ export function useTopics(
         return;
       }
 
+      const rows = Array.isArray(data) ? data.filter(isTopicRow) : [];
+      if (!fetchError && data != null && (!Array.isArray(data) || rows.length !== data.length)) {
+        fetchError = new RowContractError(rows);
+        rows.forEach((row) => upsertTopic(mapTopicRow(row)));
+      }
+
       if (fetchError) {
-        logger.error(
-          "Failed to fetch topics:",
-          fetchError.message || "Unknown error",
-        );
-        setError(fetchError.message);
-        setDataSyncError("topics", fetchError.message);
-      } else if (isTopicRowArray(data)) {
-        const rows: TopicRow[] = data;
+        logger.error("Failed to fetch topics:", fetchError);
+        const [message, kind] = describeReadFailure("topics", fetchError);
+        setError(message);
+        setDataSyncError("topics", message, kind);
+      } else {
         const mapped = rows.map((row) => mapTopicRow(row));
         setTopics(mapped);
         fetchedUsers.add(userId);
         setError(null);
         useAppStore.getState().markDataSynced("topics");
         void adoptLocalKinds(userId, mapped);
-      } else {
-        setTopics([]);
-        fetchedUsers.add(userId);
-        setError(null);
-        useAppStore.getState().markDataSynced("topics");
       }
 
       setLoading(false);
       setTopicsLoading(false);
     },
-    [owner, setTopics, setTopicsLoading, setDataSyncError, userId],
+    [owner, setTopics, upsertTopic, setTopicsLoading, setDataSyncError, userId],
   );
 
   const fetchTopicById = useCallback(

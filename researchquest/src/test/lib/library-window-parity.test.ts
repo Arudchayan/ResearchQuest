@@ -21,16 +21,17 @@ const root = "https://local.invalid";
 const wanted = Array.from({ length: 102 }, (_, index) =>
   `row-${String(index + 1).padStart(3, "0")}`,
 );
-type FixtureRow = { id: string; user_id: string; updated_at: string };
+type FixtureRow = { id: string; user_id: string; updated_at: string; title: string };
 const own: FixtureRow[] = wanted.map((id, i) => ({
   id,
   user_id: owner,
+  title: id,
   // Four records have the same timestamp where the two pages meet.
   updated_at: new Date(Date.UTC(2026, 0, 1) - Math.min(i, 98) * 1_000).toISOString(),
 }));
 const foreign: FixtureRow[] = [
-  { id: "foreign-new", user_id: "other", updated_at: "2027-01-01T00:00:00Z" },
-  { id: "foreign-tie", user_id: "other", updated_at: own[98].updated_at },
+  { id: "foreign-new", title: "Foreign", user_id: "other", updated_at: "2027-01-01T00:00:00Z" },
+  { id: "foreign-tie", title: "Foreign", user_id: "other", updated_at: own[98].updated_at },
 ];
 
 function fixtureQuery(input: FixtureRow[]) {

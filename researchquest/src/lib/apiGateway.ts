@@ -10,8 +10,9 @@
  * needs, so routing it would zero out topic counts.
  *
  * Resilience contract:
- * - Gateway transport/server failures (network error, 5xx, unconfigured
- *   gateway) fall back to the direct Supabase read silently (logged only).
+ * - Gateway transport/server failures (network error, deadline, 5xx,
+ *   malformed rows, unconfigured gateway) fall back to the direct Supabase
+ *   read silently (logged only).
  * - Client errors (4xx — validation/auth) are surfaced, never masked by
  *   fallback, so bad requests stay visible.
  * - Demo mode skips the gateway entirely and reads direct (demoSupabase).
@@ -19,6 +20,7 @@
  * Zustand remains the single UI-state owner; this module only fetches rows.
  */
 
+import { isValidRow, withDeadline } from "./boundedRead";
 import { libraryContinuationFilter, type LibraryContinuation } from "./libraryContinuation";
 import { supabase } from "./supabase";
 import type { Paper } from "../types/database";
@@ -147,12 +149,13 @@ function extractGatewayError(body: unknown, status: number): {
   return { code: "GATEWAY_ERROR", message: `Gateway request failed (${status})` };
 }
 
-function extractDataArray<T>(body: unknown): T[] {
+function extractDataArray<T>(resource: GatewayListResource, body: unknown): T[] {
   if (
     typeof body === "object" &&
     body !== null &&
     "data" in body &&
-    Array.isArray((body as { data: unknown }).data)
+    Array.isArray((body as { data: unknown }).data) &&
+    (body as { data: unknown[] }).data.every((row) => isValidRow(resource, row))
   ) {
     return (body as { data: T[] }).data;
   }
@@ -197,49 +200,52 @@ export async function listViaGateway<T>(
   const limit = clampGatewayLimit(opts.limit);
   const offset = clampGatewayOffset(opts.offset);
 
-  let accessToken = opts.accessToken;
-  if (accessToken === undefined) {
-    try {
-      const { data } = await supabase.auth.getSession();
-      accessToken = data.session?.access_token ?? null;
-    } catch {
-      accessToken = null;
-    }
-  }
-
   const url = `${baseUrl}/${resource}?limit=${limit}&offset=${offset}`;
-  let response: Response;
-  try {
-    response = await (opts.fetchFn ?? fetch)(url, {
-      headers: {
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        "Content-Type": "application/json",
-      },
-    });
-  } catch (error) {
-    throw new GatewayError(
-      error instanceof Error ? error.message : "Gateway request failed",
-      { status: 0, code: "GATEWAY_UNAVAILABLE" },
-    );
-  }
+  return withDeadline(async (signal) => {
+    let accessToken = opts.accessToken;
+    if (accessToken === undefined) {
+      try {
+        const { data } = await supabase.auth.getSession();
+        accessToken = data.session?.access_token ?? null;
+      } catch {
+        accessToken = null;
+      }
+    }
 
-  let body: unknown = null;
-  try {
-    body = await response.json();
-  } catch {
-    body = null;
-  }
+    let response: Response;
+    try {
+      response = await (opts.fetchFn ?? fetch)(url, {
+        signal,
+        headers: {
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+          "Content-Type": "application/json",
+        },
+      });
+    } catch (error) {
+      throw new GatewayError(
+        error instanceof Error ? error.message : "Gateway request failed",
+        { status: 0, code: "GATEWAY_UNAVAILABLE" },
+      );
+    }
 
-  if (!response.ok) {
-    const { code, message } = extractGatewayError(body, response.status);
-    throw new GatewayError(message, {
-      status: response.status,
-      code,
-      retryAfterMs: parseRetryAfterMs(response),
-    });
-  }
+    let body: unknown = null;
+    try {
+      body = await response.json();
+    } catch {
+      body = null;
+    }
 
-  return { data: extractDataArray<T>(body) };
+    if (!response.ok) {
+      const { code, message } = extractGatewayError(body, response.status);
+      throw new GatewayError(message, {
+        status: response.status,
+        code,
+        retryAfterMs: parseRetryAfterMs(response),
+      });
+    }
+
+    return { data: extractDataArray<T>(resource, body) };
+  });
 }
 
 export type ListSource = "gateway" | "direct";

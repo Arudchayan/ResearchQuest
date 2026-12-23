@@ -67,18 +67,21 @@ describe("useDataSync sync errors", () => {
     renderHook(() => useDataSync("user-1"));
 
     await waitFor(() => {
-      expect(useAppStore.getState().dataSyncErrors).toEqual({
+      expect(useAppStore.getState().dataSyncErrors).toMatchObject({
         notes: {
-          message: "notes unavailable",
+          message: "Failed to load notes.",
           resource: "notes",
+          kind: "unknown",
         },
         papers: {
-          message: "papers unavailable",
+          message: "Failed to load papers.",
           resource: "papers",
+          kind: "unknown",
         },
         ideas: {
-          message: "ideas unavailable",
+          message: "Failed to load ideas.",
           resource: "ideas",
+          kind: "unknown",
         },
       });
     });
@@ -359,7 +362,7 @@ test("retries an older page, then follows a moved first-page boundary without lo
     useAppStore.getState().setSelectedNote(draft);
   });
   await act(() => control()!.loadOlder());
-  expect(control()?.error).toBe("Older page unavailable");
+  expect(control()?.error).toBe("Couldn't load older notes.");
   await act(() => control()!.loadOlder());
   expect(control()?.done).toBe(true);
   expect(useAppStore.getState().notes).toEqual([...firstPage, older, linked]);

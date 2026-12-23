@@ -21,6 +21,9 @@ import type { Note, Paper, Idea } from "../types/database";
 const LIBRARY_RESOURCES = ["notes", "papers", "ideas"] as const;
 type LibraryResource = (typeof LIBRARY_RESOURCES)[number];
 
+/** Whose reads the shell's sync status describes; outlives a signed-out unmount. */
+let statusOwner: string | undefined;
+
 /** Owns the library lists, their realtime subscriptions, and today's aggregates. */
 export function useDataSync(userId: string | undefined) {
   const previousOwner = useRef<string | undefined>(undefined);
@@ -58,6 +61,9 @@ export function useDataSync(userId: string | undefined) {
       clearDataSyncErrors();
       useActivityStore.setState({ snapshot: null });
     };
+    // Another account's successful reads must not count as this one's snapshot.
+    if (statusOwner !== userId) clearDataSyncErrors();
+    statusOwner = userId;
     if (!userId || changedOwner || isKnownDeletedAccount(userId)) clearWorkspace();
     if (!userId || isKnownDeletedAccount(userId)) return;
     useActivityStore.setState({ snapshot: null });
