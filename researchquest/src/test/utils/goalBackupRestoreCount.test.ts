@@ -56,7 +56,7 @@ afterEach(resetDemoTablesToSeed);
 it("reports only the row inserted for the destination, and leaves unseen collisions neutral", async () => {
   await demoSupabase.from("research_goals").insert(makeGoal(id1, A, "Source-owned existing record"));
   const result = await importData(file(makeGoal(id1.toUpperCase(), A, "Unseen conflict"), makeGoal(id2, A, "New destination goal")), B);
-  expect(result).toEqual({ success: true, imported: 1, skipped: 0, notRestored: 1 });
+  expect(result).toEqual({ success: true, imported: 1, skipped: 0, notRestored: 1, tables: expect.any(Object) });
   expect(await owned(B)).toEqual([{ id: id2, title: "New destination goal" }]);
   expect(await owned(A)).toEqual([{ id: id1, title: "Source-owned existing record" }]);
   expect(toast.warning).toHaveBeenCalledWith(
@@ -70,8 +70,8 @@ it("counts a racing destination insert as preserved, not imported", async () => 
     await demoSupabase.from("research_goals").insert(makeGoal(id1, B, "Newer destination title"));
   });
   const original = file(makeGoal(id1, A, "Older backup title"));
-  expect(await importData(original, B)).toEqual({ success: true, imported: 0, skipped: 1 });
+  expect(await importData(original, B)).toEqual({ success: true, imported: 0, skipped: 1, tables: expect.any(Object) });
   expect(await owned(B)).toEqual([{ id: id1, title: "Newer destination title" }]);
-  expect(await importData(original, B)).toEqual({ success: true, imported: 0, skipped: 1 });
+  expect(await importData(original, B)).toEqual({ success: true, imported: 0, skipped: 1, tables: expect.any(Object) });
   expect(toast.warning).not.toHaveBeenCalled();
 });

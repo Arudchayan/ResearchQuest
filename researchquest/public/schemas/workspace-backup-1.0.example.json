@@ -1,0 +1,163 @@
+{
+ "metadata": {
+  "version": "1.0",
+  "timestamp": "2026-01-01T00:00:00.000Z",
+  "appName": "ResearchQuest",
+  "consistency": "verified",
+  "manifest": {
+   "notes": {
+    "included": true,
+    "count": 1
+   },
+   "papers": {
+    "included": true,
+    "count": 1
+   },
+   "ideas": {
+    "included": true,
+    "count": 1
+   },
+   "tasks": {
+    "included": true,
+    "count": 1
+   },
+   "topics": {
+    "included": true,
+    "count": 1
+   },
+   "researchGoals": {
+    "included": true,
+    "count": 1
+   }
+  }
+ },
+ "user": {
+  "id": "00000000-0000-4000-8000-000000000001"
+ },
+ "notes": [
+  {
+   "id": "00000000-0000-4000-8000-000000000002",
+   "user_id": "00000000-0000-4000-8000-000000000001",
+   "title": "Example note",
+   "markdown_body": "# Example",
+   "tags": [
+    "method"
+   ],
+   "archived_at": null,
+   "created_at": "2026-01-01T00:00:00.000Z",
+   "updated_at": "2026-01-01T00:00:00.000Z"
+  }
+ ],
+ "papers": [
+  {
+   "id": "00000000-0000-4000-8000-000000000003",
+   "user_id": "00000000-0000-4000-8000-000000000001",
+   "title": "Example paper",
+   "authors": [
+    "A. Author"
+   ],
+   "status": "to_read",
+   "created_at": "2026-01-01T00:00:00.000Z",
+   "updated_at": "2026-01-01T00:00:00.000Z"
+  }
+ ],
+ "ideas": [
+  {
+   "id": "00000000-0000-4000-8000-000000000004",
+   "user_id": "00000000-0000-4000-8000-000000000001",
+   "title": "Example idea",
+   "description": "",
+   "stage": "exploring",
+   "created_at": "2026-01-01T00:00:00.000Z",
+   "updated_at": "2026-01-01T00:00:00.000Z"
+  }
+ ],
+ "tasks": [
+  {
+   "id": "00000000-0000-4000-8000-000000000005",
+   "user_id": "00000000-0000-4000-8000-000000000001",
+   "title": "Example task",
+   "priority": "medium",
+   "completed": false,
+   "subtasks": [
+    {
+     "id": "00000000-0000-4000-8000-000000000012",
+     "title": "Step",
+     "done": false
+    }
+   ],
+   "source_idea_id": "00000000-0000-4000-8000-000000000004",
+   "created_at": "2026-01-01T00:00:00.000Z",
+   "updated_at": "2026-01-01T00:00:00.000Z"
+  }
+ ],
+ "topics": [
+  {
+   "id": "00000000-0000-4000-8000-000000000006",
+   "user_id": "00000000-0000-4000-8000-000000000001",
+   "name": "Example topic",
+   "description": "",
+   "kind": "research",
+   "created_at": "2026-01-01T00:00:00.000Z",
+   "updated_at": "2026-01-01T00:00:00.000Z"
+  }
+ ],
+ "topicNotes": [
+  {
+   "id": "00000000-0000-4000-8000-000000000007",
+   "user_id": "00000000-0000-4000-8000-000000000001",
+   "topic_id": "00000000-0000-4000-8000-000000000006",
+   "note_id": "00000000-0000-4000-8000-000000000002",
+   "created_at": "2026-01-01T00:00:00.000Z",
+   "updated_at": "2026-01-01T00:00:00.000Z"
+  }
+ ],
+ "topicPapers": [
+  {
+   "id": "00000000-0000-4000-8000-000000000008",
+   "user_id": "00000000-0000-4000-8000-000000000001",
+   "topic_id": "00000000-0000-4000-8000-000000000006",
+   "paper_id": "00000000-0000-4000-8000-000000000003",
+   "created_at": "2026-01-01T00:00:00.000Z",
+   "updated_at": "2026-01-01T00:00:00.000Z"
+  }
+ ],
+ "topicIdeas": [
+  {
+   "id": "00000000-0000-4000-8000-000000000009",
+   "user_id": "00000000-0000-4000-8000-000000000001",
+   "topic_id": "00000000-0000-4000-8000-000000000006",
+   "idea_id": "00000000-0000-4000-8000-000000000004",
+   "created_at": "2026-01-01T00:00:00.000Z",
+   "updated_at": "2026-01-01T00:00:00.000Z"
+  }
+ ],
+ "topicQuests": [
+  {
+   "id": "00000000-0000-4000-8000-000000000010",
+   "user_id": "00000000-0000-4000-8000-000000000001",
+   "topic_id": "00000000-0000-4000-8000-000000000006",
+   "objective": "Review three papers",
+   "target_count": 3,
+   "progress_count": 1,
+   "status": "active",
+   "created_at": "2026-01-01T00:00:00.000Z",
+   "updated_at": "2026-01-01T00:00:00.000Z"
+  }
+ ],
+ "researchGoals": [
+  {
+   "id": "00000000-0000-4000-8000-000000000011",
+   "user_id": "00000000-0000-4000-8000-000000000001",
+   "title": "Example goal",
+   "description": null,
+   "target_date": null,
+   "target_value": 10,
+   "progress": 2,
+   "progress_source": "manual",
+   "status": "active",
+   "created_at": "2026-01-01T00:00:00.000Z",
+   "updated_at": "2026-01-01T00:00:00.000Z"
+  }
+ ]
+}
