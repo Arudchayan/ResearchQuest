@@ -1,11 +1,11 @@
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { Search as SearchIcon, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { atlasCourseLabel } from "./savedLessonLink";
 import type { TaskFilters } from "./taskFilters";
 import type { TaskGrouping } from "./taskGroups";
-import { projectLabel } from "./taskProjects";
+import { projectLabel, projectOptionLabels } from "./taskProjects";
 import { CATEGORIES, INBOX_FILTER, PRIORITIES } from "./taskTypes";
 import type { CategoryFilter, SortOption, TaskFilter } from "./taskTypes";
 
@@ -52,6 +52,7 @@ interface TaskToolbarProps {
 
 export function TaskToolbar({ filters, onChange, projectIds, projectNames, courseCounts, sort, onSortChange, groupBy, onGroupByChange, compact, onCompactChange, onReset }: TaskToolbarProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const optionLabels = useMemo(() => projectOptionLabels(projectNames), [projectNames]);
   // A remembered choice that no task uses now stays listed, so the control never misreports it.
   const projects = filters.project === "all" || projectIds.includes(filters.project) ? projectIds : [...projectIds, filters.project];
   const courses = filters.course === "all" || courseCounts.some(([slug]) => slug === filters.course)
@@ -133,7 +134,7 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
                 <option value="all">All projects</option>
                 {projects.map((id) => (
                   <option key={id} value={id}>
-                    {projectLabel(projectNames, id)}
+                    {projectLabel(optionLabels, id)}
                   </option>
                 ))}
               </select>
