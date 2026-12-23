@@ -5,7 +5,9 @@ import {
   CONNECTED_KINDS,
   PAGE_SIZE,
   PREVIEW_SIZE,
+  clearOtherStartingPoints,
   fetchLinkPage,
+  fetchStartingPaperId,
   fetchTopicPaperReferences,
   updateTopicLink,
   type ConnectedItem,
@@ -123,15 +125,29 @@ function useLinkWrites({ topicId, userId, scopeRef, stateRef, patch, reload }: L
       const next: LinkMeta = { ...previous[itemId] };
       if (change.role !== undefined) next.role = change.role ?? undefined;
       if (change.memo !== undefined) next.memo = change.memo ?? undefined;
-      patch(requestScope, "papers", { meta: { ...previous, [itemId]: next } });
+      const meta = { ...previous, [itemId]: next };
+      patch(requestScope, "papers", { meta });
       try {
         await updateTopicLink("papers", topicId, itemId, userId, change);
-        return true;
       } catch (error) {
         patch(requestScope, "papers", { meta: previous });
         toast.error(messageOf(error));
         return false;
       }
+      if (change.role === "starting_point") {
+        try {
+          const cleared = await clearOtherStartingPoints(topicId, itemId, userId);
+          if (cleared.length > 0) {
+            const without = { ...meta };
+            for (const id of cleared) without[id] = { ...without[id], role: undefined };
+            patch(requestScope, "papers", { meta: without });
+            toast.info("The starting point moved to this paper.");
+          }
+        } catch (error) {
+          toast.error(messageOf(error));
+        }
+      }
+      return true;
     },
     [patch, scopeRef, stateRef, topicId, userId],
   );
@@ -203,6 +219,17 @@ export function useTopicConnectedWork({ topicId, userId, counts }: Options) {
         const seen = new Set(items.map((item) => item.id));
         items.push(...page.items.filter((item) => !seen.has(item.id)));
         if (page.items.length === 0 || items.length >= total) break;
+      }
+      if (items.length < total) {
+        // Pins can fill the page, hiding the newest link; the starting paper
+        // can be anywhere.
+        if (items.every((item) => meta[item.id]?.pinnedAt)) {
+          Object.assign(meta, (await fetchLinkPage(kind, topicId, 0, 1, false)).meta);
+        }
+        if (kind === "papers" && !Object.values(meta).some((link) => link.role === "starting_point")) {
+          const start = await fetchStartingPaperId(topicId);
+          if (start) meta[start] = { ...meta[start], role: "starting_point" };
+        }
       }
       return { items, total, meta, extended };
     },
