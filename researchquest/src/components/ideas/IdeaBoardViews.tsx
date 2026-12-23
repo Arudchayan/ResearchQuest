@@ -41,6 +41,7 @@ function IdeaRow({
               onClick={() => setSelectedIdea(idea)}
               className="rounded text-left underline-offset-4 hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
               aria-label={`Open idea: ${idea.title || "Untitled"}`}
+              data-idea-card={idea.id}
             >
               {idea.title ? highlightMatch(idea.title, searchQuery) : "Untitled"}
             </button>

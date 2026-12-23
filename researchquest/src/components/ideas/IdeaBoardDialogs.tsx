@@ -37,7 +37,11 @@ export function IdeaBoardDetails({
       {selectedIdea && (
         <Dialog.Content
           aria-describedby={undefined}
-          onEscapeKeyDown={() => setSelectedIdea(null)}
+          onEscapeKeyDown={(event) => {
+            // The close may be held back by the unsaved-edits question.
+            event.preventDefault();
+            setSelectedIdea(null);
+          }}
           onOpenAutoFocus={() => {
             // Non-modal Radix dialogs don't guarantee focus placement;
             // remember the opener so close can restore it.
@@ -91,6 +95,7 @@ export function IdeaBoardDetails({
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4">
             <IdeaDetailView
+              key={selectedIdea.id}
               idea={selectedIdea}
               onUpdate={updateIdea}
               onDelete={handleDeleteWithUndo}
