@@ -8,6 +8,9 @@ import { hasSnapshot } from "../store/shellStore";
 import { abortable, RowContractError, withDeadline } from "../lib/boundedRead";
 import { describeReadFailure } from "../lib/readFailure";
 import { awardXP, XP_REWARDS } from "../utils/gamification";
+import { todayKey } from "../utils/time";
+import { isLiveQuest as isLive, useQuestFailures } from "../lib/topicQuests";
+import { useLocalDayKey } from "./useLocalDayKey";
 import type {
   TopicWithCounts,
   TopicEntityType,
@@ -55,6 +58,14 @@ const fetchedUsers = new Set<string>();
 // Users with an auto review-quest insert currently awaiting the server.
 const questInsertsInFlight = new Set<string>();
 let importRefreshVersion = 0;
+
+// Every mounted instance holds its own quest list; new suggestions go to all.
+const questListeners = new Set<(quest: TopicQuestWithTopic) => void>();
+
+/** One review suggestion at a time across tabs, where the browser can lock. */
+function exclusively(name: string, run: () => Promise<void>): Promise<void> {
+  return navigator.locks ? navigator.locks.request(name, run) : run();
+}
 
 export function resetTopicsCache() {
   fetchedUsers.clear();
@@ -155,10 +166,11 @@ function applyQuestProgress(quests: TopicQuestWithTopic[], incoming: TopicQuestW
   return quests.map(q => q === current ? incoming : q);
 }
 
+/** `due_date` is a calendar day on the user's device, never a UTC instant. */
 function getDueDate(daysAhead: number): string {
   const date = new Date();
   date.setDate(date.getDate() + daysAhead);
-  return date.toISOString().split("T")[0]!;
+  return todayKey(date);
 }
 
 export interface UseTopicsOptions {
@@ -368,8 +380,7 @@ export function useTopics(
     if (questsReadFor !== userId) return;
     // One insertion at a time per user, across every mounted useTopics.
     if (questInsertsInFlight.has(userId)) return;
-    const existingActive = quests.find((quest) => quest.status === "active");
-    if (existingActive) return;
+    if (quests.some(isLive)) return;
 
     const sortedTopics = [...topics].sort((a, b) =>
       // Optimization: Use direct string comparison for ISO dates
@@ -379,35 +390,49 @@ export function useTopics(
     if (!targetTopic) return;
     const objective = `Review and enrich "${targetTopic.name}"`;
     questInsertsInFlight.add(userId);
-    let data;
-    let insertError;
     try {
-      ({ data, error: insertError } = await supabase
-        .from("topic_quests")
-        .insert({
-          user_id: userId,
-          topic_id: targetTopic.id,
-          objective,
-          target_count: 1,
-          due_date: getDueDate(3),
-        })
-        .select(QUEST_SELECT)
-        .single());
+      await exclusively(`rq-topic-quest-${userId}`, async () => {
+        // This list may be old: another tab can have added one since.
+        const stored = await supabase
+          .from("topic_quests")
+          .select(QUEST_SELECT)
+          .eq("user_id", userId)
+          .eq("status", "active");
+        let data: unknown = ((stored.data ?? []) as TopicQuestRow[]).find(isLive);
+        let insertError = stored.error;
+        if (!data && !insertError) {
+          ({ data, error: insertError } = await supabase
+            .from("topic_quests")
+            .insert({
+              user_id: userId,
+              topic_id: targetTopic.id,
+              objective,
+              target_count: 1,
+              due_date: getDueDate(3),
+              // Said here as well as by the column defaults: a row read back
+              // without them is not live, and would be suggested over and over.
+              progress_count: 0,
+              status: "active",
+            })
+            .select(QUEST_SELECT)
+            .single());
+        }
+
+        if (insertError) {
+          logger.error(
+            "Failed to create topic quest:",
+            insertError.message || "Unknown error",
+          );
+          return;
+        }
+
+        if (data) {
+          const quest = mapQuestRow(data as TopicQuestRow);
+          questListeners.forEach((add) => add(quest));
+        }
+      });
     } finally {
       questInsertsInFlight.delete(userId);
-    }
-
-    if (insertError) {
-      logger.error(
-        "Failed to create topic quest:",
-        insertError.message || "Unknown error",
-      );
-      return;
-    }
-
-    if (data) {
-      const quest = mapQuestRow(data as TopicQuestRow);
-      setQuests((prev) => [quest, ...prev]);
     }
   }, [owner, quests, questsReadFor, topics, userId]);
 
@@ -433,9 +458,22 @@ export function useTopics(
   }, [fetchQuests]);
 
   useEffect(() => {
+    const add = (quest: TopicQuestWithTopic) => {
+      if (quest.user_id !== userId) return;
+      setQuests((prev) => (prev.some((q) => q.id === quest.id) ? prev : [quest, ...prev]));
+    };
+    questListeners.add(add);
+    return () => {
+      questListeners.delete(add);
+    };
+  }, [userId]);
+
+  // `today` re-runs this at local midnight, when the last suggestion can lapse.
+  const today = useLocalDayKey();
+  useEffect(() => {
     if (!owner) return;
     void ensureActiveQuest();
-  }, [ensureActiveQuest, owner]);
+  }, [ensureActiveQuest, owner, today]);
 
   const createTopic = useCallback(
     async (topicData: { name: string; description?: string; kind?: TopicKind }) => {
@@ -513,7 +551,7 @@ export function useTopics(
     async (topicId: string) => {
       if (!userId) return;
       const active = quests.find(
-        (quest) => quest.topic_id === topicId && quest.status === "active",
+        (quest) => quest.topic_id === topicId && isLive(quest),
       );
       if (!active) return;
       // Compare-and-set on the progress we read: a concurrent increment from
@@ -522,8 +560,36 @@ export function useTopics(
       let base: TopicQuestWithTopic = active;
       let data: unknown = null;
       let nextStatus = base.status;
+      const failedFrom = useQuestFailures.getState()[active.id];
+      const settle = (failed?: number) =>
+        useQuestFailures.setState({ [active.id]: failed });
+      const fail = (error: { message?: string } | null) => {
+        logger.error("Failed to update quest progress:", error?.message || "Unknown error");
+        settle(failedFrom ?? base.progress_count);
+      };
+      const reread = async () => {
+        const { data: fresh, error } = await supabase
+          .from("topic_quests")
+          .select(QUEST_SELECT)
+          .eq("id", active.id)
+          .maybeSingle();
+        if (error || !fresh) {
+          fail(error);
+          return false;
+        }
+        const quest = mapQuestRow(fresh as TopicQuestRow);
+        base = quest;
+        setQuests((prev) => applyQuestProgress(prev, quest));
+        return true;
+      };
+      // A failed write may have reached the server with only its answer lost:
+      // read first, and count nothing if the quest has already moved on.
+      if (failedFrom !== undefined) {
+        if (!(await reread())) return;
+        if (base.progress_count > failedFrom) return settle();
+      }
       for (let attempt = 0; attempt < MAX_PROGRESS_ATTEMPTS && !data; attempt += 1) {
-        if (base.status !== "active" || base.progress_count >= base.target_count) return;
+        if (base.status !== "active" || base.progress_count >= base.target_count) return settle();
         const nextProgress = Math.min(base.progress_count + 1, base.target_count);
         nextStatus = nextProgress >= base.target_count ? "completed" : base.status;
 
@@ -539,29 +605,18 @@ export function useTopics(
           .select(QUEST_SELECT)
           .maybeSingle();
 
-        if (progressError) {
-          logger.error(
-            "Failed to update quest progress:",
-            progressError.message || "Unknown error",
-          );
-          return;
-        }
+        if (progressError) return fail(progressError);
         if (updated) {
           data = updated;
           break;
         }
 
-        const { data: fresh, error: freshError } = await supabase
-          .from("topic_quests")
-          .select(QUEST_SELECT)
-          .eq("id", active.id)
-          .maybeSingle();
-        if (freshError || !fresh) return;
-        base = mapQuestRow(fresh as TopicQuestRow);
-        const freshQuest = base;
-        setQuests((prev) => applyQuestProgress(prev, freshQuest));
+        if (!(await reread())) return;
       }
 
+      // Every attempt lost the race to another writer.
+      if (!data) return fail(null);
+      settle();
       if (data) {
         const quest = mapQuestRow(data as TopicQuestRow);
         setQuests((prev) => applyQuestProgress(prev, quest));
@@ -824,7 +879,7 @@ export function useTopics(
   );
 
   const activeQuest = useMemo(
-    () => quests.find((quest) => quest.status === "active") || null,
+    () => quests.find(isLive) || null,
     [quests],
   );
 

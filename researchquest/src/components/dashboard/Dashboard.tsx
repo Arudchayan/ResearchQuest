@@ -34,6 +34,7 @@ import { PageHeader } from "../ui/PageHeader";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 import { BackupReminder } from "./BackupReminder";
 import { TodayPlan } from "./TodayPlan";
+import { dailyGoalLabel, readDailyGoalMin } from "../focus/focusUtils";
 import type { Idea, Note, Paper, Task, TopicWithCounts } from "../../types/database";
 import { navigateToView } from "../../lib/softNavigation";
 import { isDemoMode } from "../../lib/supabase";
@@ -235,6 +236,8 @@ export function Dashboard() {
     };
   }, [user]);
 
+  // Dashboard remounts on each visit, so a change made in Focus is picked up.
+  const dailyGoalMin = readDailyGoalMin();
   const focusMinutesToday = useMemo(
     () => Math.floor(focusSessionSecondsToday / 60),
     [focusSessionSecondsToday],
@@ -618,6 +621,9 @@ export function Dashboard() {
                   <span className="text-caption uppercase tracking-widest">Today&apos;s focus</span>
                 </div>
                 <p className="mb-1 font-mono text-subtitle font-bold text-text-primary">{focusMinutesToday} min</p>
+                {dailyGoalMin !== null && (
+                  <p className="mb-1 text-small text-text-secondary">{dailyGoalLabel(dailyGoalMin, focusMinutesToday)}</p>
+                )}
                 <p className="text-small text-text-secondary">
                   <span className="font-mono">{pendingTaskCount}</span> pending ·{" "}
                   <span className="font-mono">{completedTaskCount}</span> completed{" "}

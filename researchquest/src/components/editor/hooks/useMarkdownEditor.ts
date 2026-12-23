@@ -83,6 +83,7 @@ export function useMarkdownEditor() {
     title,
     setTitle,
     debouncedContent,
+    setDebouncedContent,
     viewMode,
     setViewMode,
     saveState,

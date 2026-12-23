@@ -29,6 +29,7 @@ import { useDataSync } from "./hooks/useDataSync";
 import { selectLibraryItem, type LibraryResource } from "./lib/apiGateway";
 import { isDeletedAccount, isKnownDeletedAccount, trimListCache } from "./lib/idbCache";
 import { signOutOfWorkspace } from "./lib/signOut";
+import { bindFocusAccount } from "./components/focus/focusUtils";
 import { sortByUpdatedAt } from "./utils/sort";
 import { useDocumentTitle } from "./lib/documentTitle";
 import { AuthScreen } from "./components/auth/AuthScreen";
@@ -188,6 +189,8 @@ function App() {
     // real account change starts a fresh profile load and workspace.
     const applyIdentity = (nextUser: User | null, blockShell: boolean) => {
       const current = userRef.current;
+      // Before any render for this identity, and also when nobody is signed in.
+      bindFocusAccount(nextUser?.id);
       if (isSameAuthIdentity(current, nextUser)) return;
       userRef.current = nextUser;
       setUser(nextUser);
@@ -501,7 +504,7 @@ function App() {
           <KeepAlivePanes
             currentView={currentView}
             notes={<NotesView />}
-            focus={<FocusWorkspace key={focusHydrateEpoch} userId={userId} />}
+            focus={<FocusWorkspace key={`${userId}:${focusHydrateEpoch}`} userId={userId} />}
           />
           <Suspense fallback={<RouteLoadingFallback />}>
             {routeContent}

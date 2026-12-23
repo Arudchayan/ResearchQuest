@@ -77,12 +77,8 @@ export function useLinkDialog(editorViewRef: React.MutableRefObject<EditorView |
     if (!linkDialogOpen) return;
     setLinkError(null);
     document.body.style.overflow = "hidden";
-    const frame = requestAnimationFrame(() => {
-      linkUrlInputRef.current?.focus();
-    });
     return () => {
       document.body.style.overflow = "unset";
-      cancelAnimationFrame(frame);
     };
   }, [linkDialogOpen]);
 

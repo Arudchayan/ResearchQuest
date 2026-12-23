@@ -56,6 +56,8 @@ export interface LinkMeta {
   role?: TopicPaperRole | undefined;
   memo?: string | undefined;
   pinnedAt?: string | undefined;
+  /** When the item was linked to this topic. */
+  linkedAt?: string | undefined;
 }
 
 export interface LinkPage {
@@ -130,11 +132,12 @@ export async function fetchLinkPage(
   const total = typeof count === "number" ? count : offset + links.length;
   const meta: Record<string, LinkMeta> = {};
   for (const { id, row } of links) {
-    const { role, memo, pinned_at: pinnedAt } = row;
+    const { role, memo, pinned_at: pinnedAt, created_at: linkedAt } = row;
     meta[id] = {
       role: isPaperRole(role) ? role : undefined,
       memo: typeof memo === "string" && memo ? memo : undefined,
       pinnedAt: typeof pinnedAt === "string" ? pinnedAt : undefined,
+      linkedAt: typeof linkedAt === "string" ? linkedAt : undefined,
     };
   }
   if (links.length === 0) return { items: [], total, meta, extended };
@@ -291,6 +294,35 @@ export async function searchExistingItems(
     ((links ?? []) as unknown as Record<string, unknown>[]).map((row) => row[column]),
   );
   return items.map((item) => ({ item, linked: linked.has(item.id) }));
+}
+
+/**
+ * The topic's starting paper when it is beyond the loaded page. Fails quietly:
+ * before the role column exists there is none.
+ */
+export async function fetchStartingPaperId(topicId: string): Promise<string | undefined> {
+  const { data } = await supabase
+    .from("topic_papers")
+    .select("paper_id")
+    .eq("topic_id", topicId)
+    .eq("role", "starting_point")
+    .order("created_at", { ascending: false })
+    .limit(1);
+  return (data as { paper_id: string }[] | null)?.[0]?.paper_id;
+}
+
+/** A topic has one starting point: marking a paper takes the role from any other. */
+export async function clearOtherStartingPoints(topicId: string, paperId: string, userId: string): Promise<string[]> {
+  const { data, error } = await supabase
+    .from("topic_papers")
+    .update({ role: null })
+    .eq("topic_id", topicId)
+    .eq("user_id", userId)
+    .eq("role", "starting_point")
+    .neq("paper_id", paperId)
+    .select("paper_id");
+  if (error) throw failure("topic_papers", error);
+  return ((data ?? []) as { paper_id: string }[]).map((row) => row.paper_id);
 }
 
 /** Persists a link's topic-local role, rationale or pin (null clears a value). */

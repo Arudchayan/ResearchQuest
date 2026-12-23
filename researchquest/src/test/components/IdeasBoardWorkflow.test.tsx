@@ -10,6 +10,7 @@ import {
 } from "../../components/ideas/ideaBoardData";
 import { IdeasBoard } from "../../components/ideas/IdeasBoard";
 import type { Idea } from "../../types/database";
+import { ideaBoardPlaces } from "../../components/ideas/useIdeaBoardRoute";
 
 const mocks = vi.hoisted(() => ({
   useAppStore: vi.fn(),
@@ -57,6 +58,7 @@ let store: Record<string, unknown>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  ideaBoardPlaces.clear();
   store = {
     ideas,
     selectedIdea: null,

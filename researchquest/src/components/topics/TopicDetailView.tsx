@@ -22,10 +22,9 @@ import type {
   Note,
   Paper,
   Idea,
-  TopicQuest,
 } from "../../types/database";
-import { Badge, type BadgeVariant } from "../ui/Badge";
-import { formatDueDate } from "../../utils/time";
+import { Badge } from "../ui/Badge";
+import { TopicQuests } from "./TopicQuests";
 import {
   Pencil,
   Save,
@@ -43,7 +42,6 @@ import {
   convertTopicsToJSON,
   downloadFile,
 } from "../../utils/export";
-import { Skeleton } from "../ui/Skeleton";
 import { TopicBriefDialog } from "./TopicBriefDialog";
 import { ConnectedWork } from "./ConnectedWork";
 import { ReadingBreakdown } from "./ReadingBreakdown";
@@ -152,17 +150,6 @@ export function TopicDetailView({
   useEffect(() => {
     if (needAllNotes) void loadAll("notes");
   }, [loadAll, needAllNotes]);
-
-  const topicQuests = useMemo(
-    () => quests.filter((quest) => quest.topic_id === topic.id),
-    [quests, topic.id],
-  );
-
-  const questStatusVariant: Record<TopicQuest["status"], BadgeVariant> = {
-    active: "neutral",
-    completed: "success",
-    expired: "warning",
-  };
 
   // Returning from a record opened here: reopen the expanded lists, then
   // scroll back once their rows are on screen.
@@ -282,6 +269,23 @@ export function TopicDetailView({
     },
     [handleNavigate, notesState.items, rememberPlace, topic.id],
   );
+
+  const startingPaperId = Object.keys(papersState.meta).find(
+    (id) => papersState.meta[id]?.role === "starting_point",
+  );
+  const handleOpenStart = () => {
+    const loaded = papersState.items.find((paper) => paper.id === startingPaperId);
+    if (loaded) return handleNavigate("papers", loaded as Paper);
+    rememberPlace();
+    navigateToView("papers", pathFromTopic("papers", startingPaperId!, topic.id));
+  };
+  // The newest link is always among the loaded rows' data. Renaming the topic
+  // never moves this; removed links leave no trace.
+  const categories = Object.values(connected.state);
+  const lastLinkedAt = categories
+    .flatMap((category) => Object.values(category.meta))
+    .reduce((latest, link) => Math.max(latest, Date.parse(link.linkedAt ?? "") || 0), 0);
+  const linksRead = categories.every((category) => category.status === "ready");
 
   /** Pins lead the list, so ask for the newest link when the first row is pinned. */
   const handleOpenLatest = useCallback(
@@ -596,7 +600,7 @@ export function TopicDetailView({
             )}
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="p-3 bg-bg-elevated rounded-lg border border-border-subtle">
             <p className="text-caption text-text-secondary">Created</p>
             <p className="text-small font-semibold text-text-primary">
@@ -604,9 +608,15 @@ export function TopicDetailView({
             </p>
           </div>
           <div className="p-3 bg-bg-elevated rounded-lg border border-border-subtle">
-            <p className="text-caption text-text-secondary">Last updated</p>
+            <p className="text-caption text-text-secondary">Details edited</p>
             <p className="text-small font-semibold text-text-primary">
               {new Date(topic.updated_at).toLocaleString()}
+            </p>
+          </div>
+          <div className="p-3 bg-bg-elevated rounded-lg border border-border-subtle">
+            <p className="text-caption text-text-secondary">Last work added</p>
+            <p className="text-small font-semibold text-text-primary">
+              {!linksRead ? "—" : lastLinkedAt ? new Date(lastLinkedAt).toLocaleString() : "Nothing linked"}
             </p>
           </div>
           <div className="p-3 bg-bg-elevated rounded-lg border border-border-subtle">
@@ -637,103 +647,14 @@ export function TopicDetailView({
         </details>
       )}
 
-      <div className="bg-bg-surface border border-border-subtle rounded-xl shadow-sm">
-        <div className="px-6 py-4 border-b border-border-subtle flex items-center justify-between">
-          <div>
-            <h3 className="text-lg font-semibold text-text-primary">
-              Topic Quests
-            </h3>
-            <p className="text-caption text-text-secondary">
-              Small challenges to keep this topic moving.
-            </p>
-          </div>
-          <button
-            onClick={() => void refreshQuests()}
-            disabled={questsLoading}
-            aria-label="Refresh topic quests"
-            className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-small text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {questsLoading ? "Refreshing…" : "Refresh"}
-          </button>
-        </div>
-        <div className="divide-y divide-border-subtle">
-          {questsLoading && topicQuests.length === 0 ? (
-            <div
-              className="space-y-2 px-6 py-4"
-              role="status"
-              aria-label="Loading quests"
-            >
-              <Skeleton className="h-4 w-3/4" />
-              <Skeleton className="h-1.5 w-full" />
-            </div>
-          ) : topicQuests.length === 0 ? (
-            <p className="px-6 py-4 text-caption text-text-tertiary">
-              No quests for this topic yet.
-            </p>
-          ) : (
-            topicQuests.map((quest) => {
-              const progressPercent =
-                quest.target_count > 0
-                  ? Math.min(
-                      100,
-                      Math.round(
-                        (quest.progress_count / quest.target_count) * 100,
-                      ),
-                    )
-                  : 0;
-              return (
-                <div key={quest.id} className="space-y-3 px-6 py-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 space-y-1">
-                      <p className="text-body font-medium text-text-primary">
-                        {quest.objective}
-                      </p>
-                      <p className="text-small text-text-secondary">
-                        {quest.progress_count} of {quest.target_count}{" "}
-                        {quest.target_count === 1 ? "item" : "items"}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <Badge variant={questStatusVariant[quest.status]}>
-                        {quest.status.charAt(0).toUpperCase() +
-                          quest.status.slice(1)}
-                      </Badge>
-                      {quest.status === "active" && (
-                        <button
-                          type="button"
-                          onClick={() => void advanceQuest(topic.id)}
-                          disabled={questsLoading}
-                          className="inline-flex items-center gap-1 rounded-control bg-bg-elevated px-2.5 py-1.5 text-small font-medium text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          Mark progress
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <div
-                    className="h-1.5 w-full overflow-hidden rounded-full bg-bg-elevated"
-                    role="progressbar"
-                    aria-label={`Progress for ${quest.objective}`}
-                    aria-valuemin={0}
-                    aria-valuemax={quest.target_count}
-                    aria-valuenow={quest.progress_count}
-                  >
-                    <div
-                      className="h-full bg-primary-500"
-                      style={{ width: `${progressPercent}%` }}
-                    />
-                  </div>
-                  {quest.due_date && (
-                    <p className="text-caption text-text-tertiary">
-                      Due {formatDueDate(quest.due_date)}
-                    </p>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
+      <TopicQuests
+        key={topic.id}
+        topic={topic}
+        quests={quests}
+        loading={questsLoading}
+        onRefresh={() => void refreshQuests()}
+        onAdvance={() => advanceQuest(topic.id)}
+      />
 
       <ConnectedWork
         state={connected.state}
@@ -754,6 +675,7 @@ export function TopicDetailView({
           void connected.setPin(kind, itemId, pinned ? new Date().toISOString() : null)
         }
         onOpenLatest={(kind) => void handleOpenLatest(kind)}
+        onOpenStart={startingPaperId ? handleOpenStart : undefined}
         initialExpanded={place?.expanded}
         onExpandedChange={(next) => { expanded.current = next; }}
       />

@@ -19,9 +19,10 @@ import {
   Search,
   SquareCode,
   ChevronRight,
+  TableOfContents,
 } from "lucide-react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { ViewMode } from "../hooks/useMarkdownEditor";
 
 type FormattingOption = "bold" | "italic" | "code" | "list" | "heading";
@@ -40,6 +41,8 @@ interface EditorToolbarProps {
   toggleZenMode: () => void;
   viewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
+  previewRef: RefObject<HTMLDivElement | null>;
+  onJump: (line: number) => void;
 }
 
 /** Fence info strings the preview's highlighter knows; "" leaves it to the reader. */
@@ -102,6 +105,38 @@ function CodeBlockMenu({ insertCodeBlock }: { readonly insertCodeBlock: (languag
   );
 }
 
+/** Mounted only while the menu is open, so it reads the preview as it is now. */
+function OutlineItems({ previewRef, pick }: { readonly previewRef: EditorToolbarProps["previewRef"]; readonly pick: (line: number) => () => void }) {
+  const headings = Array.from(previewRef.current?.querySelectorAll<HTMLElement>(":is(h1,h2,h3,h4,h5,h6)[data-line]") ?? []);
+  if (headings.length === 0) return <DropdownMenu.Item disabled className={MENU_ITEM}>No headings in this note</DropdownMenu.Item>;
+  return headings.map((heading) => (
+    <DropdownMenu.Item
+      key={heading.id}
+      className={MENU_ITEM}
+      style={{ paddingLeft: `${Number(heading.tagName[1]) * 0.75}rem` }}
+      onSelect={pick(Number(heading.dataset["line"]))}
+    >
+      {heading.getAttribute("aria-label")}
+    </DropdownMenu.Item>
+  ));
+}
+
+/** The preview's headings, so code that merely looks like one is never listed. */
+function OutlineMenu({ previewRef, onJump }: Pick<EditorToolbarProps, "previewRef" | "onJump">) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <button type="button" className={ICON_BUTTON} aria-label="Outline" title="Outline">
+          <TableOfContents className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </DropdownMenu.Trigger>
+      <ActionMenuContent className={`${CODE_MENU_SIZE} max-w-[min(20rem,90vw)]`}>
+        {(later) => <OutlineItems previewRef={previewRef} pick={(line) => later(() => onJump(line))} />}
+      </ActionMenuContent>
+    </DropdownMenu.Root>
+  );
+}
+
 const VIEW_OPTIONS: {
   id: ViewMode;
   label: string;
@@ -148,6 +183,8 @@ export function EditorToolbar({
   toggleZenMode,
   viewMode,
   setViewMode,
+  previewRef,
+  onJump,
 }: EditorToolbarProps) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle bg-bg-elevated px-4 py-3 sm:px-6">
@@ -198,6 +235,7 @@ export function EditorToolbar({
       </div>
 
       <div className="flex items-center gap-2">
+        <OutlineMenu previewRef={previewRef} onJump={onJump} />
         <span className="text-caption text-text-tertiary hidden xl:inline">Layout</span>
         <div className="inline-flex rounded-md border border-border-subtle overflow-hidden" role="radiogroup" aria-label="Editor layout">
           {VIEW_OPTIONS.map(({ id, label, icon: Icon, shortcut }, index) => (
