@@ -13,6 +13,7 @@ test("a short Focus run with every alert off is announced once, without ticks", 
   await gotoDemoView(page, "/focus");
   await page.getByLabel("Focus without an entity").fill("Read one paper");
   await page.getByRole("button", { name: "Use", exact: true }).click();
+  await page.getByText("Timer preferences").click();
   await page.getByRole("button", { name: "Sound on" }).click();
   await page.getByRole("button", { name: "Notifications on" }).click();
   await page.getByRole("textbox", { name: "Custom duration" }).fill("1");

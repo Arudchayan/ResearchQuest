@@ -419,7 +419,7 @@ describe("useTopics", () => {
         objective: 'Review and enrich "ML"',
         target_count: 1,
         progress_count: 0,
-        due_date: "2026-01-04",
+        due_date: "2999-01-04",
         status: "active",
         created_at: "2026-01-01T00:00:00Z",
         updated_at: "2026-01-01T00:00:00Z",

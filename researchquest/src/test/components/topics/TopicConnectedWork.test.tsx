@@ -404,4 +404,44 @@ describe("TopicDetailView connected work", () => {
     const { data: paper } = await demoSupabase.from("papers").select("*").eq("id", "shared");
     expect(paper?.[0]).not.toHaveProperty("role");
   });
+
+  it("opens the one starting point, however old, while latest keeps its meaning", async () => {
+    const papers = Array.from({ length: 6 }, (_, i) => paperRow(`s${i}`, `Seq paper ${i}`));
+    await insert("papers", papers);
+    await linkPapers(TOPIC_A, papers.map((p) => p.id));
+    await demoSupabase.from("topic_papers").update({ role: "starting_point" }).eq("paper_id", "s0");
+    await renderTopic(topicA);
+
+    // s0 is the oldest link, outside the loaded preview.
+    fireEvent.click(await screen.findByRole("button", { name: "Open starting point" }, { timeout: 8_000 }));
+    expect(hoisted.navigateToView).toHaveBeenLastCalledWith("papers", expect.stringContaining("s0"));
+    fireEvent.click(within(category(/^Papers/)).getByRole("button", { name: /Open latest/ }));
+    await waitFor(() => expect(hoisted.navigateToView).toHaveBeenLastCalledWith("papers", expect.stringContaining("s5")));
+
+    // Choosing another paper moves the designation, loaded or not.
+    fireEvent.change(screen.getByLabelText("Role of Seq paper 4 in this topic"), { target: { value: "starting_point" } });
+    await waitFor(async () => {
+      const { data } = await demoSupabase.from("topic_papers").select("paper_id").eq("topic_id", TOPIC_A).eq("role", "starting_point");
+      expect(data).toEqual([{ paper_id: "s4" }]);
+    });
+    await waitFor(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Open starting point" }));
+      expect(hoisted.navigateToView).toHaveBeenLastCalledWith("papers", expect.stringContaining("s4"));
+    });
+  });
+
+  it("dates research activity from linked work, not from the topic's details", async () => {
+    const edited = { ...topicA, updated_at: "2026-06-01T12:00:00.000Z" };
+    const first = await renderTopic(edited);
+    const card = () => screen.getByText("Last work added").parentElement!;
+    await waitFor(() => expect(card()).toHaveTextContent("Nothing linked"));
+    first.unmount();
+
+    await insert("papers", [paperRow("late", "Late paper")]);
+    const added = "2026-07-15T12:00:00.000Z";
+    await insert("topic_papers", [{ ...linkRow("topic_papers", "paper_id", TOPIC_A, "late", 0), created_at: added }]);
+    await renderTopic(edited);
+    await waitFor(() => expect(card()).toHaveTextContent(new Date(added).toLocaleString()));
+    expect(screen.getByText("Details edited").parentElement).toHaveTextContent(new Date(edited.updated_at).toLocaleString());
+  });
 });
