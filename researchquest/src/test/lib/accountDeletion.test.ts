@@ -65,6 +65,9 @@ describe("account deletion client", () => {
     writeNoteDraft("owner", "note-1", { title: "Mine", content: "private text" });
     writeNoteDraft("owner", "note-2", { title: "Mine too", content: "private text" });
     writeNoteDraft("owner-2", "note-1", { title: "Theirs", content: "keep" });
+    // Remembered task views go by account too; a failed sign-out skips the general sweep.
+    localStorage.setItem("rq_task_view_owner", "{}");
+    localStorage.setItem("rq_task_view_owner-2", "{}");
     // Focus runs set aside at sign-out (#997).
     localStorage.setItem("researchquest-focus-timer:owner", "private intention");
     localStorage.setItem("researchquest-focus-timer:owner-2", "keep");
@@ -82,6 +85,8 @@ describe("account deletion client", () => {
     await expect(deleteOwnAccount("owner", "DELETE", "synthetic")).resolves.toEqual({ localCleanupFailed: true });
     expect(Object.keys(localStorage).filter((key) => key.includes(":owner:"))).toEqual([]);
     expect(readNoteDraft("owner-2", "note-1")?.content).toBe("keep");
+    expect(localStorage.getItem("rq_task_view_owner")).toBeNull();
+    expect(localStorage.getItem("rq_task_view_owner-2")).toBe("{}");
     expect(localStorage.getItem("researchquest-focus-timer:owner")).toBeNull();
     expect(localStorage.getItem("researchquest-focus-timer:owner-2")).toBe("keep");
   });

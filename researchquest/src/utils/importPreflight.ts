@@ -27,8 +27,9 @@ export function classifyImportRows(
 ): ImportRow[] {
   const earlier: PaperDraft[] = [];
   return entries.map((entry) => {
-    const draft = buildPaperPayloadFromBibTeX(entry);
-    const problem = entry.title?.trim() ? paperDraftProblem(draft) : "Missing title";
+    const draft = entry.draft ?? buildPaperPayloadFromBibTeX(entry);
+    const problem =
+      entry.problem ?? (entry.title?.trim() ? paperDraftProblem(draft) : "Missing title");
     if (problem) return { entry, draft, status: "incomplete", problem };
 
     const saved = findLibraryPaperByDoi(library, draft.doi);

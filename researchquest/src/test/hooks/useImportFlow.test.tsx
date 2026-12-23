@@ -197,6 +197,7 @@ describe("RIS", () => {
     expect(parseRIS(`\uFEFF${RIS}`)).toEqual([
       {
         id: "record-1",
+        risKey: "",
         type: "article",
         title: "Über die Gründe",
         authors: ["Jürgen Müller", "Jane Doe"],

@@ -1,3 +1,4 @@
+import { accessLinksText, cleanAccessLinks } from "./paperFields";
 import { parseProjectBackupPair, PROJECT_BACKUP_APP, PROJECT_BACKUP_VERSION, type ResearchProjectBackupPair } from "./projectBackup";
 import { summarizeBackup } from "./backupHealth";
 import { backupDigest } from "./backupIntegrity";
@@ -7,7 +8,7 @@ import { DEMO_USER_ID } from "../lib/demoData";
 import { taskSubtasks } from "./taskSubtasks";
 import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest, ResearchGoal } from "../types/database";
 import { displayAuthors } from "./authorName";
-import { generateBibTeX } from "./citation";
+import { assignKeys, generateBibTeX } from "./citation";
 import { PAPER_WORK_TYPE_LABELS, normalizePaperWorkType } from "./paperWorkType";
 import { isDemoMode, supabase } from "../lib/supabase";
 import { readDemoProjectBackupPair } from "../lib/demoSupabase";
@@ -264,6 +265,8 @@ export function convertPapersToMarkdown(papers: Paper[]): string {
       const type = p.work_type ? `\nType: ${PAPER_WORK_TYPE_LABELS[normalizePaperWorkType(p.work_type) ?? "other"]}` : "";
       const venue = p.venue ? `\nVenue: ${p.venue}` : "";
       const publisher = p.publisher ? `\nPublisher: ${p.publisher}` : "";
+      const locators = [p.volume && `\nVolume: ${p.volume}`, p.issue && `\nIssue: ${p.issue}`, p.pages && `\nPages: ${p.pages}`].filter(Boolean).join("");
+      const links = (cleanAccessLinks(p.access_links) ?? []).map((l) => `\n${l.label}: ${l.url}`).join("");
       const doi = p.doi ? `\nDOI: ${p.doi}` : "";
       const sourceUrl = p.source_url ? `\nSource URL: ${p.source_url}` : "";
 
@@ -273,14 +276,14 @@ export function convertPapersToMarkdown(papers: Paper[]): string {
       const abstractMissing = p.abstract ? "" : `\nAbstract: ${ABSTRACT_UNAVAILABLE}`;
       const body = p.abstract ? `\n\n${p.abstract}` : "";
 
-      return `# ${title}\n*Added: ${date}*${status}${authors}${publicationDate}${type}${venue}${publisher}${doi}${sourceUrl}${abstractMissing}${body}`;
+      return `# ${title}\n*Added: ${date}*${status}${authors}${publicationDate}${type}${venue}${publisher}${locators}${doi}${sourceUrl}${links}${abstractMissing}${body}`;
     })
     .join("\n\n---\n\n");
 }
 
 export function convertPapersToBibTeX(papers: Paper[]): string {
-  const used = new Set<string>();
-  return papers.map((p) => generateBibTeX(p, used)).join("\n\n");
+  const keys = assignKeys(papers);
+  return papers.map((p) => generateBibTeX(p, undefined, keys.get(p))).join("\n\n");
 }
 
 function toJSON(value: unknown): string {
@@ -312,6 +315,11 @@ export function convertPapersToCSV(papers: Paper[]): string {
     "Venue",
     "Publisher",
     "Type",
+    "Volume",
+    "Issue",
+    "Pages",
+    "Citation Key",
+    "Access Links",
     "Abstract Status",
   ];
 
@@ -333,6 +341,11 @@ export function convertPapersToCSV(papers: Paper[]): string {
       p.venue,
       p.publisher,
       p.work_type,
+      p.volume,
+      p.issue,
+      p.pages,
+      p.citation_key,
+      accessLinksText(p.access_links),
       p.abstract ? "available" : ABSTRACT_UNAVAILABLE,
     ];
   });
