@@ -113,7 +113,7 @@ describe("importData", () => {
 
     const result = await importData(mockFile, userId);
 
-    expect(result).toEqual({ success: true, imported: 5, skipped: 0 });
+    expect(result).toEqual({ success: true, imported: 5, skipped: 0 , tables: expect.any(Object) });
     expect(mockSupabaseClient.from).toHaveBeenCalledWith("notes");
     expect(mockSupabaseClient.from).toHaveBeenCalledWith("papers");
     expect(mockSupabaseClient.from).toHaveBeenCalledWith("ideas");
@@ -297,7 +297,7 @@ describe("importData", () => {
     const result = await importData(mockFile, userId);
 
     // Each table had exactly 1 row, and all 1 already existed => 0 imported, 5 skipped
-    expect(result).toEqual({ success: true, imported: 0, skipped: 5 });
+    expect(result).toEqual({ success: true, imported: 0, skipped: 5 , tables: expect.any(Object) });
     expect(upsertMock).toHaveBeenCalledTimes(5);
     expect(builder.select).not.toHaveBeenCalled();
     expect(upsertMock).toHaveBeenCalledWith(expect.any(Array), {
