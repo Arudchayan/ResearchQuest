@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { NotesSidebar } from "../../components/notes/NotesSidebar";
@@ -34,32 +34,39 @@ async function exportJson(user: ReturnType<typeof userEvent.setup>, scope?: RegE
   return (JSON.parse(content) as Note[]).map((note) => note.id).sort();
 }
 
-describe("Notes selected export", () => {
-  it("exports the two chosen notes, keeps them when filtered out, and leaves the default export whole", async () => {
-    const user = userEvent.setup();
-    render(
-      <TooltipProvider>
-        <NotesSidebar notes={notes} selectedNote={null} notesLoading={false} notesSyncError={null} isCreating={false}
-          isMobileEditorOpen={false} listRef={null} onCreateNote={vi.fn()} onSelectNote={vi.fn()} onDeleteNote={vi.fn()}
-          onArchiveNote={vi.fn()} onUnarchiveNote={vi.fn()} onDuplicateNote={vi.fn()} onStartTemplate={vi.fn()} onImportMarkdown={vi.fn()} />
-      </TooltipProvider>,
-    );
-    await user.click(screen.getByRole("checkbox", { name: "Select Matching 2 for export" }));
-    await user.click(screen.getByRole("checkbox", { name: "Select Matching 4 for export" }));
+/** Renders five matching notes with two of them chosen. */
+async function chooseTwo() {
+  const user = userEvent.setup();
+  render(
+    <TooltipProvider>
+      <NotesSidebar notes={notes} selectedNote={null} notesLoading={false} notesSyncError={null} isCreating={false}
+        isMobileEditorOpen={false} listRef={null} onCreateNote={vi.fn()} onSelectNote={vi.fn()} onDeleteNote={vi.fn()}
+        onArchiveNote={vi.fn()} onUnarchiveNote={vi.fn()} onDuplicateNote={vi.fn()} onStartTemplate={vi.fn()} onImportMarkdown={vi.fn()} />
+    </TooltipProvider>,
+  );
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Matching 2 for export" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Matching 4 for export" }));
+  return user;
+}
 
+describe("Notes selected export", () => {
+  it("exports the two chosen notes and leaves the default export whole", async () => {
+    const user = await chooseTwo();
     expect(await exportJson(user)).toHaveLength(5);
     expect(await exportJson(user, /^Selected: 2 notes/)).toEqual(["export-2", "export-4"]);
+  });
 
-    // A selected note outside the current search stays named and exported.
-    await user.type(screen.getByLabelText("Search notes"), "Matching 2");
+  it("keeps a chosen note the search hides until it is removed or cleared", async () => {
+    const user = await chooseTwo();
+    fireEvent.change(screen.getByLabelText("Search notes"), { target: { value: "Matching 2" } });
     const listed = within(screen.getByRole("list", { name: "Selected notes", hidden: true }));
     expect(listed.getAllByRole("listitem", { hidden: true })).toHaveLength(2);
     expect(await exportJson(user, /^Selected: 2 notes/)).toEqual(["export-2", "export-4"]);
 
-    await user.click(listed.getByRole("checkbox", { name: "Matching 4", hidden: true }));
+    fireEvent.click(listed.getByRole("checkbox", { name: "Matching 4", hidden: true }));
     expect(await exportJson(user, /^Selected: 1 note$/)).toEqual(["export-2"]);
 
-    await user.click(screen.getByRole("button", { name: "Clear selection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
     await user.click(screen.getByRole("button", { name: "Export notes" }));
     expect(screen.queryByRole("menuitemradio")).not.toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "JSON (.json)" })).toBeInTheDocument();
