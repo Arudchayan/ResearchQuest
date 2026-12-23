@@ -15,12 +15,14 @@ afterEach(() => {
 });
 
 describe("bounded reads", () => {
-  it("aborts and rejects a transport that never settles", async () => {
+  it.each([false, true])("reports the typed timeout even when transport rejects on abort (%s)", async (rejectsOnAbort) => {
     vi.useFakeTimers();
     let signal: AbortSignal | undefined;
     const read = withDeadline((given) => {
       signal = given;
-      return new Promise<never>(() => {});
+      return new Promise<never>((_, reject) => {
+        if (rejectsOnAbort) given.addEventListener("abort", () => reject(new Error("Transport abort")), { once: true });
+      });
     });
     const outcome = read.catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(LIST_READ_TIMEOUT_MS);
@@ -45,7 +47,7 @@ describe("bounded reads", () => {
     expect(direct).not.toHaveBeenCalled();
   });
 
-  it("gives a late gateway failure only the remaining time for direct fallback", async () => {
+  it.each([false, true])("gives a late gateway failure only remaining time for direct fallback (rejects on abort: %s)", async (rejectsOnAbort) => {
     vi.useFakeTimers();
     let gatewaySignal: AbortSignal | undefined;
     const fetchFn = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
@@ -53,7 +55,9 @@ describe("bounded reads", () => {
       return new Promise<Response>((resolve) => setTimeout(() =>
         resolve(new Response("{}", { status: 503 })), 14_000));
     });
-    const direct = vi.fn((_signal: AbortSignal) => new Promise<typeof paper[]>(() => {}));
+    const direct = vi.fn((signal: AbortSignal) => new Promise<typeof paper[]>((_, reject) => {
+      if (rejectsOnAbort) signal.addEventListener("abort", () => reject(new Error("Direct transport abort")), { once: true });
+    }));
     const outcome = listWithGatewayFallback(
       "papers", { baseUrl: "https://local.invalid", accessToken: null, fetchFn }, direct,
     ).catch((error: unknown) => error);
