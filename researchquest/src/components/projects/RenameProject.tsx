@@ -58,7 +58,8 @@ export default function RenameProject({ name, label, kind, maxLength, onSave }: 
     setProblem("");
     try {
       await onSave(draft);
-      if (current.current) close(!leftForm);
+      // A user who moved away may deliberately return before settlement.
+      if (current.current) close(form.contains(document.activeElement) || !leftForm);
     } catch (error) {
       if (current.current) {
         setProblem(error instanceof Error ? error.message : "Could not save the name. Try again.");

@@ -63,6 +63,17 @@ for (const kind of ["project", "milestone"] as const) {
       expect(document.activeElement).toBe(mode === "focused" ? other : document.body);
     });
 
+    it("returns focus when the user moves away and deliberately re-enters", async () => {
+      const { submit, resolve, field, triggerName } = setup();
+      submit();
+      screen.getByRole("button", { name: "Other control" }).focus();
+      field.focus();
+      expect(document.activeElement).toBe(field);
+      await act(async () => resolve());
+      await nextFrame();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: triggerName }));
+    });
+
     it("keeps a failed draft retryable and restores focus on an ordinary retry", async () => {
       const { submit, reject, save, field, triggerName } = setup();
       submit();
