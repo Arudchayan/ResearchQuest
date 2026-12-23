@@ -121,3 +121,23 @@ it("never rolls a newer task on screen back to the saved copy", async () => {
   stop();
   unmount();
 });
+
+it("never rolls a newer note on screen back to the saved copy", async () => {
+  const saved = row("n1", { title: "Saved copy", updated_at: "2026-01-01T00:00:00Z" });
+  await writeListCache(cacheKeyForList("notes", "status-user"), [saved]);
+  const seen: string[] = [];
+  const read = deferred();
+  reply("notes", () => read.promise);
+  // Start as this account, so the row on screen is its own.
+  const first = renderHook(() => useDataSync("status-user"));
+  first.unmount();
+  useAppStore.setState({ notes: [row("n1", { title: "Live edit" })] as never });
+  const stop = useAppStore.subscribe(({ notes }) => { seen.push(notes.map((note) => note.title).join()); });
+
+  const { unmount } = renderHook(() => useDataSync("status-user"));
+  await waitFor(() => expect(state().dataSyncStatus.notes?.cached).toBe(true));
+  expect(state().notes.map((note) => note.title)).toEqual(["Live edit"]);
+  expect(seen).not.toContain("Saved copy");
+  stop();
+  unmount();
+});
