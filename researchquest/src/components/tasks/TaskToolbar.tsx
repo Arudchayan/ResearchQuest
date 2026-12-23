@@ -99,7 +99,7 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
         </div>
       </div>
 
-      <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-center">
+      <div className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="task-filter-category" className="sr-only">
             Filter by category
@@ -162,7 +162,7 @@ export function TaskToolbar({ filters, onChange, projectIds, projectNames, cours
           <DueFilter filters={filters} onChange={onChange} />
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="relative min-w-0 flex-1 sm:min-w-64">
             <label htmlFor="task-search-input" className="sr-only">
               Search tasks

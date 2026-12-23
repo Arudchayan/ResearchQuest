@@ -519,7 +519,10 @@ export function TaskManager() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-bg-base">
+    <div
+      className="flex h-full min-h-0 flex-col bg-bg-base"
+      onKeyDown={(event) => { if (selection && event.key === "Escape" && !event.defaultPrevented) setSelection(null); }}
+    >
       <PageHeader
         className="bg-bg-surface"
         title="Task Manager"

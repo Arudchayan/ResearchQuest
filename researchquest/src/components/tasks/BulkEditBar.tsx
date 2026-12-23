@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -41,11 +41,19 @@ export function BulkEditBar({ listed, selected, selecting, onSelect, updateTask 
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
 
+  // Leaving selection mode unmounts its controls; focus returns to the button that opened it.
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const wasSelecting = useRef(false);
+  useEffect(() => {
+    if (wasSelecting.current && !selecting) openerRef.current?.focus();
+    wasSelecting.current = selecting;
+  }, [selecting]);
+
   if (!selecting) {
     if (listed.length === 0) return null;
     return (
       <div className="mb-3 flex justify-end">
-        <Button type="button" size="sm" variant="outline" onClick={() => { setReport(""); onSelect(new Set()); }}>
+        <Button ref={openerRef} type="button" size="sm" variant="outline" onClick={() => { setReport(""); onSelect(new Set()); }}>
           Select tasks
         </Button>
       </div>
@@ -100,7 +108,10 @@ export function BulkEditBar({ listed, selected, selecting, onSelect, updateTask 
       <div className="flex flex-wrap items-center gap-2">
         <span role="status" className="text-small text-text-primary">{selected.length} selected</span>
         <Button type="button" size="sm" variant="ghost" onClick={() => onSelect(new Set(listed.map((task) => task.id)))}>
-          Select all {listed.length} listed
+          Select all {listed.length} shown
+        </Button>
+        <Button type="button" size="sm" variant="ghost" disabled={saving || selected.length === 0} onClick={() => { setReport(""); onSelect(new Set()); }}>
+          Clear selection
         </Button>
         <select
           aria-label="Field to change"
@@ -123,7 +134,7 @@ export function BulkEditBar({ listed, selected, selecting, onSelect, updateTask 
         <Button type="button" size="sm" disabled={!ready || changing.length === 0 || saving} onClick={() => setConfirming(true)}>
           Review change
         </Button>
-        <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => onSelect(null)}>Done</Button>
+        <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => onSelect(null)}>Done selecting</Button>
       </div>
       {report && <p role="alert" className="wrap-break-word text-small text-text-secondary">{report}</p>}
       <ConfirmDialog

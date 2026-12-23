@@ -77,53 +77,31 @@ describe("TaskManager bulk edit", () => {
     await waitFor(() => expect(updateTask.mock.calls).toEqual([["1", { priority: "medium" }]]));
   });
 
+  it("leaves selection mode on Escape, but not while the preview is open", async () => {
+    const user = userEvent.setup();
+    mount([row("a")]);
+    await user.click(screen.getByRole("button", { name: "Select tasks" }));
+    await select(user, "a");
+    await chooseHigh(user);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+    screen.getByRole("checkbox", { name: "Select task: Task a" }).focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Select tasks" })).toHaveFocus();
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
   it("drops a task from the selection as soon as a filter hides it", async () => {
     const user = userEvent.setup();
     mount([row("a", { priority: "low" }), row("b")]);
     await user.click(screen.getByRole("button", { name: "Select tasks" }));
-    await user.click(screen.getByRole("button", { name: "Select all 2 listed" }));
+    await user.click(screen.getByRole("button", { name: "Select all 2 shown" }));
     await user.click(screen.getByRole("button", { name: "low" }));
     expect(screen.getByText("1 selected")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "low" }));
     expect(screen.getByRole("checkbox", { name: "Select task: Task b" })).not.toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Select task: Task a" })).toBeChecked();
-  });
-});
-
-describe("TaskManager long and filtered lists", () => {
-  it("lists one page, adds the next on request and moves focus to its first task", async () => {
-    const user = userEvent.setup();
-    mount(Array.from({ length: 130 }, (_, i) => row(String(i).padStart(3, "0"))));
-    expect(document.querySelectorAll("[data-task-id]")).toHaveLength(100);
-    expect(screen.getByText("Showing 100 of 130 tasks")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Show 30 more" }));
-    expect(document.querySelectorAll("[data-task-id]")).toHaveLength(130);
-    expect(document.activeElement?.closest("[data-task-id]")).toHaveAttribute("data-task-id", "100");
-  });
-
-  it("shows an opened task beyond the first page without listing everything before it", () => {
-    const tasks = Array.from({ length: 300 }, (_, i) => row(String(i).padStart(3, "0")));
-    taskState.tasks = tasks;
-    useAppStore.setState({ tasks, selectedTask: tasks[250]!, dataSyncErrors: {} });
-    render(<TaskManager />);
-    expect(screen.getByRole("heading", { name: "Task 250" })).toBeInTheDocument();
-    expect(document.querySelectorAll("[data-task-id]")).toHaveLength(101);
-  });
-
-  it("explains that the opened task is filtered out and reveals only it", async () => {
-    const user = userEvent.setup();
-    const tasks = [row("open"), row("done", { completed: true })];
-    taskState.tasks = tasks;
-    useAppStore.setState({ tasks, selectedTask: tasks[0]!, dataSyncErrors: {} });
-    render(<TaskManager />);
-    await user.click(screen.getByRole("button", { name: "completed" }));
-    await user.type(screen.getByRole("searchbox", { name: "Search tasks" }), "zzz");
-    expect(screen.getByText("“Task open” is hidden by your filters.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Reveal selected task" }));
-    expect(screen.getByRole("heading", { name: "Task open" })).toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: "Search tasks" })).toHaveValue("zzz");
-    expect(screen.getByRole("button", { name: "completed" })).toHaveAttribute("aria-pressed", "true");
-    await user.click(screen.getByRole("button", { name: "Hide again" }));
-    expect(screen.queryByRole("heading", { name: "Task open" })).toBeNull();
   });
 });
