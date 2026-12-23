@@ -6,7 +6,7 @@ import { validateFileSize } from "./security";
 import { assertBackupFormat } from "./backupFormat";
 
 export type BackupData = {
-  metadata: { appName: "ResearchQuest" | typeof PROJECT_BACKUP_APP; timestamp?: string; consistency?: unknown; manifest?: Partial<Record<"notes" | "papers" | "ideas" | "tasks" | "topics" | "researchGoals", { included: boolean; count: number }>> };
+  metadata: { appName: "ResearchQuest" | typeof PROJECT_BACKUP_APP; timestamp?: string; version?: unknown; consistency?: unknown; manifest?: Partial<Record<"notes" | "papers" | "ideas" | "tasks" | "topics" | "researchGoals", { included: boolean; count: number }>> };
   notes: unknown[];
   papers: unknown[];
   ideas: unknown[];

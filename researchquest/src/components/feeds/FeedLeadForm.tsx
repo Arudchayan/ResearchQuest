@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { FEED_ITEM_TYPES } from "../../hooks/useFeedItems";
+import { FEED_ITEM_TYPES } from "../../lib/feedFilters";
 import {
   validateManualLead,
   type ManualLeadDraft,
