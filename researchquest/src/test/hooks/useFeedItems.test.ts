@@ -5,16 +5,14 @@ import "../mocks/supabase";
 import { mockSupabaseClient } from "../mocks/supabase";
 import {
   applyFeedItemKeysetCursor,
-  applyFeedItemListFilters,
-  applyFeedItemOlderThanFilter,
   buildPromotePaperFields,
-  feedItemMatchesFilters,
   feedItemsKeysetOrFilter,
   getApiBaseUrl,
   mergeRealtimeFeedItem,
   paperMatchesFeedItem,
   useFeedItems,
 } from "../../hooks/useFeedItems";
+import { applyFeedItemListFilters, feedItemMatchesFilters } from "../../lib/feedFilters";
 import { clearListCache } from "../../lib/idbCache";
 import type { FeedItem } from "../../types/database";
 
@@ -112,6 +110,7 @@ function createBuilder(result: {
     "or",
     "is",
     "gt",
+    "not",
     "order",
     "limit",
     "in",
@@ -210,23 +209,12 @@ describe("feed inbox query builder", () => {
   it("matches leads against the source filter, including unattributed rows", () => {
     const known = createFeedItem({ source_id: "source-a" });
     const orphan = createFeedItem({ source_id: null });
-    expect(feedItemMatchesFilters(known, "all", "all", "source-a")).toBe(true);
-    expect(feedItemMatchesFilters(known, "all", "all", "source-b")).toBe(false);
-    expect(feedItemMatchesFilters(known, "all", "all", "unattributed")).toBe(false);
-    expect(feedItemMatchesFilters(orphan, "all", "all", "unattributed")).toBe(true);
-    expect(feedItemMatchesFilters(orphan, "all", "all", "source-a")).toBe(false);
-    expect(feedItemMatchesFilters(orphan, "all", "all")).toBe(true);
-  });
-
-  it("recounts instead of guessing when an update lacks the old source", () => {
-    const row = createFeedItem({ source_id: "source-a" });
-    const result = mergeRealtimeFeedItem([], {
-      eventType: "UPDATE",
-      new: row,
-      old: { id: row.id, type: row.type, status: row.status },
-    }, { type: "all", status: "all", source: "source-a", userId: "user-1" });
-    expect(result.refetchCount).toBe(true);
-    expect(result.items).toEqual([row]);
+    expect(feedItemMatchesFilters(known, { source: "source-a" })).toBe(true);
+    expect(feedItemMatchesFilters(known, { source: "source-b" })).toBe(false);
+    expect(feedItemMatchesFilters(known, { source: "unattributed" })).toBe(false);
+    expect(feedItemMatchesFilters(orphan, { source: "unattributed" })).toBe(true);
+    expect(feedItemMatchesFilters(orphan, { source: "source-a" })).toBe(false);
+    expect(feedItemMatchesFilters(orphan, {})).toBe(true);
   });
 
   it("omits type and status equality when the filter is all", () => {
@@ -289,22 +277,38 @@ describe("feed inbox query builder", () => {
     expect(String(builder.calls[0]?.[1])).toContain("published_at.is.null");
   });
 
-  it("older-than filter matches published_at, or created_at when published_at is NULL", () => {
+  it("searches title and summary literally and ANDs the date range", () => {
     const builder = createRecorder();
-    applyFeedItemOlderThanFilter(builder, 7, new Date("2026-09-28T00:00:00.000Z"));
-    expect(builder.calls).toHaveLength(1);
-    expect(builder.calls[0]?.[0]).toBe("or");
-    const filter = String(builder.calls[0]?.[1]);
-    expect(filter).toContain('published_at.lt."2026-09-21T00:00:00.000Z"');
-    expect(filter).toContain(
-      'and(published_at.is.null,created_at.lt."2026-09-21T00:00:00.000Z")',
+    applyFeedItemListFilters(builder, {
+      userId: "user-1",
+      q: ' 100% (a_b)* "x" ',
+      from: "2026-01-01",
+      to: "2026-01-31",
+    });
+    const [search, range] = builder.calls.slice(1).map((call) => String(call[1]));
+    const pattern = String.raw`"100% \\(a_b\\)\\* \"x\""`;
+    expect(search).toBe(`title.imatch.${pattern},summary.imatch.${pattern}`);
+    const start = new Date("2026-01-01T00:00:00").toISOString();
+    const end = new Date("2026-02-01T00:00:00").toISOString();
+    expect(range).toBe(
+      `and(published_at.gte."${start}",published_at.lt."${end}"),` +
+        `and(published_at.is.null,created_at.gte."${start}",created_at.lt."${end}")`,
     );
   });
 
-  it("skips the older-than filter when days are not set", () => {
-    const builder = createRecorder();
-    applyFeedItemOlderThanFilter(builder, null, new Date("2026-09-28T00:00:00.000Z"));
-    expect(builder.calls).toEqual([]);
+  it("applies the same search and date predicate to rows already loaded", () => {
+    const item = createFeedItem({
+      title: "Attention (is) enough*",
+      summary: "Second line",
+      published_at: null,
+      created_at: "2026-01-15T12:00:00+00:00",
+    });
+    expect(feedItemMatchesFilters(item, { q: "(IS) enough*" })).toBe(true);
+    expect(feedItemMatchesFilters(item, { q: "second" })).toBe(true);
+    expect(feedItemMatchesFilters(item, { q: "s.cond" })).toBe(false);
+    expect(feedItemMatchesFilters(item, { from: "2026-01-15", to: "2026-01-15" })).toBe(true);
+    expect(feedItemMatchesFilters(item, { to: "2026-01-14" })).toBe(false);
+    expect(feedItemMatchesFilters(item, { from: "2026-01-16" })).toBe(false);
   });
 });
 
@@ -323,7 +327,6 @@ describe("mergeRealtimeFeedItem", () => {
       old: null,
     }, { type: "all", status: "new", userId: "user-1" });
     expect(first.items.map((item) => item.id)).toEqual(["item-2", "item-1"]);
-    expect(first.countDelta).toBe(1);
 
     const duped = mergeRealtimeFeedItem(first.items, {
       eventType: "INSERT",
@@ -332,7 +335,6 @@ describe("mergeRealtimeFeedItem", () => {
     }, { type: "all", status: "new", userId: "user-1" });
     expect(duped.items).toHaveLength(2);
     expect(duped.items[0]?.title).toBe("Newer paper (retry)");
-    expect(duped.countDelta).toBe(0);
   });
 
   it("ignores inserts that do not match the active filters", () => {
@@ -343,7 +345,6 @@ describe("mergeRealtimeFeedItem", () => {
       old: null,
     }, { type: "paper", status: "new", userId: "user-1" });
     expect(result.items).toEqual([existing]);
-    expect(result.countDelta).toBe(0);
   });
 
   it("removes an updated row that no longer matches the status filter", () => {
@@ -353,11 +354,9 @@ describe("mergeRealtimeFeedItem", () => {
       old: { id: existing.id, type: existing.type, status: existing.status },
     }, { type: "all", status: "new", userId: "user-1" });
     expect(result.items).toEqual([]);
-    expect(result.countDelta).toBe(-1);
-    expect(result.refetchCount).toBe(false);
   });
 
-  it("merges an insert inside the loaded window and still bumps the total", () => {
+  it("merges an insert inside the loaded window", () => {
     const tail = createFeedItem({
       id: "item-100",
       published_at: "2026-08-01T00:00:00.000Z",
@@ -387,11 +386,10 @@ describe("mergeRealtimeFeedItem", () => {
       "item-1",
       "item-100",
     ]);
-    expect(result.countDelta).toBe(1);
     expect(result.items[result.items.length - 1]?.id).toBe("item-100");
   });
 
-  it("does not append an insert below the window; total still +1 and cursor tail stays put", () => {
+  it("does not append an insert below the window", () => {
     const tail = createFeedItem({
       id: "item-100",
       published_at: "2026-08-01T00:00:00.000Z",
@@ -418,7 +416,6 @@ describe("mergeRealtimeFeedItem", () => {
       },
     });
     expect(result.items.map((item) => item.id)).toEqual(["item-1", "item-100"]);
-    expect(result.countDelta).toBe(1);
     expect(result.items[result.items.length - 1]?.id).toBe("item-100");
   });
 
@@ -448,10 +445,9 @@ describe("mergeRealtimeFeedItem", () => {
       },
     });
     expect(result.items.map((item) => item.id)).toEqual(["item-1", "item-100"]);
-    expect(result.countDelta).toBe(1);
   });
 
-  it("adds +1 when an off-window UPDATE enters the filter, without splicing it below the tail", () => {
+  it("does not splice an off-window UPDATE below the tail", () => {
     const tail = createFeedItem({
       id: "item-100",
       published_at: "2026-08-01T00:00:00.000Z",
@@ -477,22 +473,18 @@ describe("mergeRealtimeFeedItem", () => {
       },
     });
     expect(result.items.map((item) => item.id)).toEqual(["item-1", "item-100"]);
-    expect(result.countDelta).toBe(1);
-    expect(result.refetchCount).toBe(false);
   });
 
-  it("subtracts 1 when an off-window UPDATE leaves the filter", () => {
+  it("ignores an off-window UPDATE that leaves the filter", () => {
     const result = mergeRealtimeFeedItem([existing], {
       eventType: "UPDATE",
       new: { ...existing, id: "item-off", status: "triaged" },
       old: { id: "item-off", type: "paper", status: "new" },
     }, { type: "all", status: "new", userId: "user-1" });
     expect(result.items).toEqual([existing]);
-    expect(result.countDelta).toBe(-1);
-    expect(result.refetchCount).toBe(false);
   });
 
-  it("applies no count delta when an off-window UPDATE stays in the filter", () => {
+  it("ignores an off-window UPDATE that stays in the filter", () => {
     const offWindow = createFeedItem({
       id: "item-off",
       published_at: "2026-03-13T00:00:00.000Z",
@@ -514,19 +506,6 @@ describe("mergeRealtimeFeedItem", () => {
       },
     });
     expect(result.items).toEqual([existing]);
-    expect(result.countDelta).toBe(0);
-    expect(result.refetchCount).toBe(false);
-  });
-
-  it("refetches the head count when an UPDATE old payload lacks filter columns", () => {
-    const result = mergeRealtimeFeedItem([existing], {
-      eventType: "UPDATE",
-      new: { ...existing, title: "Edited" },
-      old: { id: existing.id },
-    }, { type: "all", status: "new", userId: "user-1" });
-    expect(result.items[0]?.title).toBe("Edited");
-    expect(result.countDelta).toBe(0);
-    expect(result.refetchCount).toBe(true);
   });
 });
 
@@ -682,6 +661,9 @@ describe("useFeedItems missing-env path", () => {
 
 describe("useFeedItems paged inbox", () => {
   const fetchMock = vi.fn();
+  const fromRows = vi.fn();
+  let headCount: number | null = null;
+  const headBuilders: ReturnType<typeof createBuilder>[] = [];
 
   beforeEach(async () => {
     await clearListCache();
@@ -704,7 +686,24 @@ describe("useFeedItems paged inbox", () => {
       }),
       unsubscribe: vi.fn(),
     }));
+    fromRows.mockReset();
+    headCount = null;
+    headBuilders.length = 0;
+    // Status counts are answered apart, so each test queues only list and write queries.
     mockSupabaseClient.from.mockReset();
+    mockSupabaseClient.from.mockImplementation((table: string) => {
+      let builder: ReturnType<typeof createBuilder> | undefined;
+      const rows = () => (builder ??= fromRows(table) as ReturnType<typeof createBuilder>);
+      return {
+        select: (columns?: string, options?: { head?: boolean }) => {
+          if (!options?.head) return rows().select(columns, options);
+          const head = createBuilder({ count: headCount });
+          headBuilders.push(head);
+          return head;
+        },
+        update: (patch: unknown) => rows().update(patch),
+      };
+    });
   });
 
   afterEach(() => {
@@ -717,7 +716,7 @@ describe("useFeedItems paged inbox", () => {
       data: [createFeedItem({ type: "job" })],
       count: 859,
     });
-    mockSupabaseClient.from.mockReturnValue(listBuilder);
+    fromRows.mockReturnValue(listBuilder);
 
     const { result, unmount } = renderHook(() =>
       useFeedItems("user-1", {
@@ -747,7 +746,7 @@ describe("useFeedItems paged inbox", () => {
       id: "item-2",
       published_at: "2026-01-01T00:00:00.000Z",
     });
-    mockSupabaseClient.from
+    fromRows
       .mockReturnValueOnce(createBuilder({ data: [firstPage], count: 2 }))
       .mockReturnValueOnce(createBuilder({ data: [older] }));
 
@@ -774,7 +773,7 @@ describe("useFeedItems paged inbox", () => {
   it("confirms the exact archive count, writes once, and keeps the list intact on error", async () => {
     const item = createFeedItem();
     const builders: ReturnType<typeof createBuilder>[] = [];
-    mockSupabaseClient.from.mockImplementation(() => {
+    fromRows.mockImplementation(() => {
       const next = builders.length === 0
         ? createBuilder({ data: [item], count: 3 })
         : builders.length === 1
@@ -816,7 +815,7 @@ describe("useFeedItems paged inbox", () => {
   it("counts, pages and archives only the selected source", async () => {
     const item = createFeedItem({ source_id: "source-a" });
     const builders: ReturnType<typeof createBuilder>[] = [];
-    mockSupabaseClient.from.mockImplementation(() => {
+    fromRows.mockImplementation(() => {
       const next = builders.length === 0
         ? createBuilder({ data: [item], count: 1 })
         : createBuilder({ data: [{ id: item.id }], count: 1 });
@@ -845,7 +844,7 @@ describe("useFeedItems paged inbox", () => {
     const item = createFeedItem({
       title: "Attention Is All You Need",
     });
-    mockSupabaseClient.from.mockImplementation((table?: string) =>
+    fromRows.mockImplementation((table?: string) =>
       table === "papers"
         ? createBuilder({ data: [] })
         : createBuilder({ data: [item], count: 1 }),
@@ -907,7 +906,7 @@ describe("useFeedItems paged inbox", () => {
       payload: { promotion: { target: "task", entity_id: "task-old", promoted_at: "2026-12-01T00:00:00Z" } },
     });
     // The lookup of the earlier destination resolves through maybeSingle().
-    mockSupabaseClient.from.mockImplementation((table?: string) => {
+    fromRows.mockImplementation((table?: string) => {
       const builder = createBuilder({ data: [item], count: 1 }) as Record<string, unknown>;
       builder.maybeSingle = vi.fn(async () => ({
         data: table === "tasks" ? { id: "task-old", title: "Earlier task" } : null,
@@ -964,7 +963,7 @@ describe("useFeedItems paged inbox", () => {
       payload: { promotion: { target: "note", entity_id: "note-1" } },
     });
     const writes: Array<Record<string, unknown>> = [];
-    mockSupabaseClient.from.mockImplementation(() => {
+    fromRows.mockImplementation(() => {
       const builder = createBuilder({ data: [item], count: 1 });
       const update = builder.update as ReturnType<typeof vi.fn>;
       update.mockImplementation((patch: Record<string, unknown>) => {
@@ -1010,7 +1009,7 @@ describe("useFeedItems paged inbox", () => {
       published_at: "2026-03-13T00:00:00.000Z",
     });
     const listBuilders: ReturnType<typeof createBuilder>[] = [];
-    mockSupabaseClient.from.mockImplementation(() => {
+    fromRows.mockImplementation(() => {
       const next = createBuilder({
         data: listBuilders.length === 0
           ? [newest]
@@ -1048,6 +1047,8 @@ describe("useFeedItems paged inbox", () => {
       return channel;
     });
 
+    headCount = 3;
+
     const { result } = renderHook(() =>
       useFeedItems("user-1", { type: "all", status: "new" }),
     );
@@ -1056,6 +1057,7 @@ describe("useFeedItems paged inbox", () => {
       expect(result.current.totalCount).toBe(3);
     });
 
+    headCount = 4;
     act(() => {
       inboxHandler?.({
         eventType: "INSERT",
@@ -1071,22 +1073,20 @@ describe("useFeedItems paged inbox", () => {
       await result.current.loadOlderFeedItems();
     });
 
-    const keysetBuilder = listBuilders.find((builder) =>
-      builder.calls.some((call) => call[0] === "or"),
-    );
-    expect(String(keysetBuilder?.calls.find((call) => call[0] === "or")?.[1])).toContain(
-      "item-1",
-    );
-    expect(String(keysetBuilder?.calls.find((call) => call[0] === "or")?.[1])).not.toContain(
-      "item-400",
-    );
+    // The list filters also use or(), so pick the keyset clause by its tiebreak.
+    const keyset = listBuilders
+      .flatMap((builder) => builder.calls)
+      .map((call) => String(call[1]))
+      .find((filter) => filter.includes("id.lt."));
+    expect(keyset).toContain("item-1");
+    expect(keyset).not.toContain("item-400");
     expect(result.current.totalCount).toBe(4);
   });
 
   it("does not replace the server total with the loaded length when a page is empty", async () => {
     const newest = createFeedItem({ id: "item-1" });
     let listCalls = 0;
-    mockSupabaseClient.from.mockImplementation(() => {
+    fromRows.mockImplementation(() => {
       listCalls += 1;
       if (listCalls === 1) return createBuilder({ data: [newest], count: 851 });
       return createBuilder({ data: [] });
@@ -1112,7 +1112,7 @@ describe("useFeedItems paged inbox", () => {
     const older = createFeedItem({ id: "item-2", published_at: null });
     const failingPage = createBuilder({ error: { message: "Connection lost" } });
     const retryPage = createBuilder({ data: [older] });
-    mockSupabaseClient.from
+    fromRows
       .mockReturnValueOnce(createBuilder({ data: [newest], count: 2 }))
       .mockReturnValueOnce(failingPage)
       .mockReturnValueOnce(retryPage);
@@ -1138,12 +1138,11 @@ describe("useFeedItems paged inbox", () => {
     expect(result.current.hasMore).toBe(false);
   });
 
-  it("freezes the older-than cutoff and toasts the actual updated row count", async () => {
-    const item = createFeedItem();
+  it("scopes bulk archive to the date range and toasts the actual updated row count", async () => {
     const builders: ReturnType<typeof createBuilder>[] = [];
-    mockSupabaseClient.from.mockImplementation(() => {
+    fromRows.mockImplementation(() => {
       const next = builders.length === 0
-        ? createBuilder({ data: [item], count: 1 })
+        ? createBuilder({ data: [createFeedItem()], count: 1 })
         : builders.length === 1
         ? createBuilder({ data: [], count: 3 })
         : builders.length === 2
@@ -1155,52 +1154,94 @@ describe("useFeedItems paged inbox", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
     const { result } = renderHook(() =>
-      useFeedItems("user-1", { type: "all", status: "new" }),
+      useFeedItems("user-1", { type: "all", status: "new", to: "2026-09-30" }),
     );
-    await waitFor(() => {
-      expect(result.current.totalCount).toBe(1);
-    });
+    await waitFor(() => expect(result.current.totalCount).toBe(1));
+    await act(async () => { await result.current.archiveMatchingFeedItems(); });
 
-    await act(async () => {
-      await result.current.archiveMatchingFeedItems(7);
-    });
-
-    const orFilters = builders
-      .map((builder) => builder.calls.find((call) => call[0] === "or")?.[1])
-      .filter((value): value is string => typeof value === "string");
-    expect(orFilters.length).toBeGreaterThanOrEqual(2);
-    expect(orFilters[0]).toBe(orFilters[1]);
+    const dateFilters = builders.map((builder) =>
+      builder.calls.find((call) => call[0] === "or" && String(call[1]).includes("published_at.lt."))?.[1]);
+    expect(dateFilters[0]).toBeDefined();
+    // Preview and write; the recount of pinned leads sits between them.
+    expect([dateFilters[1], dateFilters.filter(Boolean).at(-1)]).toEqual([dateFilters[0], dateFilters[0]]);
     expect(toast.success).toHaveBeenCalledWith(
       expect.stringMatching(/2 feed items archived/i),
     );
     confirmSpy.mockRestore();
   });
 
-  it.each([0, -1, 2.5, Number.NaN, Number.POSITIVE_INFINITY])(
-    "rejects invalid archive age %s before any archive request",
-    async (days) => {
-      mockSupabaseClient.from.mockImplementation(() => createBuilder({ data: [createFeedItem()], count: 1 }));
-      const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-      const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "new" }));
-      await waitFor(() => expect(result.current.totalCount).toBe(1));
-      const callsBefore = mockSupabaseClient.from.mock.calls.length;
+  it("refuses to archive a backwards date range before any request", async () => {
+    fromRows.mockImplementation(() => createBuilder({ data: [createFeedItem()], count: 1 }));
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { result } = renderHook(() =>
+      useFeedItems("user-1", { status: "new", from: "2026-02-01", to: "2026-01-01" }),
+    );
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    const callsBefore = fromRows.mock.calls.length;
 
-      let archived = true;
-      await act(async () => {
-        archived = await result.current.archiveMatchingFeedItems(days);
-      });
+    let archived = true;
+    await act(async () => { archived = await result.current.archiveMatchingFeedItems(); });
 
-      expect(archived).toBe(false);
-      expect(mockSupabaseClient.from.mock.calls.length).toBe(callsBefore);
-      expect(confirmSpy).not.toHaveBeenCalled();
-      expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/whole number of days/i));
-      confirmSpy.mockRestore();
-    },
-  );
+    expect(archived).toBe(false);
+    expect(fromRows.mock.calls.length).toBe(callsBefore);
+    expect(confirmSpy).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  it("lists and offers nothing new on a database without the triage columns", async () => {
+    const builders: ReturnType<typeof createBuilder>[] = [];
+    fromRows.mockImplementation(() => {
+      const next = builders.length === 0
+        ? createBuilder({ error: { code: "42703", message: "column feed_items.snoozed_until does not exist" } })
+        : createBuilder({ data: [createFeedItem()], count: 1 });
+      builders.push(next);
+      return next;
+    });
+
+    const { result } = renderHook(() => useFeedItems("user-1", { status: "new" }));
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.items).toHaveLength(1);
+    expect(result.current.triage).toBe(false);
+    expect(JSON.stringify(builders[1].calls)).not.toContain("snoozed_until");
+  });
+
+  it("counts every status under the other filters", async () => {
+    headCount = 4;
+    fromRows.mockImplementation(() => createBuilder({ data: [createFeedItem()], count: 1 }));
+    const { result } = renderHook(() => useFeedItems("user-1", { type: "paper", status: "new" }));
+    await waitFor(() => expect(result.current.counts).toEqual({ new: 4, triaged: 4, promoted: 4, archived: 4 }));
+    expect(result.current.totalCount).toBe(4);
+    expect(headBuilders.map((builder) => builder.calls.filter((call) => call[0] === "eq" && call[1] === "status").length)).toEqual([1, 1, 1, 1]);
+    for (const builder of headBuilders) expect(builder.eq).toHaveBeenCalledWith("type", "paper");
+  });
+
+  it("offers Undo that returns an archived lead to the status it had", async () => {
+    const item = createFeedItem({ status: "triaged" });
+    const undo = createBuilder({ data: item });
+    fromRows
+      .mockReturnValueOnce(createBuilder({ data: [item], count: 1 }))
+      .mockReturnValueOnce(createBuilder({ data: { ...item, status: "archived" } }))
+      .mockReturnValueOnce(undo);
+    const { result } = renderHook(() => useFeedItems("user-1", { status: "triaged" }));
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    await act(async () => { await result.current.archiveFeedItem(item.id); });
+    expect(result.current.items).toEqual([]);
+
+    const action = vi.mocked(toast.success).mock.calls[0]?.[1]?.action;
+    if (!action || !("onClick" in action)) throw new Error("Expected an archive Undo action");
+    await act(async () => { action.onClick({} as never); });
+
+    expect(undo.update).toHaveBeenCalledWith({ status: "triaged" });
+    expect(undo.eq).toHaveBeenCalledWith("status", "archived");
+    expect(result.current.items).toEqual([item]);
+    expect(toast.success).toHaveBeenLastCalledWith("Feed item restored to Triaged");
+  });
 
   it("describes an all-age archive in the confirmation", async () => {
     const builders: ReturnType<typeof createBuilder>[] = [];
-    mockSupabaseClient.from.mockImplementation(() => {
+    fromRows.mockImplementation(() => {
       const next = builders.length === 0
         ? createBuilder({ data: [createFeedItem()], count: 2 })
         : createBuilder({ data: [{ id: "a" }, { id: "b" }], count: 2 });
@@ -1210,16 +1251,16 @@ describe("useFeedItems paged inbox", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
     const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "new" }));
     await waitFor(() => expect(result.current.totalCount).toBe(2));
-    await act(async () => { await result.current.archiveMatchingFeedItems(null); });
+    await act(async () => { await result.current.archiveMatchingFeedItems(); });
     expect(confirmSpy).toHaveBeenCalledWith(
-      "Archive 2 matching feed items?\nScope: any type, status new, any source, of any age.\nExamples:\n• Untitled lead\n• Untitled lead",
+      "Archive 2 matching feed items?\nScope: any type, status new, any source, of any date.\nExamples:\n• Untitled lead\n• Untitled lead",
     );
     confirmSpy.mockRestore();
   });
 
   it("names the typed and dated scope, the count and examples, and writes nothing on cancel", async () => {
     const builders: ReturnType<typeof createBuilder>[] = [];
-    mockSupabaseClient.from.mockImplementation(() => {
+    fromRows.mockImplementation(() => {
       const next = builders.length === 0
         ? createBuilder({ data: [createFeedItem()], count: 1 })
         : builders.length === 1
@@ -1230,16 +1271,16 @@ describe("useFeedItems paged inbox", () => {
     });
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
     const { result } = renderHook(() =>
-      useFeedItems("user-1", { type: "paper", status: "new", source: "source-a" }),
+      useFeedItems("user-1", { type: "paper", status: "new", source: "source-a", q: "lead", from: "2026-01-01" }),
     );
     await waitFor(() => expect(result.current.totalCount).toBe(1));
 
     let archived = true;
-    await act(async () => { archived = await result.current.archiveMatchingFeedItems(30); });
+    await act(async () => { archived = await result.current.archiveMatchingFeedItems(); });
 
     expect(archived).toBe(false);
     expect(confirmSpy).toHaveBeenCalledWith(
-      "Archive 5 matching feed items?\nScope: type paper, status new, the selected source, older than 30 days.\nExamples:\n• Lead A\n• Lead B\n…and 3 more.",
+      "Archive 5 matching feed items?\nScope: type paper, status new, the selected source, dated 2026-01-01 or later, title or summary containing “lead”.\nExamples:\n• Lead A\n• Lead B\n…and 3 more.",
     );
     expect(builders.some((builder) => builder.calls.some((call) => call[0] === "update"))).toBe(false);
     confirmSpy.mockRestore();
@@ -1247,7 +1288,7 @@ describe("useFeedItems paged inbox", () => {
 
   it("applies the same predicate to the preview and the archive write", async () => {
     const builders: ReturnType<typeof createBuilder>[] = [];
-    mockSupabaseClient.from.mockImplementation(() => {
+    fromRows.mockImplementation(() => {
       const next = builders.length === 0
         ? createBuilder({ data: [createFeedItem()], count: 2 })
         : builders.length === 1
@@ -1262,7 +1303,7 @@ describe("useFeedItems paged inbox", () => {
     );
     await waitFor(() => expect(result.current.totalCount).toBe(2));
 
-    await act(async () => { await result.current.archiveMatchingFeedItems(14); });
+    await act(async () => { await result.current.archiveMatchingFeedItems(); });
 
     const predicate = (builder: ReturnType<typeof createBuilder>) =>
       builder.calls.filter((call) => call[0] !== "select" && call[0] !== "update" && call[0] !== "order" && call[0] !== "limit");
@@ -1276,7 +1317,7 @@ describe("useFeedItems paged inbox", () => {
     const archived = createFeedItem({ id: "item-1", status: "archived" });
     const restored = { ...archived, status: "new" as const };
     const builders: ReturnType<typeof createBuilder>[] = [];
-    mockSupabaseClient.from.mockImplementation(() => {
+    fromRows.mockImplementation(() => {
       const next = builders.length === 0
         ? createBuilder({ data: [archived], count: 1 })
         : createBuilder({ data: restored });
@@ -1294,7 +1335,7 @@ describe("useFeedItems paged inbox", () => {
 
   it("toasts and rolls back when archiveMatchingFeedItems throws", async () => {
     const item = createFeedItem();
-    mockSupabaseClient.from.mockImplementation(() => {
+    fromRows.mockImplementation(() => {
       const builder = createBuilder({ data: [item], count: 1 });
       builder.select = vi.fn(() => {
         throw new Error("n.or is not a function");
@@ -1334,7 +1375,7 @@ describe("useFeedItems paged inbox", () => {
       },
     };
     let feedCalls = 0;
-    mockSupabaseClient.from.mockImplementation((table?: string) => {
+    fromRows.mockImplementation((table?: string) => {
       if (table === "papers") {
         return createBuilder({ data: [existingPaper] });
       }
@@ -1398,7 +1439,7 @@ describe("useFeedItems paged inbox", () => {
       const linkWrite = createBuilder({ data: promotedItem });
       const undoWrite = createBuilder({ data: item });
       let feedCalls = 0;
-      mockSupabaseClient.from.mockImplementation((table?: string) => {
+      fromRows.mockImplementation((table?: string) => {
         if (table === "papers") {
           const page = paperBuilders.length === 0 ? firstPage : [laterMatch];
           const builder = createBuilder({ data: page });
@@ -1475,7 +1516,7 @@ describe("useFeedItems paged inbox", () => {
     const linkWrite = createBuilder({ data: promoted });
     let paperReads = 0;
     let feedReads = 0;
-    mockSupabaseClient.from.mockImplementation((table?: string) => {
+    fromRows.mockImplementation((table?: string) => {
       if (table === "papers") {
         paperReads++;
         if (paperReads === 1) return createBuilder({ data: [saved] });
@@ -1516,7 +1557,7 @@ describe("useFeedItems paged inbox", () => {
     const link = createBuilder({ data: picked });
     let paperReads = 0;
     let feedReads = 0;
-    mockSupabaseClient.from.mockImplementation((table?: string) => {
+    fromRows.mockImplementation((table?: string) => {
       if (table === "papers") {
         return createBuilder({ data: ++paperReads === 1 ? [{
           id: "paper-1", title: "Unrelated preprint", authors: [],
@@ -1544,7 +1585,7 @@ describe("useFeedItems paged inbox", () => {
   it("creates a URL-less generic lead without inventing a source URL", async () => {
     const externalId = "vendor:2501.54321:entry";
     const item = createFeedItem({ url: null, external_id: externalId, payload: { id: externalId } });
-    mockSupabaseClient.from.mockImplementation((table?: string) =>
+    fromRows.mockImplementation((table?: string) =>
       table === "papers" ? createBuilder({ data: [] }) : createBuilder({ data: [item], count: 1 }),
     );
     fetchMock.mockResolvedValueOnce({
@@ -1568,7 +1609,7 @@ describe("useFeedItems paged inbox", () => {
 
   it("does not confirm or create a paper when the existing-paper lookup fails", async () => {
     const item = createFeedItem();
-    mockSupabaseClient.from.mockImplementation((table?: string) =>
+    fromRows.mockImplementation((table?: string) =>
       table === "papers"
         ? createBuilder({ error: { message: "lookup failed" } })
         : createBuilder({ data: [item], count: 1 }),
@@ -1606,7 +1647,7 @@ describe("useFeedItems paged inbox", () => {
       resolveNewList = resolve;
     });
     let listCalls = 0;
-    mockSupabaseClient.from.mockImplementation(() => {
+    fromRows.mockImplementation(() => {
       listCalls += 1;
       if (listCalls === 1) {
         const builder = createBuilder({ data: [newItem] });
@@ -1646,14 +1687,14 @@ describe("useFeedItems paged inbox", () => {
     const pendingPage = new Promise((resolve) => { resolvePage = resolve; });
     const olderPage = createBuilder();
     olderPage.then = (settle: (value: unknown) => unknown) => pendingPage.then(settle);
-    mockSupabaseClient.from
+    fromRows
       .mockReturnValueOnce(createBuilder({ data: [newest], count: 2 }))
-      .mockReturnValueOnce(olderPage)
-      .mockReturnValueOnce(createBuilder({ count: 1 }));
+      .mockReturnValueOnce(olderPage);
 
     const { result } = renderHook(() => useFeedItems("user-1", { type: "all", status: "new" }));
     await waitFor(() => expect(result.current.totalCount).toBe(2));
     const onEvent = mockSupabaseClient.channel.mock.results[0]?.value.on.mock.calls[0]?.[2];
+    headCount = 1;
     act(() => { void result.current.loadOlderFeedItems(); });
     act(() => onEvent({ eventType: "DELETE", new: null, old: { id: older.id } }));
     await act(async () => resolvePage({ data: [older], error: null }));
@@ -1667,15 +1708,12 @@ describe("useFeedItems paged inbox", () => {
     const item = createFeedItem();
     const promoted = { ...item, status: "promoted" };
     const second = createFeedItem({ id: "item-2" });
-    const headAfterPromotion = createBuilder({ count: 1 });
     const undoUpdate = createBuilder({ data: item });
-    const headAfterUndo = createBuilder({ count: 2 });
-    mockSupabaseClient.from
+    headCount = 2;
+    fromRows
       .mockReturnValueOnce(createBuilder({ data: [item, second], count: 2 }))
-      .mockReturnValueOnce(headAfterPromotion)
       .mockReturnValueOnce(createBuilder({ data: [second], count: 1 }))
-      .mockReturnValueOnce(undoUpdate)
-      .mockReturnValueOnce(headAfterUndo);
+      .mockReturnValueOnce(undoUpdate);
     fetchMock.mockResolvedValueOnce({
       ok: true,
       json: async () => ({ target: "task", entity: { id: "task-1" }, item: promoted }),
@@ -1687,17 +1725,21 @@ describe("useFeedItems paged inbox", () => {
         { initialProps: { type: "all" as const } },
       );
       await waitFor(() => expect(result.current.totalCount).toBe(2));
+      headCount = 1;
+      headBuilders.length = 0;
       await act(async () => { await result.current.promoteFeedItem(item.id, "task"); });
       const channel = mockSupabaseClient.channel.mock.results[0]?.value;
       act(() => channel.on.mock.calls[0][2]({ eventType: "UPDATE", new: promoted, old: item }));
       await waitFor(() => expect(result.current.totalCount).toBe(1));
       expect(result.current.items).toEqual([second]);
-      expect(headAfterPromotion.select).toHaveBeenCalledTimes(1);
+      // One count per status: the realtime echo shares the mutation's recount.
+      await waitFor(() => expect(headBuilders).toHaveLength(4));
 
       rerender({ type: "paper" });
       await waitFor(() => expect(result.current.items).toEqual([second]));
       const undo = vi.mocked(toast.success).mock.calls[0]?.[1]?.action;
       if (!undo || !("onClick" in undo)) throw new Error("Expected a promotion Undo action");
+      headCount = 2;
       await act(async () => { undo.onClick({} as never); });
       const active = mockSupabaseClient.channel.mock.results[1]?.value;
       act(() => active.on.mock.calls[0][2]({ eventType: "UPDATE", new: item, old: promoted }));
@@ -1705,8 +1747,7 @@ describe("useFeedItems paged inbox", () => {
       await waitFor(() => expect(result.current.totalCount).toBe(2));
       expect(result.current.items.map(({ id }) => id).sort()).toEqual(["item-1", "item-2"]);
       expect(undoUpdate.update).toHaveBeenCalledWith({ status: "new" });
-      await waitFor(() => expect(headAfterUndo.select).toHaveBeenCalledTimes(1));
-      expect(headAfterUndo.eq).toHaveBeenCalledWith("type", "paper");
+      await waitFor(() => expect(headBuilders.at(-1)?.eq).toHaveBeenCalledWith("type", "paper"));
       expect(fetchMock).toHaveBeenCalledTimes(1);
     } finally {
       confirmSpy.mockRestore();

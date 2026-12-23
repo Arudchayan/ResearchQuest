@@ -4,7 +4,7 @@ import { supabase } from "../lib/supabase";
 import type { FeedItem, FeedItemType } from "../types/database";
 import { logger } from "../utils/logger";
 import { isValidUrl } from "../utils/security";
-import { FEED_ITEM_TYPES } from "./useFeedItems";
+import { FEED_ITEM_TYPES } from "../lib/feedFilters";
 
 export interface ManualLeadDraft {
   title: string;

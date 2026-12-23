@@ -7,15 +7,23 @@ import { restoreDemoProjectBackupPair } from "../lib/demoSupabase";
 import { toOwnedBackupGoal, validBackupGoals } from "./backupGoal";
 import { restoreBackupGoals } from "./restoreBackupGoals";
 import { isBackupQuest } from "./backupQuest";
-import { findEligibleTopicLinks } from "./backupTopicLinks";
+import { findEligibleTopicLinks, TOPIC_LINK_KINDS } from "./backupTopicLinks";
 import type { ExportData } from "./export";
 import { toast } from "sonner";
 import { logger } from "./logger";
 import { validateFileSize } from "./security";
 import { assertBackupFormat } from "./backupFormat";
 
+type TableCounts = { added: number; alreadyPresent: number; notRestored?: number };
+
 export type ImportDataResult =
-  | { success: true; imported: number; skipped: number; notRestored?: number; connections?: number; skippedConnections?: number }
+  | {
+    success: true; imported: number; skipped: number; notRestored?: number; connections?: number; skippedConnections?: number;
+    /** Per written table; absent when the server does not report it. */
+    tables?: Record<string, TableCounts>;
+    /** IDs of connections left out because a related record is missing. */
+    unlinked?: Record<string, string[]>;
+  }
   | { success: false; error: string };
 
 const REQUIRED_ARRAY_KEYS = [
@@ -98,6 +106,7 @@ async function prepareImportedTasks(data: ExportData, userId: string, canWriteCh
   });
 }
 
+/** Raw-file adapter: size limit, read and parse, then the same writer. */
 export async function importData(
   file: File,
   userId: string,
@@ -124,6 +133,17 @@ export async function importData(
     return { success: false, error: "Invalid JSON file" };
   }
 
+  return importBackup(parsed, userId);
+}
+
+/**
+ * Validate an already parsed backup and write it. The rows are only read, so a
+ * caller can pass the preview's objects without serialising them again.
+ */
+export async function importBackup(
+  parsed: unknown,
+  userId: string,
+): Promise<ImportDataResult> {
   const validated = validateImportPayload(parsed);
   if (validated.ok === false) {
     toast.error(validated.error);
@@ -185,6 +205,8 @@ export async function importData(
   let notRestored = 0;
   let connections = 0;
   let skippedConnections = 0;
+  const tables: Record<string, TableCounts> = {};
+  let unlinked: Record<string, string[]> | undefined;
   let projectFailure: string | undefined;
   let couldNotVerifyCount = false;
   let workspaceFailure: "rolled-back" | "unconfirmed" | undefined;
@@ -211,6 +233,7 @@ export async function importData(
     const existingCount = rows.length - count;
     imported += tableImported;
     skipped += existingCount;
+    tables[table] = { added: tableImported, alreadyPresent: existingCount };
     return { imported: tableImported, skipped: existingCount };
   };
 
@@ -262,12 +285,22 @@ export async function importData(
         imported += pairImported;
         skipped += pairSkipped;
       }
+      // The pair reports one total for both kinds.
+      const added = imported;
+      tables.projects_and_milestones = { added, alreadyPresent: skipped };
     }
 
     // Connect only records that are imported now or already stored, so a
     // partial restore never saves a link to a record it left out.
     const eligible = await findEligibleTopicLinks(data, userId);
     skippedConnections = eligible.skipped;
+    if (skippedConnections) {
+      unlinked = Object.fromEntries(TOPIC_LINK_KINDS.flatMap(({ key, table }) => {
+        const kept = new Set<unknown>(eligible[key].map((row) => row.id));
+        const ids = (data[key] ?? []).filter((row) => !kept.has(row.id)).map((row) => String(row.id).slice(0, 64));
+        return ids.length ? [[table, ids]] : [];
+      }));
+    }
 
     const plan = {
       topics: data.topics.map((t) => ({
@@ -309,6 +342,15 @@ export async function importData(
       imported += Number(counts[0]);
       skipped += Number(counts[1]);
       notRestored += Number(counts[2]);
+      const perTable = receiptRecord?.tables as Record<string, Record<string, unknown>> | undefined;
+      for (const [table, rows] of Object.entries(plan)) {
+        const entry = rows.length ? perTable?.[table] : undefined;
+        if (!entry) continue;
+        tables[table] = {
+          added: Number(entry.imported), alreadyPresent: Number(entry.skipped),
+          ...(entry.notRestored ? { notRestored: Number(entry.notRestored) } : {}),
+        };
+      }
       if (plan.research_goals.length > 0) {
         document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
       }
@@ -323,6 +365,7 @@ export async function importData(
         imported += goals.imported;
         skipped += goals.skipped;
         notRestored += goals.notRestored;
+        tables.research_goals = { added: goals.imported, alreadyPresent: goals.skipped, ...(goals.notRestored ? { notRestored: goals.notRestored } : {}) };
         document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
       }
 
@@ -343,6 +386,8 @@ export async function importData(
       ...(notRestored ? { notRestored } : {}),
       ...(connections ? { connections } : {}),
       ...(skippedConnections ? { skippedConnections } : {}),
+      ...(Object.keys(tables).length ? { tables } : {}),
+      ...(unlinked ? { unlinked } : {}),
     };
   } catch (error) {
     logger.error("Import failed", error);

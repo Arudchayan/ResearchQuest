@@ -359,13 +359,13 @@ function matchesFilter(
       return typeof actual === "string" && filter.value instanceof RegExp &&
         filter.value.test(actual);
     case "gt":
-      return compareValues(actual, filter.value, filter.column) > 0;
+      return actual != null && compareValues(actual, filter.value, filter.column) > 0;
     case "gte":
-      return compareValues(actual, filter.value, filter.column) >= 0;
+      return actual != null && compareValues(actual, filter.value, filter.column) >= 0;
     case "lt":
-      return compareValues(actual, filter.value, filter.column) < 0;
+      return actual != null && compareValues(actual, filter.value, filter.column) < 0;
     case "lte":
-      return compareValues(actual, filter.value, filter.column) <= 0;
+      return actual != null && compareValues(actual, filter.value, filter.column) <= 0;
     case "is":
       return filter.value == null ? actual == null : actual === filter.value;
     case "in": {
@@ -528,7 +528,12 @@ function splitTopLevel(input: string): string[] {
   let inQuotes = false;
   for (let i = 0; i < input.length; i++) {
     const char = input[i];
-    if (char === '"' && input[i - 1] !== "\\") {
+    // A backslash inside quotes takes the next character with it.
+    if (inQuotes && char === "\\") {
+      current += char + (input[++i] ?? "");
+      continue;
+    }
+    if (char === '"') {
       inQuotes = !inQuotes;
       current += char;
       continue;
@@ -554,7 +559,7 @@ function parsePostgrestValue(raw: string): unknown {
   if (trimmed === "true") return true;
   if (trimmed === "false") return false;
   if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
-    return trimmed.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+    return trimmed.slice(1, -1).replace(/\\(.)/g, "$1");
   }
   return trimmed;
 }
@@ -565,7 +570,7 @@ function parseScalarCondition(raw: string): {
   value: unknown;
 } {
   const match = raw.match(
-    /^([a-zA-Z0-9_]+)\.(eq|neq|lt|lte|gt|gte|is|ilike)\.(.*)$/,
+    /^([a-zA-Z0-9_]+)\.(eq|neq|lt|lte|gt|gte|is|ilike|imatch)\.(.*)$/,
   );
   if (!match) {
     return { column: raw, operator: "eq", value: raw };
@@ -573,7 +578,9 @@ function parseScalarCondition(raw: string): {
   return {
     column: match[1],
     operator: match[2],
-    value: parsePostgrestValue(match[3]),
+    value: match[2] === "imatch"
+      ? new RegExp(String(parsePostgrestValue(match[3])), "i")
+      : parsePostgrestValue(match[3]),
   };
 }
 
@@ -1162,11 +1169,48 @@ const demoFunctions = {
           error: null,
         };
       }
+      const fromYear = Number(body.fromYear) || null;
+      const toYear = Number(body.toYear) || null;
+      const offset = Number(body.offset) || 0;
+      // Two pages, the second repeating one work, so paging behaves as it does live.
+      const demoSources = (
+        [
+          [
+            "demo-rag", "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks", 2020, 12000, "Patrick Lewis",
+            "RAG combines parametric and non-parametric memory for knowledge-intensive tasks.", "10.48550/arxiv.2005.11401",
+          ],
+          [
+            "demo-attention", "Attention Is All You Need", 2017, 150000, "Ashish Vaswani",
+            "The Transformer architecture relies entirely on attention mechanisms.", "10.48550/arxiv.1706.03762",
+          ],
+          ["demo-missing", "Demo record with missing metadata", null, null, null, null, null],
+          ["demo-dense", "Demo record: dense passage retrieval", 2021, 40, "Demo Author", null, "10.5555/demo.dense"],
+          ["demo-reproducibility", "Demo record: reproducibility checklist", 2019, 12, "Demo Author", null, null],
+        ] as const
+      ).map(([sourceKey, title, year, citationCount, author, abstract, doi], i) => ({
+        id: `S${i + 1}`,
+        sourceKey,
+        title,
+        year,
+        citationCount,
+        authors: author ? [author] : [],
+        abstract,
+        doi,
+        url: null,
+        usedForSynthesis: i < 2,
+      }));
+      const page = (offset ? [demoSources[1], ...demoSources.slice(3)] : demoSources.slice(0, 3)).filter(
+        ({ year }) =>
+          (!fromYear || (year !== null && year >= fromYear)) && (!toYear || (year !== null && year <= toYear)),
+      );
       return {
         data: {
           data: {
             query,
             synthesisAvailable: true,
+            filters: { fromYear, toYear },
+            offset,
+            nextOffset: offset ? null : 3,
             reasoningSteps: [
               "Parsed the query into key concepts and scope.",
               "Searched the seeded literature for high-signal sources.",
@@ -1201,40 +1245,7 @@ const demoFunctions = {
                 supported: true,
               },
             ],
-            papers: [
-              {
-                id: "S1",
-                title: "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
-                year: 2020,
-                citationCount: 12000,
-                authors: ["Patrick Lewis"],
-                abstract:
-                  "RAG combines parametric and non-parametric memory for knowledge-intensive tasks.",
-                url: null,
-                usedForSynthesis: true,
-              },
-              {
-                id: "S2",
-                title: "Attention Is All You Need",
-                year: 2017,
-                citationCount: 150000,
-                authors: ["Ashish Vaswani"],
-                abstract:
-                  "The Transformer architecture relies entirely on attention mechanisms.",
-                url: null,
-                usedForSynthesis: true,
-              },
-              {
-                id: "S3",
-                title: "Demo record with missing metadata",
-                year: null,
-                citationCount: null,
-                authors: [],
-                abstract: null,
-                url: null,
-                usedForSynthesis: false,
-              },
-            ],
+            papers: page,
           },
         },
         error: null,
@@ -1313,12 +1324,14 @@ function restoreDemoWorkspaceBackup(payload: unknown) {
   let skipped = 0;
   let notRestored = 0;
   const added: { table: string; row: Row }[] = [];
+  const perTable: Record<string, { imported: number; skipped: number; notRestored: number }> = {};
   try {
     for (const table of RESTORE_ORDER) {
       const rows = input[table];
       if (rows === undefined || rows === null) continue;
       if (!Array.isArray(rows)) throw Object.assign(new Error(`Collection ${table} must be an array`), { code: "22023" });
       const target = (tables[table] ??= []);
+      const start = { imported, skipped, notRestored };
       for (const row of [...rows as Row[]].sort((a, b) => String(a?.id).localeCompare(String(b?.id)))) {
         assertDemoRestoreRow(table, row);
         const pair = UNIQUE_PAIRS[table];
@@ -1335,6 +1348,7 @@ function restoreDemoWorkspaceBackup(payload: unknown) {
         added.push({ table, row: stored });
         imported++;
       }
+      perTable[table] = { imported: imported - start.imported, skipped: skipped - start.skipped, notRestored: notRestored - start.notRestored };
     }
   } catch (caught) {
     for (const table of Object.keys(before)) tables[table] = before[table]!;
@@ -1343,7 +1357,7 @@ function restoreDemoWorkspaceBackup(payload: unknown) {
   }
   persistDemoTables();
   for (const { table, row } of added) emitTable(table as TableName, { eventType: "INSERT", new: row });
-  return { data: { imported, skipped, notRestored }, error: null };
+  return { data: { imported, skipped, notRestored, tables: perTable }, error: null };
 }
 
 /** Mirror ON DELETE SET NULL on feed_items.source_id: removed sources' leads stay, unattributed. */
