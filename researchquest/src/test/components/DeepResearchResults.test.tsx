@@ -184,6 +184,7 @@ describe("Deep research results", () => {
         source_url: "https://www.semanticscholar.org/paper/key-2",
         abstract: "Text",
         publication_date: "2020",
+        captured_from: "deep-research",
       },
     ]);
     expect(mocks.updateIdea).toHaveBeenCalledWith("idea-1", { linked_paper_ids: ["p-old", "p-new"] }, "Seed");

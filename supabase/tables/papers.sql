@@ -12,6 +12,13 @@ CREATE TABLE papers (
     venue TEXT,
     work_type TEXT,
     publisher TEXT,
+    volume TEXT,
+    issue TEXT,
+    pages TEXT,
+    citation_key TEXT,
+    reading_position TEXT,
+    captured_from TEXT,
+    access_links JSONB,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );

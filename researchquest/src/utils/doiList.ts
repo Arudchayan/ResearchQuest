@@ -74,8 +74,11 @@ export async function lookupDoiList(
 
   return tokens.map((token, index) => {
     const result = found.get(doiOf(token))!;
+    // As in the single lookup, a pasted arXiv link stays the source link.
+    const link = parseArxivUrl(token);
     return {
       ...result,
+      ...(link && result.draft && { draft: { ...result.draft, source_url: link.url } }),
       id: `doi-${index + 1}`,
       originalId: token,
       type: "doi",

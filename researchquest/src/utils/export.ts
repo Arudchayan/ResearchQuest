@@ -315,12 +315,12 @@ export function convertPapersToCSV(papers: Paper[]): string {
     "Venue",
     "Publisher",
     "Type",
-    "Abstract Status",
     "Volume",
     "Issue",
     "Pages",
     "Citation Key",
     "Access Links",
+    "Abstract Status",
   ];
 
   const rows = papers.map((p) => {
@@ -341,12 +341,12 @@ export function convertPapersToCSV(papers: Paper[]): string {
       p.venue,
       p.publisher,
       p.work_type,
-      p.abstract ? "available" : ABSTRACT_UNAVAILABLE,
       p.volume,
       p.issue,
       p.pages,
       p.citation_key,
       accessLinksText(p.access_links),
+      p.abstract ? "available" : ABSTRACT_UNAVAILABLE,
     ];
   });
 
