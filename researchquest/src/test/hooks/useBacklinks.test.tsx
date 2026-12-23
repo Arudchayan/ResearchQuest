@@ -3,6 +3,7 @@ import { renderHook } from "@testing-library/react";
 import { useAppStore } from "../../store/appStore";
 import { useBacklinks } from "../../hooks/useBacklinks";
 import { supabase } from "../../lib/supabase";
+import type { Note } from "../../types/database";
 
 // Mock Supabase to track calls
 vi.mock("../../lib/supabase", () => ({
@@ -86,7 +87,7 @@ describe("useBacklinks", () => {
         note("by-text", "# A\n\n## B\nSee [target](/notes/target-id) here"),
         note("by-relationship", "No link", ["target-id"]),
         note("target-id", "[self](/notes/target-id)"),
-      ] as any,
+      ] as unknown as Note[],
     });
 
     const { result } = renderHook(() => useBacklinks("target-id", "note", "user-1"));

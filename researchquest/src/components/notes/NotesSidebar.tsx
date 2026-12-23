@@ -270,19 +270,7 @@ export function NotesSidebar({
             <ListViewButton active={listView === "archived"} onClick={() => setListView("archived")}>Archived ({archivedCount})</ListViewButton>
           </div>
           {allTags.length > 0 && <div className="flex flex-wrap gap-2 overflow-x-auto pb-1">{allTags.map((tag) => <button key={tag} type="button" onClick={() => setSelectedTag((current) => current === tag ? null : tag)} className={`min-h-11 min-w-11 shrink-0 rounded-control border px-2 py-1 text-caption font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus md:min-h-0 ${selectedTag === tag ? "border-primary-500 bg-primary-50 text-text-primary" : "border-border-subtle bg-bg-elevated text-text-secondary hover:border-border-moderate hover:text-text-primary"}`} aria-label={`Filter notes by tag ${tag}`} aria-pressed={selectedTag === tag}>#{tag}</button>)}</div>}
-          {selectedNotes.length > 0 && (
-            <div className="flex items-start justify-between gap-2 text-caption text-text-secondary">
-              <details className="min-w-0 flex-1">
-                <summary className="cursor-pointer py-1">{countNotes(selectedNotes.length)} selected for export</summary>
-                <ul aria-label="Selected notes" className="max-h-32 overflow-y-auto">
-                  {selectedNotes.map((note) => (
-                    <li key={note.id}><label className="flex items-center gap-2 py-1"><input type="checkbox" checked onChange={() => toggleSelected(note.id)} className="h-4 w-4 shrink-0" /><span className="truncate">{displayNoteTitle(note)}</span></label></li>
-                  ))}
-                </ul>
-              </details>
-              <Button type="button" variant="ghost" size="sm" onClick={() => { setSelectedIds(new Set()); searchInputRef.current?.focus(); }}>Clear selection</Button>
-            </div>
-          )}
+          {selectedNotes.length > 0 && <SelectedNotes notes={selectedNotes} onToggle={toggleSelected} onClear={() => { setSelectedIds(new Set()); searchInputRef.current?.focus(); }} />}
         </div>
       </div>
 
@@ -308,6 +296,23 @@ export function NotesSidebar({
       <div className="sr-only" aria-live="polite" data-testid="note-position-announcement">{positionAnnouncement}</div>
       <LibraryLoadOlder table="notes" />
     </aside>
+  );
+}
+
+/** Exactly what a selected export will hold, including notes the filters hide. */
+function SelectedNotes({ notes, onToggle, onClear }: { readonly notes: Note[]; readonly onToggle: (id: string) => void; readonly onClear: () => void }) {
+  return (
+    <div className="flex items-start justify-between gap-2 text-caption text-text-secondary">
+      <details className="min-w-0 flex-1">
+        <summary className="cursor-pointer py-1">{countNotes(notes.length)} selected for export</summary>
+        <ul aria-label="Selected notes" className="max-h-32 overflow-y-auto">
+          {notes.map((note) => (
+            <li key={note.id}><label className="flex items-center gap-2 py-1"><input type="checkbox" checked onChange={() => onToggle(note.id)} className="h-4 w-4 shrink-0" /><span className="truncate">{displayNoteTitle(note)}</span></label></li>
+          ))}
+        </ul>
+      </details>
+      <Button type="button" variant="ghost" size="sm" onClick={onClear}>Clear selection</Button>
+    </div>
   );
 }
 
