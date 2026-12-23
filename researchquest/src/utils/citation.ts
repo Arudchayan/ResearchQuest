@@ -1,6 +1,7 @@
 import type { Paper } from "../types/database";
 import { displayAuthor, parseAuthorName } from "./authorName";
 import { bibtexShapeForWorkType, normalizePaperWorkType } from "./paperWorkType";
+import { cleanCitationKey } from "./paperFields";
 
 /**
  * Extracts the year from a date string or year string.
@@ -136,7 +137,8 @@ function formatAuthorsHarvard(authors: string[]): string {
 }
 
 /**
- * Generates a unique BibTeX citation key for a paper.
+ * Generates a unique BibTeX citation key for a paper. An imported key is kept
+ * as the base; otherwise
  * base = `${last}${year}${word}` where last is the first author's last name
  * stripped of `[^a-zA-Z]` (or "anon"), year is the 4-digit year (or "nd"),
  * and word is the first title word stripped of `[^a-zA-Z]` (or "untitled").
@@ -166,7 +168,7 @@ export function makeKey(paper: Paper, used: Set<string>): string {
     }
   }
 
-  const base = `${last}${year}${word}`;
+  const base = cleanCitationKey(paper.citation_key) ?? `${last}${year}${word}`;
   if (!used.has(base)) {
     used.add(base);
     return base;
@@ -202,11 +204,11 @@ function indexToLetters(i: number): string {
  * share one set.
  * @returns The BibTeX string
  */
-export function generateBibTeX(paper: Paper, used?: Set<string>): string {
+export function generateBibTeX(paper: Paper, used?: Set<string>, key?: string): string {
   const { title, authors, publication_date, doi, source_url, abstract } = paper;
 
   const seen = used ?? new Set<string>();
-  const citationKey = makeKey(paper, seen);
+  const citationKey = key ?? makeKey(paper, seen);
 
   let year = "nd";
   const y = extractYear(publication_date);
@@ -240,6 +242,9 @@ export function generateBibTeX(paper: Paper, used?: Set<string>): string {
       `  ${shape.publisherField} = {${escapeBibTeX(paper.publisher.trim())}}`,
     );
   }
+  if (paper.volume) fields.push(`  volume = {${escapeBibTeX(paper.volume)}}`);
+  if (paper.issue) fields.push(`  number = {${escapeBibTeX(paper.issue)}}`);
+  if (paper.pages) fields.push(`  pages = {${escapeBibTeX(paper.pages.replace(/-+/g, "--"))}}`);
   if (doi) fields.push(`  doi = {${escapeBibTeX(doi)}}`);
   if (source_url) fields.push(`  url = {${escapeBibTeX(source_url)}}`);
   if (abstract) {
@@ -255,9 +260,41 @@ ${fields.join(",\n")}
 }`;
 }
 
+/**
+ * Keys for a whole export. Imported keys are claimed first, the earliest saved
+ * paper first, so neither a generated key nor a later twin can take one.
+ */
+export function assignKeys(papers: readonly Paper[]): Map<Paper, string> {
+  const used = new Set<string>();
+  const claim = [...papers].sort(
+    (a, b) =>
+      Number(!a.citation_key) - Number(!b.citation_key) ||
+      (a.citation_key ? (a.created_at ?? "").localeCompare(b.created_at ?? "") : 0),
+  );
+  return new Map(claim.map((paper) => [paper, makeKey(paper, used)]));
+}
+
+/** The venue with its volume, issue and pages as the style writes them. */
+function located(paper: Paper, style: CitationStyle): string | undefined {
+  const venue = paper.venue?.trim();
+  if (!venue) return venue;
+  const { volume, issue, pages } = paper;
+  const range = pages?.replace(/-+/g, "–");
+  const pp = range && `${range.includes("–") ? "pp." : "p."} ${range}`;
+  const number = issue ? `(${issue})` : "";
+  const named = [volume && `vol. ${volume}`, issue && `no. ${issue}`];
+  if (style === "mla") return [venue, ...named, pp].filter(Boolean).join(", ");
+  if (style === "chicago") {
+    const issued = [volume, issue && `no. ${issue}`].filter(Boolean).join(", ");
+    return `${venue}${issued && ` ${issued}`}${range ? `: ${range}` : ""}`;
+  }
+  const issued = `${volume ?? ""}${number}`;
+  return [venue, issued, style === "harvard" ? pp : range].filter(Boolean).join(", ");
+}
+
 /** Venue and publisher as sentence-style segments (each ends with a period). */
-function sourceSegments(paper: Paper): string {
-  const parts = [paper.venue?.trim(), paper.publisher?.trim()]
+function sourceSegments(paper: Paper, style: CitationStyle): string {
+  const parts = [located(paper, style), paper.publisher?.trim()]
     .filter((part): part is string => Boolean(part))
     .map((part) => (/[.!?]$/.test(part) ? part : `${part}.`));
   return parts.length ? ` ${parts.join(" ")}` : "";
@@ -324,7 +361,7 @@ export function generateAPA(paper: Paper): string {
   const year = extractYear(paper.publication_date);
   const title = paper.title || "Untitled";
 
-  let citation = `${authorText} (${year}). ${title}.${sourceSegments(paper)}`;
+  let citation = `${authorText} (${year}). ${title}.${sourceSegments(paper, "apa")}`;
 
   if (paper.doi) {
     citation += ` https://doi.org/${paper.doi}`;
@@ -345,7 +382,7 @@ export function generateMLA(paper: Paper): string {
 
   let citation = `${authorText} ${title}`;
 
-  citation += sourceSegments(paper);
+  citation += sourceSegments(paper, "mla");
 
   if (year !== "n.d.") {
     citation += ` ${year}.`;
@@ -370,7 +407,7 @@ export function generateChicago(paper: Paper): string {
 
   let citation = `${authorText} ${title}`;
 
-  citation += sourceSegments(paper);
+  citation += sourceSegments(paper, "chicago");
 
   if (year !== "n.d.") {
     citation += ` (${year}).`;
@@ -393,7 +430,7 @@ export function generateHarvard(paper: Paper): string {
   const year = extractYear(paper.publication_date);
   const title = quotedTitle(paper, "harvard", "'");
 
-  let citation = `${authorText} (${year}) ${title}${sourceSegments(paper)}`;
+  let citation = `${authorText} (${year}) ${title}${sourceSegments(paper, "harvard")}`;
 
   if (paper.doi) {
     citation += ` doi: ${paper.doi}`;

@@ -5,9 +5,10 @@ import { validateFileSize } from "../utils/security";
 import { logger } from "../utils/logger";
 import { downloadFile } from "../utils/export";
 import { buildImportReceipt, classifyImportRows } from "../utils/importPreflight";
+import { lookupDoiList, MAX_DOI_LIST, splitDoiList } from "../utils/doiList";
 import { useAppStore } from "../store/appStore";
 import type { CreatePapersOptions, PaperRowResult } from "./usePapers";
-import type { Paper, PaperDraft } from "../types/database";
+import type { CrossrefPaper, Paper, PaperDraft } from "../types/database";
 
 export interface ImportStats {
   success: number;
@@ -39,6 +40,27 @@ export function useBibTeXImport(
     [parsedEntries, library],
   );
 
+  const reset = useCallback(() => {
+    setLoading(true);
+    setError("");
+    setParsedEntries([]);
+    setSelectedEntryIds(new Set());
+    setImportStats(null);
+    setParseWarnings(null);
+    setResults(new Map());
+    setReceipt(null);
+    paperIds.current = new Map();
+  }, []);
+
+  const preview = useCallback((entries: BibTeXEntry[]) => {
+    setParsedEntries(entries);
+    // Only new works start selected; a possible duplicate is opt-in.
+    const rows = classifyImportRows(entries, useAppStore.getState().papers);
+    setSelectedEntryIds(
+      new Set(rows.filter((row) => row.status === "new").map((row) => row.entry.id))
+    );
+  }, []);
+
   const handleFileChange = useCallback(async (file: File) => {
     // OR-accept file gate FIRST: accept when either the extension or the
     // MIME type matches. Never reject a valid file with an empty file.type
@@ -57,15 +79,7 @@ export function useBibTeXImport(
       return;
     }
 
-    setLoading(true);
-    setError("");
-    setParsedEntries([]);
-    setSelectedEntryIds(new Set());
-    setImportStats(null);
-    setParseWarnings(null);
-    setResults(new Map());
-    setReceipt(null);
-    paperIds.current = new Map();
+    reset();
 
     try {
       const text = await file.text();
@@ -80,12 +94,7 @@ export function useBibTeXImport(
       if (entries.length === 0) {
         setError(`No valid ${isRis ? "RIS" : "BibTeX"} entries found in file.`);
       } else {
-        setParsedEntries(entries);
-        // Only new works start selected; a possible duplicate is opt-in.
-        const preview = classifyImportRows(entries, useAppStore.getState().papers);
-        setSelectedEntryIds(
-          new Set(preview.filter((row) => row.status === "new").map((row) => row.entry.id))
-        );
+        preview(entries);
       }
     } catch (err) {
       logger.error("Failed to parse file", err);
@@ -93,7 +102,28 @@ export function useBibTeXImport(
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [reset, preview]);
+
+  const handleDoiList = useCallback(
+    async (text: string, search: (doi: string) => Promise<CrossrefPaper | null>) => {
+      const tokens = splitDoiList(text);
+      if (tokens.length === 0 || tokens.length > MAX_DOI_LIST) {
+        setError(`Paste between 1 and ${MAX_DOI_LIST} DOIs.`);
+        return;
+      }
+      reset();
+      try {
+        const entries = await lookupDoiList(tokens, useAppStore.getState().papers, search, (current, total) =>
+          setImportProgress({ current, total }),
+        );
+        preview(entries);
+      } finally {
+        setLoading(false);
+        setImportProgress(null);
+      }
+    },
+    [reset, preview],
+  );
 
   const handleImport = useCallback(async () => {
     // Incomplete rows are never sent (no silent "Untitled" persist), and a row
@@ -194,6 +224,7 @@ export function useBibTeXImport(
     importStats,
     parseWarnings,
     handleFileChange,
+    handleDoiList,
     handleImport,
     downloadReceipt,
   };

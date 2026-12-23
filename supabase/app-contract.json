@@ -116,6 +116,34 @@
           "type": "text",
           "notNull": false
         },
+        "volume": {
+          "type": "text",
+          "notNull": false
+        },
+        "issue": {
+          "type": "text",
+          "notNull": false
+        },
+        "pages": {
+          "type": "text",
+          "notNull": false
+        },
+        "citation_key": {
+          "type": "text",
+          "notNull": false
+        },
+        "reading_position": {
+          "type": "text",
+          "notNull": false
+        },
+        "captured_from": {
+          "type": "text",
+          "notNull": false
+        },
+        "access_links": {
+          "type": "jsonb",
+          "notNull": false
+        },
         "created_at": {
           "type": "timestamptz",
           "notNull": false

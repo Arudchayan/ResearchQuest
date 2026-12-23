@@ -65,6 +65,7 @@ export function paperDraftFrom(paper: DeepResearchPaper): PaperDraft {
   const draft: PaperDraft = {
     title: paper.title,
     authors: paper.allAuthors ?? paper.authors,
+    captured_from: "deep-research",
   };
   const doi = normalizeDoi(paper.doi ?? "");
   if (DOI_PATTERN.test(doi)) draft.doi = doi;

@@ -109,6 +109,10 @@
     "1796914600_topic_kind_memo_pins.sql": {
       "decision": "forward-only",
       "recovery": "Adds nullable columns only: topics.kind, topic_papers.memo, and pinned_at on topic_papers, topic_notes and topic_ideas, with two CHECK constraints. Older clients ignore them and the current client falls back without them, so deploy the previous client to back out. Dropping the columns in a new forward migration would delete the kinds, rationales and pins users saved."
+    },
+    "1796914960_paper_locators_position_links.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds seven nullable columns to papers (volume, issue, pages, citation_key, reading_position, captured_from, access_links) with CHECK constraints. Older clients ignore them and the current client saves papers without them when they are missing, so deploy the previous client to back out. Dropping the columns in a new forward migration would delete what users entered or imported."
     }
   }
 }

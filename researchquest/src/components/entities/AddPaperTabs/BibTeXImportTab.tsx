@@ -40,6 +40,7 @@ function matchSummary({ title, authors, publication_date }: NonNullable<ImportRo
 interface BibTeXImportTabProps {
   onFileSelect: (file: File) => void;
   onImport: () => Promise<void>;
+  onLookupDois?: (text: string) => void;
   loading: boolean;
   error: string;
   rows: ImportRow[];
@@ -55,6 +56,7 @@ interface BibTeXImportTabProps {
 export function BibTeXImportTab({
   onFileSelect,
   onImport,
+  onLookupDois,
   loading,
   error,
   rows,
@@ -66,6 +68,7 @@ export function BibTeXImportTab({
   parseWarnings,
 }: BibTeXImportTabProps) {
   const [isDragging, setIsDragging] = useState(false);
+  const [doiList, setDoiList] = useState("");
   const selected = rows.filter(
     ({ entry, status }) => selectedEntryIds.has(entry.id) && status !== "incomplete",
   );
@@ -129,6 +132,33 @@ export function BibTeXImportTab({
           </div>
         </div>
       </div>
+
+      {onLookupDois && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            onLookupDois(doiList);
+          }}
+        >
+          <label htmlFor="doi-list" className="block text-sm font-medium mb-2">
+            Or paste DOIs, one per line
+          </label>
+          <textarea
+            id="doi-list"
+            value={doiList}
+            onChange={(event) => setDoiList(event.target.value)}
+            rows={3}
+            className="w-full px-3 py-2 border rounded-lg bg-bg-base"
+          />
+          <button
+            type="submit"
+            disabled={loading || !doiList.trim()}
+            className="mt-2 px-4 py-2 border border-border-moderate rounded-lg text-sm font-medium hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:opacity-70 disabled:cursor-not-allowed"
+          >
+            Look up DOIs
+          </button>
+        </form>
+      )}
 
       {error && (
         <div
@@ -200,9 +230,10 @@ export function BibTeXImportTab({
               const outcome = results?.get(entry.id)?.outcome;
               const label = outcome
                 ? ROW_RESULT_LABELS[outcome]
-                : status === "incomplete" && !hasTitle
+                : entry.problem ??
+                (status === "incomplete" && !hasTitle
                   ? "Missing title"
-                  : STATUS_LABELS[status];
+                  : STATUS_LABELS[status]);
               const locked = outcome
                 ? outcome !== "failed"
                 : status !== "new" && status !== "possible";
@@ -225,7 +256,7 @@ export function BibTeXImportTab({
                       >
                         {label}
                       </span>
-                      {!outcome && problem && hasTitle && `: ${problem}`}
+                      {!outcome && problem && hasTitle && !entry.problem && `: ${problem}`}
                       {!outcome && status === "possible" && match &&
                         ` of ${matchSummary(match)}. Tick to import it anyway.`}
                     </p>

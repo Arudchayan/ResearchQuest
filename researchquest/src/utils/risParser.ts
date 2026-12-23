@@ -26,6 +26,8 @@ const FIELDS = {
   url: ["UR", "L2"],
   abstract: ["AB", "N2"],
   year: ["PY", "Y1", "DA"],
+  volume: ["VL"],
+  issue: ["IS"],
 } as const;
 
 /**
@@ -50,6 +52,8 @@ export function parseRIS(input: string): BibTeXEntry[] {
     const type = read(["TY"]) ?? "";
     const entry: BibTeXEntry = {
       id,
+      // A UUID is a database id (our own RIS export), not a citation key.
+      risKey: source && !/^[\da-f]{8}-([\da-f]{4}-){3}[\da-f]{12}$/i.test(source) ? source : "",
       type: RIS_TYPES[type] ?? type.toLowerCase(),
       authors: [...(record.get("AU") ?? []), ...(record.get("A1") ?? [])]
         .map(normalizeAuthorName)
@@ -59,6 +63,9 @@ export function parseRIS(input: string): BibTeXEntry[] {
       const value = read(tags);
       if (value) entry[field] = value;
     }
+    const start = read(["SP"]);
+    const end = read(["EP"]);
+    if (start) entry.pages = end && end !== start ? `${start}-${end}` : start;
     // "2021/03/05/" and "2021-03" both begin with the year.
     entry.year = /^\d{4}\b/.exec(entry.year ?? "")?.[0];
     entries.push(entry);
