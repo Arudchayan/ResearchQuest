@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "../ui/button";
 
 export default function RenameProject({ name, label, kind, maxLength, onSave }: {
@@ -11,6 +11,8 @@ export default function RenameProject({ name, label, kind, maxLength, onSave }: 
   const fieldId = useId();
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  const stopTracking = useRef<(() => void) | null>(null);
   const pending = useRef(false);
   const current = useRef(false);
   const [editing, setEditing] = useState(false);
@@ -19,34 +21,58 @@ export default function RenameProject({ name, label, kind, maxLength, onSave }: 
   const [problem, setProblem] = useState("");
   useEffect(() => {
     current.current = true;
-    return () => { current.current = false; };
+    return () => {
+      current.current = false;
+      stopTracking.current?.();
+    };
   }, []);
-  useEffect(() => {
-    if (editing) input.current?.focus();
+  useLayoutEffect(() => {
+    if (editing) {
+      input.current?.focus();
+    } else if (returnFocus.current) {
+      returnFocus.current = false;
+      // The removed form normally leaves focus on body. Never override a
+      // control that took focus before the closing render committed.
+      if (document.activeElement === document.body) trigger.current?.focus();
+    }
   }, [editing]);
 
   async function save(event: FormEvent) {
     event.preventDefault();
     if (pending.current || !draft.trim() || draft.trim() === name) return;
+    const form = event.currentTarget;
+    let leftForm = !form.contains(document.activeElement) && document.activeElement !== document.body;
+    const trackOutside = (event: Event) => {
+      if (event.target instanceof Node && !form.contains(event.target)) leftForm = true;
+    };
+    document.addEventListener("focusin", trackOutside);
+    document.addEventListener("pointerdown", trackOutside, true);
+    const cleanup = () => {
+      document.removeEventListener("focusin", trackOutside);
+      document.removeEventListener("pointerdown", trackOutside, true);
+      stopTracking.current = null;
+    };
+    stopTracking.current = cleanup;
     pending.current = true;
     setSaving(true);
     setProblem("");
     try {
       await onSave(draft);
-      if (current.current) close();
+      if (current.current) close(!leftForm);
     } catch (error) {
       if (current.current) {
         setProblem(error instanceof Error ? error.message : "Could not save the name. Try again.");
       }
     } finally {
+      cleanup();
       pending.current = false;
       if (current.current) setSaving(false);
     }
   }
 
-  function close() {
+  function close(restoreFocus = true) {
+    returnFocus.current = restoreFocus;
     setEditing(false);
-    requestAnimationFrame(() => trigger.current?.focus());
   }
 
   if (!editing) return <Button type="button" ref={trigger} size="sm" variant="outline" aria-label={kind === "milestone" ? `Rename milestone ${name}` : undefined} onClick={() => {
@@ -64,7 +90,7 @@ export default function RenameProject({ name, label, kind, maxLength, onSave }: 
       <Button type="submit" size="sm" disabled={saving || !draft.trim() || draft.trim() === name}>
         {saving ? "Saving…" : "Save name"}
       </Button>
-      <Button type="button" size="sm" variant="outline" disabled={saving} onClick={close}>Cancel</Button>
+      <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => close()}>Cancel</Button>
     </div>
   </form>;
 }
