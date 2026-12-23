@@ -306,28 +306,39 @@ export function RightSidebar() {
                     </div>
                   )}
                   {visibleBacklinks.map((item) => (
-                    <RelatedRecordLink
-                      key={item.id}
-                      id={item.id}
-                      type={item.type}
-                      title={item.title}
-                      status={statusFor(`backlink:${item.id}`)}
-                      onOpen={() => void open(`backlink:${item.id}`, item.type, item.id)}
-                    >
-                      <div className="flex items-start gap-2">
-                        <div className="text-text-tertiary mt-0.5">
-                          {getItemIcon(item.type)}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-caption font-medium text-text-primary line-clamp-2">
-                            {item.title}
+                    <div key={item.id}>
+                      <RelatedRecordLink
+                        id={item.id}
+                        type={item.type}
+                        title={item.title}
+                        status={statusFor(`backlink:${item.id}`)}
+                        onOpen={() => void open(`backlink:${item.id}`, item.type, item.id)}
+                      >
+                        <div className="flex items-start gap-2">
+                          <div className="text-text-tertiary mt-0.5">
+                            {getItemIcon(item.type)}
                           </div>
-                          <div className="text-xs text-text-tertiary mt-0.5">
-                            {getItemTypeLabel(item.type)}
+                          <div className="flex-1 min-w-0">
+                            <div className="text-caption font-medium text-text-primary line-clamp-2">
+                              {item.title}
+                            </div>
+                            <div className="text-xs text-text-tertiary mt-0.5">
+                              {getItemTypeLabel(item.type)}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </RelatedRecordLink>
+                      </RelatedRecordLink>
+                      {item.passages?.map(({ line, excerpt }) => (
+                        <a
+                          key={line}
+                          href={`/notes/${item.id}#L${line}`}
+                          aria-label={`Open passage in ${item.title}: ${excerpt}`}
+                          className="mt-1 block break-words rounded-md border-l-2 border-border-moderate py-1 pl-2 text-caption text-text-secondary hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+                        >
+                          {excerpt}
+                        </a>
+                      ))}
+                    </div>
                   ))}
                   {backlinks.length > 5 && backlinksExpandable ? (
                     <button

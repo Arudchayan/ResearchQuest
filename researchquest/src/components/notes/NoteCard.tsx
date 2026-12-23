@@ -28,6 +28,9 @@ interface NoteCardProps {
   note: Note;
   isSelected: boolean;
   highlightQuery?: string;
+  /** Chosen for a selected-notes export; the checkbox shows only with a toggle handler. */
+  isChecked?: boolean;
+  onToggleChecked?: (noteId: string) => void;
   onSelect: (note: Note, keyboardActivation: boolean) => void;
   onDelete: (noteId: string) => void;
   onArchive: (noteId: string) => void;
@@ -76,6 +79,8 @@ export const NoteCard = React.memo(function NoteCard({
   note,
   isSelected,
   highlightQuery = "",
+  isChecked = false,
+  onToggleChecked,
   onSelect,
   onDelete,
   onArchive,
@@ -101,6 +106,15 @@ export const NoteCard = React.memo(function NoteCard({
         className="absolute inset-y-1 left-0 w-0.5 origin-left scale-x-0 bg-primary-500 transition-transform duration-fast ease-out group-hover:scale-x-100 group-focus-within:scale-x-100"
       />
       <div className="mb-1 flex min-w-0 items-start justify-between gap-2">
+        {onToggleChecked && (
+          <input
+            type="checkbox"
+            checked={isChecked}
+            onChange={() => onToggleChecked(note.id)}
+            aria-label={`Select ${title} for export`}
+            className="mt-1 h-4 w-4 shrink-0"
+          />
+        )}
         <button
           type="button"
           data-note-card={note.id}

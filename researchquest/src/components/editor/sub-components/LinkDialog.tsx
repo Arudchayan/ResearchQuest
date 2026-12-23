@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from "react";
+import { NoteLinkPicker } from "./NoteLinkPicker";
 
 interface LinkDialogProps {
+  noteId: string;
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
@@ -13,6 +15,7 @@ interface LinkDialogProps {
 }
 
 export function LinkDialog({
+  noteId,
   isOpen,
   onClose,
   onSubmit,
@@ -84,7 +87,7 @@ export function LinkDialog({
           <p className="mt-1 text-caption text-text-secondary">Wrap selection with a link label.</p>
         </div>
 
-        <form onSubmit={onSubmit} className="p-6 space-y-4" noValidate>
+        <form onSubmit={onSubmit} className="max-h-[70vh] overflow-y-auto p-6 space-y-4" noValidate>
           <div>
             <label htmlFor="link-text" className="mb-1.5 block text-caption font-semibold text-text-secondary">Link text</label>
             <input
@@ -95,6 +98,15 @@ export function LinkDialog({
               className="w-full rounded-lg border border-border-moderate bg-bg-surface px-3 py-2.5 text-small text-text-primary shadow-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
             />
           </div>
+
+          <NoteLinkPicker
+            excludeId={noteId}
+            url={linkUrl}
+            onPick={(url, title) => {
+              setLinkUrl(url);
+              if (!linkText.trim()) setLinkText(title);
+            }}
+          />
 
           <div>
             <label htmlFor="link-url" className="mb-1.5 block text-caption font-semibold text-text-secondary">URL</label>
