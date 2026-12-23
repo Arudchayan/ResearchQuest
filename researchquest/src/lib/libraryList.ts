@@ -78,12 +78,13 @@ export function createLibraryList<T extends LibraryRow>({
     return read;
   }
 
-  async function directPage(after?: LibraryContinuation): Promise<T[]> {
-    const { data, error } = await withDeadline((signal) =>
-      abortable(selectLibraryRows(table, ownerId, { limit: PAGE_SIZE, after }), signal));
+  async function readDirectPage(signal: AbortSignal, after?: LibraryContinuation): Promise<T[]> {
+    const { data, error } = await abortable(selectLibraryRows(table, ownerId, { limit: PAGE_SIZE, after }), signal);
     if (error) throw error;
     return checkRows<T>(table, data ?? []);
   }
+
+  const directPage = (after?: LibraryContinuation) => withDeadline((signal) => readDirectPage(signal, after));
 
   function publishOlder(loading = false, error: string | null = null) {
     setPage(table, cursor || olderPagesLoaded ? { loadOlder, loading, error, done: !cursor } : undefined);
@@ -203,7 +204,7 @@ export function createLibraryList<T extends LibraryRow>({
     // database is a version behind.
     let rows = table === "notes"
       ? await directPage()
-      : (await listWithGatewayFallback<T>(table, { limit: PAGE_SIZE }, directPage)).data;
+      : (await listWithGatewayFallback<T>(table, { limit: PAGE_SIZE }, readDirectPage)).data;
     let next = continuationAfterPage(rows, PAGE_SIZE);
     if (!verify) return { rows, next };
     // A row can also have been removed from an older page, so read as many

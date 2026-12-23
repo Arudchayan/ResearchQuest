@@ -18,8 +18,9 @@ export async function withDeadline<T>(run: (signal: AbortSignal) => PromiseLike<
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      controller.abort();
-      reject(new ReadTimeoutError());
+      const error = new ReadTimeoutError();
+      reject(error);
+      controller.abort(error);
     }, LIST_READ_TIMEOUT_MS);
   });
   try {
@@ -27,6 +28,22 @@ export async function withDeadline<T>(run: (signal: AbortSignal) => PromiseLike<
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Retry backoff uses the same total read deadline and leaves no timer after abort. */
+export function waitWithinReadDeadline(ms: number, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", abort, { once: true });
+  });
 }
 
 /** Cancels a Supabase query with the signal; test and demo builders may lack the method. */
