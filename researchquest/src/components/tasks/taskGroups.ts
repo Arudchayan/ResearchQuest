@@ -38,3 +38,27 @@ export function groupTasks(tasks: readonly Task[], by: "category" | "deadline", 
   return Array.from(groups, ([label, items]) => ({ label, tasks: items }))
     .sort((a, b) => rank(a.label) - rank(b.label));
 }
+
+export const PAGE_SIZE = 100;
+
+export interface TaskSection {
+  /** Absent when the list is not grouped. */
+  label?: string;
+  /** Matching tasks in the group, listed or not. */
+  count: number;
+  tasks: Task[];
+}
+
+/** The first `limit` rows in display order, under their headings. */
+export function listSections(tasks: readonly Task[], by: TaskGrouping, limit: number): { sections: TaskSection[]; listed: Task[] } {
+  const groups: { label?: string; tasks: readonly Task[] }[] = by === "none" ? [{ tasks }] : groupTasks(tasks, by);
+  const sections: TaskSection[] = [];
+  const listed: Task[] = [];
+  for (const { label, tasks: all } of groups) {
+    const shown = all.slice(0, limit - listed.length);
+    if (shown.length === 0) break;
+    listed.push(...shown);
+    sections.push({ ...(label ? { label } : {}), count: all.length, tasks: shown });
+  }
+  return { sections, listed };
+}

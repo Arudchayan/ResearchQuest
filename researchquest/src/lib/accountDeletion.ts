@@ -4,6 +4,7 @@ import { clearPersistedDemoTables, resetDemoTablesToSeed } from "./demoSupabase"
 import { forgetDeletedAccountCache } from "./idbCache";
 import { supabase } from "./supabase";
 import { removeAllNoteDrafts } from "../utils/noteDraft";
+import { saveTaskView } from "../components/tasks/taskView";
 
 export const accountDeletionEnabled = import.meta.env.VITE_ENABLE_ACCOUNT_DELETION === "true";
 
@@ -51,6 +52,7 @@ export async function deleteOwnAccount(
   // Drafts are keyed by account, so they go even if another account signed in
   // meanwhile. Last, so an editor closing on sign-out cannot leave one behind.
   const results = await Promise.allSettled([purge, logout().finally(() => {
+    saveTaskView(userId, null);
     removeAllNoteDrafts(userId);
     window.localStorage.removeItem(parkedFocusTimerKey(userId));
   })]);
