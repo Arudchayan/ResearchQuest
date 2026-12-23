@@ -1,3 +1,4 @@
+import { parkedFocusTimerKey } from "../components/focus/focusUtils";
 import { DEMO_FIRST_RUN_PATH, DEMO_WORKSPACE_ENTERED_KEY } from "./demoData";
 import { clearPersistedDemoTables, resetDemoTablesToSeed } from "./demoSupabase";
 import { forgetDeletedAccountCache } from "./idbCache";
@@ -53,6 +54,7 @@ export async function deleteOwnAccount(
   const results = await Promise.allSettled([purge, logout().finally(() => {
     saveTaskView(userId, null);
     removeAllNoteDrafts(userId);
+    window.localStorage.removeItem(parkedFocusTimerKey(userId));
   })]);
   return { localCleanupFailed: results.some(({ status }) => status === "rejected") };
 }

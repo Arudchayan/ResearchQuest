@@ -68,6 +68,9 @@ describe("account deletion client", () => {
     // Remembered task views go by account too; a failed sign-out skips the general sweep.
     localStorage.setItem("rq_task_view_owner", "{}");
     localStorage.setItem("rq_task_view_owner-2", "{}");
+    // Focus runs set aside at sign-out (#997).
+    localStorage.setItem("researchquest-focus-timer:owner", "private intention");
+    localStorage.setItem("researchquest-focus-timer:owner-2", "keep");
     auth.getSession.mockResolvedValue(session("owner"));
     auth.signOut.mockImplementation(async () => {
       // An editor closing during sign-out writes one more draft.
@@ -84,5 +87,7 @@ describe("account deletion client", () => {
     expect(readNoteDraft("owner-2", "note-1")?.content).toBe("keep");
     expect(localStorage.getItem("rq_task_view_owner")).toBeNull();
     expect(localStorage.getItem("rq_task_view_owner-2")).toBe("{}");
+    expect(localStorage.getItem("researchquest-focus-timer:owner")).toBeNull();
+    expect(localStorage.getItem("researchquest-focus-timer:owner-2")).toBe("keep");
   });
 });

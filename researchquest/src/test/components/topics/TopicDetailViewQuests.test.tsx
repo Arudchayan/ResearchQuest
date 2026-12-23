@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { TopicDetailView } from "../../../components/topics/TopicDetailView";
 import { useTopics } from "../../../hooks/useTopics";
+import { useQuestFailures } from "../../../lib/topicQuests";
 import { mockSupabaseClient } from "../../mocks/supabase";
 
 vi.mock("../../../hooks/useTopics");
@@ -34,7 +35,7 @@ const activeQuest = {
   objective: 'Review and enrich "Machine Learning"',
   target_count: 3,
   progress_count: 1,
-  due_date: "2025-01-10",
+  due_date: "2999-01-10",
   status: "active" as const,
   created_at: "2025-01-01T00:00:00Z",
   updated_at: "2025-01-01T00:00:00Z",
@@ -81,7 +82,7 @@ describe("TopicDetailView quests", () => {
           objective: "Link a paper",
           target_count: 1,
           progress_count: 0,
-          due_date: "2025-01-15",
+          due_date: "2999-01-15",
           status: "active" as const,
           created_at: "2025-01-01T00:00:00Z",
           updated_at: "2025-01-01T00:00:00Z",
@@ -144,11 +145,81 @@ describe("TopicDetailView quests", () => {
       />,
     );
 
+    // Finished work leaves the active list and waits in history.
+    expect(screen.queryByText("3 of 3 items")).not.toBeInTheDocument();
+    expect(screen.getByText("No active quest for this topic.")).toBeInTheDocument();
+    const history = screen.getByText("Quest history (1)").closest("details")!;
+    history.open = true;
+    fireEvent(history, new Event("toggle"));
     expect(screen.getByText("3 of 3 items")).toBeInTheDocument();
-    expect(screen.getByText("Completed")).toBeInTheDocument();
+    expect(screen.getByRole("listitem")).toHaveTextContent("Completed");
     expect(
       screen.queryByRole("button", { name: "Mark progress" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps 40 past quests closed, then pages and filters them", () => {
+    const past = Array.from({ length: 40 }, (_, index) => ({
+      ...activeQuest,
+      id: `old-${index}`,
+      objective: `Old quest ${index}`,
+      progress_count: 3,
+      status: "completed" as const,
+    }));
+    const missed = { ...activeQuest, id: "missed", objective: "Missed quest", due_date: "2020-01-01" };
+    (useTopics as any).mockReturnValue({
+      quests: [{ ...activeQuest, due_date: "2999-01-01" }, ...past, missed],
+      questsLoading: false,
+      refreshQuests: vi.fn(),
+      advanceQuest: vi.fn(),
+    });
+    renderView();
+
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+    expect(screen.queryByText("Old quest 0")).not.toBeInTheDocument();
+    const history = screen.getByText("Quest history (41)").closest("details")!;
+    history.open = true;
+    fireEvent(history, new Event("toggle"));
+    expect(screen.getAllByRole("listitem")).toHaveLength(10);
+    fireEvent.click(screen.getByRole("button", { name: "Show more (31 left)" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(20);
+
+    fireEvent.change(screen.getByLabelText("Filter quest history"), { target: { value: "expired" } });
+    expect(screen.getByRole("listitem")).toHaveTextContent("Missed quest");
+    expect(screen.getByRole("listitem")).toHaveTextContent("Expired");
+  });
+
+  it("offers a retry where a progress write failed", () => {
+    useQuestFailures.setState({ "quest-1": 1 });
+    const advanceQuest = vi.fn().mockResolvedValue(undefined);
+    (useTopics as any).mockReturnValue({
+      quests: [activeQuest],
+      questsLoading: false,
+      refreshQuests: vi.fn(),
+      advanceQuest,
+    });
+    renderView();
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Progress was not saved.");
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(advanceQuest).toHaveBeenCalledWith("topic-1");
+    useQuestFailures.setState({ "quest-1": undefined });
+  });
+
+  it("explains a suggestion only from dates it holds", () => {
+    (useTopics as any).mockReturnValue({
+      quests: [{ ...activeQuest, created_at: "2025-03-04T12:00:00Z" }],
+      questsLoading: false,
+      refreshQuests: vi.fn(),
+      advanceQuest: vi.fn(),
+    });
+    renderView();
+
+    expect(screen.getByText(/gone longest without editing/)).toHaveTextContent(
+      /^Suggested .*Mar.* Its details were last edited .*Jan/,
+    );
+    expect(screen.getByText(/gone longest without editing/)).not.toHaveTextContent("Notes about ML");
   });
 
   it("shows an empty state without a create-quest affordance", () => {
