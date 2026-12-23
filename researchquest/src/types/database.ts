@@ -213,6 +213,8 @@ export interface FeedSource {
   updated_at: string;
 }
 
+export type FeedDismissReason = "outside_scope" | "already_considered" | "insufficient_detail" | "other";
+
 export interface FeedItem {
   id: string;
   user_id: string;
@@ -227,6 +229,12 @@ export interface FeedItem {
   published_at?: string | null;
   created_at: string;
   updated_at: string;
+  /** The owner's own triage record; absent on databases that predate it. */
+  triage_note?: string | null;
+  dismiss_reason?: FeedDismissReason | null;
+  pinned_at?: string | null;
+  /** Local day (yyyy-mm-dd) the lead returns to the inbox. */
+  snoozed_until?: string | null;
 }
 
 export interface DailyLog {

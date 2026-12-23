@@ -665,10 +665,10 @@ describe("demo restore_workspace_backup", () => {
       notes: owned([{ id: "rb-note", title: "Restored", markdown_body: "x" }]),
       topic_notes: owned([{ id: "rb-link", topic_id: "rb-topic", note_id: "rb-note" }]),
     };
-    expect((await demoSupabase.rpc("restore_workspace_backup", { p_data: payload })).data).toEqual({ imported: 3, skipped: 0, notRestored: 0 });
+    expect((await demoSupabase.rpc("restore_workspace_backup", { p_data: payload })).data).toEqual({ imported: 3, skipped: 0, notRestored: 0, tables: expect.any(Object) });
     // Same pair under a different link ID is skipped, not a late insert error.
     const again = { ...payload, topic_notes: owned([{ id: "rb-link-2", topic_id: "rb-topic", note_id: "rb-note" }]) };
-    expect((await demoSupabase.rpc("restore_workspace_backup", { p_data: again })).data).toEqual({ imported: 0, skipped: 3, notRestored: 0 });
+    expect((await demoSupabase.rpc("restore_workspace_backup", { p_data: again })).data).toEqual({ imported: 0, skipped: 3, notRestored: 0, tables: expect.any(Object) });
     const links = await demoSupabase.from("topic_notes").select("*").eq("note_id", "rb-note");
     expect(links.data).toHaveLength(1);
   });

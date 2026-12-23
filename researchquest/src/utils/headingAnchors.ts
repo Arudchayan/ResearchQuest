@@ -1,7 +1,7 @@
 /** Prefix on heading element ids, so note text can never claim an app id or a global name. */
 export const HEADING_ID_PREFIX = "user-content-";
 
-interface HastNode {
+export interface HastNode {
   type: string;
   tagName?: string;
   value?: string;

@@ -424,6 +424,22 @@
         "updated_at": {
           "type": "timestamptz",
           "notNull": false
+        },
+        "triage_note": {
+          "type": "text",
+          "notNull": false
+        },
+        "dismiss_reason": {
+          "type": "text",
+          "notNull": false
+        },
+        "pinned_at": {
+          "type": "timestamptz",
+          "notNull": false
+        },
+        "snoozed_until": {
+          "type": "date",
+          "notNull": false
         }
       },
       "clientOnly": []

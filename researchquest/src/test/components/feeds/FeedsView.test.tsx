@@ -1,7 +1,13 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FeedsView } from "../../../components/feeds/FeedsView";
+import {
+  DEFAULT_FEED_FILTERS,
+  forgetFeedSearch,
+  loadFeedFilters,
+  saveFeedFilters,
+} from "../../../lib/feedFilters";
 import { useAppStore } from "../../../store/appStore";
 import type { FeedItem, FeedSource } from "../../../types/database";
 
@@ -27,6 +33,8 @@ const hookState = {
   loading: false,
   loadingOlder: false,
   hasMore: false,
+  loaded: true,
+  counts: null as null | Record<string, number>,
   error: null as string | null,
   archiving: false,
   isItemBusy: () => false,
@@ -95,6 +103,8 @@ describe("FeedsView", () => {
     hookState.hasMore = false;
     hookState.error = null;
     hookState.archiving = false;
+    hookState.counts = null;
+    localStorage.clear();
     hookState.refreshFeedItems.mockReset();
     hookState.retryFeedItems.mockReset();
     hookState.archiveFeedItem.mockReset();
@@ -279,39 +289,78 @@ describe("FeedsView", () => {
     expect(hookState.archiveMatchingFeedItems).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["0", "-1", "2.5"])("explains invalid age %s before any archive request", async (value) => {
+  it("explains a backwards date range and blocks bulk archive", () => {
     hookState.totalCount = 18;
-    hookState.archiveMatchingFeedItems.mockClear();
-    const user = userEvent.setup();
     render(<FeedsView />);
 
-    const input = screen.getByRole("spinbutton", { name: /older than n days/i });
-    await user.clear(input);
-    await user.type(input, value);
+    fireEvent.change(screen.getByLabelText("Published or received from"), { target: { value: "2026-02-01" } });
+    fireEvent.change(screen.getByLabelText("Published or received to"), { target: { value: "2026-01-01" } });
 
-    expect(screen.getByRole("alert")).toHaveTextContent(/whole number of days/i);
-    expect(input).toHaveAttribute("aria-invalid", "true");
-    const button = screen.getByRole("button", { name: /archive all matching/i });
-    expect(button).toBeDisabled();
-    await user.click(button);
-    expect(hookState.archiveMatchingFeedItems).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(/on or before/i);
+    expect(screen.getByRole("button", { name: /archive all matching/i })).toBeDisabled();
   });
 
-  it("passes whole days through and null once the field is cleared", async () => {
-    hookState.totalCount = 18;
-    hookState.archiveMatchingFeedItems.mockClear();
+  it("remembers filters per account and resets them", async () => {
+    const user = userEvent.setup();
+    const first = render(<FeedsView />);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Filter by type" }), "Papers");
+    await user.click(screen.getByRole("button", { name: /^Triaged/ }));
+    first.unmount();
+
+    const again = render(<FeedsView />);
+    expect(screen.getByRole("button", { name: /^Triaged/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("combobox", { name: "Filter by type" })).toHaveValue("paper");
+    again.unmount();
+
+    useAppStore.setState({ user: { id: "other-user" } as never });
+    const other = render(<FeedsView />);
+    expect(screen.getByRole("button", { name: /^New/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "Reset filters" })).not.toBeInTheDocument();
+    other.unmount();
+
+    useAppStore.setState({ user: { id: "test-user" } as never });
+    render(<FeedsView />);
+    await user.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(screen.getByRole("button", { name: /^New/ })).toHaveAttribute("aria-pressed", "true");
+    expect(localStorage.getItem("rq_feed_filters:test-user")).toBeNull();
+  });
+
+  it("forgets the typed search on sign-out but keeps the chosen filters", () => {
+    saveFeedFilters("test-user", { ...DEFAULT_FEED_FILTERS, type: "paper", q: "private" });
+    forgetFeedSearch("test-user");
+    expect(loadFeedFilters("test-user")).toEqual({ ...DEFAULT_FEED_FILTERS, type: "paper" });
+  });
+
+  it("says whether a card's date is when it was published or received", () => {
+    hookState.items = [orphanItem, { ...orphanItem, id: "undated", title: "Undated lead", published_at: null }];
+    render(<FeedsView />);
+
+    const card = (name: string) => screen.getByRole("article", { name });
+    expect(within(card(orphanItem.title)).getByText(/^Published /)).toBeInTheDocument();
+    expect(within(card("Undated lead")).getByText(/^Received /)).toBeInTheDocument();
+  });
+
+  it("shows each status count on its bucket", () => {
+    hookState.counts = { new: 3, triaged: 2, promoted: 1, archived: 0 };
+    render(<FeedsView />);
+    for (const name of ["All 6", "New 3", "Triaged 2", "Promoted 1", "Archived 0"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+  });
+
+  it("moves focus to the following lead after triage, then to the end of the list", async () => {
+    const second = { ...orphanItem, id: "second", title: "Second lead" };
+    hookState.items = [orphanItem, second];
+    hookState.totalCount = 2;
+    hookState.markFeedItemTriaged.mockResolvedValue(true);
     const user = userEvent.setup();
     render(<FeedsView />);
 
-    const input = screen.getByRole("spinbutton", { name: /older than n days/i });
-    await user.type(input, "30");
-    await user.click(screen.getByRole("button", { name: /archive all matching/i }));
-    expect(hookState.archiveMatchingFeedItems).toHaveBeenLastCalledWith(30);
+    await user.click(screen.getByRole("button", { name: `Mark ${orphanItem.title} as triaged` }));
+    await waitFor(() => expect(screen.getByRole("article", { name: "Second lead" })).toHaveFocus());
 
-    await user.clear(input);
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /archive all matching/i }));
-    expect(hookState.archiveMatchingFeedItems).toHaveBeenLastCalledWith(null);
+    await user.click(screen.getByRole("button", { name: "Mark Second lead as triaged" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /end of list/i })).toHaveFocus());
   });
 
   it("offers Show all and Open Papers when the default New filter is empty", async () => {
