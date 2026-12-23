@@ -9,6 +9,8 @@ function Harness() {
   const [viewMode, setViewMode] = useState<ViewMode>("split");
   return (
     <EditorToolbar
+      previewRef={{ current: null }}
+      onJump={vi.fn()}
       applyFormatting={vi.fn()}
       handleCopyMarkdown={vi.fn()}
       handleCopyRichText={vi.fn()}
