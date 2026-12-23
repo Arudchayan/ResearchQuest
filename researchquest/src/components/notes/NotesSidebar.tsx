@@ -240,8 +240,7 @@ export function NotesSidebar({
           <p aria-hidden="true" className="font-serif text-subtitle font-bold text-text-primary">Notes</p>
           <h2 className="sr-only">Notes list</h2>
           <div className="flex items-center gap-2">
-            <CollectionExportMenu
-              iconLabel="Export notes"
+            <CollectionExportMenu iconLabel="Export notes"
               {...(selectedNotes.length > 0 ? { scopes: [`Current results: ${countNotes(filteredNotes.length)}`, `Selected: ${countNotes(selectedNotes.length)}`] } : {})}
               onExport={handleExport}
             />
