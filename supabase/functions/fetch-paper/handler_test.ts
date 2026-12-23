@@ -265,3 +265,49 @@ Deno.test("fetch-paper: keeps multiword surnames and organizations recognisable"
     "Sukarno",
   ]);
 });
+
+const arxiv = {
+  doi: "10.48550/arxiv.2005.11401",
+  titles: [{ title: "A synthetic preprint" }],
+  creators: [
+    { name: "Fixture, Ada", givenName: "Ada", familyName: "Fixture", nameType: "Personal" },
+    { name: "Synthetic Collaboration", nameType: "Organizational" },
+    { name: "Only, Name" },
+  ],
+  descriptions: [{ description: "An <b>abstract</b>.", descriptionType: "Abstract" }],
+  publicationYear: 2020,
+};
+
+Deno.test("fetch-paper: an arXiv DOI is read from DataCite in the Crossref shape", async () => {
+  const f = fixture(handleFetchPaper, () => Response.json({ data: { attributes: arxiv } }));
+  const result = await f.send({ doi: "10.48550/arXiv.2005.11401" });
+  strictEqual(result.status, 200);
+  strictEqual(f.calls.length, 1);
+  strictEqual(f.calls[0].origin, "https://api.datacite.org");
+  strictEqual(decodeURIComponent(f.calls[0].pathname), "/dois/10.48550/arxiv.2005.11401");
+  deepStrictEqual((await result.json()).data, {
+    doi: arxiv.doi,
+    title: "A synthetic preprint",
+    authors: ["Ada Fixture", "{Synthetic Collaboration}", "Only, Name"],
+    abstract: "An abstract.",
+    publicationDate: 2020,
+    publicationDateText: "2020",
+    sourceUrl: `https://doi.org/${arxiv.doi}`,
+    containerTitle: "arXiv",
+    publisher: "arXiv",
+    type: "preprint",
+  });
+});
+
+Deno.test("fetch-paper: a DataCite miss, mismatch and outage stay distinct", async () => {
+  const request = { doi: "10.48550/arXiv.2005.11401" };
+  const missing = fixture(handleFetchPaper, () => new Response("{}", { status: 404 }));
+  await assertError(await missing.send(request), 404, "NOT_FOUND");
+  const other = fixture(handleFetchPaper, () =>
+    Response.json({ data: { attributes: { ...arxiv, doi: "10.48550/arxiv.1.2" } } }));
+  await assertError(await other.send(request), 404, "NOT_FOUND");
+  const down = fixture(handleFetchPaper, () => new Response("", { status: 500 }));
+  await assertError(await down.send(request), 503, "PROVIDER_UNAVAILABLE");
+  const unreadable = fixture(handleFetchPaper, () => Response.json({ data: {} }));
+  await assertError(await unreadable.send(request), 502, "PROVIDER_INVALID_RESPONSE");
+});

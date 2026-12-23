@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { Loader } from "lucide-react";
 import { Button } from "../ui/button";
 import { evidenceBasis } from "../../utils/deepResearch";
-import { QueryForm, ReportView, ScreeningList } from "./DeepResearchViews";
-import { type ResearchSaveTarget, useDeepResearchRun } from "./useDeepResearchRun";
+import { QueryForm, ReportView, ResultsScope, ScreeningList } from "./DeepResearchViews";
+import { KeywordReview } from "./KeywordReview";
+import { SourceActions } from "./SourceActions";
+import { MAX_SYNTHESIS_SOURCES, type ResearchSaveTarget, useDeepResearchRun } from "./useDeepResearchRun";
+import type { Idea } from "../../types/database";
 
 type Run = ReturnType<typeof useDeepResearchRun>;
 
@@ -31,10 +34,22 @@ function Screening({ run, editing }: { run: Run; editing: boolean }) {
   const simulated = run.found?.provenance?.mode === "demo";
   return (
     <>
-      <ScreeningList papers={run.papers} excluded={run.excluded} onToggle={run.toggle} />
-      {canSynthesize && (
+      {run.papers.length > 0 && (
+        <ScreeningList papers={run.papers} excluded={run.excluded} onToggle={run.toggle} />
+      )}
+      {run.found && (
+        <ResultsScope found={run.found} hasMore={run.hasMore} busy={run.busy} onLoadMore={() => void run.loadMore()} />
+      )}
+      {canSynthesize && run.selected.length > MAX_SYNTHESIS_SOURCES && (
+        <p className="text-small text-text-secondary">
+          Synthesis reads at most {MAX_SYNTHESIS_SOURCES} sources. Uncheck some to synthesize.
+        </p>
+      )}
+      {canSynthesize && run.papers.length > 0 && (
         <p className="text-small text-text-secondary">Synthesis would read {evidenceBasis(run.selected)}</p>
       )}
+      {run.papers.length > 0 && (
+      <>
       <p className="text-caption text-text-tertiary">
         {!canSynthesize && "AI synthesis is not configured, so you can save the source list only."}
         {canSynthesize &&
@@ -48,13 +63,15 @@ function Screening({ run, editing }: { run: Run; editing: boolean }) {
             type="button"
             size="sm"
             onClick={() => void run.synthesize()}
-            disabled={run.saving || run.selected.length === 0}
+            disabled={run.busy || run.saving || run.selected.length === 0 || run.selected.length > MAX_SYNTHESIS_SOURCES}
           >
             Synthesize {run.selected.length} selected
           </Button>
         )}
         <SaveButton run={run} editing={editing} label="Save source list" />
       </div>
+      </>
+      )}
     </>
   );
 }
@@ -70,9 +87,11 @@ function Problems({ run }: { run: Run }) {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void (failure.step === "search" ? run.search() : run.synthesize())}
+            onClick={() =>
+              void (failure.step === "search" ? run.search() : failure.step === "more" ? run.loadMore() : run.synthesize())
+            }
           >
-            {failure.step === "search" ? "Retry search" : "Retry synthesis"}
+            {failure.step === "search" ? "Retry search" : failure.step === "more" ? "Retry loading more" : "Retry synthesis"}
           </Button>
         </div>
       )}
@@ -90,10 +109,10 @@ function Problems({ run }: { run: Run }) {
  * abandons the run and discards anything not yet saved.
  */
 export default function DeepResearchPanel({
-  initialQuery,
+  idea,
   ...target
-}: ResearchSaveTarget & { initialQuery: string }) {
-  const [query, setQuery] = useState(initialQuery);
+}: ResearchSaveTarget & { idea: Idea }) {
+  const [query, setQuery] = useState(idea.title);
   const run = useDeepResearchRun(target);
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -136,7 +155,7 @@ export default function DeepResearchPanel({
         inputRef={input}
         query={query}
         onChange={setQuery}
-        onSearch={() => void run.search(query)}
+        onSearch={(years) => void run.search(query, years)}
         disabled={busy}
         saving={run.saving}
       />
@@ -149,12 +168,12 @@ export default function DeepResearchPanel({
       </div>
       {busy && (
         <Button type="button" variant="outline" size="sm" onClick={run.cancel}>
-          {phase === "searching" ? "Cancel search" : "Cancel synthesis"}
+          {phase === "searching" ? "Cancel search" : phase === "loading" ? "Cancel loading" : "Cancel synthesis"}
         </Button>
       )}
       <Problems run={run} />
 
-      {phase === "results" && run.papers.length > 0 && <Screening run={run} editing={target.editing} />}
+      {(phase === "results" || phase === "loading") && <Screening run={run} editing={target.editing} />}
 
       {phase === "report" && run.draft && (
         <>
@@ -166,6 +185,15 @@ export default function DeepResearchPanel({
             </Button>
           </div>
         </>
+      )}
+
+      {run.found && run.current && run.papers.length > 0 && (
+        <div className="space-y-3 border-t border-border-subtle pt-3">
+          <SourceActions idea={idea} found={run.found} draft={run.current} disabled={run.busy || run.saving} />
+          {run.current.suggestedKeywords.length > 0 && (
+            <KeywordReview ideaId={idea.id} keywords={run.current.suggestedKeywords} />
+          )}
+        </div>
       )}
     </section>
   );

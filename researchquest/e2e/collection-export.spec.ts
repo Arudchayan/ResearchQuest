@@ -49,7 +49,7 @@ for (const { path, search, trigger, query, property, excluded } of cases) {
     expect(box.x + box.width).toBeLessThanOrEqual(391);
     const suffix = path === "/papers" ? " — all papers" : "";
     const expectedFormats = ["Markdown (.md)", "CSV (.csv)", "JSON (.json)"];
-    if (path === "/papers") expectedFormats.splice(1, 0, "BibTeX (.bib)");
+    if (path === "/papers") expectedFormats.splice(1, 0, "BibTeX (.bib)", "RIS (.ris)", "References (.md), APA");
     await expect(menu.getByRole("menuitem")).toHaveText(
       expectedFormats.map((format) => format + suffix),
     );

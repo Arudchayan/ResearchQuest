@@ -1,4 +1,3 @@
-import { ConfirmDialog, useConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState } from "../ui/EmptyState";
 import { Skeleton } from "../ui/Skeleton";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../ui/tooltip";
@@ -29,7 +28,6 @@ export function TopicList({
 }: TopicListProps) {
   const selectedTopic = useAppStore((state) => state.selectedTopic);
   const kinds = useTopicKindStore((state) => state.kinds);
-  const { confirm: confirmDialog, isOpen, config } = useConfirmDialog();
 
   if (loading) {
     return (
@@ -77,17 +75,6 @@ export function TopicList({
   }
 
   return (
-    <>
-      <ConfirmDialog
-        isOpen={isOpen}
-        title={config.title || "Confirm Action"}
-        message={config.message || "Are you sure?"}
-        {...(config.confirmText !== undefined ? { confirmText: config.confirmText } : {})}
-        {...(config.cancelText !== undefined ? { cancelText: config.cancelText } : {})}
-        {...(config.variant !== undefined ? { variant: config.variant } : {})}
-        onConfirm={config.onConfirm ?? (() => {})}
-        onClose={config.onClose ?? (() => {})}
-      />
     <div className="space-y-2">
       {topics.map((topic) => {
         const isActive = selectedTopic?.id === topic.id;
@@ -129,17 +116,9 @@ export function TopicList({
                   <TooltipTrigger asChild>
                     <button
                       type="button"
-                      onClick={async (event) => {
+                      onClick={(event) => {
                         event.stopPropagation();
-                        const shouldDelete = await confirmDialog({
-                          title: "Delete Topic",
-                          message: `Delete "${topic.name}"? This will remove its links.`,
-                          confirmText: "Delete",
-                          variant: "danger",
-                        });
-                        if (shouldDelete) {
-                          void onDeleteTopic(topic.id);
-                        }
+                        void onDeleteTopic(topic.id);
                       }}
                       aria-label={`Delete ${topic.name}`}
                       className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control bg-bg-elevated text-text-tertiary transition-colors hover:bg-destructive-bg hover:text-destructive focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-destructive focus-visible:outline-offset-2 md:min-h-0 md:min-w-0 md:p-1"
@@ -171,6 +150,5 @@ export function TopicList({
         );
       })}
     </div>
-    </>
   );
 }

@@ -51,7 +51,7 @@ it("round-trips the download and read-only preview before a paired restore and l
   setHeader.mockResolvedValue({ error: null, data: { projectsImported: 1, milestonesImported: 3, projectsSkipped: 0, milestonesSkipped: 0 } });
   const upsert = vi.fn().mockResolvedValue({ error: null, count: 1 });
   from.mockReturnValue({ select: () => ({ in: async () => ({ count: 0, error: null }) }), upsert });
-  await expect(importData(file, b)).resolves.toEqual({ success: true, imported: 5, skipped: 0 });
+  await expect(importData(file, b)).resolves.toEqual({ success: true, imported: 5, skipped: 0, tables: expect.any(Object) });
   expect(rpc).toHaveBeenNthCalledWith(2, "restore_project_backup_pair", {
     p_source_owner: a, p_projects: [project], p_milestones: [complete, pending, legacy],
   });

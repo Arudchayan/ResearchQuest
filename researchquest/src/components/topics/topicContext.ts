@@ -1,6 +1,14 @@
 import { TOPIC_KIND_LABELS, topicKindOf, useTopicKindStore } from "../../store/topicKindStore";
 import type { TopicWithCounts } from "../../types/database";
 
+const nameKey = (name: string) => name.normalize("NFKC").toLowerCase().replace(/[\s_-]+/g, "");
+
+/** An existing topic whose name differs only in case, spacing or separators. */
+export function findSimilarTopic(topics: TopicWithCounts[], name: string) {
+  const key = nameKey(name);
+  return key ? topics.find((topic) => nameKey(topic.name) === key) : undefined;
+}
+
 /**
  * Visible context that tells topics apart: kind and description, plus the
  * creation date and id when another topic would otherwise read the same.

@@ -2,11 +2,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Plus, X, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "../../lib/supabase";
+import { TOPIC_LINKS_CHANGED } from "../../lib/topicLinkEvents";
 import { useTopics } from "../../hooks/useTopics";
 import type { TopicEntityType, TopicWithCounts } from "../../types/database";
 import { useAppStore } from "../../store/appStore";
 import { TopicPicker } from "./TopicPicker";
-import { useTopicContext } from "./topicContext";
+import { findSimilarTopic, useTopicContext } from "./topicContext";
+import { SimilarTopicHint } from "./SimilarTopicHint";
 
 interface TopicSelectorProps {
   entityId: string | null;
@@ -79,7 +81,16 @@ function ScopedTopicSelector({ entityId, entityType, userId }: TopicSelectorProp
     };
 
     void fetchSelected();
-    return () => { active = false; };
+    // Links can also be added elsewhere on the same screen (Deep Research).
+    const refresh = async () => {
+      const ids = await getTopicIdsForEntity(entityId, entityType);
+      if (active) setSelectedIds(ids);
+    };
+    window.addEventListener(TOPIC_LINKS_CHANGED, refresh);
+    return () => {
+      active = false;
+      window.removeEventListener(TOPIC_LINKS_CHANGED, refresh);
+    };
   }, [entityId, entityType, getTopicIdsForEntity]);
 
   // ⚡ PERFORMANCE OPTIMIZATION:
@@ -143,6 +154,8 @@ function ScopedTopicSelector({ entityId, entityType, userId }: TopicSelectorProp
       if (mounted.current) setWorking(false);
     }
   };
+
+  const similar = findSimilarTopic(topics, newTopicName);
 
   const handleCreate = () => runTopicAction(async () => {
     const name = newTopicName.trim();
@@ -232,9 +245,18 @@ function ScopedTopicSelector({ entityId, entityType, userId }: TopicSelectorProp
             ) : (
               <Plus className="w-4 h-4" />
             )}
-            Add
+            {similar ? "Create anyway" : "Add"}
           </button>
         </div>
+        {similar && !pendingTopic && !working && (
+          <SimilarTopicHint
+            name={similar.name}
+            action={selectedIdsSet.has(similar.id) ? undefined : "Link"}
+            onUse={() => void runTopicAction(async () => {
+              if (await handleAttach(similar) && mounted.current) setNewTopicName("");
+            })}
+          />
+        )}
         {pendingTopic && (
           <div className="mt-3 space-y-2 text-small text-text-secondary">
             <p role="status">{pendingTopic.name}{working ? ": linking…" : " was created but is not linked."}</p>
