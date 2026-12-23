@@ -21,6 +21,15 @@ import {
 import { normalizePaperWorkType } from "../utils/paperWorkType";
 import { displayAuthors } from "../utils/authorName";
 import { LOOKUP_UNAVAILABLE } from "../utils/paperLookupError";
+import {
+  cleanAccessLinks,
+  cleanLaterFields,
+  cleanLocator,
+  PAPER_DETAILS_UNAVAILABLE,
+  parseReadingPosition,
+  withoutLaterColumns,
+} from "../utils/paperFields";
+import { isMissingColumn } from "../store/topicKindStore";
 import { logger } from "../utils/logger";
 import { useAppStore } from "../store/appStore";
 import { completeOnboardingCreate } from "../store/onboardingTipsStore";
@@ -61,6 +70,13 @@ type PaperInsertPayload = Pick<Paper, "user_id" | "title" | "authors" | "status"
       | "venue"
       | "publisher"
       | "work_type"
+      | "volume"
+      | "issue"
+      | "pages"
+      | "citation_key"
+      | "reading_position"
+      | "captured_from"
+      | "access_links"
     >
   >;
 
@@ -282,6 +298,7 @@ function cleanPaperDraft(
   }
 
   applyBibliographicFields(paperData, cleanData);
+  Object.assign(cleanData, cleanLaterFields(paperData));
 
   if (
     paperData.topic_ids &&
@@ -406,11 +423,33 @@ async function recoverBatch(
   if (!badRow) return saved;
   for (const payload of payloads) {
     if (saved.some((paper) => paper.id === payload.id)) continue;
-    const { data } = await supabase.from("papers").insert(payload).select().single();
+    const { data } = await insertPaper(payload);
     if (data) saved.push(data as Paper);
   }
   return saved;
 }
+
+/**
+ * Run a write; a database without the later paper columns gets it again
+ * without them, and the reader is told when that dropped something.
+ */
+async function writePaperRows<R extends { error: { code?: string } | null }>(
+  rows: PaperInsertPayload[],
+  write: (rows: PaperInsertPayload[]) => PromiseLike<R>,
+): Promise<R> {
+  const result = await write(rows);
+  if (!isMissingColumn(result.error)) return result;
+  const stripped = rows.map(withoutLaterColumns);
+  if (!stripped.some(Boolean)) return result;
+  const retried = await write(stripped.map((item, i) => item?.row ?? rows[i]!));
+  if (!retried.error && stripped.some((item) => item?.lost)) {
+    toast.warning(`Saved without some details. ${PAPER_DETAILS_UNAVAILABLE}`);
+  }
+  return retried;
+}
+
+const insertPaper = (payload: PaperInsertPayload) =>
+  writePaperRows([payload], ([row]) => supabase.from("papers").insert(row!).select().single());
 
 /** `silent`: the caller reports the outcome itself (a change to many papers). */
 export interface PaperUpdateOptions {
@@ -487,11 +526,7 @@ export function usePapers(userId: string | undefined) {
           };
         }
       }
-      const res = await supabase
-        .from("papers")
-        .insert(payload)
-        .select()
-        .single();
+      const res = await insertPaper(payload as PaperInsertPayload);
       return { data: res.data ?? null, error: res.error };
     },
     update: async (id, payload) => {
@@ -500,13 +535,26 @@ export function usePapers(userId: string | undefined) {
           return { data: null, error: { message: PAPER_DOI_ALREADY_IN_LIBRARY } };
         }
       }
-      const res = await supabase
-        .from("papers")
-        .update(payload as Paper)
-        .eq("id", id)
-        .eq("user_id", userId)
-        .select()
-        .single();
+      const write = (values: Partial<Paper>) =>
+        supabase
+          .from("papers")
+          .update(values as Paper)
+          .eq("id", id)
+          .eq("user_id", userId)
+          .select()
+          .single();
+      let res = await write(payload as Partial<Paper>);
+      if (isMissingColumn(res.error)) {
+        const rest = withoutLaterColumns(payload as Partial<Paper>);
+        if (rest && Object.keys(rest.row).length === 0) {
+          toast.error(PAPER_DETAILS_UNAVAILABLE);
+          return { data: null, error: res.error };
+        }
+        if (rest) {
+          res = await write(rest.row);
+          if (!res.error && rest.lost) toast.warning(`Saved without some details. ${PAPER_DETAILS_UNAVAILABLE}`);
+        }
+      }
       return { data: res.data ?? null, error: res.error };
     },
     prepareUpdate: (current, updates, fail) => {
@@ -524,6 +572,22 @@ export function usePapers(userId: string | undefined) {
       }
 
       const sanitized: Partial<Paper> = { ...updates };
+      // Where a record came from is set once, when it is captured.
+      delete sanitized.captured_from;
+      for (const field of ["volume", "issue", "pages"] as const) {
+        if (sanitized[field] !== undefined) sanitized[field] = cleanLocator(sanitized[field]) ?? null;
+      }
+      if (sanitized.access_links !== undefined) {
+        sanitized.access_links = cleanAccessLinks(sanitized.access_links);
+      }
+      if (sanitized.reading_position !== undefined) {
+        const position = parseReadingPosition(sanitized.reading_position ?? "");
+        if (position === undefined) {
+          fail("Enter a page, such as 14 of 32, or a percentage, such as 45%.");
+          return null;
+        }
+        sanitized.reading_position = position;
+      }
       if (sanitized.doi !== undefined) {
         const raw = (sanitized.doi ?? "").trim();
         if (!raw) {
@@ -713,7 +777,9 @@ export function usePapers(userId: string | undefined) {
       }
 
       // Batch insert using Supabase
-      const batch = await supabase.from("papers").insert(validPapers).select();
+      const batch = await writePaperRows(validPapers, (rows) =>
+        supabase.from("papers").insert(rows).select(),
+      );
       const createError = batch.error;
       let data = (batch.data ?? []) as Paper[];
 

@@ -89,8 +89,24 @@ export interface Paper {
   publisher?: string | null;
   /** Supported work type (see `utils/paperWorkType`); absent on older records. */
   work_type?: string | null;
+  volume?: string | null;
+  issue?: string | null;
+  pages?: string | null;
+  /** The key the work had in the file it was imported from. */
+  citation_key?: string | null;
+  /** A page ("14 of 32") or a percentage ("45%"); independent of status. */
+  reading_position?: string | null;
+  /** How the record was captured (see `utils/paperFields`); never edited. */
+  captured_from?: string | null;
+  /** Further labelled web links beside the DOI and source. */
+  access_links?: AccessLink[] | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface AccessLink {
+  label: string;
+  url: string;
 }
 
 export type PaperDraft = Pick<Paper, "title" | "authors"> &
@@ -98,6 +114,7 @@ export type PaperDraft = Pick<Paper, "title" | "authors"> &
     Pick<
       Paper,
       "doi" | "source_url" | "status" | "topic_ids" | "abstract" | "publication_date" | "venue" | "publisher" | "work_type"
+      | "volume" | "issue" | "pages" | "citation_key" | "reading_position" | "captured_from" | "access_links"
     >
   >;
 

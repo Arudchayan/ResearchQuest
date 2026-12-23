@@ -45,8 +45,25 @@ import { logger } from "../../utils/logger";
 import { parseManualAuthors } from "../../utils/paperUtils";
 import { displayAuthors } from "../../utils/authorName";
 import { PinOffline } from "../offline/OfflinePins";
+import { PaperExtraFields, type PaperExtraDraft } from "../papers/PaperExtraFields";
+import { ReadingPosition } from "../papers/ReadingPosition";
+import {
+  accessLinksText,
+  captureSource,
+  cleanAccessLinks,
+  cleanLocator,
+  parseAccessLinks,
+  positionPercent,
+} from "../../utils/paperFields";
 
 const joinAuthors = (authors: string[]) => authors.join("; ");
+
+const extraDraft = (paper: Paper): PaperExtraDraft => ({
+  volume: paper.volume ?? "",
+  issue: paper.issue ?? "",
+  pages: paper.pages ?? "",
+  links: accessLinksText(paper.access_links),
+});
 
 interface PaperDetailViewProps {
   paper: Paper;
@@ -71,6 +88,8 @@ export function PaperDetailView({
   const [editedDoi, setEditedDoi] = useState(paper.doi ?? "");
   const [editedUrl, setEditedUrl] = useState(paper.source_url ?? "");
   const [identifierErrors, setIdentifierErrors] = useState<PaperIdentifierErrors>({});
+  const [editedExtra, setEditedExtra] = useState(() => extraDraft(paper));
+  const [linksError, setLinksError] = useState("");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const citationFocus = useDialogFocusReturn();
   const detailContainerRef = useRef<HTMLDivElement>(null);
@@ -96,6 +115,7 @@ export function PaperDetailView({
     status: paper.status,
     doi: paper.doi ?? "",
     url: paper.source_url ?? "",
+    extra: extraDraft(paper),
   });
   const lastPaperIdRef = useRef(paper.id);
 
@@ -112,7 +132,10 @@ export function PaperDetailView({
       status: paper.status,
       doi: paper.doi ?? "",
       url: paper.source_url ?? "",
+      extra: extraDraft(paper),
     };
+    setEditedExtra(baselineRef.current.extra);
+    setLinksError("");
     setEditedTitle(paper.title);
     setEditedAuthors(joinAuthors(paper.authors));
     setEditedAbstract(paper.abstract || "");
@@ -133,6 +156,10 @@ export function PaperDetailView({
     paper.status,
     paper.doi,
     paper.source_url,
+    paper.volume,
+    paper.issue,
+    paper.pages,
+    paper.access_links,
   ]);
 
   const handleSave = async () => {
@@ -144,7 +171,15 @@ export function PaperDetailView({
       useAppStore.getState().papers,
     );
     setIdentifierErrors(identifiers.errors);
-    if (identifiers.errors.doi || identifiers.errors.url) return;
+    const links = parseAccessLinks(editedExtra.links);
+    setLinksError(links.error ?? "");
+    if (identifiers.errors.doi || identifiers.errors.url || links.error) return;
+
+    const extra: Partial<Paper> = {};
+    for (const field of ["volume", "issue", "pages"] as const) {
+      if (editedExtra[field] !== base.extra[field]) extra[field] = cleanLocator(editedExtra[field]) ?? null;
+    }
+    if (editedExtra.links !== base.extra.links) extra.access_links = links.links;
 
     const updates: Partial<Paper> = {
       ...(editedTitle !== base.title ? { title: editedTitle } : {}),
@@ -156,6 +191,7 @@ export function PaperDetailView({
         : {}),
       ...(editedStatus !== base.status ? { status: editedStatus } : {}),
       ...identifiers.updates,
+      ...extra,
     };
 
     if (Object.keys(updates).length === 0) {
@@ -174,6 +210,7 @@ export function PaperDetailView({
   const handleCancel = () => {
     editGeneration.current += 1;
     setIdentifierErrors({});
+    setLinksError("");
     setIsEditing(false); // the sync effect restores the saved values
   };
 
@@ -233,9 +270,10 @@ export function PaperDetailView({
   const statusOrder: ReadingStatus[] = ["To Read", "Reading", "Read"];
   const statusForProgress = isEditing ? editedStatus : paper.status;
   const statusIndex = Math.max(0, statusOrder.indexOf(statusForProgress));
-  const progressPercent = Math.round(
-    ((statusIndex + 1) / statusOrder.length) * 100,
-  );
+  // A recorded position stands in for the status estimate until it is read.
+  const position = statusForProgress === "Read" ? null : positionPercent(paper.reading_position);
+  const progressPercent =
+    position ?? Math.round(((statusIndex + 1) / statusOrder.length) * 100);
 
   const handleExport = (format: "markdown" | "bibtex" | "csv" | "json") => {
     try {
@@ -485,6 +523,10 @@ export function PaperDetailView({
               />
             )}
 
+            {isEditing && (
+              <PaperExtraFields value={editedExtra} onChange={setEditedExtra} error={linksError} />
+            )}
+
             {/* Status Selector */}
             <div className="space-y-2">
               <label className="block text-sm font-medium text-text-secondary">
@@ -514,12 +556,20 @@ export function PaperDetailView({
                     <option value="Reading">Reading</option>
                     <option value="Read">Read</option>
                   </select>
+                  {(paper.status === "Reading" || paper.reading_position) && (
+                    <ReadingPosition key={paper.id} paper={paper} onUpdate={onUpdate} />
+                  )}
                 </div>
               )}
               <div className="mt-4 space-y-3">
                 <div className="flex items-center justify-between text-caption text-text-tertiary uppercase tracking-wide">
                   <span>{statusCopy[statusForProgress].title}</span>
-                  <span>{progressPercent}% complete</span>
+                  <span>
+                    {position !== null && paper.reading_position?.includes(" of ")
+                      ? `Page ${paper.reading_position} · `
+                      : ""}
+                    {progressPercent}% complete
+                  </span>
                 </div>
                 <div className="h-2 bg-bg-base rounded-full overflow-hidden">
                   <div
@@ -598,6 +648,7 @@ export function PaperDetailView({
                     month: "long",
                     day: "numeric",
                   })}
+                  {captureSource(paper.captured_from) && `, ${captureSource(paper.captured_from)}`}
                 </p>
               </div>
             </div>
@@ -627,6 +678,18 @@ export function PaperDetailView({
                     View Source
                   </a>
                 )}
+                {cleanAccessLinks(paper.access_links)?.map((link, index) => (
+                  <a
+                    key={index}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-w-0 items-center gap-2 break-all rounded-control border border-border-subtle bg-bg-elevated px-4 py-2 text-text-primary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                  >
+                    <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    {link.label}
+                  </a>
+                ))}
                 <button
                   onClick={(event) => { citationFocus.remember(event.currentTarget); setShowCitation(true); }}
                   className="inline-flex items-center gap-2 rounded-control border border-border-subtle bg-bg-elevated px-4 py-2 text-text-primary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
