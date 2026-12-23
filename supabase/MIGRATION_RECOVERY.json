@@ -109,6 +109,10 @@
     "1796914600_topic_kind_memo_pins.sql": {
       "decision": "forward-only",
       "recovery": "Adds nullable columns only: topics.kind, topic_papers.memo, and pinned_at on topic_papers, topic_notes and topic_ideas, with two CHECK constraints. Older clients ignore them and the current client falls back without them, so deploy the previous client to back out. Dropping the columns in a new forward migration would delete the kinds, rationales and pins users saved."
+    },
+    "1796914920_feed_triage_fields.sql": {
+      "decision": "forward-only",
+      "recovery": "Adds four nullable columns (triage_note, dismiss_reason, pinned_at, snoozed_until) and two CHECK constraints to feed_items. Older clients ignore them and the current client hides these controls without them, so deploy the previous client to back out. Dropping the columns in a new forward migration would delete the notes, reasons, pins and snooze dates users saved; no lead or status is affected."
     }
   }
 }

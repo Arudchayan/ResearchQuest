@@ -110,6 +110,7 @@ function createBuilder(result: {
     "or",
     "is",
     "gt",
+    "not",
     "order",
     "limit",
     "in",
@@ -1072,15 +1073,13 @@ describe("useFeedItems paged inbox", () => {
       await result.current.loadOlderFeedItems();
     });
 
-    const keysetBuilder = listBuilders.find((builder) =>
-      builder.calls.some((call) => call[0] === "or"),
-    );
-    expect(String(keysetBuilder?.calls.find((call) => call[0] === "or")?.[1])).toContain(
-      "item-1",
-    );
-    expect(String(keysetBuilder?.calls.find((call) => call[0] === "or")?.[1])).not.toContain(
-      "item-400",
-    );
+    // The list filters also use or(), so pick the keyset clause by its tiebreak.
+    const keyset = listBuilders
+      .flatMap((builder) => builder.calls)
+      .map((call) => String(call[1]))
+      .find((filter) => filter.includes("id.lt."));
+    expect(keyset).toContain("item-1");
+    expect(keyset).not.toContain("item-400");
     expect(result.current.totalCount).toBe(4);
   });
 
@@ -1160,9 +1159,11 @@ describe("useFeedItems paged inbox", () => {
     await waitFor(() => expect(result.current.totalCount).toBe(1));
     await act(async () => { await result.current.archiveMatchingFeedItems(); });
 
-    const orFilters = builders.map((builder) => builder.calls.find((call) => call[0] === "or")?.[1]);
-    expect(orFilters[0]).toContain("published_at.lt.");
-    expect(orFilters.slice(1, 3)).toEqual([orFilters[0], orFilters[0]]);
+    const dateFilters = builders.map((builder) =>
+      builder.calls.find((call) => call[0] === "or" && String(call[1]).includes("published_at.lt."))?.[1]);
+    expect(dateFilters[0]).toBeDefined();
+    // Preview and write; the recount of pinned leads sits between them.
+    expect([dateFilters[1], dateFilters.filter(Boolean).at(-1)]).toEqual([dateFilters[0], dateFilters[0]]);
     expect(toast.success).toHaveBeenCalledWith(
       expect.stringMatching(/2 feed items archived/i),
     );
@@ -1185,6 +1186,25 @@ describe("useFeedItems paged inbox", () => {
     expect(fromRows.mock.calls.length).toBe(callsBefore);
     expect(confirmSpy).not.toHaveBeenCalled();
     confirmSpy.mockRestore();
+  });
+
+  it("lists and offers nothing new on a database without the triage columns", async () => {
+    const builders: ReturnType<typeof createBuilder>[] = [];
+    fromRows.mockImplementation(() => {
+      const next = builders.length === 0
+        ? createBuilder({ error: { code: "42703", message: "column feed_items.snoozed_until does not exist" } })
+        : createBuilder({ data: [createFeedItem()], count: 1 });
+      builders.push(next);
+      return next;
+    });
+
+    const { result } = renderHook(() => useFeedItems("user-1", { status: "new" }));
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.items).toHaveLength(1);
+    expect(result.current.triage).toBe(false);
+    expect(JSON.stringify(builders[1].calls)).not.toContain("snoozed_until");
   });
 
   it("counts every status under the other filters", async () => {

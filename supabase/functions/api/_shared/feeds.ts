@@ -285,6 +285,11 @@ export function validateFeedItemCreate(
     publishedAt = null;
   }
 
+  // How the lead arrived is stated by the server: a caller cannot pass for the
+  // Add lead form.
+  const { captured_manually: _claimed, ...own } = payload.value ?? {};
+  const stampedPayload = { ...own, submitted_via: "api" };
+
   return {
     value: {
       source_id: sourceId.value,
@@ -292,7 +297,7 @@ export function validateFeedItemCreate(
       title: title.value!,
       summary: summary.value,
       url: url.value,
-      payload: payload.value ?? {},
+      payload: stampedPayload,
       external_id: externalId.value,
       published_at: publishedAt,
     },

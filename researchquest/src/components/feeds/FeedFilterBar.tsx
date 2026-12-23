@@ -42,6 +42,14 @@ function Field({ label, className, children }: { label: string; className?: stri
   );
 }
 
+const chipClass = (pressed: boolean) =>
+  cn(
+    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-small font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus",
+    pressed
+      ? "border-primary-500 bg-primary-500/10 text-text-primary"
+      : "border-border-subtle bg-bg-surface text-text-secondary hover:border-border-moderate hover:text-text-primary",
+  );
+
 /** Lifecycle buckets: each shows its count under the other filters and selects itself. */
 function FeedStatusBuckets({
   status,
@@ -64,12 +72,7 @@ function FeedStatusBuckets({
             onClick={() => onChange(bucket)}
             aria-pressed={status === bucket}
             data-feed-bucket
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-small font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus",
-              status === bucket
-                ? "border-primary-500 bg-primary-500/10 text-text-primary"
-                : "border-border-subtle bg-bg-surface text-text-secondary hover:border-border-moderate hover:text-text-primary",
-            )}
+            className={chipClass(status === bucket)}
           >
             {STATUS_LABELS[bucket]}
             {" "}
@@ -85,9 +88,11 @@ export function FeedFilterBar({
   filters,
   counts,
   sources,
+  triage,
   onChange,
   onReset,
 }: {
+  triage: boolean;
   filters: FeedFilters;
   counts: FeedStatusCounts | null;
   sources: readonly Pick<FeedSource, "id" | "name">[];
@@ -115,7 +120,28 @@ export function FeedFilterBar({
   );
   return (
     <section className="surface-card space-y-3 p-3 sm:p-4" aria-label="Feed filters">
-      <FeedStatusBuckets status={status} counts={counts} onChange={(next) => onChange({ status: next })} />
+      <div className="flex flex-wrap justify-between gap-2">
+        <FeedStatusBuckets status={status} counts={counts} onChange={(next) => onChange({ status: next })} />
+        {triage && (
+          <div role="group" aria-label="Set aside" className="flex gap-2">
+            {(["pinned", "snoozed"] as const).map((view) => {
+              const pressed = filters.view === view;
+              return (
+                <button
+                  key={view}
+                  type="button"
+                  aria-pressed={pressed}
+                  // Across statuses, and back to the usual queue when released.
+                  onClick={() => onChange(pressed ? { view: "inbox", status: "new" } : { view, status: "all" })}
+                  className={chipClass(pressed)}
+                >
+                  {view === "pinned" ? "Pinned" : "Snoozed"}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-[2fr_1fr_1fr_1fr_1fr]">
         <Field label="Search titles and summaries" className="col-span-2 lg:col-span-1">
           <input

@@ -24,6 +24,7 @@ import { FeedItemCard } from "./FeedItemCard";
 import { FeedLeadForm } from "./FeedLeadForm";
 import { FeedPromotionDialog } from "./FeedPromotionDialog";
 import { FeedSourcesPanel } from "./FeedSourcesPanel";
+import { useFeedTriageControls } from "../../hooks/useFeedTriageControls";
 
 function FeedsInboxEmpty({
   filtersNarrowed,
@@ -244,6 +245,8 @@ export function FeedsView() {
     previewFeedPromotion,
     loadOlderFeedItems,
     archiveMatchingFeedItems,
+    triage,
+    updateFeedLead,
   } = useFeedItems(userId, applied);
   const place = useFeedPlace(JSON.stringify([userId, applied]), {
     items,
@@ -266,6 +269,7 @@ export function FeedsView() {
 
   const canArchiveMatching =
     totalCount > 0 && applied.status !== "archived" && applied.status !== "promoted";
+  const controls = useFeedTriageControls(triage, applied.view, place.triage, updateFeedLead);
   const footer = (
     <FeedItemsFooter
       error={error}
@@ -331,6 +335,7 @@ export function FeedsView() {
           filters={filters}
           counts={counts}
           sources={feedSources.sources}
+          triage={triage}
           onChange={change}
           onReset={reset}
         />
@@ -382,6 +387,7 @@ export function FeedsView() {
                   onMarkTriaged={act(markFeedItemTriaged)}
                   destination={feedDestinationOf(item, missingDestinations)}
                   onPromote={(itemId, target) => void requestPromotion({ id: itemId }, target)}
+                  {...controls.cardProps}
                 />
               ))}
               {footer}
@@ -389,6 +395,7 @@ export function FeedsView() {
           )}
         </section>
       </div>
+      {controls.dialog}
       {promotion && (
         <FeedPromotionDialog
           key={`${promotion.item.id}:${promotion.target}`}

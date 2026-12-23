@@ -18,6 +18,8 @@ import {
   type FeedFilters,
   type FeedScope,
 } from "../lib/feedFilters";
+import { useLocalDayKey } from "./useLocalDayKey";
+import { todayKey } from "../utils/time";
 import { logger } from "../utils/logger";
 import {
   cacheKeyForList,
@@ -198,12 +200,14 @@ function describeArchiveScope(
   count: number,
   sample: { title?: string | null }[],
   scope: FeedScope,
+  held: string[],
 ) {
   const examples = sample.map((row) => `• ${row.title?.trim() || "Untitled lead"}`);
   const rest = count - examples.length;
   return [
     `Archive ${count} matching feed item${count === 1 ? "" : "s"}?`,
     `Scope: ${describeFeedFilters(scope)}.`,
+    ...(held.length ? [`This includes ${held.join(" and ")}.`] : []),
     ...(examples.length ? ["Examples:", ...examples] : []),
     ...(rest > 0 ? [`…and ${rest} more.`] : []),
   ].join("\n");
@@ -214,6 +218,23 @@ function archiveQuery<T>(query: T, scope: FeedScope): T {
   return (applyFeedItemListFilters(query, scope) as NeqChain)
     .neq("status", "archived")
     .neq("status", "promoted") as T;
+}
+
+/** The leads in the write that the owner set aside on purpose, in words. */
+async function describeHeldLeads(scope: FeedScope) {
+  if (!scope.triage) return [];
+  const count = () => archiveQuery(supabase.from("feed_items").select("*", { count: "exact", head: true }), scope);
+  const kinds = [["pinned", () => count().not("pinned_at", "is", null)] as const];
+  // The inbox view has already left snoozed leads out.
+  const held = scope.view && scope.view !== "inbox"
+    ? [...kinds, ["snoozed", () => count().gt("snoozed_until", todayKey())] as const]
+    : kinds;
+  const found = await Promise.all(held.map(async ([kind, run]) => {
+    const { count: n, error } = await run();
+    if (error) throw error;
+    return n ? `${n} ${kind} lead${n === 1 ? "" : "s"}` : "";
+  }));
+  return found.filter(Boolean);
 }
 
 /** Preview, confirm, then write: one predicate for the list, the preview and the write. */
@@ -229,7 +250,12 @@ async function archiveScope(scope: FeedScope): Promise<"archived" | "empty" | "c
     toast.info("No matching feed items to archive.");
     return "empty";
   }
-  const preview = describeArchiveScope(count, (sample ?? []) as { title?: string | null }[], scope);
+  const preview = describeArchiveScope(
+    count,
+    (sample ?? []) as { title?: string | null }[],
+    scope,
+    await describeHeldLeads(scope),
+  );
   if (!window.confirm(preview)) return "cancelled";
 
   const { data, error: updateError } = await archiveQuery(
@@ -263,6 +289,8 @@ const emptyInbox = {
   items: [] as FeedItem[],
   totalCount: 0,
   loading: false,
+  /** The database has the columns for notes, reasons, pins and snooze. */
+  triage: false,
   /** True once the server has answered; a cached copy alone is not it. */
   loaded: false,
   loadingOlder: false,
@@ -271,6 +299,40 @@ const emptyInbox = {
 };
 type FeedInbox = typeof emptyInbox;
 type TriageStatus = Extract<FeedItemStatus, "new" | "triaged" | "archived">;
+export type FeedTriagePatch = Partial<
+  Pick<FeedItem, "triage_note" | "dismiss_reason" | "pinned_at" | "snoozed_until">
+> & { status?: TriageStatus };
+
+/** The archive receipt, with an Undo back to where the lead was. */
+function announceArchived(
+  from: FeedItemStatus | undefined,
+  reason: FeedItem["dismiss_reason"],
+  write: (patch: FeedTriagePatch, options: { receipt: string; onlyFrom: FeedItemStatus }) => unknown,
+) {
+  const previous = from === "triaged" ? "triaged" : "new";
+  toast.success("Feed item archived", {
+    action: {
+      label: "Undo",
+      onClick: () => {
+        void write({ status: previous, ...(reason ? { dismiss_reason: null } : {}) }, {
+          onlyFrom: "archived",
+          receipt: `Feed item restored to ${previous === "new" ? "New" : "Triaged"}`,
+        });
+      },
+    },
+  });
+}
+
+/** Hosted databases gain the triage columns later than the app does: read without them. */
+async function readFeedPage<T extends { error: { code?: string } | null }>(
+  scope: FeedScope,
+  page: () => PromiseLike<T>,
+) {
+  const result = await page();
+  if (result.error?.code !== "42703") return result;
+  scope.triage = false;
+  return page();
+}
 
 let channelSequence = 0;
 
@@ -279,9 +341,11 @@ function mountInbox(
   publish: (inbox: FeedInbox) => void,
   publishCounts: (counts: FeedStatusCounts) => void,
 ) {
-  const { userId, type, status, source } = scope;
+  const { userId, view, type, status, source } = scope;
+  // Assumed until the database says it has no such columns.
+  scope.triage = true;
   const narrowed = !!(scope.q.trim() || scope.from || scope.to);
-  const scopeSuffix = source === FEED_SOURCE_ALL ? "" : `:${source}`;
+  const scopeSuffix = `${source === FEED_SOURCE_ALL ? "" : `:${source}`}${view === "inbox" ? "" : `:${view}`}`;
   const cacheKey = cacheKeyForList("feed_items", `${userId}:${type}:${status}${scopeSuffix}`);
   let inbox = emptyInbox;
   let active = true;
@@ -345,23 +409,25 @@ function mountInbox(
       if (!cursor && !narrowed && inbox.items.length === 0) {
         const cached = await readListCache<FeedItem>(cacheKey);
         if (!isCurrent()) return;
-        if (cached?.data.length && events.length === 0) {
-          update({ items: cached.data, totalCount: cached.data.length, loading: false });
+        // A lead may have been snoozed since the copy was written.
+        const offline = cached?.data.filter((item) => feedItemMatchesFilters(item, scope)) ?? [];
+        if (offline.length && events.length === 0) {
+          update({ items: offline, totalCount: offline.length, loading: false });
         }
       }
 
-      const query = applyFeedItemKeysetCursor(
+      const page = () => applyFeedItemKeysetCursor(
         applyFeedItemListFilters(
           supabase.from("feed_items").select("*", cursor ? undefined : { count: "exact" }),
           scope,
         ),
         cursor,
-      );
-      const { data, count, error } = await query
+      )
         .order("published_at", { ascending: false, nullsFirst: false })
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .limit(FEED_ITEMS_PAGE_SIZE);
+      const { data, count, error } = await readFeedPage(scope, page);
       if (!isCurrent()) return;
       if (error) throw error;
 
@@ -375,7 +441,7 @@ function mountInbox(
       let items = sortFeedItems([...byId.values()]);
       // A page response can predate an event delivered while it was loading.
       for (const event of events) items = merge(items, event, totalCount).items;
-      update({ items, totalCount, loaded: true });
+      update({ items, totalCount, loaded: true, triage: scope.triage });
       failedCursor = null;
       if (!cursor && !narrowed) void writeListCache(cacheKey, items.slice(0, FEED_ITEMS_PAGE_SIZE));
     } catch (error) {
@@ -429,6 +495,7 @@ function mountInbox(
 
   return {
     userId,
+    triage: () => !!scope.triage,
     find: (id: string) => inbox.items.find((item) => item.id === id),
     applyRow: (row: FeedItem) => apply({ eventType: "UPDATE", new: row, old: null }),
     fail: (error: string) => {
@@ -449,13 +516,17 @@ function mountInbox(
 }
 
 export function useFeedItems(userId: string | undefined, filters: Partial<FeedFilters>) {
-  const { type, status, source, q, from, to } = { ...DEFAULT_FEED_FILTERS, ...filters };
+  const { view, type, status, source, q, from, to } = { ...DEFAULT_FEED_FILTERS, ...filters };
+  // Snoozed leads return by date, so a new local day is a new list.
+  const day = useLocalDayKey();
   // Counts ignore the status, so they stay put while switching between buckets.
-  const countKey = JSON.stringify([userId, type, source, q.trim(), from, to]);
+  const countKey = JSON.stringify([userId, day, view, type, source, q.trim(), from, to]);
   const scopeKey = userId ? `${countKey}:${status}` : "";
   const [counted, setCounted] = useState<{ key: string; counts: FeedStatusCounts } | null>(null);
   const [state, setState] = useState({ scopeKey: "", inbox: emptyInbox });
   const inbox = state.scopeKey === scopeKey ? state.inbox : { ...emptyInbox, loading: !!userId };
+  // Kept across scopes, so the controls do not blink away while a new list loads.
+  const [triage, setTriage] = useState(false);
   const activeInbox = useRef<ReturnType<typeof mountInbox> | null>(null);
   const itemActions = useRef(new Set<string>());
   const [busyItemIds, setBusyItemIds] = useState<ReadonlySet<string>>(new Set());
@@ -465,8 +536,11 @@ export function useFeedItems(userId: string | undefined, filters: Partial<FeedFi
   useEffect(() => {
     if (!userId) return;
     const mounted = mountInbox(
-      { userId, type, status, source, q, from, to },
-      (inbox) => setState({ scopeKey, inbox }),
+      { userId, view, type, status, source, q, from, to },
+      (inbox) => {
+        setState({ scopeKey, inbox });
+        if (inbox.loaded && !inbox.error) setTriage(inbox.triage);
+      },
       (counts) => setCounted({ key: countKey, counts }),
     );
     activeInbox.current = mounted;
@@ -474,7 +548,7 @@ export function useFeedItems(userId: string | undefined, filters: Partial<FeedFi
       activeInbox.current = null;
       mounted.dispose();
     };
-  }, [countKey, from, q, scopeKey, source, status, to, type, userId]);
+  }, [countKey, from, q, scopeKey, source, status, to, type, userId, view]);
 
   const forUser = () => activeInbox.current?.userId === userId ? activeInbox.current : null;
   const reportError = (error: unknown, fallback: string) => {
@@ -497,17 +571,21 @@ export function useFeedItems(userId: string | undefined, filters: Partial<FeedFi
     }
   };
 
-  const updateStatus = async (
+  const updateLead = async (
     itemId: string,
-    nextStatus: TriageStatus,
+    patch: FeedTriagePatch,
     { receipt, onlyFrom }: { receipt?: string; onlyFrom?: FeedItemStatus } = {},
   ) => {
     if (!userId) return false;
     return (await runItemAction(itemId, async () => {
-      const prior = forUser()?.find(itemId)?.status;
+      const current = forUser()?.find(itemId);
+      // A lead that leaves the archive is no longer dismissed for that reason.
+      const changes = patch.status && patch.status !== "archived" && current?.dismiss_reason
+        ? { ...patch, dismiss_reason: null }
+        : patch;
       try {
         let update = supabase.from("feed_items")
-          .update({ status: nextStatus })
+          .update(changes)
           .eq("id", itemId)
           .eq("user_id", userId);
         // An Undo must not overwrite whatever happened to the lead since.
@@ -515,21 +593,11 @@ export function useFeedItems(userId: string | undefined, filters: Partial<FeedFi
         const { data, error } = await update.select("*").single();
         if (error || !data) throw error ?? new Error(FEED_MUTATION_ERROR_MESSAGE);
         forUser()?.applyRow(data);
-        if (nextStatus === "archived") {
-          const previous = prior === "triaged" ? "triaged" : "new";
-          toast.success("Feed item archived", {
-            action: {
-              label: "Undo",
-              onClick: () => {
-                void updateStatus(itemId, previous, {
-                  onlyFrom: "archived",
-                  receipt: `Feed item restored to ${previous === "new" ? "New" : "Triaged"}`,
-                });
-              },
-            },
-          });
+        if (patch.status === "archived" && current?.status !== "archived") {
+          announceArchived(current?.status, data.dismiss_reason, (patch, options) => updateLead(itemId, patch, options));
+        } else if (receipt) {
+          toast.success(receipt);
         }
-        if (receipt) toast.success(receipt);
         return true;
       } catch (error) {
         reportError(error, FEED_MUTATION_ERROR_MESSAGE);
@@ -539,7 +607,7 @@ export function useFeedItems(userId: string | undefined, filters: Partial<FeedFi
   };
 
   const archiveMatchingFeedItems = async () => {
-    const scope = { userId: userId ?? "", type, status, source, q, from, to };
+    const scope = { userId: userId ?? "", view, type, status, source, q, from, to, triage: forUser()?.triage() ?? false };
     if (!userId || archiveRunning.current || isInvalidDateRange(scope)) return false;
     archiveRunning.current = true;
     setArchiving(true);
@@ -612,7 +680,7 @@ export function useFeedItems(userId: string | undefined, filters: Partial<FeedFi
             : "Undo reverts the feed status; the new copy is kept.",
           action: {
             label: "Undo",
-            onClick: () => { void updateStatus(itemId, current.status === "triaged" ? "triaged" : "new"); },
+            onClick: () => { void updateLead(itemId, { status: current.status === "triaged" ? "triaged" : "new" }); },
           },
         });
         return promoted;
@@ -625,15 +693,17 @@ export function useFeedItems(userId: string | undefined, filters: Partial<FeedFi
 
   return {
     ...inbox,
+    triage,
     counts: counted?.key === countKey ? counted.counts : null,
     archiving,
     isItemBusy: (itemId: string) => busyItemIds.has(`${userId}:${itemId}`),
     refreshFeedItems: () => forUser()?.refresh(),
     retryFeedItems: () => forUser()?.retry(),
     loadOlderFeedItems: () => forUser()?.loadOlder(),
-    archiveFeedItem: (itemId: string) => updateStatus(itemId, "archived"),
-    restoreFeedItem: (itemId: string) => updateStatus(itemId, "new", { receipt: "Feed item restored to New" }),
-    markFeedItemTriaged: (itemId: string) => updateStatus(itemId, "triaged", { receipt: "Marked as triaged" }),
+    archiveFeedItem: (itemId: string) => updateLead(itemId, { status: "archived" }),
+    restoreFeedItem: (itemId: string) => updateLead(itemId, { status: "new" }, { receipt: "Feed item restored to New" }),
+    markFeedItemTriaged: (itemId: string) => updateLead(itemId, { status: "triaged" }, { receipt: "Marked as triaged" }),
+    updateFeedLead: updateLead,
     promoteFeedItem,
     previewFeedPromotion,
     archiveMatchingFeedItems,
