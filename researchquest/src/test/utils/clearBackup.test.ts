@@ -67,10 +67,24 @@ describe("backup before clear", () => {
     expect(backup.notes).toHaveLength(2);
     expect(backup.topicQuests).toEqual([quest]);
     const file = jsonFile({ ...backup, metadata: { version: "1.0", appName: "ResearchQuest" } });
-    expect(await importData(file, "destination")).toEqual({ success: true, imported: 4, skipped: 0 });
+    expect(await importData(file, "destination")).toEqual({
+      success: true, imported: 4, skipped: 0,
+      tables: {
+        topics: { added: 1, alreadyPresent: 0 },
+        notes: { added: 2, alreadyPresent: 0 },
+        topic_quests: { added: 1, alreadyPresent: 0 },
+      },
+    });
     expect(writes).toEqual(["topics", "notes", "topic_quests"]);
     expect(destination.get("topic_quests")?.get("quest")).toEqual({ ...quest, user_id: "destination" });
-    expect(await importData(file, "destination")).toEqual({ success: true, imported: 0, skipped: 4 });
+    expect(await importData(file, "destination")).toEqual({
+      success: true, imported: 0, skipped: 4,
+      tables: {
+        topics: { added: 0, alreadyPresent: 1 },
+        notes: { added: 0, alreadyPresent: 2 },
+        topic_quests: { added: 0, alreadyPresent: 1 },
+      },
+    });
     expect(destination.get("topic_quests")?.size).toBe(1);
   });
   it("does not download an incomplete or failed snapshot and retries normally", async () => {
