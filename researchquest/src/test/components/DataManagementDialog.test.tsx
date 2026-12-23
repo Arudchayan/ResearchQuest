@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { DataManagementDialog } from "../../components/settings/DataManagementDialog";
@@ -8,8 +8,10 @@ import { backupDigest } from "../../utils/backupIntegrity";
 
 // Mock dependencies
 const mockExportData = vi.fn();
+const mockDownloadFile = vi.fn();
 const totals = vi.hoisted(() => ({ records: 1, connections: 0, quests: 0, projects: 0, milestones: 0 }));
 vi.mock("../../utils/export", () => ({
+  downloadFile: (...args: unknown[]) => mockDownloadFile(...args),
   exportData: vi.fn(async (data: unknown) => {
     mockExportData(data);
     return { unverified: false, health: { verified: true, counts: [0, 1, 0, 0], totals } };
@@ -565,6 +567,52 @@ describe("DataManagementDialog", () => {
     expect(screen.getByText("Upload Backup File")).toBeVisible();
     expect(screen.queryByText(/Checking the backup/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Select backup file" })).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("keeps the completed restore receipt bound to the confirmed file during a pending write", async () => {
+    let finishWrite!: (result: { error: null; count: number }) => void;
+    mockUpsert.mockImplementationOnce(() => new Promise((resolve) => { finishWrite = resolve; }));
+    const timestamp = "2026-12-01T00:00:00Z";
+    const user = await uploadBackup({
+      metadata: { appName: "ResearchQuest", version: "1.0", timestamp },
+      notes: [{ id: "new-note" }],
+    });
+    await user.click(await screen.findByRole("button", { name: "Import 1 new record" }));
+    await waitFor(() => expect(mockUpsert).toHaveBeenCalledTimes(1));
+
+    const remove = screen.getByRole("button", { name: "Remove" });
+    const picker = screen.getByLabelText("Select a ResearchQuest JSON backup");
+    expect(remove).toBeDisabled();
+    expect(picker).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: /Notes/ })).toBeDisabled();
+    await user.click(remove);
+
+    // Even a file-change event already queued before disabling the picker
+    // must not replace the confirmed file.
+    const replacement = JSON.stringify({
+      metadata: { appName: "ResearchQuest", version: "1.0", timestamp: "2026-12-02T00:00:00Z" },
+      notes: [{ id: "replacement-a" }, { id: "replacement-b" }], papers: [], ideas: [], tasks: [], topics: [],
+    });
+    const file = new File([replacement], "replacement.json", { type: "application/json" });
+    Object.defineProperty(file, "text", { value: async () => replacement });
+    fireEvent.change(picker, { target: { files: [file] } });
+    expect(screen.getByText("backup.json")).toBeVisible();
+    expect(screen.queryByText("replacement.json")).toBeNull();
+
+    finishWrite({ error: null, count: 1 });
+    expect(await screen.findByText("Import complete")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Download receipt" }));
+    expect(JSON.parse(mockDownloadFile.mock.calls[0][0])).toMatchObject({
+      backupCreatedAt: timestamp,
+      inBackup: { notes: 1 },
+      restored: { notes: { added: 1, alreadyPresent: 0 } },
+    });
+    expect(mockUpsert.mock.calls.map(([rows]) => rows.map(({ id }: { id: string }) => id))).toEqual([["new-note"]]);
+
+    // Removing a preview is available again once the write settles.
+    expect(remove).toBeEnabled();
+    await user.click(remove);
+    expect(screen.getByText("Upload Backup File")).toBeVisible();
   });
 
   it("parses the chosen file once and writes the selected rows without building a second file", async () => {
