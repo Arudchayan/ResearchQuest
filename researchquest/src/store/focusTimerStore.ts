@@ -12,6 +12,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
   FOCUS_TIMER_STORAGE_KEY,
+  currentFocusAccountId,
+  onFocusAccountChange,
   type SelectedTarget,
 } from "../components/focus/focusUtils";
 
@@ -59,6 +61,12 @@ export interface FocusTimerData {
   runXp: number | "pending" | null;
   /** Device preference: keep the target title out of OS notifications. */
   hideNotificationTitle: boolean;
+  /** Show whole minutes and the end time instead of a ticking countdown. */
+  hideSeconds: boolean;
+  /** Chosen minutes of Focus per day; null means no target. */
+  dailyGoalMin: number | null;
+  /** Target and planned length of the last completed run, to set up again. */
+  lastRun: { target: SelectedTarget; sessionLength: number } | null;
 }
 
 export const initialFocusTimerData: FocusTimerData = {
@@ -77,6 +85,9 @@ export const initialFocusTimerData: FocusTimerData = {
   focusedSec: null,
   runXp: null,
   hideNotificationTitle: false,
+  lastRun: null,
+  hideSeconds: false,
+  dailyGoalMin: null,
 };
 
 /** Deadline-derived remaining. Pure + unit-testable. */
@@ -246,6 +257,8 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
           awardedRunId: runId,
           focusedSec,
           runXp: null,
+          lastRun: snapshot.selectedTarget &&
+            { target: snapshot.selectedTarget, sessionLength: snapshot.sessionLength },
         });
         return awardedRunId === runId ? null : snapshot;
       },
@@ -257,6 +270,7 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
     {
       name: FOCUS_TIMER_STORAGE_KEY,
       partialize: (snapshot) => ({
+        ownerId: currentFocusAccountId(),
         selectedTarget: snapshot.selectedTarget,
         sessionLength: snapshot.sessionLength,
         nextSessionLength: snapshot.nextSessionLength,
@@ -271,9 +285,25 @@ export const useFocusTimerStore = create<FocusTimerData & FocusTimerActions>()(
         awardedRunId: snapshot.awardedRunId,
         focusedSec: snapshot.focusedSec,
         hideNotificationTitle: snapshot.hideNotificationTitle,
+        lastRun: snapshot.lastRun,
+        hideSeconds: snapshot.hideSeconds,
+        dailyGoalMin: snapshot.dailyGoalMin,
         // A request does not outlive its document, so never persist "pending".
         runXp: snapshot.runXp === "pending" ? null : snapshot.runXp,
       }),
     },
   ),
 );
+
+// Everything in memory belongs to the account that just left. Clearing it
+// writes a blank record, so what storage held for the new one is put back.
+onFocusAccountChange(() => {
+  const raw = window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY);
+  useFocusTimerStore.setState({ ...initialFocusTimerData });
+  if (raw === null) {
+    window.localStorage.removeItem(FOCUS_TIMER_STORAGE_KEY);
+    return;
+  }
+  window.localStorage.setItem(FOCUS_TIMER_STORAGE_KEY, raw);
+  void useFocusTimerStore.persist.rehydrate();
+});
