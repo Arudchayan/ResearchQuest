@@ -13,16 +13,10 @@ interface SelectedEntities {
   idea: { id: string } | null;
 }
 
-function firstSelected(selected: SelectedEntities): ViewedEntityRef | null {
-  if (selected.note) return { id: selected.note.id, type: "note" };
-  if (selected.paper) return { id: selected.paper.id, type: "paper" };
-  if (selected.idea) return { id: selected.idea.id, type: "idea" };
-  return null;
-}
-
 /**
  * Notes, papers, and ideas keep independent selected* slots. Backlinks must
- * follow the current view so a leftover note cannot win on a papers route.
+ * follow the current view: routes without a current note/paper/idea expose
+ * no entity, even when a previously selected record is still retained.
  */
 export function resolveViewedEntity(
   currentView: AppView,
@@ -36,13 +30,12 @@ export function resolveViewedEntity(
     case "ideas":
       return selected.idea ? { id: selected.idea.id, type: "idea" } : null;
     case "insights":
-      return null;
     case "dashboard":
     case "tasks":
     case "topics":
     case "feeds":
     case "focus":
-      return firstSelected(selected);
+      return null;
     default: {
       const _exhaustive: never = currentView;
       return _exhaustive;

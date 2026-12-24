@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { resolveViewedEntity } from "../../lib/viewedEntity";
+import { resolveViewedEntity, type ViewedEntityRef } from "../../lib/viewedEntity";
+import { VALID_VIEWS, type AppView } from "../../lib/router";
 
 describe("resolveViewedEntity", () => {
   const weekly = { id: "note-0006" };
@@ -34,5 +35,34 @@ describe("resolveViewedEntity", () => {
         idea: null,
       }),
     ).toBeNull();
+  });
+});
+
+describe("current route policy", () => {
+  const note = { id: "note-1" };
+  const paper = { id: "paper-1" };
+  const idea = { id: "idea-1" };
+  const selectionCases = Array.from({ length: 8 }, (_, mask) => ({
+    note: mask & 1 ? note : null,
+    paper: mask & 2 ? paper : null,
+    idea: mask & 4 ? idea : null,
+  }));
+  const expected = (view: AppView, selected: (typeof selectionCases)[number]): ViewedEntityRef | null => {
+    const kinds: Partial<Record<AppView, ViewedEntityRef["type"]>> = {
+      notes: "note", papers: "paper", ideas: "idea",
+    };
+    const type = kinds[view];
+    if (!type) return null;
+    const item = selected[type];
+    return item ? { id: item.id, type } : null;
+  };
+
+  const cases = VALID_VIEWS.flatMap((view) =>
+    selectionCases.map((selected, mask) => ({ view, mask, selected })),
+  );
+  it.each(cases)("uses only the $view entity with selection mask $mask", ({ view, selected }) => {
+    const before = { ...selected };
+    expect(resolveViewedEntity(view, selected)).toEqual(expected(view, selected));
+    expect(selected).toEqual(before);
   });
 });
