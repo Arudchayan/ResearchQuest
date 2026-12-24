@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   BULK_PAGE_SIZE,
@@ -110,44 +110,88 @@ interface LinkWrites {
   userId: string | null;
   scopeRef: { readonly current: string };
   stateRef: { readonly current: ConnectedWorkState };
-  patch: (scope: string, kind: ConnectedKind, next: Partial<ConnectedCategory>) => void;
+  patch: (scope: string, kind: ConnectedKind, next: Partial<ConnectedCategory> | ((current: ConnectedCategory) => Partial<ConnectedCategory>)) => void;
   reload: (kind: ConnectedKind, options?: { quiet?: boolean }) => Promise<void>;
 }
 
 /** Topic-local writes on a link: role, rationale and pin. */
 function useLinkWrites({ topicId, userId, scopeRef, stateRef, patch, reload }: LinkWrites) {
+  // Field ownership is local to the active topic/owner generation.
+  const fieldWrites = useRef(new Map<string, symbol>());
+  const generation = useRef(0);
+  useLayoutEffect(() => {
+    const writes = fieldWrites.current;
+    return () => {
+      generation.current += 1;
+      writes.clear();
+    };
+  }, [topicId, userId]);
+
   /** Saves a link's role or rationale, showing it at once and rolling back on failure. */
   const setLink = useCallback(
     async (itemId: string, change: { role?: TopicPaperRole | null; memo?: string | null }) => {
-      if (!userId) return false;
-      const requestScope = scopeRef.current;
-      const previous = stateRef.current.papers.meta;
-      const next: LinkMeta = { ...previous[itemId] };
-      if (change.role !== undefined) next.role = change.role ?? undefined;
-      if (change.memo !== undefined) next.memo = change.memo ?? undefined;
-      const meta = { ...previous, [itemId]: next };
-      patch(requestScope, "papers", { meta });
+      const requestScope = JSON.stringify([userId, topicId]);
+      if (!userId || scopeRef.current !== requestScope) return false;
+      const requestGeneration = generation.current;
+      const active = () => scopeRef.current === requestScope && generation.current === requestGeneration;
+      const previous = stateRef.current.papers.meta[itemId];
+      const fields = (["role", "memo"] as const).filter((field) => change[field] !== undefined);
+      const token = Symbol();
+      const keys = fields.map((field) => JSON.stringify([itemId, field]));
+      for (const key of keys) fieldWrites.current.set(key, token);
+      patch(requestScope, "papers", ({ meta }) => {
+        const next = { ...meta[itemId] };
+        if (change.role !== undefined) next.role = change.role ?? undefined;
+        if (change.memo !== undefined) next.memo = change.memo ?? undefined;
+        return { meta: { ...meta, [itemId]: next } };
+      });
       try {
         await updateTopicLink("papers", topicId, itemId, userId, change);
+        if (change.role === "starting_point") {
+          try {
+            const cleared = await clearOtherStartingPoints(topicId, itemId, userId);
+            if (cleared.length > 0 && active()) {
+              patch(requestScope, "papers", ({ meta }) => {
+                const without = { ...meta };
+                for (const id of cleared) {
+                  if (without[id]?.role === "starting_point") without[id] = { ...without[id], role: undefined };
+                }
+                return { meta: without };
+              });
+              toast.info("The starting point moved to this paper.");
+            }
+          } catch (error) {
+            if (active()) toast.error(messageOf(error));
+          }
+        }
+        return true;
       } catch (error) {
-        patch(requestScope, "papers", { meta: previous });
+        if (!active()) return false;
+        // Roll back only the failed fields this write still owns, merging into
+        // the latest category so independent rows and concurrent fields survive.
+        const ownsRole = fieldWrites.current.get(JSON.stringify([itemId, "role"])) === token;
+        const ownsMemo = fieldWrites.current.get(JSON.stringify([itemId, "memo"])) === token;
+        patch(requestScope, "papers", ({ meta }) => {
+          const current = meta[itemId];
+          if (!current) return {}; // The link may have been removed or reloaded.
+          const restored = { ...current };
+          if (ownsRole && current.role === (change.role ?? undefined)) {
+            if (previous?.role === undefined) delete restored.role;
+            else restored.role = previous.role;
+          }
+          if (ownsMemo && current.memo === (change.memo ?? undefined)) {
+            if (previous?.memo === undefined) delete restored.memo;
+            else restored.memo = previous.memo;
+          }
+          return { meta: { ...meta, [itemId]: restored } };
+        });
         toast.error(messageOf(error));
         return false;
-      }
-      if (change.role === "starting_point") {
-        try {
-          const cleared = await clearOtherStartingPoints(topicId, itemId, userId);
-          if (cleared.length > 0) {
-            const without = { ...meta };
-            for (const id of cleared) without[id] = { ...without[id], role: undefined };
-            patch(requestScope, "papers", { meta: without });
-            toast.info("The starting point moved to this paper.");
-          }
-        } catch (error) {
-          toast.error(messageOf(error));
+      } finally {
+        for (const key of keys) {
+          if (fieldWrites.current.get(key) === token) fieldWrites.current.delete(key);
         }
       }
-      return true;
     },
     [patch, scopeRef, stateRef, topicId, userId],
   );
@@ -190,13 +234,15 @@ export function useTopicConnectedWork({ topicId, userId, counts }: Options) {
   const requests = useRef<Record<ConnectedKind, number>>({ notes: 0, papers: 0, ideas: 0 });
 
   const patch = useCallback(
-    (requestScope: string, kind: ConnectedKind, next: Partial<ConnectedCategory>) => {
+    (requestScope: string, kind: ConnectedKind, next: Partial<ConnectedCategory> | ((current: ConnectedCategory) => Partial<ConnectedCategory>)) => {
       if (scopeRef.current !== requestScope) return;
       setHeld((previous) => {
         const base = previous.scope === requestScope ? previous.state : initialState();
+        if (scopeRef.current !== requestScope) return previous;
+        const update = typeof next === "function" ? next(base[kind]) : next;
         return {
           scope: requestScope,
-          state: { ...base, [kind]: { ...base[kind], ...next } },
+          state: { ...base, [kind]: { ...base[kind], ...update } },
         };
       });
     },

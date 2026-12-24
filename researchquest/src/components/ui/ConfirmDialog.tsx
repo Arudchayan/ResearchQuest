@@ -5,6 +5,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useDismissDuringRouteRecovery } from "../layout/KeepAliveRecoveryContext";
 
 interface ConfirmDialogProps {
   isOpen: boolean;
@@ -57,24 +58,28 @@ export function ConfirmDialog({
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
   const styles = VARIANT_STYLES[variant];
+  const recovering = useDismissDuringRouteRecovery(isOpen, onClose);
+  const recoveryRef = useRef(recovering);
+  recoveryRef.current = recovering;
+  const visible = isOpen && !recovering;
 
   useEffect(() => {
-    if (isOpen) {
+    if (visible) {
       previouslyFocusedRef.current = document.activeElement as HTMLElement;
     }
-  }, [isOpen]);
+  }, [visible]);
 
   const handleConfirm = () => {
-    if (!isLoading && !disableConfirm) {
+    if (!recoveryRef.current && !isLoading && !disableConfirm) {
       onConfirm();
     }
   };
 
   return (
     <Dialog.Root
-      open={isOpen}
+      open={visible}
       onOpenChange={(open) => {
-        if (!open && !isLoading) onClose();
+        if (!open && !isLoading && !recovering) onClose();
       }}
     >
       <Dialog.Portal>
@@ -90,10 +95,20 @@ export function ConfirmDialog({
                 : confirmButtonRef.current;
             target?.focus();
           }}
-          onCloseAutoFocus={onCloseAutoFocus ?? ((event) => {
+          onCloseAutoFocus={(event) => {
+            if (recoveryRef.current) {
+              event.preventDefault();
+              // The portal has been removed; don't return focus to an inert pane.
+              const active = document.activeElement;
+              if (!active || active === document.body || active.closest("[hidden],[inert]")) {
+                document.getElementById("main-content")?.focus({ preventScroll: true });
+              }
+              return;
+            }
+            if (onCloseAutoFocus) { onCloseAutoFocus(event); return; }
             event.preventDefault();
             previouslyFocusedRef.current?.focus();
-          })}
+          }}
           className="fixed left-1/2 top-1/2 z-modal-stacked w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-surface bg-bg-surface shadow-lg border border-border-moderate animate-in zoom-in-95 duration-fast"
         >
           {/* Header */}
