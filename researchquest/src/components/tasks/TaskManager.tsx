@@ -49,7 +49,7 @@ import { ATLAS_ORIGIN, atlasCourseSlug, savedAtlasLessonUrl } from "./savedLesso
 import { consumeComposeIntent } from "../../lib/composeIntent";
 import { navigateToView, subscribeSoftNavigation } from "../../lib/softNavigation";
 import { useTodayPlanStore } from "../../store/todayPlanStore";
-import { todayKey } from "../../utils/time";
+import { dateInputValue, todayKey } from "../../utils/time";
 
 const NO_PINS: string[] = [];
 
@@ -395,7 +395,7 @@ export function TaskManager() {
       description: form.description.trim() || null,
       priority: form.priority,
       category: form.category || null,
-      due_date: form.dueDate || null,
+      ...(form.dueDate !== dateInputValue(editingTask.due_date) ? { due_date: form.dueDate || null } : {}),
       project_id: projectId || null,
     };
     try {
