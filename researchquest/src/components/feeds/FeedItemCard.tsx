@@ -349,6 +349,7 @@ interface FeedItemCardProps {
   onPin?: (item: FeedItem) => void;
   onDetails?: (item: FeedItem) => void;
   className?: string;
+  shortlist?: { selected: boolean; disabled: boolean; onToggle: () => void };
 }
 
 export function FeedItemCard({
@@ -364,6 +365,7 @@ export function FeedItemCard({
   onPin,
   onDetails,
   className,
+  shortlist,
 }: FeedItemCardProps) {
   const isBusy = actionItemId === item.id;
   const titleId = useId();
@@ -406,6 +408,13 @@ export function FeedItemCard({
             )}
           </div>
 
+          {shortlist && (
+            <label className="flex items-center gap-2 text-small text-text-secondary">
+              <input type="checkbox" checked={shortlist.selected} disabled={shortlist.disabled}
+                onChange={shortlist.onToggle} aria-label={`Select ${item.title} for shortlist`} />
+              Select for shortlist
+            </label>
+          )}
           <h3
             id={titleId}
             className={cn(
