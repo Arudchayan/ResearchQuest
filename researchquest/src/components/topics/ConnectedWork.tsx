@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, BookOpen, FileText, Lightbulb, Plus, Search } from "lucide-react";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/button";
@@ -147,18 +147,55 @@ function PaperMemo({
   onSave: (memo: string | null) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const currentDraft = useRef<string | null>(null);
+  const revision = useRef(0);
+  const pending = useRef(false);
+  const editor = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+
+  const updateDraft = (value: string | null) => {
+    revision.current += 1;
+    currentDraft.current = value;
+    setDraft(value);
+  };
+  const closeDraft = () => {
+    restoreFocus.current = Boolean(editor.current?.contains(document.activeElement));
+    updateDraft(null);
+  };
+  useLayoutEffect(() => {
+    if (draft !== null || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    // Only restore focus when the editor owned it and its control disappeared.
+    if (document.activeElement === document.body) opener.current?.focus();
+  }, [draft]);
+
   const save = async () => {
-    if (await onSave(draft?.trim() || null)) setDraft(null);
+    if (pending.current || currentDraft.current === null) return;
+    const submitted = currentDraft.current.trim() || null;
+    const submittedRevision = revision.current;
+    pending.current = true;
+    setSaving(true);
+    try {
+      if (await onSave(submitted) && revision.current === submittedRevision) closeDraft();
+    } catch {
+      // A rejected save is still retryable; keep the latest draft.
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
   };
   return (
-    <div className="space-y-1 px-4 pb-2 text-caption text-text-secondary">
+    <div ref={editor} className="space-y-1 px-4 pb-2 text-caption text-text-secondary">
       {draft === null ? (
         <p className="whitespace-pre-wrap wrap-break-word">
           {memo && <span className="mr-2">Why it's here: {memo}</span>}
           <button
             type="button"
             aria-describedby={titleId}
-            onClick={() => setDraft(memo ?? "")}
+            ref={opener}
+            onClick={() => updateDraft(memo ?? "")}
             className={`underline hover:text-text-primary ${BUTTON_FOCUS}`}
           >
             {memo ? "Edit rationale" : "Add rationale"}
@@ -171,15 +208,15 @@ function PaperMemo({
             rows={2}
             maxLength={MEMO_LIMIT}
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => updateDraft(event.target.value)}
             aria-label={`Rationale for ${title} in this topic`}
             className={`w-full rounded-control border border-border-subtle bg-bg-base px-2 py-1 text-small text-text-primary ${BUTTON_FOCUS}`}
           />
           <div className="flex gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={() => void save()}>
+            <Button type="button" size="sm" variant="outline" aria-disabled={saving} aria-busy={saving} className="aria-disabled:opacity-50" onClick={() => void save()}>
               Save rationale
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setDraft(null)}>
+            <Button type="button" size="sm" variant="ghost" onClick={closeDraft}>
               Cancel
             </Button>
           </div>
