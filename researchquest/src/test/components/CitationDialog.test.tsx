@@ -1,7 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi, describe, it, expect } from "vitest";
 import { CitationDialog } from "../../components/papers/CitationDialog";
+import { toast } from "sonner";
 import type { Paper } from "../../types/database";
 
 // Mock toast
@@ -163,6 +164,89 @@ describe("CitationDialog", () => {
       expect(writeText).toHaveBeenCalledWith(expect.stringContaining("Journal of Fixtures."));
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("CitationDialog clipboard lifecycle", () => {
+  function setup() {
+    const pending: { resolve: () => void; reject: (error: Error) => void }[] = [];
+    const writeText = vi.fn(() => new Promise<void>((resolve, reject) => pending.push({ resolve, reject })));
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.error).mockClear();
+    const dialog = (paper = mockPaper, isOpen = true) => <CitationDialog paper={paper} isOpen={isOpen} onOpenChange={() => {}} />;
+    const view = render(dialog());
+    const copy = () => fireEvent.click(screen.getByRole("button", { name: "Copy citation to clipboard" }));
+    const settle = async (index: number, reject = false) => {
+      await act(async () => {
+        if (reject) pending[index]!.reject(new Error("denied"));
+        else pending[index]!.resolve();
+      });
+    };
+    return { ...view, dialog, copy, settle, writeText };
+  }
+
+  it("shares a synchronous pending lock across both controls, then allows retry", async () => {
+    const f = setup();
+    f.copy();
+    fireEvent.click(screen.getByRole("button", { name: "Copying…" }));
+    expect(f.writeText).toHaveBeenCalledTimes(1);
+    await f.settle(0);
+    expect(screen.getByRole("button", { name: "Copied!" })).toBeInTheDocument();
+    f.copy();
+    expect(f.writeText).toHaveBeenCalledTimes(2);
+    await f.settle(1);
+  });
+
+  it.each(["format", "round-trip", "paper", "reopen"] as const)("ignores held success after %s changes", async change => {
+    const f = setup();
+    f.copy();
+    if (change === "format" || change === "round-trip") {
+      fireEvent.mouseDown(screen.getByRole("tab", { name: "APA" }), { button: 0 });
+      if (change === "round-trip") fireEvent.mouseDown(screen.getByRole("tab", { name: "BibTeX" }), { button: 0 });
+    } else if (change === "paper") {
+      f.rerender(f.dialog({ ...mockPaper, id: "2", title: "Other Paper" }));
+    } else {
+      f.rerender(f.dialog(mockPaper, false));
+      f.rerender(f.dialog());
+    }
+    await f.settle(0);
+    expect(screen.queryByRole("button", { name: "Copied!" })).not.toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
+    f.copy();
+    await f.settle(1);
+    expect(screen.getByRole("button", { name: "Copied!" })).toBeInTheDocument();
+  });
+
+  it("suppresses an obsolete rejection but reports a current denial", async () => {
+    const f = setup();
+    f.copy();
+    f.rerender(f.dialog(mockPaper, false));
+    f.rerender(f.dialog());
+    await f.settle(0, true);
+    expect(toast.error).not.toHaveBeenCalled();
+    f.copy();
+    await f.settle(1, true);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Copy BibTeX" })).toBeInTheDocument();
+  });
+
+  it("expires only the latest success after two seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = setup();
+      f.copy();
+      await f.settle(0);
+      act(() => vi.advanceTimersByTime(1500));
+      f.copy();
+      await f.settle(1);
+      act(() => vi.advanceTimersByTime(500));
+      expect(screen.getByRole("button", { name: "Copied!" })).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(1500));
+      expect(screen.getByRole("button", { name: "Copy BibTeX" })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
     }
   });
 });
