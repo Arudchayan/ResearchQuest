@@ -30,7 +30,7 @@ export function FeedSourcesPanel({
     sources,
     loading,
     error,
-    busyId,
+    busyIds,
     refreshSources,
     addSource,
     updateSource,
@@ -197,7 +197,7 @@ export function FeedSourcesPanel({
               <FeedSourceRow
                 key={source.id}
                 source={source}
-                busy={busyId === source.id}
+                busy={busyIds.includes(source.id)}
                 onUpdate={(draft) => updateSource(source.id, draft)}
                 onCheck={() => void checkSource(source.id)}
                 onRemove={() => void removeSource(source.id)}

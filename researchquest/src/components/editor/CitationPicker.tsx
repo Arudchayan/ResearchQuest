@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useDismissDuringRouteRecovery } from "../layout/KeepAliveRecoveryContext";
 import { EvidenceClipForm } from "./EvidenceClipForm";
 import { Command } from "cmdk";
 import { useShallow } from "zustand/react/shallow";
@@ -31,7 +32,9 @@ export function CitationPicker({
   const [capture, setCapture] = useState(false);
   const [clipPaper, setClipPaper] = useState<Paper | null>(null);
   const [replace, setReplace] = useState(false);
+  const recovering = useDismissDuringRouteRecovery(open, () => onOpenChange(false));
   const handleSelect = (paper: Paper) => {
+    if (recovering) return;
     if (capture) {
       setClipPaper(paper);
       return;
@@ -58,8 +61,8 @@ export function CitationPicker({
 
   return (
     <Command.Dialog
-      open={open}
-      onOpenChange={onOpenChange}
+      open={open && !recovering}
+      onOpenChange={(next) => { if (!recovering) onOpenChange(next); }}
       label="Insert Citation"
     >
       {clipPaper && (
@@ -67,6 +70,7 @@ export function CitationPicker({
           paper={clipPaper}
           onCancel={() => setClipPaper(null)}
           onInsert={(clip) => {
+            if (recovering) return false;
             if (onSelect(clip, clipPaper, true) === false) return false;
             onOpenChange(false);
             return true;

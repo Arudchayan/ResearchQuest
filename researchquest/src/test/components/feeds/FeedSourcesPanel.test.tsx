@@ -22,6 +22,7 @@ function renderPanel(sources: FeedSource[] = []) {
     loading: false,
     error: null,
     busyId: null,
+    busyIds: [],
     refreshSources: vi.fn(),
     addSource,
     updateSource: vi.fn(),

@@ -15,9 +15,10 @@ import { isDemoFirstRunPath } from "../../../lib/demoData";
 
 interface AppShellProps {
   children: ReactNode;
+  recoveringRoute?: boolean;
 }
 
-export function AppShell({ children }: AppShellProps) {
+export function AppShell({ children, recoveringRoute = false }: AppShellProps) {
   const mainRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (mainRef.current) return installHistoryScroll(mainRef.current);
@@ -49,6 +50,7 @@ export function AppShell({ children }: AppShellProps) {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (recoveringRoute) return;
       // Toggle Zen Mode: Ctrl+Shift+F (or Cmd+Shift+F)
       if (
         (e.metaKey || e.ctrlKey) &&
@@ -68,7 +70,7 @@ export function AppShell({ children }: AppShellProps) {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [toggleZenMode]);
+  }, [toggleZenMode, recoveringRoute]);
 
   useEffect(() => {
     if (!isMobileSidebarOpen) {
@@ -139,7 +141,7 @@ export function AppShell({ children }: AppShellProps) {
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, [isMobileSidebarOpen, setIsMobileSidebarOpen]);
 
-  const showChrome = !isDemoFirstRunSurface && !isZenMode;
+  const showChrome = !isDemoFirstRunSurface && (recoveringRoute || !isZenMode);
 
   // Bound desktop chrome to the viewport; long pages scroll inside main.
   return (
@@ -165,7 +167,7 @@ export function AppShell({ children }: AppShellProps) {
           className="hidden h-full min-h-0 shrink-0 bg-bg-surface text-text-primary lg:block"
           {...(isMobileSidebarOpen ? { inert: true } : {})}
         >
-          <Sidebar />
+          <Sidebar recoveringRoute={recoveringRoute} />
         </div>
       )}
 
@@ -196,7 +198,7 @@ export function AppShell({ children }: AppShellProps) {
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
-          <Sidebar mobile />
+          <Sidebar mobile recoveringRoute={recoveringRoute} />
         </div>
       )}
 
@@ -242,7 +244,7 @@ export function AppShell({ children }: AppShellProps) {
           {children}
         </main>
 
-        {!isZenMode && !isDemoFirstRunSurface && (
+        {!recoveringRoute && !isZenMode && !isDemoFirstRunSurface && (
           <div className="pointer-events-none fixed bottom-20 right-4 z-30 w-[min(calc(100%-2rem),24rem)] lg:bottom-6">
             <div className="pointer-events-auto">
               <OnboardingGuide variant="contextual" />
@@ -251,11 +253,11 @@ export function AppShell({ children }: AppShellProps) {
         )}
 
         {/* Mobile Bottom Tab Bar */}
-        {showChrome && <MobileTabBar />}
+        {showChrome && <MobileTabBar recoveringRoute={recoveringRoute} />}
       </div>
 
       {/* Right Sidebar (Context Panel) */}
-      {showChrome && isRightSidebarOpen && (
+      {showChrome && !recoveringRoute && isRightSidebarOpen && (
         <aside
           data-testid="right-panel"
           aria-label="Context panel"
@@ -270,11 +272,11 @@ export function AppShell({ children }: AppShellProps) {
 
       {/* Screen-reader announcement for Zen Mode changes */}
       <div className="sr-only" role="status" aria-live="polite">
-        {isZenMode ? "Zen Mode enabled" : "Zen Mode disabled"}
+        {isZenMode && !recoveringRoute ? "Zen Mode enabled" : "Zen Mode disabled"}
       </div>
 
       {/* Zen Mode Exit Button */}
-      {isZenMode && !isDemoFirstRunSurface && (
+      {isZenMode && !recoveringRoute && !isDemoFirstRunSurface && (
         <Tooltip>
           <TooltipTrigger asChild>
             <button

@@ -57,7 +57,7 @@ const navGroups = [
   { label: "Library", items: libraryItems },
 ];
 
-export function Sidebar({ mobile = false }: { mobile?: boolean }) {
+export function Sidebar({ mobile = false, recoveringRoute = false }: { mobile?: boolean; recoveringRoute?: boolean }) {
   const streakId = useId();
   const {
     currentView,
@@ -188,11 +188,11 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
             }}
             className={cn(
               "flex min-h-11 w-full items-center gap-3 rounded-sm px-3 py-2.5 text-small font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2",
-              currentView === item.id
+              !recoveringRoute && currentView === item.id
                 ? "bg-primary-50 text-text-primary font-semibold"
                 : "text-text-secondary hover:bg-bg-elevated hover:text-text-primary",
             )}
-            aria-current={currentView === item.id ? "page" : undefined}
+            aria-current={!recoveringRoute && currentView === item.id ? "page" : undefined}
           >
             <item.icon className="w-5 h-5" aria-hidden="true" />
             {item.label}
@@ -279,6 +279,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
               </TooltipContent>
             </Tooltip>
 
+            {!recoveringRoute && <>
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
@@ -312,6 +313,8 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                 <p>Enter Zen Mode ({typeof navigator !== "undefined" && navigator.platform.includes("Mac") ? "⌘+Shift+F" : "Ctrl+Shift+F"})</p>
               </TooltipContent>
             </Tooltip>
+
+            </>}
 
             <button
               onClick={toggleTheme}

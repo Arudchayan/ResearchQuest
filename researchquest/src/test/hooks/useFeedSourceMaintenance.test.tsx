@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import "../mocks/supabase";
 import { mockSupabaseClient } from "../mocks/supabase";
 import { useFeedSourceMaintenance } from "../../hooks/useFeedSourceMaintenance";
+import { useFeedSources } from "../../hooks/useFeedSources";
 import type { FeedSource } from "../../types/database";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
@@ -191,5 +192,72 @@ describe("Feed source connection revision fence", () => {
     expect(f.fetchMock).not.toHaveBeenCalled();
     expect(f.writes).toHaveLength(0);
     expect(toast.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("shared Feed source busy ownership", () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it.each([
+    ["toggle", "check", false],
+    ["toggle", "mutation", false],
+    ["toggle", "check", true],
+    ["remove", "mutation", true],
+    ["remove", "check", false],
+  ] as const)("keeps unrelated row ownership: %s, %s settles first, failure=%s", async (kind, first, fails) => {
+    const other = { ...initial, id: "source-b", name: "Other Source" };
+    let rows = [structuredClone(initial), other];
+    const response = held<void>();
+    const probe = held<Response>();
+    const probeFetch = vi.fn().mockReturnValue(probe.promise);
+    vi.stubGlobal("fetch", probeFetch);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    mockSupabaseClient.from.mockImplementation(() => {
+      let patch: Partial<FeedSource> = {};
+      let removing = false;
+      let id = "";
+      const q = {
+        select() { return q; },
+        order: async () => ({ data: rows, error: null }),
+        eq(key: string, val: string) { if (key === "id") id = val; return q; },
+        update(next: Partial<FeedSource>) { patch = next; return q; },
+        delete() { removing = true; return q; },
+        async single() {
+          if (id === other.id) await response.promise;
+          if (id === other.id && fails) return { data: null, error: { message: "fail" } };
+          rows = rows.map(row => row.id === id ? { ...row, ...patch } : row);
+          return { data: rows.find(row => row.id === id), error: null };
+        },
+        then(done: (value: { error: unknown }) => void) {
+          void response.promise.then(() => {
+            if (!fails && removing) rows = rows.filter(row => row.id !== id);
+            done({ error: fails ? { message: "fail" } : null });
+          });
+        },
+      };
+      return q;
+    });
+    const f = renderHook(() => useFeedSources("owner-a"));
+    await waitFor(() => expect(f.result.current.sources).toHaveLength(2));
+    let check!: Promise<unknown>, mutation!: Promise<unknown>;
+    act(() => { check = f.result.current.checkSource(initial.id); });
+    expect(f.result.current.busyIds).toContain(initial.id);
+    act(() => { mutation = kind === "toggle"
+      ? f.result.current.setSourceEnabled(other.id, false)
+      : f.result.current.removeSource(other.id); });
+    expect(f.result.current.busyIds).toEqual(expect.arrayContaining([initial.id, other.id]));
+    const completeCheck = () => act(async () => { probe.resolve({ type: "opaque" } as Response); await check; });
+    const completeMutation = () => act(async () => { response.resolve(); await mutation; });
+    const completeFirst = first === "check" ? completeCheck : completeMutation;
+    const completeSecond = first === "check" ? completeMutation : completeCheck;
+    await completeFirst();
+    expect(f.result.current.busyIds).toEqual([first === "check" ? other.id : initial.id]);
+    await completeSecond();
+    expect(f.result.current.busyIds).toEqual([]);
+    expect(f.result.current.sources.find(row => row.id === initial.id)?.config.health).toMatchObject({ status: "healthy" });
+    expect(f.result.current.sources.find(row => row.id === other.id)?.enabled)
+      .toBe(kind === "remove" && !fails ? undefined : fails);
+    vi.restoreAllMocks();
   });
 });
