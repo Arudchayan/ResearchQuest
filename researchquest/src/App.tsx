@@ -286,7 +286,9 @@ function App() {
 
   // -- Route error recovery state --
 
-  const [routeError, setRouteError] = useState<string | null>(null);
+  const [routeError, setRouteError] = useState<string | null>(() =>
+    typeof window !== "undefined" && !parseRoute(window.location.pathname).isValid ? "not-found" : null,
+  );
 
   // Save deep-link target path before redirecting unauthenticated user to auth screen
   useEffect(() => {
@@ -380,10 +382,11 @@ function App() {
     };
   }, []);
 
+  const recoveryPath = routeError ? routePathname : null;
   useEffect(() => {
     if (!lastInputWasKeyboardRef.current) return;
     document.getElementById("main-content")?.focus({ preventScroll: true });
-  }, [currentView]);
+  }, [currentView, recoveryPath]);
 
   // Name the current destination in the tab and history menu (#1534). The
   // sign-in screen keeps the static index.html title.
@@ -418,35 +421,6 @@ function App() {
     );
   }
 
-  // Invalid-route recovery: show a deliberate error UI instead of silently
-  // redirecting to the dashboard. The URL is preserved so the user can see
-  // what they typed; recovery buttons allow them to navigate back.
-  if (routeError) {
-    return (
-      <div className="flex h-full min-h-[400px] items-center justify-center p-6">
-        <div className="text-center max-w-md">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-destructive-bg mb-4">
-            <AlertCircle className="w-6 h-6 text-destructive" aria-hidden="true" />
-          </div>
-          <h2 className="text-xl font-bold text-text-primary mb-2">Page Not Found</h2>
-          <p className="text-text-secondary mb-6">
-            The page "<span className="font-mono text-text-primary">{window.location.pathname}</span>" doesn't exist.
-          </p>
-          <button
-            onClick={() => {
-              navigateToView("dashboard");
-              setRouteError(null);
-            }}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-primary-500 text-bg-base rounded-md hover:bg-primary-600 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-          >
-            <Home className="w-4 h-4" aria-hidden="true" />
-            Go Home
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   // Route content is rendered bare: AppShell's <main> is the single page-scroll
   // owner, and each view owns its own wrapper (split-pane views keep h-full
   // with internal scroll regions; page-scroll views normalize to
@@ -454,8 +428,27 @@ function App() {
   // overflow wrappers here — they create double gutters and nested scrollers.
   // TopicsView already owns the full-height handoff for its list/detail
   // split panes; an extra wrapper would break that handoff.
-  const routeContent =
-    currentView === "dashboard" ? (
+  const routeContent = routeError ? (
+    <div className="flex h-full min-h-[320px] items-center justify-center p-6">
+      <div className="min-w-0 max-w-md text-center">
+        <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-full bg-destructive-bg">
+          <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
+        </div>
+        <h1 className="mb-2 text-xl font-bold text-text-primary">Page Not Found</h1>
+        <p className="mb-6 break-words text-text-secondary">
+          The page "<span className="font-mono text-text-primary break-all">{routePathname}</span>" doesn't exist.
+          Choose another destination from the workspace navigation.
+        </p>
+        <button
+          onClick={() => navigateToView("dashboard")}
+          className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-4 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+        >
+          <Home className="h-4 w-4" aria-hidden="true" />
+          Go Home
+        </button>
+      </div>
+    </div>
+  ) : currentView === "dashboard" ? (
       <DashboardLazy />
     ) : currentView === "insights" ? (
       <InsightsView owner={userId} />
@@ -499,10 +492,10 @@ function App() {
         </Suspense>
 
         <AppDataOwners userId={userId} currentView={currentView} pathname={routePathname} />
-        <AppShell>
-          <StaleBanner currentView={currentView} />
+        <AppShell recoveringRoute={Boolean(routeError)}>
+          {!routeError && <StaleBanner currentView={currentView} />}
           <KeepAlivePanes
-            currentView={currentView}
+            currentView={routeError ? "route-recovery" : currentView}
             notes={<NotesView />}
             focus={<FocusWorkspace key={`${userId}:${focusHydrateEpoch}`} userId={userId} />}
           />
