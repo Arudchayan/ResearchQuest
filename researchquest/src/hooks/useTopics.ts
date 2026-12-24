@@ -548,8 +548,8 @@ export function useTopics(
   );
 
   const incrementQuestProgress = useCallback(
-    async (topicId: string) => {
-      if (!userId) return;
+    async (topicId: string, stillCurrent?: () => boolean) => {
+      if (!userId || (stillCurrent && !stillCurrent())) return;
       const active = quests.find(
         (quest) => quest.topic_id === topicId && isLive(quest),
       );
@@ -561,8 +561,9 @@ export function useTopics(
       let data: unknown = null;
       let nextStatus = base.status;
       const failedFrom = useQuestFailures.getState()[active.id];
-      const settle = (failed?: number) =>
-        useQuestFailures.setState({ [active.id]: failed });
+      const settle = (failed?: number) => {
+        if (!stillCurrent || stillCurrent()) useQuestFailures.setState({ [active.id]: failed });
+      };
       const fail = (error: { message?: string } | null) => {
         logger.error("Failed to update quest progress:", error?.message || "Unknown error");
         settle(failedFrom ?? base.progress_count);
@@ -573,6 +574,7 @@ export function useTopics(
           .select(QUEST_SELECT)
           .eq("id", active.id)
           .maybeSingle();
+        if (stillCurrent && !stillCurrent()) return false;
         if (error || !fresh) {
           fail(error);
           return false;
@@ -589,6 +591,7 @@ export function useTopics(
         if (base.progress_count > failedFrom) return settle();
       }
       for (let attempt = 0; attempt < MAX_PROGRESS_ATTEMPTS && !data; attempt += 1) {
+        if (stillCurrent && !stillCurrent()) return;
         if (base.status !== "active" || base.progress_count >= base.target_count) return settle();
         const nextProgress = Math.min(base.progress_count + 1, base.target_count);
         nextStatus = nextProgress >= base.target_count ? "completed" : base.status;
@@ -605,6 +608,9 @@ export function useTopics(
           .select(QUEST_SELECT)
           .maybeSingle();
 
+        // The compare-and-set may already have committed. A retired receipt
+        // must not retry it, settle client state or begin another award.
+        if (stillCurrent && !stillCurrent()) return;
         if (progressError) return fail(progressError);
         if (updated) {
           data = updated;
@@ -621,12 +627,13 @@ export function useTopics(
         const quest = mapQuestRow(data as TopicQuestRow);
         setQuests((prev) => applyQuestProgress(prev, quest));
         if (nextStatus === "completed") {
-          await awardXP(
-            userId,
-            XP_REWARDS.COMPLETE_TOPIC_QUEST,
-            "complete_topic_quest",
-          );
-          toast.success("Topic quest completed!");
+          if (stillCurrent) {
+            if (!stillCurrent()) return;
+            await awardXP(userId, XP_REWARDS.COMPLETE_TOPIC_QUEST, "complete_topic_quest", { stillCurrent });
+          } else {
+            await awardXP(userId, XP_REWARDS.COMPLETE_TOPIC_QUEST, "complete_topic_quest");
+          }
+          if (!stillCurrent || stillCurrent()) toast.success("Topic quest completed!");
         }
       }
     },
@@ -788,13 +795,13 @@ export function useTopics(
 
       adjustCounts(topicId, { [entityType]: 1 });
 
-      await incrementQuestProgress(topicId);
-      if (stillCurrent && !stillCurrent()) return true;
-      await awardXP(
-        userId,
-        XP_REWARDS.TAG_ENTITY_WITH_TOPIC,
-        "tag_entity_with_topic",
-      );
+      await incrementQuestProgress(topicId, stillCurrent);
+      if (stillCurrent) {
+        if (!stillCurrent()) return true;
+        await awardXP(userId, XP_REWARDS.TAG_ENTITY_WITH_TOPIC, "tag_entity_with_topic", { stillCurrent });
+      } else {
+        await awardXP(userId, XP_REWARDS.TAG_ENTITY_WITH_TOPIC, "tag_entity_with_topic");
+      }
       return true;
     },
     [adjustCounts, incrementQuestProgress, userId],
