@@ -99,4 +99,30 @@ describe("account deletion client", () => {
     expect(localStorage.getItem("researchquest-focus-timer:owner")).toBeNull();
     expect(localStorage.getItem("researchquest-focus-timer:owner-2")).toBe("keep");
   });
+
+  it.each(["rq:note-draft:owner:note-1", "researchquest-focus-timer:owner"])(
+    "attempts saved search cleanup independently when removal of %s throws after confirmed deletion",
+    async (failedKey) => {
+      writeNoteDraft("owner", "note-1", { title: "Mine", content: "private" });
+      localStorage.setItem("researchquest-focus-timer:owner", "private intention");
+      localStorage.setItem(searchPresetsKey("owner"), "private saved query");
+      localStorage.setItem(searchPresetsKey("owner-2"), "separate saved query");
+      auth.getSession.mockResolvedValueOnce(session("owner")).mockResolvedValueOnce(session("owner-2"));
+      auth.invoke.mockResolvedValue({ data: { deleted: true }, error: null });
+      const remove = Storage.prototype.removeItem;
+      const spy = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (this: Storage, key: string) {
+        if (key === failedKey) throw new Error("Synthetic storage failure");
+        return remove.call(this, key);
+      });
+      try {
+        await expect(deleteOwnAccount("owner", "DELETE", "synthetic")).resolves.toEqual({ localCleanupFailed: true });
+        expect(localStorage.getItem(searchPresetsKey("owner"))).toBeNull();
+        expect(localStorage.getItem(searchPresetsKey("owner-2"))).toBe("separate saved query");
+        expect(auth.invoke).toHaveBeenCalledTimes(1);
+        expect(auth.signOut).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
 });

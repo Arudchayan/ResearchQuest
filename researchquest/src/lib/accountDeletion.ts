@@ -53,10 +53,13 @@ export async function deleteOwnAccount(
   };
   // Drafts are keyed by account, so they go even if another account signed in
   // meanwhile. Last, so an editor closing on sign-out cannot leave one behind.
-  const results = await Promise.allSettled([purge, logout().finally(() => {
+  const signedOut = logout();
+  const results = await Promise.allSettled([purge, signedOut.finally(() => {
     saveTaskView(userId, null);
     removeAllNoteDrafts(userId);
     window.localStorage.removeItem(parkedFocusTimerKey(userId));
+  }), signedOut.finally(() => {
+    // Independently attempt preset cleanup even if another local store throws.
     if (!clearSearchPresets(userId)) throw new Error("Saved search cleanup failed.");
   })]);
   return { localCleanupFailed: results.some(({ status }) => status === "rejected") };
