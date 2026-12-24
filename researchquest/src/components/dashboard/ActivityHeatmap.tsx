@@ -124,6 +124,11 @@ export function ActivityHeatmap({ owner, profile = false }: { owner: string; pro
       {snapshot?.status === "ready" ? (
         <>
           <HeatmapGrid key={snapshot.owner} logs={snapshot.logs} date={snapshot.date} />
+          {snapshot.refreshing && (
+            <p role="status" className="text-small text-text-secondary">
+              Refreshing activity history. Showing the last loaded activity while it loads.
+            </p>
+          )}
           {snapshot.refreshFailed && (
             <p role="status" className="text-small text-text-secondary">
               Could not refresh. Showing the last loaded activity; switch back to this tab to retry.

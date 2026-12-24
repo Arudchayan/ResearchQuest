@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { useDataSync } from "../../hooks/useDataSync";
 import { useAppStore } from "../../store/appStore";
@@ -6,6 +6,7 @@ import { mockIdea, mockPaper, mockSupabaseClient } from "../mocks/supabase";
 import { DELETION_STORAGE_PREFIX, cacheKeyForList, clearListCache, forgetDeletedAccountCache, writeListCache } from "../../lib/idbCache";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { useActivityStore } from "../../store/activityStore";
+import { ActivityHeatmap } from "../../components/dashboard/ActivityHeatmap";
 import type { Note } from "../../types/database";
 
 function queryResult<T>(result: { data: T[] | null; error: { message: string } | null }) {
@@ -638,4 +639,118 @@ test("deleting an owner clears activity and ignores a pending daily-log response
   expect(reads).toHaveBeenCalledTimes(1);
   expect(useAppStore.getState().xpToday).toBe(0);
   expect(useActivityStore.getState().snapshot).toBeNull();
+});
+
+test("keeps the same-owner heatmap and focused date mounted during a held midnight read and retry", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 2, 29, 23, 59));
+  const logs = [{ date: "2026-03-22", xp_earned: 80 }, { date: "2026-03-29", xp_earned: 30 }];
+  type Result = { data: typeof logs | null; error: { message: string } | null };
+  let release!: (value: Result) => void;
+  let retryRelease!: (value: Result) => void;
+  const pending = queryResult({ data: [], error: null });
+  pending.then = (fn: (result: Result) => unknown) =>
+    new Promise<Result>((resolve) => { release = resolve; }).then(fn);
+  const retry = queryResult({ data: [], error: null });
+  retry.then = (fn: (result: Result) => unknown) =>
+    new Promise<Result>((resolve) => { retryRelease = resolve; }).then(fn);
+  const activityReads = vi.fn().mockReturnValueOnce(queryResult({ data: logs, error: null }))
+    .mockReturnValueOnce(pending).mockReturnValueOnce(retry);
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "daily_logs" ? activityReads() : queryResult({ data: [], error: null }),
+  );
+  function Workspace() {
+    useDataSync("heatmap-rollover");
+    return <ActivityHeatmap owner="heatmap-rollover" />;
+  }
+  try {
+    render(<Workspace />);
+    const selected = await screen.findByRole("button", { name: /80 XP/ });
+    act(() => selected.focus());
+    expect(useAppStore.getState().xpToday).toBe(30);
+    act(() => {
+      vi.setSystemTime(new Date(2026, 2, 30, 0, 1));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(release).toBeTypeOf("function"));
+    expect(useAppStore.getState().xpToday).toBe(0);
+    expect(useActivityStore.getState().snapshot).toMatchObject({
+      owner: "heatmap-rollover", status: "ready", refreshing: true, logs,
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Refreshing activity history");
+    expect(screen.getAllByRole("button")).toHaveLength(84);
+    expect(selected).toHaveFocus();
+    expect(selected).toHaveAttribute("tabindex", "0");
+
+    await act(async () => release({ data: null, error: { message: "unavailable" } }));
+    expect(screen.getByRole("status")).toHaveTextContent("Could not refresh");
+    expect(selected).toHaveFocus();
+    expect(useAppStore.getState().xpToday).toBe(0);
+    act(() => window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(retryRelease).toBeTypeOf("function"));
+    expect(screen.getByRole("status")).toHaveTextContent("Refreshing activity history");
+    expect(selected).toHaveFocus();
+    await act(async () => retryRelease({
+      data: [...logs, { date: "2026-03-30", xp_earned: 15 }], error: null,
+    }));
+    await waitFor(() => expect(useAppStore.getState().xpToday).toBe(15));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /80 XP/ })).toBe(selected);
+    expect(selected).toHaveFocus();
+    expect(selected).toHaveAttribute("tabindex", "0");
+    expect(screen.getAllByRole("button").filter((button) => button.tabIndex === 0)).toEqual([selected]);
+    expect(activityReads).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("never carries a held rollover grid into another owner's workspace", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 2, 29, 23, 59));
+  const logs = [{ date: "2026-03-22", xp_earned: 80 }];
+  type Result = { data: typeof logs | null; error: null };
+  let releaseOld!: (result: Result) => void;
+  let releaseNew!: (result: Result) => void;
+  const old = queryResult({ data: [], error: null });
+  old.then = (fn: (result: Result) => unknown) =>
+    new Promise<Result>((resolve) => { releaseOld = resolve; }).then(fn);
+  const next = queryResult({ data: [], error: null });
+  next.then = (fn: (result: Result) => unknown) =>
+    new Promise<Result>((resolve) => { releaseNew = resolve; }).then(fn);
+  const reads = vi.fn().mockReturnValueOnce(queryResult({ data: logs, error: null }))
+    .mockReturnValueOnce(old).mockReturnValueOnce(next);
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "daily_logs" ? reads() : queryResult({ data: [], error: null }),
+  );
+  function Workspace({ owner }: { owner: string }) {
+    useDataSync(owner);
+    return <><button>Outside</button><ActivityHeatmap owner={owner} /></>;
+  }
+  try {
+    const { rerender } = render(<Workspace owner="rollover-owner-a" />);
+    const selected = await screen.findByRole("button", { name: /80 XP/ });
+    const outside = screen.getByRole("button", { name: "Outside" });
+    act(() => outside.focus());
+    act(() => {
+      vi.setSystemTime(new Date(2026, 2, 30, 0, 1));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(releaseOld).toBeTypeOf("function"));
+    expect(selected).toBeInTheDocument();
+    expect(outside).toHaveFocus();
+    rerender(<Workspace owner="rollover-owner-b" />);
+    await waitFor(() => expect(releaseNew).toBeTypeOf("function"));
+    expect(screen.queryByRole("button", { name: /80 XP/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading activity history");
+    await act(async () => releaseOld({ data: logs, error: null }));
+    expect(screen.queryByRole("button", { name: /80 XP/ })).not.toBeInTheDocument();
+    await act(async () => releaseNew({ data: [{ date: "2026-03-30", xp_earned: 15 }], error: null }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /15 XP/ })).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /80 XP/ })).not.toBeInTheDocument();
+    expect(outside).toHaveFocus();
+    expect(useAppStore.getState().xpToday).toBe(15);
+  } finally {
+    vi.useRealTimers();
+  }
 });

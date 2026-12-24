@@ -152,9 +152,18 @@ export function useDataSync(userId: string | undefined) {
       const request = ++activityVersion;
       const date = new Date();
       const { first, last } = activityBounds(date);
-      if (activityDay !== last) {
+      const dayChanged = activityDay !== last;
+      if (dayChanged) {
         activityDay = last;
         setXpToday(0);
+      }
+      const { snapshot: previous } = useActivityStore.getState();
+      const retained = previous?.status === "ready" && previous.owner === userId ? previous : null;
+      // Keep the last successful calendar and its focused cells mounted
+      // until the new day's read settles. Today's XP still resets above.
+      if (retained && (dayChanged || retained.refreshFailed)) {
+        useActivityStore.setState({ snapshot: { ...retained, refreshing: true, refreshFailed: false } });
+      } else if (dayChanged) {
         useActivityStore.setState({ snapshot: { owner: userId, status: "loading", date } });
       }
       const current = () => isActive() && request === activityVersion && last === todayKey();
@@ -173,8 +182,8 @@ export function useDataSync(userId: string | undefined) {
       } catch {
         if (!current()) return;
         const { snapshot } = useActivityStore.getState();
-        if (snapshot?.status === "ready" && snapshot.owner === userId && todayKey(snapshot.date) === last) {
-          useActivityStore.setState({ snapshot: { ...snapshot, refreshFailed: true } });
+        if (snapshot?.status === "ready" && snapshot.owner === userId) {
+          useActivityStore.setState({ snapshot: { ...snapshot, refreshing: false, refreshFailed: true } });
         } else {
           useActivityStore.setState({ snapshot: { owner: userId, status: "error", date } });
         }
