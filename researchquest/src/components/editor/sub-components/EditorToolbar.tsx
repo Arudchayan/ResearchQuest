@@ -43,6 +43,7 @@ interface EditorToolbarProps {
   setViewMode: (mode: ViewMode) => void;
   previewRef: RefObject<HTMLDivElement | null>;
   onJump: (line: number) => void;
+  onRead?: (opener: HTMLButtonElement) => void;
 }
 
 /** Fence info strings the preview's highlighter knows; "" leaves it to the reader. */
@@ -185,6 +186,7 @@ export function EditorToolbar({
   setViewMode,
   previewRef,
   onJump,
+  onRead,
 }: EditorToolbarProps) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle bg-bg-elevated px-4 py-3 sm:px-6">
@@ -235,6 +237,7 @@ export function EditorToolbar({
       </div>
 
       <div className="flex items-center gap-2">
+        {onRead && <button type="button" className={`${ICON_BUTTON} flex items-center gap-1 text-small`} onClick={event => onRead(event.currentTarget)}><Eye className="h-4 w-4" aria-hidden="true" />Read note</button>}
         <OutlineMenu previewRef={previewRef} onJump={onJump} />
         <span className="text-caption text-text-tertiary hidden xl:inline">Layout</span>
         <div className="inline-flex rounded-md border border-border-subtle overflow-hidden" role="radiogroup" aria-label="Editor layout">
