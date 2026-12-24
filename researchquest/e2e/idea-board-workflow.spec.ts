@@ -121,3 +121,32 @@ test("bulk move shifts selected ideas to a stage", async ({ page }) => {
   await expect(bar.getByText(/Moved 2 to Developing/)).toBeVisible();
   await expect(page.getByLabel(`Change stage for ${ATTENTION}`)).toHaveValue("Developing");
 });
+
+
+for (const width of [390, 1280]) {
+  test(`compare two selected hypotheses and preserve board scope at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await gotoDemoView(page, "/ideas");
+    await page.getByRole("button", { name: "Compact list" }).click();
+    const compare = page.getByRole("button", { name: "Compare selected ideas" });
+    await expect(compare).toBeDisabled();
+    const first = page.getByLabel(`Select ${ATTENTION} for bulk move`);
+    const second = page.getByLabel(`Select ${COMPANION} for bulk move`);
+    await first.check();
+    await expect(compare).toBeDisabled();
+    await second.check();
+    await expect(compare).toBeEnabled();
+    await page.getByLabel("Filter by topic").selectOption({ label: "AI Agents for Research" });
+    await compare.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Compare ideas" });
+    await expect(dialog.getByRole("region", { name: ATTENTION })).toContainText("Seed");
+    await expect(dialog.getByRole("region", { name: COMPANION })).toContainText("Supported");
+    await expect(dialog.getByRole("region", { name: COMPANION })).toContainText("Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks");
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await dialog.getByRole("button", { name: "Close comparison" }).click();
+    await expect(compare).toBeFocused();
+    await expect(first).toBeChecked();
+    await expect(second).toBeChecked();
+    await expect(page.getByLabel("Filter by topic")).not.toHaveValue("");
+  });
+}
