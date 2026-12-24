@@ -24,6 +24,8 @@ export function PaperRefreshButton(props: PaperRefreshButtonProps) {
   return <DoiRefresh key={JSON.stringify([paper.id, doi])} {...props} doi={doi} lookupDoi={lookupDoi} />;
 }
 
+type Preview = { generation: number; paper: Paper; changes: PaperRefreshChange[] };
+
 function sameField(a: Paper[PaperRefreshField], b: Paper[PaperRefreshField]): boolean {
   return Array.isArray(a) && Array.isArray(b)
     ? a.length === b.length && a.every((value, index) => value === b[index])
@@ -43,7 +45,15 @@ function DoiRefresh({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const currentPaper = useRef<Paper | null>(null);
   const [loading, setLoading] = useState(false);
-  const [preview, setPreview] = useState<{ paper: Paper; changes: PaperRefreshChange[] } | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const activePreview = useRef<Preview | null>(null);
+  const generation = useRef(0);
+
+  const closePreview = (expected: Preview) => {
+    if (activePreview.current !== expected) return;
+    activePreview.current = null;
+    setPreview(null);
+  };
 
   useLayoutEffect(() => {
     currentPaper.current = paper;
@@ -61,7 +71,9 @@ function DoiRefresh({
         toast.error("No provider record was found for this DOI");
         return;
       }
-      setPreview({ paper: current, changes: buildPaperRefreshChanges(current, incoming) });
+      const next = { generation: ++generation.current, paper: current, changes: buildPaperRefreshChanges(current, incoming) };
+      activePreview.current = next;
+      setPreview(next);
     } catch (err) {
       if (currentPaper.current) {
         toast.error(err instanceof Error ? err.message : "Failed to look up this DOI");
@@ -73,17 +85,26 @@ function DoiRefresh({
 
   const apply = async (patch: Partial<Paper>) => {
     const current = currentPaper.current;
-    if (!current || !preview) return false;
+    if (!current || !preview || activePreview.current !== preview) return false;
     // Only reviewed values may be replaced. Unselected edits do not block Apply.
     const fields = Object.keys(patch) as PaperRefreshField[];
     if (fields.some((field) => !sameField(preview.paper[field], current[field]))) {
-      setPreview(null);
+      closePreview(preview);
       toast.error("This paper changed while the preview was open. Refresh from DOI again to review the latest values.");
       return false;
     }
-    const ok = await onUpdate(current.id, patch);
-    if (ok && currentPaper.current) toast.success("Paper refreshed from DOI");
-    return ok;
+    try {
+      const ok = await onUpdate(current.id, patch);
+      if (ok && currentPaper.current) toast.success("Paper refreshed from DOI");
+      // The issued update may have completed after Cancel. Its result must not
+      // dismiss a newer, independently reviewed preview.
+      return Boolean(ok && currentPaper.current && activePreview.current === preview);
+    } catch (err) {
+      if (currentPaper.current && activePreview.current === preview) {
+        toast.error(err instanceof Error ? err.message : "Failed to refresh this paper");
+      }
+      return false;
+    }
   };
 
   return (
@@ -100,16 +121,21 @@ function DoiRefresh({
       </button>
       {preview && (
         <PaperRefreshDialog
+          key={preview.generation}
           paper={preview.paper}
           changes={preview.changes}
           isOpen
           onOpenChange={(next) => {
-            if (!next) setPreview(null);
+            if (!next) closePreview(preview);
           }}
           onApply={apply}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            buttonRef.current?.focus({ preventScroll: true });
+            // A retiring dialog must not move focus out of a newer preview
+            // (or another control the user has deliberately focused).
+            if (!activePreview.current && currentPaper.current && document.activeElement === document.body) {
+              buttonRef.current?.focus({ preventScroll: true });
+            }
           }}
         />
       )}
