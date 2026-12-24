@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteOwnAccount } from "../../lib/accountDeletion";
+import { searchPresetsKey } from "../../lib/searchPresets";
 import { readNoteDraft, writeNoteDraft } from "../../utils/noteDraft";
 import { cacheKeyForList, readListCache, writeListCache } from "../../lib/idbCache";
 
@@ -66,6 +67,8 @@ describe("account deletion client", () => {
     writeNoteDraft("owner", "note-2", { title: "Mine too", content: "private text" });
     writeNoteDraft("owner-2", "note-1", { title: "Theirs", content: "keep" });
     // Remembered task views go by account too; a failed sign-out skips the general sweep.
+    localStorage.setItem(searchPresetsKey("owner"), "private saved query");
+    localStorage.setItem(searchPresetsKey("owner-2"), "separate saved query");
     localStorage.setItem("rq_task_view_owner", "{}");
     localStorage.setItem("rq_task_view_owner-2", "{}");
     // Focus runs set aside at sign-out (#997).
@@ -85,6 +88,8 @@ describe("account deletion client", () => {
     await expect(deleteOwnAccount("owner", "DELETE", "synthetic")).resolves.toEqual({ localCleanupFailed: true });
     expect(Object.keys(localStorage).filter((key) => key.includes(":owner:"))).toEqual([]);
     expect(readNoteDraft("owner-2", "note-1")?.content).toBe("keep");
+    expect(localStorage.getItem(searchPresetsKey("owner"))).toBeNull();
+    expect(localStorage.getItem(searchPresetsKey("owner-2"))).toBe("separate saved query");
     expect(localStorage.getItem("rq_task_view_owner")).toBeNull();
     expect(localStorage.getItem("rq_task_view_owner-2")).toBe("{}");
     expect(localStorage.getItem("researchquest-focus-timer:owner")).toBeNull();

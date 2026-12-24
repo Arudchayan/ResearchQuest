@@ -1,9 +1,10 @@
 import { parkedFocusTimerKey } from "../components/focus/focusUtils";
-import { DEMO_FIRST_RUN_PATH, DEMO_WORKSPACE_ENTERED_KEY } from "./demoData";
+import { DEMO_FIRST_RUN_PATH, DEMO_USER_ID, DEMO_WORKSPACE_ENTERED_KEY } from "./demoData";
 import { clearPersistedDemoTables, resetDemoTablesToSeed } from "./demoSupabase";
 import { forgetDeletedAccountCache } from "./idbCache";
 import { supabase } from "./supabase";
 import { removeAllNoteDrafts } from "../utils/noteDraft";
+import { clearSearchPresets } from "./searchPresets";
 import { saveTaskView } from "../components/tasks/taskView";
 
 export const accountDeletionEnabled = import.meta.env.VITE_ENABLE_ACCOUNT_DELETION === "true";
@@ -55,11 +56,13 @@ export async function deleteOwnAccount(
     saveTaskView(userId, null);
     removeAllNoteDrafts(userId);
     window.localStorage.removeItem(parkedFocusTimerKey(userId));
+    if (!clearSearchPresets(userId)) throw new Error("Saved search cleanup failed.");
   })]);
   return { localCleanupFailed: results.some(({ status }) => status === "rejected") };
 }
 
 export function resetDemoWorkspace() {
+  clearSearchPresets(DEMO_USER_ID);
   clearPersistedDemoTables();
   resetDemoTablesToSeed();
   window.sessionStorage.removeItem(DEMO_WORKSPACE_ENTERED_KEY);
