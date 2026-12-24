@@ -223,7 +223,7 @@ describe("CommandPalette workspace search scopes", () => {
     render(<CommandPalette />);
     await openPalette();
     fireEvent.click(screen.getByText("Saved searches"));
-    fireEvent.change(screen.getByRole("combobox", { name: "Saved search" }), { target: { value: "Methods review" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Saved search" }), { target: { value: (screen.getByRole("option", { name: "Methods review" }) as HTMLOptionElement).value } });
     fireEvent.click(screen.getByRole("button", { name: "Run", exact: true }));
     expect(await screen.findByRole("option", { name: /Updated methods/ })).toBeVisible();
     expect(mocks.rpc).toHaveBeenLastCalledWith("global_search", expect.objectContaining({
@@ -237,10 +237,42 @@ describe("CommandPalette workspace search scopes", () => {
     expect(screen.queryByRole("option", { name: "Methods review" })).not.toBeInTheDocument();
     act(() => useAppStore.setState({ user: { id: "test-user" } as never }));
     fireEvent.click(screen.getByText("Saved searches"));
-    fireEvent.change(screen.getByRole("combobox", { name: "Saved search" }), { target: { value: "Methods review" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Saved search" }), { target: { value: (screen.getByRole("option", { name: "Methods review" }) as HTMLOptionElement).value } });
     fireEvent.click(screen.getByRole("button", { name: "Delete", exact: true }));
     expect(screen.queryByRole("option", { name: "Methods review" })).not.toBeInTheDocument();
     expect(screen.getByText("Saved search deleted.")).toBeVisible();
+  });
+
+  it("does not send a departing account's debounced query as the next account", async () => {
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("private-marker");
+    act(() => useAppStore.setState({ user: { id: "other-account" } as never, topics: [] }));
+    searchFor("public-marker");
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith("global_search", expect.objectContaining({
+      search_user_id: "other-account", search_query: "public-marker",
+    })));
+    expect(mocks.rpc).not.toHaveBeenCalledWith("global_search", expect.objectContaining({
+      search_user_id: "other-account", search_query: "private-marker",
+    }));
+  });
+
+  it("ignores late results from a departing account", async () => {
+    let finish!: (response: unknown) => void;
+    mocks.rpc.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("private-marker");
+    await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith("global_search", expect.objectContaining({
+      search_user_id: "test-user", search_query: "private-marker",
+    })));
+    act(() => useAppStore.setState({ user: { id: "other-account" } as never, topics: [] }));
+    mocks.rpc.mockResolvedValue({ data: [row("paper", "public", "Public current result")], error: null });
+    searchFor("public-marker");
+    expect(await screen.findByRole("option", { name: /Public current result/ })).toBeVisible();
+    await act(async () => finish({ data: [row("paper", "private", "Private late result")], error: null }));
+    expect(screen.queryByRole("option", { name: /Private late result/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Public current result/ })).toBeVisible();
   });
 
   it("explains author and body matches from server rows", async () => {

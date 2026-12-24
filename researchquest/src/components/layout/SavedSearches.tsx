@@ -17,12 +17,14 @@ export function SavedSearches({ userId, criteria, canSave, onRun }: {
   const [selected, setSelected] = useState("");
   const [message, setMessage] = useState("");
   const chooser = useRef<HTMLSelectElement>(null);
-  const active = presets.find(p => p.name === selected);
+  const active = presets.find(p => p.id === selected);
 
   useEffect(() => {
     const refresh = (event: StorageEvent) => {
       if (event.key === null || event.key === searchPresetsKey(userId)) {
-        setPresets(readSearchPresets(userId));
+        const current = readSearchPresets(userId);
+        setPresets(current);
+        setSelected(id => current.some(p => p.id === id) ? id : "");
         setMessage("");
       }
     };
@@ -37,14 +39,18 @@ export function SavedSearches({ userId, criteria, canSave, onRun }: {
     if (result.presets === undefined) { setMessage(result.error); return; }
     setPresets(result.presets);
     setName("");
-    setSelected(name.trim());
+    setSelected(result.presets[result.presets.length - 1]?.id ?? "");
     setMessage("Search saved.");
     chooser.current?.focus();
   };
   const remove = () => {
     if (!stillOwner() || !active) return;
-    const result = deleteSearchPreset(userId, active.name);
-    if (result.presets === undefined) { setMessage(result.error); return; }
+    const result = deleteSearchPreset(userId, active.id);
+    if (result.presets === undefined) {
+      setPresets(readSearchPresets(userId));
+      setMessage(result.error);
+      return;
+    }
     setPresets(result.presets);
     setSelected("");
     setMessage("Saved search deleted.");
@@ -53,7 +59,7 @@ export function SavedSearches({ userId, criteria, canSave, onRun }: {
   const run = () => {
     if (!stillOwner() || !active) return;
     // Read again, so a preset deleted in another tab cannot be run from stale UI.
-    const current = readSearchPresets(userId).find(p => p.name === active.name);
+    const current = readSearchPresets(userId).find(p => p.id === active.id);
     if (!current) {
       setPresets(readSearchPresets(userId));
       setSelected("");
@@ -70,10 +76,10 @@ export function SavedSearches({ userId, criteria, canSave, onRun }: {
       <summary>Saved searches</summary>
       <p>Only in this browser for this account. Cleared when you sign out.</p>
       <div>
-        <select ref={chooser} aria-label="Saved search" value={active?.name ?? ""}
+        <select ref={chooser} aria-label="Saved search" value={active?.id ?? ""}
           onChange={event => { setSelected(event.target.value); setMessage(""); }}>
           <option value="">Choose a saved search</option>
-          {presets.map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
+          {presets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
         <button type="button" disabled={!active} onClick={run}>Run</button>
         <button type="button" disabled={!active} onClick={remove}>Delete</button>

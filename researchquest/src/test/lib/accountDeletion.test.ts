@@ -33,6 +33,8 @@ describe("account deletion client", () => {
     await writeListCache(otherKey, ["other note"]);
     localStorage.setItem("researchquest-focus-timer", "fixture");
     localStorage.setItem("unrelated", "keep");
+    localStorage.setItem(searchPresetsKey(userId), "private saved query");
+    localStorage.setItem(searchPresetsKey("other-fixture"), "separate saved query");
     auth.getSession.mockResolvedValue(session(userId));
     auth.signOut.mockResolvedValue({ error: null });
     auth.invoke.mockResolvedValueOnce({ data: null, error: new Error("not confirmed") });
@@ -53,6 +55,8 @@ describe("account deletion client", () => {
     expect((await readListCache(otherKey))?.data).toEqual(["other note"]);
     expect(localStorage.getItem("researchquest-focus-timer")).toBeNull();
     expect(localStorage.getItem("unrelated")).toBe("keep");
+    expect(localStorage.getItem(searchPresetsKey(userId))).toBeNull();
+    expect(localStorage.getItem(searchPresetsKey("other-fixture"))).toBe("separate saved query");
   });
 
   it("does not send a deletion request if a different user is now signed in", async () => {

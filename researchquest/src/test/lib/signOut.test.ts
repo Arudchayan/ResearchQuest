@@ -4,6 +4,8 @@ const mocks = vi.hoisted(() => ({ signOut: vi.fn(), clear: vi.fn() }));
 vi.mock("../../lib/supabase", () => ({ supabase: { auth: { signOut: mocks.signOut } } }));
 vi.mock("../../lib/idbCache", () => ({ clearAccountListCache: mocks.clear }));
 
+vi.mock("sonner", () => ({ toast: { warning: vi.fn() } }));
+
 import { signOutOfWorkspace } from "../../lib/signOut";
 import { searchPresetsKey } from "../../lib/searchPresets";
 
@@ -28,6 +30,15 @@ describe("signOutOfWorkspace", () => {
     mocks.signOut.mockResolvedValue({ error: new Error("offline") });
     await signOutOfWorkspace("user-1");
     expect(mocks.clear).not.toHaveBeenCalled();
+  });
+
+  it("reports failed saved-search cleanup without blocking sign-out", async () => {
+    localStorage.setItem(searchPresetsKey("user-1"), "private query");
+    const remove = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {});
+    await expect(signOutOfWorkspace("user-1")).resolves.toEqual({ savedSearchCleanupFailed: true });
+    remove.mockRestore();
+    expect(mocks.signOut).toHaveBeenCalledOnce();
+    expect(mocks.clear).toHaveBeenCalledWith("user-1");
   });
 
   it("still signs out when browser storage is unavailable", async () => {

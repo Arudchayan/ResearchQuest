@@ -5,6 +5,7 @@ import { forgetDeletedAccountCache } from "./idbCache";
 import { supabase } from "./supabase";
 import { removeAllNoteDrafts } from "../utils/noteDraft";
 import { clearSearchPresets } from "./searchPresets";
+import { logger } from "../utils/logger";
 import { saveTaskView } from "../components/tasks/taskView";
 
 export const accountDeletionEnabled = import.meta.env.VITE_ENABLE_ACCOUNT_DELETION === "true";
@@ -62,7 +63,7 @@ export async function deleteOwnAccount(
 }
 
 export function resetDemoWorkspace() {
-  clearSearchPresets(DEMO_USER_ID);
+  if (!clearSearchPresets(DEMO_USER_ID)) logger.error("Demo saved searches could not be cleared from browser storage.");
   clearPersistedDemoTables();
   resetDemoTablesToSeed();
   window.sessionStorage.removeItem(DEMO_WORKSPACE_ENTERED_KEY);
