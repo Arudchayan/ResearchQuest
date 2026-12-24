@@ -148,12 +148,14 @@ export function ErrorFallback({
 interface InlineErrorProps {
   message: string;
   onRetry?: () => void;
+  retryLabel?: string;
   className?: string;
 }
 
 export function InlineError({
   message,
   onRetry,
+  retryLabel = "Try again",
   className = "",
 }: InlineErrorProps) {
   return (
@@ -174,7 +176,7 @@ export function InlineError({
               onClick={onRetry}
               className="px-2 text-destructive hover:bg-destructive-bg hover:text-destructive-hover underline"
             >
-              Try again
+              {retryLabel}
             </Button>
           )}
         </div>

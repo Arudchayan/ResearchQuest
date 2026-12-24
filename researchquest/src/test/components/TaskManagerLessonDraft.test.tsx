@@ -42,7 +42,7 @@ const existing = {
   updated_at: "2026-01-01T00:00:00Z",
 } as Task;
 
-describe("TaskManager stored Learning Atlas draft", () => {
+describe("TaskManager stored Learning Atlas draft", { timeout: 20_000 }, () => {
   const KEY = "rq_learning_handoff_draft_user-1";
   const stored = JSON.stringify({ title: "Lesson draft", description: "From Learning Platform", lessonUrl: null });
 
@@ -61,7 +61,8 @@ describe("TaskManager stored Learning Atlas draft", () => {
   });
 
   // The resume notice proves the signed-in workspace (and so its draft) is loaded.
-  const ready = () => screen.findByRole("button", { name: "Resume" });
+  // The first render loads several modules, which can outlast the default second on a busy machine.
+  const ready = () => screen.findByRole("button", { name: "Resume" }, { timeout: 10_000 });
   const closed = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
   it("survives closing an unrelated editor or new-task composer", async () => {

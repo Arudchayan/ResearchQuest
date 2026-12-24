@@ -1,0 +1,687 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/Arudchayan/ResearchQuest/schemas/workspace-backup-1.0",
+ "title": "ResearchQuest workspace backup, version 1.0",
+ "description": "Field preservation on restore: existing records are never overwritten. A restored row takes the restoring account as user_id; the other listed fields of notes, papers, ideas and tasks are written as they are (a task's source_idea_id is cleared if that idea is not restored or already has a task). Topics keep name, description, kind and timestamps. Review quests and research goals keep only their listed fields. The user object is never restored. Fields not listed here are not guaranteed: a restore rejects columns the destination does not have. The file must also be at most 5 MiB with unique IDs per collection; this schema does not check either.",
+ "type": "object",
+ "required": [
+  "metadata",
+  "notes",
+  "papers",
+  "ideas",
+  "tasks",
+  "topics"
+ ],
+ "properties": {
+  "metadata": {
+   "type": "object",
+   "required": [
+    "version",
+    "appName"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "version": {
+     "enum": [
+      "1.0"
+     ]
+    },
+    "timestamp": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "appName": {
+     "enum": [
+      "ResearchQuest",
+      "ResearchQuest Projects Backup"
+     ]
+    },
+    "consistency": {
+     "enum": [
+      "verified",
+      "unverified"
+     ]
+    },
+    "integrity": {
+     "type": "object",
+     "description": "SHA-256 of the file without this field, over JSON with sorted keys and no whitespace. Detects accidental corruption only.",
+     "required": [
+      "algorithm",
+      "digest"
+     ],
+     "properties": {
+      "algorithm": {
+       "const": "SHA-256"
+      },
+      "digest": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{64}$"
+      }
+     }
+    },
+    "manifest": {
+     "type": "object",
+     "properties": {
+      "notes": {
+       "type": "object",
+       "required": [
+        "included",
+        "count"
+       ],
+       "properties": {
+        "included": {
+         "type": "boolean"
+        },
+        "count": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      },
+      "papers": {
+       "type": "object",
+       "required": [
+        "included",
+        "count"
+       ],
+       "properties": {
+        "included": {
+         "type": "boolean"
+        },
+        "count": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      },
+      "ideas": {
+       "type": "object",
+       "required": [
+        "included",
+        "count"
+       ],
+       "properties": {
+        "included": {
+         "type": "boolean"
+        },
+        "count": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      },
+      "tasks": {
+       "type": "object",
+       "required": [
+        "included",
+        "count"
+       ],
+       "properties": {
+        "included": {
+         "type": "boolean"
+        },
+        "count": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      },
+      "topics": {
+       "type": "object",
+       "required": [
+        "included",
+        "count"
+       ],
+       "properties": {
+        "included": {
+         "type": "boolean"
+        },
+        "count": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      },
+      "researchGoals": {
+       "type": "object",
+       "required": [
+        "included",
+        "count"
+       ],
+       "properties": {
+        "included": {
+         "type": "boolean"
+        },
+        "count": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "user": {
+   "type": [
+    "object",
+    "null"
+   ]
+  },
+  "notes": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/note"
+   }
+  },
+  "papers": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/paper"
+   }
+  },
+  "ideas": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/idea"
+   }
+  },
+  "tasks": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/task"
+   }
+  },
+  "topics": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/topic"
+   }
+  },
+  "topicNotes": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/topicNote"
+   }
+  },
+  "topicPapers": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/topicPaper"
+   }
+  },
+  "topicIdeas": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/topicIdea"
+   }
+  },
+  "topicQuests": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/topicQuest"
+   }
+  },
+  "researchGoals": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/researchGoal"
+   }
+  },
+  "researchProjects": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/researchProject"
+   }
+  },
+  "researchMilestones": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/researchMilestone"
+   }
+  }
+ },
+ "additionalProperties": false,
+ "if": {
+  "properties": {
+   "metadata": {
+    "properties": {
+     "appName": {
+      "const": "ResearchQuest Projects Backup"
+     }
+    }
+   }
+  }
+ },
+ "then": {
+  "required": [
+   "user",
+   "researchProjects",
+   "researchMilestones"
+  ],
+  "properties": {
+   "user": {
+    "type": "object",
+    "required": [
+     "id"
+    ]
+   }
+  }
+ },
+ "else": {
+  "properties": {
+   "researchProjects": false,
+   "researchMilestones": false
+  }
+ },
+ "$defs": {
+  "note": {
+   "type": "object",
+   "required": [
+    "id"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "user_id": {},
+    "title": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "markdown_body": {
+     "type": "string"
+    },
+    "tags": {},
+    "linked_entity_ids": {},
+    "archived_at": {},
+    "created_at": {},
+    "updated_at": {}
+   }
+  },
+  "paper": {
+   "type": "object",
+   "required": [
+    "id",
+    "title"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "user_id": {},
+    "title": {
+     "type": "string"
+    },
+    "authors": {},
+    "doi": {},
+    "source_url": {},
+    "status": {},
+    "topic_ids": {},
+    "abstract": {},
+    "publication_date": {},
+    "venue": {},
+    "publisher": {},
+    "work_type": {},
+    "volume": {},
+    "issue": {},
+    "pages": {},
+    "citation_key": {},
+    "reading_position": {},
+    "captured_from": {},
+    "access_links": {},
+    "created_at": {},
+    "updated_at": {}
+   }
+  },
+  "idea": {
+   "type": "object",
+   "required": [
+    "id",
+    "title"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "user_id": {},
+    "title": {
+     "type": "string"
+    },
+    "description": {},
+    "stage": {},
+    "linked_note_ids": {},
+    "linked_paper_ids": {},
+    "success_criteria": {},
+    "falsification_criteria": {},
+    "evidence_annotations": {},
+    "stage_history": {},
+    "next_review_date": {},
+    "archived_at": {},
+    "priority_impact": {},
+    "priority_effort": {},
+    "priority_confidence": {},
+    "pin_order": {},
+    "created_at": {},
+    "updated_at": {}
+   }
+  },
+  "task": {
+   "type": "object",
+   "required": [
+    "id",
+    "title"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "user_id": {},
+    "title": {
+     "type": "string"
+    },
+    "subtasks": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "id",
+       "title",
+       "done"
+      ],
+      "properties": {
+       "id": {
+        "type": "string",
+        "minLength": 1
+       },
+       "title": {
+        "type": "string"
+       },
+       "done": {
+        "type": "boolean"
+       }
+      }
+     }
+    },
+    "description": {},
+    "priority": {},
+    "due_date": {},
+    "completed": {},
+    "category": {},
+    "project_id": {},
+    "source_idea_id": {},
+    "created_at": {},
+    "updated_at": {}
+   }
+  },
+  "topic": {
+   "type": "object",
+   "required": [
+    "id",
+    "name"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "user_id": {},
+    "name": {
+     "type": "string"
+    },
+    "description": {},
+    "kind": {},
+    "created_at": {},
+    "updated_at": {}
+   }
+  },
+  "topicNote": {
+   "type": "object",
+   "required": [
+    "id",
+    "topic_id",
+    "note_id"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "user_id": {},
+    "topic_id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "note_id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "created_at": {},
+    "updated_at": {}
+   }
+  },
+  "topicPaper": {
+   "type": "object",
+   "required": [
+    "id",
+    "topic_id",
+    "paper_id"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "user_id": {},
+    "topic_id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "paper_id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "created_at": {},
+    "updated_at": {}
+   }
+  },
+  "topicIdea": {
+   "type": "object",
+   "required": [
+    "id",
+    "topic_id",
+    "idea_id"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "user_id": {},
+    "topic_id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "idea_id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "created_at": {},
+    "updated_at": {}
+   }
+  },
+  "topicQuest": {
+   "type": "object",
+   "required": [
+    "id",
+    "topic_id",
+    "objective",
+    "target_count",
+    "progress_count",
+    "status"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "user_id": {},
+    "topic_id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "objective": {
+     "type": "string"
+    },
+    "target_count": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "progress_count": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "due_date": {},
+    "status": {
+     "enum": [
+      "active",
+      "completed",
+      "expired"
+     ]
+    },
+    "created_at": {},
+    "updated_at": {}
+   }
+  },
+  "researchGoal": {
+   "type": "object",
+   "required": [
+    "id",
+    "title",
+    "description",
+    "target_date",
+    "target_value",
+    "progress",
+    "progress_source",
+    "status",
+    "created_at",
+    "updated_at"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "user_id": {},
+    "title": {
+     "type": "string"
+    },
+    "description": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "target_date": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "target_value": {
+     "type": "number"
+    },
+    "progress": {
+     "type": "number"
+    },
+    "progress_source": {
+     "enum": [
+      "manual",
+      "papers_added",
+      "notes_created",
+      "focus_minutes"
+     ]
+    },
+    "status": {
+     "enum": [
+      "active",
+      "completed",
+      "archived"
+     ]
+    },
+    "created_at": {
+     "type": "string"
+    },
+    "updated_at": {
+     "type": "string"
+    }
+   }
+  },
+  "researchProject": {
+   "type": "object",
+   "required": [
+    "id",
+    "user_id",
+    "name"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "user_id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "name": {
+     "type": "string"
+    },
+    "status": {},
+    "description": {},
+    "start_date": {},
+    "target_date": {},
+    "created_at": {},
+    "updated_at": {}
+   }
+  },
+  "researchMilestone": {
+   "type": "object",
+   "required": [
+    "id",
+    "user_id",
+    "title",
+    "project_id"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "user_id": {
+     "type": "string",
+     "minLength": 1
+    },
+    "title": {
+     "type": "string"
+    },
+    "project_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "description": {},
+    "completed": {},
+    "completed_at": {},
+    "xp_reward": {},
+    "created_at": {}
+   }
+  }
+ }
+}

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { DataManagementDialog } from "../../components/settings/DataManagementDialog";
@@ -8,8 +8,10 @@ import { backupDigest } from "../../utils/backupIntegrity";
 
 // Mock dependencies
 const mockExportData = vi.fn();
+const mockDownloadFile = vi.fn();
 const totals = vi.hoisted(() => ({ records: 1, connections: 0, quests: 0, projects: 0, milestones: 0 }));
 vi.mock("../../utils/export", () => ({
+  downloadFile: (...args: unknown[]) => mockDownloadFile(...args),
   exportData: vi.fn(async (data: unknown) => {
     mockExportData(data);
     return { unverified: false, health: { verified: true, counts: [0, 1, 0, 0], totals } };
@@ -40,6 +42,7 @@ vi.mock("../../utils/backupRows", () => ({
   readOwnedRows: (table: string, userId: string) => mockReadOwnedRows(table, userId),
 }));
 const missingEndpoints = new Set<string>();
+const mockDiffRows = vi.fn((): unknown[] => []);
 const mockHeadCount = vi.fn<(table: string) => Promise<{ count: number | null; error: Error | null }>>();
 
 // Mock Supabase
@@ -51,12 +54,14 @@ const mockCount = vi.fn<(table: string, ids: string[]) => Promise<{
 vi.mock("../../lib/supabase", () => ({
   get isDemoMode() { return modes.demo; },
   supabase: {
+    // No restore RPC on this mock, so imports take the per-table writer.
+    rpc: async () => ({ data: null, error: { code: "PGRST202" } }),
     from: (table: string) => ({
-      select: () => ({
+      select: (columns: string) => ({
         in: (_column: string, ids: string[]) => mockCount(table, ids),
         // Head-count reads end at eq(); endpoint lookups continue with in().
         eq: () => Object.assign(mockHeadCount(table), {
-          in: (_column: string, ids: string[]) => Promise.resolve({ data: ids.filter((id) => !missingEndpoints.has(id)).map((id) => ({ id })), error: null }),
+          in: (_column: string, ids: string[]) => Promise.resolve({ data: columns === "*" ? mockDiffRows() : ids.filter((id) => !missingEndpoints.has(id)).map((id) => ({ id })), error: null }),
         }),
       }),
       upsert: mockUpsert,
@@ -536,6 +541,113 @@ describe("DataManagementDialog", () => {
     await user.click(screen.getByRole("button", { name: /Download Backup/ }));
     await waitFor(() => expect(mockExportData).toHaveBeenCalled());
     expect(mockExportData.mock.calls[0][0]).toMatchObject({ user: null, omitProfile: true, completeWorkspace: true, includeResearchGoals: true });
+  });
+
+  it("shows a file's contents while the workspace cannot be reached, and keeps import blocked", async () => {
+    mockCount.mockResolvedValue({ count: null, error: new Error("offline") });
+    await uploadBackup({ notes: [{ id: "new-note" }, { id: "other-note" }] });
+    expect(await screen.findByRole("button", { name: "Retry Notes check" })).toBeEnabled();
+    expect(screen.getByText("backup.json")).toBeVisible();
+    expect(screen.getByText(/format 1\.0/)).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: /Notes/ })).toHaveAccessibleName(/2 found/);
+    expect(screen.getByText(/Import is blocked: matching record counts are unavailable/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Import/ })).not.toBeInTheDocument();
+  });
+
+  it("can drop a preview whose workspace check never answers, and ignores the late answer", async () => {
+    let finishCheck!: (result: { count: number; error: null }) => void;
+    mockCount.mockReturnValueOnce(new Promise((resolve) => { finishCheck = resolve; }));
+    const user = await uploadBackup({ notes: [{ id: "new-note" }] });
+    expect(await screen.findByText("backup.json")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Retry/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel without importing" }));
+    expect(screen.getByText("Upload Backup File")).toBeVisible();
+    finishCheck({ count: 0, error: null });
+    await Promise.resolve();
+    expect(screen.getByText("Upload Backup File")).toBeVisible();
+    expect(screen.queryByText(/Checking the backup/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Select backup file" })).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("keeps the completed restore receipt bound to the confirmed file during a pending write", async () => {
+    let finishWrite!: (result: { error: null; count: number }) => void;
+    mockUpsert.mockImplementationOnce(() => new Promise((resolve) => { finishWrite = resolve; }));
+    const timestamp = "2026-12-01T00:00:00Z";
+    const user = await uploadBackup({
+      metadata: { appName: "ResearchQuest", version: "1.0", timestamp },
+      notes: [{ id: "new-note" }],
+    });
+    await user.click(await screen.findByRole("button", { name: "Import 1 new record" }));
+    await waitFor(() => expect(mockUpsert).toHaveBeenCalledTimes(1));
+
+    const remove = screen.getByRole("button", { name: "Remove" });
+    const picker = screen.getByLabelText("Select a ResearchQuest JSON backup");
+    expect(remove).toBeDisabled();
+    expect(picker).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: /Notes/ })).toBeDisabled();
+    await user.click(remove);
+
+    // Even a file-change event already queued before disabling the picker
+    // must not replace the confirmed file.
+    const replacement = JSON.stringify({
+      metadata: { appName: "ResearchQuest", version: "1.0", timestamp: "2026-12-02T00:00:00Z" },
+      notes: [{ id: "replacement-a" }, { id: "replacement-b" }], papers: [], ideas: [], tasks: [], topics: [],
+    });
+    const file = new File([replacement], "replacement.json", { type: "application/json" });
+    Object.defineProperty(file, "text", { value: async () => replacement });
+    fireEvent.change(picker, { target: { files: [file] } });
+    expect(screen.getByText("backup.json")).toBeVisible();
+    expect(screen.queryByText("replacement.json")).toBeNull();
+
+    finishWrite({ error: null, count: 1 });
+    expect(await screen.findByText("Import complete")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Download receipt" }));
+    expect(JSON.parse(mockDownloadFile.mock.calls[0][0])).toMatchObject({
+      backupCreatedAt: timestamp,
+      inBackup: { notes: 1 },
+      restored: { notes: { added: 1, alreadyPresent: 0 } },
+    });
+    expect(mockUpsert.mock.calls.map(([rows]) => rows.map(({ id }: { id: string }) => id))).toEqual([["new-note"]]);
+
+    // Removing a preview is available again once the write settles.
+    expect(remove).toBeEnabled();
+    await user.click(remove);
+    expect(screen.getByText("Upload Backup File")).toBeVisible();
+  });
+
+  it("parses the chosen file once and writes the selected rows without building a second file", async () => {
+    const parse = vi.spyOn(JSON, "parse");
+    mockUpsert.mockImplementation(async (rows: unknown[]) => ({ error: null, count: rows.length }));
+    const user = await uploadBackup({ notes: [{ id: "new-note" }, { id: "other-note" }], papers: [{ id: "left-out", title: "x" }] });
+    const importButton = await screen.findByRole("button", { name: "Import 3 new records" });
+    await user.click(screen.getByRole("checkbox", { name: /Papers/ }));
+    const OriginalFile = globalThis.File;
+    const built = vi.fn();
+    vi.stubGlobal("File", class extends OriginalFile { constructor(...args: ConstructorParameters<typeof OriginalFile>) { super(...args); built(); } });
+    await user.click(importButton);
+    expect(await screen.findByText("Import complete")).toBeVisible();
+    vi.unstubAllGlobals();
+    expect(parse.mock.calls.filter(([text]) => String(text).includes('"appName"'))).toHaveLength(1);
+    expect(built).not.toHaveBeenCalled();
+    expect(mockUpsert.mock.calls.map(([rows]) => rows.map(({ id }: { id: string }) => id))).toEqual([["new-note", "other-note"]]);
+    parse.mockRestore();
+  });
+
+  it("shows current and backup values of a differing record and writes nothing for it", async () => {
+    mockUpsert.mockImplementation(async (rows: unknown[]) => ({ error: null, count: rows.length }));
+    const user = await uploadBackup({ notes: [{ id: "existing-note", title: "Backup title", markdown_body: "same" }, { id: "new-note" }] });
+    mockDiffRows.mockReturnValue([{ id: "existing-note", user_id: "test-user", title: "Current title", markdown_body: "same" }]);
+    await user.click(await screen.findByRole("button", { name: "Compare matching records" }));
+    expect(await screen.findByText("Current: Current title")).toBeVisible();
+    expect(screen.getByText("Backup: Backup title")).toBeVisible();
+    expect(screen.queryByText("markdown_body")).not.toBeInTheDocument();
+    expect(screen.getByText(/1 record differs, 0 identical\. Current values are kept\./)).toBeVisible();
+    expect(mockUpsert).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Hide comparison" }));
+    expect(screen.queryByText("Current: Current title")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Import 1 new record" }));
+    expect(await screen.findByText("Import complete")).toBeVisible();
+    expect(mockUpsert.mock.calls.map(([, options]) => options)).toEqual([expect.objectContaining({ ignoreDuplicates: true })]);
   });
 
   it("checks a copied file on the health tab without asking the workspace anything", async () => {

@@ -1,3 +1,4 @@
+import type { PaperDraft } from "../types/database";
 import { parseAuthorName } from "./authorName";
 export interface BibTeXEntry {
   id: string;
@@ -13,6 +14,11 @@ export interface BibTeXEntry {
   abstract?: string;
   raw?: string;
   originalId?: string;
+  /** Set for RIS entries only: the record's own ID, or "" without one. */
+  risKey?: string;
+  /** A looked-up DOI row brings its own draft, or why it cannot be added. */
+  draft?: PaperDraft;
+  problem?: string;
   [key: string]: any;
 }
 
@@ -546,7 +552,8 @@ function isFullyBraceWrapped(s: string): boolean {
   return false;
 }
 
-function normalizeAuthorName(raw: string): string {
+/** One stored author spelling from a reference-file name. */
+export function normalizeAuthorName(raw: string): string {
   let clean = raw.trim().replace(/[\r\n\s]+/g, " ");
   if (!clean) return "";
   const wrappedLiteral = isFullyBraceWrapped(clean);

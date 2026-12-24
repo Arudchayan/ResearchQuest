@@ -29,6 +29,7 @@ import { useDataSync } from "./hooks/useDataSync";
 import { selectLibraryItem, type LibraryResource } from "./lib/apiGateway";
 import { isDeletedAccount, isKnownDeletedAccount, trimListCache } from "./lib/idbCache";
 import { signOutOfWorkspace } from "./lib/signOut";
+import { bindFocusAccount } from "./components/focus/focusUtils";
 import { sortByUpdatedAt } from "./utils/sort";
 import { useDocumentTitle } from "./lib/documentTitle";
 import { AuthScreen } from "./components/auth/AuthScreen";
@@ -188,6 +189,8 @@ function App() {
     // real account change starts a fresh profile load and workspace.
     const applyIdentity = (nextUser: User | null, blockShell: boolean) => {
       const current = userRef.current;
+      // Before any render for this identity, and also when nobody is signed in.
+      bindFocusAccount(nextUser?.id);
       if (isSameAuthIdentity(current, nextUser)) return;
       userRef.current = nextUser;
       setUser(nextUser);
@@ -497,11 +500,11 @@ function App() {
 
         <AppDataOwners userId={userId} currentView={currentView} pathname={routePathname} />
         <AppShell>
-          <StaleBanner />
+          <StaleBanner currentView={currentView} />
           <KeepAlivePanes
             currentView={currentView}
             notes={<NotesView />}
-            focus={<FocusWorkspace key={focusHydrateEpoch} userId={userId} />}
+            focus={<FocusWorkspace key={`${userId}:${focusHydrateEpoch}`} userId={userId} />}
           />
           <Suspense fallback={<RouteLoadingFallback />}>
             {routeContent}
@@ -533,8 +536,9 @@ function AppDataOwners({
   const tasksLoading = useTasksStore((state) => state.tasksLoading);
   // A failed copied-link read surfaces as the collection's sync error; Retry
   // or a later successful refresh clears it, which re-runs the lookup.
-  const librarySyncState = useShellStore(({ dataSyncErrors: errors, dataSyncRetryCounters: retries }) =>
-    `${!errors.notes}:${retries.notes}:${!errors.papers}:${retries.papers}:${!errors.ideas}:${retries.ideas}`);
+  // Tasks can stop loading on an empty saved copy, so their first server read re-runs it too.
+  const librarySyncState = useShellStore(({ dataSyncErrors: errors, dataSyncRetryCounters: retries, dataSyncStatus }) =>
+    `${!dataSyncStatus.tasks?.checkedAt}:${!errors.notes}:${retries.notes}:${!errors.papers}:${retries.papers}:${!errors.ideas}:${retries.ideas}`);
 
   const coldLinkRead = useRef<{
     key: string;

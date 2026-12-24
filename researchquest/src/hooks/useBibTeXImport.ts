@@ -1,32 +1,75 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo, useRef } from "react";
 import { parseBibTeXWithWarnings, type BibTeXEntry, type BibTeXWarnings } from "../utils/bibtexParser";
+import { parseRIS } from "../utils/risParser";
 import { validateFileSize } from "../utils/security";
 import { logger } from "../utils/logger";
-import { buildPaperPayloadFromBibTeX } from "../utils/paperUtils";
-import type { Paper, PaperDraft } from "../types/database";
+import { downloadFile } from "../utils/export";
+import { buildImportReceipt, classifyImportRows } from "../utils/importPreflight";
+import { lookupDoiList, MAX_DOI_LIST, splitDoiList } from "../utils/doiList";
+import { useAppStore } from "../store/appStore";
+import type { CreatePapersOptions, PaperRowResult } from "./usePapers";
+import type { CrossrefPaper, Paper, PaperDraft } from "../types/database";
 
+export interface ImportStats {
+  success: number;
+  failed: number;
+  /** Sent but not written: found in the library, or refused as invalid. */
+  skipped?: number;
+}
+
+/** State for importing a BibTeX or RIS file: preview, write, retry and receipt. */
 export function useBibTeXImport(
   onAdd: (data: PaperDraft) => Promise<Paper | null>,
-  onAddBatch?: (data: PaperDraft[]) => Promise<Paper[]>
+  onAddBatch?: (data: PaperDraft[], options?: CreatePapersOptions) => Promise<Paper[]>
 ) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [parsedEntries, setParsedEntries] = useState<BibTeXEntry[]>([]);
   const [selectedEntryIds, setSelectedEntryIds] = useState<Set<string>>(new Set());
   const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null);
-  const [importStats, setImportStats] = useState<{ success: number; failed: number } | null>(null);
+  const [importStats, setImportStats] = useState<ImportStats | null>(null);
   const [parseWarnings, setParseWarnings] = useState<BibTeXWarnings | null>(null);
+  const [results, setResults] = useState<Map<string, PaperRowResult>>(new Map());
+  const [receipt, setReceipt] = useState<ReturnType<typeof buildImportReceipt> | null>(null);
+  const library = useAppStore((state) => state.papers);
+  // Entry id to the paper id its insert uses, stable across retries.
+  const paperIds = useRef(new Map<string, string>());
+
+  const rows = useMemo(
+    () => classifyImportRows(parsedEntries, library),
+    [parsedEntries, library],
+  );
+
+  const reset = useCallback(() => {
+    setLoading(true);
+    setError("");
+    setParsedEntries([]);
+    setSelectedEntryIds(new Set());
+    setImportStats(null);
+    setParseWarnings(null);
+    setResults(new Map());
+    setReceipt(null);
+    paperIds.current = new Map();
+  }, []);
+
+  const preview = useCallback((entries: BibTeXEntry[]) => {
+    setParsedEntries(entries);
+    // Only new works start selected; a possible duplicate is opt-in.
+    const rows = classifyImportRows(entries, useAppStore.getState().papers);
+    setSelectedEntryIds(
+      new Set(rows.filter((row) => row.status === "new").map((row) => row.entry.id))
+    );
+  }, []);
 
   const handleFileChange = useCallback(async (file: File) => {
-    // OR-accept file gate FIRST: accept when either the .bib extension
-    // or a bibtex-like MIME type matches. Never reject a valid .bib
-    // with an empty file.type (Windows).
+    // OR-accept file gate FIRST: accept when either the extension or the
+    // MIME type matches. Never reject a valid file with an empty file.type
+    // (Windows).
     const fileName = (file?.name ?? "").trim();
     const fileType = (file?.type ?? "");
-    const hasBibExtension = /\.bib$/i.test(fileName);
-    const hasBibtexType = /bibtex/i.test(fileType);
-    if (!hasBibExtension && !hasBibtexType) {
-      setError("Please upload a .bib file.");
+    const isRis = /\.ris$/i.test(fileName) || /research-info-systems/i.test(fileType);
+    if (!isRis && !/\.bib$/i.test(fileName) && !/bibtex/i.test(fileType)) {
+      setError("Please upload a .bib or .ris file.");
       return;
     }
 
@@ -36,114 +79,153 @@ export function useBibTeXImport(
       return;
     }
 
-    setLoading(true);
-    setError("");
-    setParsedEntries([]);
-    setSelectedEntryIds(new Set());
-    setImportStats(null);
-    setParseWarnings(null);
+    reset();
 
     try {
       const text = await file.text();
-      const { entries, warnings } = parseBibTeXWithWarnings(text);
+      const { entries, warnings } = isRis
+        ? { entries: parseRIS(text), warnings: null }
+        : parseBibTeXWithWarnings(text);
       setParseWarnings(
-        warnings.duplicateKeys.length > 0 || warnings.stringYears.length > 0 ? warnings : null
+        warnings && (warnings.duplicateKeys.length > 0 || warnings.stringYears.length > 0)
+          ? warnings
+          : null
       );
       if (entries.length === 0) {
-        setError("No valid BibTeX entries found in file.");
+        setError(`No valid ${isRis ? "RIS" : "BibTeX"} entries found in file.`);
       } else {
-        setParsedEntries(entries);
-        // Untitled entries are hard-excluded from default selection.
-        setSelectedEntryIds(
-          new Set(entries.filter((e) => e.title?.trim()).map((e) => e.id))
-        );
+        preview(entries);
       }
     } catch (err) {
       logger.error("Failed to parse file", err);
-      setError("Failed to parse BibTeX file.");
+      setError("Failed to read that file.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [reset, preview]);
+
+  const handleDoiList = useCallback(
+    async (text: string, search: (doi: string) => Promise<CrossrefPaper | null>) => {
+      const tokens = splitDoiList(text);
+      if (tokens.length === 0 || tokens.length > MAX_DOI_LIST) {
+        setError(`Paste between 1 and ${MAX_DOI_LIST} DOIs.`);
+        return;
+      }
+      reset();
+      try {
+        const entries = await lookupDoiList(tokens, useAppStore.getState().papers, search, (current, total) =>
+          setImportProgress({ current, total }),
+        );
+        preview(entries);
+      } finally {
+        setLoading(false);
+        setImportProgress(null);
+      }
+    },
+    [reset, preview],
+  );
 
   const handleImport = useCallback(async () => {
-    if (selectedEntryIds.size === 0) return 0;
-
-    // Hard-exclude untitled entries from import (no silent "Untitled" persist).
-    const entriesToImport = parsedEntries.filter(
-      (e) => selectedEntryIds.has(e.id) && e.title?.trim()
+    // Incomplete rows are never sent (no silent "Untitled" persist), and a row
+    // already saved by an earlier attempt is never sent again.
+    const sending = rows.filter(
+      ({ entry, status }) =>
+        selectedEntryIds.has(entry.id) &&
+        status !== "incomplete" &&
+        results.get(entry.id)?.outcome !== "imported"
     );
-    if (entriesToImport.length === 0) return 0;
+    if (sending.length === 0) return 0;
 
     setLoading(true);
-    setImportProgress({ current: 0, total: entriesToImport.length });
+    setError("");
+    setImportProgress({ current: 0, total: sending.length });
 
-    let successCount = 0;
-    let failedCount = 0;
-    const usedBatch = Boolean(onAddBatch);
+    const next = new Map(results);
+    for (const { entry } of sending) next.set(entry.id, { outcome: "failed" });
 
     if (onAddBatch) {
+      const ids = sending.map(({ entry }) => {
+        const id = paperIds.current.get(entry.id) ?? crypto.randomUUID();
+        paperIds.current.set(entry.id, id);
+        return id;
+      });
       try {
-        const payload = entriesToImport.map(entry => buildPaperPayloadFromBibTeX(entry));
-        const addedPapers = await onAddBatch(payload);
-        successCount = addedPapers.length;
-        failedCount = entriesToImport.length - successCount;
+        await onAddBatch(sending.map((row) => row.draft), {
+          ids,
+          onRow: (index, result) => next.set(sending[index]!.entry.id, result),
+        });
       } catch (err) {
         logger.error(`Failed to batch import papers`, err);
-        failedCount = entriesToImport.length;
       }
-      setImportProgress({ current: entriesToImport.length, total: entriesToImport.length });
     } else {
-      for (let i = 0; i < entriesToImport.length; i++) {
-        const entry = entriesToImport[i];
-        if (!entry) continue;
+      for (const [index, { entry, draft }] of sending.entries()) {
         try {
-          await onAdd(buildPaperPayloadFromBibTeX(entry));
-          successCount++;
+          const paper = await onAdd(draft);
+          if (paper) next.set(entry.id, { outcome: "imported", paperId: paper.id });
         } catch (err) {
           logger.error("Failed to import paper", err);
-          failedCount++;
         }
-        setImportProgress({ current: i + 1, total: entriesToImport.length });
+        setImportProgress({ current: index + 1, total: sending.length });
       }
     }
 
-    setImportStats({ success: successCount, failed: failedCount });
+    const outcomes = sending.map(({ entry }) => next.get(entry.id)!.outcome);
+    const success = outcomes.filter((outcome) => outcome === "imported").length;
+    const failed = outcomes.filter((outcome) => outcome === "failed").length;
+    const skipped = sending.length - success - failed;
+
+    setImportStats({ success, failed, ...(skipped > 0 && { skipped }) });
+    setReceipt(buildImportReceipt(rows, next));
     setLoading(false);
     setImportProgress(null);
 
-    // Retain-on-partial: clear only on full success; otherwise keep all
-    // selected (batch path cannot know failed ids — retain all, do not guess).
-    if (failedCount === 0) {
+    // Clear only on full success; otherwise keep the list with just the failed
+    // rows selected, ready to retry.
+    if (failed === 0) {
       setParsedEntries([]);
       setSelectedEntryIds(new Set());
+      setResults(new Map());
     } else {
-      const total = entriesToImport.length;
-      if (usedBatch) {
-        setError(
-          `Imported ${successCount} of ${total}; ${failedCount} failed \u2014 failed entries kept in the list.`
-        );
-      } else {
-        setError(
-          `Imported ${successCount} of ${total}; ${failedCount} failed \u2014 failed entries kept selected.`
-        );
-      }
+      setResults(next);
+      setSelectedEntryIds(
+        new Set(
+          sending
+            .filter(({ entry }) => next.get(entry.id)!.outcome === "failed")
+            .map(({ entry }) => entry.id)
+        )
+      );
+      setError(
+        `Imported ${success} of ${sending.length}; ${failed} failed \u2014 failed entries kept selected.`
+      );
     }
 
-    return successCount;
-  }, [onAdd, onAddBatch, parsedEntries, selectedEntryIds]);
+    return success;
+  }, [onAdd, onAddBatch, rows, results, selectedEntryIds]);
+
+  const downloadReceipt = useCallback(() => {
+    if (!receipt) return;
+    downloadFile(
+      JSON.stringify({ entries: receipt }, null, 2),
+      `import-receipt-${new Date().toISOString().slice(0, 10)}.json`,
+      "application/json"
+    );
+  }, [receipt]);
 
   return {
     loading,
     error,
     setError,
     parsedEntries,
+    rows,
+    results,
     selectedEntryIds,
     setSelectedEntryIds,
     importProgress,
     importStats,
     parseWarnings,
     handleFileChange,
+    handleDoiList,
     handleImport,
+    downloadReceipt,
   };
 }

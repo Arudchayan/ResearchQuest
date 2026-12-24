@@ -2,8 +2,11 @@ import type { LucideIcon } from "lucide-react";
 import { ChevronDown, ChevronRight, Sparkles } from "lucide-react";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
+import { Input } from "../ui/input";
 import { EmptyState } from "../ui/EmptyState";
-import { Skeleton, ListSkeleton } from "../ui/Skeleton";
+import { ListSkeleton } from "../ui/Skeleton";
+import { SyncErrorNotice } from "../layout/SyncErrorNotice";
+import type { DataSyncError } from "../../store/shellStore";
 import { navigateToView } from "../../lib/softNavigation";
 import type {
   FocusEntityType,
@@ -16,6 +19,8 @@ interface QuickTargetItem {
   id: string;
   title: string;
   meta: string;
+  /** Tasks only: on the Today list, as opposed to merely open. */
+  planned?: boolean;
 }
 
 interface QuickTargetGroup {
@@ -31,8 +36,16 @@ interface FocusInsight {
   detail: string;
 }
 
+const emptyCopy = {
+  note: ["No notes yet", "Create a note to capture your thinking."],
+  paper: ["No papers to read", "Add a paper from the Papers view."],
+  task: ["No active tasks", "Add an item on Today, then start a session."],
+} as const;
+
 interface FocusTargetAsideProps {
-  isLoading: boolean;
+  /** Per list, so one slow or failed list never hides the others. */
+  loading: Record<FocusEntityType, boolean>;
+  errors: Record<FocusEntityType, DataSyncError | null>;
   quickTargets: QuickTargetGroup[];
   selectedTarget: SelectedTarget | null;
   handleTargetSelection: (target: SelectedTarget) => void;
@@ -41,13 +54,16 @@ interface FocusTargetAsideProps {
   collapsedPanels: Record<CollapsiblePanel, boolean>;
   togglePanel: (panel: CollapsiblePanel) => void;
   focusInsights: FocusInsight[];
+  query: string;
+  onQueryChange: (value: string) => void;
   freeformDraft: string;
   onFreeformDraftChange: (value: string) => void;
   onFreeformSubmit: () => void;
 }
 
 export function FocusTargetAside({
-  isLoading,
+  loading,
+  errors,
   quickTargets,
   selectedTarget,
   handleTargetSelection,
@@ -56,6 +72,8 @@ export function FocusTargetAside({
   collapsedPanels,
   togglePanel,
   focusInsights,
+  query,
+  onQueryChange,
   freeformDraft,
   onFreeformDraftChange,
   onFreeformSubmit,
@@ -88,45 +106,71 @@ export function FocusTargetAside({
           </Button>
         </form>
       </Card>
-      {isLoading ? (
-        <div
-          className="space-y-4"
-          role="status"
-          aria-busy="true"
-          aria-label="Loading focus targets"
-        >
-          {[
-            { key: "note" as const, label: "Notes" },
-            { key: "paper" as const, label: "Papers" },
-            { key: "task" as const, label: "Tasks" },
-          ].map(({ key, label }) => (
-            <Card key={key} className="space-y-4 p-4 sm:p-5">
-              <div className="flex items-center gap-2 text-small font-semibold text-text-secondary">
-                <Skeleton className="h-4 w-4 rounded-control" />
-                <span>{label}</span>
-              </div>
-              <ListSkeleton
-                count={3}
-                itemType={
-                  key === "task"
-                    ? "task"
-                    : key === "paper"
-                      ? "paper"
-                      : "note"
-                }
-              />
-            </Card>
-          ))}
-        </div>
-      ) : (
-        <div className="space-y-4" aria-label="Suggested focus targets">
+      <div className="space-y-4" aria-label="Suggested focus targets">
+        <Input
+          type="search"
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+          aria-label="Search notes, papers and tasks"
+          placeholder="Search notes, papers and tasks"
+        />
           {quickTargets.map((group) => {
             const Icon = group.icon;
             const items = group.items;
-            const isCollapsed = collapsedGroups[group.type];
+            const error = errors[group.type];
+            // Rows already here stay usable while the list is read again.
+            const pending = loading[group.type] && items.length === 0;
+            const searching = query.trim() !== "";
+            // Matches are shown even in a group that was folded away.
+            const isCollapsed = !searching && collapsedGroups[group.type];
+            const planned = items.filter((item) => item.planned);
+            const sections = (
+              group.type === "task"
+                ? [
+                    { label: "Today", items: planned },
+                    { label: "Other open tasks", items: items.filter((item) => !item.planned) },
+                  ]
+                : [{ label: group.title, items }]
+            ).filter((section) => section.items.length > 0);
+            const renderItem = (item: QuickTargetItem) => {
+              const isActive =
+                selectedTarget?.type === group.type &&
+                selectedTarget.id === item.id;
+              return (
+                <li key={item.id}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() =>
+                      handleTargetSelection({
+                        type: group.type,
+                        id: item.id,
+                      })
+                    }
+                    className={`h-auto min-h-11 w-full justify-start whitespace-normal rounded-sm px-4 py-3 text-left sm:px-5 ${
+                      isActive
+                        ? "border-l-2 border-primary-500 bg-primary-50 text-primary-600"
+                        : "hover:bg-bg-elevated"
+                    }`}
+                    aria-pressed={isActive}
+                    title={`Focus on ${item.title}`}
+                  >
+                    <span className="min-w-0">
+                      <span className="block wrap-break-word text-small font-semibold text-text-primary">
+                        {item.title}
+                      </span>
+                      <span className="mt-1 block text-caption text-text-tertiary">
+                        {item.meta}
+                      </span>
+                    </span>
+                  </Button>
+                </li>
+              );
+            };
             return (
               <Card key={group.type} className="min-w-0 overflow-hidden">
                 <Button
+                  id={`focus-${group.type}-picker`}
                   type="button"
                   variant="ghost"
                   onClick={() => toggleGroup(group.type)}
@@ -164,70 +208,54 @@ export function FocusTargetAside({
                     id={`focus-group-${group.type}`}
                     className="border-t border-border-subtle"
                   >
-                    {items.length > 0 ? (
-                      <ul className="max-h-80 divide-y divide-border-subtle overflow-y-auto">
-                        {items.map((item) => {
-                          const isActive =
-                            selectedTarget?.type === group.type &&
-                            selectedTarget.id === item.id;
-                          return (
-                            <li key={item.id}>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                onClick={() =>
-                                  handleTargetSelection({
-                                    type: group.type,
-                                    id: item.id,
-                                  })
-                                }
-                                className={`h-auto min-h-11 w-full justify-start whitespace-normal rounded-sm px-4 py-3 text-left sm:px-5 ${
-                                  isActive
-                                    ? "border-l-2 border-primary-500 bg-primary-50 text-primary-600"
-                                    : "hover:bg-bg-elevated"
-                                }`}
-                                aria-pressed={isActive}
-                                title={`Focus on ${item.title}`}
-                              >
-                                <span className="min-w-0">
-                                  <span className="block wrap-break-word text-small font-semibold text-text-primary">
-                                    {item.title}
-                                  </span>
-                                  <span className="mt-1 block text-caption text-text-tertiary">
-                                    {item.meta}
-                                  </span>
-                                </span>
-                              </Button>
-                            </li>
-                          );
-                        })}
-                      </ul>
+                    <SyncErrorNotice error={error} className="m-3" />
+                    {pending ? (
+                      <div
+                        className="p-4"
+                        role="status"
+                        aria-busy="true"
+                        aria-label={`Loading ${group.title.toLowerCase()}`}
+                      >
+                        <ListSkeleton count={3} itemType={group.type} />
+                      </div>
+                    ) : items.length > 0 ? (
+                      <div className="max-h-80 overflow-y-auto">
+                        {sections.map((section) => (
+                          <div key={section.label}>
+                            {group.type === "task" && (
+                              <h3 className="px-4 pt-3 text-caption font-semibold text-text-secondary sm:px-5">
+                                {section.label}
+                              </h3>
+                            )}
+                            <ul aria-label={section.label} className="divide-y divide-border-subtle">
+                              {section.items.map(renderItem)}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
+                    ) : error ? null : searching ? (
+                      <p role="status" className="p-4 text-small text-text-secondary">
+                        No matching {group.title.toLowerCase()}.
+                      </p>
                     ) : (
                       <EmptyState
                         className="items-start gap-2 p-4 text-left"
-                        title={
-                          group.type === "note"
-                            ? "No notes yet"
-                            : group.type === "paper"
-                              ? "No papers to read"
-                              : "No active tasks"
-                        }
-                        description={
-                          group.type === "note"
-                            ? "Create a note to capture your thinking."
-                            : group.type === "paper"
-                              ? "Add a paper from the Papers view."
-                              : "Add an item on Today, then start a session."
-                        }
+                        title={emptyCopy[group.type][0]}
+                        description={emptyCopy[group.type][1]}
                       />
                     )}
                   </div>
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle px-4 py-3 text-caption sm:px-5">
-                  <span className="text-text-tertiary">
-                    <span className="font-mono tabular-nums">{items.length}</span>{" "}
-                    suggested {group.title.toLowerCase()}
+                  <span className="tabular-nums text-text-tertiary">
+                    {pending || (error && items.length === 0)
+                      ? ""
+                      : searching
+                      ? `${items.length} matching`
+                      : group.type === "task"
+                      ? `${planned.length} planned · ${items.length - planned.length} more`
+                      : `${items.length} suggested ${group.title.toLowerCase()}`}
                   </span>
                   <Button
                     variant="link"
@@ -251,8 +279,7 @@ export function FocusTargetAside({
               </Card>
             );
           })}
-        </div>
-      )}
+      </div>
 
       <Card className="min-w-0 overflow-hidden">
         <Button

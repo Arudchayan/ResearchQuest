@@ -16,11 +16,14 @@ import {
   VolumeX,
   Bell,
   BellOff,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { useNotes } from "../../hooks/useNotes";
 import { usePapers } from "../../hooks/usePapers";
 import { useTasks } from "../../hooks/useTasks";
 import { useAppStore } from "../../store/appStore";
+import { useShellStore } from "../../store/shellStore";
 import { navigateToView } from "../../lib/softNavigation";
 import {
   resolveTodayTasks,
@@ -55,6 +58,7 @@ import {
   type CollapsedGroups,
   type CollapsiblePanel,
   formatTime,
+  dailyGoalLabel,
   extractNoteSummary,
   extractNotePreview,
   extractPaperPreview,
@@ -72,6 +76,8 @@ import {
 } from "../../store/focusTimerStore";
 import { saveFocusRecording, useFocusRecording, type FocusSessionRow } from "./focusRecording";
 import { FocusTargetAside } from "./FocusTargetAside";
+import { FocusStatusAnnouncer } from "./FocusStatusAnnouncer";
+import { useChooseTarget } from "./useChooseTarget";
 import { isArchivedNote } from "../../utils/noteArchive";
 import { claimFocusLease, isFocusLeaseHeldByOtherTab, useFocusTabLease } from "./focusTabLease";
 
@@ -96,7 +102,16 @@ type PendingStep =
   | { kind: "switch"; target: SelectedTarget }
   | { kind: "reset" }
   | { kind: "finish" }
+  | { kind: "repeat"; sessionLength: number }
   | { kind: "start"; minutes: number };
+
+/** Time of day, with the date once it is no longer today. */
+function formatPausedAt(ms: number): string {
+  const at = new Date(ms);
+  return at.toDateString() === new Date().toDateString()
+    ? at.toLocaleTimeString([], { timeStyle: "short" })
+    : at.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
 
 /** Only the server's answer is shown as earned; anything else says what it is. */
 function receiptXpLabel(minutes: number, runXp: number | "pending" | null): string {
@@ -115,6 +130,40 @@ const recordingLabels = {
   unconfirmed: "Session save not confirmed",
 };
 
+/** Today's tasks first, then other open ones. */
+function suggestedTasks(
+  tasks: Task[],
+  todayPlan: Parameters<typeof resolveTodayTasks>[1],
+  matches: (title: string) => boolean,
+) {
+  const todayQueue = resolveTodayTasks(tasks, todayPlan);
+  const todayIds = new Set(todayQueue.map((task) => task.id));
+  const taskItems = [];
+  const MAX_TASK_SUGGESTIONS = 20;
+  for (let i = 0; i < todayQueue.length; i++) {
+    if (taskItems.length === MAX_TASK_SUGGESTIONS) break;
+    const task = todayQueue[i];
+    if (!matches(task.title)) continue;
+    taskItems.push({
+      id: task.id,
+      title: task.title,
+      meta: task.due_date ? formatDueDate(task.due_date) : "Today",
+      planned: true,
+    });
+  }
+  for (let i = 0; i < tasks.length; i++) {
+    if (taskItems.length === MAX_TASK_SUGGESTIONS) break;
+    const task = tasks[i];
+    if (task.completed || todayIds.has(task.id) || !matches(task.title)) continue;
+    taskItems.push({
+      id: task.id,
+      title: task.title,
+      meta: task.due_date ? formatDueDate(task.due_date) : "No due date",
+    });
+  }
+  return taskItems;
+}
+
 interface FocusWorkspaceProps {
   userId: string | undefined;
 }
@@ -125,6 +174,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const { tasks, loading: tasksLoading, completeTask, markTaskDone } = useTasks(userId, {
     owner: false,
   });
+  const syncErrors = useShellStore((state) => state.dataSyncErrors);
   const todayPlan = useTodayPlanStore(
     useShallow(({ dayKey, orderedIds, displayOrder }) => ({ dayKey, orderedIds, displayOrder })),
   );
@@ -146,6 +196,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const sessionLength = useFocusTimerStore((state) => state.sessionLength);
   const nextSessionLength = useFocusTimerStore((state) => state.nextSessionLength);
   const focusedSec = useFocusTimerStore((state) => state.focusedSec);
+  const pausedAtMs = useFocusTimerStore((state) => state.pausedAtMs);
   const isRunning = timerStatus === "running";
   const hasCompletedSession = timerStatus === "complete";
   // Only one tab drives a live run; others follow read-only until take-over.
@@ -210,6 +261,10 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const [customMinutes, setCustomMinutes] = useState("");
   const [customDurationTouched, setCustomDurationTouched] = useState(false);
   const runXp = useFocusTimerStore((state) => state.runXp);
+  const hideTitle = useFocusTimerStore((state) => state.hideNotificationTitle);
+  const hideSeconds = useFocusTimerStore((state) => state.hideSeconds);
+  const dailyGoalMin = useFocusTimerStore((state) => state.dailyGoalMin);
+  const todaySec = useShellStore((state) => state.focusSessionSecondsToday);
   const focusRecording = useFocusRecording((state) => state.receipt);
   const recording = hasCompletedSession &&
     focusRecording?.runId === storeRunId && focusRecording.userId === userId
@@ -231,6 +286,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     task: false,
   });
   const [freeformDraft, setFreeformDraft] = useState("");
+  const [query, setQuery] = useState("");
   const [collapsedPanels, setCollapsedPanels] = useState<
     Record<CollapsiblePanel, boolean>
   >({
@@ -273,12 +329,32 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     }
 
     if (!early && isNotificationEnabled) {
-      const targetName = resolveFocusTitle(completedTarget, selectedItem as Note | Paper | Task | null);
+      // Lock screens can show the body, so the title is only there if wanted.
+      const body = useFocusTimerStore.getState().hideNotificationTitle
+        ? "Your focus session is complete."
+        : `You completed your session on ${resolveFocusTitle(completedTarget, selectedItem as Note | Paper | Task | null)}.`;
 
-      showTimerCompleteNotification("Focus session complete!", {
-        body: `You completed your session on ${targetName}.`,
-      });
+      showTimerCompleteNotification("Focus session complete!", { body });
     }
+
+    // The one in-app finish signal (sonner announces it): it does not depend on
+    // sound, notification permission, XP, or Focus being the view on screen.
+    const focusedMinutes = Math.floor(completedLength / 60);
+    toast.success("Focus session complete!", {
+      description: `You completed ${focusedMinutes} ${focusedMinutes === 1 ? "minute" : "minutes"} of focus.`,
+      // Longer than the app's default: the run may have ended on another view.
+      duration: 8000,
+      ...(completedTarget?.type === "task"
+        ? {
+            action: {
+              label: "Mark task done?",
+              onClick: () => {
+                void markTaskDone(completedTarget.id);
+              },
+            },
+          }
+        : {}),
+    });
 
     if (userId) {
       const durationMinutes = Math.floor(completedLength / 60);
@@ -303,19 +379,6 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
             setRunXp(runId, null);
             logger.error("Failed to award XP", err);
           });
-        toast.success("Focus session complete!", {
-          description: `You completed ${durationMinutes} minutes of focus.`,
-          ...(completedTarget?.type === "task"
-            ? {
-                action: {
-                  label: "Mark task done?",
-                  onClick: () => {
-                    void markTaskDone(completedTarget.id);
-                  },
-                },
-              }
-            : {}),
-        });
       }
 
       const row: FocusSessionRow = {
@@ -400,18 +463,22 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     setTimeLeft(useFocusTimerStore.getState().remainingSec);
   }, [timerStatus, storeRemainingSec, storeRunId]);
 
-  const isLoading = notesLoading || papersLoading || tasksLoading;
+  const listLoading = { note: notesLoading, paper: papersLoading, task: tasksLoading };
+  const listErrors = { note: syncErrors.notes, paper: syncErrors.papers, task: syncErrors.tasks };
   const effectiveTimeLeft = Math.max(0, timeLeft);
   const isPaused = timerStatus === "paused";
   const isLive = isRunning || isPaused;
   const elapsedSec = isLive ? Math.max(0, sessionLength - effectiveTimeLeft) : 0;
   const receiptSec = focusedSec ?? sessionLength;
   const elapsedMinutes = Math.floor(elapsedSec / 60);
+  const subdued = hideSeconds && isLive;
 
   // The run can end (or be ended from another tab) while its dialog is open.
   useEffect(() => {
     setPending((step) =>
-      step && step.kind !== "switch" && (step.kind === "start") === isLive ? null : step,
+      step && step.kind !== "switch" && (step.kind === "start" || step.kind === "repeat") === isLive
+        ? null
+        : step,
     );
   }, [isLive]);
   const progress =
@@ -446,11 +513,16 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     // Optimize chained array operations (.filter().slice(0, N).map()) with a single-pass for loop.
     // This collects elements and exits early to eliminate full-array O(N) iterations and intermediate array allocations.
 
+    // A search looks through everything loaded, not only the suggestions.
+    const needle = query.trim().toLowerCase();
+    const matches = (title: string) => title.toLowerCase().includes(needle);
+    const limit = needle ? 20 : 4;
+
     const noteItems = [];
     for (let i = 0; i < notes.length; i++) {
-      if (noteItems.length === 4) break;
+      if (noteItems.length === limit) break;
       const note = notes[i];
-      if (isArchivedNote(note)) continue;
+      if (isArchivedNote(note) || !matches(extractNoteSummary(note))) continue;
       noteItems.push({
         id: note.id,
         title: extractNoteSummary(note),
@@ -460,9 +532,9 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
 
     const paperItems = [];
     for (let i = 0; i < papers.length; i++) {
-      if (paperItems.length === 4) break;
+      if (paperItems.length === limit) break;
       const paper = papers[i];
-      if (paper.status === "To Read" || paper.status === "Reading") {
+      if (needle ? matches(paper.title) : paper.status === "To Read" || paper.status === "Reading") {
         paperItems.push({
           id: paper.id,
           title: paper.title,
@@ -475,29 +547,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       }
     }
 
-    const todayQueue = resolveTodayTasks(tasks, todayPlan);
-    const todayIds = new Set(todayQueue.map((task) => task.id));
-    const taskItems = [];
-    const MAX_TASK_SUGGESTIONS = 20;
-    for (let i = 0; i < todayQueue.length; i++) {
-      if (taskItems.length === MAX_TASK_SUGGESTIONS) break;
-      const task = todayQueue[i];
-      taskItems.push({
-        id: task.id,
-        title: task.title,
-        meta: task.due_date ? formatDueDate(task.due_date) : "Today",
-      });
-    }
-    for (let i = 0; i < tasks.length; i++) {
-      if (taskItems.length === MAX_TASK_SUGGESTIONS) break;
-      const task = tasks[i];
-      if (task.completed || todayIds.has(task.id)) continue;
-      taskItems.push({
-        id: task.id,
-        title: task.title,
-        meta: task.due_date ? formatDueDate(task.due_date) : "No due date",
-      });
-    }
+    const taskItems = suggestedTasks(tasks, todayPlan, matches);
 
     return [
       {
@@ -516,13 +566,13 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
       },
       {
         type: "task" as FocusEntityType,
-        title: "Today",
-        description: "Your Today list, then other open tasks",
+        title: "Tasks",
+        description: "Your Today list and other open tasks",
         icon: CheckSquare,
         items: taskItems,
       },
     ];
-  }, [notes, papers, tasks, todayPlan]);
+  }, [notes, papers, tasks, todayPlan, query]);
 
   const focusInsights = useMemo(() => {
     const insights: { title: string; detail: string }[] = [];
@@ -580,6 +630,35 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
 
     return insights.slice(0, 3);
   }, [notes, papers, tasks]);
+
+  // The last completed run, offered again when the setup no longer matches it.
+  const lastRun = useFocusTimerStore((state) => state.lastRun);
+  const lastType = lastRun?.target.type;
+  const lastItem = lastType && lastType !== "freeform"
+    ? { note: notes, paper: papers, task: tasks }[lastType].find(
+        (item: Note | Paper | Task) => item.id === lastRun!.target.id,
+      ) ?? null
+    : null;
+  const lastAvailable = lastType === "freeform" || (lastItem !== null &&
+    !(lastType === "task" && (lastItem as Task).completed));
+  const canRepeat = lastRun !== null && !isLive &&
+    !(lastType !== "freeform" && !lastItem && listLoading[lastType!]) &&
+    (selectedTarget?.id !== lastRun.target.id || selectedTarget?.title !== lastRun.target.title ||
+      (nextSessionLength ?? sessionLength) !== lastRun.sessionLength);
+
+  /** Sets up the target and length only; Start stays with the user. */
+  const repeatLastRun = () => {
+    if (!lastRun) return;
+    if (!lastAvailable) {
+      askFirst({ kind: "repeat", sessionLength: lastRun.sessionLength });
+      return;
+    }
+    const timer = useFocusTimerStore.getState();
+    timer.selectTarget(lastRun.target);
+    timer.setSessionLength(lastRun.sessionLength);
+    // This button goes away; Start is enabled once the target is in.
+    window.setTimeout(() => startRef.current?.focus());
+  };
 
   const customDurationError = validateCustomDuration(customMinutes);
   const showCustomDurationError = customDurationTouched && customDurationError !== null;
@@ -644,6 +723,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     if (pending?.kind === "switch") applyTargetSelection(pending.target);
     else if (pending?.kind === "reset") resetRun();
     else if (pending?.kind === "start") startWith(pending.minutes * 60);
+    else if (pending?.kind === "repeat") applySessionLength(pending.sessionLength);
     else if (pending?.kind === "finish" && !isFocusLeaseHeldByOtherTab()) completeSession(true);
   };
 
@@ -679,6 +759,14 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
               : "It is eligible for completion XP."
           }`,
           confirmText: "Finish and record",
+          variant: "info" as const,
+        }
+      : pending?.kind === "repeat"
+      ? {
+          title: "Target no longer available",
+          message: `The last run's target is gone or completed. Set ${pending.sessionLength / 60} minutes and keep the current target?`,
+          confirmText: `Set ${pending.sessionLength / 60} min`,
+          cancelText: "Cancel",
           variant: "info" as const,
         }
       : pending?.kind === "reset"
@@ -790,15 +878,21 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
     requestTargetSelection({ type: "freeform", id: "freeform", title });
   };
 
+  // A list still loading, or one that failed, cannot say the item is gone.
   const targetUnavailable =
-    !isLoading &&
     selectedTarget !== null &&
     selectedTarget.type !== "freeform" &&
-    !selectedItem;
+    !selectedItem &&
+    !listLoading[selectedTarget.type] &&
+    !listErrors[selectedTarget.type];
 
   const canStartFocus =
     sessionLength !== 0 &&
     (Boolean(selectedItem) || selectedTarget?.type === "freeform");
+
+  const { startRef, chooseTarget } = useChooseTarget(canStartFocus, () =>
+    setCollapsedGroups((prev) => ({ ...prev, task: false })),
+  );
 
   const presets = [
     { label: "warm-up", minutes: 15, value: 15 * 60 },
@@ -866,7 +960,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
               <div className="flex flex-col items-center gap-4 sm:gap-6">
                 <div className="w-full rounded-control border border-border-subtle bg-bg-elevated bg-[repeating-linear-gradient(to_right,var(--border-subtle)_0_1px,transparent_1px_8px),repeating-linear-gradient(to_bottom,var(--border-subtle)_0_1px,transparent_1px_8px)] px-4 py-4 text-center sm:px-8 sm:py-8">
                   <div className="font-mono text-hero font-bold leading-none tabular-nums text-text-primary">
-                    {formatTime(effectiveTimeLeft)}
+                    {subdued ? `${Math.ceil(effectiveTimeLeft / 60)} min` : formatTime(effectiveTimeLeft)}
                   </div>
 
                   <p className="mt-4 font-mono text-caption tabular-nums tracking-[0.14em] text-text-secondary">
@@ -874,12 +968,21 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     {durationMinutes} MIN ·{" "}
                     {selectedTarget ? selectedTarget.type.toUpperCase() : "FOCUS"}
                   </p>
+                  {dailyGoalMin !== null && (
+                    <p className="mt-1 text-caption text-text-secondary">
+                      {dailyGoalLabel(dailyGoalMin, Math.floor(todaySec / 60))}
+                    </p>
+                  )}
 
                   <div className="mt-4 w-full space-y-2 sm:mt-6">
                     <div className="flex items-center justify-between gap-4 text-caption text-text-secondary">
                       <span>Time remaining</span>
                       <span className="font-mono tabular-nums">
-                        {Math.round(progress * 100)}% complete
+                        {!subdued
+                          ? `${Math.round(progress * 100)}% complete`
+                          : storeDeadlineMs !== null
+                            ? `Ends at ${new Date(storeDeadlineMs).toLocaleTimeString([], { timeStyle: "short" })}`
+                            : "Paused"}
                       </span>
                     </div>
                     <div
@@ -907,6 +1010,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
 
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <Button
+                    ref={startRef}
                     type="button"
                     size="lg"
                     onClick={toggleTimer}
@@ -928,6 +1032,17 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                           ? "Continue"
                           : "Start focus"}
                   </Button>
+                  {!selectedTarget && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="lg"
+                      className="xl:hidden"
+                      onClick={chooseTarget}
+                    >
+                      <Target className="h-4 w-4" aria-hidden="true" /> Choose target
+                    </Button>
+                  )}
                   {isLive && (
                     <Button
                       type="button"
@@ -961,6 +1076,12 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                     <Info className="h-4 w-4" aria-hidden="true" /> Tips
                   </Button>
                 </div>
+                <FocusStatusAnnouncer status={timerStatus} />
+                {isPaused && pausedAtMs !== null && (
+                  <p className="text-center text-small text-text-secondary">
+                    Paused at {formatPausedAt(pausedAtMs)}. Press Continue to resume.
+                  </p>
+                )}
                 {following && (
                   <div
                     role="status"
@@ -994,8 +1115,24 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                 <p id="focus-tips" hidden={!showOnboarding} className="w-full rounded-control bg-bg-elevated p-3 text-small text-text-secondary">
                   Pick one thing to work on. Use a preset or set your own duration.
                   Open the target in your workspace to take notes. Sessions of{" "}
-                  {FOCUS_MIN_SESSION_MINUTES} minutes or more can earn XP.
+                  {FOCUS_MIN_SESSION_MINUTES} minutes or more can earn XP. The timer
+                  keeps counting when you switch tabs or views. Reloading or reopening
+                  the page pauses the run: time up to then counts, and nothing more
+                  until you press Continue.
                 </p>
+
+                {canRepeat && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto min-h-11 whitespace-normal wrap-break-word"
+                    onClick={repeatLastRun}
+                  >
+                    Repeat last: {lastAvailable
+                      ? resolveFocusTitle(lastRun.target, lastItem)
+                      : "unavailable target"} · {lastRun.sessionLength / 60} min
+                  </Button>
+                )}
 
                 <div
                   className="grid w-full gap-2 sm:grid-cols-2"
@@ -1095,44 +1232,85 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                   </div>
                 </form>
 
-                <div className="flex w-full max-w-sm flex-wrap items-center justify-center gap-2 border-t border-border-subtle pt-4">
-                  <Button
-                    type="button"
-                    variant={isSoundEnabled ? "secondary" : "ghost"}
-                    aria-pressed={isSoundEnabled}
-                    onClick={() => setIsSoundEnabled(!isSoundEnabled)}
-                    title={isSoundEnabled ? "Sound enabled" : "Sound disabled"}
-                  >
-                    {isSoundEnabled ? (
-                      <Volume2 aria-hidden="true" />
-                    ) : (
-                      <VolumeX aria-hidden="true" />
-                    )}
-                    {isSoundEnabled ? "Sound on" : "Sound off"}
-                  </Button>
+                <details className="w-full border-t border-border-subtle pt-2 text-center">
+                  <summary className="min-h-11 cursor-pointer content-center rounded-sm text-small font-semibold text-text-secondary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">
+                    Timer preferences
+                  </summary>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                    <Button
+                      type="button"
+                      variant={isSoundEnabled ? "secondary" : "ghost"}
+                      aria-pressed={isSoundEnabled}
+                      onClick={() => setIsSoundEnabled(!isSoundEnabled)}
+                      title={isSoundEnabled ? "Sound enabled" : "Sound disabled"}
+                    >
+                      {isSoundEnabled ? (
+                        <Volume2 aria-hidden="true" />
+                      ) : (
+                        <VolumeX aria-hidden="true" />
+                      )}
+                      {isSoundEnabled ? "Sound on" : "Sound off"}
+                    </Button>
 
-                  <Button
-                    type="button"
-                    variant={isNotificationEnabled ? "secondary" : "ghost"}
-                    aria-pressed={isNotificationEnabled}
-                    onClick={() =>
-                      setIsNotificationEnabled(!isNotificationEnabled)
-                    }
-                    title={
-                      isNotificationEnabled
-                        ? "Notifications enabled"
-                        : "Notifications disabled"
-                    }
-                  >
-                    {isNotificationEnabled ? (
-                      <Bell aria-hidden="true" />
-                    ) : (
-                      <BellOff aria-hidden="true" />
-                    )}
-                    {isNotificationEnabled ? "Notifications on" : "Notifications off"}
-                  </Button>
+                    <Button
+                      type="button"
+                      variant={isNotificationEnabled ? "secondary" : "ghost"}
+                      aria-pressed={isNotificationEnabled}
+                      onClick={() =>
+                        setIsNotificationEnabled(!isNotificationEnabled)
+                      }
+                      title={
+                        isNotificationEnabled
+                          ? "Notifications enabled"
+                          : "Notifications disabled"
+                      }
+                    >
+                      {isNotificationEnabled ? (
+                        <Bell aria-hidden="true" />
+                      ) : (
+                        <BellOff aria-hidden="true" />
+                      )}
+                      {isNotificationEnabled ? "Notifications on" : "Notifications off"}
+                    </Button>
 
-                </div>
+                    {isNotificationEnabled && (
+                      <Button
+                        type="button"
+                        variant={hideTitle ? "secondary" : "ghost"}
+                        aria-pressed={hideTitle}
+                        onClick={() => useFocusTimerStore.setState({ hideNotificationTitle: !hideTitle })}
+                      >
+                        {hideTitle ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                        Hide title in alerts
+                      </Button>
+                    )}
+
+                    <Button
+                      type="button"
+                      variant={hideSeconds ? "secondary" : "ghost"}
+                      aria-pressed={hideSeconds}
+                      onClick={() => useFocusTimerStore.setState({ hideSeconds: !hideSeconds })}
+                    >
+                      <Clock aria-hidden="true" /> Hide seconds
+                    </Button>
+
+                    <label className="flex w-full items-center justify-center gap-2 text-small text-text-secondary">
+                      Daily target (minutes)
+                      <Input
+                        type="number"
+                        min={1}
+                        max={1440}
+                        value={dailyGoalMin ?? ""}
+                        onChange={(event) => {
+                          const minutes = Math.min(1440, Math.floor(Number(event.target.value)));
+                          useFocusTimerStore.setState({ dailyGoalMin: minutes > 0 ? minutes : null });
+                        }}
+                        placeholder="none"
+                        className="w-24 font-mono tabular-nums"
+                      />
+                    </label>
+                  </div>
+                </details>
               </div>
 
               <p role="status" className="empty:sr-only text-small text-text-secondary">
@@ -1286,7 +1464,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
         />
 
         <FocusTargetAside
-          isLoading={isLoading}
+          loading={listLoading}
+          errors={listErrors}
           quickTargets={quickTargets}
           selectedTarget={selectedTarget}
           handleTargetSelection={handleTargetSelection}
@@ -1295,6 +1474,8 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
           collapsedPanels={collapsedPanels}
           togglePanel={togglePanel}
           focusInsights={focusInsights}
+          query={query}
+          onQueryChange={setQuery}
           freeformDraft={freeformDraft}
           onFreeformDraftChange={setFreeformDraft}
           onFreeformSubmit={handleFreeformSubmit}

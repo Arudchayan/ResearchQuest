@@ -27,6 +27,7 @@ vi.mock("lucide-react", () => ({
   ArchiveRestore: () => <span>ArchiveRestoreIcon</span>,
   CalendarClock: () => <span>CalendarClockIcon</span>,
   BookOpen: () => <span>BookOpenIcon</span>,
+  Link2: () => <span>Link2Icon</span>,
   Link2Off: () => <span>Link2OffIcon</span>,
   Pencil: () => <span>PencilIcon</span>,
   CheckCircle2: () => <span>CheckCircle2Icon</span>,

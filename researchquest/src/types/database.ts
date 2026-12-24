@@ -89,8 +89,24 @@ export interface Paper {
   publisher?: string | null;
   /** Supported work type (see `utils/paperWorkType`); absent on older records. */
   work_type?: string | null;
+  volume?: string | null;
+  issue?: string | null;
+  pages?: string | null;
+  /** The key the work had in the file it was imported from. */
+  citation_key?: string | null;
+  /** A page ("14 of 32") or a percentage ("45%"); independent of status. */
+  reading_position?: string | null;
+  /** How the record was captured (see `utils/paperFields`); never edited. */
+  captured_from?: string | null;
+  /** Further labelled web links beside the DOI and source. */
+  access_links?: AccessLink[] | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface AccessLink {
+  label: string;
+  url: string;
 }
 
 export type PaperDraft = Pick<Paper, "title" | "authors"> &
@@ -98,6 +114,7 @@ export type PaperDraft = Pick<Paper, "title" | "authors"> &
     Pick<
       Paper,
       "doi" | "source_url" | "status" | "topic_ids" | "abstract" | "publication_date" | "venue" | "publisher" | "work_type"
+      | "volume" | "issue" | "pages" | "citation_key" | "reading_position" | "captured_from" | "access_links"
     >
   >;
 
@@ -196,6 +213,8 @@ export interface FeedSource {
   updated_at: string;
 }
 
+export type FeedDismissReason = "outside_scope" | "already_considered" | "insufficient_detail" | "other";
+
 export interface FeedItem {
   id: string;
   user_id: string;
@@ -210,6 +229,12 @@ export interface FeedItem {
   published_at?: string | null;
   created_at: string;
   updated_at: string;
+  /** The owner's own triage record; absent on databases that predate it. */
+  triage_note?: string | null;
+  dismiss_reason?: FeedDismissReason | null;
+  pinned_at?: string | null;
+  /** Local day (yyyy-mm-dd) the lead returns to the inbox. */
+  snoozed_until?: string | null;
 }
 
 export interface DailyLog {

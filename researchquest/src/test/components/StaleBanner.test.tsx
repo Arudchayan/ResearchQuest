@@ -18,13 +18,13 @@ afterEach(() => {
 });
 
 it("tells refreshing, offline and failed apart, and clears after a successful retry", () => {
-  render(<StaleBanner />);
+  render(<StaleBanner currentView="notes" />);
   act(() => {
     markStaleKeys(key);
     shell().beginDataSync("notes");
   });
   const banner = () => screen.getByRole("status");
-  expect(banner()).toHaveTextContent("Refreshing. Showing cached data that may be out of date.");
+  expect(banner()).toHaveTextContent("Refreshing. Showing cached data that may be out of date: notes.");
 
   connect(false);
   act(() => shell().setDataSyncError("notes", "Failed to fetch"));
@@ -44,4 +44,12 @@ it("tells refreshing, offline and failed apart, and clears after a successful re
     clearStaleKeys(key);
   });
   expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("is silent on screens that do not read the stale list", () => {
+  act(() => markStaleKeys(key));
+  const { rerender } = render(<StaleBanner currentView="ideas" />);
+  expect(screen.queryByRole("status")).toBeNull();
+  rerender(<StaleBanner currentView="notes" />);
+  expect(screen.getByRole("status")).toHaveTextContent("out of date: notes.");
 });

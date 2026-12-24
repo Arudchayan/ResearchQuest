@@ -7,9 +7,14 @@ export type { AppView };
 
 export type DataSyncResource = "notes" | "papers" | "ideas" | "tasks" | "topics";
 
+/** Why a read failed; it decides the copy and the action offered. */
+export type ResourceErrorKind =
+  | "offline" | "network" | "timeout" | "busy" | "auth" | "forbidden" | "contract" | "unknown";
+
 export interface DataSyncError {
   resource: DataSyncResource;
   message: string;
+  kind?: ResourceErrorKind;
 }
 
 type DataSyncErrorState = Record<DataSyncResource, DataSyncError | null>;
@@ -21,6 +26,24 @@ export interface DataSyncStatus {
   checkedAt?: number;
   /** The requested read must also check rows beyond the first page. */
   verifyAll?: boolean;
+  /** A saved copy from this device has been shown. */
+  cached?: boolean;
+}
+
+/** True once there is something to show while the next read runs, even an empty list. */
+export const hasSnapshot = (status?: DataSyncStatus) => Boolean(status?.cached || status?.checkedAt);
+
+export type ResourcePhase = "loading" | "refreshing" | "ready" | "stale" | "failed";
+
+/** One status for a list. `stale` means its rows are an old saved copy. */
+export function resourcePhase(
+  status?: DataSyncStatus,
+  error?: DataSyncError | null,
+  stale = false,
+): ResourcePhase {
+  if (status?.checking) return hasSnapshot(status) ? "refreshing" : "loading";
+  if (error) return "failed";
+  return stale ? "stale" : "ready";
 }
 
 /**
@@ -48,12 +71,13 @@ export interface ShellSlice {
 
   // Sync status (written by useDataSync / owner hooks)
   dataSyncErrors: DataSyncErrorState;
-  setDataSyncError: (resource: DataSyncResource, message: string) => void;
+  setDataSyncError: (resource: DataSyncResource, message: string, kind?: ResourceErrorKind) => void;
   clearDataSyncError: (resource: DataSyncResource) => void;
   clearDataSyncErrors: () => void;
   dataSyncStatus: Partial<Record<DataSyncResource, DataSyncStatus>>;
   beginDataSync: (resource: DataSyncResource) => void;
   markDataSynced: (resource: DataSyncResource) => void;
+  markDataCached: (resource: DataSyncResource) => void;
   /** Monotonic per-resource retry counters; incremented by retryDataSync so owner hooks refetch. */
   dataSyncRetryCounters: Record<DataSyncResource, number>;
   /** `verifyAll` is for a refresh asked for because live updates may have stalled. */
@@ -143,11 +167,18 @@ export const useShellStore = create<ShellSlice>()(
           dataSyncErrors: { ...state.dataSyncErrors, [resource]: null },
           dataSyncStatus: { ...state.dataSyncStatus, [resource]: { checkedAt: Date.now() } },
         })),
-      setDataSyncError: (resource, message) =>
+      markDataCached: (resource) =>
+        set((state) => ({
+          dataSyncStatus: {
+            ...state.dataSyncStatus,
+            [resource]: { ...state.dataSyncStatus[resource], cached: true },
+          },
+        })),
+      setDataSyncError: (resource, message, kind) =>
         set((state) => ({
           dataSyncErrors: {
             ...state.dataSyncErrors,
-            [resource]: { resource, message },
+            [resource]: { resource, message, ...(kind ? { kind } : {}) },
           },
           dataSyncStatus: {
             ...state.dataSyncStatus,

@@ -191,7 +191,7 @@ function isFiniteNumber(value: unknown): value is number {
 }
 
 /** Read a usable timer without writing storage or loading the lazy store. */
-function readPersistedFocusTimer(): { state: Record<string, unknown>; version?: number } | null {
+function readPersistedFocusTimer(): FocusTimerRecord | null {
   try {
     const raw = window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY);
     if (!raw) return null;
@@ -229,6 +229,85 @@ export function hasInProgressFocusTimer(): boolean {
   return status === "running" || status === "paused";
 }
 
+type FocusTimerRecord = { state: Record<string, unknown>; version?: number };
+
+/** The same record with a running clock stopped at `now`. */
+function pausedRecord(record: FocusTimerRecord, now: number): FocusTimerRecord {
+  if (record.state["status"] !== "running") return record;
+  return {
+    ...record,
+    state: {
+      ...record.state,
+      status: "paused",
+      pausedAtMs: now,
+      remainingSec: remainingSecondsFromPersistState(record.state, now),
+      deadlineMs: null,
+      endsAt: null,
+    },
+  };
+}
+
+let focusAccountId: string | undefined;
+let accountListener: (() => void) | undefined;
+
+/** Stamped on every timer record so it can be told whose it is. */
+export function currentFocusAccountId(): string | undefined {
+  return focusAccountId;
+}
+
+/** The lazy timer store registers here to drop what it holds in memory. */
+export function onFocusAccountChange(listener: () => void): void {
+  accountListener = listener;
+}
+
+export function parkedFocusTimerKey(userId: string): string {
+  return `${FOCUS_TIMER_STORAGE_KEY}:${userId}`;
+}
+
+/**
+ * Give the shared timer record to the account now confirmed on this device.
+ * Another account's run is paused and set aside under its own key, and comes
+ * back when that account does. A record with no owner predates this and goes to
+ * whoever is signed in, or is dropped when nobody is.
+ */
+export function bindFocusAccount(userId: string | undefined, now = Date.now()): void {
+  const changed = userId !== focusAccountId;
+  focusAccountId = userId;
+  try {
+    const storage = window.localStorage;
+    let raw = storage.getItem(FOCUS_TIMER_STORAGE_KEY);
+    let record: FocusTimerRecord | null = null;
+    try {
+      record = raw ? (JSON.parse(raw) as FocusTimerRecord) : null;
+    } catch {
+      // Unreadable: treated as unowned.
+    }
+    let owner = record?.state?.["ownerId"];
+    if (typeof owner === "string" && owner !== userId) {
+      storage.setItem(parkedFocusTimerKey(owner), JSON.stringify(pausedRecord(record!, now)));
+      storage.removeItem(FOCUS_TIMER_STORAGE_KEY);
+      raw = record = null;
+      owner = undefined;
+    }
+    if (!owner) {
+      const parked = userId ? storage.getItem(parkedFocusTimerKey(userId)) : null;
+      if (parked) {
+        storage.setItem(FOCUS_TIMER_STORAGE_KEY, parked);
+        storage.removeItem(parkedFocusTimerKey(userId!));
+      } else if (record?.state && userId) {
+        storage.setItem(FOCUS_TIMER_STORAGE_KEY, JSON.stringify({
+          ...record, state: { ...record.state, ownerId: userId },
+        }));
+      } else if (raw) {
+        storage.removeItem(FOCUS_TIMER_STORAGE_KEY);
+      }
+    }
+  } catch {
+    // Storage unavailable: nothing persisted to hand over.
+  }
+  if (changed) accountListener?.();
+}
+
 /** Prepare storage before the lazy timer store hydrates in a new document. */
 export function prepareFocusTimerStorageForNewDocument(now = Date.now()): void {
   if (typeof window === "undefined") return;
@@ -241,16 +320,7 @@ export function prepareFocusTimerStorageForNewDocument(now = Date.now()): void {
       return;
     }
     if (current?.state["status"] === "running") {
-      window.localStorage.setItem(FOCUS_TIMER_STORAGE_KEY, JSON.stringify({
-        ...current,
-        state: {
-          ...current.state,
-          status: "paused",
-          remainingSec: remainingSecondsFromPersistState(current.state, now),
-          deadlineMs: null,
-          endsAt: null,
-        },
-      }));
+      window.localStorage.setItem(FOCUS_TIMER_STORAGE_KEY, JSON.stringify(pausedRecord(current, now)));
     } else if (!current) {
       const legacy = loadStoredFocusSession();
       if (!legacy || (!legacy.hasCompletedSession && !restoredSessionNeedsContinue(legacy))) return;
@@ -366,6 +436,19 @@ export function formatTime(seconds: number) {
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+/** The target chosen in Focus, read without loading the timer store. */
+export function readDailyGoalMin(): number | null {
+  const minutes = readPersistedFocusTimer()?.state["dailyGoalMin"];
+  return typeof minutes === "number" && minutes > 0 ? minutes : null;
+}
+
+/** Progress towards the chosen daily Focus target, from recorded minutes. */
+export function dailyGoalLabel(goalMin: number, doneMin: number): string {
+  return doneMin < goalMin
+    ? `${goalMin - doneMin} of ${goalMin} min left today`
+    : `Daily target of ${goalMin} min met`;
 }
 
 export function extractNoteSummary(note: Note) {

@@ -9,18 +9,22 @@ import type { CrossrefPaper, Paper, PaperDraft } from "../../types/database";
 import {
   DOI_PATTERN,
   sanitizeDoiInput,
+  type CreatePapersOptions,
   type PaperSearchOptions,
   type PaperSearchPage,
 } from "../../hooks/usePapers";
 import { isValidUrl } from "../../utils/security";
+import { displayAuthors } from "../../utils/authorName";
 import { usePaperSearch } from "../../hooks/usePaperSearchInternal";
 import { useBibTeXImport } from "../../hooks/useBibTeXImport";
 import {
   buildPaperPayload,
   findLibraryPaperByDoi,
+  findLikelyDuplicate,
   PAPER_DOI_ALREADY_IN_LIBRARY,
   parseManualAuthors,
 } from "../../utils/paperUtils";
+import { parseArxivUrl, type ArxivLink } from "../../utils/arxiv";
 import { yearFilterError } from "../../utils/paperYearFilter";
 import { DOISearchTab } from "./AddPaperTabs/DOISearchTab";
 import { KeywordSearchTab } from "./AddPaperTabs/KeywordSearchTab";
@@ -30,7 +34,10 @@ import { BibTeXImportTab } from "./AddPaperTabs/BibTeXImportTab";
 interface AddPaperViewProps {
   shareDraft?: PaperShareDraft;
   onAdd: (paperData: PaperDraft) => Promise<Paper | null>;
-  onAddBatch?: (papersData: PaperDraft[]) => Promise<Paper[]>;
+  onAddBatch?: (
+    papersData: PaperDraft[],
+    options?: CreatePapersOptions,
+  ) => Promise<Paper[]>;
   onExistingPaper?: (paper: Paper) => void;
   searchByDOI: (doi: string, signal?: AbortSignal) => Promise<CrossrefPaper | null>;
   searchByQuery: (
@@ -43,14 +50,14 @@ interface AddPaperViewProps {
 const TAB_LABELS: Record<"doi" | "search" | "import" | "manual", string> = {
   doi: "DOI Search",
   search: "Keyword Search",
-  import: "Import BibTeX",
+  import: "Import BibTeX / RIS",
   manual: "Manual Entry",
 };
 
 const TAB_DESCRIPTIONS: Record<keyof typeof TAB_LABELS, string> = {
-  doi: "Look up a known DOI and review the Crossref record before adding it.",
+  doi: "Look up a DOI or arXiv link and review the record before adding it.",
   search: "Search Crossref by title or keywords, then select the result you want to save.",
-  import: "Preview BibTeX entries before importing the selected records into your library.",
+  import: "Preview BibTeX or RIS entries, or a list of DOIs, before adding the selected records to your library.",
   manual: "Create a record yourself when a DOI or Crossref result is unavailable.",
 };
 
@@ -110,17 +117,23 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
     error: importError,
     setError: setImportError,
     parsedEntries,
+    rows: importRows,
+    results: importResults,
+    downloadReceipt,
     selectedEntryIds,
     setSelectedEntryIds,
     importProgress,
     importStats,
     parseWarnings,
     handleFileChange,
+    handleDoiList,
     handleImport,
   } = useBibTeXImport(onAdd, onAddBatch);
 
   // DOI State
   const [doiInput, setDoiInput] = useState(shareDraft?.doi ?? "");
+  // Set when the last lookup came from an arXiv link rather than a DOI.
+  const [arxivLink, setArxivLink] = useState<ArxivLink | null>(null);
 
   // Search State
   const [searchQuery, setSearchQuery] = useState("");
@@ -142,6 +155,9 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
   const [manualAbstract, setManualAbstract] = useState("");
   const [manualLoading, setManualLoading] = useState(false);
   const [manualErrors, setManualErrors] = useState<ManualEntryErrors>({});
+  // A likely duplicate of the form as submitted; editing a field drops it.
+  const [manualMatch, setManualMatch] = useState<{ paper: Paper; form: string } | null>(null);
+  const manualForm = JSON.stringify([manualTitle, manualAuthors, manualYear, manualDoi]);
   const [hasSearchedDOI, setHasSearchedDOI] = useState(false);
   const [hasSearchedQuery, setHasSearchedQuery] = useState(false);
   // importStats has no setter in the BibTeX hook, so tab switches hide its
@@ -201,7 +217,9 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
   const handleDOISearchAction = async (doi: string) => {
     setHasSearchedDOI(true);
     setDuplicatePaper(null);
-    await performDOISearch(doi);
+    const link = parseArxivUrl(doi);
+    setArxivLink(link);
+    await performDOISearch(link?.doi ?? doi);
   };
 
   const handleAddDoiResult = async () => {
@@ -223,7 +241,9 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
     setIsAdding(true);
     try {
       const { draft, urlWarning } = toDraftAndWarning(
-        buildPaperPayload(doiResult),
+        buildPaperPayload(
+          arxivLink ? { ...doiResult, sourceUrl: arxivLink.url } : doiResult,
+        ),
       );
       const created = await onAdd(draft);
       if (created) {
@@ -282,7 +302,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
     }
   };
 
-  const handleManualAdd = async () => {
+  const handleManualAdd = async (confirmed = false) => {
     if (!manualTitle.trim()) {
       setManualErrors({ title: "Title is required" });
       return;
@@ -327,6 +347,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
       const paperData: PaperDraft = {
         title: manualTitle.trim(),
         authors,
+        captured_from: "manual",
         ...(trimmedDoi ? { doi: sanitizeDoiInput(trimmedDoi) } : {}),
         ...(trimmedUrl ? { source_url: trimmedUrl } : {}),
         ...(trimmedYear ? { publication_date: trimmedYear } : {}),
@@ -334,6 +355,12 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
         ...(manualType ? { work_type: manualType } : {}),
         ...(trimmedAbstract ? { abstract: trimmedAbstract } : {}),
       };
+      const match = findLikelyDuplicate(paperData, useAppStore.getState().papers);
+      if (match && !confirmed) {
+        setManualMatch({ paper: match, form: manualForm });
+        return;
+      }
+      setManualMatch(null);
       const created = await onAdd(paperData);
       if (created) {
         showSuccess("Paper added successfully", created);
@@ -365,7 +392,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
     !searchLoading &&
     !doiResult &&
     !searchError
-      ? "No paper matched that DOI. Try a keyword search or create the record manually."
+      ? "No paper matched that DOI or link. Try a keyword search or create the record manually."
       : activeTab === "search" &&
           hasSearchedQuery &&
           !searchLoading &&
@@ -376,7 +403,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
             !importLoading &&
             !importError &&
             parsedEntries.length === 0
-          ? "Upload a .bib file to preview its entries before importing."
+          ? "Upload a .bib or .ris file, or paste DOIs, to preview them before importing."
           : activeTab === "manual" &&
               !manualLoading &&
               Object.values(manualErrors).every((value) => !value) &&
@@ -493,9 +520,9 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
         {isBusy && (
           <div className="mb-4 flex items-center gap-2 text-small text-text-secondary" role="status" aria-live="polite">
             <LoaderCircle className="h-4 w-4 animate-spin text-primary-500" aria-hidden="true" />
-            {activeTab === "doi" && "Looking up this DOI in Crossref…"}
+            {activeTab === "doi" && "Looking up this record…"}
             {activeTab === "search" && "Searching Crossref…"}
-            {activeTab === "import" && (importProgress ? `Importing ${importProgress.current} of ${importProgress.total} papers…` : "Reading your BibTeX file…")}
+            {activeTab === "import" && (importProgress ? `Importing ${importProgress.current} of ${importProgress.total} papers…` : "Reading your entries…")}
             {activeTab === "manual" && "Adding your paper to the library…"}
             {isSearchTab && (
               <Button type="button" variant="outline" size="sm" onClick={handleCancelSearch}>
@@ -519,6 +546,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
               loading={searchLoading}
               isAdding={isAdding}
               doiResult={doiResult}
+              arxivVersion={arxivLink?.version}
               isValidUrl={isValidUrl}
             />
           </div>
@@ -557,9 +585,12 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
             <BibTeXImportTab
               onFileSelect={handleFileChange}
               onImport={handleImportAction}
+              onLookupDois={(text) => void handleDoiList(text, searchByDOI)}
               loading={importLoading}
               error={importError}
-              parsedEntries={parsedEntries}
+              rows={importRows}
+              results={importResults}
+              onDownloadReceipt={downloadReceipt}
               selectedEntryIds={selectedEntryIds}
               toggleEntrySelection={(id: string) => {
                 const next = new Set(selectedEntryIds);
@@ -587,11 +618,26 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
               manualVenue={manualVenue} setManualVenue={setManualVenue}
               manualType={manualType} setManualType={setManualType}
               manualAbstract={manualAbstract} setManualAbstract={setManualAbstract}
-              onAdd={handleManualAdd}
+              onAdd={() => handleManualAdd()}
               loading={manualLoading}
               errors={manualErrors}
               clearFieldError={clearManualFieldError}
             />
+            {manualMatch?.form === manualForm && (
+              <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-control border border-border-subtle bg-bg-elevated p-3 text-small text-text-primary">
+                <p className="basis-full">
+                  Possible duplicate: “{manualMatch.paper.title}” by{" "}
+                  {displayAuthors(manualMatch.paper.authors.slice(0, 3))} (
+                  {manualMatch.paper.publication_date?.slice(0, 4)}) is already in your library.
+                </p>
+                <Button type="button" variant="outline" size="sm" onClick={() => openExistingPaper(manualMatch.paper)}>
+                  Open existing paper
+                </Button>
+                <Button type="button" size="sm" disabled={manualLoading} onClick={() => void handleManualAdd(true)}>
+                  Add anyway
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>

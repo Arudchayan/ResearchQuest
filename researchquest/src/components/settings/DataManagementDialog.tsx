@@ -14,7 +14,9 @@ import { clearBackedUpResearchData, downloadClearBackup, type ClearBackupReceipt
 import { checkBackupIntegrity, type BackupIntegrity } from "../../utils/backupIntegrity";
 import { countBackupConflicts } from "../../utils/backupConflictCount";
 import { findEligibleTopicLinks } from "../../utils/backupTopicLinks";
-import { importData } from "../../utils/import";
+import { importBackup, type ImportDataResult } from "../../utils/import";
+import { downloadFile } from "../../utils/export";
+import { buildRestoreReceipt } from "../../utils/restoreReceipt";
 import { readBackupForPreview, summarizeBackup, type BackupData, type BackupHealth } from "../../utils/backupHealth";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { ErrorFallback } from "../ui/ErrorFallback";
@@ -23,6 +25,7 @@ import { BackupExportPanel } from "./BackupExportPanel";
 import { ClearCounts } from "./ClearCounts";
 import { IntegrityNote } from "./IntegrityNote";
 import { EntityCheckboxes } from "./EntityCheckboxes";
+import { BackupDiff } from "./BackupDiff";
 import { useBackupExport, useConnectionCount } from "./useBackupExport";
 import { countLabel, ENTITY_KEYS, labels, type Counts, type EntityKey, type Selection } from "./backupEntities";
 
@@ -84,7 +87,6 @@ interface ImportPreviewActionsProps {
   newQuests: number;
   projectRecords: number;
   isImporting: boolean;
-  isChecking: boolean;
   verified: boolean;
   cancelRef: Ref<HTMLButtonElement>;
   importRef: Ref<HTMLButtonElement>;
@@ -92,7 +94,7 @@ interface ImportPreviewActionsProps {
   onImport: () => void;
 }
 
-function ImportPreviewActions({ newRecords, newTopicLinks, newQuests, projectRecords, selectedRecords, isImporting, isChecking, verified, cancelRef, importRef, onCancel, onImport }: ImportPreviewActionsProps) {
+function ImportPreviewActions({ newRecords, newTopicLinks, newQuests, projectRecords, selectedRecords, isImporting, verified, cancelRef, importRef, onCancel, onImport }: ImportPreviewActionsProps) {
   const hasNewData = newRecords + newTopicLinks + newQuests + projectRecords > 0;
   const importLabel = projectRecords > 0 ? "Import selected backup" : newRecords > 0
     ? `Import ${countLabel(newRecords, "new record", "new records")}`
@@ -109,7 +111,7 @@ function ImportPreviewActions({ newRecords, newTopicLinks, newQuests, projectRec
         {projectRecords > 0 && <p>Projects and Milestones are restored together. Existing records are checked when you import.</p>}
       </div>}
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-        <button ref={cancelRef} onClick={onCancel} disabled={isImporting || isChecking} className="min-h-10 rounded-control border border-border-moderate px-4 py-2 text-small font-medium text-text-primary hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50">Cancel without importing</button>
+        <button ref={cancelRef} onClick={onCancel} disabled={isImporting} className="min-h-10 rounded-control border border-border-moderate px-4 py-2 text-small font-medium text-text-primary hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50">Cancel without importing</button>
         {verified && hasNewData && <button ref={importRef} onClick={onImport} disabled={isImporting} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50">
           {isImporting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}
           {isImporting ? "Importing" : importLabel}
@@ -147,8 +149,10 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const fileInputRef = useRef<HTMLInputElement>(null);
   const healthSequence = useRef(0);
   const ownerGeneration = useRef(0);
+  // Bumped when the preview is replaced or dropped, so a late check is ignored.
+  const preflightSequence = useRef(0);
   const [health, setHealth] = useState<{ owner: string; summary?: BackupHealth; integrity?: BackupIntegrity; finding?: string; error?: string }>();
-  useLayoutEffect(() => { ++healthSequence.current; ++ownerGeneration.current; }, [user?.id]);
+  useLayoutEffect(() => { ++healthSequence.current; ++ownerGeneration.current; resetImportRef.current(); }, [user?.id]);
   const currentHealth = health?.owner === user?.id ? health : undefined;
   const [activeTab, setActiveTab] = useState("export");
   const backupExport = useBackupExport(partialTables, () => {
@@ -169,6 +173,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const importActionRef = useRef<HTMLButtonElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const importInFlight = useRef(false);
   const [isClearing, setIsClearing] = useState(false);
   const clearButtonRef = useRef<HTMLButtonElement>(null);
   const clearBackupInFlight = useRef(false);
@@ -183,7 +188,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const deletingAccount = useRef(false);
   const deletionConfirmed = useRef(false);
-  const [importResult, setImportResult] = useState<{ readonly imported: number; readonly skipped: number; readonly notRestored?: number; readonly connections?: number; readonly skippedConnections?: number } | null>(null);
+  const [importResult, setImportResult] = useState<(Extract<ImportDataResult, { success: true }> & { restoredAt: string; receipt: ReturnType<typeof buildRestoreReceipt> }) | null>(null);
   const [validationMessage, setValidationMessage] = useState("");
   const [error, setError] = useState<Error | null>(null);
 
@@ -212,7 +217,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const selectedChecks = backup ? getConflictChecks(backup).filter(check => importSelection[check.category]) : [];
   const unavailable = selectedChecks.filter(({ table, rows }) => rows.length > 0 && counts[table] == null);
   const verified = !isCheckingBackup && unavailable.length === 0 && (!backup || conflictPreview?.ownerId === user?.id);
-  const retryCategories = ENTITY_KEYS.filter(key => key === retryingCategory || unavailable.some(check => check.category === key));
+  const retryCategories = conflictPreview ? ENTITY_KEYS.filter(key => key === retryingCategory || unavailable.some(check => check.category === key)) : [];
   useLayoutEffect(() => {
     if (isCheckingBackup) return;
     const previous = retryToRestore.current;
@@ -256,33 +261,38 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const pairCount = (backup?.researchProjects?.length ?? 0) + (backup?.researchMilestones?.length ?? 0);
   const projectRecords = includeProjectRestore ? pairCount : 0;
   const hasNewData = newRecords + newTopicLinks + newQuests + projectRecords > 0;
-  const resetImport = () => { setIncludeProjectRestore(true); setBackup(null); setImportFile(null); setConflictPreview(null); setImportResult(null); if (fileInputRef.current) fileInputRef.current.value = ""; };
+  const resetImport = () => { ++preflightSequence.current; checkingBackup.current = false; setIsCheckingBackup(false); setRetryingCategory(null); setIncludeProjectRestore(true); setBackup(null); setImportFile(null); setConflictPreview(null); setImportResult(null); if (fileInputRef.current) fileInputRef.current.value = ""; };
+  const resetImportRef = useRef(resetImport);
+  resetImportRef.current = resetImport;
 
   const retryConflictChecks = async (category: EntityKey, trigger: HTMLButtonElement) => {
-    if (checkingBackup.current) return;
+    if (checkingBackup.current || importInFlight.current) return;
     const checks = unavailable.filter(check => check.category === category);
     if (checks.length === 0) return;
     checkingBackup.current = true;
+    const preflight = preflightSequence.current;
     setRetryingCategory(category);
     setIsCheckingBackup(true);
     try {
       const result = await readConflictCounts(checks, user?.id);
-      setConflictPreview({ ownerId: user?.id, counts: { ...counts, ...result } });
+      if (preflight === preflightSequence.current) setConflictPreview({ ownerId: user?.id, counts: { ...counts, ...result } });
     } finally {
-      retryToRestore.current = document.activeElement === trigger ? trigger : null;
-      checkingBackup.current = false;
-      setRetryingCategory(null);
-      setIsCheckingBackup(false);
+      if (preflight === preflightSequence.current) {
+        retryToRestore.current = document.activeElement === trigger ? trigger : null;
+        checkingBackup.current = false;
+        setRetryingCategory(null);
+        setIsCheckingBackup(false);
+      }
     }
   };
 
   const chooseBackupFile = () => {
-    if (!checkingBackup.current) fileInputRef.current?.click();
+    if (!checkingBackup.current && !importInFlight.current) fileInputRef.current?.click();
   };
 
   const inspectBackup = async (file: File, restorePreview: boolean) => {
     const owner = user?.id;
-    if (!owner || checkingBackup.current) return;
+    if (!owner || checkingBackup.current || importInFlight.current) return;
     const sequence = ++healthSequence.current;
     const generation = ownerGeneration.current;
     setHealth({ owner });
@@ -292,6 +302,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
       checkingBackup.current = true;
       setIsCheckingBackup(true);
     }
+    const preflight = preflightSequence.current;
     try {
       const parsed = await readBackupForPreview(file);
       const integrity = await checkBackupIntegrity(parsed);
@@ -302,25 +313,30 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
         return;
       }
       const selection = Object.fromEntries(ENTITY_KEYS.map(key => [key, (parsed[key] ?? []).length > 0])) as Selection;
-      const checks = getConflictChecks(parsed).filter(check => selection[check.category]);
-      const result = await readConflictCounts(checks, owner);
-      if (generation !== ownerGeneration.current) return;
-      const unavailable = Object.values(result).includes(null);
-      const duplicates = Object.values(result).reduce<number>((sum, count) => sum + (count ?? 0), 0);
-      const finding = unavailable ? "Some preview checks failed." : `Restore Preview: ${duplicates} matching records.`;
-      if (sequence === healthSequence.current) setHealth({ owner, summary: summarizeBackup(parsed), integrity, finding });
-      setConflictPreview({ ownerId: owner, counts: result });
+      const stale = () => generation !== ownerGeneration.current || preflight !== preflightSequence.current;
+      const report = (finding?: string) => {
+        if (sequence === healthSequence.current) setHealth({ owner, summary: summarizeBackup(parsed), integrity, finding });
+      };
+      if (stale()) return;
+      // The file is read on this device: show it before asking the workspace.
+      report();
       setImportIntegrity(integrity);
       setImportFile(file);
       setBackup(parsed);
       setImportSelection(selection);
+      const result = await readConflictCounts(getConflictChecks(parsed).filter(check => selection[check.category]), owner);
+      if (stale()) return;
+      const unavailable = Object.values(result).includes(null);
+      const duplicates = Object.values(result).reduce<number>((sum, count) => sum + (count ?? 0), 0);
+      report(unavailable ? "Some preview checks failed." : `Restore Preview: ${duplicates} matching records.`);
+      setConflictPreview({ ownerId: owner, counts: result });
     } catch (caught) {
       if (generation !== ownerGeneration.current) return;
       const message = caught instanceof SyntaxError ? "This file is not valid JSON." : (caught as Error).message;
       if (sequence === healthSequence.current) setHealth({ owner, error: message });
       if (restorePreview) setValidationMessage(message);
     } finally {
-      if (restorePreview) {
+      if (restorePreview && preflight === preflightSequence.current) {
         checkingBackup.current = false;
         setIsCheckingBackup(false);
       }
@@ -328,8 +344,9 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   };
 
   const handleImport = async () => {
-    if (!backup || !user?.id || !verified || checkingBackup.current || !hasNewData || isImporting || isClearing || clearBackupInFlight.current) return;
+    if (!backup || !user?.id || !verified || checkingBackup.current || !hasNewData || importInFlight.current || isClearing || clearBackupInFlight.current) return;
     const generation = ownerGeneration.current;
+    importInFlight.current = true;
     setValidationMessage("");
     setIsImporting(true);
     try {
@@ -338,15 +355,16 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
         payload.researchProjects = [];
         payload.researchMilestones = [];
       }
-      const result = await importData(new File([JSON.stringify(payload)], "import.json", { type: "application/json" }), user.id);
+      const result = await importBackup(payload, user.id);
       if (generation !== ownerGeneration.current) return;
       if (!result.success) {
         setValidationMessage(result.error ?? "Backup import failed.");
         return;
       }
       resetTopicsCache();
-      setImportResult(result);
-    } catch (caught) { setError(caught instanceof Error ? caught : new Error("Backup import failed.")); } finally { setIsImporting(false); }
+      const restoredAt = new Date().toISOString();
+      setImportResult({ ...result, restoredAt, receipt: buildRestoreReceipt(backup, result, restoredAt) });
+    } catch (caught) { setError(caught instanceof Error ? caught : new Error("Backup import failed.")); } finally { importInFlight.current = false; setIsImporting(false); }
   };
 
   const backupBeforeClear = async () => {
@@ -448,7 +466,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
     <Dialog.Overlay className="fixed inset-0 z-tooltip bg-overlay backdrop-blur-xs animate-in fade-in duration-fast" />
     <Dialog.Content ref={dialogContentRef} onInteractOutside={(event) => { if (showClearConfirm || showAccountConfirm) event.preventDefault(); }} onCloseAutoFocus={(event) => { if (!dialogContentRef.current) onCloseAutoFocus?.(event); }} className="fixed left-1/2 top-1/2 z-tooltip flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-surface border border-border-subtle bg-bg-surface shadow-lg outline-hidden animate-in zoom-in-95 duration-fast">
       <header className="flex items-start justify-between gap-4 border-b border-border-subtle bg-bg-elevated px-4 py-4 sm:px-6"><div className="flex min-w-0 items-center gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-info-bg text-info"><Database className="h-5 w-5" aria-hidden="true" /></div><div><Dialog.Title className="font-serif text-subtitle text-text-primary">Data Management</Dialog.Title><Dialog.Description className="text-small text-text-secondary">{isDemoMode ? "Create a backup, preview a restore, or clear this demo workspace." : "Create a backup or preview a restore."}</Dialog.Description></div></div><Dialog.Close asChild><button className="rounded-control p-2 text-text-secondary transition-colors hover:bg-bg-base hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus" aria-label="Close data management"><X className="h-5 w-5" aria-hidden="true" /></button></Dialog.Close></header>
-      <input ref={fileInputRef} type="file" tabIndex={-1} accept=".json,application/json" onChange={event => {
+      <input ref={fileInputRef} type="file" tabIndex={-1} accept=".json,application/json" disabled={isImporting} onChange={event => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = "";
         if (file) void inspectBackup(file, activeTab === "import");
@@ -460,8 +478,8 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
           </Tabs.Content>
           <Tabs.Content value="import" className="space-y-5 outline-hidden">
             <p role="alert" className="empty:sr-only text-small text-destructive">{validationMessage}</p>
-            {isCheckingBackup && <p role="status" className="text-small text-text-secondary">Checking the backup for matching records…</p>}
-            {!backup ? <div role="button" tabIndex={0} aria-disabled={isCheckingBackup} onClick={(event) => { if (event.target === event.currentTarget) chooseBackupFile(); }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); chooseBackupFile(); } }} onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)} onDrop={(event) => { event.preventDefault(); setIsDragging(false); const [file] = event.dataTransfer.files; if (file) void inspectBackup(file, true); }} aria-describedby="backup-upload-help" className={`flex min-h-72 flex-col items-center justify-center rounded-surface border-2 border-dashed p-6 text-center transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus ${isDragging ? "border-border-strong bg-bg-elevated" : "border-border-moderate bg-bg-base"}`}><Upload className="mb-4 h-8 w-8 text-text-secondary" aria-hidden="true" /><h3 className="font-serif text-subtitle text-text-primary">Upload Backup File</h3><p id="backup-upload-help" className="mt-2 max-w-md text-small text-text-secondary">Drag a ResearchQuest JSON backup here, or use the button below. Press Enter or Space when this area is focused to select a file.</p><button type="button" aria-disabled={isCheckingBackup} onClick={chooseBackupFile} className="mt-5 min-h-10 rounded-control border border-border-moderate bg-bg-surface px-4 py-2 text-small font-medium text-text-primary transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Select backup file</button></div> : <div className="space-y-5"><section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><div className="flex items-start justify-between gap-3"><div className="flex gap-3"><FileJson className="mt-0.5 h-5 w-5 shrink-0 text-info" aria-hidden="true" /><div><h3 className="text-small font-medium text-text-primary">{importFile?.name}</h3><p className="mt-1 text-caption text-text-secondary">Backup from {backup.metadata.timestamp ? new Date(backup.metadata.timestamp).toLocaleDateString() : "an unknown date"}</p></div></div><button onClick={resetImport} disabled={isCheckingBackup} className="text-caption font-medium text-text-secondary underline hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Remove</button></div></section>
+            {isCheckingBackup && <p role="status" className="text-small text-text-secondary">Checking the backup for matching records… Import stays blocked until this finishes.</p>}
+            {!backup ? <div role="button" tabIndex={0} aria-disabled={isCheckingBackup} onClick={(event) => { if (event.target === event.currentTarget) chooseBackupFile(); }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); chooseBackupFile(); } }} onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)} onDrop={(event) => { event.preventDefault(); setIsDragging(false); const [file] = event.dataTransfer.files; if (file) void inspectBackup(file, true); }} aria-describedby="backup-upload-help" className={`flex min-h-72 flex-col items-center justify-center rounded-surface border-2 border-dashed p-6 text-center transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus ${isDragging ? "border-border-strong bg-bg-elevated" : "border-border-moderate bg-bg-base"}`}><Upload className="mb-4 h-8 w-8 text-text-secondary" aria-hidden="true" /><h3 className="font-serif text-subtitle text-text-primary">Upload Backup File</h3><p id="backup-upload-help" className="mt-2 max-w-md text-small text-text-secondary">Drag a ResearchQuest JSON backup here, or use the button below. Press Enter or Space when this area is focused to select a file.</p><button type="button" aria-disabled={isCheckingBackup} onClick={chooseBackupFile} className="mt-5 min-h-10 rounded-control border border-border-moderate bg-bg-surface px-4 py-2 text-small font-medium text-text-primary transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Select backup file</button></div> : <div className="space-y-5"><section className="rounded-surface border border-border-subtle bg-bg-elevated p-4"><div className="flex items-start justify-between gap-3"><div className="flex gap-3"><FileJson className="mt-0.5 h-5 w-5 shrink-0 text-info" aria-hidden="true" /><div><h3 className="text-small font-medium text-text-primary">{importFile?.name}</h3><p className="mt-1 text-caption text-text-secondary">Backup from {backup.metadata.timestamp ? new Date(backup.metadata.timestamp).toLocaleDateString() : "an unknown date"} · format {String(backup.metadata.version)}</p></div></div><button disabled={isImporting} onClick={() => { if (!importInFlight.current) resetImport(); }} className="text-caption disabled:opacity-50 font-medium text-text-secondary underline hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Remove</button></div></section>
             {!importResult && importIntegrity === "mismatch" && <IntegrityNote result="mismatch" />}
             {!importResult && backup.metadata.consistency === "unverified" && (
               <p role="status" className="rounded-surface border border-warning bg-warning-bg p-4 text-small text-warning">
@@ -472,16 +490,17 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
               <p className="font-medium text-text-primary">What this backup contains</p>
               <ul className="mt-2 space-y-1 text-text-secondary">{ENTITY_KEYS.map((key) => <li key={key}>{labels[key]}: {manifestState(backup, key)}</li>)}</ul>
             </section>}
-            {importResult ? <section className="rounded-surface border border-success bg-success-bg p-4"><p className="text-small font-medium text-success">Import complete</p><p className="mt-1 text-small text-text-secondary">Added {countLabel(importResult.imported - (importResult.connections ?? 0), "record", "records")}{(importResult.connections ?? 0) > 0 && <> and {countLabel(importResult.connections ?? 0, "topic connection", "topic connections")}</>}. Skipped {countLabel(importResult.skipped, "record", "records")} with IDs already in use.</p>{(importResult.skippedConnections ?? 0) > 0 && <p role="status" className="mt-1 text-small text-text-primary">{countLabel(importResult.skippedConnections ?? 0, "topic connection was", "topic connections were")} skipped because a related record was not imported.</p>}{(importResult.notRestored ?? 0) > 0 && <p role="status" className="mt-1 text-small text-text-primary">{countLabel(importResult.notRestored ?? 0, "research goal was", "research goals were")} not restored.</p>}<div className="mt-4 flex justify-end"><button onClick={onClose} className="min-h-10 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Done</button></div></section> : <><section><h3 className="text-small font-medium text-text-primary">Import preview</h3><p className="mt-1 text-small text-text-secondary">Choose exactly what to add. {countLabel(selectedRecords + projectRecords, "record", "records")} selected.</p><div className="mt-3"><EntityCheckboxes counts={importCounts} selection={importSelection} suffix="found" onChange={(key, checked) => setImportSelection((current) => ({ ...current, [key]: checked }))} /></div>{pairCount > 0 && <label className="mt-3 flex items-center gap-3 text-small">
-              <input type="checkbox" checked={includeProjectRestore} onChange={(event) => setIncludeProjectRestore(event.target.checked)} />
+            {importResult ? <section className="rounded-surface border border-success bg-success-bg p-4"><p className="text-small font-medium text-success">Import complete</p><p className="mt-1 text-small text-text-secondary">Added {countLabel(importResult.imported - (importResult.connections ?? 0), "record", "records")}{(importResult.connections ?? 0) > 0 && <> and {countLabel(importResult.connections ?? 0, "topic connection", "topic connections")}</>}. Skipped {countLabel(importResult.skipped, "record", "records")} with IDs already in use.</p>{(importResult.skippedConnections ?? 0) > 0 && <p role="status" className="mt-1 text-small text-text-primary">{countLabel(importResult.skippedConnections ?? 0, "topic connection was", "topic connections were")} skipped because a related record was not imported.</p>}{(importResult.notRestored ?? 0) > 0 && <p role="status" className="mt-1 text-small text-text-primary">{countLabel(importResult.notRestored ?? 0, "research goal was", "research goals were")} not restored.</p>}<div className="mt-4 flex flex-wrap justify-end gap-3">{backup && <button type="button" onClick={() => downloadFile(JSON.stringify(importResult.receipt, null, 2), `researchquest_restore_receipt_${importResult.restoredAt.slice(0, 10)}.json`, "application/json")} className="min-h-10 rounded-control border border-border-moderate px-4 py-2 text-small font-medium text-text-primary hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Download receipt</button>}<button onClick={onClose} className="min-h-10 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">Done</button></div></section> : <><section><h3 className="text-small font-medium text-text-primary">Import preview</h3><p className="mt-1 text-small text-text-secondary">Choose exactly what to add. {countLabel(selectedRecords + projectRecords, "record", "records")} selected.</p><fieldset disabled={isImporting} className="mt-3"><EntityCheckboxes counts={importCounts} selection={importSelection} suffix="found" onChange={(key, checked) => { if (!importInFlight.current) setImportSelection((current) => ({ ...current, [key]: checked })); }} /></fieldset>{pairCount > 0 && <label className="mt-3 flex items-center gap-3 text-small">
+              <input type="checkbox" checked={includeProjectRestore} disabled={isImporting} onChange={(event) => { if (!importInFlight.current) setIncludeProjectRestore(event.target.checked); }} />
               Projects and Milestones ({countLabel(backup.researchProjects?.length ?? 0, "project", "projects")}, {countLabel(backup.researchMilestones?.length ?? 0, "milestone", "milestones")})
             </label>}</section><section className="rounded-surface border border-warning bg-warning-bg p-4"><div className="flex gap-3"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" /><div><p className="text-small font-medium text-warning">Conflict policy: preserve existing on conflict</p><p className="mt-1 text-small text-text-secondary">{verified && `${countLabel(skippedRecords, "matching-ID record", "matching-ID records")} will be skipped. `}Existing data is never replaced.</p>
+              {verified && skippedRecords > 0 && user && <BackupDiff key={`${preflightSequence.current}${JSON.stringify(importSelection)}`} ownerId={user.id} checks={selectedChecks.filter(({ table }) => ENTITY_KEYS.some((key) => tableForEntity(key) === table))} />}
               {verified && skippedUnlinkable > 0 && <p role="status" className="mt-1 text-small text-text-secondary">{countLabel(skippedUnlinkable, "topic connection", "topic connections")} will be skipped because a related note, paper, or idea is not being imported and is not already saved.</p>}
               {verified && skippedTopicLinks > 0 && <p className="mt-1 text-small text-text-secondary">{countLabel(skippedTopicLinks, "matching topic connection", "matching topic connections")} will also be skipped.</p>}
             </div></div></section>
             {retryCategories.length > 0 && (
               <section className="space-y-2 text-small text-text-secondary">
-                {!isCheckingBackup && <p role="alert">Matching record counts are unavailable for some selected categories. Retry the checks or deselect those categories to continue.</p>}
+                {!isCheckingBackup && <p role="alert">Import is blocked: matching record counts are unavailable for some selected categories. Reconnect and retry the checks, or deselect those categories.</p>}
                 <ul className="space-y-2">
                   {retryCategories.map(key => (
                     <li key={key}>
@@ -493,7 +512,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
                 </ul>
               </section>
             )}
-            <ImportPreviewActions newRecords={newRecords} newTopicLinks={newTopicLinks} newQuests={newQuests} projectRecords={projectRecords} selectedRecords={selectedRecords + projectRecords} isImporting={isImporting} isChecking={isCheckingBackup} verified={verified} cancelRef={cancelImportRef} importRef={importActionRef} onCancel={resetImport} onImport={handleImport} />
+            <ImportPreviewActions newRecords={newRecords} newTopicLinks={newTopicLinks} newQuests={newQuests} projectRecords={projectRecords} selectedRecords={selectedRecords + projectRecords} isImporting={isImporting} verified={verified} cancelRef={cancelImportRef} importRef={importActionRef} onCancel={() => { if (!importInFlight.current) resetImport(); }} onImport={handleImport} />
             </>}</div>}</Tabs.Content>
           <Tabs.Content value="health" className="space-y-3">
             <button type="button" onClick={chooseBackupFile} className="min-h-10 underline">Check a backup file</button>

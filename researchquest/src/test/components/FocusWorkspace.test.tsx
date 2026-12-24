@@ -325,6 +325,76 @@ describe("FocusWorkspace", () => {
     expect(showTimerCompleteNotification).toHaveBeenCalledOnce();
   });
 
+  it("keeps the target title out of the notification only while asked to", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    const toggle = screen.getByRole("button", { name: "Hide title in alerts" });
+    const finishRun = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+      await act(async () => {
+        vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
+      });
+      return JSON.stringify(vi.mocked(showTimerCompleteNotification).mock.lastCall);
+    };
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)).toContain('"hideNotificationTitle":true');
+    expect(await finishRun()).not.toContain("My Note");
+
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(await finishRun()).toContain("My Note");
+  });
+
+  it("gives one in-app finish signal with no sound, notification or XP", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    fireEvent.click(screen.getByRole("button", { name: "Sound on" }));
+    fireEvent.click(screen.getByRole("button", { name: "Notifications on" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Custom duration" }), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+    await act(async () => {
+      vi.advanceTimersByTime(3 * 60 * 1000);
+    });
+
+    expect(playTimerCompleteSound).not.toHaveBeenCalled();
+    expect(showTimerCompleteNotification).not.toHaveBeenCalled();
+    expect(awardXP).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+      "Focus session complete!",
+      { description: "You completed 1 minute of focus.", duration: 8000 },
+    );
+    expect(supabaseUpsert).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ duration_seconds: 60 }),
+      expect.anything(),
+    );
+    expect(screen.getByText("Session recorded")).toBeInTheDocument();
+  });
+
+  it("announces pause and resume, but not ticks or a second completion", async () => {
+    render(<FocusWorkspace userId={userId} />);
+    fireEvent.click(screen.getByText("My Note"));
+    const spoken = () =>
+      screen.queryAllByRole("status").map((node) => node.textContent).join("|");
+    const run = (seconds: number) =>
+      act(async () => {
+        vi.advanceTimersByTime(seconds * 1000);
+      });
+    fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+    await run(3);
+    expect(spoken()).not.toMatch(/\d\d:\d\d|Focus session/);
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(spoken()).toContain("Focus session paused");
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(spoken()).toContain("Focus session resumed");
+    await run(25 * 60);
+    // The toast is the completion announcement; no live region repeats it.
+    expect(spoken()).not.toMatch(/Focus session/);
+    expect(toast.success).toHaveBeenCalledOnce();
+  });
+
   it("remount mid-session resumes the live countdown from the deadline", async () => {
     const { unmount } = render(<FocusWorkspace userId={userId} />);
     fireEvent.click(screen.getByText("My Note"));

@@ -2,18 +2,14 @@ import { compareNewestLibraryRows } from "../../lib/libraryContinuation";
 import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Ref } from "react";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   Archive,
   ArrowUpDown,
-  Download,
-  FileJson,
   FileText,
   Loader2,
   Plus,
   Search,
-  Table,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -27,6 +23,7 @@ import {
   downloadFile,
 } from "../../utils/export";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
+import { CollectionExportMenu } from "../ui/CollectionExportMenu";
 import { ResumeDraftBanner } from "./ResumeDraftBanner";
 import { ListSkeleton } from "../ui/Skeleton";
 import { Button } from "../ui/button";
@@ -77,6 +74,8 @@ export interface NoteFocusRequest {
 
 const FOCUS_RETRY_FRAMES = 12;
 
+const countNotes = (count: number) => `${count} ${count === 1 ? "note" : "notes"}`;
+
 const titleCollator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 
 /** Orders by the title shown on the card, falling back to a stable id order for ties. */
@@ -119,6 +118,14 @@ export function NotesSidebar({
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [sortOption, setSortOption] = useState<SortOption>("updated_desc");
   const searchInputRef = useRef<HTMLInputElement>(null);
+  // Kept by id across search, tag and list-view changes; the list below the filters names every one.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set<string>());
+  const toggleSelected = useCallback((id: string) => setSelectedIds((current) => {
+    const next = new Set(current);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  }), []);
+  const selectedNotes = useMemo(() => notes.filter((note) => selectedIds.has(note.id)), [notes, selectedIds]);
   const parentRef = useRef<HTMLDivElement>(null);
 
   const clearTag = useCallback(() => setSelectedTag(null), []);
@@ -204,21 +211,22 @@ export function NotesSidebar({
     if (next !== current || pendingIndexRef.current !== null) focusNoteRow(next);
   };
 
-  const handleExport = (format: "markdown" | "csv" | "json") => {
-    if (filteredNotes.length === 0) {
+  const handleExport = (format: "markdown" | "csv" | "json", scope: number) => {
+    const exported = scope === 1 ? selectedNotes : filteredNotes;
+    if (exported.length === 0) {
       toast.error("No notes to export");
       return;
     }
 
     const timestamp = new Date().toISOString().split("T")[0];
     try {
-      const exportData = {
-        markdown: { content: convertNotesToMarkdown(filteredNotes), extension: "md", type: "text/markdown" },
-        csv: { content: convertNotesToCSV(filteredNotes), extension: "csv", type: "text/csv" },
-        json: { content: convertNotesToJSON(filteredNotes), extension: "json", type: "application/json" },
-      }[format];
-      downloadFile(exportData.content, `research-notes-${timestamp}.${exportData.extension}`, exportData.type);
-      toast.success(`Exported ${filteredNotes.length} notes as ${format.toUpperCase()}`);
+      const [convert, extension, type] = ({
+        markdown: [convertNotesToMarkdown, "md", "text/markdown"],
+        csv: [convertNotesToCSV, "csv", "text/csv"],
+        json: [convertNotesToJSON, "json", "application/json"],
+      } as const)[format];
+      downloadFile(convert(exported), `research-notes-${timestamp}.${extension}`, type);
+      toast.success(`Exported ${countNotes(exported.length)} as ${format.toUpperCase()}`);
     } catch (error) {
       logger.error("Export failed", error);
       toast.error("Failed to export notes");
@@ -232,20 +240,10 @@ export function NotesSidebar({
           <p aria-hidden="true" className="font-serif text-subtitle font-bold text-text-primary">Notes</p>
           <h2 className="sr-only">Notes list</h2>
           <div className="flex items-center gap-2">
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger asChild>
-                <Button type="button" variant="ghost" size="icon" title="Export notes" aria-label="Export notes">
-                  <Download className="h-4 w-4" aria-hidden="true" />
-                </Button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content className="z-dropdown min-w-[180px] rounded-surface border border-border-subtle bg-bg-surface p-1 shadow-md animate-in fade-in-0 zoom-in-95" align="start" sideOffset={4}>
-                  <ExportOption icon={FileText} label="Markdown (.md)" onSelect={() => handleExport("markdown")} />
-                  <ExportOption icon={Table} label="CSV (.csv)" onSelect={() => handleExport("csv")} />
-                  <ExportOption icon={FileJson} label="JSON (.json)" onSelect={() => handleExport("json")} />
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
+            <CollectionExportMenu iconLabel="Export notes"
+              {...(selectedNotes.length > 0 ? { scopes: [`Current results: ${countNotes(filteredNotes.length)}`, `Selected: ${countNotes(selectedNotes.length)}`] } : {})}
+              onExport={handleExport}
+            />
             <NewNoteMenu disabled={isCreating} onTemplate={onStartTemplate} onImport={onImportMarkdown} />
             <Button type="button" size="icon" onClick={onCreateNote} disabled={isCreating} aria-label={isCreating ? "Creating note" : "Create new note"}>
               {isCreating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
@@ -271,6 +269,7 @@ export function NotesSidebar({
             <ListViewButton active={listView === "archived"} onClick={() => setListView("archived")}>Archived ({archivedCount})</ListViewButton>
           </div>
           {allTags.length > 0 && <div className="flex flex-wrap gap-2 overflow-x-auto pb-1">{allTags.map((tag) => <button key={tag} type="button" onClick={() => setSelectedTag((current) => current === tag ? null : tag)} className={`min-h-11 min-w-11 shrink-0 rounded-control border px-2 py-1 text-caption font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus md:min-h-0 ${selectedTag === tag ? "border-primary-500 bg-primary-50 text-text-primary" : "border-border-subtle bg-bg-elevated text-text-secondary hover:border-border-moderate hover:text-text-primary"}`} aria-label={`Filter notes by tag ${tag}`} aria-pressed={selectedTag === tag}>#{tag}</button>)}</div>}
+          {selectedNotes.length > 0 && <SelectedNotes notes={selectedNotes} onToggle={toggleSelected} onClear={() => { setSelectedIds(new Set()); searchInputRef.current?.focus(); }} />}
         </div>
       </div>
 
@@ -287,7 +286,7 @@ export function NotesSidebar({
           <div role="list" aria-label="Note results" aria-describedby="notes-list-keys" onKeyDown={handleListKeyDown} style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: "relative" }}>
             {rowVirtualizer.getVirtualItems().map((virtualRow) => {
               const note = filteredNotes[virtualRow.index];
-              return note ? <div key={note.id} role="listitem" aria-posinset={virtualRow.index + 1} aria-setsize={filteredNotes.length} ref={rowVirtualizer.measureElement} data-index={virtualRow.index} style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }} className="border-b border-border-subtle"><NoteCard note={note} isSelected={selectedNote?.id === note.id} highlightQuery={searchQuery} onSelect={onSelectNote} onDelete={onDeleteNote} onArchive={onArchiveNote} onUnarchive={onUnarchiveNote} onDuplicate={onDuplicateNote} /></div> : null;
+              return note ? <div key={note.id} role="listitem" aria-posinset={virtualRow.index + 1} aria-setsize={filteredNotes.length} ref={rowVirtualizer.measureElement} data-index={virtualRow.index} style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }} className="border-b border-border-subtle"><NoteCard note={note} isSelected={selectedNote?.id === note.id} isChecked={selectedIds.has(note.id)} onToggleChecked={toggleSelected} highlightQuery={searchQuery} onSelect={onSelectNote} onDelete={onDeleteNote} onArchive={onArchiveNote} onUnarchive={onUnarchiveNote} onDuplicate={onDuplicateNote} /></div> : null;
             })}
           </div>
         )}
@@ -299,8 +298,21 @@ export function NotesSidebar({
   );
 }
 
-function ExportOption({ icon: Icon, label, onSelect }: { readonly icon: typeof FileText; readonly label: string; readonly onSelect: () => void }) {
-  return <DropdownMenu.Item onSelect={onSelect} className="flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-secondary outline-hidden transition-colors data-highlighted:bg-bg-elevated data-highlighted:text-text-primary"><Icon className="h-4 w-4" />{label}</DropdownMenu.Item>;
+/** Exactly what a selected export will hold, including notes the filters hide. */
+function SelectedNotes({ notes, onToggle, onClear }: { readonly notes: Note[]; readonly onToggle: (id: string) => void; readonly onClear: () => void }) {
+  return (
+    <div className="flex items-start justify-between gap-2 text-caption text-text-secondary">
+      <details className="min-w-0 flex-1">
+        <summary className="cursor-pointer py-1">{countNotes(notes.length)} selected for export</summary>
+        <ul aria-label="Selected notes" className="max-h-32 overflow-y-auto">
+          {notes.map((note) => (
+            <li key={note.id}><label className="flex items-center gap-2 py-1"><input type="checkbox" checked onChange={() => onToggle(note.id)} className="h-4 w-4 shrink-0" /><span className="truncate">{displayNoteTitle(note)}</span></label></li>
+          ))}
+        </ul>
+      </details>
+      <Button type="button" variant="ghost" size="sm" onClick={onClear}>Clear selection</Button>
+    </div>
+  );
 }
 
 function NotesEmptyState({ searchQuery, selectedTag, isCreating, onCreateNote, onClearTag }: { readonly searchQuery: string; readonly selectedTag: string | null; readonly isCreating: boolean; readonly onCreateNote: () => void; readonly onClearTag: () => void }) {

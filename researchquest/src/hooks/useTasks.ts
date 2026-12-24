@@ -28,10 +28,13 @@ import {
 import { afterGap, GAP_AWARE_CHANNEL } from "../lib/realtimeGap";
 import { preferNewerByUpdatedAt } from "../utils/collections";
 import { useAppStore } from "../store/appStore";
+import { hasSnapshot } from "../store/shellStore";
+import { abortable, checkRows, isValidRow, RowContractError, withDeadline } from "../lib/boundedRead";
+import { describeReadFailure } from "../lib/readFailure";
 import { completionActionDay, useTodayPlanStore } from "../store/todayPlanStore";
 import { useEntityCrud, awardXPAndNotify, type AppStoreState } from "./useEntityCrud";
 import { validTaskSubtasks } from "../utils/taskSubtasks";
-import { isRateLimitError, retryOnRateLimit } from "../lib/rateLimitRetry";
+import { retryOnRateLimit } from "../lib/rateLimitRetry";
 import type { Task } from "../types/database";
 
 export type { Task } from "../types/database";
@@ -69,6 +72,8 @@ function applyTasksRealtimePayload(payload: {
 }) {
   const setTasks = useAppStore.getState().setTasks;
   const previousTasks = useAppStore.getState().tasks;
+
+  if (payload.eventType !== "DELETE" && !isValidRow("tasks", payload.new)) return;
 
   if (payload.eventType === "INSERT") {
     const nextTask = payload.new as unknown as Task;
@@ -171,13 +176,14 @@ function releaseTasksRealtimeSubscription() {
  * began. `known` holds the ids shown then: one gone since was deleted, one new
  * since was created, and a newer or saving copy is kept.
  */
-function mergeTaskRead(rows: Task[], known: Set<string>, userId: string): Task[] {
+function mergeTaskRead(rows: Task[], known: Set<string>, userId: string, partial = false): Task[] {
   const current = useAppStore.getState().tasks.filter((task) => task.user_id === userId);
   const shown = new Set(current.map((task) => task.id));
   const read = new Set(rows.map((task) => task.id));
   return [
     ...preferNewerByUpdatedAt(rows.filter((task) => shown.has(task.id) || !known.has(task.id)), current),
-    ...current.filter((task) => !known.has(task.id) && !read.has(task.id)),
+    // A partial read cannot prove a deletion.
+    ...current.filter((task) => (partial || !known.has(task.id)) && !read.has(task.id)),
   ];
 }
 
@@ -310,7 +316,10 @@ export function useTasks(
     const request = ++taskRead.current;
     const isCurrent = () => request === taskRead.current;
     // A background reread must not swap a filled screen for a loading state.
-    if (initial || useAppStore.getState().tasks.length === 0) setGlobalTasksLoading(true);
+    const before = useAppStore.getState();
+    if (!hasSnapshot(before.dataSyncStatus.tasks) && (initial || before.tasks.length === 0)) {
+      setGlobalTasksLoading(true);
+    }
     setFetchError(null);
     useAppStore.getState().beginDataSync("tasks");
 
@@ -320,26 +329,30 @@ export function useTasks(
       // Read-through cache: render cached rows instantly while revalidating.
       try {
         const cached = initial ? await readListCache<Task>(cacheKey) : null;
-        if (cached && isCurrent()) {
-          setGlobalTasks(sortTasksByDueDate(cached.data));
+        // Rows already read from the server this session are at least as new.
+        if (cached && isCurrent() && !useAppStore.getState().dataSyncStatus.tasks?.checkedAt) {
+          const saved = cached.data.filter((task) => isValidRow("tasks", task));
+          setGlobalTasks(sortTasksByDueDate(mergeTaskRead(saved, new Set(), userId, true)));
           if (cached.stale) {
             markStaleKeys(cacheKey);
           } else {
             clearStaleKeys(cacheKey);
           }
+          useAppStore.getState().markDataCached("tasks");
+          if (!cached.data.length) setGlobalTasksLoading(false);
         }
       } catch {
         // Cache must never break list reads.
       }
 
       const direct = async (): Promise<Task[]> => {
-        const { data, error: fetchError } = await supabase
+        const { data, error: fetchError } = await withDeadline((signal) => abortable(supabase
           .from("tasks")
           .select("*")
           .eq("user_id", userId)
-          .order("due_date", { ascending: true, nullsFirst: false });
+          .order("due_date", { ascending: true, nullsFirst: false }), signal));
         if (fetchError) throw fetchError;
-        return (data || []) as Task[];
+        return checkRows<Task>("tasks", data || []);
       };
 
       const known = new Set(useAppStore.getState().tasks.map((task) => task.id));
@@ -352,13 +365,12 @@ export function useTasks(
       } catch (fetchError) {
         if (!isCurrent()) return;
         logger.error("Failed to fetch tasks", fetchError);
-        // Throttled while rows are already on screen: keep them and say so.
-        const message =
-          isRateLimitError(fetchError) && useAppStore.getState().tasks.length > 0
-            ? "Tasks may be out of date: the server is busy. Showing the last loaded tasks."
-            : "Failed to fetch tasks";
+        if (fetchError instanceof RowContractError) {
+          setGlobalTasks(sortTasksByDueDate(mergeTaskRead(fetchError.rows as Task[], known, userId, true)));
+        }
+        const [message, kind] = describeReadFailure("tasks", fetchError);
         setFetchError(message);
-        setDataSyncError("tasks", message);
+        setDataSyncError("tasks", message, kind);
         return;
       }
       if (!isCurrent()) return;
@@ -373,8 +385,9 @@ export function useTasks(
     } catch (fetchError) {
       if (!isCurrent()) return;
       logger.error("Failed to fetch tasks", fetchError);
-      setFetchError("Failed to fetch tasks");
-      setDataSyncError("tasks", "Failed to fetch tasks");
+      const [message, kind] = describeReadFailure("tasks", fetchError);
+      setFetchError(message);
+      setDataSyncError("tasks", message, kind);
     } finally {
       if (isCurrent()) setGlobalTasksLoading(false);
     }

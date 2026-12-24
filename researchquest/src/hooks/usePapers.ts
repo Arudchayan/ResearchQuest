@@ -21,6 +21,15 @@ import {
 import { normalizePaperWorkType } from "../utils/paperWorkType";
 import { displayAuthors } from "../utils/authorName";
 import { LOOKUP_UNAVAILABLE } from "../utils/paperLookupError";
+import {
+  cleanAccessLinks,
+  cleanLaterFields,
+  cleanLocator,
+  PAPER_DETAILS_UNAVAILABLE,
+  parseReadingPosition,
+  withoutLaterColumns,
+} from "../utils/paperFields";
+import { isMissingColumn } from "../store/topicKindStore";
 import { logger } from "../utils/logger";
 import { useAppStore } from "../store/appStore";
 import { completeOnboardingCreate } from "../store/onboardingTipsStore";
@@ -52,6 +61,7 @@ type PaperInsertPayload = Pick<Paper, "user_id" | "title" | "authors" | "status"
   Partial<
     Pick<
       Paper,
+      | "id"
       | "doi"
       | "source_url"
       | "abstract"
@@ -60,6 +70,13 @@ type PaperInsertPayload = Pick<Paper, "user_id" | "title" | "authors" | "status"
       | "venue"
       | "publisher"
       | "work_type"
+      | "volume"
+      | "issue"
+      | "pages"
+      | "citation_key"
+      | "reading_position"
+      | "captured_from"
+      | "access_links"
     >
   >;
 
@@ -281,6 +298,7 @@ function cleanPaperDraft(
   }
 
   applyBibliographicFields(paperData, cleanData);
+  Object.assign(cleanData, cleanLaterFields(paperData));
 
   if (
     paperData.topic_ids &&
@@ -364,9 +382,83 @@ const CREATE_FAIL_REASON_MESSAGE: Record<
   "doi-invalid": "Invalid DOI format. Expected e.g. 10.1038/nature12373.",
 };
 
+/** Why `createPapers` would refuse this draft, or null when it can be saved. */
+export function paperDraftProblem(draft: PaperDraft): string | null {
+  const cleaned = cleanPaperDraft(draft, "");
+  return cleaned.ok ? null : CREATE_FAIL_REASON_MESSAGE[cleaned.reason];
+}
+
+/** What happened to one draft of a batch. */
+export interface PaperRowResult {
+  outcome: "imported" | "existing" | "invalid" | "failed";
+  paperId?: string;
+}
+
+export interface CreatePapersOptions {
+  /** One id per draft, kept across retries so a committed row is never added twice. */
+  ids?: string[];
+  onRow?: (index: number, result: PaperRowResult) => void;
+}
+
+/**
+ * A failed batch saved nothing it reported. Adopt the rows that did commit,
+ * and when a row's own data was refused (SQLSTATE class 22 or 23) insert the
+ * rest one at a time so one bad row does not sink the others.
+ */
+async function recoverBatch(
+  payloads: PaperInsertPayload[],
+  badRow: boolean,
+  userId: string,
+): Promise<Paper[]> {
+  const saved: Paper[] = [];
+  const ids = payloads.flatMap((payload) => payload.id ?? []);
+  if (ids.length > 0) {
+    const found = await supabase
+      .from("papers")
+      .select()
+      .eq("user_id", userId)
+      .in("id", ids);
+    saved.push(...((found.data ?? []) as Paper[]));
+  }
+  if (!badRow) return saved;
+  for (const payload of payloads) {
+    if (saved.some((paper) => paper.id === payload.id)) continue;
+    const { data } = await insertPaper(payload);
+    if (data) saved.push(data as Paper);
+  }
+  return saved;
+}
+
+/**
+ * Run a write; a database without the later paper columns gets it again
+ * without them, and the reader is told when that dropped something.
+ */
+async function writePaperRows<R extends { error: { code?: string } | null }>(
+  rows: PaperInsertPayload[],
+  write: (rows: PaperInsertPayload[]) => PromiseLike<R>,
+): Promise<R> {
+  const result = await write(rows);
+  if (!isMissingColumn(result.error)) return result;
+  const stripped = rows.map(withoutLaterColumns);
+  if (!stripped.some(Boolean)) return result;
+  const retried = await write(stripped.map((item, i) => item?.row ?? rows[i]!));
+  if (!retried.error && stripped.some((item) => item?.lost)) {
+    toast.warning(`Saved without some details. ${PAPER_DETAILS_UNAVAILABLE}`);
+  }
+  return retried;
+}
+
+const insertPaper = (payload: PaperInsertPayload) =>
+  writePaperRows([payload], ([row]) => supabase.from("papers").insert(row!).select().single());
+
+/** `silent`: the caller reports the outcome itself (a change to many papers). */
+export interface PaperUpdateOptions {
+  silent?: boolean;
+}
+
 export function usePapers(userId: string | undefined) {
 
-  const crud = useEntityCrud<Paper, PaperDraft>({
+  const crud = useEntityCrud<Paper, PaperDraft, PaperUpdateOptions>({
     userId,
     items: selectPapers,
     setItems: selectSetPapers,
@@ -380,7 +472,7 @@ export function usePapers(userId: string | undefined) {
     updateReturnsData: true,
     clientAssignedId: true,
     resyncSelectedOnDeleteRevert: true,
-    onError: (op, err, setError, toastOptions) => {
+    onError: (op, err, setError, toastOptions, options) => {
       if (
         op === "create" &&
         err?.message === "This paper (DOI) is already in your library"
@@ -395,6 +487,7 @@ export function usePapers(userId: string | undefined) {
         toast.error(`Failed to add paper: ${message}`, { duration: 5000 });
       } else if (op === "update") {
         setError(err?.message ?? null);
+        if (options?.silent) return;
         if (err?.message === PAPER_DOI_ALREADY_IN_LIBRARY) {
           toast.warning(err.message);
         } else {
@@ -433,11 +526,7 @@ export function usePapers(userId: string | undefined) {
           };
         }
       }
-      const res = await supabase
-        .from("papers")
-        .insert(payload)
-        .select()
-        .single();
+      const res = await insertPaper(payload as PaperInsertPayload);
       return { data: res.data ?? null, error: res.error };
     },
     update: async (id, payload) => {
@@ -446,13 +535,26 @@ export function usePapers(userId: string | undefined) {
           return { data: null, error: { message: PAPER_DOI_ALREADY_IN_LIBRARY } };
         }
       }
-      const res = await supabase
-        .from("papers")
-        .update(payload as Paper)
-        .eq("id", id)
-        .eq("user_id", userId)
-        .select()
-        .single();
+      const write = (values: Partial<Paper>) =>
+        supabase
+          .from("papers")
+          .update(values as Paper)
+          .eq("id", id)
+          .eq("user_id", userId)
+          .select()
+          .single();
+      let res = await write(payload as Partial<Paper>);
+      if (isMissingColumn(res.error)) {
+        const rest = withoutLaterColumns(payload as Partial<Paper>);
+        if (rest && Object.keys(rest.row).length === 0) {
+          toast.error(PAPER_DETAILS_UNAVAILABLE);
+          return { data: null, error: res.error };
+        }
+        if (rest) {
+          res = await write(rest.row);
+          if (!res.error && rest.lost) toast.warning(`Saved without some details. ${PAPER_DETAILS_UNAVAILABLE}`);
+        }
+      }
       return { data: res.data ?? null, error: res.error };
     },
     prepareUpdate: (current, updates, fail) => {
@@ -470,6 +572,22 @@ export function usePapers(userId: string | undefined) {
       }
 
       const sanitized: Partial<Paper> = { ...updates };
+      // Where a record came from is set once, when it is captured.
+      delete sanitized.captured_from;
+      for (const field of ["volume", "issue", "pages"] as const) {
+        if (sanitized[field] !== undefined) sanitized[field] = cleanLocator(sanitized[field]) ?? null;
+      }
+      if (sanitized.access_links !== undefined) {
+        sanitized.access_links = cleanAccessLinks(sanitized.access_links);
+      }
+      if (sanitized.reading_position !== undefined) {
+        const position = parseReadingPosition(sanitized.reading_position ?? "");
+        if (position === undefined) {
+          fail("Enter a page, such as 14 of 32, or a percentage, such as 45%.");
+          return null;
+        }
+        sanitized.reading_position = position;
+      }
       if (sanitized.doi !== undefined) {
         const raw = (sanitized.doi ?? "").trim();
         if (!raw) {
@@ -510,13 +628,14 @@ export function usePapers(userId: string | undefined) {
     afterCreate: (uid, paper) => {
       void createReadingTaskForPaper(uid, paper);
     },
-    afterUpdateSuccess: (uid, payload) => {
+    afterUpdateSuccess: (uid, payload, _before, options) => {
       if (payload.status) {
-        toast.success(`Paper marked as ${payload.status}`);
+        if (!options?.silent) toast.success(`Paper marked as ${payload.status}`);
         awardXPAndNotify(
           uid,
           XP_REWARDS.UPDATE_PAPER_STATUS,
           "update_paper_status",
+          options?.silent,
         );
       }
     },
@@ -571,7 +690,10 @@ export function usePapers(userId: string | undefined) {
   );
 
   const createPapers = useCallback(
-    async (papersData: PaperDraft[]): Promise<Paper[]> => {
+    async (
+      papersData: PaperDraft[],
+      { ids, onRow }: CreatePapersOptions = {},
+    ): Promise<Paper[]> => {
       if (!userId) {
         setError("User not authenticated");
         toast.error("You must be logged in to add papers");
@@ -582,14 +704,23 @@ export function usePapers(userId: string | undefined) {
       let skippedCount = 0;
       let urlDroppedCount = 0;
 
-      for (const paperData of papersData) {
+      const inputIndex = new Map<PaperInsertPayload, number>();
+      const report = (payload: PaperInsertPayload, result: PaperRowResult) =>
+        onRow?.(inputIndex.get(payload)!, result);
+
+      for (const [index, paperData] of papersData.entries()) {
         const cleaned = cleanPaperDraft(paperData, userId);
         if (!cleaned.ok) {
           skippedCount++;
+          onRow?.(index, { outcome: "invalid" });
           continue;
         }
         if (cleaned.urlDropped) urlDroppedCount++;
-        validPapers.push(cleaned.payload);
+        const payload = ids?.[index]
+          ? { ...cleaned.payload, id: ids[index] }
+          : cleaned.payload;
+        inputIndex.set(payload, index);
+        validPapers.push(payload);
       }
 
       if (validPapers.length === 0) {
@@ -627,6 +758,10 @@ export function usePapers(userId: string | undefined) {
             (seenFinal.has(normalized) || existingDois.has(normalized))
           ) {
             duplicateCount++;
+            report(paper, {
+              outcome: "existing",
+              paperId: findLibraryPaperByDoi(useAppStore.getState().papers, normalized)?.id,
+            });
             continue;
           }
           if (normalized) seenFinal.add(normalized);
@@ -642,13 +777,29 @@ export function usePapers(userId: string | undefined) {
       }
 
       // Batch insert using Supabase
-      const { data, error: createError } = await supabase
-        .from("papers")
-        .insert(validPapers)
-        .select();
+      const batch = await writePaperRows(validPapers, (rows) =>
+        supabase.from("papers").insert(rows).select(),
+      );
+      const createError = batch.error;
+      let data = (batch.data ?? []) as Paper[];
 
       if (createError) {
         logger.error("Failed to insert papers batch", createError);
+        data = await recoverBatch(validPapers, /^2[23]/.test(createError.code ?? ""), userId);
+      }
+
+      let failedCount = 0;
+      for (const [position, payload] of validPapers.entries()) {
+        // Rows come back in insert order; an assigned id settles it after a recovery.
+        const saved = payload.id
+          ? (data.find((paper) => paper.id === payload.id) ??
+            (createError ? undefined : data[position]))
+          : data[position];
+        if (!saved) failedCount++;
+        report(payload, saved ? { outcome: "imported", paperId: saved.id } : { outcome: "failed" });
+      }
+
+      if (createError && data.length === 0) {
         const errorMessage =
           createError.message ||
           (createError.code
@@ -662,7 +813,7 @@ export function usePapers(userId: string | undefined) {
       // Single merged toast: saved count plus every skip kind (invalid
       // entries, dropped unsafe source links, duplicates). No warning fires
       // on the DB-error path above.
-      if (skippedCount > 0 || urlDroppedCount > 0 || duplicateCount > 0) {
+      if (skippedCount > 0 || urlDroppedCount > 0 || duplicateCount > 0 || (createError && failedCount > 0)) {
         const parts: string[] = [];
         if (skippedCount > 0) parts.push(`${skippedCount} invalid skipped`);
         if (urlDroppedCount > 0) {
@@ -675,6 +826,7 @@ export function usePapers(userId: string | undefined) {
             `${duplicateCount} duplicate${duplicateCount === 1 ? "" : "s"} skipped`,
           );
         }
+        if (createError && failedCount > 0) parts.push(`${failedCount} failed`);
         const noun = data.length === 1 ? "paper" : "papers";
         toast.warning(`Saved ${data.length} ${noun}; ${parts.join("; ")}.`);
       } else {

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test("Back and Forward restore the main scroll position of each history entry", async ({ page, context }) => {
-  await page.setViewportSize({ width: 1280, height: 560 });
+  await page.setViewportSize({ width: 1280, height: 480 });
   await enableDemoMode(context);
   await context.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1"
     ? route.continue() : route.abort());

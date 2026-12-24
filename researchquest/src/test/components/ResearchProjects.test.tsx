@@ -8,7 +8,7 @@ const { projects, milestones, canRename, rename, lib, toastSuccess, mode } = vi.
   lib: {
     setDemoProjectBrief: vi.fn(),
     createResearchProject: vi.fn(), deleteResearchProject: vi.fn(), restoreResearchProject: vi.fn(),
-    createProjectMilestone: vi.fn(), setMilestoneCompleted: vi.fn(),
+    createProjectMilestone: vi.fn(), setMilestoneCompleted: vi.fn(), setDemoProjectDates: vi.fn(),
     deleteProjectMilestone: vi.fn(), restoreProjectMilestone: vi.fn(),
   },
 }));
@@ -183,6 +183,45 @@ const milestone = (id: string, title: string, completed: boolean, created_at: st
 describe("Project and milestone editing", () => {
   beforeEach(() => canRename.mockReturnValue(true));
 
+  it.each(["saved", "failed", "no new focus", "left then blurred"] as const)(
+    "restores date-form focus only when appropriate after a delayed save (%s)",
+    async (result) => {
+      mode.demo = true;
+      projects.mockResolvedValue({ rows: [project("one", "Thesis")], more: false });
+      milestones.mockResolvedValue({ rows: [], more: false });
+      let resolveSave!: () => void;
+      let rejectSave!: (error: Error) => void;
+      lib.setDemoProjectDates.mockReturnValue(new Promise<void>((resolve, reject) => {
+        resolveSave = resolve;
+        rejectSave = reject;
+      }));
+
+      render(<ResearchProjects owner="owner" />);
+      openProjects();
+      const picker = await screen.findByRole("combobox", { name: "Research project" });
+      fireEvent.change(picker, { target: { value: "one" } });
+      const start = await screen.findByLabelText("Start date");
+      const target = screen.getByLabelText("Target date");
+      fireEvent.change(target, { target: { value: "2027-03-15" } });
+      const save = screen.getByRole("button", { name: "Save dates" });
+      save.focus();
+      fireEvent.click(save);
+      expect(lib.setDemoProjectDates).toHaveBeenCalledTimes(1);
+      if (result !== "no new focus") picker.focus();
+      if (result === "left then blurred") picker.blur();
+      await act(async () => {
+        if (result === "failed") rejectSave(new Error("Save failed"));
+        else resolveSave();
+      });
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const focus = result === "no new focus" ? start : result === "left then blurred" ? document.body : picker;
+      expect(document.activeElement).toBe(focus);
+      expect(target).toHaveValue("2027-03-15");
+      const message = result === "failed" ? "Save failed" : "Project dates saved.";
+      expect(screen.getByText(message)).toBeVisible();
+    },
+  );
+
   it("adds a project and selects it", async () => {
     projects.mockResolvedValueOnce({ rows: [], more: false })
       .mockResolvedValueOnce({ rows: [project("new", "Grant")], more: false });
@@ -347,7 +386,7 @@ describe("Project and milestone editing", () => {
 });
 
 describe("demo project note save focus", () => {
-  it.each(["success", "failure", "leave to body", "leave to body on error", "stay"] as const)("preserves the user's next focus during a delayed save (%s)", async (result) => {
+  async function beginBriefSave() {
     mode.demo = true;
     projects.mockResolvedValue({ rows: [project("one", "Thesis")], more: false });
     milestones.mockResolvedValue({ rows: [], more: false });
@@ -371,18 +410,32 @@ describe("demo project note save focus", () => {
     expect(save).toHaveFocus();
     fireEvent.click(save);
     expect(lib.setDemoProjectBrief).toHaveBeenCalledTimes(1);
-    const leavesToBody = result.startsWith("leave to body");
-    const rejected = result === "failure" || result === "leave to body on error";
+    return { picker, brief, finish, fail };
+  }
+
+  it.each(["success", "failure", "stay"] as const)("preserves the user's next focus during a delayed save (%s)", async (result) => {
+    const { picker, brief, finish, fail } = await beginBriefSave();
+    const rejected = result === "failure";
     if (result !== "stay") picker.focus();
-    if (leavesToBody) {
-      picker.blur();
-      expect(document.body).toHaveFocus();
-    }
     await act(async () => {
       if (rejected) fail(new Error("Brief save failed"));
       else finish("Draft");
     });
     expect(screen.getByText(rejected ? "Brief save failed" : "Project brief saved.")).toBeVisible();
-    expect(result === "stay" ? brief : leavesToBody ? document.body : picker).toHaveFocus();
+    expect(result === "stay" ? brief : picker).toHaveFocus();
+  });
+
+  it.each(["success", "failure"] as const)("preserves deliberately moved body focus during a delayed save (%s)", async (result) => {
+    const { picker, finish, fail } = await beginBriefSave();
+    picker.focus();
+    picker.blur();
+    expect(document.body).toHaveFocus();
+    const rejected = result === "failure";
+    await act(async () => {
+      if (rejected) fail(new Error("Brief save failed"));
+      else finish("Draft");
+    });
+    expect(screen.getByText(rejected ? "Brief save failed" : "Project brief saved.")).toBeVisible();
+    expect(document.body).toHaveFocus();
   });
 });

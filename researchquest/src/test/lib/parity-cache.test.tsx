@@ -76,12 +76,12 @@ describe("idbCache list cache (item 48)", () => {
 
 describe("StaleBanner (item 48)", () => {
   it("is hidden when no stale data is shown", () => {
-    render(<StaleBanner />);
+    render(<StaleBanner currentView="notes" />);
     expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("shows while stale data renders and hides after revalidation", () => {
-    render(<StaleBanner />);
+    render(<StaleBanner currentView="notes" />);
     act(() => {
       markStaleKeys(KEY);
     });
