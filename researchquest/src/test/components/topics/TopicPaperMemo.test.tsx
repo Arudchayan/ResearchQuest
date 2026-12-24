@@ -15,7 +15,7 @@ vi.mock("../../../lib/topicConnectedWork", () => ({
   PAPER_ROLE_LABELS: {},
   connectedItemTitle: (_kind: string, paper: Paper) => paper.title,
   isPaperRole: () => false,
-  matchesConnectedQuery: () => true,
+  matchesConnectedQuery: (_kind: string, paper: Paper, query: string) => paper.title.toLowerCase().includes(query.trim().toLowerCase()),
 }));
 
 function fixture() {
@@ -137,6 +137,33 @@ describe("Topic paper rationale save ownership", () => {
     await f.settle(2, true);
     expect(f.a.queryByRole("textbox")).not.toBeInTheDocument();
     expect(f.a.getByRole("button", { name: "Edit rationale" })).toHaveFocus();
+  });
+
+  it("retains same-paper in-flight ownership across search hide and reveal", async () => {
+    const f = fixture();
+    f.open(f.a);
+    f.change(f.a, "Held A");
+    fireEvent.click(f.save(f.a));
+    const search = screen.getByRole("searchbox", { name: "Search connected work" });
+    fireEvent.change(search, { target: { value: "Paper B" } });
+    expect(screen.queryByText("Paper A")).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "" } });
+    // Search removed the previous DOM row; use the newly mounted one.
+    const row = within(screen.getByText("Paper A").closest("li")!);
+    f.open(row);
+    f.change(row, "New A");
+    const save = f.save(row);
+    save.focus();
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(save);
+    expect(f.onSaveMemo).toHaveBeenCalledTimes(1);
+    await f.settle(0, true);
+    expect(f.input(row)).toHaveValue("New A");
+    expect(save).toHaveFocus();
+    expect(save).toHaveAttribute("aria-disabled", "false");
+    fireEvent.click(save);
+    expect(f.onSaveMemo).toHaveBeenLastCalledWith("a", "New A");
+    await f.settle(1, true);
   });
 
   it("keeps independent paper rows and newer outside focus separate", async () => {

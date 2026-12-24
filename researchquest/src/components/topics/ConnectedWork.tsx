@@ -139,15 +139,16 @@ function PaperMemo({
   title,
   titleId,
   memo,
+  saving,
   onSave,
 }: {
   title: string;
   titleId: string;
   memo: string | undefined;
+  saving: boolean;
   onSave: (memo: string | null) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const currentDraft = useRef<string | null>(null);
   const revision = useRef(0);
   const pending = useRef(false);
@@ -172,18 +173,16 @@ function PaperMemo({
   }, [draft]);
 
   const save = async () => {
-    if (pending.current || currentDraft.current === null) return;
+    if (saving || pending.current || currentDraft.current === null) return;
     const submitted = currentDraft.current.trim() || null;
     const submittedRevision = revision.current;
     pending.current = true;
-    setSaving(true);
     try {
       if (await onSave(submitted) && revision.current === submittedRevision) closeDraft();
     } catch {
       // A rejected save is still retryable; keep the latest draft.
     } finally {
       pending.current = false;
-      setSaving(false);
     }
   };
   return (
@@ -233,9 +232,10 @@ interface RowProps extends Pick<Actions, "onOpen" | "onOpenNote" | "onRemove" | 
   /** Undefined before pins and rationales can be stored. */
   pinsFull: boolean | undefined;
   referencedBy: PaperReference[] | null;
+  savingMemo: boolean;
 }
 
-function ConnectedRow({ kind, item, meta, pinsFull, referencedBy, onOpen, onOpenNote, onRemove, onSetRole, onSaveMemo, onPin }: RowProps) {
+function ConnectedRow({ kind, item, meta, pinsFull, referencedBy, savingMemo, onOpen, onOpenNote, onRemove, onSetRole, onSaveMemo, onPin }: RowProps) {
   const role = meta?.role ?? null;
   const pinned = Boolean(meta?.pinnedAt);
   const title = connectedItemTitle(kind, item);
@@ -277,7 +277,7 @@ function ConnectedRow({ kind, item, meta, pinsFull, referencedBy, onOpen, onOpen
         </button>
       </div>
       {kind === "papers" && pinsFull !== undefined && (
-        <PaperMemo title={title} titleId={titleId} memo={meta?.memo} onSave={(memo) => onSaveMemo(item.id, memo)} />
+        <PaperMemo title={title} titleId={titleId} memo={meta?.memo} saving={savingMemo} onSave={(memo) => onSaveMemo(item.id, memo)} />
       )}
       {referencedBy && <PaperReferences referencedBy={referencedBy} onOpenNote={onOpenNote} />}
     </li>
@@ -295,6 +295,7 @@ interface SectionProps extends Actions {
   query: string;
   expanded: boolean;
   references: PaperReferenceState;
+  savingMemoIds: ReadonlySet<string>;
   onToggleExpanded: (expanded: boolean) => void;
 }
 
@@ -396,6 +397,7 @@ function CategoryBody(props: SectionProps) {
           onRemove={props.onRemove}
           onSetRole={props.onSetRole}
           onSaveMemo={props.onSaveMemo}
+          savingMemo={props.savingMemoIds.has(item.id)}
           onPin={props.onPin}
         />
       ))}
@@ -496,6 +498,21 @@ function CategorySection(props: SectionProps) {
 export function ConnectedWork({ state, recordedCounts, references, loading, onRefresh, initialExpanded, onExpandedChange, ...actions }: Props) {
   const { onLoadAll } = actions;
   const [query, setQuery] = useState("");
+  // A row may temporarily unmount when searching, collapsing, or refreshing.
+  // Keep its write lock in the connected-work scope, keyed per paper.
+  const memoFlights = useRef(new Set<string>());
+  const [savingMemoIds, setSavingMemoIds] = useState<ReadonlySet<string>>(() => new Set());
+  const saveMemo = async (paperId: string, value: string | null) => {
+    if (memoFlights.current.has(paperId)) return false;
+    memoFlights.current.add(paperId);
+    setSavingMemoIds(new Set(memoFlights.current));
+    try {
+      return await actions.onSaveMemo(paperId, value);
+    } finally {
+      memoFlights.current.delete(paperId);
+      setSavingMemoIds(new Set(memoFlights.current));
+    }
+  };
   const [expanded, setExpanded] = useState<Record<ConnectedKind, boolean>>(() => ({
     notes: Boolean(initialExpanded?.notes),
     papers: Boolean(initialExpanded?.papers),
@@ -571,6 +588,8 @@ export function ConnectedWork({ state, recordedCounts, references, loading, onRe
           <CategorySection
             key={kind}
             {...actions}
+            onSaveMemo={saveMemo}
+            savingMemoIds={savingMemoIds}
             kind={kind}
             label={label}
             icon={icon}
