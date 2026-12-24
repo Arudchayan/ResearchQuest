@@ -208,6 +208,29 @@ function Milestones({ owner, project, editable }: { owner: string; project: stri
     editable={editable} />;
 }
 
+function pickerLabels(rows: readonly ResearchProject[]): Map<string, string> {
+  const counts = new Map<string, number>();
+  const seen = new Map<string, number>();
+  const key = (name: string) => name.trim().toLowerCase();
+  for (const row of rows) {
+    const name = key(row.name);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const used = new Set(counts.keys());
+  return new Map<string, string>(rows.map(row => {
+    const name = key(row.name);
+    if (counts.get(name) === 1) return [row.id, row.name];
+    const position = (seen.get(name) ?? 0) + 1;
+    seen.set(name, position);
+    const status = isProjectStatus(row.status) ? projectStatusLabels[row.status] : "Status unavailable";
+    const proposed = `${row.name} (${status}, ${position})`;
+    let label = proposed;
+    for (let suffix = 2; used.has(key(label)); suffix++) label = `${proposed} (${suffix})`;
+    used.add(key(label));
+    return [row.id, label];
+  }));
+}
+
 type ProjectStatus = keyof typeof projectStatusLabels;
 
 function ProjectStatusEditor({ owner, project, onSaved }: {
@@ -465,6 +488,7 @@ function ProjectList({ owner }: { owner: string }) {
     (!statusFilter || item.status === statusFilter) && (!query || item.name.toLowerCase().includes(query)),
   );
   const keepOpen = project && !filtered.includes(project);
+  const labels = pickerLabels(rows);
   return <>
     {rows.length ? <>
       {isDemoMode && <>
@@ -484,9 +508,9 @@ function ProjectList({ owner }: { owner: string }) {
       <select ref={projectPicker} id={projectLabel} className="w-full rounded-control border border-border-moderate bg-bg-surface px-2 py-1"
         value={project?.id ?? ""} onChange={(event) => setSelected(event.target.value)}>
         <option value="">Choose a project</option>
-        {filtered.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        {filtered.map((item) => <option key={item.id} value={item.id}>{labels.get(item.id)}</option>)}
         {keepOpen && <optgroup label="Open project outside the filter">
-          <option value={project.id}>{project.name}</option>
+          <option value={project.id}>{labels.get(project.id)}</option>
         </optgroup>}
       </select>
       {more && <p>Showing the first {rows.length} projects by name.</p>}

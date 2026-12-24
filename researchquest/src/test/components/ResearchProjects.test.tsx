@@ -102,6 +102,43 @@ describe("Research Projects first slice", () => {
   });
 });
 
+describe("Project picker labels", () => {
+  async function openPicker(demo: boolean) {
+    mode.demo = demo;
+    projects.mockResolvedValue({ rows: [
+      project("one", "Thesis"), { ...project("two", "Thesis"), status: "archived" },
+      project("three", "Grant"), project("four", "Thesis (Active, 1)"),
+      project("five", "Thesis (Active, 1) (2)"),
+    ], more: false });
+    milestones.mockResolvedValue({ rows: [], more: false });
+    render(<ResearchProjects owner="owner" />);
+    openProjects();
+    return screen.findByRole("combobox", { name: "Research project" });
+  }
+
+  it.each([false, true])("distinguishes same-name projects without altering selected IDs (demo=%s)", async (demo) => {
+    const picker = await openPicker(demo);
+    expect(screen.getByRole("option", { name: "Thesis (Active, 1) (3)", exact: true })).toHaveValue("one");
+    expect(screen.getByRole("option", { name: "Thesis (Active, 1)", exact: true })).toHaveValue("four");
+    expect(screen.getByRole("option", { name: "Thesis (Active, 1) (2)", exact: true })).toHaveValue("five");
+    expect(screen.getByRole("option", { name: "Thesis (Archived, 2)" })).toHaveValue("two");
+    expect(screen.getByRole("option", { name: "Grant" })).toHaveValue("three");
+    fireEvent.change(picker, { target: { value: "two" } });
+    expect(await screen.findByRole("heading", { name: "Thesis", exact: true })).toBeVisible();
+    await waitFor(() => expect(milestones).toHaveBeenCalledWith("owner", "two"));
+  });
+
+  it("keeps the distinct label and selected ID outside the demo status filter", async () => {
+    const picker = await openPicker(true);
+    fireEvent.change(picker, { target: { value: "two" } });
+    expect(await screen.findByRole("heading", { name: "Thesis", exact: true })).toBeVisible();
+    await waitFor(() => expect(milestones).toHaveBeenCalledWith("owner", "two"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Filter projects by status" }), { target: { value: "active" } });
+    expect(screen.getByRole("option", { name: "Thesis (Archived, 2)" })).toBeInTheDocument();
+    expect(picker).toHaveValue("two");
+  });
+});
+
 describe("Project rename", () => {
   it("keeps the draft on failure, skips a no-op and refreshes after one successful retry", async () => {
     canRename.mockReturnValue(true);
