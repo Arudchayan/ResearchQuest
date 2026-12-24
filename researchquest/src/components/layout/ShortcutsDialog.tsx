@@ -1,7 +1,7 @@
 import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X, Keyboard } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useAppStore } from "../../store/appStore";
 import type { AppView } from "../../lib/router";
 import { navigateToView } from "../../lib/softNavigation";
@@ -85,13 +85,29 @@ const SHORTCUTS: ShortcutSection[] = [
 export function ShortcutsDialog() {
   const { remember, restore } = useDialogFocusReturn();
   const [open, setOpen] = useState(false);
+  // The document listener must see an open/close immediately, even when
+  // another keydown arrives before React commits the modal.
+  const openRef = useRef(false);
+  const changeOpen = useCallback((next: boolean) => {
+    openRef.current = next;
+    setOpen(next);
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Leave composing text (including the legacy IME keycode), AltGr,
+      // repeats and events already consumed by an editor to their owner.
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 ||
+          e.repeat || e.getModifierState("AltGraph")) return;
       const isMod = e.metaKey || e.ctrlKey;
+      const isHelp = e.key === "?" && !isMod && !e.altKey;
 
-      // Global Navigation (Mod+Alt+1-6)
-      if (isMod && e.altKey) {
+      // While help is open, only its own deliberate toggle belongs here.
+      // Radix retains Escape, focus trapping and close/focus restoration.
+      if (openRef.current && !isHelp) return;
+
+      // Global Navigation (Mod+Alt+1-8)
+      if (isMod && e.altKey && !e.shiftKey) {
         const destination = NAVIGATION_SHORTCUTS[e.key];
 
         if (destination) {
@@ -142,17 +158,17 @@ export function ShortcutsDialog() {
         }
       }
 
-      if (e.key === "?" && e.shiftKey) {
+      if (isHelp) {
         e.preventDefault();
-        if (!open) remember();
-        setOpen(!open);
+        if (!openRef.current) remember();
+        changeOpen(!openRef.current);
       }
     };
 
     const handleCustomEvent = (event: Event) => {
-      if (open) return;
+      if (openRef.current) return;
       remember(event instanceof CustomEvent && event.detail instanceof HTMLElement ? event.detail : document.activeElement);
-      setOpen(true);
+      changeOpen(true);
     };
 
     document.addEventListener("keydown", handleKeyDown);
@@ -162,10 +178,10 @@ export function ShortcutsDialog() {
       document.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("open-shortcuts-help", handleCustomEvent);
     };
-  }, [open, remember]);
+  }, [changeOpen, remember]);
 
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root open={open} onOpenChange={changeOpen}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 animate-fade-in" />
         <Dialog.Content
