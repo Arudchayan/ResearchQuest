@@ -76,6 +76,7 @@ import {
 } from "../../store/focusTimerStore";
 import { saveFocusRecording, useFocusRecording, type FocusSessionRow } from "./focusRecording";
 import { FocusTargetAside } from "./FocusTargetAside";
+import { FocusHistoryExport } from "./FocusHistoryExport";
 import { FocusStatusAnnouncer } from "./FocusStatusAnnouncer";
 import { useChooseTarget } from "./useChooseTarget";
 import { isArchivedNote } from "../../utils/noteArchive";
@@ -915,6 +916,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
         }
         description="Choose a target, set a timer, and mark the task done when you finish."
       />
+      <FocusHistoryExport key={userId ?? "anonymous"} owner={userId} />
 
       <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-6">
