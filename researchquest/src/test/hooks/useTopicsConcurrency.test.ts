@@ -179,4 +179,62 @@ describe("useTopics concurrent link and quest writes", () => {
     }
   });
 
+  it("a retired matrix-link receipt cannot start a junction or apply a held result's client side effects", async () => {
+    vi.mocked(awardXP).mockClear();
+    const { result } = renderHook(() => useTopics(DEMO_USER_ID, { owner: false }));
+    let allowed = false;
+    const guard = () => allowed;
+    await act(async () => {
+      expect(await result.current.attachTopicToEntity(TOPIC, "n-retired", "note", guard)).toBe(false);
+    });
+    expect(await rows("topic_notes")).toHaveLength(0);
+
+    let release = () => {};
+    let committed = () => {};
+    const firstCommitted = new Promise<void>(resolve => { committed = resolve; });
+    const reply = new Promise<void>(resolve => { release = resolve; });
+    const from = demoSupabase.from.bind(demoSupabase);
+    let held = false;
+    const spy = vi.spyOn(demoSupabase, "from").mockImplementation(table => {
+      const query = from(table);
+      if (table !== "topic_notes" || held) return query;
+      const upsert = query.upsert.bind(query);
+      query.upsert = (payload, options) => {
+        held = true;
+        const select = query.select.bind(query);
+        query.select = ((...selectArgs: Parameters<typeof query.select>) => {
+          const execution = select(...selectArgs);
+          return Promise.resolve(execution).then(async snapshot => {
+            committed();
+            await reply;
+            return snapshot;
+          });
+        }) as unknown as typeof query.select;
+        return upsert(payload, options);
+      };
+      return query;
+    });
+    try {
+      allowed = true;
+      let pending!: Promise<boolean>;
+      act(() => { pending = result.current.attachTopicToEntity(TOPIC, "n-held", "note", guard); });
+      await firstCommitted;
+      allowed = false;
+      await act(async () => { release(); await pending; });
+      expect(await rows("topic_notes")).toHaveLength(1);
+      expect(useAppStore.getState().topics[0]?.note_count).toBe(0);
+      expect(awardXP).not.toHaveBeenCalled();
+
+      allowed = true;
+      await act(async () => {
+        expect(await result.current.attachTopicToEntity(TOPIC, "n-held", "note", guard)).toBe(true);
+      });
+      expect(await rows("topic_notes")).toHaveLength(1);
+      expect(awardXP).not.toHaveBeenCalled();
+    } finally {
+      release();
+      spy.mockRestore();
+    }
+  });
+
 });

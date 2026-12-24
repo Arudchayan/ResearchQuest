@@ -737,7 +737,8 @@ export function useTopics(
   );
 
   const attachTopicToEntity = useCallback(
-    async (topicId: string, entityId: string, entityType: TopicEntityType) => {
+    async (topicId: string, entityId: string, entityType: TopicEntityType, stillCurrent?: () => boolean) => {
+      if (stillCurrent && !stillCurrent()) return false;
       if (!userId) {
         toast.error("You must be logged in to link topics");
         return false;
@@ -758,6 +759,12 @@ export function useTopics(
         .upsert(payload, { onConflict: `topic_id,${column}`, ignoreDuplicates: true })
         .select(column);
 
+      // An accepted link can outlive the initiating view. Don't apply stale
+      // client counts, quest/XP or toasts to a switched owner/topic receipt.
+      if (stillCurrent && !stillCurrent()) {
+        if (!upsertError) globalLinkCache.delete(`${userId}:${entityType}:${entityId}`);
+        return !upsertError;
+      }
       if (upsertError) {
         logger.error(
           "Failed to link topic:",
@@ -782,6 +789,7 @@ export function useTopics(
       adjustCounts(topicId, { [entityType]: 1 });
 
       await incrementQuestProgress(topicId);
+      if (stillCurrent && !stillCurrent()) return true;
       await awardXP(
         userId,
         XP_REWARDS.TAG_ENTITY_WITH_TOPIC,
