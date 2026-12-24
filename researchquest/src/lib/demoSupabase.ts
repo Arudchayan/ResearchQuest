@@ -3,6 +3,7 @@ import { normalizePhraseText, parseSearchQuery } from "./searchPhrases";
 import { demoBadgeEligibility } from "../utils/demoBadgeEligibility";
 import { backupTables as clearBackupTables } from "../utils/backupCollections";
 import { validTaskSubtasks } from "../utils/taskSubtasks";
+import { clearReadingQueue } from "./readingQueue";
 /**
  * In-memory Supabase-compatible client for ResearchQuest demo mode.
  *
@@ -172,6 +173,7 @@ export function persistDemoTables(): void {
 }
 
 export function clearPersistedDemoTables(): void {
+  clearReadingQueue(DEMO_USER_ID);
   try {
     if (typeof localStorage === "undefined") return;
     localStorage.removeItem(DEMO_TABLES_STORAGE_KEY);
@@ -1434,6 +1436,8 @@ export const demoSupabase = {
         return rows.filter(row => row.user_id === DEMO_USER_ID).map(row => ({ table, row }));
       });
       demoClearReceipts.set(attempt, fingerprint);
+      // A confirmed fresh clear discards this demo's local queue; a replay never touches new entries.
+      clearReadingQueue(DEMO_USER_ID);
       persistDemoTables();
       for (const { table, row } of changes) {
         emitTable(table, { eventType: "DELETE", old: row, new: {} });

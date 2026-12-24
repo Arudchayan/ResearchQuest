@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { supabase } from "../lib/supabase";
+import { removeReadingQueueIds } from "../lib/readingQueue";
 import {
   awardXP,
   notifyGamificationResult,
@@ -884,6 +885,13 @@ export function usePapers(userId: string | undefined) {
     [userId, setError, setItems],
   );
 
+  const removePaper = crud.delete;
+  const deletePaper = useCallback(async (id: string) => {
+    const deleted = await removePaper(id);
+    if (deleted && userId) removeReadingQueueIds(userId, [id]);
+    return deleted;
+  }, [removePaper, userId]);
+
   return {
     papers: crud.items,
     loading: crud.loading,
@@ -893,7 +901,7 @@ export function usePapers(userId: string | undefined) {
     createPaper: crud.create,
     createPapers,
     updatePaper: crud.update,
-    deletePaper: crud.delete,
+    deletePaper,
     restorePaper: crud.restore,
   };
 }

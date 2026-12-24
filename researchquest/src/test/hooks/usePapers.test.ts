@@ -5,6 +5,7 @@ import { useDataSync } from "../../hooks/useDataSync";
 import { mockSupabaseClient, mockPaper } from "../mocks/supabase";
 import type { Paper } from "../../types/database";
 import { useAppStore } from "../../store/appStore";
+import { changeReadingQueue, clearReadingQueue, parseReadingQueue, readingQueueRaw } from "../../lib/readingQueue";
 
 // Mock toast
 vi.mock("sonner", () => ({
@@ -264,6 +265,17 @@ describe("usePapers Hook", () => {
   });
 
   describe("Delete Paper", () => {
+    beforeEach(() => {
+      clearReadingQueue("test-user-id");
+      clearReadingQueue("other-owner");
+      changeReadingQueue("test-user-id", { type: "add", id: mockPaper.id });
+      changeReadingQueue("test-user-id", { type: "add", id: "another-paper" });
+      changeReadingQueue("other-owner", { type: "add", id: mockPaper.id });
+    });
+    afterEach(() => {
+      clearReadingQueue("test-user-id");
+      clearReadingQueue("other-owner");
+    });
     it("should delete paper successfully", async () => {
       const initialPaper: Paper = mockPaper;
       useAppStore.setState({ papers: [initialPaper] });
@@ -280,6 +292,8 @@ describe("usePapers Hook", () => {
       await waitFor(() => {
         expect(result.current.papers).toHaveLength(0);
       });
+      expect(parseReadingQueue(readingQueueRaw("test-user-id"))).toEqual(["another-paper"]);
+      expect(parseReadingQueue(readingQueueRaw("other-owner"))).toEqual([mockPaper.id]);
     });
 
     it("should handle delete errors and revert optimistic delete", async () => {
@@ -311,6 +325,7 @@ describe("usePapers Hook", () => {
       await waitFor(() => {
         expect(result.current.papers).toHaveLength(1);
       });
+      expect(parseReadingQueue(readingQueueRaw("test-user-id"))).toEqual([mockPaper.id, "another-paper"]);
     });
   });
 
