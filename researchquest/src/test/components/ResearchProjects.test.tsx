@@ -103,7 +103,7 @@ describe("Research Projects first slice", () => {
 });
 
 describe("Project picker labels", () => {
-  it.each([false, true])("distinguishes same-name projects without altering selected IDs (demo=%s)", async (demo) => {
+  async function openPicker(demo: boolean) {
     mode.demo = demo;
     projects.mockResolvedValue({ rows: [
       project("one", "Thesis"), { ...project("two", "Thesis"), status: "archived" },
@@ -113,7 +113,11 @@ describe("Project picker labels", () => {
     milestones.mockResolvedValue({ rows: [], more: false });
     render(<ResearchProjects owner="owner" />);
     openProjects();
-    const picker = await screen.findByRole("combobox", { name: "Research project" });
+    return screen.findByRole("combobox", { name: "Research project" });
+  }
+
+  it.each([false, true])("distinguishes same-name projects without altering selected IDs (demo=%s)", async (demo) => {
+    const picker = await openPicker(demo);
     expect(screen.getByRole("option", { name: "Thesis (Active, 1) (3)", exact: true })).toHaveValue("one");
     expect(screen.getByRole("option", { name: "Thesis (Active, 1)", exact: true })).toHaveValue("four");
     expect(screen.getByRole("option", { name: "Thesis (Active, 1) (2)", exact: true })).toHaveValue("five");
@@ -122,13 +126,17 @@ describe("Project picker labels", () => {
     fireEvent.change(picker, { target: { value: "two" } });
     expect(await screen.findByRole("heading", { name: "Thesis", exact: true })).toBeVisible();
     await waitFor(() => expect(milestones).toHaveBeenCalledWith("owner", "two"));
-    if (demo) {
-      fireEvent.change(screen.getByRole("combobox", { name: "Filter projects by status" }), { target: { value: "active" } });
-      expect(screen.getByRole("option", { name: "Thesis (Archived, 2)" })).toBeInTheDocument();
-      expect(picker).toHaveValue("two");
-    }
   });
 
+  it("keeps the distinct label and selected ID outside the demo status filter", async () => {
+    const picker = await openPicker(true);
+    fireEvent.change(picker, { target: { value: "two" } });
+    expect(await screen.findByRole("heading", { name: "Thesis", exact: true })).toBeVisible();
+    await waitFor(() => expect(milestones).toHaveBeenCalledWith("owner", "two"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Filter projects by status" }), { target: { value: "active" } });
+    expect(screen.getByRole("option", { name: "Thesis (Archived, 2)" })).toBeInTheDocument();
+    expect(picker).toHaveValue("two");
+  });
 });
 
 describe("Project rename", () => {
