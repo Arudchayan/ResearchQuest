@@ -54,6 +54,7 @@ import {
 import { useFocusHydrateEpoch } from "./components/focus/focusSessionGuard";
 import { prefetchPlanChunks } from "./lib/prefetchChunks";
 import { KeepAlivePanes } from "./components/layout/KeepAlivePanes";
+import { KeepAliveRecoveryContext } from "./components/layout/KeepAliveRecoveryContext";
 import { lazyWithReload } from "./lib/lazyWithReload";
 
 function redirectDemoHomeIfNeeded(): boolean {
@@ -494,11 +495,13 @@ function App() {
         <AppDataOwners userId={userId} currentView={currentView} pathname={routePathname} />
         <AppShell recoveringRoute={Boolean(routeError)}>
           {!routeError && <StaleBanner currentView={currentView} />}
-          <KeepAlivePanes
-            currentView={routeError ? "route-recovery" : currentView}
-            notes={<NotesView />}
-            focus={<FocusWorkspace key={`${userId}:${focusHydrateEpoch}`} userId={userId} />}
-          />
+          <KeepAliveRecoveryContext.Provider value={Boolean(routeError)}>
+            <KeepAlivePanes
+              currentView={routeError ? "route-recovery" : currentView}
+              notes={<NotesView />}
+              focus={<FocusWorkspace key={`${userId}:${focusHydrateEpoch}`} userId={userId} />}
+            />
+          </KeepAliveRecoveryContext.Provider>
           <Suspense fallback={<RouteLoadingFallback />}>
             {routeContent}
           </Suspense>

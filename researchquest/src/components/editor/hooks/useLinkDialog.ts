@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import type { EditorView } from "@codemirror/view";
 import { isValidUrl } from "../../../utils/security";
 import { markdownLink } from "../../../utils/markdownLink";
+import { useDismissDuringRouteRecovery } from "../../layout/KeepAliveRecoveryContext";
 
 export function useLinkDialog(editorViewRef: React.MutableRefObject<EditorView | null>) {
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
@@ -19,7 +20,9 @@ export function useLinkDialog(editorViewRef: React.MutableRefObject<EditorView |
     setLinkError(null);
   }, []);
 
+  const recovering = useDismissDuringRouteRecovery(linkDialogOpen, closeLinkDialog);
   const openLinkDialog = useCallback(() => {
+    if (recovering) return;
     const view = editorViewRef.current;
     if (!view) return;
 
@@ -32,12 +35,12 @@ export function useLinkDialog(editorViewRef: React.MutableRefObject<EditorView |
     setLinkUrlValue("");
     setLinkError(null);
     setLinkDialogOpen(true);
-  }, [editorViewRef]);
+  }, [editorViewRef, recovering]);
 
   const handleLinkSubmit = useCallback(
     (event: React.FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      if (!pendingLinkRange) return;
+      if (recovering || !pendingLinkRange) return;
 
       const url = linkUrlValue.trim();
       const text = linkTextValue.trim();
@@ -70,20 +73,20 @@ export function useLinkDialog(editorViewRef: React.MutableRefObject<EditorView |
       view.focus();
       closeLinkDialog();
     },
-    [closeLinkDialog, linkTextValue, linkUrlValue, pendingLinkRange, editorViewRef],
+    [closeLinkDialog, linkTextValue, linkUrlValue, pendingLinkRange, editorViewRef, recovering],
   );
 
   useEffect(() => {
-    if (!linkDialogOpen) return;
+    if (!linkDialogOpen || recovering) return;
     setLinkError(null);
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = "unset";
     };
-  }, [linkDialogOpen]);
+  }, [linkDialogOpen, recovering]);
 
   return {
-    linkDialogOpen,
+    linkDialogOpen: linkDialogOpen && !recovering,
     setLinkDialogOpen,
     openLinkDialog,
     closeLinkDialog,

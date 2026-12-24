@@ -73,6 +73,32 @@ for (const [name, viewport] of [
       await expect(page.getByTestId("app-shell")).toHaveAttribute("data-recovery-fixture", "same-shell");
     });
 
+    test("Back to a malformed route cancels the stale discard portal without deleting the draft", async ({ page, context }) => {
+      await enableDemoMode(context);
+      await gotoDemoView(page, invalidPath);
+      await expect(recovery(page)).toBeVisible();
+      await chooseFromSidebar(page, "Notes", name === "phone");
+      await page.getByRole("button", { name: "Create new note", exact: true }).click();
+      const draft = page.getByRole("form", { name: "New note draft" });
+      const title = draft.getByLabel("Title", { exact: true });
+      await title.fill("Synthetic unsaved draft");
+      await draft.getByLabel("Content (Markdown)").fill("Keep these draft bytes.");
+      await draft.getByRole("button", { name: "Cancel", exact: true }).click();
+      const confirm = page.getByRole("alertdialog", { name: "Discard draft" });
+      await expect(confirm).toBeVisible();
+      await page.goBack();
+      await expect(page).toHaveURL(/\/topics\/fixture\/extra$/);
+      await expect(confirm).toHaveCount(0);
+      await expect(recovery(page)).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.body.style.pointerEvents)).not.toBe("none");
+      await expect(page.getByRole("button", { name: "Go Home" })).toBeEnabled();
+      await page.goForward();
+      await expect(page).toHaveURL(/\/notes$/);
+      await expect(confirm).toHaveCount(0);
+      await expect(title).toHaveValue("Synthetic unsaved draft");
+      await expect(draft.getByLabel("Content (Markdown)")).toHaveValue("Keep these draft bytes.");
+    });
+
     test("running workspace state survives recovery: paused Focus remains mounted and resumes its view on Back", async ({ page, context }) => {
       await enableDemoMode(context);
       await gotoDemoView(page, "/tasks");
