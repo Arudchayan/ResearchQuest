@@ -31,7 +31,7 @@ const escapeHtml = (text: string) =>
  * italics for rich editors. Where rich writing is unavailable or refused, the
  * plain text still lands.
  */
-async function copyCitation(plain: string, before: string, emphasis: string, after: string) {
+async function copyCitation(plain: string, before: string, emphasis: string, after: string, isCurrent: () => boolean) {
   if (emphasis && typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
     const html = `${escapeHtml(before)}<i>${escapeHtml(emphasis)}</i>${escapeHtml(after)}`;
     try {
@@ -46,7 +46,9 @@ async function copyCitation(plain: string, before: string, emphasis: string, aft
       logger.warn("Rich clipboard write failed; copying plain text", err);
     }
   }
-  await navigator.clipboard.writeText(plain);
+  // A rejected rich write is already settled. Do not start a new clipboard
+  // write after the user has changed format, paper or dialog generation.
+  if (isCurrent()) await navigator.clipboard.writeText(plain);
 }
 
 export function CitationDialog({
@@ -95,7 +97,7 @@ export function CitationDialog({
     setCopied(false);
     const copyGeneration = ++generation.current;
     try {
-      await copyCitation(citation, before, emphasis, after);
+      await copyCitation(citation, before, emphasis, after, () => generation.current === copyGeneration);
       if (generation.current !== copyGeneration) return;
       setCopied(true);
       toast.success(

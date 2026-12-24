@@ -250,3 +250,34 @@ describe("CitationDialog clipboard lifecycle", () => {
     }
   });
 });
+
+describe("CitationDialog obsolete rich fallback", () => {
+  it.each(["format", "close", "paper", "unmount"] as const)("does not launch a new plain write after %s", async change => {
+    const user = userEvent.setup();
+    const paper: Paper = { ...mockPaper, venue: "Journal of Fixtures" };
+    let rejectRich!: (error: Error) => void;
+    const write = vi.fn(() => new Promise<void>((_, reject) => { rejectRich = reject; }));
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write, writeText } });
+    vi.stubGlobal("ClipboardItem", class {});
+    try {
+      const dialog = (p = paper, isOpen = true) => <CitationDialog paper={p} isOpen={isOpen} onOpenChange={() => {}} />;
+      const view = render(dialog());
+      await user.click(screen.getByRole("tab", { name: "APA" }));
+      await user.click(screen.getByRole("button", { name: "Copy APA" }));
+      expect(write).toHaveBeenCalledTimes(1);
+      if (change === "format") await user.click(screen.getByRole("tab", { name: "BibTeX" }));
+      else if (change === "close") view.rerender(dialog(paper, false));
+      else if (change === "paper") view.rerender(dialog({ ...paper, id: "2" }));
+      else {
+        view.unmount();
+        render(dialog({ ...paper, id: "2" }));
+        await user.click(screen.getByRole("button", { name: "Copy BibTeX" }));
+      }
+      await act(async () => rejectRich(new Error("rich denied")));
+      expect(writeText).toHaveBeenCalledTimes(change === "unmount" ? 1 : 0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
