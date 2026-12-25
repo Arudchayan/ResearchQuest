@@ -147,11 +147,13 @@ export function useDataSync(userId: string | undefined) {
 
     let activityVersion = 0;
     let activityDay: string | undefined;
+    let activityInFlightDay: string | undefined;
     const fetchActivity = async () => {
       if (!isActive()) return;
       const request = ++activityVersion;
       const date = new Date();
       const { first, last } = activityBounds(date);
+      activityInFlightDay = last;
       const dayChanged = activityDay !== last;
       if (dayChanged) {
         activityDay = last;
@@ -187,6 +189,9 @@ export function useDataSync(userId: string | undefined) {
         } else {
           useActivityStore.setState({ snapshot: { owner: userId, status: "error", date } });
         }
+      } finally {
+        // An older request must not release the newer day's retry guard.
+        if (request === activityVersion) activityInFlightDay = undefined;
       }
     };
 
@@ -199,12 +204,19 @@ export function useDataSync(userId: string | undefined) {
       midnight.setHours(24, 0, 0, 0);
       midnightTimer = setTimeout(scheduleActivityDay, midnight.getTime() - now.getTime());
       const { snapshot } = useActivityStore.getState();
-      if (activityDay !== todayKey(now) || snapshot?.status === "error" ||
-        (snapshot?.status === "ready" && snapshot.refreshFailed)) {
+      const day = todayKey(now);
+      // Visibility and focus often arrive together. Share the current day's
+      // read, but never delay a new local day behind an older pending read.
+      if (activityInFlightDay !== day && (activityDay !== day || snapshot?.status === "error" ||
+        (snapshot?.status === "ready" && snapshot.refreshFailed))) {
         void fetchActivity();
       }
     };
+    const onActivityVisible = () => {
+      if (document.visibilityState === "visible") scheduleActivityDay();
+    };
     window.addEventListener("focus", scheduleActivityDay);
+    document.addEventListener("visibilitychange", onActivityVisible);
 
     // Trailing debounce for fire-and-forget realtime refetches: burst
     // INSERT/* events collapse into one fetch per 500ms window.
@@ -311,6 +323,7 @@ export function useDataSync(userId: string | undefined) {
       document.removeEventListener("visibilitychange", onVisible);
       clearTimeout(midnightTimer);
       window.removeEventListener("focus", scheduleActivityDay);
+      document.removeEventListener("visibilitychange", onActivityVisible);
       document.removeEventListener("focus-session-recorded", refreshRecordedFocusSession);
       resetPages();
       retryUnsub();
