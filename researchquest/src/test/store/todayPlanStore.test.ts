@@ -149,6 +149,45 @@ describe("todayPlanStore", () => {
       expect(history()).toEqual(["first"]);
     });
 
+    it("adds a reviewed selection in one action while preserving pins, due dates and carry", () => {
+      signIn("a");
+      const due = todayKey();
+      const tasks = [
+        task({ id: "existing", user_id: "a" }),
+        task({ id: "first", user_id: "a", due_date: "2099-01-02" }),
+        task({ id: "second", user_id: "a" }),
+        task({ id: "due", user_id: "a", due_date: due }),
+        task({ id: "done", user_id: "a", completed: true }),
+        task({ id: "foreign", user_id: "b" }),
+      ];
+      useTasksStore.setState({ tasks });
+      useTodayPlanStore.getState().pin("existing");
+      useTodayPlanStore.setState({ carry: ["first", "later"] });
+      localStorage.setItem("researchquest-today-plan:a", JSON.stringify({ state: {
+        dayKey: due, orderedIds: ["existing", "other-tab"], displayOrder: ["existing"], carry: ["first", "later"],
+      } }));
+      const before = JSON.stringify(useTasksStore.getState().tasks);
+      expect(useTodayPlanStore.getState().pinReviewTasks("a", due, ["first", "second", "first", "done", "foreign", "due", "missing"])).toBe(2);
+      expect(useTodayPlanStore.getState().orderedIds).toEqual(["existing", "other-tab", "first", "second"]);
+      expect(useTodayPlanStore.getState().displayOrder).toEqual(["existing"]);
+      expect(useTodayPlanStore.getState().carry).toEqual(["later"]);
+      expect(JSON.stringify(useTasksStore.getState().tasks)).toBe(before);
+      signIn(null);
+      signIn("a");
+      expect(useTodayPlanStore.getState().orderedIds).toEqual(["existing", "other-tab", "first", "second"]);
+    });
+
+    it("rejects stale-account/day reviews and no-op selections without writing", () => {
+      signIn("a");
+      useTasksStore.setState({ tasks: [task({ id: "mine", user_id: "a" })] });
+      expect(useTodayPlanStore.getState().pinReviewTasks("a", "1999-01-01", ["mine"])).toBeNull();
+      expect(useTodayPlanStore.getState().pinReviewTasks("a", todayKey(), ["missing"])).toBe(0);
+      expect(localStorage.getItem("researchquest-today-plan:a")).toBeNull();
+      signIn("b");
+      expect(useTodayPlanStore.getState().pinReviewTasks("a", todayKey(), ["mine"])).toBeNull();
+      expect(localStorage.getItem("researchquest-today-plan:b")).toBeNull();
+    });
+
     it("picks up a change another tab made to this account's plan", () => {
       signIn("a");
       const key = "researchquest-today-plan:a";

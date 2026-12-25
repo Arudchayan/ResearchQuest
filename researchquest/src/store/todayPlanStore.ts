@@ -36,6 +36,7 @@ interface TodayPlanState extends TodayPlanDay {
   /** Move the pre-account plan's IDs that are this account's tasks. */
   adoptLegacyPlan: (tasks: Task[]) => void;
   pin: (id: string) => void;
+  pinReviewTasks: (ownerId: string, day: string, ids: readonly string[]) => number | null;
   unpin: (id: string) => void;
   setDisplayOrder: (ids: string[]) => void;
   setPendingFocusTaskId: (id: string | null) => void;
@@ -164,6 +165,30 @@ export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
       }
       save({ ...rolled, carry, orderedIds: [...rolled.orderedIds, id] });
       completeOnboardingTip("plan-today");
+    },
+    pinReviewTasks: (ownerId, day, ids) => {
+      if (!ownerId || get().ownerId !== ownerId || useShellStore.getState().user?.id !== ownerId || day !== todayKey()) return null;
+      // Apply the selection against the current account/day and current rows,
+      // not the snapshot displayed when the review opened.
+      const rolled = rollDay(get());
+      const stored = readPlan(planKey(ownerId));
+      // A newer same-day plan in another tab may precede its storage event.
+      const base = stored?.dayKey === day
+        ? { ...stored, completedIds: rolled.completedIds }
+        : rolled;
+      const tasks = useTasksStore.getState().tasks.filter((task) => task.user_id === ownerId);
+      const planned = new Set(resolveTodayTasks(tasks, base).map((task) => task.id));
+      const eligible = new Set(tasks.filter((task) => !task.completed).map((task) => task.id));
+      const added = [...new Set(ids)].filter((id) => eligible.has(id) && !planned.has(id));
+      if (!added.length) return 0;
+      const included = new Set(added);
+      save({
+        ...base,
+        orderedIds: [...new Set([...base.orderedIds, ...added])],
+        carry: base.carry.filter((id) => !included.has(id)),
+      });
+      completeOnboardingTip("plan-today");
+      return added.length;
     },
     unpin: (id) => {
       const rolled = rollDay(get());

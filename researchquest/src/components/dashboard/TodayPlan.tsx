@@ -23,6 +23,7 @@ import { ListSkeleton } from "../ui/Skeleton";
 import { OnboardingGuide } from "../layout/OnboardingGuide";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { CarryReview, CompletedToday, NeedsAttention } from "./TodaySections";
+import { TodayPlanningReview } from "./TodayPlanningReview";
 
 const UNDO_WINDOW_MS = 8000;
 
@@ -57,7 +58,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
   const tasks = useTasksStore((state) => state.tasks);
   const setSelectedTask = useTasksStore((state) => state.setSelectedTask);
   const { createTask, completeTask, updateTask } = useTasks(userId, { owner: false });
-  const { dayKey, orderedIds, displayOrder, completedIds, carry, pin, unpin, dismissCarry, setDisplayOrder, setPendingFocusTaskId } = useTodayPlanStore(
+  const { dayKey, orderedIds, displayOrder, completedIds, carry, pin, pinReviewTasks, unpin, dismissCarry, setDisplayOrder, setPendingFocusTaskId } = useTodayPlanStore(
     useShallow((state) => ({
       carry: state.carry,
       completedIds: state.completedIds,
@@ -66,6 +67,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
       orderedIds: state.orderedIds,
       displayOrder: state.displayOrder,
       pin: state.pin,
+      pinReviewTasks: state.pinReviewTasks,
       unpin: state.unpin,
       setDisplayOrder: state.setDisplayOrder,
       setPendingFocusTaskId: state.setPendingFocusTaskId,
@@ -296,6 +298,10 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
         <p className="sr-only" aria-live="polite">
           {announcement}
         </p>
+
+        {userId && !tasksLoading && (
+          <TodayPlanningReview key={`${userId}:${localDay}`} ownerId={userId} day={localDay} tasks={tasks} planned={todayTasks} onApply={pinReviewTasks} />
+        )}
 
         <CarryReview
           tasks={carryTasks}

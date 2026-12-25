@@ -297,6 +297,43 @@ describe("Dashboard Today plan behaviours", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("reviews upcoming and overdue tasks, skips safely, then pins only the explicit selection", () => {
+    const tasks = [
+      fakeTask({ id: "due", title: "Already due", due_date: dateOffset(0) }),
+      fakeTask({ id: "over", title: "Overdue paper", due_date: dateOffset(-1) }),
+      fakeTask({ id: "soon", title: "Upcoming notes", due_date: dateOffset(2) }),
+      fakeTask({ id: "later", title: "Undated research" }),
+      fakeTask({ id: "done", title: "Finished", completed: true }),
+      fakeTask({ id: "foreign", title: "Other account secret", user_id: "other" }),
+    ];
+    resetStore({ tasks });
+    const before = JSON.stringify(useAppStore.getState().tasks);
+    render(<Dashboard />);
+    const opener = screen.getByRole("button", { name: "Review today’s plan" });
+    fireEvent.click(opener);
+    let review = screen.getByRole("region", { name: "Planning review" });
+    expect(within(review).getByText(/1 already on Today/)).toBeVisible();
+    expect(within(review).queryByRole("checkbox", { name: "Review task: Already due" })).toBeNull();
+    expect(within(review).queryByRole("checkbox", { name: "Review task: Finished" })).toBeNull();
+    expect(within(review).queryByRole("checkbox", { name: "Review task: Other account secret" })).toBeNull();
+    fireEvent.click(within(review).getByRole("checkbox", { name: "Review task: Overdue paper" }));
+    fireEvent.click(within(review).getByRole("button", { name: "Skip review" }));
+    expect(opener).toBeFocused();
+    expect(useTodayPlanStore.getState().orderedIds).toEqual([]);
+    fireEvent.click(opener);
+    review = screen.getByRole("region", { name: "Planning review" });
+    expect(within(review).getByRole("checkbox", { name: "Review task: Overdue paper" })).not.toBeChecked();
+    fireEvent.click(within(review).getByRole("checkbox", { name: "Review task: Overdue paper" }));
+    fireEvent.click(within(review).getByRole("checkbox", { name: "Review task: Upcoming notes" }));
+    fireEvent.click(within(review).getByRole("button", { name: "Add 2 to Today" }));
+    expect(opener).toBeFocused();
+    expect(useTodayPlanStore.getState().orderedIds).toEqual(["over", "soon"]);
+    expect(screen.getByRole("button", { name: "Open task: Overdue paper" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Open task: Upcoming notes" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Open task: Undated research" })).toBeNull();
+    expect(JSON.stringify(useAppStore.getState().tasks)).toBe(before);
+  });
+
   it("moves date eligibility across local midnight without reload (#936)", () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     try {
