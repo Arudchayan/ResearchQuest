@@ -193,7 +193,7 @@ export function PapersView() {
   }, [searchInput]);
 
   const { handleDeleteWithUndo } = useUndoDelete(
-    (paper: Paper) => deletePaper(paper.id),
+    (paper: Paper) => deletePaper(paper.id, paper),
     (paper: Paper) => restorePaper(paper),
     { entityLabel: "Paper" },
   );

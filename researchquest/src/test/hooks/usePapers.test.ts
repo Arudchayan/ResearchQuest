@@ -296,6 +296,58 @@ describe("usePapers Hook", () => {
       expect(parseReadingQueue(readingQueueRaw("other-owner"))).toEqual([mockPaper.id]);
     });
 
+    it("restores a deleted queued paper at its prior position without undoing later queue edits", async () => {
+      const paper = { ...mockPaper };
+      clearReadingQueue("test-user-id");
+      for (const id of ["before", paper.id, "after"]) changeReadingQueue("test-user-id", { type: "add", id });
+      useAppStore.setState({ papers: [paper] });
+      mockSupabaseClient.from.mockImplementation(() => createMockBuilder());
+      const { result } = renderHook(() => usePapers("test-user-id"));
+
+      await act(async () => { expect(await result.current.deletePaper(paper.id, paper)).toBe(true); });
+      expect(parseReadingQueue(readingQueueRaw("test-user-id"))).toEqual(["before", "after"]);
+      changeReadingQueue("test-user-id", { type: "remove", ids: ["before"] });
+      changeReadingQueue("test-user-id", { type: "add", id: "new" });
+      // A refused restore never adds a ghost to the queue, and a retry keeps the receipt.
+      mockSupabaseClient.from.mockImplementation(() => createMockBuilder({
+        single: vi.fn().mockResolvedValue({ data: null, error: { message: "Restore denied" } }),
+      }));
+      await act(async () => { expect(await result.current.restorePaper(paper)).toBeNull(); });
+      expect(parseReadingQueue(readingQueueRaw("test-user-id"))).toEqual(["after", "new"]);
+      mockSupabaseClient.from.mockImplementation(() => createMockBuilder());
+      await act(async () => { expect(await result.current.restorePaper(paper)).toEqual(paper); });
+      expect(parseReadingQueue(readingQueueRaw("test-user-id"))).toEqual([paper.id, "after", "new"]);
+      expect(parseReadingQueue(readingQueueRaw("other-owner"))).toEqual([mockPaper.id]);
+    });
+
+    it("undo of an unqueued paper leaves the queue unchanged", async () => {
+      const paper = { ...mockPaper, id: "not-queued" };
+      useAppStore.setState({ papers: [paper] });
+      mockSupabaseClient.from.mockImplementation(() => createMockBuilder());
+      const { result } = renderHook(() => usePapers("test-user-id"));
+      await act(async () => { expect(await result.current.deletePaper(paper.id, paper)).toBe(true); });
+      await act(async () => { expect(await result.current.restorePaper(paper)).toEqual(paper); });
+      expect(parseReadingQueue(readingQueueRaw("test-user-id"))).toEqual([mockPaper.id, "another-paper"]);
+    });
+
+    it("does not apply a retained Undo to a different signed-in owner", async () => {
+      const paper = { ...mockPaper };
+      useAppStore.setState({ papers: [paper] });
+      mockSupabaseClient.from.mockImplementation(() => createMockBuilder());
+      const { result, rerender } = renderHook(({ ownerId }) => usePapers(ownerId), {
+        initialProps: { ownerId: "test-user-id" },
+      });
+      await act(async () => { expect(await result.current.deletePaper(paper.id, paper)).toBe(true); });
+      const undo = result.current.restorePaper;
+      rerender({ ownerId: "other-owner" });
+      const before = mockSupabaseClient.from.mock.calls.length;
+      expect(await undo(paper)).toBeNull();
+      expect(await result.current.restorePaper(paper)).toBeNull();
+      expect(mockSupabaseClient.from).toHaveBeenCalledTimes(before);
+      expect(parseReadingQueue(readingQueueRaw("other-owner"))).toEqual([mockPaper.id]);
+      expect(parseReadingQueue(readingQueueRaw("test-user-id"))).toEqual(["another-paper"]);
+    });
+
     it("should handle delete errors and revert optimistic delete", async () => {
       const initialPaper: Paper = mockPaper;
       useAppStore.setState({ papers: [initialPaper] });

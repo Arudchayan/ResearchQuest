@@ -6,7 +6,19 @@ type QueueStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 type QueueAction =
   | { type: "add"; id: string }
   | { type: "move"; id: string; direction: -1 | 1 }
-  | { type: "remove"; ids: readonly string[] };
+  | { type: "remove"; ids: readonly string[] }
+  | { type: "restore"; id: string; order: readonly string[]; index: number };
+
+/** Ephemeral position of a confirmed deleted paper, not persisted. */
+export interface ReadingQueuePosition {
+  ownerId: string;
+  id: string;
+  order: readonly string[];
+  index: number;
+  generation: number;
+}
+const queueGenerations = new Map<string, number>();
+const generationOf = (ownerId: string) => queueGenerations.get(ownerId) ?? 0;
 
 // Explicit owner cleanup (accountDeletion/resetDemo); avoid broad legacy prefix purges of other profiles.
 export const readingQueueKey = (ownerId: string) =>
@@ -54,6 +66,16 @@ export function editReadingQueue(ids: readonly string[], action: QueueAction): s
   if (action.type === "add") {
     return ids.includes(action.id) || ids.length >= READING_QUEUE_LIMIT ? [...ids] : [...ids, action.id];
   }
+  if (action.type === "restore") {
+    if (ids.includes(action.id) || ids.length >= READING_QUEUE_LIMIT) return [...ids];
+    // Preserve every current entry and its current relative order. Prefer the
+    // nearest surviving successor, then predecessor; otherwise use the rank.
+    const after = action.order.slice(action.index + 1).find(id => ids.includes(id));
+    const before = action.order.slice(0, action.index).reverse().find(id => ids.includes(id));
+    const index = after !== undefined ? ids.indexOf(after)
+      : before !== undefined ? ids.indexOf(before) + 1 : Math.min(action.index, ids.length);
+    return [...ids.slice(0, index), action.id, ...ids.slice(index)];
+  }
   const index = ids.indexOf(action.id), next = index + action.direction;
   if (index < 0 || next < 0 || next >= ids.length) return [...ids];
   const ordered = [...ids];
@@ -86,7 +108,7 @@ export function changeReadingQueue(ownerId: string, action: QueueAction, storage
   if (!ownerId || !storage) return false;
   const current = parseReadingQueue(readingQueueRaw(ownerId, storage));
   if (current === null) return false; // do not overwrite unreadable data
-  if (action.type === "add" && !current.includes(action.id) && (current.length >= READING_QUEUE_LIMIT || !validId(action.id))) return false;
+  if ((action.type === "add" || action.type === "restore") && !current.includes(action.id) && (current.length >= READING_QUEUE_LIMIT || !validId(action.id))) return false;
   const next = editReadingQueue(current, action);
   if (next.length === current.length && next.every((id, index) => id === current[index])) {
     notify(ownerId); // another tab may already have applied this idempotent change
@@ -108,12 +130,30 @@ export function removeReadingQueueIds(ownerId: string, ids: readonly string[]): 
   return changeReadingQueue(ownerId, { type: "remove", ids });
 }
 
+/** Capture the position at confirmed removal, not the earlier rendered order. */
+export function removeReadingQueueForUndo(ownerId: string, id: string, storage = browserStorage()): ReadingQueuePosition | null {
+  const generation = generationOf(ownerId);
+  const order = parseReadingQueue(readingQueueRaw(ownerId, storage));
+  const index = order?.indexOf(id) ?? -1;
+  if (!order || index < 0 || !changeReadingQueue(ownerId, { type: "remove", ids: [id] }, storage)) return null;
+  return { ownerId, id, order, index, generation };
+}
+
+/** Reinsert only this paper; never overwrite later queue edits or a cleared queue. */
+export function restoreReadingQueuePosition(position: ReadingQueuePosition, storage = browserStorage()): boolean {
+  const { ownerId, id, order, index, generation } = position;
+  if (generation !== generationOf(ownerId)) return true; // account/demo reset deliberately discarded it
+  if (readingQueueRaw(ownerId, storage) === null) return true; // key was cleared, not an empty saved queue
+  return changeReadingQueue(ownerId, { type: "restore", id, order, index }, storage);
+}
+
 export function clearReadingQueue(ownerId: string, storage = browserStorage()): boolean {
   if (!ownerId || !storage) return false;
   try {
     const key = readingQueueKey(ownerId);
     if (storage.getItem(key) !== null) storage.removeItem(key);
     if (storage.getItem(key) !== null) return false;
+    queueGenerations.set(ownerId, generationOf(ownerId) + 1);
     notify(ownerId);
     return true;
   } catch {

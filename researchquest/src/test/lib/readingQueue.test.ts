@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   changeReadingQueue, clearReadingQueue, editReadingQueue, parseReadingQueue,
   readingQueueKey, readingQueueRaw, READING_QUEUE_LIMIT, subscribeReadingQueue,
+  removeReadingQueueForUndo, restoreReadingQueuePosition,
 } from "../../lib/readingQueue";
 
 function memory() {
@@ -35,6 +36,75 @@ describe("personal reading queue", () => {
     expect(clearReadingQueue("alice", storage)).toBe(true);
     expect(parseReadingQueue(readingQueueRaw("alice", storage))).toEqual([]);
     expect(parseReadingQueue(readingQueueRaw("bob", storage))).toEqual(["private-bob"]);
+  });
+
+  it("restores only the deleted ID relative to surviving neighbors despite later edits", () => {
+    const storage = memory();
+    for (const id of ["a", "b", "c"]) changeReadingQueue("alice", { type: "add", id }, storage);
+    changeReadingQueue("bob", { type: "add", id: "private" }, storage);
+    const position = removeReadingQueueForUndo("alice", "b", storage)!;
+    expect(parseReadingQueue(readingQueueRaw("alice", storage))).toEqual(["a", "c"]);
+    changeReadingQueue("alice", { type: "remove", ids: ["a"] }, storage);
+    changeReadingQueue("alice", { type: "add", id: "d" }, storage);
+    expect(restoreReadingQueuePosition(position, storage)).toBe(true);
+    expect(parseReadingQueue(readingQueueRaw("alice", storage))).toEqual(["b", "c", "d"]);
+    expect(parseReadingQueue(readingQueueRaw("bob", storage))).toEqual(["private"]);
+    changeReadingQueue("alice", { type: "move", id: "b", direction: 1 }, storage);
+    expect(restoreReadingQueuePosition(position, storage)).toBe(true);
+    expect(parseReadingQueue(readingQueueRaw("alice", storage))).toEqual(["c", "b", "d"]);
+  });
+
+  it("uses surviving predecessor or original rank without reviving removed neighbors", () => {
+    const storage = memory();
+    for (const id of ["a", "b", "c"]) changeReadingQueue("alice", { type: "add", id }, storage);
+    const first = removeReadingQueueForUndo("alice", "b", storage)!;
+    changeReadingQueue("alice", { type: "remove", ids: ["c"] }, storage);
+    changeReadingQueue("alice", { type: "add", id: "d" }, storage);
+    expect(restoreReadingQueuePosition(first, storage)).toBe(true);
+    expect(parseReadingQueue(readingQueueRaw("alice", storage))).toEqual(["a", "b", "d"]);
+    const second = removeReadingQueueForUndo("alice", "b", storage)!;
+    changeReadingQueue("alice", { type: "remove", ids: ["a", "d"] }, storage);
+    for (const id of ["x", "y"]) changeReadingQueue("alice", { type: "add", id }, storage);
+    expect(restoreReadingQueuePosition(second, storage)).toBe(true);
+    expect(parseReadingQueue(readingQueueRaw("alice", storage))).toEqual(["x", "b", "y"]);
+  });
+
+  it("restores independent deletion receipts without resurrecting the other deleted paper", () => {
+    const storage = memory();
+    for (const id of ["a", "b", "c", "d"]) changeReadingQueue("alice", { type: "add", id }, storage);
+    const b = removeReadingQueueForUndo("alice", "b", storage)!;
+    const c = removeReadingQueueForUndo("alice", "c", storage)!;
+    changeReadingQueue("alice", { type: "add", id: "e" }, storage);
+    expect(restoreReadingQueuePosition(b, storage)).toBe(true);
+    expect(parseReadingQueue(readingQueueRaw("alice", storage))).toEqual(["a", "b", "d", "e"]);
+    expect(restoreReadingQueuePosition(c, storage)).toBe(true);
+    expect(parseReadingQueue(readingQueueRaw("alice", storage))).toEqual(["a", "b", "c", "d", "e"]);
+  });
+
+  it("does not restore unqueued, reset, malformed, or capacity-blocked positions", () => {
+    const storage = memory(), key = readingQueueKey("alice");
+    changeReadingQueue("alice", { type: "add", id: "b" }, storage);
+    expect(removeReadingQueueForUndo("alice", "missing", storage)).toBeNull();
+    const position = removeReadingQueueForUndo("alice", "b", storage)!;
+    storage.setItem(key, "{broken");
+    expect(restoreReadingQueuePosition(position, storage)).toBe(false);
+    expect(storage.getItem(key)).toBe("{broken");
+    storage.setItem(key, JSON.stringify(Array.from({ length: READING_QUEUE_LIMIT }, (_, i) => String(i))));
+    const full = storage.getItem(key);
+    expect(restoreReadingQueuePosition(position, storage)).toBe(false);
+    expect(storage.getItem(key)).toBe(full);
+    expect(clearReadingQueue("alice", storage)).toBe(true);
+    changeReadingQueue("alice", { type: "add", id: "fresh" }, storage);
+    expect(restoreReadingQueuePosition(position, storage)).toBe(true);
+    expect(parseReadingQueue(readingQueueRaw("alice", storage))).toEqual(["fresh"]);
+  });
+
+  it("leaves the queue intact when removal storage is denied", () => {
+    const storage = memory();
+    changeReadingQueue("alice", { type: "add", id: "b" }, storage);
+    const denied = { ...storage, setItem: () => { throw new Error("denied"); } };
+    expect(removeReadingQueueForUndo("alice", "b", denied)).toBeNull();
+    expect(parseReadingQueue(readingQueueRaw("alice", storage))).toEqual(["b"]);
   });
 
   it("never overwrites malformed or unreadable storage and detects rejected writes", () => {

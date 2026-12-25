@@ -1,6 +1,6 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { supabase } from "../lib/supabase";
-import { removeReadingQueueIds } from "../lib/readingQueue";
+import { removeReadingQueueForUndo, restoreReadingQueuePosition, type ReadingQueuePosition } from "../lib/readingQueue";
 import {
   awardXP,
   notifyGamificationResult,
@@ -457,7 +457,13 @@ export interface PaperUpdateOptions {
   silent?: boolean;
 }
 
+// Undo receives the exact deleted snapshot. A weak key avoids retaining a
+// permanent archive of deleted IDs or applying an older receipt to a new paper.
+const queueUndoPositions = new WeakMap<Paper, ReadingQueuePosition>();
+
 export function usePapers(userId: string | undefined) {
+  const ownerRef = useRef(userId);
+  ownerRef.current = userId;
 
   const crud = useEntityCrud<Paper, PaperDraft, PaperUpdateOptions>({
     userId,
@@ -886,11 +892,35 @@ export function usePapers(userId: string | undefined) {
   );
 
   const removePaper = crud.delete;
-  const deletePaper = useCallback(async (id: string) => {
+  const deletePaper = useCallback(async (id: string, undoSnapshot?: Paper) => {
+    if (!userId || ownerRef.current !== userId) return false;
+    if (undoSnapshot && (undoSnapshot.id !== id || undoSnapshot.user_id !== userId)) return false;
+    const snapshot = undoSnapshot ?? useAppStore.getState().papers.find(paper => paper.id === id && paper.user_id === userId);
     const deleted = await removePaper(id);
-    if (deleted && userId) removeReadingQueueIds(userId, [id]);
+    if (deleted) {
+      const position = removeReadingQueueForUndo(userId, id);
+      if (snapshot) {
+        queueUndoPositions.delete(snapshot);
+        if (position) queueUndoPositions.set(snapshot, position);
+      }
+    }
     return deleted;
   }, [removePaper, userId]);
+
+  const restore = crud.restore;
+  const restorePaper = useCallback(async (paper: Paper) => {
+    if (!userId || ownerRef.current !== userId || paper.user_id !== userId) return null;
+    const position = queueUndoPositions.get(paper);
+    const restored = await restore(paper);
+    if (restored && position && position.ownerId === userId && restored.user_id === userId && ownerRef.current === userId) {
+      queueUndoPositions.delete(paper);
+      // Library restoration has succeeded even if device-local storage is denied.
+      if (!restoreReadingQueuePosition(position)) {
+        toast.warning("Paper restored, but its reading queue position could not be saved on this device.");
+      }
+    }
+    return restored;
+  }, [restore, userId]);
 
   return {
     papers: crud.items,
@@ -902,6 +932,6 @@ export function usePapers(userId: string | undefined) {
     createPapers,
     updatePaper: crud.update,
     deletePaper,
-    restorePaper: crud.restore,
+    restorePaper,
   };
 }
