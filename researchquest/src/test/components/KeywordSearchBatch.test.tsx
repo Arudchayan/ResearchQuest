@@ -25,7 +25,7 @@ async function setup(add: (drafts: PaperDraft[], options?: CreatePapersOptions) 
   render(<TooltipProvider><AddPaperView onAdd={single} onAddBatch={add}
     searchByDOI={vi.fn()} searchByQuery={search} /></TooltipProvider>);
   await user.click(screen.getByRole("tab", { name: "Keyword Search" }));
-  const query = screen.getByLabel("Search by Keywords or Title");
+  const query = screen.getByLabelText("Search by Keywords or Title");
   await user.type(query, "literature{Enter}");
   await user.click(await screen.findByRole("button", { name: "Select multiple papers" }));
   return { user, single, search, query };
