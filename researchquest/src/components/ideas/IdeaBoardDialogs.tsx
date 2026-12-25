@@ -107,6 +107,16 @@ export function IdeaBoardDetails({
   );
 }
 
+const IDEA_TEMPLATES = [
+  { id: "hypothesis", label: "Hypothesis", text: "Research question:\nPrediction:\nEvidence that would support it:\nEvidence that would challenge it:\nNext test:" },
+  { id: "replication", label: "Replication", text: "Original finding:\nVariables and controls:\nPlanned replication:\nSuccess criteria:\nLikely limitations:" },
+  { id: "methods", label: "Method comparison", text: "Research goal:\nMethods to compare:\nData and assumptions:\nEvaluation criteria:\nTrade-offs and next steps:" },
+] as const;
+
+function appendTemplate(description: string, template: string) {
+  return description ? `${description}\n\n${template}` : template;
+}
+
 interface CreateDialogProps {
   isCreateDialogOpen: boolean;
   setIsCreateDialogOpen: (open: boolean) => void;
@@ -124,6 +134,18 @@ export function IdeaBoardCreateDialog({
   const [newIdeaDesc, setNewIdeaDesc] = useState("");
   const [newIdeaStage, setNewIdeaStage] = useState<IdeaStage>("Seed");
   const [isCreating, setIsCreating] = useState(false);
+  const [templateId, setTemplateId] = useState("");
+  const template = IDEA_TEMPLATES.find(({ id }) => id === templateId);
+  const templateFits = template && appendTemplate(newIdeaDesc, template.text).trim().length <= IDEA_DESCRIPTION_MAX_LENGTH;
+
+  const insertTemplate = () => {
+    if (!template || !templateFits || isCreating) return;
+    setNewIdeaDesc((current) => {
+      const next = appendTemplate(current, template.text);
+      return next.trim().length <= IDEA_DESCRIPTION_MAX_LENGTH ? next : current;
+    });
+    setTemplateId("");
+  };
 
   const overLimit =
     newIdeaTitle.trim().length > IDEA_TITLE_MAX_LENGTH ||
@@ -142,6 +164,7 @@ export function IdeaBoardCreateDialog({
         setNewIdeaTitle("");
         setNewIdeaDesc("");
         setNewIdeaStage("Seed");
+        setTemplateId("");
         setIsCreateDialogOpen(false);
       }
     } finally {
@@ -192,6 +215,32 @@ export function IdeaBoardCreateDialog({
                 value={newIdeaTitle}
                 max={IDEA_TITLE_MAX_LENGTH}
               />
+            </div>
+            <div>
+              <label htmlFor="create-idea-template" className="mb-1 block text-small font-medium text-text-primary">
+                Research template (optional)
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  id="create-idea-template"
+                  value={templateId}
+                  onChange={(event) => setTemplateId(event.target.value)}
+                  disabled={isCreating}
+                  aria-describedby="create-idea-template-hint"
+                  className="min-w-0 flex-1 rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:ring-2 focus:ring-focus"
+                >
+                  <option value="">Choose a template</option>
+                  {IDEA_TEMPLATES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                </select>
+                <Button type="button" variant="outline" onClick={insertTemplate} disabled={!templateFits || isCreating}>
+                  Insert template
+                </Button>
+              </div>
+              <p id="create-idea-template-hint" className="mt-1 text-caption text-text-secondary">
+                {template && !templateFits
+                  ? "Shorten the description to fit this template."
+                  : "Adds editable prompts to the description without replacing your writing."}
+              </p>
             </div>
             <div>
               <label
