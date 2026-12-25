@@ -118,12 +118,18 @@ interface LinkWrites {
 function useLinkWrites({ topicId, userId, scopeRef, stateRef, patch, reload }: LinkWrites) {
   // Field ownership is local to the active topic/owner generation.
   const fieldWrites = useRef(new Map<string, symbol>());
+  // Keep one confirmed baseline and a request tail per paper/field while
+  // writes overlap. In particular, a second Role change cannot send before
+  // the first settles or inherit its unconfirmed optimistic value.
+  const fieldQueues = useRef(new Map<string, { tail: Promise<void>; confirmed: LinkMeta }>());
   const generation = useRef(0);
   useLayoutEffect(() => {
     const writes = fieldWrites.current;
+    const queues = fieldQueues.current;
     return () => {
       generation.current += 1;
       writes.clear();
+      queues.clear();
     };
   }, [topicId, userId]);
 
@@ -138,7 +144,23 @@ function useLinkWrites({ topicId, userId, scopeRef, stateRef, patch, reload }: L
       const fields = (["role", "memo"] as const).filter((field) => change[field] !== undefined);
       const token = Symbol();
       const keys = fields.map((field) => JSON.stringify([itemId, field]));
-      for (const key of keys) fieldWrites.current.set(key, token);
+      let release!: () => void;
+      const done = new Promise<void>((resolve) => { release = resolve; });
+      const predecessors: Promise<void>[] = [];
+      const lanes = keys.map((key) => {
+        let lane = fieldQueues.current.get(key);
+        if (lane) {
+          predecessors.push(lane.tail);
+          lane.tail = done;
+        } else {
+          lane = { tail: done, confirmed: { ...previous } };
+          fieldQueues.current.set(key, lane);
+        }
+        fieldWrites.current.set(key, token);
+        return lane;
+      });
+      const confirmedRole = () => lanes[fields.indexOf("role")]?.confirmed.role;
+      const confirmedMemo = () => lanes[fields.indexOf("memo")]?.confirmed.memo;
       patch(requestScope, "papers", ({ meta }) => {
         const next = { ...meta[itemId] };
         if (change.role !== undefined) next.role = change.role ?? undefined;
@@ -146,7 +168,18 @@ function useLinkWrites({ topicId, userId, scopeRef, stateRef, patch, reload }: L
         return { meta: { ...meta, [itemId]: next } };
       });
       try {
+        if (predecessors.length) {
+          await Promise.all(predecessors);
+          // Do not dispatch a queued write from a retired owner/topic or an
+          // unlinked paper. Already-issued writes still settle independently.
+          if (!active() || !stateRef.current.papers.items.some((item) => item.id === itemId)) return false;
+        }
         await updateTopicLink("papers", topicId, itemId, userId, change);
+        for (const [index, field] of fields.entries()) {
+          const lane = lanes[index]!;
+          if (field === "role") lane.confirmed.role = change.role ?? undefined;
+          else lane.confirmed.memo = change.memo ?? undefined;
+        }
         if (change.role === "starting_point") {
           try {
             const cleared = await clearOtherStartingPoints(topicId, itemId, userId);
@@ -176,12 +209,14 @@ function useLinkWrites({ topicId, userId, scopeRef, stateRef, patch, reload }: L
           if (!current) return {}; // The link may have been removed or reloaded.
           const restored = { ...current };
           if (ownsRole && current.role === (change.role ?? undefined)) {
-            if (previous?.role === undefined) delete restored.role;
-            else restored.role = previous.role;
+            const role = confirmedRole();
+            if (role === undefined) delete restored.role;
+            else restored.role = role;
           }
           if (ownsMemo && current.memo === (change.memo ?? undefined)) {
-            if (previous?.memo === undefined) delete restored.memo;
-            else restored.memo = previous.memo;
+            const memo = confirmedMemo();
+            if (memo === undefined) delete restored.memo;
+            else restored.memo = memo;
           }
           return { meta: { ...meta, [itemId]: restored } };
         });
@@ -190,7 +225,9 @@ function useLinkWrites({ topicId, userId, scopeRef, stateRef, patch, reload }: L
       } finally {
         for (const key of keys) {
           if (fieldWrites.current.get(key) === token) fieldWrites.current.delete(key);
+          if (fieldQueues.current.get(key)?.tail === done) fieldQueues.current.delete(key);
         }
+        release();
       }
     },
     [patch, scopeRef, stateRef, topicId, userId],

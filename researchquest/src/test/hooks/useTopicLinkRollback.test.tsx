@@ -94,6 +94,94 @@ describe("Topic link field rollback", () => {
     expect(await settle(1, true, b)).toBe(true);
   });
 
+  it.each([
+    [false, false, "starting_point"],
+    [true, false, "supporting_evidence"],
+    [false, true, undefined],
+    [true, true, undefined],
+  ] as const)("serializes rapid same-row Role writes (%s then %s)", async (firstOk, secondOk, expected) => {
+    const { result } = await fixture();
+    let first!: Promise<boolean>, second!: Promise<boolean>, memo!: Promise<boolean>;
+    act(() => { first = result.current.setLink("a", { role: "supporting_evidence" }); });
+    act(() => { second = result.current.setLink("a", { role: null }); });
+    // Latest intent is visible immediately, but the second same-field network
+    // request cannot settle before the first. Other fields remain independent.
+    expect(result.current.state.papers.meta.a?.role).toBeUndefined();
+    expect(io.write).toHaveBeenCalledTimes(1);
+    act(() => { memo = result.current.setLink("a", { memo: "Independent memo" }); });
+    expect(io.write).toHaveBeenCalledTimes(2);
+    expect(await settle(1, true, memo)).toBe(true);
+    expect(await settle(0, firstOk, first)).toBe(firstOk);
+    expect(io.write).toHaveBeenCalledTimes(3);
+    expect(io.write).toHaveBeenLastCalledWith("papers", "topic-a", "a", "synthetic", { role: null });
+    expect(result.current.state.papers.meta.a?.role).toBeUndefined();
+    expect(await settle(2, secondOk, second)).toBe(secondOk);
+    expect(result.current.state.papers.meta.a?.role).toBe(expected);
+    expect(result.current.state.papers.meta.a?.memo).toBe("Independent memo");
+    expect(result.current.state.papers.meta.b?.memo).toBe("Old B");
+  });
+
+  it("does not dispatch a queued write after a scope ABA", async () => {
+    const hook = await fixture();
+    let first!: Promise<boolean>, queued!: Promise<boolean>, current!: Promise<boolean>;
+    act(() => { first = hook.result.current.setLink("a", { role: "supporting_evidence" }); });
+    act(() => { queued = hook.result.current.setLink("a", { role: null }); });
+    expect(io.write).toHaveBeenCalledTimes(1);
+    hook.rerender({ topicId: "topic-b" });
+    await waitFor(() => expect(hook.result.current.state.papers.status).toBe("ready"));
+    hook.rerender({ topicId: "topic-a" });
+    await waitFor(() => expect(hook.result.current.state.papers.status).toBe("ready"));
+    act(() => { current = hook.result.current.setLink("a", { role: "supporting_evidence" }); });
+    expect(io.write).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      pending[0]!.reject(new Error("Retired failure"));
+      expect(await first).toBe(false);
+      expect(await queued).toBe(false);
+    });
+    expect(io.write).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.state.papers.meta.a?.role).toBe("supporting_evidence");
+    expect(await settle(1, true, current)).toBe(true);
+  });
+
+  it("never issues a retained or queued A request under owner B", async () => {
+    const hook = renderHook(({ userId }) => useTopicConnectedWork({ topicId: "topic-a", userId, counts }), {
+      initialProps: { userId: "owner-a" },
+    });
+    await waitFor(() => expect(hook.result.current.state.papers.status).toBe("ready"));
+    const retained = hook.result.current.setLink;
+    let first!: Promise<boolean>, queued!: Promise<boolean>, next!: Promise<boolean>;
+    act(() => { first = retained("a", { role: "supporting_evidence" }); });
+    act(() => { queued = retained("a", { role: null }); });
+    hook.rerender({ userId: "owner-b" });
+    await waitFor(() => expect(hook.result.current.state.papers.status).toBe("ready"));
+    expect(await retained("a", { role: null })).toBe(false);
+    act(() => { next = hook.result.current.setLink("a", { role: "competing_evidence" }); });
+    expect(io.write.mock.calls.map((call) => call[3])).toEqual(["owner-a", "owner-b"]);
+    await act(async () => {
+      pending[0]!.resolve();
+      expect(await first).toBe(true);
+      expect(await queued).toBe(false);
+    });
+    expect(io.write.mock.calls.map((call) => call[3])).toEqual(["owner-a", "owner-b"]);
+    expect(hook.result.current.state.papers.meta.a?.role).toBe("competing_evidence");
+    expect(await settle(1, true, next)).toBe(true);
+  });
+
+  it("does not dispatch a queued write after its row was unlinked", async () => {
+    const { result } = await fixture();
+    let first!: Promise<boolean>, queued!: Promise<boolean>;
+    act(() => { first = result.current.setLink("a", { role: "supporting_evidence" }); });
+    act(() => { queued = result.current.setLink("a", { role: null }); });
+    act(() => result.current.removeItem("papers", "a"));
+    await act(async () => {
+      pending[0]!.reject(new Error("Unlinked"));
+      expect(await first).toBe(false);
+      expect(await queued).toBe(false);
+    });
+    expect(io.write).toHaveBeenCalledTimes(1);
+    expect(result.current.state.papers.meta.a).toBeUndefined();
+  });
+
   it("does not roll back a concurrent role when a rationale fails", async () => {
     const { result } = await fixture();
     let memo!: Promise<boolean>, role!: Promise<boolean>;
