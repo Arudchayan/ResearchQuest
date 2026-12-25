@@ -34,6 +34,7 @@ function mockReads(replies: {
   topic_notes: () => Reply;
   topic_papers: () => Reply;
   topic_ideas: () => Reply;
+  papers?: () => Reply;
 }) {
   vi.mocked(supabase.from).mockImplementation(((table: string) => {
     let selected = "";
@@ -49,6 +50,7 @@ function mockReads(replies: {
         if (table === "topic_notes" && selected === "topic_id") {
           return resolve(replies.ownTopics());
         }
+        if (table === "papers") return resolve(replies.papers?.() ?? ok([]));
         return resolve(
           replies[table as "topic_notes" | "topic_papers" | "topic_ideas"](),
         );
@@ -131,6 +133,7 @@ describe("RightSidebar related items failures", () => {
       topic_papers: () =>
         papersHealthy ? ok([{ paper_id: "p-1", topic_id: "t1" }]) : fail,
       topic_ideas: () => ok([]),
+      papers: () => ok([{ id: "p-1", user_id: "user-1", title: "Uncached paper", updated_at: stamp }]),
     });
     renderSidebar();
 
@@ -158,6 +161,7 @@ describe("RightSidebar related items failures", () => {
     expect(
       screen.getByRole("link", { name: "Navigate to note Sibling note" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Navigate to paper Uncached paper" })).toHaveAttribute("href", "/papers/p-1");
   });
 
   it("still shows the empty state for a record with no topic connections", async () => {
