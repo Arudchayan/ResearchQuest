@@ -112,14 +112,15 @@ export default defineConfig(({ mode, command }) => {
       },
       rollupOptions: {
         output: {
-          // Coalesce tiny shared chunks in both builds.
-          // Let Rollup coalesce them without adding a static Settings import.
-          experimentalMinChunkSize: merged.VITE_ENABLE_API_KEY_SETTINGS === "true" ? 16_000 : 8_000,
+          // Coalesce small shared chunks after deferring Data Management.
+          // This lowers total gzip overhead while the cold entry and
+          // on-demand backup/profile bodies remain smaller and split.
+          experimentalMinChunkSize: 48_000,
           manualChunks: {
             'react-vendor': ['react', 'react-dom'],
             'supabase': ['@supabase/supabase-js'],
             'ui': ['lucide-react', './src/components/ui/FormDialog.tsx', './src/hooks/useUndoDelete.ts'],
-            'cm-core': ['@codemirror/view', '@codemirror/state', '@uiw/react-codemirror', '@uiw/codemirror-theme-github'],
+            'cm-core': ['@codemirror/view', '@codemirror/state', '@uiw/react-codemirror', '@uiw/codemirror-theme-github', '@codemirror/lang-markdown', '@codemirror/search'],
           },
         },
       },
