@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import type { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,6 +60,27 @@ describe("dedicated note reader", () => {
     } finally {
       HTMLElement.prototype.scrollIntoView = originalScroll;
     }
+  });
+
+  it("discovers headings when the portal mounts again in StrictMode", () => {
+    const onClose = vi.fn();
+    const onCloseAutoFocus = vi.fn();
+    const show = (markdown: string) => (
+      <StrictMode>
+        <NoteReadView receipt={{ ...receipt, markdown }} onClose={onClose} onCloseAutoFocus={onCloseAutoFocus} />
+      </StrictMode>
+    );
+    const first = render(show("A paragraph.\n\n```md\n# Not a heading\n```"));
+    expect(within(screen.getByLabelText("Jump to section")).getAllByRole("option")).toHaveLength(1);
+    expect(screen.getByText("No headings in this note.")).toBeVisible();
+    first.unmount();
+
+    render(show(markdown));
+    const outline = screen.getByLabelText("Jump to section");
+    expect(within(outline).getAllByRole("option").map(option => option.textContent)).toEqual([
+      "Beginning", "Introduction (line 1)", "Methods (line 3)", "Methods (line 11)",
+    ]);
+    expect(screen.queryByText("No headings in this note.")).not.toBeInTheDocument();
   });
 
   it("returns normal dismissal to the opener without switching editor layout", () => {

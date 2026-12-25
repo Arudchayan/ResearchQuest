@@ -38,7 +38,9 @@ interface NoteReadViewProps {
 }
 
 export function NoteReadView({ receipt, onClose, onCloseAutoFocus }: NoteReadViewProps) {
-  const bodyRef = useRef<HTMLDivElement>(null);
+  // Radix mounts Portal content after the reader's first layout effect.
+  // Track the attached body so the outline runs again on that commit.
+  const [body, setBody] = useState<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const selectId = useId();
   const [sections, setSections] = useState<ReaderSection[]>([]);
@@ -46,13 +48,12 @@ export function NoteReadView({ receipt, onClose, onCloseAutoFocus }: NoteReadVie
   useLayoutEffect(() => {
     // Use rendered Markdown, not a regex over raw source. Fenced examples
     // aren't headings, and duplicate heading labels have distinct anchors.
-    setSections(readSections(bodyRef.current));
-  }, [receipt.markdown]);
+    setSections(readSections(body));
+  }, [body, receipt.markdown]);
   const selected = sections.find(section => section.id === sectionId);
 
   function navigate(id: string) {
     setSectionId(id);
-    const body = bodyRef.current;
     if (!id) { body?.scrollTo({ top: 0 }); return; }
     const heading = Array.from(body?.querySelectorAll<HTMLElement>("[data-line]") ?? []).find(element => element.id === id);
     heading?.scrollIntoView({ block: "start" });
@@ -89,7 +90,7 @@ export function NoteReadView({ receipt, onClose, onCloseAutoFocus }: NoteReadVie
             </div>
             {sections.length === 0 && <p className="mt-1 text-caption text-text-tertiary">No headings in this note.</p>}
           </div>
-          <div ref={bodyRef} aria-label="Note reading content" role="region" tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain p-4 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus sm:p-8">
+          <div ref={setBody} aria-label="Note reading content" role="region" tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain p-4 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus sm:p-8">
             <article className="prose prose-sm mx-auto max-w-3xl break-words dark:prose-invert">
               <NoteMarkdown markdown={receipt.markdown || "*This note is empty.*"} components={READ_COMPONENTS} />
             </article>
