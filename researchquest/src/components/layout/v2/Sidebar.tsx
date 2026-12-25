@@ -22,7 +22,7 @@ import { navigateToView, pathForView } from "../../../lib/softNavigation";
 import { libraryItems, planItems } from "./navigation";
 import { XPExplainer } from "../XPExplainer";
 import { lazyWithReload } from "../../../lib/lazyWithReload";
-import { DataManagementDialog } from "../../settings/DataManagementDialog";
+import { DeferredDataManagementDialog as DataManagementDialog } from "../../settings/DeferredDataManagementDialog";
 import { useShallow } from "zustand/react/shallow";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../../ui/tooltip";
 

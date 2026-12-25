@@ -1,7 +1,7 @@
 import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { lazyWithReload } from "../../lib/lazyWithReload";
-import { DataManagementDialog } from "../settings/DataManagementDialog";
+import { DeferredDataManagementDialog as DataManagementDialog } from "../settings/DeferredDataManagementDialog";
 
 const CommandPaletteIndex = lazyWithReload(() =>
   import("./CommandPaletteIndex").then(({ CommandPaletteIndex }) => ({

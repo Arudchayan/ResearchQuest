@@ -95,3 +95,102 @@ test.describe("preview smoke (production build boots)", () => {
     await expect(opener).toBeFocused();
   });
 });
+
+for (const width of [390, 1280]) {
+  test(`Data Management defers its body and safely cancels first load at ${width}px`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+    await enableDemoMode(context);
+    // Suppress the background warm deterministically; the actual network remains available.
+    await context.addInitScript(() => Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false }));
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const bodyChunk = /\/assets\/DataManagementDialog-[^/]+\.js$/;
+    let requests = 0;
+    await page.route(bodyChunk, async (route) => {
+      requests++;
+      await held;
+      await route.continue();
+    });
+    await gotoDemoView(page, "/tasks");
+    await expect(page.getByRole("heading", { name: "Task Manager", exact: true }).first()).toBeVisible();
+    const opener = page.getByRole("button", { name: width === 390 ? "Open search" : "Data & Backup", exact: true });
+    const open = async () => {
+      await opener.focus();
+      await page.keyboard.press("Enter");
+      if (width === 390) {
+        const search = page.getByRole("combobox", { name: "Command Menu" });
+        await search.fill("Data Management");
+        await expect(page.getByRole("option", { name: /^Data Management\.{3}$/ })).toHaveAttribute("aria-selected", "true");
+        await search.press("Enter");
+      }
+    };
+    const loading = page.getByRole("status").filter({ hasText: "Opening data management…" });
+    const dialog = page.getByRole("dialog", { name: "Data Management", exact: true });
+    const loaded = page.waitForResponse(bodyChunk);
+    try {
+      expect(requests).toBe(0);
+      await open();
+      await expect(loading).toBeVisible();
+      await expect.poll(() => requests).toBe(1);
+      await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(opener).toBeFocused();
+    } finally {
+      release();
+    }
+    const response = await loaded;
+    await page.evaluate(async (url) => {
+      await import(url);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    }, response.url());
+    await expect(dialog).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    await open();
+    await expect(dialog.getByRole("tab", { name: "Import Data" })).toBeVisible();
+    await dialog.getByRole("tab", { name: "Import Data" }).click();
+    await expect(dialog.getByRole("button", { name: "Select backup file", exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Close data management", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  });
+}
+
+test("background-warmed Data Management can export a demo backup on first offline open", async ({ page, context }) => {
+  await enableDemoMode(context);
+  const warm = page.waitForResponse(/\/assets\/DataManagementDialog-[^/]+\.js$/);
+  await gotoDemoView(page, "/tasks");
+  const response = await warm;
+  await page.evaluate(async (url) => { await import(url); }, response.url());
+  await context.setOffline(true);
+  const opener = page.getByRole("button", { name: "Data & Backup", exact: true });
+  try {
+    await opener.click();
+    const dialog = page.getByRole("dialog", { name: "Data Management", exact: true });
+    await expect(dialog.getByRole("tab", { name: "Export Data" })).toBeVisible();
+    const download = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: /Download Backup/ }).click();
+    expect((await download).suggestedFilename()).toMatch(/\.json$/);
+    await dialog.getByRole("button", { name: "Close data management" }).click();
+    await expect(opener).toBeFocused();
+  } finally {
+    await context.setOffline(false);
+  }
+});
+
+test("a missing Data Management chunk shows a local error, not a workspace reload", async ({ page, context }) => {
+  await enableDemoMode(context);
+  await context.addInitScript(() => Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false }));
+  await page.route(/\/assets\/DataManagementDialog-[^/]+\.js$/, (route) => route.abort());
+  await gotoDemoView(page, "/tasks");
+  const opener = page.getByRole("button", { name: "Data & Backup", exact: true });
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: "Data Management", exact: true });
+  await expect(dialog.getByRole("alert")).toHaveText(/Data management couldn’t load/);
+  await expect(dialog.getByRole("button", { name: "Retry" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Task Manager", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/tasks$/);
+});
