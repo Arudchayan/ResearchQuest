@@ -84,27 +84,28 @@ export function useBibTeXImport(
 
   const handleFileChange = useCallback(async (file: File) => {
     if (operation.current.mode === "import" || useAppStore.getState().user?.id !== owner) return;
+    // Rejected replacements never destroy an accepted preview or retry receipt.
+    // OR-accept file gate FIRST: accept when either the extension or the
+    // MIME type matches. Never reject a valid file with an empty file.type
+    // (Windows).
+    const fileName = (file?.name ?? "").trim();
+    const fileType = (file?.type ?? "");
+    const isRis = /\.ris$/i.test(fileName) || /research-info-systems/i.test(fileType);
+    if (!isRis && !/\.bib$/i.test(fileName) && !/bibtex/i.test(fileType)) {
+      setError("Please upload a .bib or .ris file.");
+      return;
+    }
+
+    const sizeValidation = validateFileSize(file);
+    if (!sizeValidation.valid) {
+      setError(sizeValidation.message || "File too large");
+      return;
+    }
+
     const epoch = ++operation.current.epoch;
     operation.current.mode = "preview";
     reset();
     try {
-      // OR-accept file gate FIRST: accept when either the extension or the
-      // MIME type matches. Never reject a valid file with an empty file.type
-      // (Windows).
-      const fileName = (file?.name ?? "").trim();
-      const fileType = (file?.type ?? "");
-      const isRis = /\.ris$/i.test(fileName) || /research-info-systems/i.test(fileType);
-      if (!isRis && !/\.bib$/i.test(fileName) && !/bibtex/i.test(fileType)) {
-        setError("Please upload a .bib or .ris file.");
-        return;
-      }
-
-      const sizeValidation = validateFileSize(file);
-      if (!sizeValidation.valid) {
-        setError(sizeValidation.message || "File too large");
-        return;
-      }
-
       const text = await file.text();
       if (!current(epoch)) return;
       const { entries, warnings } = isRis
@@ -135,15 +136,15 @@ export function useBibTeXImport(
   const handleDoiList = useCallback(
     async (text: string, search: (doi: string) => Promise<CrossrefPaper | null>) => {
       if (operation.current.mode === "import" || useAppStore.getState().user?.id !== owner) return;
+      const tokens = splitDoiList(text);
+      if (tokens.length === 0 || tokens.length > MAX_DOI_LIST) {
+        setError(`Paste between 1 and ${MAX_DOI_LIST} DOIs.`);
+        return;
+      }
       const epoch = ++operation.current.epoch;
       operation.current.mode = "preview";
       reset();
       try {
-        const tokens = splitDoiList(text);
-        if (tokens.length === 0 || tokens.length > MAX_DOI_LIST) {
-          setError(`Paste between 1 and ${MAX_DOI_LIST} DOIs.`);
-          return;
-        }
         const papers = useAppStore.getState().papers;
         const entries = await lookupDoiList(tokens, owner ? papers.filter(paper => paper.user_id === owner) : papers,
           doi => current(epoch) ? search(doi) : Promise.resolve(null),
