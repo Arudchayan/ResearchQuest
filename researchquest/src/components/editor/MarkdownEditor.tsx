@@ -16,6 +16,7 @@ import { useLinkDialog } from "./hooks/useLinkDialog";
 import { useNoteDraft } from "./hooks/useNoteDraft";
 import { useEditorTools } from "./hooks/useEditorTools";
 import { useCitationInsert } from "./hooks/useCitationInsert";
+import { useCitationClusterInsert } from "./hooks/useCitationClusterInsert";
 import { useNoteReader } from "./hooks/useNoteReader";
 
 // Sub-components
@@ -37,7 +38,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   const editorViewRef = useRef<EditorView | null>(null);
   const pendingClips = useRef<Array<{ noteId: string; paperId: string; clip: string }>>([]);
   const previewRef = useRef<HTMLDivElement>(null);
-  const [citationPickerOpen, setCitationPickerOpen] = useState(false);
+  const [citationPickerOpen, setCitationPickerVisible] = useState(false);
 
   const {
     selectedNote,
@@ -66,6 +67,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   const { applyFormatting, handleCitationSelect } = useFormatting(editorViewRef);
   const { linkDialogOpen, openLinkDialog, closeLinkDialog, handleLinkSubmit, linkTextValue, setLinkTextValue, linkUrlValue, setLinkUrlValue, linkError, linkUrlInputRef } = useLinkDialog(editorViewRef);
   const editorTools = useEditorTools(editorViewRef, setViewMode);
+  const { setOpen: setCitationPickerOpen, insertCluster } = useCitationClusterInsert(editorViewRef, setCitationPickerVisible, updateNote);
   const handleCitationPicked = useCitationInsert({ editorViewRef, pendingClips, handleCitationSelect, setCitationPickerOpen, updateNote });
 
 
@@ -240,6 +242,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
           open={citationPickerOpen}
           onOpenChange={setCitationPickerOpen}
           onSelect={handleCitationPicked}
+          onSelectCluster={insertCluster}
           hasSelection={editorViewRef.current?.state.selection?.main.empty === false}
         />
       )}

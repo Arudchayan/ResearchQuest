@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { CitationPicker } from "../../components/editor/CitationPicker";
 
@@ -35,6 +35,7 @@ const mockPapers = [
     // No DOI
     source_url: "https://example.com/2",
   },
+  { id: "paper-3", title: "Research Methods", authors: ["Miller, Jane"], publication_date: "2024" },
 ];
 
 vi.mock("../../hooks/usePapers", () => ({
@@ -115,4 +116,53 @@ describe("CitationPicker", () => {
       false,
     );
   });
+  it("selects multiple papers, removes one, adds another, then confirms once in order", () => {
+    const onSelect = vi.fn();
+    const onSelectCluster = vi.fn().mockReturnValue(true);
+    const close = vi.fn();
+    render(<CitationPicker open onOpenChange={close} onSelect={onSelect} onSelectCluster={onSelectCluster} hasSelection />);
+    fireEvent.click(screen.getByRole("button", { name: "Select multiple papers" }));
+    const confirm = screen.getByRole("button", { name: "Insert citation cluster" });
+    expect(confirm).toBeDisabled();
+    const choose = (title: string) => fireEvent.click(within(screen.getByRole("listbox")).getByText(title));
+    choose("Quantum Computing");
+    choose("Machine Learning");
+    fireEvent.click(screen.getByRole("button", { name: "Remove Machine Learning" }));
+    choose("Research Methods");
+    expect(screen.getByText("2 selected")).toBeInTheDocument();
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onSelectCluster).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
+    expect(onSelectCluster).toHaveBeenCalledTimes(1);
+    expect(onSelectCluster).toHaveBeenCalledWith([mockPapers[0], mockPapers[2]], false);
+    expect(close).toHaveBeenCalledWith(false);
+  });
+
+  it("does not confirm merely by toggling or abandoning cluster mode", () => {
+    const onSelect = vi.fn();
+    const onSelectCluster = vi.fn();
+    render(<CitationPicker open onOpenChange={vi.fn()} onSelect={onSelect} onSelectCluster={onSelectCluster} />);
+    fireEvent.click(screen.getByRole("button", { name: "Select multiple papers" }));
+    fireEvent.click(within(screen.getByRole("listbox")).getByText("Quantum Computing"));
+    fireEvent.click(screen.getByRole("button", { name: "Select multiple papers" }));
+    expect(onSelectCluster).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Select multiple papers" }));
+    expect(screen.getByRole("button", { name: "Insert citation cluster" })).toBeDisabled();
+  });
+
+  it("keeps a rejected cluster selection available without closing or calling the single path", () => {
+    const onSelect = vi.fn();
+    const onSelectCluster = vi.fn().mockReturnValue(false);
+    const close = vi.fn();
+    render(<CitationPicker open onOpenChange={close} onSelect={onSelect} onSelectCluster={onSelectCluster} />);
+    fireEvent.click(screen.getByRole("button", { name: "Select multiple papers" }));
+    fireEvent.click(within(screen.getByRole("listbox")).getByText("Quantum Computing"));
+    fireEvent.click(screen.getByRole("button", { name: "Insert citation cluster" }));
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+    expect(close).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
 });
