@@ -62,6 +62,37 @@ describe("dedicated note reader", () => {
     }
   });
 
+  it("routes reader fragment links to the exact local heading without navigating the underlying preview", () => {
+    const scroll = vi.fn();
+    const originalScroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    const close = vi.fn();
+    try {
+      const source = "[Second methods](#user-content-methods-1) [Missing](#user-content-missing) [Malformed](#%ZZ) [Outside](https://example.com)\n\n" + markdown;
+      render(<NoteReadView receipt={{ ...receipt, markdown: source }} onClose={close} onCloseAutoFocus={vi.fn()} />);
+      const dialog = screen.getByRole("dialog");
+      const target = within(dialog).getAllByRole("heading", { name: "Methods" })[1]!;
+      const second = within(dialog).getByRole("link", { name: "Second methods" });
+      second.focus();
+      expect(fireEvent.click(second)).toBe(false);
+      expect(target).toHaveFocus();
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: "start" });
+      expect(within(dialog).getByLabelText("Jump to section")).toHaveValue(target.id);
+      for (const name of ["Missing", "Malformed"]) {
+        const link = within(dialog).getByRole("link", { name });
+        link.focus();
+        expect(fireEvent.click(link)).toBe(false);
+        expect(link).toHaveFocus();
+      }
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(within(dialog).getByRole("link", { name: "Outside" })).toHaveAttribute("href", "https://example.com");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Edit at section" }));
+      expect(close).toHaveBeenCalledWith(13);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScroll;
+    }
+  });
+
   it("discovers headings when the portal mounts again in StrictMode", () => {
     const onClose = vi.fn();
     const onCloseAutoFocus = vi.fn();

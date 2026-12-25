@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type MouseEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { Components } from "react-markdown";
 import { NoteMarkdown } from "./NoteMarkdown";
@@ -9,7 +9,7 @@ type HeadingProps = ComponentPropsWithoutRef<"h2"> & { readonly node?: unknown }
 function readerHeading(Tag: "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
   return function Heading({ node: _node, id, ...props }: HeadingProps) {
     // The mounted editor preview already owns the original Markdown anchors.
-    return <Tag {...props} id={id ? `note-reader-${id}` : undefined} />;
+    return <Tag {...props} id={id ? `note-reader-${id}` : undefined} tabIndex={id ? -1 : undefined} />;
   };
 }
 
@@ -57,6 +57,21 @@ export function NoteReadView({ receipt, onClose, onCloseAutoFocus }: NoteReadVie
     if (!id) { body?.scrollTo({ top: 0 }); return; }
     const heading = Array.from(body?.querySelectorAll<HTMLElement>("[data-line]") ?? []).find(element => element.id === id);
     heading?.scrollIntoView({ block: "start" });
+    return heading;
+  }
+
+  function followFragment(event: MouseEvent<HTMLDivElement>) {
+    const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    const href = anchor?.getAttribute("href");
+    if (!href?.startsWith("#")) return;
+    // Never navigate the document hash: the covered preview owns the original IDs.
+    event.preventDefault();
+    let fragment: string;
+    try { fragment = decodeURIComponent(href.slice(1)); } catch { return; }
+    if (!fragment) return;
+    const id = fragment.startsWith("note-reader-") ? fragment : `note-reader-${fragment}`;
+    if (!sections.some(section => section.id === id)) return;
+    navigate(id)?.focus({ preventScroll: true });
   }
 
   return (
@@ -90,7 +105,7 @@ export function NoteReadView({ receipt, onClose, onCloseAutoFocus }: NoteReadVie
             </div>
             {sections.length === 0 && <p className="mt-1 text-caption text-text-tertiary">No headings in this note.</p>}
           </div>
-          <div ref={setBody} aria-label="Note reading content" role="region" tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain p-4 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus sm:p-8">
+          <div ref={setBody} onClick={followFragment} aria-label="Note reading content" role="region" tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain p-4 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus sm:p-8">
             <article className="prose prose-sm mx-auto max-w-3xl break-words dark:prose-invert">
               <NoteMarkdown markdown={receipt.markdown || "*This note is empty.*"} components={READ_COMPONENTS} />
             </article>
