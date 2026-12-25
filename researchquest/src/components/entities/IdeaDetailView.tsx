@@ -51,6 +51,7 @@ import { IdeaDescription } from "../ideas/IdeaDescription";
 import { IdeaFieldLimit } from "../ideas/IdeaFieldLimit";
 import { IDEA_DESCRIPTION_MAX_LENGTH, IDEA_TITLE_MAX_LENGTH } from "../../lib/ideaLimits";
 import { downloadIdeasExport, type IdeaExportFormat } from "../ideas/ideaBoardData";
+import { downloadIdeaBrief } from "../ideas/ideaBrief";
 import { PinOffline } from "../offline/OfflinePins";
 import { readResearchProvenance } from "../../utils/deepResearch";
 import {
@@ -372,9 +373,18 @@ export function IdeaDetailView({
 
   const researchScope = JSON.stringify([userId, idea.id]);
 
-  const handleExport = (format: IdeaExportFormat) => {
+  const handleExport = (format: IdeaExportFormat | "brief") => {
     try {
       const slug = idea.title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      if (format === "brief") {
+        const current = useAppStore.getState();
+        if (current.user?.id !== userId || !downloadIdeaBrief(idea, current.notes, current.papers, userId, `idea-${slug}`)) {
+          toast.error("The idea is no longer available in this workspace");
+          return;
+        }
+        toast.success("Exported idea brief");
+        return;
+      }
       downloadIdeasExport([idea], format, `idea-${slug}`);
       toast.success(`Exported idea as ${format.toUpperCase()}`);
     } catch (err: any) {
@@ -523,6 +533,13 @@ export function IdeaDetailView({
                           >
                             <FileText className="w-4 h-4 text-text-secondary" />
                             Markdown
+                          </DropdownMenu.Item>
+                          <DropdownMenu.Item
+                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-hidden"
+                            onSelect={() => handleExport("brief")}
+                          >
+                            <FileText className="w-4 h-4 text-text-secondary" />
+                            Research brief (.md)
                           </DropdownMenu.Item>
                           <DropdownMenu.Item
                             className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-hidden"
