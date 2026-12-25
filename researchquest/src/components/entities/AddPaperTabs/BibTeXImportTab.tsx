@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Upload, AlertCircle, Loader, Plus } from "lucide-react";
 import type { BibTeXWarnings } from "../../../utils/bibtexParser";
 import type { ImportRow, ImportStatus } from "../../../utils/importPreflight";
 import type { PaperRowResult } from "../../../hooks/usePapers";
 import type { ImportStats } from "../../../hooks/useBibTeXImport";
 import { displayAuthors } from "../../../utils/authorName";
+import { useAppStore } from "../../../store/appStore";
 
 const STATUS_LABELS: Record<ImportStatus, string> = {
   new: "New",
@@ -69,6 +70,15 @@ export function BibTeXImportTab({
 }: BibTeXImportTabProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [doiList, setDoiList] = useState("");
+  useLayoutEffect(() => {
+    let observedOwner = useAppStore.getState().user?.id;
+    return useAppStore.subscribe(state => {
+      if (state.user?.id === observedOwner) return;
+      observedOwner = state.user?.id;
+      setDoiList("");
+    });
+  }, []);
+  const importing = loading && rows.length > 0;
   const selected = rows.filter(
     ({ entry, status }) => selectedEntryIds.has(entry.id) && status !== "incomplete",
   );
@@ -78,7 +88,7 @@ export function BibTeXImportTab({
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
-    setIsDragging(true);
+    if (!importing) setIsDragging(true);
   };
 
   const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
@@ -90,14 +100,15 @@ export function BibTeXImportTab({
     e.preventDefault();
     setIsDragging(false);
 
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+    if (!importing && e.dataTransfer.files && e.dataTransfer.files[0]) {
       onFileSelect(e.dataTransfer.files[0]);
     }
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
+    if (!importing && e.target.files && e.target.files[0]) {
       onFileSelect(e.target.files[0]);
+      e.target.value = "";
     }
   };
 
@@ -119,6 +130,7 @@ export function BibTeXImportTab({
             id="bibtex-file-upload"
             type="file"
             accept=".bib,.ris"
+            disabled={importing}
             onChange={handleFileInputChange}
             aria-invalid={!!error}
             aria-describedby={error ? "bibtex-error" : undefined}
@@ -137,7 +149,7 @@ export function BibTeXImportTab({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            onLookupDois(doiList);
+            if (!importing) onLookupDois(doiList);
           }}
         >
           <label htmlFor="doi-list" className="block text-sm font-medium mb-2">
@@ -152,7 +164,7 @@ export function BibTeXImportTab({
           />
           <button
             type="submit"
-            disabled={loading || !doiList.trim()}
+            disabled={importing || !doiList.trim()}
             className="mt-2 px-4 py-2 border border-border-moderate rounded-lg text-sm font-medium hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:opacity-70 disabled:cursor-not-allowed"
           >
             Look up DOIs
@@ -244,7 +256,7 @@ export function BibTeXImportTab({
                     type="checkbox"
                     checked={selectedEntryIds.has(entry.id)}
                     onChange={() => toggleEntrySelection(entry.id)}
-                    disabled={locked}
+                    disabled={importing || locked}
                     className="mt-1 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                   />
                   <label htmlFor={`bibtex-entry-${entry.id}`} className="flex-1 min-w-0 cursor-pointer">

@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useRef } from "react";
+import { useState, useCallback, useMemo, useRef, useLayoutEffect } from "react";
 import { parseBibTeXWithWarnings, type BibTeXEntry, type BibTeXWarnings } from "../utils/bibtexParser";
 import { parseRIS } from "../utils/risParser";
 import { validateFileSize } from "../utils/security";
@@ -34,14 +34,19 @@ export function useBibTeXImport(
   const library = useAppStore((state) => state.papers);
   // Entry id to the paper id its insert uses, stable across retries.
   const paperIds = useRef(new Map<string, string>());
+  const operation = useRef({ epoch: 0, mode: "idle" as "idle" | "preview" | "import" });
+  const owner = useAppStore(state => state.user?.id);
+  const renderEpoch = operation.current.epoch;
+  const current = useCallback((epoch: number) => operation.current.epoch === epoch, []);
 
   const rows = useMemo(
-    () => classifyImportRows(parsedEntries, library),
-    [parsedEntries, library],
+    () => classifyImportRows(parsedEntries, owner ? library.filter(paper => paper.user_id === owner) : library),
+    [parsedEntries, library, owner],
   );
 
-  const reset = useCallback(() => {
-    setLoading(true);
+  const reset = useCallback((busy = true) => {
+    setLoading(busy);
+    setImportProgress(null);
     setError("");
     setParsedEntries([]);
     setSelectedEntryIds(new Set());
@@ -52,37 +57,56 @@ export function useBibTeXImport(
     paperIds.current = new Map();
   }, []);
 
+  // The store subscription observes even an A→B→A change between renders.
+  useLayoutEffect(() => {
+    let observedOwner = useAppStore.getState().user?.id;
+    const unsubscribe = useAppStore.subscribe(state => {
+      if (state.user?.id === observedOwner) return;
+      observedOwner = state.user?.id;
+      operation.current = { epoch: operation.current.epoch + 1, mode: "idle" };
+      reset(false);
+    });
+    return () => {
+      unsubscribe();
+      operation.current = { epoch: operation.current.epoch + 1, mode: "idle" };
+    };
+  }, [reset]);
+
   const preview = useCallback((entries: BibTeXEntry[]) => {
     setParsedEntries(entries);
     // Only new works start selected; a possible duplicate is opt-in.
-    const rows = classifyImportRows(entries, useAppStore.getState().papers);
+    const { papers, user } = useAppStore.getState();
+    const rows = classifyImportRows(entries, user ? papers.filter(paper => paper.user_id === user.id) : papers);
     setSelectedEntryIds(
       new Set(rows.filter((row) => row.status === "new").map((row) => row.entry.id))
     );
   }, []);
 
   const handleFileChange = useCallback(async (file: File) => {
-    // OR-accept file gate FIRST: accept when either the extension or the
-    // MIME type matches. Never reject a valid file with an empty file.type
-    // (Windows).
-    const fileName = (file?.name ?? "").trim();
-    const fileType = (file?.type ?? "");
-    const isRis = /\.ris$/i.test(fileName) || /research-info-systems/i.test(fileType);
-    if (!isRis && !/\.bib$/i.test(fileName) && !/bibtex/i.test(fileType)) {
-      setError("Please upload a .bib or .ris file.");
-      return;
-    }
-
-    const sizeValidation = validateFileSize(file);
-    if (!sizeValidation.valid) {
-      setError(sizeValidation.message || "File too large");
-      return;
-    }
-
+    if (operation.current.mode === "import" || useAppStore.getState().user?.id !== owner) return;
+    const epoch = ++operation.current.epoch;
+    operation.current.mode = "preview";
     reset();
-
     try {
+      // OR-accept file gate FIRST: accept when either the extension or the
+      // MIME type matches. Never reject a valid file with an empty file.type
+      // (Windows).
+      const fileName = (file?.name ?? "").trim();
+      const fileType = (file?.type ?? "");
+      const isRis = /\.ris$/i.test(fileName) || /research-info-systems/i.test(fileType);
+      if (!isRis && !/\.bib$/i.test(fileName) && !/bibtex/i.test(fileType)) {
+        setError("Please upload a .bib or .ris file.");
+        return;
+      }
+
+      const sizeValidation = validateFileSize(file);
+      if (!sizeValidation.valid) {
+        setError(sizeValidation.message || "File too large");
+        return;
+      }
+
       const text = await file.text();
+      if (!current(epoch)) return;
       const { entries, warnings } = isRis
         ? { entries: parseRIS(text), warnings: null }
         : parseBibTeXWithWarnings(text);
@@ -97,35 +121,50 @@ export function useBibTeXImport(
         preview(entries);
       }
     } catch (err) {
+      if (!current(epoch)) return;
       logger.error("Failed to parse file", err);
       setError("Failed to read that file.");
     } finally {
-      setLoading(false);
+      if (current(epoch)) {
+        operation.current.mode = "idle";
+        setLoading(false);
+      }
     }
-  }, [reset, preview]);
+  }, [reset, preview, owner, current]);
 
   const handleDoiList = useCallback(
     async (text: string, search: (doi: string) => Promise<CrossrefPaper | null>) => {
-      const tokens = splitDoiList(text);
-      if (tokens.length === 0 || tokens.length > MAX_DOI_LIST) {
-        setError(`Paste between 1 and ${MAX_DOI_LIST} DOIs.`);
-        return;
-      }
+      if (operation.current.mode === "import" || useAppStore.getState().user?.id !== owner) return;
+      const epoch = ++operation.current.epoch;
+      operation.current.mode = "preview";
       reset();
       try {
-        const entries = await lookupDoiList(tokens, useAppStore.getState().papers, search, (current, total) =>
-          setImportProgress({ current, total }),
+        const tokens = splitDoiList(text);
+        if (tokens.length === 0 || tokens.length > MAX_DOI_LIST) {
+          setError(`Paste between 1 and ${MAX_DOI_LIST} DOIs.`);
+          return;
+        }
+        const papers = useAppStore.getState().papers;
+        const entries = await lookupDoiList(tokens, owner ? papers.filter(paper => paper.user_id === owner) : papers,
+          doi => current(epoch) ? search(doi) : Promise.resolve(null),
+          (done, total) => { if (current(epoch)) setImportProgress({ current: done, total }); },
         );
-        preview(entries);
+        if (current(epoch)) preview(entries);
+      } catch (err) {
+        if (current(epoch)) { logger.error("Failed to look up DOIs", err); setError("Failed to look up those DOIs."); }
       } finally {
-        setLoading(false);
-        setImportProgress(null);
+        if (current(epoch)) {
+          operation.current.mode = "idle";
+          setLoading(false);
+          setImportProgress(null);
+        }
       }
     },
-    [reset, preview],
+    [reset, preview, owner, current],
   );
 
   const handleImport = useCallback(async () => {
+    if (operation.current.mode !== "idle" || !current(renderEpoch) || useAppStore.getState().user?.id !== owner) return 0;
     // Incomplete rows are never sent (no silent "Untitled" persist), and a row
     // already saved by an earlier attempt is never sent again.
     const sending = rows.filter(
@@ -135,6 +174,8 @@ export function useBibTeXImport(
         results.get(entry.id)?.outcome !== "imported"
     );
     if (sending.length === 0) return 0;
+    const epoch = ++operation.current.epoch;
+    operation.current.mode = "import";
 
     setLoading(true);
     setError("");
@@ -152,23 +193,28 @@ export function useBibTeXImport(
       try {
         await onAddBatch(sending.map((row) => row.draft), {
           ids,
-          onRow: (index, result) => next.set(sending[index]!.entry.id, result),
+          onRow: (index, result) => { if (current(epoch)) next.set(sending[index]!.entry.id, result); },
         });
       } catch (err) {
-        logger.error(`Failed to batch import papers`, err);
+        if (current(epoch)) logger.error(`Failed to batch import papers`, err);
       }
     } else {
       for (const [index, { entry, draft }] of sending.entries()) {
+        if (!current(epoch)) return 0;
         try {
           const paper = await onAdd(draft);
+          if (!current(epoch)) return 0;
           if (paper) next.set(entry.id, { outcome: "imported", paperId: paper.id });
         } catch (err) {
+          if (!current(epoch)) return 0;
           logger.error("Failed to import paper", err);
         }
         setImportProgress({ current: index + 1, total: sending.length });
       }
     }
 
+    if (!current(epoch)) return 0;
+    operation.current.mode = "idle";
     const outcomes = sending.map(({ entry }) => next.get(entry.id)!.outcome);
     const success = outcomes.filter((outcome) => outcome === "imported").length;
     const failed = outcomes.filter((outcome) => outcome === "failed").length;
@@ -200,16 +246,16 @@ export function useBibTeXImport(
     }
 
     return success;
-  }, [onAdd, onAddBatch, rows, results, selectedEntryIds]);
+  }, [onAdd, onAddBatch, rows, results, selectedEntryIds, owner, renderEpoch, current]);
 
   const downloadReceipt = useCallback(() => {
-    if (!receipt) return;
+    if (!receipt || !current(renderEpoch) || useAppStore.getState().user?.id !== owner) return;
     downloadFile(
       JSON.stringify({ entries: receipt }, null, 2),
       `import-receipt-${new Date().toISOString().slice(0, 10)}.json`,
       "application/json"
     );
-  }, [receipt]);
+  }, [receipt, owner, renderEpoch, current]);
 
   return {
     loading,
