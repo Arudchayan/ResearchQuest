@@ -60,7 +60,7 @@ describe("useRelatedItems stale results", () => {
       papers: [
         {
           id: "other",
-          title: "Other paper",
+          title: "Other paper", user_id: "user-1",
           updated_at: "2024-01-01",
         } as never,
       ],
@@ -137,8 +137,8 @@ describe("useRelatedItems stale results", () => {
     ];
     useAppStore.setState({
       topics: [
-        { id: "t-rep", name: "Replication" },
-        { id: "t-met", name: "Methods" },
+        { id: "t-rep", name: "Replication", user_id: "user-1" },
+        { id: "t-met", name: "Methods", user_id: "user-1" },
       ] as never,
     });
     (supabase.from as unknown as ReturnType<typeof vi.fn>).mockImplementation((table: string) => {
