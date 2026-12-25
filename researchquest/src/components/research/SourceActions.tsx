@@ -24,8 +24,16 @@ function matching(draft: PaperDraft, papers: Known[]): Known | undefined {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-/** Do not create an unidentifiable source or join distinct selected works by URL. */
-function identifiedDrafts(drafts: PaperDraft[]) {
+/** Do not infer a DOI-less identity from a URL shared by distinct loaded works. */
+function identifiedDrafts(drafts: PaperDraft[], loaded: PaperDraft[]) {
+  const identitiesByUrl = new Map<string, Set<string>>();
+  loaded.forEach((draft, index) => {
+    if (!draft.source_url) return;
+    const identities = identitiesByUrl.get(draft.source_url) ?? new Set<string>();
+    // DOI aliases are normalized by paperDraftFrom; DOI-less results remain distinct.
+    identities.add(draft.doi ? `doi:${draft.doi}` : `result:${index}`);
+    identitiesByUrl.set(draft.source_url, identities);
+  });
   const seenDois = new Set<string>();
   const distinct = drafts.filter((draft) => {
     if (!draft.doi) return true;
@@ -39,7 +47,7 @@ function identifiedDrafts(drafts: PaperDraft[]) {
     const url = draft.source_url;
     // A literature result needs an external HTTP(S) source, not a relative path or mail address.
     const hasUniqueUrl = url && /^https?:\/\//i.test(url) && isValidUrl(url) &&
-      drafts.filter((other) => other.source_url === url).length === 1;
+      identitiesByUrl.get(url)?.size === 1;
     (draft.doi || hasUniqueUrl ? eligible : unresolved).push(draft);
   }
   return { eligible, duplicates: drafts.length - distinct.length, unresolved };
@@ -104,7 +112,7 @@ export function SourceActions({
     const current = () => active && useAppStore.getState().user?.id === userId;
     let lookupComplete = false;
     try {
-      const { eligible, duplicates, unresolved } = identifiedDrafts(selected.map(paperDraftFrom));
+      const { eligible, duplicates, unresolved } = identifiedDrafts(selected.map(paperDraftFrom), (found.papers ?? []).map(paperDraftFrom));
       const stored = await findStored(eligible, userId, current);
       if (!stored || !current()) return;
       lookupComplete = true;

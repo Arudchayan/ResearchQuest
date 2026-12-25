@@ -299,9 +299,64 @@ describe("Deep research results", () => {
     expect(screen.getByText(/1 source could not be matched safely/)).toBeInTheDocument();
   });
 
+  it("rejects a checked DOI-less result sharing a URL with an unchecked known DOI", async () => {
+    mocks.stored = [{ id: "wrong", doi: "10.1234/w2", source_url: sharedUrl }];
+    mocks.invoke.mockResolvedValue(page([work(1, { doi: null, url: sharedUrl }), work(2, { url: sharedUrl })]));
+    open();
+    await search();
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Work 2" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add 1 selected to library" }));
+    expect(await screen.findByText(/1 source could not be matched safely.*Work 1/)).toBeInTheDocument();
+    expect(mocks.createPapers).not.toHaveBeenCalled();
+    expect(mocks.updateIdea).not.toHaveBeenCalled();
+    expect(mocks.lookup).not.toHaveBeenCalled();
+  });
+
+  it("rejects a DOI-less result sharing a URL with another unchecked DOI-less work", async () => {
+    mocks.stored = [{ id: "wrong", doi: null, source_url: sharedUrl }];
+    mocks.invoke.mockResolvedValue(page([work(1, { doi: null, url: sharedUrl }), work(2, { doi: null, url: sharedUrl })]));
+    open();
+    await search();
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Work 2" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add 1 selected to library" }));
+    expect(await screen.findByText(/1 source could not be matched safely.*Work 1/)).toBeInTheDocument();
+    expect(mocks.createPapers).not.toHaveBeenCalled();
+    expect(mocks.updateIdea).not.toHaveBeenCalled();
+  });
+
+  it("includes later unchecked pages in the ambiguity fence", async () => {
+    mocks.stored = [{ id: "wrong", doi: "10.1234/w2", source_url: sharedUrl }];
+    mocks.invoke.mockResolvedValueOnce(page([work(1, { doi: null, url: sharedUrl })], { nextOffset: 1 }))
+      .mockResolvedValueOnce(page([work(2, { url: sharedUrl })], { offset: 1 }));
+    open();
+    await search();
+    await userEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    expect(await screen.findByRole("checkbox", { name: "Work 2" })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Add 1 selected to library" }));
+    expect(await screen.findByText(/1 source could not be matched safely.*Work 1/)).toBeInTheDocument();
+    expect(mocks.createPapers).not.toHaveBeenCalled();
+    expect(mocks.updateIdea).not.toHaveBeenCalled();
+  });
+
+  it("keeps a checked known DOI authoritative even with unchecked URL-sharing aliases", async () => {
+    mocks.stored = [{ id: "exact", doi: "10.1234/w1", source_url: sharedUrl }];
+    mocks.invoke.mockResolvedValue(page([
+      work(1, { url: sharedUrl }),
+      work(2, { doi: "https://doi.org/10.1234/W1", url: sharedUrl }),
+      work(3, { doi: null, url: sharedUrl }),
+    ]));
+    open();
+    await search();
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Work 2" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Work 3" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add 1 selected to library" }));
+    await waitFor(() => expect(mocks.updateIdea).toHaveBeenCalledWith("idea-1", { linked_paper_ids: ["exact"] }, "Seed"));
+    expect(mocks.createPapers).not.toHaveBeenCalled();
+  });
+
   it("deduplicates equivalent selected DOI spellings without negative or duplicate receipt counts", async () => {
     mocks.createPapers.mockResolvedValue([{ id: "one", doi: "10.1234/w1" }]);
-    mocks.invoke.mockResolvedValue(page([work(1), work(2, { doi: "https://doi.org/10.1234/W1" })]));
+    mocks.invoke.mockResolvedValue(page([work(1, { url: sharedUrl }), work(2, { doi: "https://doi.org/10.1234/W1", url: sharedUrl })]));
     await addSelected(2);
     await waitFor(() => expect(mocks.updateIdea).toHaveBeenCalledWith("idea-1", { linked_paper_ids: ["one"] }, "Seed"));
     expect(mocks.createPapers).toHaveBeenCalledWith([expect.objectContaining({ doi: "10.1234/w1" })]);
