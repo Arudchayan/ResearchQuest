@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resolveCompletedToday,
   resolveTodayTasks,
@@ -186,6 +186,57 @@ describe("todayPlanStore", () => {
       signIn("b");
       expect(useTodayPlanStore.getState().pinReviewTasks("a", todayKey(), ["mine"])).toBeNull();
       expect(localStorage.getItem("researchquest-today-plan:b")).toBeNull();
+    });
+
+    it.each([false, true])("preserves accepted review pins when writes fail (recover=%s)", (recover) => {
+      signIn("a");
+      const day = todayKey();
+      const all = ["p", "s", "q", "z"].map((id) => task({ id, user_id: "a" }));
+      useTasksStore.setState({ tasks: all });
+      useTodayPlanStore.getState().pin("p");
+      useTodayPlanStore.getState().pin("s");
+      const key = "researchquest-today-plan:a";
+      const write = localStorage.setItem.bind(localStorage);
+      const deny = vi.spyOn(localStorage, "setItem").mockImplementation((name, value) => {
+        if (name === key) throw new Error("write denied");
+        write(name, value);
+      });
+      try {
+        expect(useTodayPlanStore.getState().pinReviewTasks("a", day, ["q"])).toBe(1);
+        if (recover) deny.mockRestore();
+        expect(useTodayPlanStore.getState().pinReviewTasks("a", day, ["z"])).toBe(1);
+        expect(useTodayPlanStore.getState().orderedIds).toEqual(["p", "s", "q", "z"]);
+        expect(JSON.parse(localStorage.getItem(key)!).state.orderedIds)
+          .toEqual(recover ? ["p", "s", "q", "z"] : ["p", "s"]);
+      } finally { deny.mockRestore(); }
+    });
+
+    it.each([false, true])("preserves accepted local pin and a newer remote removal/addition (event=%s)", (event) => {
+      signIn("a");
+      const day = todayKey();
+      useTasksStore.setState({ tasks: ["p", "s", "q", "r", "z"].map((id) => task({ id, user_id: "a" })) });
+      useTodayPlanStore.getState().pin("p");
+      useTodayPlanStore.getState().pin("s");
+      const key = "researchquest-today-plan:a";
+      const write = localStorage.setItem.bind(localStorage);
+      const deny = vi.spyOn(localStorage, "setItem").mockImplementation((name, value) => {
+        if (name === key) throw new Error("write denied");
+        write(name, value);
+      });
+      try {
+        expect(useTodayPlanStore.getState().pinReviewTasks("a", day, ["q"])).toBe(1);
+      } finally { deny.mockRestore(); }
+      localStorage.setItem(key, JSON.stringify({
+        state: { dayKey: day, orderedIds: ["p", "r"], displayOrder: ["r", "p"], carry: [] },
+      }));
+      if (event) {
+        window.dispatchEvent(new StorageEvent("storage", { key }));
+        expect(useTodayPlanStore.getState().orderedIds).toEqual(["p", "r", "q"]);
+      }
+      expect(useTodayPlanStore.getState().pinReviewTasks("a", day, ["z"])).toBe(1);
+      expect(useTodayPlanStore.getState().orderedIds).toEqual(["p", "r", "q", "z"]);
+      expect(useTodayPlanStore.getState().displayOrder).toEqual(["r", "p"]);
+      expect(JSON.parse(localStorage.getItem(key)!).state.orderedIds).toEqual(["p", "r", "q", "z"]);
     });
 
     it("picks up a change another tab made to this account's plan", () => {

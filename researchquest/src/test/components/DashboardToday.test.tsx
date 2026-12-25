@@ -318,7 +318,7 @@ describe("Dashboard Today plan behaviours", () => {
     expect(within(review).queryByRole("checkbox", { name: "Review task: Other account secret" })).toBeNull();
     fireEvent.click(within(review).getByRole("checkbox", { name: "Review task: Overdue paper" }));
     fireEvent.click(within(review).getByRole("button", { name: "Skip review" }));
-    expect(opener).toBeFocused();
+    expect(opener).toHaveFocus();
     expect(useTodayPlanStore.getState().orderedIds).toEqual([]);
     fireEvent.click(opener);
     review = screen.getByRole("region", { name: "Planning review" });
@@ -326,7 +326,7 @@ describe("Dashboard Today plan behaviours", () => {
     fireEvent.click(within(review).getByRole("checkbox", { name: "Review task: Overdue paper" }));
     fireEvent.click(within(review).getByRole("checkbox", { name: "Review task: Upcoming notes" }));
     fireEvent.click(within(review).getByRole("button", { name: "Add 2 to Today" }));
-    expect(opener).toBeFocused();
+    expect(opener).toHaveFocus();
     expect(useTodayPlanStore.getState().orderedIds).toEqual(["over", "soon"]);
     expect(screen.getByRole("button", { name: "Open task: Overdue paper" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Open task: Upcoming notes" })).toBeVisible();
