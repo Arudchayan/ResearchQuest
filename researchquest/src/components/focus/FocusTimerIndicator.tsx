@@ -12,8 +12,8 @@ import { claimFocusLease, isFocusLeaseHeldByOtherTab } from "./focusTabLease";
 // The mounted Focus workspace still owns recording, completion and the lease.
 // The shell is only a view/controller of that same run; never start a new one.
 export default function FocusTimerIndicator() {
-  const run = useFocusTimerStore(useShallow(({ status, deadlineMs, remainingSec, runId, selectedTarget, hideSeconds }) =>
-    ({ status, deadlineMs, remainingSec, runId, selectedTarget, hideSeconds })));
+  const run = useFocusTimerStore(useShallow(({ status, deadlineMs, remainingSec, pausedAtMs, runId, selectedTarget, hideSeconds }) =>
+    ({ status, deadlineMs, remainingSec, pausedAtMs, runId, selectedTarget, hideSeconds })));
   const owner = useShellStore(state => state.user?.id);
   const target = run.selectedTarget;
   const item = useLibraryStore(state => target?.type === "note"
@@ -40,17 +40,26 @@ export default function FocusTimerIndicator() {
 
   // Read the current shared record at the action boundary as well as paint:
   // another document may have written before its storage event is delivered.
-  const isCurrentRun = () => {
+  const isCurrentRun = (snapshot = run) => {
     if (!owner || currentFocusAccountId() !== owner) return false;
+    let raw: string | null;
     try {
-      const raw = window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY);
-      if (raw) {
-        const saved = JSON.parse(raw).state;
-        if (saved?.ownerId && saved.ownerId !== owner) return false;
-        if (saved?.runId !== run.runId || saved?.status !== run.status) return false;
-      }
-    } catch { /* A storage-disabled document still owns its in-memory run. */ }
-    return true;
+      raw = window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY);
+    } catch {
+      // A storage-disabled document still owns its in-memory run.
+      return true;
+    }
+    // A successful read of a removed record must not resurrect a cleared run.
+    if (!raw) return false;
+    try {
+      const saved = JSON.parse(raw)?.state;
+      return !!saved && (!saved.ownerId || saved.ownerId === owner) &&
+        saved.runId === snapshot.runId && saved.status === snapshot.status &&
+        saved.deadlineMs === snapshot.deadlineMs && saved.remainingSec === snapshot.remainingSec &&
+        (saved.pausedAtMs ?? null) === snapshot.pausedAtMs &&
+        saved.selectedTarget?.type === snapshot.selectedTarget?.type &&
+        saved.selectedTarget?.id === snapshot.selectedTarget?.id;
+    } catch { return false; }
   };
 
   if (!active || !target || !isCurrentRun()) return null;
@@ -61,9 +70,10 @@ export default function FocusTimerIndicator() {
   const blocked = following || remaining <= 0 || unavailable;
   const toggle = () => {
     const current = useFocusTimerStore.getState();
-    if (blocked || isFocusLeaseHeldByOtherTab() || !isCurrentRun() ||
+    if (blocked || isFocusLeaseHeldByOtherTab() || !isCurrentRun(current) ||
         current.runId !== run.runId || current.status !== run.status ||
-        current.selectedTarget !== target || remainingSecondsForRun(current) <= 0) return;
+        current.selectedTarget !== target || current.deadlineMs !== run.deadlineMs ||
+        current.remainingSec !== run.remainingSec || current.pausedAtMs !== run.pausedAtMs || remainingSecondsForRun(current) <= 0) return;
     if (running) current.pause();
     else {
       warmupAudio();
