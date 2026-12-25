@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { vi, describe, it, expect, beforeEach } from "vitest";
+import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { DataManagementDialog } from "../../components/settings/DataManagementDialog";
 import { useAppStore } from "../../store/appStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
+import { inspectBackupContents, type BackupInspectionMessage } from "../../utils/backupInspection";
 import { backupDigest } from "../../utils/backupIntegrity";
 
 // Mock dependencies
@@ -80,10 +81,26 @@ vi.mock("sonner", () => ({
   },
 }));
 
+// JSDOM has no native Web Worker. Use the exact worker's pure validator
+// in the existing component harness, with asynchronous message delivery.
+class BackupWorkerShim {
+  onmessage: ((event: MessageEvent<BackupInspectionMessage>) => void) | null = null;
+  onerror = null;
+  onmessageerror = null;
+  postMessage(file: File) {
+    const send = (data: BackupInspectionMessage) => this.onmessage?.({ data } as MessageEvent<BackupInspectionMessage>);
+    void inspectBackupContents(file)
+      .then(result => send(result))
+      .catch((error: unknown) => send({ error: error instanceof SyntaxError ? "This file is not valid JSON." : error instanceof Error ? error.message : "Could not inspect backup" }));
+  }
+  terminate() { this.onmessage = null; }
+}
+
 describe("DataManagementDialog", () => {
   const onClose = vi.fn();
 
   beforeEach(() => {
+    vi.stubGlobal("Worker", BackupWorkerShim);
     vi.clearAllMocks();
     missingEndpoints.clear();
     modes.demo = false;
@@ -108,6 +125,8 @@ describe("DataManagementDialog", () => {
     useLibraryPagingStore.getState().resetPages();
     mockHeadCount.mockReset().mockResolvedValue({ count: null, error: null });
   });
+
+  afterEach(() => vi.unstubAllGlobals());
 
   it("renders correctly when open", () => {
     render(<DataManagementDialog open={true} onClose={onClose} />);
@@ -650,6 +669,28 @@ describe("DataManagementDialog", () => {
     expect(mockUpsert.mock.calls.map(([, options]) => options)).toEqual([expect.objectContaining({ ignoreDuplicates: true })]);
   });
 
+  it("keeps a parsed restore preview when a fresh export completes during conflict lookup", async () => {
+    let release!: (value: { count: number; error: null }) => void;
+    mockCount.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    const user = userEvent.setup();
+    render(<DataManagementDialog open onClose={onClose} />);
+    await user.click(screen.getByRole("tab", { name: "Import Data" }));
+    await user.upload(screen.getByLabelText("Select a ResearchQuest JSON backup"), new File([JSON.stringify({
+      metadata: { appName: "ResearchQuest", version: "1.0" },
+      notes: [{ id: "new-note" }], papers: [], ideas: [], tasks: [], topics: [],
+    })], "held-preview.json", { type: "application/json" }));
+    expect(await screen.findByText("held-preview.json")).toBeVisible();
+    await waitFor(() => expect(mockCount).toHaveBeenCalled());
+    await user.click(screen.getByRole("tab", { name: "Export Data" }));
+    await user.click(screen.getByRole("button", { name: /Download Backup/ }));
+    await waitFor(() => expect(mockExportData).toHaveBeenCalled());
+    act(() => release({ count: 0, error: null }));
+    await user.click(screen.getByRole("tab", { name: "Import Data" }));
+    expect(screen.getByText("held-preview.json")).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Import 1 new record" })).toBeEnabled());
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
   it("checks a copied file on the health tab without asking the workspace anything", async () => {
     const backup = { metadata: { appName: "ResearchQuest", version: "1.0" }, notes: [{ id: "existing-n", markdown_body: "kept" }], papers: [], ideas: [], tasks: [], topics: [] };
     const digest = await backupDigest(backup);
@@ -669,5 +710,82 @@ describe("DataManagementDialog", () => {
     expect(await screen.findByText(/^Integrity cannot be checked/)).toBeInTheDocument();
     expect(mockCount).not.toHaveBeenCalled();
     expect(mockUpsert).not.toHaveBeenCalled();
+  });
+});
+
+describe("large backup cancellation", () => {
+  it("cancels a held worker with keyboard, restores file control, and ignores late results after a new file", async () => {
+    const workers: HeldBackupWorker[] = [];
+    class HeldBackupWorker {
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      onerror = null;
+      onmessageerror = null;
+      postMessage = vi.fn((file: File) => {
+        if (file.name !== "fresh.json") return;
+        void inspectBackupContents(file)
+          .then(result => this.onmessage?.({ data: result } as MessageEvent));
+      });
+      terminate = vi.fn();
+      constructor() { workers.push(this); }
+    }
+    vi.stubGlobal("Worker", HeldBackupWorker);
+    try {
+      const account = { id: "test-user", total_xp: 0, current_level: 1, current_streak: 0, longest_streak: 0,
+        streak_freeze_tokens: 0, rest_days: 0, theme_preference: "auto" as const, created_at: "", updated_at: "" };
+      modes.demo = false;
+      modes.deletionEnabled = false;
+      mockHeadCount.mockReset().mockResolvedValue({ count: null, error: null });
+      useLibraryPagingStore.getState().resetPages();
+      useAppStore.setState({ user: account, notes: [], papers: [], ideas: [], topics: {}, tasks: [] });
+      mockCount.mockClear().mockResolvedValue({ count: 0, error: null });
+      mockUpsert.mockClear();
+      const user = userEvent.setup();
+      const view = render(<DataManagementDialog open onClose={vi.fn()} />);
+      await user.click(screen.getByRole("tab", { name: "Import Data" }));
+      const file = (name: string, body: string) => new File([JSON.stringify({
+        metadata: { appName: "ResearchQuest", version: "1.0" },
+        notes: [{ id: name, markdown_body: body }], papers: [], ideas: [], tasks: [], topics: [],
+      })], name + ".json", { type: "application/json" });
+      await user.upload(screen.getByLabelText("Select a ResearchQuest JSON backup"), file("held", "x".repeat(600_000)));
+      const cancel = await screen.findByRole("button", { name: "Cancel backup check" });
+      expect(screen.getByText("Reading and validating backup…")).toBeVisible();
+      expect(mockCount).not.toHaveBeenCalled();
+      const old = workers[0], late = old.onmessage!;
+      cancel.focus();
+      await user.keyboard("{Enter}");
+      expect(old.terminate).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: "Select backup file" })).toHaveFocus();
+      expect(screen.queryByRole("button", { name: "Cancel backup check" })).not.toBeInTheDocument();
+      await user.upload(screen.getByLabelText("Select a ResearchQuest JSON backup"), file("fresh", "new note"));
+      expect(await screen.findByText("fresh.json")).toBeVisible();
+      act(() => late({ data: { parsed: {
+        metadata: { appName: "ResearchQuest", version: "1.0" }, notes: [{ id: "held" }],
+        papers: [], ideas: [], tasks: [], topics: [],
+      }, integrity: "missing" } } as MessageEvent));
+      expect(screen.queryByText("held.json")).not.toBeInTheDocument();
+      expect(screen.getByText("fresh.json")).toBeVisible();
+      expect(mockUpsert).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Cancel without importing" }));
+      await user.upload(screen.getByLabelText("Select a ResearchQuest JSON backup"), file("owner-held", "x".repeat(600_000)));
+      const retiredWorker = workers[2], retired = retiredWorker.onmessage!;
+      const calls = mockCount.mock.calls.length;
+      act(() => useAppStore.setState({ user: { ...account, id: "other-owner" } }));
+      await waitFor(() => expect(retiredWorker.terminate).toHaveBeenCalledTimes(1));
+      act(() => useAppStore.setState({ user: account }));
+      act(() => retired({ data: { parsed: {
+        metadata: { appName: "ResearchQuest", version: "1.0" }, notes: [{ id: "retired" }],
+        papers: [], ideas: [], tasks: [], topics: [],
+      }, integrity: "missing" } } as MessageEvent));
+      expect(screen.queryByText("owner-held.json")).not.toBeInTheDocument();
+      expect(mockCount).toHaveBeenCalledTimes(calls);
+      await user.upload(screen.getByLabelText("Select a ResearchQuest JSON backup"), file("close-held", "x".repeat(600_000)));
+      const closeWorker = workers[3];
+      await screen.findByRole("button", { name: "Cancel backup check" });
+      view.unmount();
+      expect(closeWorker.terminate).toHaveBeenCalledTimes(1);
+      expect(mockUpsert).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
