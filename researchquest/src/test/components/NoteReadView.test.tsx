@@ -68,7 +68,7 @@ describe("dedicated note reader", () => {
     HTMLElement.prototype.scrollIntoView = scroll;
     const close = vi.fn();
     try {
-      const source = "[Second methods](#user-content-methods-1) [Missing](#user-content-missing) [Malformed](#%ZZ) [Outside](https://example.com)\n\n" + markdown;
+      const source = "[Second methods](#user-content-methods-1) [Bare first](#methods) [Bare second](#methods-1) [Encoded second](#methods%2D1) [Missing](#user-content-missing) [Bare missing](#missing) [Sentinel](#) [Malformed](#%ZZ) [Outside](https://example.com)\n\n" + markdown;
       render(<NoteReadView receipt={{ ...receipt, markdown: source }} onClose={close} onCloseAutoFocus={vi.fn()} />);
       const dialog = screen.getByRole("dialog");
       const target = within(dialog).getAllByRole("heading", { name: "Methods" })[1]!;
@@ -78,13 +78,25 @@ describe("dedicated note reader", () => {
       expect(target).toHaveFocus();
       expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: "start" });
       expect(within(dialog).getByLabelText("Jump to section")).toHaveValue(target.id);
-      for (const name of ["Missing", "Malformed"]) {
+      const first = within(dialog).getAllByRole("heading", { name: "Methods" })[0]!;
+      const bareFirst = within(dialog).getByRole("link", { name: "Bare first" });
+      expect(fireEvent.click(bareFirst)).toBe(false);
+      expect(first).toHaveFocus();
+      expect(within(dialog).getByLabelText("Jump to section")).toHaveValue(first.id);
+      for (const name of ["Bare second", "Encoded second"]) {
+        const link = within(dialog).getByRole("link", { name });
+        expect(fireEvent.click(link)).toBe(false);
+        expect(target).toHaveFocus();
+        expect(within(dialog).getByLabelText("Jump to section")).toHaveValue(target.id);
+      }
+      for (const name of ["Missing", "Bare missing", "Sentinel", "Malformed"]) {
         const link = within(dialog).getByRole("link", { name });
         link.focus();
         expect(fireEvent.click(link)).toBe(false);
         expect(link).toHaveFocus();
       }
-      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(scroll).toHaveBeenCalledTimes(4);
+      expect(within(dialog).getByLabelText("Jump to section")).toHaveValue(target.id);
       expect(within(dialog).getByRole("link", { name: "Outside" })).toHaveAttribute("href", "https://example.com");
       fireEvent.click(within(dialog).getByRole("button", { name: "Edit at section" }));
       expect(close).toHaveBeenCalledWith(13);

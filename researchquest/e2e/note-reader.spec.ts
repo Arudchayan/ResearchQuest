@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 const lines = [
-  "# Introduction", "", "Early text. [Second methods](#user-content-methods-1) [Missing section](#user-content-missing).", "", "## **Methods**", "", "- [ ] Private task", "", "```md", "# Fake heading", "```", "",
+  "# Introduction", "", "Early text. [Second methods](#user-content-methods-1) [Bare second](#methods-1) [Missing section](#missing) [Sentinel](#).", "", "## **Methods**", "", "- [ ] Private task", "", "```md", "# Fake heading", "```", "",
   ...Array.from({ length: 35 }, (_, index) => `Paragraph ${index + 1}: synthetic research reading fixture.\n`),
   "## Methods", "", "Last paragraph.", "", "[Bad link](javascript:alert(1))",
 ];
@@ -54,6 +54,20 @@ for (const width of [390, 1280]) {
     await outline.selectOption({ label: "Beginning" });
     await dialog.getByRole("link", { name: "Missing section" }).click();
     expect(await coveredScroll()).toEqual(beforeFragment);
+    await dialog.getByRole("link", { name: "Sentinel" }).click();
+    expect(await coveredScroll()).toEqual(beforeFragment);
+    await expect(outline).toHaveValue("");
+    await dialog.getByRole("link", { name: "Bare second" }).click();
+    await expect(second).toBeFocused();
+    await expect.poll(() => region.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    expect(await coveredScroll()).toEqual(beforeFragment);
+    await outline.selectOption({ label: "Beginning" });
+    await dialog.getByRole("link", { name: "Bare second" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(second).toBeFocused();
+    await expect.poll(() => region.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    expect(await coveredScroll()).toEqual(beforeFragment);
+    await outline.selectOption({ label: "Beginning" });
     await dialog.getByRole("link", { name: "Second methods" }).click();
     await expect(second).toBeFocused();
     await expect.poll(() => region.evaluate(el => el.scrollTop)).toBeGreaterThan(0);

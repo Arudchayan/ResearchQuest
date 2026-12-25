@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef
 import * as Dialog from "@radix-ui/react-dialog";
 import type { Components } from "react-markdown";
 import { NoteMarkdown } from "./NoteMarkdown";
+import { HEADING_ID_PREFIX } from "../../../utils/headingAnchors";
 import type { ReadReceipt } from "../hooks/useNoteReader";
 
 type HeadingProps = ComponentPropsWithoutRef<"h2"> & { readonly node?: unknown };
@@ -70,8 +71,10 @@ export function NoteReadView({ receipt, onClose, onCloseAutoFocus }: NoteReadVie
     try { fragment = decodeURIComponent(href.slice(1)); } catch { return; }
     if (!fragment) return;
     const id = fragment.startsWith("note-reader-") ? fragment : `note-reader-${fragment}`;
-    if (!sections.some(section => section.id === id)) return;
-    navigate(id)?.focus({ preventScroll: true });
+    // Prefer exact IDs, then support the bare slugs copied by the editor's section links.
+    const section = sections.find(section => section.id === id)
+      ?? sections.find(section => section.id === `note-reader-${HEADING_ID_PREFIX}${fragment}`);
+    if (section) navigate(section.id)?.focus({ preventScroll: true });
   }
 
   return (
