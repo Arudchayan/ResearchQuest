@@ -64,7 +64,7 @@ describe("ReadingQueue", () => {
   it("reports storage failures rather than claiming an unsaved change", () => {
     render(<ReadingQueue ownerId="alice" papers={papers} />);
     fireEvent.click(screen.getByRole("button", { name: "Reading queue (0)" }));
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("quota"); });
     fireEvent.change(screen.getByLabelText("Add a loaded paper"), { target: { value: "a" } });
     fireEvent.click(screen.getByRole("button", { name: "Add to queue" }));
     expect(screen.getByRole("status")).toHaveTextContent("could not be saved");
