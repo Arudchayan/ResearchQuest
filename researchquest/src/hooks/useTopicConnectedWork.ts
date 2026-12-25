@@ -122,16 +122,30 @@ function useLinkWrites({ topicId, userId, scopeRef, stateRef, patch, reload }: L
   // writes overlap. In particular, a second Role change cannot send before
   // the first settles or inherit its unconfirmed optimistic value.
   const fieldQueues = useRef(new Map<string, { tail: Promise<void>; confirmed: LinkMeta }>());
+  const linkLifetimes = useRef(new Map<string, number>());
   const generation = useRef(0);
   useLayoutEffect(() => {
     const writes = fieldWrites.current;
     const queues = fieldQueues.current;
+    const lifetimes = linkLifetimes.current;
     return () => {
       generation.current += 1;
       writes.clear();
       queues.clear();
+      lifetimes.clear();
     };
   }, [topicId, userId]);
+
+  // Unlink retires the old lifetime immediately. An Undo or a fresh attachment
+  // with the same paper ID is a different link and gets independent queues.
+  const retireLink = useCallback((itemId: string) => {
+    linkLifetimes.current.set(itemId, (linkLifetimes.current.get(itemId) ?? 0) + 1);
+    for (const field of ["role", "memo"] as const) {
+      const key = JSON.stringify([itemId, field]);
+      fieldWrites.current.delete(key);
+      fieldQueues.current.delete(key);
+    }
+  }, []);
 
   /** Saves a link's role or rationale, showing it at once and rolling back on failure. */
   const setLink = useCallback(
@@ -139,7 +153,9 @@ function useLinkWrites({ topicId, userId, scopeRef, stateRef, patch, reload }: L
       const requestScope = JSON.stringify([userId, topicId]);
       if (!userId || scopeRef.current !== requestScope) return false;
       const requestGeneration = generation.current;
-      const active = () => scopeRef.current === requestScope && generation.current === requestGeneration;
+      const requestLifetime = linkLifetimes.current.get(itemId) ?? 0;
+      const active = () => scopeRef.current === requestScope && generation.current === requestGeneration
+        && (linkLifetimes.current.get(itemId) ?? 0) === requestLifetime;
       const previous = stateRef.current.papers.meta[itemId];
       const fields = (["role", "memo"] as const).filter((field) => change[field] !== undefined);
       const token = Symbol();
@@ -179,15 +195,29 @@ function useLinkWrites({ topicId, userId, scopeRef, stateRef, patch, reload }: L
           const lane = lanes[index]!;
           if (field === "role") lane.confirmed.role = change.role ?? undefined;
           else lane.confirmed.memo = change.memo ?? undefined;
+          // The field's latest optimistic value is now confirmed. Keep its
+          // queue alive until the follow-up transfer finishes, but don't
+          // treat this confirmed value as a pending edit.
+          const key = keys[index]!;
+          if (fieldWrites.current.get(key) === token) fieldWrites.current.delete(key);
         }
-        if (change.role === "starting_point") {
+        if (change.role === "starting_point" && active()) {
           try {
             const cleared = await clearOtherStartingPoints(topicId, itemId, userId);
             if (cleared.length > 0 && active()) {
+              const pendingRoles = new Set<string>();
+              for (const id of cleared) {
+                const key = JSON.stringify([id, "role"]);
+                // The server confirmed this transfer, even if an optimistic
+                // edit is hiding the old starting point in the visible row.
+                const lane = fieldQueues.current.get(key);
+                if (lane?.confirmed.role === "starting_point") delete lane.confirmed.role;
+                if (fieldWrites.current.has(key)) pendingRoles.add(id);
+              }
               patch(requestScope, "papers", ({ meta }) => {
                 const without = { ...meta };
                 for (const id of cleared) {
-                  if (without[id]?.role === "starting_point") without[id] = { ...without[id], role: undefined };
+                  if (!pendingRoles.has(id) && without[id]?.role === "starting_point") without[id] = { ...without[id], role: undefined };
                 }
                 return { meta: without };
               });
@@ -249,7 +279,7 @@ function useLinkWrites({ topicId, userId, scopeRef, stateRef, patch, reload }: L
     [reload, topicId, userId],
   );
 
-  return { setLink, setPin };
+  return { setLink, setPin, retireLink };
 }
 
 /**
@@ -397,9 +427,13 @@ export function useTopicConnectedWork({ topicId, userId, counts }: Options) {
 
   const loadAll = useCallback((kind: ConnectedKind) => loadMore(kind, { all: true }), [loadMore]);
 
+  const { setLink, setPin, retireLink } = useLinkWrites({ topicId, userId, scopeRef, stateRef, patch, reload });
+
   /** Drops a row locally after it was unlinked, without refetching. */
   const removeItem = useCallback(
     (kind: ConnectedKind, itemId: string) => {
+      if (scopeRef.current !== scope) return;
+      if (kind === "papers") retireLink(itemId);
       const current = stateRef.current[kind];
       const meta = { ...current.meta };
       delete meta[itemId];
@@ -409,10 +443,8 @@ export function useTopicConnectedWork({ topicId, userId, counts }: Options) {
         meta,
       });
     },
-    [patch],
+    [patch, retireLink, scope],
   );
-
-  const { setLink, setPin } = useLinkWrites({ topicId, userId, scopeRef, stateRef, patch, reload });
 
   // Initial load for a topic/user: every category starts independently.
   useEffect(() => {

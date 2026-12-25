@@ -49,6 +49,21 @@ describe("Topic link field rollback", () => {
     io.clear.mockResolvedValue([]);
   });
 
+  it.each([false, true])("cross-row confirmed starting point transfer survives rejected role (%s queued)", async queued => {
+    const { result } = await fixture();
+    io.clear.mockResolvedValue(["a"]);
+    let a!: Promise<boolean>, b!: Promise<boolean>, another!: Promise<boolean>;
+    act(() => { a = result.current.setLink("a", { role: "supporting_evidence" }); });
+    if (queued) act(() => { another = result.current.setLink("a", { role: null }); });
+    act(() => { b = result.current.setLink("b", { role: "starting_point" }); });
+    expect(await settle(1, true, b)).toBe(true);
+    expect(await settle(0, false, a)).toBe(false);
+    if (queued) expect(await settle(2, false, another)).toBe(false);
+    expect(result.current.state.papers.meta.b?.role).toBe("starting_point");
+    expect(result.current.state.papers.meta.a?.memo).toBe("Old A");
+    expect(result.current.state.papers.meta.a?.role).toBeUndefined();
+  });
+
   it.each([true, false])("retains successful B when A fails (A settles first: %s)", async aFirst => {
     const { result } = await fixture();
     let a!: Promise<boolean>, b!: Promise<boolean>;
@@ -180,6 +195,53 @@ describe("Topic link field rollback", () => {
     });
     expect(io.write).toHaveBeenCalledTimes(1);
     expect(result.current.state.papers.meta.a).toBeUndefined();
+  });
+
+  it("never dispatches a queued role against a reattached link with the same paper id", async () => {
+    const { result } = await fixture();
+    let first!: Promise<boolean>, oldQueued!: Promise<boolean>;
+    act(() => { first = result.current.setLink("a", { role: "supporting_evidence" }); });
+    act(() => { oldQueued = result.current.setLink("a", { role: null }); });
+    act(() => result.current.removeItem("papers", "a"));
+    await act(async () => result.current.reload("papers", { quiet: true }));
+    expect(result.current.state.papers.items.some((item) => item.id === "a")).toBe(true);
+    expect(await settle(0, false, first)).toBe(false);
+    expect(io.write).toHaveBeenCalledTimes(1);
+    expect(await oldQueued).toBe(false);
+    expect(result.current.state.papers.meta.a?.role).toBe("starting_point");
+  });
+
+  it("allows Undo restoration before reload without inheriting the retired lane", async () => {
+    const { result } = await fixture();
+    let first!: Promise<boolean>, oldQueued!: Promise<boolean>, undo!: Promise<boolean>;
+    act(() => { first = result.current.setLink("a", { role: "supporting_evidence" }); });
+    act(() => { oldQueued = result.current.setLink("a", { role: null }); });
+    act(() => result.current.removeItem("papers", "a"));
+    // TopicDetailView Undo reattaches then restores metadata before reload.
+    act(() => { undo = result.current.setLink("a", { role: "starting_point", memo: "Original restored" }); });
+    expect(io.write).toHaveBeenCalledTimes(2);
+    expect(io.write).toHaveBeenLastCalledWith("papers", "topic-a", "a", "synthetic", {
+      role: "starting_point", memo: "Original restored",
+    });
+    expect(await settle(1, true, undo)).toBe(true);
+    await act(async () => {
+      pending[0]!.reject(new Error("Retired failure"));
+      expect(await first).toBe(false);
+      expect(await oldQueued).toBe(false);
+    });
+    expect(io.write).toHaveBeenCalledTimes(2);
+    expect(result.current.state.papers.meta.a).toMatchObject({ role: "starting_point", memo: "Original restored" });
+  });
+
+  it("does not issue the follow-up starting-point clear for an unlinked lifetime", async () => {
+    const { result } = await fixture();
+    let old!: Promise<boolean>;
+    act(() => { old = result.current.setLink("b", { role: "starting_point" }); });
+    act(() => result.current.removeItem("papers", "b"));
+    expect(await settle(0, true, old)).toBe(true);
+    expect(io.clear).not.toHaveBeenCalled();
+    expect(result.current.state.papers.meta.a?.role).toBe("starting_point");
+    expect(result.current.state.papers.meta.b).toBeUndefined();
   });
 
   it("does not roll back a concurrent role when a rationale fails", async () => {
