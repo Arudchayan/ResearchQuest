@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import DeepResearchPanel from "../../components/research/DeepResearchPanel";
 import { useAppStore } from "../../store/appStore";
@@ -13,7 +13,8 @@ const mocks = vi.hoisted(() => ({
   attach: vi.fn(),
   download: vi.fn(),
   topics: [{ id: "t-ml", name: "Machine Learning", created_at: "2026-01-01" }],
-  stored: [] as { id: string; doi: string }[],
+  stored: [] as { id: string; doi?: string | null; source_url?: string | null }[],
+  lookup: vi.fn(),
 }));
 
 vi.mock("../../lib/supabase", () => ({
@@ -25,7 +26,7 @@ vi.mock("../../lib/supabase", () => ({
       const query = {
         select: () => query,
         eq: () => (table === "topics" ? Promise.resolve(rows()) : query),
-        in: (column: string) => Promise.resolve(column === "doi" ? rows() : { data: [], error: null }),
+        in: (column: "doi" | "source_url", values: string[]) => mocks.lookup(column, values),
       };
       return query;
     },
@@ -96,6 +97,9 @@ describe("Deep research results", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.stored = [];
+    mocks.lookup.mockReset().mockImplementation((column: "doi" | "source_url", values: string[]) =>
+      Promise.resolve({ data: mocks.stored.filter((row) => values.includes(row[column] ?? "")), error: null }));
+    mocks.createPapers.mockReset().mockResolvedValue([]);
     mocks.updateIdea.mockResolvedValue(true);
     mocks.attach.mockResolvedValue(true);
     useAppStore.setState({ user: { id: "user1" } as never, papers: [], ideas: [idea] });
@@ -188,6 +192,135 @@ describe("Deep research results", () => {
       },
     ]);
     expect(mocks.updateIdea).toHaveBeenCalledWith("idea-1", { linked_paper_ids: ["p-old", "p-new"] }, "Seed");
+  });
+
+  const sharedUrl = "https://example.org/shared";
+  const addSelected = async (count: number) => {
+    open();
+    await search();
+    await userEvent.click(await screen.findByRole("button", { name: `Add ${count} selected to library` }));
+  };
+
+  it("looks up the exact DOI even when a loaded paper shares its URL", async () => {
+    useAppStore.setState({ papers: [{ id: "wrong", user_id: "user1", doi: "10.1234/other", source_url: sharedUrl } as Paper] });
+    mocks.stored = [{ id: "exact", doi: "10.1234/w1", source_url: "https://example.org/exact" }];
+    mocks.invoke.mockResolvedValue(page([work(1, { url: sharedUrl })]));
+    await addSelected(1);
+    await waitFor(() => expect(mocks.updateIdea).toHaveBeenCalledWith("idea-1", { linked_paper_ids: ["exact"] }, "Seed"));
+    expect(mocks.lookup).toHaveBeenCalledWith("doi", ["10.1234/w1"]);
+    expect(mocks.createPapers).not.toHaveBeenCalled();
+  });
+
+  it("creates the selected DOI separately rather than linking a different publication at its URL", async () => {
+    mocks.stored = [{ id: "wrong", doi: "10.1234/other", source_url: sharedUrl }];
+    mocks.createPapers.mockResolvedValue([{ id: "new", doi: "10.1234/w1", source_url: sharedUrl }]);
+    mocks.invoke.mockResolvedValue(page([work(1, { url: sharedUrl })]));
+    await addSelected(1);
+    await waitFor(() => expect(mocks.updateIdea).toHaveBeenCalledWith("idea-1", { linked_paper_ids: ["new"] }, "Seed"));
+    expect(mocks.createPapers).toHaveBeenCalledWith([expect.objectContaining({ doi: "10.1234/w1" })]);
+    expect(await screen.findByText("1 added to your library, 0 already there. Linked to this idea.")).toBeInTheDocument();
+  });
+
+  it("does not guess between multiple persisted URL-only matches, but saves an independent DOI", async () => {
+    mocks.stored = [
+      { id: "a", doi: "10.1234/a", source_url: sharedUrl },
+      { id: "b", doi: "10.1234/b", source_url: sharedUrl },
+    ];
+    mocks.createPapers.mockResolvedValue([{ id: "independent", doi: "10.1234/w2" }]);
+    mocks.invoke.mockResolvedValue(page([work(1, { doi: null, url: sharedUrl }), work(2)]));
+    await addSelected(2);
+    await waitFor(() => expect(mocks.updateIdea).toHaveBeenCalledWith("idea-1", { linked_paper_ids: ["independent"] }, "Seed"));
+    expect(mocks.createPapers).toHaveBeenCalledWith([expect.objectContaining({ doi: "10.1234/w2" })]);
+    expect(screen.getByText(/1 source could not be matched safely/)).toBeInTheDocument();
+  });
+
+  it("can still reuse one unambiguous URL-only library record", async () => {
+    mocks.stored = [{ id: "unique", doi: null, source_url: sharedUrl }];
+    mocks.invoke.mockResolvedValue(page([work(1, { doi: null, url: sharedUrl })]));
+    await addSelected(1);
+    await waitFor(() => expect(mocks.updateIdea).toHaveBeenCalledWith("idea-1", { linked_paper_ids: ["unique"] }, "Seed"));
+    expect(mocks.createPapers).not.toHaveBeenCalled();
+  });
+
+  it("rechecks a URL-only cached match against unloaded competing records", async () => {
+    useAppStore.setState({ papers: [{ id: "loaded", user_id: "user1", doi: null, source_url: sharedUrl } as Paper] });
+    mocks.stored = [
+      { id: "loaded", doi: null, source_url: sharedUrl },
+      { id: "unloaded", doi: "10.1234/other", source_url: sharedUrl },
+    ];
+    mocks.invoke.mockResolvedValue(page([work(1, { doi: null, url: sharedUrl })]));
+    await addSelected(1);
+    expect(await screen.findByText(/1 source could not be matched safely/)).toBeInTheDocument();
+    expect(mocks.lookup).toHaveBeenCalledWith("source_url", [sharedUrl]);
+    expect(mocks.createPapers).not.toHaveBeenCalled();
+    expect(mocks.updateIdea).not.toHaveBeenCalled();
+  });
+
+  it("creates and links an unambiguous URL-only work with no existing record", async () => {
+    mocks.createPapers.mockResolvedValue([{ id: "new-url", doi: null, source_url: sharedUrl }]);
+    mocks.invoke.mockResolvedValue(page([work(1, { doi: null, url: sharedUrl })]));
+    await addSelected(1);
+    await waitFor(() => expect(mocks.updateIdea).toHaveBeenCalledWith("idea-1", { linked_paper_ids: ["new-url"] }, "Seed"));
+    expect(mocks.createPapers).toHaveBeenCalledWith([expect.objectContaining({ source_url: sharedUrl })]);
+  });
+
+  it("leaves the selection retryable and writes nothing if identity lookup fails", async () => {
+    mocks.lookup.mockResolvedValue({ data: null, error: { message: "unavailable" } });
+    mocks.invoke.mockResolvedValue(page([work(1)]));
+    await addSelected(1);
+    expect(await screen.findByText("Could not check your library. Nothing was saved; try again.")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Work 1" })).toBeChecked();
+    expect(mocks.createPapers).not.toHaveBeenCalled();
+    expect(mocks.updateIdea).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Add 1 selected to library" })).toBeEnabled();
+  });
+
+  it("does not create an unidentified paper that cannot be linked or safely retried", async () => {
+    mocks.invoke.mockResolvedValue(page([work(1, { doi: null, url: null })]));
+    await addSelected(1);
+    expect(await screen.findByText(/1 source could not be matched safely/)).toBeInTheDocument();
+    expect(mocks.createPapers).not.toHaveBeenCalled();
+    expect(mocks.updateIdea).not.toHaveBeenCalled();
+  });
+
+  it("keeps distinct selected DOIs separate and does not bridge them through a DOI-less shared URL", async () => {
+    mocks.createPapers.mockResolvedValue([
+      { id: "one", doi: "10.1234/w1", source_url: sharedUrl },
+      { id: "two", doi: "10.1234/w2", source_url: sharedUrl },
+    ]);
+    mocks.invoke.mockResolvedValue(page([
+      work(1, { url: sharedUrl }), work(2, { url: sharedUrl }), work(3, { doi: null, url: sharedUrl }),
+    ]));
+    await addSelected(3);
+    await waitFor(() => expect(mocks.updateIdea).toHaveBeenCalledWith("idea-1", { linked_paper_ids: ["one", "two"] }, "Seed"));
+    expect(mocks.createPapers).toHaveBeenCalledWith([
+      expect.objectContaining({ doi: "10.1234/w1" }), expect.objectContaining({ doi: "10.1234/w2" }),
+    ]);
+    expect(screen.getByText(/1 source could not be matched safely/)).toBeInTheDocument();
+  });
+
+  it("deduplicates equivalent selected DOI spellings without negative or duplicate receipt counts", async () => {
+    mocks.createPapers.mockResolvedValue([{ id: "one", doi: "10.1234/w1" }]);
+    mocks.invoke.mockResolvedValue(page([work(1), work(2, { doi: "https://doi.org/10.1234/W1" })]));
+    await addSelected(2);
+    await waitFor(() => expect(mocks.updateIdea).toHaveBeenCalledWith("idea-1", { linked_paper_ids: ["one"] }, "Seed"));
+    expect(mocks.createPapers).toHaveBeenCalledWith([expect.objectContaining({ doi: "10.1234/w1" })]);
+    expect(screen.getByText(/1 duplicate selection/)).toBeInTheDocument();
+  });
+
+  it("abandons a held identity lookup when the account changes and returns before settlement", async () => {
+    let resolve!: (value: { data: unknown[]; error: null }) => void;
+    mocks.lookup.mockReturnValue(new Promise((r) => { resolve = r; }));
+    mocks.invoke.mockResolvedValue(page([work(1)]));
+    await addSelected(1);
+    await waitFor(() => expect(mocks.lookup).toHaveBeenCalledTimes(1));
+    act(() => {
+      useAppStore.setState({ user: { id: "other" } as never });
+      useAppStore.setState({ user: { id: "user1" } as never });
+    });
+    await act(async () => { resolve({ data: [], error: null }); });
+    expect(mocks.createPapers).not.toHaveBeenCalled();
+    expect(mocks.updateIdea).not.toHaveBeenCalled();
   });
 
   it("exports the parameters and source ids, leaving the description out unless asked", async () => {
