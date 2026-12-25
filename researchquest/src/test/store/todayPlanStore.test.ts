@@ -229,10 +229,8 @@ describe("todayPlanStore", () => {
       localStorage.setItem(key, JSON.stringify({
         state: { dayKey: day, orderedIds: ["p", "r"], displayOrder: ["r", "p"], carry: [] },
       }));
-      if (event) {
-        window.dispatchEvent(new StorageEvent("storage", { key }));
-        expect(useTodayPlanStore.getState().orderedIds).toEqual(["p", "r", "q"]);
-      }
+      if (event) window.dispatchEvent(new StorageEvent("storage", { key }));
+      expect(useTodayPlanStore.getState().orderedIds).toEqual(event ? ["p", "r", "q"] : ["p", "s", "q"]);
       expect(useTodayPlanStore.getState().pinReviewTasks("a", day, ["z"])).toBe(1);
       expect(useTodayPlanStore.getState().orderedIds).toEqual(["p", "r", "q", "z"]);
       expect(useTodayPlanStore.getState().displayOrder).toEqual(["r", "p"]);
