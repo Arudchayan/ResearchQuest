@@ -320,6 +320,24 @@ describe("usePapers Hook", () => {
       expect(parseReadingQueue(readingQueueRaw("other-owner"))).toEqual([mockPaper.id]);
     });
 
+    it("restores adjacent deleted papers through separate Undo snapshots in original order", async () => {
+      const papers = ["a", "b", "c", "d"].map(id => ({ ...mockPaper, id }));
+      clearReadingQueue("test-user-id");
+      for (const paper of papers) changeReadingQueue("test-user-id", { type: "add", id: paper.id });
+      useAppStore.setState({ papers });
+      mockSupabaseClient.from.mockImplementation(() => createMockBuilder());
+      const { result } = renderHook(() => usePapers("test-user-id"));
+      const [, b, c] = papers;
+      await act(async () => { expect(await result.current.deletePaper(c.id, c)).toBe(true); });
+      await act(async () => { expect(await result.current.deletePaper(b.id, b)).toBe(true); });
+      expect(parseReadingQueue(readingQueueRaw("test-user-id"))).toEqual(["a", "d"]);
+      await act(async () => { expect(await result.current.restorePaper(c)).toEqual(c); });
+      expect(parseReadingQueue(readingQueueRaw("test-user-id"))).toEqual(["a", "c", "d"]);
+      await act(async () => { expect(await result.current.restorePaper(b)).toEqual(b); });
+      expect(parseReadingQueue(readingQueueRaw("test-user-id"))).toEqual(["a", "b", "c", "d"]);
+      expect(parseReadingQueue(readingQueueRaw("other-owner"))).toEqual([mockPaper.id]);
+    });
+
     it("undo of an unqueued paper leaves the queue unchanged", async () => {
       const paper = { ...mockPaper, id: "not-queued" };
       useAppStore.setState({ papers: [paper] });

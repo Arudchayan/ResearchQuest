@@ -15,14 +15,47 @@ export interface ReadingQueuePosition {
   id: string;
   order: readonly string[];
   index: number;
-  generation: number;
+  lifetime: string;
 }
-const queueGenerations = new Map<string, number>();
-const generationOf = (ownerId: string) => queueGenerations.get(ownerId) ?? 0;
+// Keep only bounded, short-lived position context for overlapping Undo actions.
+// Neither these positions nor their paper IDs are written to the lifetime key.
+const pendingPositions = new WeakMap<QueueStorage, Map<string, { position: ReadingQueuePosition; at: number }[]>>();
+const POSITION_CONTEXT_MS = 60_000;
 
 // Explicit owner cleanup (accountDeletion/resetDemo); avoid broad legacy prefix purges of other profiles.
 export const readingQueueKey = (ownerId: string) =>
   `rq-reading-queue-v1:${encodeURIComponent(ownerId)}`;
+
+const lifetimeKey = (ownerId: string) => `rq-reading-queue-lifetime-v1:${encodeURIComponent(ownerId)}`;
+
+function queueLifetime(ownerId: string, storage: QueueStorage, create = false): string | null | undefined {
+  try {
+    const key = lifetimeKey(ownerId);
+    const existing = storage.getItem(key);
+    if (existing !== null || !create) return existing;
+    // A fresh token after every clear avoids the reset/repopulate ABA across tabs.
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+    storage.setItem(key, token);
+    return storage.getItem(key) === token ? token : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function positionContext(storage: QueueStorage, ownerId: string, lifetime: string) {
+  let owners = pendingPositions.get(storage);
+  if (!owners) pendingPositions.set(storage, owners = new Map());
+  const now = Date.now();
+  // Also prune inactive profiles instead of retaining their paper IDs indefinitely.
+  for (const [owner, entries] of owners) {
+    const active = entries.filter(entry => now - entry.at < POSITION_CONTEXT_MS);
+    if (active.length) owners.set(owner, active);
+    else owners.delete(owner);
+  }
+  const entries = (owners.get(ownerId) ?? []).filter(entry => entry.position.lifetime === lifetime);
+  owners.set(ownerId, entries);
+  return entries;
+}
 
 function browserStorage(): QueueStorage | undefined {
   try {
@@ -132,28 +165,55 @@ export function removeReadingQueueIds(ownerId: string, ids: readonly string[]): 
 
 /** Capture the position at confirmed removal, not the earlier rendered order. */
 export function removeReadingQueueForUndo(ownerId: string, id: string, storage = browserStorage()): ReadingQueuePosition | null {
-  const generation = generationOf(ownerId);
-  const order = parseReadingQueue(readingQueueRaw(ownerId, storage));
-  const index = order?.indexOf(id) ?? -1;
-  if (!order || index < 0 || !changeReadingQueue(ownerId, { type: "remove", ids: [id] }, storage)) return null;
-  return { ownerId, id, order, index, generation };
+  if (!ownerId || !storage) return null;
+  const current = parseReadingQueue(readingQueueRaw(ownerId, storage));
+  if (!current?.includes(id)) return null;
+  const lifetime = queueLifetime(ownerId, storage, true);
+  if (!changeReadingQueue(ownerId, { type: "remove", ids: [id] }, storage) || !lifetime) return null;
+  const pending = positionContext(storage, ownerId, lifetime);
+  // Reconstruct only missing, still-pending neighbors for the new receipt.
+  // Current visible entries retain their actual order, including manual moves.
+  let order = current;
+  for (const { position } of [...pending].reverse()) {
+    order = editReadingQueue(order, { type: "restore", id: position.id, order: position.order, index: position.index });
+  }
+  const position = { ownerId, id, order, index: order.indexOf(id), lifetime };
+  const previous = pending.findIndex(entry => entry.position.id === id);
+  if (previous >= 0) pending.splice(previous, 1);
+  pending.push({ position, at: Date.now() });
+  if (pending.length > READING_QUEUE_LIMIT) pending.shift();
+  return position;
 }
 
 /** Reinsert only this paper; never overwrite later queue edits or a cleared queue. */
 export function restoreReadingQueuePosition(position: ReadingQueuePosition, storage = browserStorage()): boolean {
-  const { ownerId, id, order, index, generation } = position;
-  if (generation !== generationOf(ownerId)) return true; // account/demo reset deliberately discarded it
-  if (readingQueueRaw(ownerId, storage) === null) return true; // key was cleared, not an empty saved queue
-  return changeReadingQueue(ownerId, { type: "restore", id, order, index }, storage);
+  const { ownerId, id, order, index, lifetime } = position;
+  if (!storage) return false;
+  const currentLifetime = queueLifetime(ownerId, storage);
+  if (currentLifetime === undefined) return false;
+  if (lifetime !== currentLifetime) return true; // reset deliberately discarded it, even after repopulation
+  if (readingQueueRaw(ownerId, storage) === null) return true;
+  const pending = positionContext(storage, ownerId, lifetime);
+  const restored = changeReadingQueue(ownerId, { type: "restore", id, order, index }, storage);
+  if (restored) {
+    const entry = pending.findIndex(item => item.position === position);
+    if (entry >= 0) pending.splice(entry, 1);
+  }
+  return restored;
 }
 
 export function clearReadingQueue(ownerId: string, storage = browserStorage()): boolean {
   if (!ownerId || !storage) return false;
   try {
+    // Invalidate position receipts before removing the queue itself. Never
+    // claim a completed reset if the shared lifetime could not be discarded.
+    const tokenKey = lifetimeKey(ownerId);
+    if (storage.getItem(tokenKey) !== null) storage.removeItem(tokenKey);
+    if (storage.getItem(tokenKey) !== null) return false;
+    pendingPositions.get(storage)?.delete(ownerId);
     const key = readingQueueKey(ownerId);
     if (storage.getItem(key) !== null) storage.removeItem(key);
     if (storage.getItem(key) !== null) return false;
-    queueGenerations.set(ownerId, generationOf(ownerId) + 1);
     notify(ownerId);
     return true;
   } catch {

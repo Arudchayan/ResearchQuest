@@ -81,6 +81,62 @@ describe("personal reading queue", () => {
     expect(parseReadingQueue(readingQueueRaw("alice", storage))).toEqual(["a", "b", "c", "d", "e"]);
   });
 
+  it.each([
+    [["c", "b"], ["c", "b"]],
+    [["c", "b"], ["b", "c"]],
+    [["b", "c"], ["c", "b"]],
+    [["b", "c"], ["b", "c"]],
+  ])("restores adjacent removals %j in Undo order %j", (deletes, undos) => {
+    const storage = memory(), owner = "adjacent";
+    for (const id of ["a", "b", "c", "d"]) changeReadingQueue(owner, { type: "add", id }, storage);
+    const receipts = new Map(deletes.map(id => [id, removeReadingQueueForUndo(owner, id, storage)!]));
+    for (const id of undos) expect(restoreReadingQueuePosition(receipts.get(id)!, storage)).toBe(true);
+    expect(parseReadingQueue(readingQueueRaw(owner, storage))).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("retains the live relative order after adjacent removals and an intervening reorder", () => {
+    const storage = memory(), owner = "reorder";
+    for (const id of ["a", "b", "c", "d"]) changeReadingQueue(owner, { type: "add", id }, storage);
+    const c = removeReadingQueueForUndo(owner, "c", storage)!;
+    const b = removeReadingQueueForUndo(owner, "b", storage)!;
+    changeReadingQueue(owner, { type: "move", id: "d", direction: -1 }, storage);
+    changeReadingQueue(owner, { type: "add", id: "e" }, storage);
+    expect(restoreReadingQueuePosition(c, storage)).toBe(true);
+    expect(restoreReadingQueuePosition(b, storage)).toBe(true);
+    const actual = parseReadingQueue(readingQueueRaw(owner, storage))!;
+    expect(actual.filter(id => ["d", "a", "e"].includes(id))).toEqual(["d", "a", "e"]);
+    expect(actual).toHaveLength(5);
+  });
+
+  it("invalidates a position across another module/tab reset and repopulation", async () => {
+    const storage = memory(), owner = "reset-cross-tab";
+    for (const id of ["a", "b", "c"]) changeReadingQueue(owner, { type: "add", id }, storage);
+    const receipt = removeReadingQueueForUndo(owner, "b", storage)!;
+    changeReadingQueue("other", { type: "add", id: "private" }, storage);
+    vi.resetModules();
+    const tabB = await import("../../lib/readingQueue");
+    expect(tabB.clearReadingQueue(owner, storage)).toBe(true);
+    expect(tabB.changeReadingQueue(owner, { type: "add", id: "new" }, storage)).toBe(true);
+    expect(restoreReadingQueuePosition(receipt, storage)).toBe(true);
+    expect(parseReadingQueue(readingQueueRaw(owner, storage))).toEqual(["new"]);
+    expect(parseReadingQueue(readingQueueRaw("other", storage))).toEqual(["private"]);
+    const fresh = tabB.removeReadingQueueForUndo(owner, "new", storage)!;
+    expect(restoreReadingQueuePosition(receipt, storage)).toBe(true);
+    expect(tabB.restoreReadingQueuePosition(fresh, storage)).toBe(true);
+    expect(parseReadingQueue(readingQueueRaw(owner, storage))).toEqual(["new"]);
+  });
+
+  it("does not report a reset when the shared lifetime cannot be removed", () => {
+    const storage = memory(), owner = "denied-reset";
+    for (const id of ["a", "b"]) changeReadingQueue(owner, { type: "add", id }, storage);
+    const receipt = removeReadingQueueForUndo(owner, "b", storage)!;
+    const denied = { ...storage, removeItem: () => {} };
+    expect(clearReadingQueue(owner, denied)).toBe(false);
+    expect(parseReadingQueue(readingQueueRaw(owner, storage))).toEqual(["a"]);
+    expect(restoreReadingQueuePosition(receipt, storage)).toBe(true);
+    expect(parseReadingQueue(readingQueueRaw(owner, storage))).toEqual(["a", "b"]);
+  });
+
   it("does not restore unqueued, reset, malformed, or capacity-blocked positions", () => {
     const storage = memory(), key = readingQueueKey("alice");
     changeReadingQueue("alice", { type: "add", id: "b" }, storage);
