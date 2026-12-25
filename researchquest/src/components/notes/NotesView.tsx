@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useNotes } from "../../hooks/useNotes";
+import { usePrepareNoteDigest } from "./usePrepareNoteDigest";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
 import { useAppStore } from "../../store/appStore";
 import { useRouteLookupStore } from "../../store/routeLookupStore";
@@ -65,9 +66,11 @@ export function NotesView() {
   const onDraftDiscarded = useCallback(() => {
     setFocusRequest({ noteId: null, nonce: ++focusNonce.current });
   }, []);
-  const { compose, hasParkedDraft, resumeDraft, setCompose, isCreating, startBlank, startTemplate, importMarkdown, cancelCompose, leaveCompose, commitCompose } = useNoteCompose({
+  const { compose, hasParkedDraft, resumeDraft, setCompose, isCreating, startBlank, startTemplate, importMarkdown, openCompose, cancelCompose, leaveCompose, commitCompose } = useNoteCompose({
     userId, confirm, createNote, setSelectedNote, selectedNoteId: selectedNote?.id, openNote, onDiscarded: onDraftDiscarded,
   });
+
+  const handlePrepareDigest = usePrepareNoteDigest(userId, isCreating, openCompose);
 
   const handleDeleteNote = useCallback(async (noteId: string) => {
     const shouldDelete = await confirm({
@@ -130,6 +133,7 @@ export function NotesView() {
           without changing the visual design. */}
       <h1 className="sr-only">Notes</h1>
       <NotesSidebar
+        key={userId ?? "signed-out"}
         notes={notes}
         selectedNote={selectedNote}
         notesLoading={notesLoading}
@@ -139,6 +143,7 @@ export function NotesView() {
         listRef={notesListRef}
         focusRequest={focusRequest}
         onCreateNote={() => void startBlank()}
+        onPrepareDigest={(ids) => void handlePrepareDigest(ids)}
         onSelectNote={handleSelectNote}
         onDeleteNote={handleDeleteNote}
         onArchiveNote={handleArchiveNote}
