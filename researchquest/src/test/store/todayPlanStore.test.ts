@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resolveCompletedToday,
   resolveTodayTasks,
@@ -147,6 +147,94 @@ describe("todayPlanStore", () => {
       signIn(null);
       signIn("a");
       expect(history()).toEqual(["first"]);
+    });
+
+    it("adds a reviewed selection in one action while preserving pins, due dates and carry", () => {
+      signIn("a");
+      const due = todayKey();
+      const tasks = [
+        task({ id: "existing", user_id: "a" }),
+        task({ id: "first", user_id: "a", due_date: "2099-01-02" }),
+        task({ id: "second", user_id: "a" }),
+        task({ id: "due", user_id: "a", due_date: due }),
+        task({ id: "done", user_id: "a", completed: true }),
+        task({ id: "foreign", user_id: "b" }),
+      ];
+      useTasksStore.setState({ tasks });
+      useTodayPlanStore.getState().pin("existing");
+      useTodayPlanStore.setState({ carry: ["first", "later"] });
+      localStorage.setItem("researchquest-today-plan:a", JSON.stringify({ state: {
+        dayKey: due, orderedIds: ["existing", "other-tab"], displayOrder: ["existing"], carry: ["first", "later"],
+      } }));
+      const before = JSON.stringify(useTasksStore.getState().tasks);
+      expect(useTodayPlanStore.getState().pinReviewTasks("a", due, ["first", "second", "first", "done", "foreign", "due", "missing"])).toBe(2);
+      expect(useTodayPlanStore.getState().orderedIds).toEqual(["existing", "other-tab", "first", "second"]);
+      expect(useTodayPlanStore.getState().displayOrder).toEqual(["existing"]);
+      expect(useTodayPlanStore.getState().carry).toEqual(["later"]);
+      expect(JSON.stringify(useTasksStore.getState().tasks)).toBe(before);
+      signIn(null);
+      signIn("a");
+      expect(useTodayPlanStore.getState().orderedIds).toEqual(["existing", "other-tab", "first", "second"]);
+    });
+
+    it("rejects stale-account/day reviews and no-op selections without writing", () => {
+      signIn("a");
+      useTasksStore.setState({ tasks: [task({ id: "mine", user_id: "a" })] });
+      expect(useTodayPlanStore.getState().pinReviewTasks("a", "1999-01-01", ["mine"])).toBeNull();
+      expect(useTodayPlanStore.getState().pinReviewTasks("a", todayKey(), ["missing"])).toBe(0);
+      expect(localStorage.getItem("researchquest-today-plan:a")).toBeNull();
+      signIn("b");
+      expect(useTodayPlanStore.getState().pinReviewTasks("a", todayKey(), ["mine"])).toBeNull();
+      expect(localStorage.getItem("researchquest-today-plan:b")).toBeNull();
+    });
+
+    it.each([false, true])("preserves accepted review pins when writes fail (recover=%s)", (recover) => {
+      signIn("a");
+      const day = todayKey();
+      const all = ["p", "s", "q", "z"].map((id) => task({ id, user_id: "a" }));
+      useTasksStore.setState({ tasks: all });
+      useTodayPlanStore.getState().pin("p");
+      useTodayPlanStore.getState().pin("s");
+      const key = "researchquest-today-plan:a";
+      const write = localStorage.setItem.bind(localStorage);
+      const deny = vi.spyOn(localStorage, "setItem").mockImplementation((name, value) => {
+        if (name === key) throw new Error("write denied");
+        write(name, value);
+      });
+      try {
+        expect(useTodayPlanStore.getState().pinReviewTasks("a", day, ["q"])).toBe(1);
+        if (recover) deny.mockRestore();
+        expect(useTodayPlanStore.getState().pinReviewTasks("a", day, ["z"])).toBe(1);
+        expect(useTodayPlanStore.getState().orderedIds).toEqual(["p", "s", "q", "z"]);
+        expect(JSON.parse(localStorage.getItem(key)!).state.orderedIds)
+          .toEqual(recover ? ["p", "s", "q", "z"] : ["p", "s"]);
+      } finally { deny.mockRestore(); }
+    });
+
+    it.each([false, true])("preserves accepted local pin and a newer remote removal/addition (event=%s)", (event) => {
+      signIn("a");
+      const day = todayKey();
+      useTasksStore.setState({ tasks: ["p", "s", "q", "r", "z"].map((id) => task({ id, user_id: "a" })) });
+      useTodayPlanStore.getState().pin("p");
+      useTodayPlanStore.getState().pin("s");
+      const key = "researchquest-today-plan:a";
+      const write = localStorage.setItem.bind(localStorage);
+      const deny = vi.spyOn(localStorage, "setItem").mockImplementation((name, value) => {
+        if (name === key) throw new Error("write denied");
+        write(name, value);
+      });
+      try {
+        expect(useTodayPlanStore.getState().pinReviewTasks("a", day, ["q"])).toBe(1);
+      } finally { deny.mockRestore(); }
+      localStorage.setItem(key, JSON.stringify({
+        state: { dayKey: day, orderedIds: ["p", "r"], displayOrder: ["r", "p"], carry: [] },
+      }));
+      if (event) window.dispatchEvent(new StorageEvent("storage", { key }));
+      expect(useTodayPlanStore.getState().orderedIds).toEqual(event ? ["p", "r", "q"] : ["p", "s", "q"]);
+      expect(useTodayPlanStore.getState().pinReviewTasks("a", day, ["z"])).toBe(1);
+      expect(useTodayPlanStore.getState().orderedIds).toEqual(["p", "r", "q", "z"]);
+      expect(useTodayPlanStore.getState().displayOrder).toEqual(["r", "p"]);
+      expect(JSON.parse(localStorage.getItem(key)!).state.orderedIds).toEqual(["p", "r", "q", "z"]);
     });
 
     it("picks up a change another tab made to this account's plan", () => {

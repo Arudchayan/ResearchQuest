@@ -36,6 +36,7 @@ interface TodayPlanState extends TodayPlanDay {
   /** Move the pre-account plan's IDs that are this account's tasks. */
   adoptLegacyPlan: (tasks: Task[]) => void;
   pin: (id: string) => void;
+  pinReviewTasks: (ownerId: string, day: string, ids: readonly string[]) => number | null;
   unpin: (id: string) => void;
   setDisplayOrder: (ids: string[]) => void;
   setPendingFocusTaskId: (id: string | null) => void;
@@ -106,16 +107,78 @@ export function rollDay({ dayKey, orderedIds, displayOrder, carry = [], complete
     : { ...emptyPlan(), carry: [...new Set([...carry, ...orderedIds])] };
 }
 
+// Keep only unpersisted local pin deltas for the active owner/day. A
+// readable old disk snapshot cannot erase accepted in-memory changes, and a
+// newer snapshot must retain its deliberate removals and ordering.
+type PendingPinChanges = {
+  ownerId: string;
+  day: string;
+  observed: string | null;
+  added: Set<string>;
+  removed: Set<string>;
+};
+let pendingPins: PendingPinChanges | null = null;
+
+function planStamp(plan: TodayPlanDay | null): string | null {
+  return plan ? JSON.stringify([plan.dayKey, plan.orderedIds, plan.displayOrder, plan.carry ?? []]) : null;
+}
+
+function pendingFor(ownerId: string, day: string) {
+  return pendingPins?.ownerId === ownerId && pendingPins.day === day ? pendingPins : null;
+}
+
+function reconcileReviewPlan(ownerId: string, current: Required<TodayPlanDay>, stored: Required<TodayPlanDay> | null): Required<TodayPlanDay> {
+  if (!stored || stored.dayKey !== current.dayKey) return current;
+  const pending = pendingFor(ownerId, current.dayKey);
+  if (!pending) return { ...stored, completedIds: current.completedIds };
+  const stamp = planStamp(stored);
+  if (stamp === pending.observed) return current;
+  // A genuinely new remote plan takes precedence for everything except local
+  // pin additions/removals that failed to persist. Satisfied deltas retire.
+  const remote = new Set(stored.orderedIds);
+  for (const id of pending.added) if (remote.has(id)) pending.added.delete(id);
+  for (const id of pending.removed) if (!remote.has(id)) pending.removed.delete(id);
+  pending.observed = stamp;
+  const orderedIds = [...stored.orderedIds.filter((id) => !pending.removed.has(id)), ...pending.added];
+  return {
+    ...stored,
+    orderedIds: [...new Set(orderedIds)],
+    displayOrder: stored.displayOrder.filter((id) => !pending.removed.has(id)),
+    carry: stored.carry.filter((id) => !pending.added.has(id)),
+    completedIds: current.completedIds,
+  };
+}
+
 function loadOwnerPlan(ownerId: string): Required<TodayPlanDay> {
   const plan = rollDay(readPlan(planKey(ownerId)) ?? emptyPlan());
   return { ...plan, completedIds: readReceipts(ownerId, plan.dayKey, true) ?? [] };
 }
 
 export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
-  const save = (plan: TodayPlanDay) => {
-    set(plan);
+  const save = (plan: TodayPlanDay, previous = rollDay(get())) => {
     const { ownerId } = get();
-    if (ownerId) writePlan(planKey(ownerId), plan);
+    const diskBefore = ownerId ? readPlan(planKey(ownerId)) : null;
+    const observed = planStamp(diskBefore);
+    set(plan);
+    if (!ownerId) return;
+    if (writePlan(planKey(ownerId), plan)) {
+      pendingPins = null;
+      return;
+    }
+    const pending = pendingFor(ownerId, plan.dayKey) ?? {
+      ownerId, day: plan.dayKey, observed, added: new Set<string>(), removed: new Set<string>(),
+    };
+    const before = new Set(previous.orderedIds);
+    const after = new Set(plan.orderedIds);
+    for (const id of after) if (!before.has(id)) {
+      pending.removed.delete(id);
+      pending.added.add(id);
+    }
+    for (const id of before) if (!after.has(id)) {
+      if (!pending.added.delete(id) || diskBefore?.orderedIds.includes(id)) pending.removed.add(id);
+    }
+    pending.observed = observed;
+    pendingPins = pending;
   };
   return {
     ...emptyPlan(),
@@ -123,6 +186,7 @@ export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
     pendingFocusTaskId: null,
     setOwner: (ownerId) => {
       if (ownerId === get().ownerId) return;
+      pendingPins = null;
       set({
         ...(ownerId ? loadOwnerPlan(ownerId) : emptyPlan()),
         ownerId,
@@ -164,6 +228,28 @@ export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
       }
       save({ ...rolled, carry, orderedIds: [...rolled.orderedIds, id] });
       completeOnboardingTip("plan-today");
+    },
+    pinReviewTasks: (ownerId, day, ids) => {
+      if (!ownerId || get().ownerId !== ownerId || useShellStore.getState().user?.id !== ownerId || day !== todayKey()) return null;
+      // Apply the selection against the current account/day and current rows,
+      // not the snapshot displayed when the review opened.
+      const rolled = rollDay(get());
+      const stored = readPlan(planKey(ownerId));
+      // A newer same-day plan in another tab may precede its storage event.
+      const base = reconcileReviewPlan(ownerId, rolled, stored);
+      const tasks = useTasksStore.getState().tasks.filter((task) => task.user_id === ownerId);
+      const planned = new Set(resolveTodayTasks(tasks, base).map((task) => task.id));
+      const eligible = new Set(tasks.filter((task) => !task.completed).map((task) => task.id));
+      const added = [...new Set(ids)].filter((id) => eligible.has(id) && !planned.has(id));
+      if (!added.length) return 0;
+      const included = new Set(added);
+      save({
+        ...base,
+        orderedIds: [...new Set([...base.orderedIds, ...added])],
+        carry: base.carry.filter((id) => !included.has(id)),
+      }, base);
+      completeOnboardingTip("plan-today");
+      return added.length;
     },
     unpin: (id) => {
       const rolled = rollDay(get());
@@ -228,7 +314,16 @@ window.addEventListener("storage", (event) => {
   const { ownerId } = state;
   if (!ownerId) return;
   if (event.key === planKey(ownerId)) {
-    useTodayPlanStore.setState(loadOwnerPlan(ownerId));
+    const stored = readPlan(planKey(ownerId));
+    const current = rollDay(state);
+    if (pendingFor(ownerId, current.dayKey) && stored?.dayKey === current.dayKey) {
+      const merged = reconcileReviewPlan(ownerId, current, stored);
+      useTodayPlanStore.setState({ ...merged, completedIds: readReceipts(ownerId, merged.dayKey, true) ?? merged.completedIds });
+    } else {
+      // An explicit remote clear or day change ends the pending local scope.
+      pendingPins = null;
+      useTodayPlanStore.setState(loadOwnerPlan(ownerId));
+    }
   } else if (event.key?.startsWith(receiptPrefix(ownerId))) {
     const plan = rollDay(state);
     const completedIds = readReceipts(ownerId, plan.dayKey);
