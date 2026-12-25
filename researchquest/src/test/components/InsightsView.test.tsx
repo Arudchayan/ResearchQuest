@@ -114,3 +114,28 @@ it("ignores late topic lookup results after the owner changes", async () => {
   expect(breakdown.getByRole("row", { name: /Synthetic topic B 120/ })).toBeVisible();
   expect(screen.queryByText("Synthetic topic A")).not.toBeInTheDocument();
 });
+
+it("shows selected calendar-week totals without new reads and hides them during owner change", async () => {
+  const today = new Date();
+  const prior = new Date(today);
+  prior.setDate(prior.getDate() - 7);
+  const recent = { duration_seconds: 1800, completed_at: today.toISOString(), target_type: "task", target_id: "synthetic-task" };
+  const old = { duration_seconds: 900, completed_at: prior.toISOString(), target_type: "note", target_id: "synthetic-note" };
+  let resolveB: (rows: FocusInsightRow[]) => void = () => {};
+  vi.mocked(readFocusHistory).mockResolvedValueOnce([recent, old])
+    .mockImplementationOnce(() => new Promise(resolve => { resolveB = resolve; }));
+  vi.mocked(readFocusTopicBreakdown).mockRejectedValue(new Error("topic links unavailable"));
+  const { rerender } = render(<InsightsView owner="a" />);
+  const pane = within(await screen.findByRole("region", { name: "Focus by calendar week" }));
+  const selector = pane.getByLabelText("Focus week");
+  expect(pane.getByRole("row", { name: "Tasks 30 min" })).toBeVisible();
+  const previous = within(selector).getAllByRole("option")[1]!;
+  fireEvent.change(selector, { target: { value: previous.getAttribute("value") } });
+  expect(pane.getByRole("row", { name: "Notes 15 min" })).toBeVisible();
+  expect(readFocusHistory).toHaveBeenCalledOnce();
+  rerender(<InsightsView owner="b" />);
+  expect(screen.queryByRole("region", { name: "Focus by calendar week" })).not.toBeInTheDocument();
+  await act(async () => resolveB([]));
+  const next = within(await screen.findByRole("region", { name: "Focus by calendar week" }));
+  expect(next.getByRole("status")).toHaveTextContent("0 min total");
+});

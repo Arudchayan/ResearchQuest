@@ -10,6 +10,7 @@ import {
 import { parseDateInput, todayKey } from "../../utils/time";
 import { PageHeader } from "../ui/PageHeader";
 import { readFocusHistory, readFocusTopicBreakdown } from "./focusHistory";
+import { FocusWeekBreakdown } from "./FocusWeekBreakdown";
 
 type Point = { id?: string; label: string; value: number };
 type FocusSnapshot = {
@@ -203,6 +204,7 @@ export default function InsightsView({ owner }: { owner: string | undefined }) {
           {focus && !focus.failed ? (
             <>
               <Chart title="Focus time" summary="Minutes from completed sessions by week, using local dates." unit="Minutes" values={data.week.map(({ label, focusSeconds }) => ({ label, value: focusSeconds / 60 }))} />
+              <FocusWeekBreakdown rows={focus.rows} now={now} range={weeks} />
               {topicRows ? (
                 <Chart title="Focus by topic" summaryRef={topicSummary} headingRef={topicHeading} summary="Top five loaded topics by minutes. Uses current topic links for focused notes and papers. A session can count under more than one topic." unit="Minutes" values={data.focusTopics.map(({ id, label, seconds }) => ({ id, label, value: seconds / 60 }))} />
               ) : (
