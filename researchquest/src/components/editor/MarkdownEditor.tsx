@@ -16,6 +16,7 @@ import { useLinkDialog } from "./hooks/useLinkDialog";
 import { useNoteDraft } from "./hooks/useNoteDraft";
 import { useEditorTools } from "./hooks/useEditorTools";
 import { useCitationInsert } from "./hooks/useCitationInsert";
+import { useNoteReader } from "./hooks/useNoteReader";
 
 // Sub-components
 import { EditorHeader } from "./sub-components/EditorHeader";
@@ -26,6 +27,7 @@ import { LinkDialog } from "./sub-components/LinkDialog";
 import EditorContent from "./sub-components/EditorContent";
 import { LinkedPapers } from "./sub-components/LinkedPapers";
 import { jumpToLine } from "./sub-components/SectionLinks";
+import { NoteReadView } from "./sub-components/NoteReadView";
 
 interface MarkdownEditorProps {
   readonly onBackToList?: () => void;
@@ -59,6 +61,8 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
     userId,
   } = useMarkdownEditor();
 
+  const reader = useNoteReader(editorViewRef, setViewMode);
+  const readerActive = reader.active;
   const { applyFormatting, handleCitationSelect } = useFormatting(editorViewRef);
   const { linkDialogOpen, openLinkDialog, closeLinkDialog, handleLinkSubmit, linkTextValue, setLinkTextValue, linkUrlValue, setLinkUrlValue, linkError, linkUrlInputRef } = useLinkDialog(editorViewRef);
   const editorTools = useEditorTools(editorViewRef, setViewMode);
@@ -125,13 +129,15 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   // Scoped to the editor: Ctrl/Cmd+S saves immediately instead of the
   // browser's Save Page dialog. Formatting/view shortcuts all use Shift.
   const handleEditorKeyDown = useCallback((event: React.KeyboardEvent) => {
+    // React portal key events still bubble through this editor.
+    if (readerActive.current) return;
     if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "s") return;
     event.preventDefault();
     handleSaveNow();
-  }, [handleSaveNow]);
+  }, [handleSaveNow, readerActive]);
 
   const handleGlobalKeyDown = useCallback((event: KeyboardEvent) => {
-    if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || linkDialogOpen) return;
+    if (readerActive.current || !(event.metaKey || event.ctrlKey) || !event.shiftKey || linkDialogOpen) return;
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
 
@@ -140,7 +146,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
     else if (key === "p") { setViewMode("preview"); event.preventDefault(); }
     else if (key === "s") { setViewMode("split"); event.preventDefault(); }
     else if (key === "f") { toggleZenMode(); event.preventDefault(); }
-  }, [linkDialogOpen, toggleZenMode, setViewMode]);
+  }, [linkDialogOpen, toggleZenMode, setViewMode, readerActive]);
 
   useEffect(() => {
     window.addEventListener("keydown", handleGlobalKeyDown);
@@ -157,6 +163,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
     );
   }
 
+  const readReceipt = reader.receipt;
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg-base" onKeyDown={handleEditorKeyDown}>
        <EditorHeader title={title} setTitle={setTitle} saveState={displayedSaveState} onSaveNow={handleSaveNow} {...(onBackToList ? { onBackToList } : {})} />
@@ -179,6 +186,10 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
         setViewMode={setViewMode}
         previewRef={previewRef}
         onJump={(line) => jumpToLine(previewRef.current, editorViewRef.current, line)}
+        {...(userId && selectedNote.user_id === userId ? { onRead: (opener: HTMLButtonElement) => reader.open({
+          ownerId: userId, noteId: selectedNote.id, markdown: editorViewRef.current?.state.doc.toString() ?? content,
+          title, dirty: isDirty, opener,
+        }) } : {})}
       />
 
        <div className="border-b border-border-subtle bg-bg-surface px-4 py-3 sm:px-6 sm:py-4">
@@ -204,6 +215,12 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
        />
 
       <EditorFooter wordCount={wordCount} readingTime={readingTime} characterCount={content.length} />
+
+      {readReceipt && readReceipt.ownerId === userId && readReceipt.noteId === selectedNote.id && selectedNote.user_id === userId && (
+        <NoteReadView receipt={readReceipt}
+          onClose={(line) => reader.close(readReceipt, line)}
+          onCloseAutoFocus={(event) => reader.restore(event, readReceipt)} />
+      )}
 
       <LinkDialog
         noteId={selectedNote.id}
