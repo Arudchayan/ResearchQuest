@@ -5,6 +5,8 @@ import type { ImportRow, ImportStatus } from "../../../utils/importPreflight";
 import type { PaperRowResult } from "../../../hooks/usePapers";
 import type { ImportStats } from "../../../hooks/useBibTeXImport";
 import { displayAuthors } from "../../../utils/authorName";
+import type { DoiEntry } from "../../../utils/doiList";
+import { PaperNotices } from "../../papers/PaperNotices";
 
 const STATUS_LABELS: Record<ImportStatus, string> = {
   new: "New",
@@ -247,7 +249,8 @@ export function BibTeXImportTab({
                     disabled={locked}
                     className="mt-1 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                   />
-                  <label htmlFor={`bibtex-entry-${entry.id}`} className="flex-1 min-w-0 cursor-pointer">
+                  <div className="flex-1 min-w-0 space-y-2">
+                  <label htmlFor={`bibtex-entry-${entry.id}`} className="block cursor-pointer">
                     <p className="font-medium truncate">{hasTitle ? entry.title : "Untitled"}</p>
                     <p className="text-sm text-text-secondary truncate">{displayAuthors(entry.authors ?? [])}</p>
                     <p className="text-xs text-text-secondary">
@@ -261,6 +264,8 @@ export function BibTeXImportTab({
                         ` of ${matchSummary(match)}. Tick to import it anyway.`}
                     </p>
                   </label>
+                  <PaperNotices notices={(entry as DoiEntry).notices} />
+                  </div>
                 </div>
               );
             })}

@@ -1,5 +1,5 @@
 /** Turn a pasted list of DOIs into import entries, one per identifier. */
-import type { CrossrefPaper, Paper } from "../types/database";
+import type { CrossrefPaper, Paper, PaperNotice } from "../types/database";
 import { parseArxivUrl } from "./arxiv";
 import type { BibTeXEntry } from "./bibtexParser";
 import { buildPaperPayload, DOI_PATTERN, findLibraryPaperByDoi, normalizeDoi } from "./paperUtils";
@@ -7,6 +7,8 @@ import { buildPaperPayload, DOI_PATTERN, findLibraryPaperByDoi, normalizeDoi } f
 /** The lookup service allows 30 requests a minute. */
 export const MAX_DOI_LIST = 30;
 const CONCURRENCY = 3;
+
+export type DoiEntry = BibTeXEntry & { notices?: PaperNotice[] | undefined };
 
 function doiOf(token: string): string {
   const link = parseArxivUrl(token);
@@ -30,8 +32,8 @@ export async function lookupDoiList(
   library: readonly Paper[],
   search: (doi: string) => Promise<CrossrefPaper | null>,
   onProgress?: (done: number, total: number) => void,
-): Promise<BibTeXEntry[]> {
-  const found = new Map<string, Pick<BibTeXEntry, "title" | "authors" | "draft" | "problem">>();
+): Promise<DoiEntry[]> {
+  const found = new Map<string, Pick<DoiEntry, "title" | "authors" | "draft" | "problem" | "notices">>();
   const queue: string[] = [];
   for (const doi of new Set(tokens.map(doiOf))) {
     const saved = DOI_PATTERN.test(doi) ? findLibraryPaperByDoi(library, doi) : undefined;
@@ -56,7 +58,7 @@ export async function lookupDoiList(
         found.set(
           doi,
           paper
-            ? { title: paper.title, authors: paper.authors, draft: buildPaperPayload(paper) }
+            ? { title: paper.title, authors: paper.authors, draft: buildPaperPayload(paper), notices: paper.notices }
             : { problem: "No record found for this DOI" },
         );
       } catch (error) {

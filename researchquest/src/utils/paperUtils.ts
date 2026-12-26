@@ -79,6 +79,15 @@ export function findLikelyDuplicate<T extends PaperIdentity>(
 export const PAPER_DOI_ALREADY_IN_LIBRARY =
   "This paper (DOI) is already in your library";
 
+function locators({ volume, issue, pages }: CrossrefPaper): Partial<PaperDraft> {
+  return Object.fromEntries(
+    Object.entries({ volume, issue, pages }).flatMap(([field, raw]) => {
+      const value = cleanLocator(raw);
+      return value ? [[field, value]] : [];
+    }),
+  );
+}
+
 export const buildPaperPayload = (paper: CrossrefPaper) => {
   const paperData: PaperDraft = {
     title: paper.title,
@@ -105,8 +114,8 @@ export const buildPaperPayload = (paper: CrossrefPaper) => {
     paperData.publisher = paper.publisher.trim();
   const workType = normalizePaperWorkType(paper.type);
   if (workType) paperData.work_type = workType;
-  // arXiv DOIs are answered by DataCite, every other one by Crossref.
-  paperData.captured_from = /^10\.48550\/arxiv\./i.test(paper.doi ?? "") ? "datacite" : "crossref";
+  Object.assign(paperData, locators(paper));
+  paperData.captured_from = paper.registry ?? "crossref";
 
   return paperData;
 };
