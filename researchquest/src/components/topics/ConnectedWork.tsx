@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, BookOpen, FileText, Lightbulb, Plus, Search } from "lucide-react";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/button";
@@ -139,26 +139,62 @@ function PaperMemo({
   title,
   titleId,
   memo,
+  saving,
   onSave,
 }: {
   title: string;
   titleId: string;
   memo: string | undefined;
+  saving: boolean;
   onSave: (memo: string | null) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const currentDraft = useRef<string | null>(null);
+  const revision = useRef(0);
+  const pending = useRef(false);
+  const editor = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+
+  const updateDraft = (value: string | null) => {
+    revision.current += 1;
+    currentDraft.current = value;
+    setDraft(value);
+  };
+  const closeDraft = () => {
+    restoreFocus.current = Boolean(editor.current?.contains(document.activeElement));
+    updateDraft(null);
+  };
+  useLayoutEffect(() => {
+    if (draft !== null || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    // Only restore focus when the editor owned it and its control disappeared.
+    if (document.activeElement === document.body) opener.current?.focus();
+  }, [draft]);
+
   const save = async () => {
-    if (await onSave(draft?.trim() || null)) setDraft(null);
+    if (saving || pending.current || currentDraft.current === null) return;
+    const submitted = currentDraft.current.trim() || null;
+    const submittedRevision = revision.current;
+    pending.current = true;
+    try {
+      if (await onSave(submitted) && revision.current === submittedRevision) closeDraft();
+    } catch {
+      // A rejected save is still retryable; keep the latest draft.
+    } finally {
+      pending.current = false;
+    }
   };
   return (
-    <div className="space-y-1 px-4 pb-2 text-caption text-text-secondary">
+    <div ref={editor} className="space-y-1 px-4 pb-2 text-caption text-text-secondary">
       {draft === null ? (
         <p className="whitespace-pre-wrap wrap-break-word">
           {memo && <span className="mr-2">Why it's here: {memo}</span>}
           <button
             type="button"
             aria-describedby={titleId}
-            onClick={() => setDraft(memo ?? "")}
+            ref={opener}
+            onClick={() => updateDraft(memo ?? "")}
             className={`underline hover:text-text-primary ${BUTTON_FOCUS}`}
           >
             {memo ? "Edit rationale" : "Add rationale"}
@@ -171,15 +207,15 @@ function PaperMemo({
             rows={2}
             maxLength={MEMO_LIMIT}
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => updateDraft(event.target.value)}
             aria-label={`Rationale for ${title} in this topic`}
             className={`w-full rounded-control border border-border-subtle bg-bg-base px-2 py-1 text-small text-text-primary ${BUTTON_FOCUS}`}
           />
           <div className="flex gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={() => void save()}>
+            <Button type="button" size="sm" variant="outline" aria-disabled={saving} aria-busy={saving} className="aria-disabled:opacity-50" onClick={() => void save()}>
               Save rationale
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setDraft(null)}>
+            <Button type="button" size="sm" variant="ghost" onClick={closeDraft}>
               Cancel
             </Button>
           </div>
@@ -196,9 +232,10 @@ interface RowProps extends Pick<Actions, "onOpen" | "onOpenNote" | "onRemove" | 
   /** Undefined before pins and rationales can be stored. */
   pinsFull: boolean | undefined;
   referencedBy: PaperReference[] | null;
+  savingMemo: boolean;
 }
 
-function ConnectedRow({ kind, item, meta, pinsFull, referencedBy, onOpen, onOpenNote, onRemove, onSetRole, onSaveMemo, onPin }: RowProps) {
+function ConnectedRow({ kind, item, meta, pinsFull, referencedBy, savingMemo, onOpen, onOpenNote, onRemove, onSetRole, onSaveMemo, onPin }: RowProps) {
   const role = meta?.role ?? null;
   const pinned = Boolean(meta?.pinnedAt);
   const title = connectedItemTitle(kind, item);
@@ -240,7 +277,7 @@ function ConnectedRow({ kind, item, meta, pinsFull, referencedBy, onOpen, onOpen
         </button>
       </div>
       {kind === "papers" && pinsFull !== undefined && (
-        <PaperMemo title={title} titleId={titleId} memo={meta?.memo} onSave={(memo) => onSaveMemo(item.id, memo)} />
+        <PaperMemo title={title} titleId={titleId} memo={meta?.memo} saving={savingMemo} onSave={(memo) => onSaveMemo(item.id, memo)} />
       )}
       {referencedBy && <PaperReferences referencedBy={referencedBy} onOpenNote={onOpenNote} />}
     </li>
@@ -258,6 +295,7 @@ interface SectionProps extends Actions {
   query: string;
   expanded: boolean;
   references: PaperReferenceState;
+  savingMemoIds: ReadonlySet<string>;
   onToggleExpanded: (expanded: boolean) => void;
 }
 
@@ -359,6 +397,7 @@ function CategoryBody(props: SectionProps) {
           onRemove={props.onRemove}
           onSetRole={props.onSetRole}
           onSaveMemo={props.onSaveMemo}
+          savingMemo={props.savingMemoIds.has(item.id)}
           onPin={props.onPin}
         />
       ))}
@@ -459,6 +498,21 @@ function CategorySection(props: SectionProps) {
 export function ConnectedWork({ state, recordedCounts, references, loading, onRefresh, initialExpanded, onExpandedChange, ...actions }: Props) {
   const { onLoadAll } = actions;
   const [query, setQuery] = useState("");
+  // A row may temporarily unmount when searching, collapsing, or refreshing.
+  // Keep its write lock in the connected-work scope, keyed per paper.
+  const memoFlights = useRef(new Set<string>());
+  const [savingMemoIds, setSavingMemoIds] = useState<ReadonlySet<string>>(() => new Set());
+  const saveMemo = async (paperId: string, value: string | null) => {
+    if (memoFlights.current.has(paperId)) return false;
+    memoFlights.current.add(paperId);
+    setSavingMemoIds(new Set(memoFlights.current));
+    try {
+      return await actions.onSaveMemo(paperId, value);
+    } finally {
+      memoFlights.current.delete(paperId);
+      setSavingMemoIds(new Set(memoFlights.current));
+    }
+  };
   const [expanded, setExpanded] = useState<Record<ConnectedKind, boolean>>(() => ({
     notes: Boolean(initialExpanded?.notes),
     papers: Boolean(initialExpanded?.papers),
@@ -534,6 +588,8 @@ export function ConnectedWork({ state, recordedCounts, references, loading, onRe
           <CategorySection
             key={kind}
             {...actions}
+            onSaveMemo={saveMemo}
+            savingMemoIds={savingMemoIds}
             kind={kind}
             label={label}
             icon={icon}
