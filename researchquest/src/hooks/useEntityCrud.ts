@@ -17,6 +17,7 @@ import { dedupeById } from "../utils/collections";
 import { logger } from "../utils/logger";
 import { extractFunctionErrorMessage } from "../utils/errors";
 import { useAppStore } from "../store/appStore";
+import { captureCreateOwnerLifetime, useCreateOwnerEpoch } from "../lib/createOwnerLifetime";
 import { recordBackupChange } from "../store/backupStore";
 import { completeOnboardingCreate } from "../store/onboardingTipsStore";
 
@@ -183,7 +184,7 @@ export interface EntityCrudConfig<
 
   /** Insert/update/delete/restore primitives. Defaults use `tableName` against supabase. */
   tableName: string;
-  insert?: (payload: Record<string, unknown>) => Promise<CrudResult<T>>;
+  insert?: (payload: Record<string, unknown>, isCurrent: () => boolean) => Promise<CrudResult<T>>;
   update?: (id: string, payload: Partial<T>) => Promise<CrudResult<T>>;
   delete?: (id: string) => Promise<{ data?: T | null; error: CrudError | null }>;
   restore?: (payload: Record<string, unknown>) => Promise<CrudResult<T>>;
@@ -268,9 +269,12 @@ export function useEntityCrud<
   Input = Partial<T>,
   Extra = undefined,
 >(config: EntityCrudConfig<T, Input, Extra>) {
-  // Latest-ref keeps the ops referentially stable while always reading fresh config.
+  // Latest-ref keeps operations stable within the same owner lifetime.
   const configRef = useRef(config);
   configRef.current = config;
+  const canCreate = useCreateOwnerEpoch(config.userId);
+  const observedOwner = useRef(useAppStore.getState().user?.id);
+  observedOwner.current = useAppStore.getState().user?.id;
 
   const [error, setError] = useState<string | null>(null);
 
@@ -412,81 +416,93 @@ export function useEntityCrud<
 
   const create = useCallback(
     async (input: Input): Promise<T | null> => {
+      if (!canCreate()) return null;
       const cfg = configRef.current;
       if (!cfg.userId) {
         guardFail(cfg.createVerb);
         return null;
       }
-      const prepared = cfg.prepareCreate(input, cfg.userId, fail);
-      if (prepared === null) return null;
-      const unwrapped = unwrapPrepared(prepared);
-      if (unwrapped === null) return null;
-      const { warning } = unwrapped;
-      let payload = unwrapped.payload;
+      const lifetime = captureCreateOwnerLifetime(cfg.userId, observedOwner.current);
+      const isCurrent = () => canCreate() && lifetime.isCurrent() && configRef.current.userId === cfg.userId;
+      try {
+        if (!isCurrent()) return null;
+        const prepared = cfg.prepareCreate(input, cfg.userId, fail);
+        if (prepared === null) return null;
+        const unwrapped = unwrapPrepared(prepared);
+        if (unwrapped === null) return null;
+        const { warning } = unwrapped;
+        let payload = unwrapped.payload;
 
-      let pending: { key: string; id: string } | null = null;
-      let reconciled: CrudResult<T> | null = null;
-      if (cfg.clientAssignedId) {
-        const key = JSON.stringify(payload);
-        const held = pendingCreateRef.current.get(key);
-        pending = { key, id: held ?? crypto.randomUUID() };
-        pendingCreateRef.current.set(key, pending.id);
-        payload = { ...payload, id: pending.id };
-        if (held) {
-          // The earlier attempt may have committed: adopt that row instead of inserting a second one.
-          const existing = await Promise.resolve(supabase
-            .from(cfg.tableName)
-            .select()
-            .eq("id", pending.id)
-            .eq("user_id", cfg.userId)
-            .maybeSingle()).catch(asFailure);
-          if (!existing.error && existing.data) {
-            reconciled = { data: existing.data as T, error: null };
+        let pending: { key: string; id: string } | null = null;
+        let reconciled: CrudResult<T> | null = null;
+        if (cfg.clientAssignedId) {
+          const key = JSON.stringify(payload);
+          const held = pendingCreateRef.current.get(key);
+          pending = { key, id: held ?? crypto.randomUUID() };
+          pendingCreateRef.current.set(key, pending.id);
+          payload = { ...payload, id: pending.id };
+          if (held) {
+            // The earlier attempt may have committed: adopt that row instead of inserting a second one.
+            const existing = await Promise.resolve(supabase
+              .from(cfg.tableName)
+              .select()
+              .eq("id", pending.id)
+              .eq("user_id", cfg.userId)
+              .maybeSingle()).catch(asFailure);
+            if (!isCurrent()) return null;
+            if (!existing.error && existing.data) {
+              reconciled = { data: existing.data as T, error: null };
+            }
           }
         }
-      }
 
-      const result =
-        reconciled ?? (await (cfg.insert ?? insertPrimitive)(payload).catch(asFailure));
-      if (pending && (!result.error || result.error.code)) {
-        // Success, or a definite server rejection: nothing to reconcile later.
-        // A transport failure carries no code, so its id is kept for the retry.
-        if (pendingCreateRef.current.get(pending.key) === pending.id) {
-          pendingCreateRef.current.delete(pending.key);
+        if (!isCurrent()) return null;
+        const result =
+          reconciled ?? (await (cfg.insert ?? insertPrimitive)(payload, isCurrent).catch(asFailure));
+        if (!isCurrent()) return null;
+        if (pending && (!result.error || result.error.code)) {
+          // Success, or a definite server rejection: nothing to reconcile later.
+          // A transport failure carries no code, so its id is kept for the retry.
+          if (pendingCreateRef.current.get(pending.key) === pending.id) {
+            pendingCreateRef.current.delete(pending.key);
+          }
         }
-      }
-      if (result.error) {
-        handleError("create", result.error);
-        return null;
-      }
-      if (!result.data) {
-        cfg.onCreateNullData?.(setError);
-        return null;
-      }
+        if (result.error) {
+          handleError("create", result.error);
+          return null;
+        }
+        if (!result.data) {
+          cfg.onCreateNullData?.(setError);
+          return null;
+        }
 
-      toast.success(
-        `${cfg.entityLabel} ${cfg.createVerb === "add" ? "added" : "created"} successfully`,
-      );
-      // Pending prepare warning (e.g. dropped unsafe URL) fires next to the
-      // success toast, on success only — never on the error paths above.
-      if (warning) toast.warning(warning);
-      // Realtime may have inserted this row before the create response resolves.
-      setItemsStore(applySort(dedupeById([result.data, ...currentItems()])));
-
-      recordBackupChange(cfg.userId);
-      cfg.afterCreate?.(cfg.userId, result.data);
-      completeOnboardingCreate(cfg.tableName);
-      if (cfg.xpCreate) {
-        awardXPAndNotify(
-          cfg.userId,
-          cfg.xpCreate.reward,
-          cfg.xpCreate.action,
-          cfg.xpCreate.skipXpToast,
+        toast.success(
+          `${cfg.entityLabel} ${cfg.createVerb === "add" ? "added" : "created"} successfully`,
         );
+        // Pending prepare warning (e.g. dropped unsafe URL) fires next to the
+        // success toast, on success only — never on the error paths above.
+        if (warning) toast.warning(warning);
+        // Realtime may have inserted this row before the create response resolves.
+        setItemsStore(applySort(dedupeById([result.data, ...currentItems()])));
+
+        recordBackupChange(cfg.userId);
+        cfg.afterCreate?.(cfg.userId, result.data);
+        completeOnboardingCreate(cfg.tableName);
+        if (cfg.xpCreate) {
+          awardXPAndNotify(
+            cfg.userId,
+            cfg.xpCreate.reward,
+            cfg.xpCreate.action,
+            cfg.xpCreate.skipXpToast,
+          );
+        }
+        return result.data;
+      } finally {
+        lifetime.dispose();
       }
-      return result.data;
     },
     [
+      canCreate,
       guardFail,
       fail,
       handleError,

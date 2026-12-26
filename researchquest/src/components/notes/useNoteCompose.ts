@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { NOTE_BODY_MAX_LENGTH, NOTE_TITLE_MAX_LENGTH } from "../../hooks/useNotes";
 import { readMarkdownFile } from "../../utils/markdownImport";
@@ -9,6 +9,8 @@ import type { NoteTemplate } from "../../utils/noteTemplates";
 import type { useConfirmDialog } from "../ui/ConfirmDialog";
 import { isComposeDirty, newComposeDraft, type NoteComposeDraft } from "./noteCompose";
 import { useStoredCompose } from "./useStoredCompose";
+import { useAppStore } from "../../store/appStore";
+import { captureCreateOwnerLifetime, useCreateOwnerEpoch } from "../../lib/createOwnerLifetime";
 
 interface NoteComposeOptions {
   readonly userId: string | undefined;
@@ -31,6 +33,13 @@ interface NoteComposeOptions {
 export function useNoteCompose({ userId, confirm, createNote, setSelectedNote, selectedNoteId, openNote, onDiscarded }: NoteComposeOptions) {
   const { draft: compose, parked, current, setCompose, setParked } = useStoredCompose(userId);
   const [isCreating, setIsCreating] = useState(false);
+  const observedOwner = useAppStore.getState().user?.id;
+  const canCreate = useCreateOwnerEpoch(userId);
+  const pendingCreate = useRef<ReturnType<typeof captureCreateOwnerLifetime> | null>(null);
+  useEffect(() => () => {
+    pendingCreate.current?.dispose();
+    pendingCreate.current = null;
+  }, []);
 
   // Opening a note by link or history ends an untouched draft. An edited one
   // is set aside, never silently dropped, and can be resumed.
@@ -113,8 +122,15 @@ export function useNoteCompose({ userId, confirm, createNote, setSelectedNote, s
   }, [askDiscard, current, setCompose]);
 
   const commitCompose = useCallback(async () => {
+    if (!canCreate()) return;
     const { draft } = current.current;
-    if (!draft || isCreating) return;
+    if (!draft || pendingCreate.current?.isCurrent()) return;
+    pendingCreate.current?.dispose();
+    const lifetime = captureCreateOwnerLifetime(userId, observedOwner, () => {
+      if (pendingCreate.current === lifetime) setIsCreating(false);
+    });
+    if (!lifetime.isCurrent()) { lifetime.dispose(); return; }
+    pendingCreate.current = lifetime;
     setIsCreating(true);
     try {
       const note = await createNote({
@@ -123,14 +139,18 @@ export function useNoteCompose({ userId, confirm, createNote, setSelectedNote, s
         tags: extractNoteTags(draft.body),
       });
       // A failed create keeps the draft open with its text.
-      if (note) {
+      if (note && canCreate() && lifetime.isCurrent() && pendingCreate.current === lifetime && current.current.draft === draft) {
         setCompose(null);
         openNote(note);
       }
     } finally {
-      setIsCreating(false);
+      lifetime.dispose();
+      if (pendingCreate.current === lifetime) {
+        pendingCreate.current = null;
+        setIsCreating(false);
+      }
     }
-  }, [createNote, current, isCreating, openNote, setCompose]);
+  }, [createNote, current, openNote, setCompose, userId, observedOwner, canCreate]);
 
   return { compose: parked ? null : compose, hasParkedDraft: parked && compose !== null, resumeDraft, setCompose, isCreating, startBlank, startTemplate, importMarkdown, openCompose, cancelCompose, leaveCompose, commitCompose };
 }
