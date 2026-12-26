@@ -160,7 +160,7 @@ export function MobileTabBar({ recoveringRoute = false }: { recoveringRoute?: bo
 
       {activeSheet && (
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-overlay bg-overlay animate-in fade-in duration-fast lg:hidden" />
+          <Dialog.Overlay className="fixed inset-0 z-overlay bg-overlay animate-fade-in lg:hidden" />
           <Dialog.Content
             aria-modal="true"
             aria-describedby={undefined}

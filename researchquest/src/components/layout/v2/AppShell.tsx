@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { installHistoryScroll } from "../../../lib/historyScroll";
+import { isDemoMode } from "../../../lib/supabase";
 import { useAppStore } from "../../../store/appStore";
 import { DemoBar, DemoStorageNotice } from "../../demo/DemoWorkspaceNotices";
 import { Button } from "../../ui/button";
@@ -79,7 +80,7 @@ export function AppShell({ children, notice, recoveringRoute = false, busy = fal
           <MobileHeader recoveringRoute={recoveringRoute} />
         )}
         <DemoBar />
-        <DemoStorageNotice />
+        {isDemoMode && <DemoStorageNotice />}
         {notice}
         <div className="flex min-h-0 flex-1">
           <main

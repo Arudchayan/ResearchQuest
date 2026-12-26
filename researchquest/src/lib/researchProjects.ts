@@ -1,5 +1,5 @@
 import { isDemoMode, supabase } from "./supabase";
-import { reloadDemoTablesFromStorage } from "./demoSupabase";
+import { demo } from "./demo";
 
 export type ResearchProject = {
   id: string;
@@ -163,7 +163,7 @@ export async function createResearchProject(owner: string, draft: string) {
 export async function deleteResearchProject(owner: string, project: ResearchProject): Promise<DeletedResearchProject> {
   requireEditing(owner);
   if (project.user_id !== owner) throw new Error("Project editing isn’t available in this workspace.");
-  if (isDemoMode) reloadDemoTablesFromStorage();
+  if (isDemoMode) demo().reloadDemoTablesFromStorage();
   const milestones = await supabase.from("research_milestones").select(MILESTONE_COLUMNS)
     .eq("user_id", owner).eq("project_id", project.id).order("created_at").order("id")
     .limit(UNDO_MILESTONE_LIMIT + 1);
@@ -190,7 +190,7 @@ export async function restoreResearchProject(owner: string, { project, milestone
     row.user_id !== owner || row.project_id !== project.id)) {
     throw new Error("Project editing isn’t available in this workspace.");
   }
-  if (isDemoMode) reloadDemoTablesFromStorage();
+  if (isDemoMode) demo().reloadDemoTablesFromStorage();
   const options = { onConflict: "id", ignoreDuplicates: true };
   const parent = supabase.from("research_projects");
   // Read back even after a rejected acknowledgement: the insert may have committed.

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { DEMO_USER_ID } from "../lib/demoData";
+import { DEMO_USER_ID } from "../lib/demo";
 
 export const BACKUP_DAY_MS = 86_400_000;
 const BACKUP_KEY = "rq_backup_reminder_v1:";

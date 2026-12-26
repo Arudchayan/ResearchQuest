@@ -3,21 +3,17 @@ import { X } from "lucide-react";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { IconButton } from "../ui/IconButton";
-import { DEMO_USER_ID } from "../../lib/demoData";
-import {
-  dismissDemoRecoveryNotice,
-  getDemoStorageStatus,
-  subscribeDemoStorage,
-} from "../../lib/demoSupabase";
+import { demo, DEMO_USER_ID } from "../../lib/demo";
 import { disableDemoModeAndReload, isDemoMode, supabase } from "../../lib/supabase";
 import { openShellDialog } from "../../lib/shellDialogs";
-import { exportData, type ExportData } from "../../utils/export";
+import type { ExportData } from "../../utils/export";
 
-const useDemoStorage = () => useSyncExternalStore(subscribeDemoStorage, getDemoStorageStatus);
+const useDemoStorage = () => useSyncExternalStore(demo().subscribeDemoStorage, demo().getDemoStorageStatus);
 
 /** The same full-workspace export Settings offers, so goals and projects are kept too. */
 async function saveDemoBackup(): Promise<string | null> {
   try {
+    const { exportData } = await import("../../utils/export");
     const [snapshot, profile] = await Promise.all([
       supabase.rpc("research_clear_snapshot"),
       supabase.from("user_profiles").select("*").eq("id", DEMO_USER_ID).maybeSingle(),
@@ -35,11 +31,11 @@ async function saveDemoBackup(): Promise<string | null> {
   }
 }
 
-/** Storage-health notices for the demo workspace (in-memory only, recovered data). */
+/** Storage-health notices (in-memory only, recovered data). For the demo workspace only. */
 export function DemoStorageNotice() {
   const { degraded, recovered } = useDemoStorage();
   const [error, setError] = useState<string | null>(null);
-  if (!isDemoMode || (!degraded && recovered.length === 0)) return null;
+  if (!degraded && recovered.length === 0) return null;
   return (
     <div className="shrink-0 space-y-2 border-b border-border-subtle bg-warning-bg px-4 py-2 text-small">
       {degraded && (
@@ -64,7 +60,7 @@ export function DemoStorageNotice() {
               : `Some saved demo data could not be read (${recovered.join(", ")}). Those collections were reset to sample data and the rest was kept.`}{" "}
             The original is preserved in this browser's storage.
           </p>
-          <Button type="button" variant="outline" onClick={dismissDemoRecoveryNotice}>
+          <Button type="button" variant="outline" onClick={() => demo().dismissDemoRecoveryNotice()}>
             Dismiss
           </Button>
         </div>

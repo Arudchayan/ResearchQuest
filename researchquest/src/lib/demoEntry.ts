@@ -1,5 +1,5 @@
 import { readLearningTaskHandoff } from "../components/tasks/learningHandoff";
-import { DEMO_FIRST_RUN_PATH } from "./demoData";
+import { DEMO_FIRST_RUN_PATH } from "./demo";
 
 /** Preserve a valid lesson task draft when entering demo; otherwise use first run. */
 export function demoEntryPath(url: URL): string {

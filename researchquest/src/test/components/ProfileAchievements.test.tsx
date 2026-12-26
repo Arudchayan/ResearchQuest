@@ -4,7 +4,7 @@ import { ProfileAchievements } from "../../components/layout/ProfileAchievements
 
 const { from, select, eq, mode, readDemoBadges } = vi.hoisted(() => ({ from: vi.fn(), select: vi.fn(), eq: vi.fn(), mode: { demo: false }, readDemoBadges: vi.fn() }));
 vi.mock("../../lib/supabase", () => ({ get isDemoMode() { return mode.demo; }, supabase: { from } }));
-vi.mock("../../lib/demoSupabase", () => ({ readDemoBadges }));
+vi.mock("../../lib/demo", () => ({ demo: () => ({ readDemoBadges }) }));
 vi.mock("../../utils/achievements", () => ({
   ACHIEVEMENT_CATALOGUE: [
     { type: "first_paper", title: "First Paper", description: "Add a paper", rule: "Add 1 paper", xp: 50 },

@@ -1,6 +1,5 @@
 import { parkedFocusTimerKey } from "../components/focus/focusUtils";
-import { DEMO_FIRST_RUN_PATH } from "./demoData";
-import { clearPersistedDemoTables, resetDemoTablesToSeed } from "./demoSupabase";
+import { demo, DEMO_FIRST_RUN_PATH } from "./demo";
 import { forgetDeletedAccountCache } from "./idbCache";
 import { supabase } from "./supabase";
 import { removeAllNoteDrafts } from "../utils/noteDraft";
@@ -60,7 +59,7 @@ export async function deleteOwnAccount(
 }
 
 export function resetDemoWorkspace() {
-  clearPersistedDemoTables();
-  resetDemoTablesToSeed();
+  demo().clearPersistedDemoTables();
+  demo().resetDemoTablesToSeed();
   window.location.assign(DEMO_FIRST_RUN_PATH);
 }

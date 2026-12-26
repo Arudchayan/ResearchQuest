@@ -1,120 +1,36 @@
-import { Suspense, useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
-import {
-  hasSupabaseConfig,
-  isDemoMode,
-  supabase,
-} from "./lib/supabase";
-import { useShallow } from "zustand/react/shallow";
-import { useAppStore } from "./store/appStore";
-import { useLibraryStore } from "./store/libraryStore";
-import { useShellStore } from "./store/shellStore";
-import { useTopicsStore } from "./store/topicsStore";
-import { useTasksStore } from "./store/tasksStore";
-import { useRouteLookupStore } from "./store/routeLookupStore";
-import { useGamificationStore } from "./store/gamificationStore";
-import { AppShell } from "./components/layout/v2/AppShell";
-import { CommandPalette } from "./components/layout/CommandPalette";
-import { AppLoadingSkeleton } from "./components/ui/Skeleton";
-import { StaleBanner } from "./components/layout/StaleBanner";
+import { Suspense, useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
-import { useTopics } from "./hooks/useTopics";
-import { useTasks } from "./hooks/useTasks";
-import { useDataSync } from "./hooks/useDataSync";
-import { selectLibraryItem, type LibraryResource } from "./lib/apiGateway";
-import { isDeletedAccount, isKnownDeletedAccount, trimListCache } from "./lib/idbCache";
-import { signOutOfWorkspace } from "./lib/signOut";
-import { bindFocusAccount } from "./components/focus/focusUtils";
-import { sortByUpdatedAt } from "./utils/sort";
-import { useDocumentTitle } from "./lib/documentTitle";
+
 import { AuthScreen } from "./components/auth/AuthScreen";
-import {
-  ProfileStartupScreen,
-  type ProfileStartupIssue,
-} from "./components/auth/ProfileStartupScreen";
 import { SupabaseConfigErrorScreen } from "./components/auth/SupabaseConfigErrorScreen";
-import { Button } from "./components/ui/button";
-import { TooltipProvider } from "./components/ui/tooltip";
-import { parseRoute, selectEntityForRoute, type AppView } from "./lib/router";
-import {
-  isSameAuthIdentity,
-  shouldBlockShellForAuthEvent,
-} from "./lib/authBootstrap";
-import {
-  navigateToView,
-  subscribeSoftNavigation,
-} from "./lib/softNavigation";
-import { useFocusHydrateEpoch } from "./components/focus/focusSessionGuard";
-import { installViewPreloading, viewChunks } from "./lib/viewChunks";
-import { KeepAlivePanes } from "./components/layout/KeepAlivePanes";
-import { KeepAliveRecoveryContext } from "./components/layout/KeepAliveRecoveryContext";
+import { bindFocusAccount } from "./components/focus/focusUtils";
+import { WorkspaceLoading } from "./components/layout/WorkspaceLoading";
+import { hasStoredSession, isSameAuthIdentity } from "./lib/authBootstrap";
+import { DEFAULT_DOCUMENT_TITLE } from "./lib/documentTitle";
 import { lazyWithReload } from "./lib/lazyWithReload";
+import { parseRoute } from "./lib/router";
+import { hasSupabaseConfig, isDemoMode, supabase } from "./lib/supabase";
+import { preloadView } from "./lib/viewChunks";
 
-const Dashboard = lazyWithReload(() => viewChunks.dashboard().then((m) => ({ default: m.Dashboard })));
-const TaskManager = lazyWithReload(() => viewChunks.tasks().then((m) => ({ default: m.TaskManager })));
-const FocusWorkspace = lazyWithReload(() => viewChunks.focus().then((m) => ({ default: m.FocusWorkspace })));
-const PapersView = lazyWithReload(() => viewChunks.papers().then((m) => ({ default: m.PapersView })));
-const NotesView = lazyWithReload(() => viewChunks.notes().then((m) => ({ default: m.NotesView })));
-const IdeasBoard = lazyWithReload(() => viewChunks.ideas().then((m) => ({ default: m.IdeasBoard })));
-const TopicsView = lazyWithReload(() => viewChunks.topics().then((m) => ({ default: m.TopicsView })));
-const FeedsView = lazyWithReload(() => viewChunks.feeds().then((m) => ({ default: m.FeedsView })));
-const InsightsView = lazyWithReload(viewChunks.insights);
+const loadWorkspace = () => import("./Workspace");
+const Workspace = lazyWithReload(loadWorkspace);
 
-const ShortcutsDialog = lazyWithReload(() =>
-  import("./components/layout/ShortcutsDialog").then((module) => ({
-    default: module.ShortcutsDialog,
-  })),
-);
-
-const AppToaster = lazyWithReload(() => import("./components/ui/AppToaster"));
-
-function RouteLoadingFallback() {
-  return (
-    <p data-route-loading role="status" className="gutter py-4 text-text-secondary">Loading…</p>
-  );
+/** Fetches ahead; the lazy component above reports a chunk that cannot be loaded. */
+function preloadWorkspace() {
+  loadWorkspace().catch(() => {});
 }
 
-function hasTestUser(): boolean {
-  return typeof window !== "undefined" && Boolean((window as any).__TEST_USER__);
+/** Someone who was signed in, or is in the demo, is on their way in: no sign-in screen meanwhile. */
+const returning = isDemoMode || hasStoredSession();
+if (returning) {
+  preloadWorkspace();
+  preloadView(parseRoute(window.location.pathname).view);
 }
 
-function App() {
+/** Decides who is here: nobody (the sign-in screen) or someone (their workspace). */
+export default function App() {
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [profileLoading, setProfileLoading] = useState(false);
-  const [profileIssue, setProfileIssue] = useState<ProfileStartupIssue | null>(null);
-  const [profileAttempt, setProfileAttempt] = useState(0);
-  const [userId, setUserId] = useState<string | undefined>(undefined);
-  const [pendingPath, setPendingPath] = useState<string | null>(null);
-  const [routePathname, setRoutePathname] = useState(() =>
-    typeof window === "undefined" ? "/" : window.location.pathname,
-  );
-  // Shell-only subscription: entity arrays live in AppDataOwners so list
-  // mutations do not re-render AppShell + the lazy view tree.
-  const { setUser: setUserProfile, currentView, setCurrentView, effectiveTheme } = useAppStore(
-    useShallow((state) => ({
-      setUser: state.setUser,
-      currentView: state.currentView,
-      setCurrentView: state.setCurrentView,
-      effectiveTheme: state.effectiveTheme,
-    })),
-  );
-  const hydrateGamification = useGamificationStore(
-    (state) => state.hydrateFromProfile,
-  );
-  const focusHydrateEpoch = useFocusHydrateEpoch();
-
-  const [routeError, setRouteError] = useState<string | null>(() =>
-    typeof window !== "undefined" && !parseRoute(window.location.pathname).isValid ? "not-found" : null,
-  );
-
-  useEffect(() => installViewPreloading(), []);
-
-  // The address and the navigation change at once. The view itself follows as a
-  // transition: the old one stays until the new one is ready to draw, instead
-  // of flashing a loading message that React then holds on screen for 300 ms.
-  const destination: AppView | "not-found" = routeError ? "not-found" : currentView;
-  const shown = useDeferredValue(destination);
-
+  const [checking, setChecking] = useState(true);
   // Latest identity announced by getSession() or an auth event. The bootstrap
   // lookup and the subscription can finish in either order; the newest
   // announcement is authoritative.
@@ -122,58 +38,34 @@ function App() {
   const authEventSeenRef = useRef(false);
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && (window as any).__TEST_USER__) {
-      setUser((window as any).__TEST_USER__)
-      setUserId((window as any).__TEST_USER__.id)
-      setLoading(false)
-      ;(window as any).__APP_STORE__ = useAppStore
-      return
-    }
-
-    if (!hasSupabaseConfig) {
-      setLoading(false);
-      return;
-    }
-
+    if (!hasSupabaseConfig) return;
     let disposed = false;
 
-    // Apply an announced identity. Returns early for the same account so the
-    // mounted workspace (route, drafts, open editors) is left alone; only a
-    // real account change starts a fresh profile load and workspace.
-    const applyIdentity = (nextUser: User | null, blockShell: boolean) => {
-      const current = userRef.current;
+    // Returns early for the same person, so a token refresh leaves the mounted
+    // workspace (route, drafts, open editors) alone.
+    const applyIdentity = (next: User | null) => {
       // Before any render for this identity, and also when nobody is signed in.
-      bindFocusAccount(nextUser?.id);
-      if (isSameAuthIdentity(current, nextUser)) return;
-      userRef.current = nextUser;
-      setUser(nextUser);
-      setUserId(nextUser?.id);
-      if (current?.id === nextUser?.id) return; // same account, e.g. email change
-      if (blockShell) setProfileLoading(Boolean(nextUser));
+      bindFocusAccount(next?.id);
+      if (isSameAuthIdentity(userRef.current, next)) return;
+      userRef.current = next;
+      setUser(next);
     };
 
-    // Check active sessions
     supabase.auth
       .getSession()
       .then(({ data: { session } }) => {
         // An auth event already reported newer state (including sign-out).
-        if (disposed || authEventSeenRef.current) return;
-        applyIdentity(session?.user ?? null, true);
+        if (!disposed && !authEventSeenRef.current) applyIdentity(session?.user ?? null);
       })
       .finally(() => {
-        if (!disposed) setLoading(false);
+        if (!disposed) setChecking(false);
       });
 
-    // Listen for auth changes
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       authEventSeenRef.current = true;
       // The event is confirmed identity; no need to keep waiting on getSession().
-      setLoading(false);
-      // TOKEN_REFRESHED (browser tab focus / token rotation) must not tear
-      // down AppShell — that remount looks like a full page refresh.
-      applyIdentity(session?.user ?? null, shouldBlockShellForAuthEvent(event));
+      setChecking(false);
+      applyIdentity(session?.user ?? null);
     });
 
     return () => {
@@ -182,394 +74,21 @@ function App() {
     };
   }, []);
 
-  const profileUserId = user?.id;
+  const signedOut = !user && !(checking && returning);
   useEffect(() => {
-    // `cancelled` ties every profile result to the account that requested it:
-    // a response that lands after sign-out or an account switch is ignored.
-    let cancelled = false;
-    async function loadProfile() {
-      if (profileUserId) {
-        setProfileIssue(null);
-        let issue: ProfileStartupIssue | null = null;
-        try {
-          const { data, error } = await supabase
-            .from("user_profiles")
-            .select("*")
-            .eq("id", profileUserId)
-            .single();
-          if (cancelled) return;
-          if (data) {
-            setUserProfile(data);
-            hydrateGamification(data);
-            void trimListCache(profileUserId);
-          } else if (!error || error.code === "PGRST116") {
-            issue = "missing";
-          } else {
-            issue = "error";
-          }
-        } catch {
-          if (cancelled) return;
-          issue = "error";
-        }
-        if (issue) setUserProfile(null);
-        setProfileIssue(issue);
-        setProfileLoading(false);
-      } else {
-        setUserProfile(null);
-        hydrateGamification({
-          streak_freeze_tokens: 0,
-          rest_days: 0,
-          active_boost: null,
-        });
-        setProfileIssue(null);
-        setProfileLoading(false);
-      }
-    }
-    void loadProfile();
-    return () => {
-      cancelled = true;
-    };
-  }, [profileUserId, profileAttempt, setUserProfile, hydrateGamification]);
+    if (!signedOut) return;
+    document.title = DEFAULT_DOCUMENT_TITLE;
+    // Typing an address means the workspace is next.
+    document.addEventListener("input", preloadWorkspace, { once: true });
+    return () => document.removeEventListener("input", preloadWorkspace);
+  }, [signedOut]);
 
-  const retryProfile = useCallback(() => {
-    setProfileIssue(null);
-    setProfileLoading(true);
-    setProfileAttempt((n) => n + 1);
-  }, []);
-
-  // Save deep-link target path before redirecting unauthenticated user to auth screen
-  useEffect(() => {
-    if (!loading && !user) {
-      const route = parseRoute(window.location.pathname);
-      if (route.isValid && route.view !== "dashboard") {
-        setPendingPath(`${window.location.pathname}${window.location.search}${window.location.hash}`);
-      }
-    }
-  }, [loading, user]);
-
-  // After sign-in, navigate to the saved deep-link path
-  useEffect(() => {
-    if (user && pendingPath) {
-      const route = parseRoute(new URL(pendingPath, window.location.origin).pathname);
-      navigateToView(route.isValid && route.view ? route.view : "dashboard", pendingPath);
-      setPendingPath(null);
-    }
-  }, [user, pendingPath]);
-
-  // URL-based routing — initial load, back/forward, soft link clicks, recovery
-  useEffect(() => {
-    const applyPath = (pathname: string) => {
-      setRoutePathname(pathname);
-      const route = parseRoute(pathname);
-
-      if (route.isValid && route.view) {
-        setCurrentView(route.view);
-        setRouteError(null);
-      } else {
-        // Deliberate recovery contract: show the URL the user typed (don't
-        // silently replace) and present a recovery UI instead.
-        setRouteError("not-found");
-      }
-    };
-
-    const handlePopState = () => {
-      applyPath(window.location.pathname);
-    };
-
-    const handleSoftNav = (path: string) => {
-      let pathname = path;
-      try {
-        pathname = new URL(path, window.location.origin).pathname;
-      } catch {
-        pathname = path.split("?")[0]?.split("#")[0] || path;
-      }
-      applyPath(pathname);
-    };
-
-    applyPath(window.location.pathname);
-    window.addEventListener("popstate", handlePopState);
-    const unsubscribeSoft = subscribeSoftNavigation(handleSoftNav);
-    return () => {
-      window.removeEventListener("popstate", handlePopState);
-      unsubscribeSoft();
-    };
-  }, [setCurrentView]);
-
-  // Focus main content on navigation change, but only for keyboard users:
-  // an unconditional focus() on every view change yanks focus away from
-  // pointer/touch users mid-task.
-  const lastInputWasKeyboardRef = useRef(false);
-  useEffect(() => {
-    const markKeyboard = () => {
-      lastInputWasKeyboardRef.current = true;
-    };
-    const markPointer = () => {
-      lastInputWasKeyboardRef.current = false;
-    };
-    window.addEventListener("keydown", markKeyboard, true);
-    window.addEventListener("mousedown", markPointer, true);
-    window.addEventListener("touchstart", markPointer, true);
-    return () => {
-      window.removeEventListener("keydown", markKeyboard, true);
-      window.removeEventListener("mousedown", markPointer, true);
-      window.removeEventListener("touchstart", markPointer, true);
-    };
-  }, []);
-
-  const recoveryPath = routeError ? routePathname : null;
-  useEffect(() => {
-    if (!lastInputWasKeyboardRef.current) return;
-    document.getElementById("main-content")?.focus({ preventScroll: true });
-  }, [currentView, recoveryPath]);
-
-  // Name the current destination in the tab and history menu (#1534). The
-  // sign-in screen keeps the static index.html title.
-  useDocumentTitle(currentView, routeError, isDemoMode || Boolean(user));
-
-  if (!hasSupabaseConfig) {
-    return <SupabaseConfigErrorScreen />;
-  }
-
-  // First-run door must not wait on auth hydrate — the demo CTA has to be
-  // clickable on first paint, not after getSession() resolves.
-  if (!isDemoMode && !user) {
-    return <AuthScreen />;
-  }
-
-  if (loading || profileLoading) {
-    return <AppLoadingSkeleton />;
-  }
-
-  if (!user) {
-    return <AuthScreen />;
-  }
-
-  if (profileIssue && !isDemoMode && !hasTestUser()) {
-    return (
-      <ProfileStartupScreen
-        issue={profileIssue}
-        userId={user.id}
-        onRetry={retryProfile}
-        onSignOut={() => void signOutOfWorkspace(user.id)}
-      />
-    );
-  }
-
-  // Rendered bare: AppShell's <main> scrolls, and each view brings its own
-  // gutters. A wrapper here would break the full height that split views need.
-  const routeContent = shown === "not-found" ? (
-    <div className="gutter mx-auto max-w-md py-12">
-      <h1 data-view-heading="" tabIndex={-1} className="text-view font-semibold">Page not found</h1>
-      <p className="mb-4 mt-1 break-words text-text-secondary">
-        Nothing lives at <span className="break-all font-mono text-text-primary">{routePathname}</span>.
-      </p>
-      <Button type="button" onClick={() => navigateToView("dashboard")}>Go to Today</Button>
-    </div>
-  ) : shown === "dashboard" ? <Dashboard />
-    : shown === "tasks" ? <TaskManager />
-    : shown === "papers" ? <PapersView />
-    : shown === "ideas" ? <IdeasBoard />
-    : shown === "topics" ? <TopicsView />
-    : shown === "feeds" ? <FeedsView />
-    : shown === "insights" ? <InsightsView owner={userId} />
-    : null;
-
+  if (!hasSupabaseConfig) return <SupabaseConfigErrorScreen />;
+  if (signedOut) return <AuthScreen />;
+  if (!user) return <WorkspaceLoading />;
   return (
-      <TooltipProvider delayDuration={300}>
-        <CommandPalette />
-        <Suspense fallback={null}>
-          <ShortcutsDialog />
-        </Suspense>
-
-        <Suspense fallback={null}>
-          <AppToaster theme={effectiveTheme} />
-        </Suspense>
-
-        <AppDataOwners userId={userId} currentView={currentView} pathname={routePathname} />
-        <AppShell
-          recoveringRoute={Boolean(routeError)}
-          busy={shown !== destination}
-          notice={!routeError && <StaleBanner currentView={currentView} />}
-        >
-          <Suspense fallback={<RouteLoadingFallback />}>
-            <KeepAliveRecoveryContext.Provider value={shown === "not-found"}>
-              <KeepAlivePanes
-                currentView={shown}
-                notes={<NotesView />}
-                focus={<FocusWorkspace key={`${userId}:${focusHydrateEpoch}`} userId={userId} />}
-              />
-            </KeepAliveRecoveryContext.Provider>
-            {routeContent}
-          </Suspense>
-        </AppShell>
-      </TooltipProvider>
+    <Suspense fallback={<WorkspaceLoading />}>
+      <Workspace user={user} />
+    </Suspense>
   );
 }
-
-/** Owns sync/CRUD hooks and deep-link hydration without subscribing App to entity arrays. */
-function AppDataOwners({
-  userId,
-  currentView,
-  pathname,
-}: {
-  userId: string | undefined;
-  currentView: string;
-  pathname: string;
-}) {
-  useDataSync(userId);
-  useTopics(userId, { owner: true });
-  useTasks(userId, { owner: true });
-
-  const notesLoading = useLibraryStore((state) => state.notesLoading);
-  const papersLoading = useLibraryStore((state) => state.papersLoading);
-  const ideasLoading = useLibraryStore((state) => state.ideasLoading);
-  const topicsLoading = useTopicsStore((state) => state.topicsLoading);
-  const tasksLoading = useTasksStore((state) => state.tasksLoading);
-  // A failed copied-link read surfaces as the collection's sync error; Retry
-  // or a later successful refresh clears it, which re-runs the lookup.
-  // Tasks can stop loading on an empty saved copy, so their first server read re-runs it too.
-  const librarySyncState = useShellStore(({ dataSyncErrors: errors, dataSyncRetryCounters: retries, dataSyncStatus }) =>
-    `${!dataSyncStatus.tasks?.checkedAt}:${!errors.notes}:${retries.notes}:${!errors.papers}:${retries.papers}:${!errors.ideas}:${retries.ideas}`);
-
-  const coldLinkRead = useRef<{
-    key: string;
-    request: Promise<{ data: unknown; error: unknown; status?: number }>;
-    applied: boolean;
-  } | null>(null);
-
-  useEffect(() => {
-    const key = JSON.stringify([userId, pathname]);
-    if (coldLinkRead.current?.key !== key) {
-      coldLinkRead.current = null;
-      useRouteLookupStore.getState().setUnavailable(null);
-    }
-    if (!userId) return;
-
-    const route = parseRoute(pathname);
-    if (route.isValid && route.view === "topics" && !route.itemId) {
-      useAppStore.getState().setSelectedTopic(null);
-      return;
-    }
-    if (!route.isValid || !route.itemId) return;
-
-    const state = useAppStore.getState();
-    const id = route.itemId;
-    const ownerId = userId;
-    // A single owner-scoped read keeps copied links useful without making
-    // every workspace startup fetch older library pages.
-    let cancelled = false;
-    function resolveOlder<T extends { id: string; user_id: string; updated_at: string }>(
-      resource: LibraryResource,
-      loading: boolean,
-      getItems: () => T[],
-      getSelected: () => T | null,
-      setItems: (items: T[]) => void,
-      setSelected: (item: T | null) => void,
-    ): boolean {
-      if (isKnownDeletedAccount(ownerId)) return true;
-      if (loading || getItems().some((row) => row.id === id)) return false;
-      const selected = getSelected();
-      if (selected?.id === id && selected.user_id === ownerId) return true;
-      if (useShellStore.getState().dataSyncErrors[resource]) return false;
-      // Already answered for this link: keep whatever the reader opened since.
-      if (coldLinkRead.current?.applied) return true;
-      if (selected) setSelected(null);
-      // Other collections may finish loading while this read is in flight.
-      // Share this request across those effect passes, including a null result.
-      const lookup = coldLinkRead.current ?? {
-        key,
-        request: Promise.resolve(selectLibraryItem<T>(resource, ownerId, id)),
-        applied: false,
-      };
-      coldLinkRead.current = lookup;
-      const isCurrent = () => !cancelled && coldLinkRead.current === lookup &&
-        window.location.pathname === pathname && useAppStore.getState().user?.id === ownerId &&
-        !isKnownDeletedAccount(ownerId);
-      const unavailable = () => {
-        lookup.applied = true;
-        useRouteLookupStore.getState().setUnavailable({ resource, id });
-      };
-      // Do not cache a failed read under this route: surface it with Retry.
-      const fail = () => {
-        if (!isCurrent()) return;
-        coldLinkRead.current = null;
-        useShellStore.getState().setDataSyncError(
-          resource,
-          `Couldn't open the linked ${resource.slice(0, -1)}.`,
-        );
-      };
-      void lookup.request.then(async ({ data: row, error, status }) => {
-        if (!isCurrent() || lookup.applied) return;
-        if (error) {
-          // A denied or missing row is not a connection failure.
-          if (status === 401 || status === 403 || status === 404) return unavailable();
-          return fail();
-        }
-        const data = row as T | null; // The key includes the path's resource and row ID.
-        if (!data || data.id !== id || data.user_id !== ownerId) return unavailable();
-        if (await isDeletedAccount(ownerId)) return;
-        const selectedNow = getSelected();
-        if (!isCurrent() || lookup.applied || (selectedNow && selectedNow.id !== id)) return;
-        lookup.applied = true;
-        const items = getItems();
-        const loaded = items.find((row) => row.id === id);
-        if (!loaded) setItems(sortByUpdatedAt([...items, data]));
-        setSelected(loaded ?? data);
-      }, fail);
-      return true;
-    }
-
-    const libraryStore = useLibraryStore.getState;
-    const handled = route.view === "notes" ? resolveOlder(
-      "notes", state.notesLoading, () => libraryStore().notes,
-      () => libraryStore().selectedNote, state.setNotes, state.setSelectedNote,
-    ) : route.view === "papers" ? resolveOlder(
-      "papers", state.papersLoading, () => libraryStore().papers,
-      () => libraryStore().selectedPaper, state.setPapers, state.setSelectedPaper,
-    ) : route.view === "ideas" ? resolveOlder(
-      "ideas", state.ideasLoading, () => libraryStore().ideas,
-      () => libraryStore().selectedIdea, state.setIdeas, state.setSelectedIdea,
-    ) : false;
-    if (handled) return () => { cancelled = true; };
-
-    selectEntityForRoute(
-      route,
-      {
-        papers: state.papers,
-        papersLoading: state.papersLoading,
-        selectedPaper: state.selectedPaper?.user_id === userId
-          ? state.selectedPaper
-          : null,
-        ideas: state.ideas,
-        ideasLoading: state.ideasLoading,
-        notes: state.notes,
-        notesLoading: state.notesLoading,
-        topics: state.topics,
-        topicsLoading: state.topicsLoading,
-        tasks: state.tasks,
-        tasksLoading: state.tasksLoading,
-      },
-      {
-        setSelectedPaper: state.setSelectedPaper,
-        setSelectedIdea: state.setSelectedIdea,
-        setSelectedNote: state.setSelectedNote,
-        setSelectedTopic: state.setSelectedTopic,
-        setSelectedTask: state.setSelectedTask,
-      },
-    );
-  }, [
-    currentView,
-    pathname,
-    librarySyncState,
-    ideasLoading,
-    notesLoading,
-    papersLoading,
-    tasksLoading,
-    topicsLoading,
-    userId,
-  ]);
-
-  return null;
-}
-
-export default App;

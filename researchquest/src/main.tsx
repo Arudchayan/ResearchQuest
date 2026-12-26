@@ -1,9 +1,12 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
+import { loadDemo } from "./lib/demo";
+import { guardImport } from "./lib/lazyWithReload";
 import { capturePaperShare } from "./lib/paperShareTarget";
 import { restoreRedirectPath } from "./lib/router";
 import { installSoftLinkInterception } from "./lib/softNavigation";
+import { isDemoMode } from "./lib/supabase";
 import "./index.css";
 import App from "./App.tsx";
 import { ensureFocusSessionGuardAttached } from "./components/focus/focusSessionGuard.ts";
@@ -21,10 +24,15 @@ capturePaperShare();
 // Capture-phase same-origin <a> clicks → history.pushState (no document reload).
 installSoftLinkInterception();
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-  </StrictMode>,
-);
+const start = () =>
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    </StrictMode>,
+  );
+
+// The demo's client and sample data stand in for the server, so they come first.
+if (isDemoMode) void guardImport(async () => ({ default: await loadDemo() })).then(start, start);
+else start();

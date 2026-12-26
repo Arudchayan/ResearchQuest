@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vitest";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { AppLoadingSkeleton } from "@/components/ui/Skeleton";
 
 describe("view primitives", () => {
   it("renders a page header with title, description, and actions", () => {
@@ -74,11 +73,5 @@ describe("view primitives", () => {
     await user.click(button);
 
     expect(handleClick).not.toHaveBeenCalled();
-  });
-
-  it("accepts a bounded class override for the app loading skeleton", () => {
-    render(<AppLoadingSkeleton className="min-h-0 h-64" />);
-
-    expect(screen.getByRole("status")).toHaveClass("min-h-0", "h-64");
   });
 });

@@ -1,7 +1,9 @@
+import { DEMO_RECOVERY_STORAGE_KEY, DEMO_TABLES_STORAGE_KEY, provideDemo } from "./demo";
 import { parseProjectBackupPair, type ResearchProjectBackupPair } from "../utils/projectBackup";
 import { normalizePhraseText, parseSearchQuery } from "./searchPhrases";
 import { demoBadgeEligibility } from "../utils/demoBadgeEligibility";
 import { backupTables as clearBackupTables } from "../utils/backupCollections";
+import { compareText } from "../utils/sort";
 import { validTaskSubtasks } from "../utils/taskSubtasks";
 /**
  * In-memory Supabase-compatible client for ResearchQuest demo mode.
@@ -65,7 +67,6 @@ type QueryResult = {
   count: number | null;
 };
 
-export const DEMO_TABLES_STORAGE_KEY = "rq_demo_tables_v1";
 
 const tables: Record<TableName, Row[]> = {};
 
@@ -77,9 +78,6 @@ function assignTables(next: Record<TableName, Row[]>): void {
 }
 
 let lastDemoSnapshot: string | null = null;
-
-/** Where an unreadable original is kept so it can still be recovered by hand. */
-export const DEMO_RECOVERY_STORAGE_KEY = "rq_demo_tables_v1_recovered";
 
 export interface DemoStorageStatus {
   /** The last write could not be verified in storage: changes live in memory only. */
@@ -327,11 +325,6 @@ function demoClearSnapshotRows() {
   ]));
 }
 
-// Project names and IDs are text, even if a name resembles a date.
-export function compareDemoProjectText(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
 function compareValues(a: unknown, b: unknown, column: string): number {
   if (a == null && b == null) return 0;
   if (a == null) return -1;
@@ -342,7 +335,7 @@ function compareValues(a: unknown, b: unknown, column: string): number {
     if (!Number.isNaN(difference)) return difference;
   }
   if (typeof a === "number" && typeof b === "number") return a - b;
-  return compareDemoProjectText(String(a), String(b));
+  return compareText(String(a), String(b));
 }
 
 function matchesFilter(
@@ -1687,3 +1680,16 @@ export const demoSessionUser = {
   email: DEMO_USER_EMAIL,
   user_metadata: { username: DEMO_USERNAME },
 };
+
+provideDemo({
+  demoSupabase,
+  readDemoBadges,
+  reloadDemoTablesFromStorage,
+  readDemoProjectBackupPair,
+  restoreDemoProjectBackupPair,
+  clearPersistedDemoTables,
+  resetDemoTablesToSeed,
+  getDemoStorageStatus,
+  subscribeDemoStorage,
+  dismissDemoRecoveryNotice,
+});

@@ -14,6 +14,10 @@ vi.mock("../../../lib/supabase", () => ({
   disableDemoModeAndReload: vi.fn(),
   supabase: { from: vi.fn(), auth: { signOut: vi.fn() } },
 }));
+vi.mock("../../../lib/demo", () => {
+  const quiet = { degraded: false, modified: false, recovered: [] };
+  return { DEMO_USER_ID: "demo", demo: () => ({ getDemoStorageStatus: () => quiet, subscribeDemoStorage: () => () => {} }) };
+});
 vi.mock("../../../lib/signOut", () => ({ signOutOfWorkspace: signOut }));
 vi.mock("../../../utils/achievementGrant", () => ({ requestAchievementGrant: vi.fn() }));
 vi.mock("../../../components/layout/ProfileDailyAllowance", () => ({ ProfileDailyAllowance: () => null }));

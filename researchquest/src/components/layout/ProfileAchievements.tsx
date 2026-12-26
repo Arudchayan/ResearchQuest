@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { isDemoMode, supabase } from "../../lib/supabase";
-import { readDemoBadges } from "../../lib/demoSupabase";
+import { demo } from "../../lib/demo";
 import { achievementGrantSettled, onAchievementsGranted } from "../../utils/achievementGrant";
 import { ACHIEVEMENT_CATALOGUE as catalogue } from "../../utils/achievements";
 import { Button } from "../ui/button";
@@ -14,7 +14,7 @@ export function ProfileAchievements({ owner }: { owner: string }) {
 
   useEffect(() => {
     if (isDemoMode) {
-      const earned = new Map(readDemoBadges(owner).map((type) => [type, {
+      const earned = new Map(demo().readDemoBadges(owner).map((type) => [type, {
         user_id: owner, achievement_type: type, earned_at: null, xp_awarded: null,
       }]));
       setState({ status: "ready", earned });

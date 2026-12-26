@@ -29,8 +29,8 @@ export function documentTitleFor(view: AppView | null, routeError: string | null
 }
 
 /** Keep `document.title` in step with the current workspace destination. */
-export function useDocumentTitle(view: AppView | null, routeError: string | null, enabled = true): void {
+export function useDocumentTitle(view: AppView | null, routeError: string | null): void {
   useEffect(() => {
-    document.title = enabled ? documentTitleFor(view, routeError) : DEFAULT_DOCUMENT_TITLE;
-  }, [view, routeError, enabled]);
+    document.title = documentTitleFor(view, routeError);
+  }, [view, routeError]);
 }

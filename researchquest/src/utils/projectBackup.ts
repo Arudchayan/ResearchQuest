@@ -1,4 +1,4 @@
-import { DEMO_USER_ID } from "../lib/demoData";
+import { DEMO_USER_ID } from "../lib/demo";
 
 // Older importers check appName, but ignore unknown fields and version bumps.
 // This distinct marker makes a project-bearing file fail closed in those builds.

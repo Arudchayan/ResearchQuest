@@ -9,11 +9,14 @@ const { status, listeners, exit, backup } = vi.hoisted(() => ({
   exit: vi.fn(),
   backup: vi.fn(),
 }));
-vi.mock("../../lib/demoSupabase", () => ({
-  getDemoStorageStatus: () => status.current,
-  subscribeDemoStorage: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
-  dismissDemoRecoveryNotice: () => update({ recovered: [] }),
-}));
+vi.mock("../../lib/demo", () => {
+  const demo = {
+    getDemoStorageStatus: () => status.current,
+    subscribeDemoStorage: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
+    dismissDemoRecoveryNotice: () => update({ recovered: [] }),
+  };
+  return { DEMO_USER_ID: "demo-user-0001", demo: () => demo };
+});
 vi.mock("../../lib/supabase", () => ({
   isDemoMode: true,
   disableDemoModeAndReload: exit,

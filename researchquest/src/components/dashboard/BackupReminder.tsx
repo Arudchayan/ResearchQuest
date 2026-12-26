@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { DeferredDataManagementDialog as DataManagementDialog } from "../settings/DeferredDataManagementDialog";
 import { Button } from "../ui/button";
-import { DEMO_USER_ID } from "../../lib/demoData";
+import { DEMO_USER_ID } from "../../lib/demo";
 import {
   BACKUP_DAY_MS, EMPTY_BACKUP_REMINDER, observeBackupReminder, setBackupReminderDismissed,
   shouldRemind, snoozeBackupReminder, useBackupStore,

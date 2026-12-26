@@ -111,15 +111,14 @@ export default defineConfig(({ mode, command }) => {
       },
       rollupOptions: {
         output: {
-          // Coalesce small shared chunks after deferring Data Management.
-          // This lowers total gzip overhead while the cold entry and
-          // on-demand backup/profile bodies remain smaller and split.
-          experimentalMinChunkSize: 48_000,
-          manualChunks: {
-            'react-vendor': ['react', 'react-dom'],
-            'supabase': ['@supabase/supabase-js'],
-            'ui': ['lucide-react', './src/components/ui/FormDialog.tsx', './src/hooks/useUndoDelete.ts'],
-            'cm-core': ['@codemirror/view', '@codemirror/state', '@uiw/react-codemirror', '@uiw/codemirror-theme-github', '@codemirror/lang-markdown', '@codemirror/search'],
+          // By package rather than by entry: an entry list also claims whatever
+          // it imports first, which once put React in the editor's chunk and
+          // the editor in front of the sign-in screen.
+          manualChunks(id) {
+            if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "react-vendor";
+            if (/node_modules\/@supabase\//.test(id)) return "supabase";
+            if (/node_modules\/(@codemirror|@lezer|@uiw|crelt|style-mod|w3c-keyname)\//.test(id)) return "cm-core";
+            return undefined;
           },
         },
       },

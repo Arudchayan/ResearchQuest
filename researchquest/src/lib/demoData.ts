@@ -5,15 +5,14 @@
  * client can serve the same hooks and views without a backend.
  */
 
-export const DEMO_USER_ID = "demo-user-0001";
+import { DEMO_FIRST_RUN_PATH, DEMO_FIRST_RUN_TOPIC_ID, DEMO_USER_ID } from "./demo";
+
+export { DEMO_FIRST_RUN_PATH, DEMO_FIRST_RUN_TOPIC_ID, DEMO_USER_ID };
 export const DEMO_USER_EMAIL = "demo@researchquest.app";
 export const DEMO_USER_PASSWORD = "ResearchQuest!2026";
 export const DEMO_USERNAME = "Ada Scholar";
 
-/** Entering the demo opens this topic: three papers, a note and an idea to look around in. */
-export const DEMO_FIRST_RUN_TOPIC_ID = "topic-ai-agents";
 export const DEMO_FIRST_RUN_NOTE_ID = "note-first-run";
-export const DEMO_FIRST_RUN_PATH = `/topics/${DEMO_FIRST_RUN_TOPIC_ID}`;
 
 export type Row = Record<string, unknown>;
 type TableMap = Record<string, Row[]>;

@@ -112,7 +112,7 @@ export function Toolbar({ noun, search, filters, active = [], onClearFilters, so
               {open && <div aria-hidden="true" className="fixed inset-0 z-overlay bg-overlay md:hidden" />}
               <Dialog.Content
                 aria-describedby={undefined}
-                className="z-overlay flex flex-col gap-4 border border-border-subtle bg-bg-surface p-4 shadow-md animate-in fade-in duration-fast max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:max-h-[80dvh] max-md:overflow-y-auto max-md:rounded-t-surface max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:absolute md:right-0 md:top-full md:mt-1 md:w-80 md:rounded-surface"
+                className="z-overlay flex flex-col gap-4 border border-border-subtle bg-bg-surface p-4 shadow-md animate-fade-in max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:max-h-[80dvh] max-md:overflow-y-auto max-md:rounded-t-surface max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:absolute md:right-0 md:top-full md:mt-1 md:w-80 md:rounded-surface"
               >
                 <Dialog.Title className="font-semibold">Filter {noun}</Dialog.Title>
                 {sort && <FilterField label="Sort" className="md:hidden">{sortSelect("w-full")}</FilterField>}

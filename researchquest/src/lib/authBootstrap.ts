@@ -1,15 +1,13 @@
-/**
- * Decide whether an auth state change should block the UI with the full-app
- * loading skeleton.
- *
- * Supabase emits `TOKEN_REFRESHED` when the access token rotates — including
- * when the user switches back to this browser tab (visibility recovery).
- * Treating that like a fresh sign-in unmounts AppShell and remounts
- * `AppLoadingSkeleton`, which looks exactly like a full page refresh even
- * though `beforeunload` never fires.
- */
-export function shouldBlockShellForAuthEvent(event: string): boolean {
-  return event !== "TOKEN_REFRESHED";
+/** Whether this browser holds a session, without waiting for the client to read and check it. */
+export function hasStoredSession(): boolean {
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      if (/^sb-.+-auth-token$/.test(localStorage.key(i) ?? "")) return true;
+    }
+  } catch {
+    // Storage is blocked, so there is no session to come back to either.
+  }
+  return false;
 }
 
 type AuthIdentity = {
@@ -17,7 +15,10 @@ type AuthIdentity = {
   email?: string;
 } | null;
 
-/** Same signed-in person — skip setState so TOKEN_REFRESHED does not re-run profile load. */
+/**
+ * Same signed-in person. Supabase announces the user again on every token
+ * refresh, for example when the tab regains focus; nothing should reload then.
+ */
 export function isSameAuthIdentity(
   current: AuthIdentity,
   next: AuthIdentity,

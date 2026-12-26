@@ -58,13 +58,13 @@ export const DialogContent = React.forwardRef<
 
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className={cn("fixed inset-0 bg-overlay animate-in fade-in duration-fast", layer)} />
+      <DialogPrimitive.Overlay className={cn("fixed inset-0 bg-overlay animate-fade-in", layer)} />
       <DialogPrimitive.Content
         ref={setNode}
         aria-modal="true"
         {...(description ? {} : { "aria-describedby": undefined })}
         className={cn(
-          "fixed left-1/2 top-(--dialog-center,50%) flex max-h-[calc(var(--dialog-height,100dvh)-1rem)] w-[calc(100%-1rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-surface border border-border-subtle bg-bg-surface shadow-lg animate-in fade-in duration-fast",
+          "fixed left-1/2 top-(--dialog-center,50%) flex max-h-[calc(var(--dialog-height,100dvh)-1rem)] w-[calc(100%-1rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-surface border border-border-subtle bg-bg-surface shadow-lg animate-fade-in",
           layer,
           WIDTH[size],
           className,

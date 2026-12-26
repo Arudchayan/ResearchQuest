@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../../lib/supabase";
 import { useAppStore } from "../../store/appStore";
-import { DEMO_USER_ID } from "../../lib/demoData";
+import { DEMO_USER_ID } from "../../lib/demo";
 import { readOwnedRows } from "../../utils/backupRows";
 import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
 import type { BackupHealth } from "../../utils/backupHealth";
