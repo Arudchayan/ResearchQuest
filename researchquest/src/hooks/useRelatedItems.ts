@@ -29,7 +29,11 @@ const LINK_CONFIG = [
 
 export type RelatedItemType = RelatedItem["type"];
 
+type RelatedTitle = { title: string; updated_at: string };
+
 interface RelatedLinksResult {
+  /** Minimal owner-scoped metadata for links outside the current library page. */
+  titles: Map<string, RelatedTitle>;
   links: RelatedLink[];
   /** The record's own topic lookup failed, so nothing is known about its connections. */
   failed: boolean;
@@ -41,6 +45,7 @@ const EMPTY_LINKS: RelatedLink[] = [];
 const EMPTY_TYPES: RelatedItemType[] = [];
 const EMPTY_RESULT: RelatedLinksResult = {
   links: EMPTY_LINKS,
+  titles: new Map(),
   failed: false,
   unavailableTypes: EMPTY_TYPES,
 };
@@ -65,7 +70,7 @@ async function loadRelatedLinks(
 
   // A failed lookup is not "no topics": report it so the panel can offer a retry.
   if (topicsError || !currentTopics) {
-    return { links: [], failed: true, unavailableTypes: [] };
+    return { ...EMPTY_RESULT, failed: true };
   }
   if (currentTopics.length === 0) return EMPTY_RESULT;
 
@@ -74,10 +79,8 @@ async function loadRelatedLinks(
   // Now find other entities that share these topics
   const linkMap = new Map<string, RelatedLink>();
 
-  // ⚡ PERFORMANCE OPTIMIZATION:
-  // We fetch only the IDs. We do NOT hydrate with store data here.
-  // This allows us to keep this effect independent of store updates.
-  // Additionally, we use Promise.all to fetch related items concurrently.
+  // First fetch relationship IDs; hydrate only absent titles after this read.
+  // Neither step subscribes to store updates, so typing cannot trigger network reads.
   const results = await Promise.all(
     LINK_CONFIG.map(({ type, table, idColumn }) =>
       supabase
@@ -108,9 +111,53 @@ async function loadRelatedLinks(
 
   return {
     links: Array.from(linkMap.values()),
+    titles: new Map(),
     failed: false,
     unavailableTypes,
   };
+}
+
+/** Read only titles, never whole documents or newly discovered IDs. One
+ * bounded batch at a time per record kind; existing in-memory rows win. */
+async function hydrateMissingTitles(result: RelatedLinksResult, userId: string, isCurrent: () => boolean) {
+  const state = useAppStore.getState();
+  const unavailable = new Set(result.unavailableTypes);
+  const titles = new Map<string, RelatedTitle>();
+  await Promise.all(LINK_CONFIG.map(async ({ type }) => {
+    const cached = new Set(state[`${type}s`].filter(row => row.user_id === userId).map(row => row.id));
+    const missing = result.links.filter(link => link.type === type && !cached.has(link.id)).map(link => link.id);
+    for (let offset = 0; offset < missing.length && isCurrent(); offset += 100) {
+      const ids = missing.slice(offset, offset + 100);
+      const requested = new Set(ids);
+      try {
+        const { data, error } = await supabase.from(`${type}s`)
+          .select("id,user_id,title,updated_at").eq("user_id", userId).in("id", ids);
+        if (!isCurrent()) return;
+        if (!error && data) {
+          for (const row of data) {
+            if (row.user_id !== userId || !requested.has(row.id)) continue;
+            titles.set(`${type}-${row.id}`, {
+              title: row.title?.trim() || `Untitled ${type}`,
+              updated_at: row.updated_at,
+            });
+            requested.delete(row.id);
+          }
+        }
+      } catch {
+        // A failed title lookup must not discard the other related records.
+      }
+      if (requested.size) unavailable.add(type);
+    }
+  }));
+  return { ...result, titles, unavailableTypes: LINK_CONFIG.map(c => c.type).filter(type => unavailable.has(type)) };
+}
+
+function ownerRows<T extends { id: string; user_id: string }>(rows: T[], userId: string | undefined) {
+  const result = new Map<string, T>();
+  for (const row of rows) {
+    if (row.user_id === userId) result.set(row.id, row);
+  }
+  return result;
 }
 
 export function useRelatedItems(
@@ -129,7 +176,7 @@ export function useRelatedItems(
   >({ key: "", ...EMPTY_RESULT });
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const latestRequest = useRef(0);
-  const current = linkState.key === requestKey ? linkState : EMPTY_RESULT;
+  const current = enabled && linkState.key === requestKey ? linkState : EMPTY_RESULT;
   const relatedLinks = current.links;
   const loading = enabled && loadingKey === requestKey;
 
@@ -162,11 +209,29 @@ export function useRelatedItems(
     if (!quiet) setLoadingKey(requestKey);
 
     try {
-      publish(await loadRelatedLinks(entityId, entityType, userId));
+      const result = await loadRelatedLinks(entityId, entityType, userId);
+      if (!isCurrent()) return;
+      if (!result.links.length) {
+        publish(result);
+        return;
+      }
+      // Relationship IDs are ready before title enrichment. Show local rows
+      // immediately and retain previously read titles for still-linked IDs
+      // during a retry. Only the current request may publish either phase.
+      setLinkState(previous => ({
+        ...result,
+        key: requestKey,
+        titles: previous.key === requestKey ? previous.titles : result.titles,
+        unavailableTypes: previous.key === requestKey
+          ? [...new Set([...previous.unavailableTypes, ...result.unavailableTypes])]
+          : result.unavailableTypes,
+      }));
+      setLoadingKey(requestKey);
+      publish(await hydrateMissingTitles(result, userId, isCurrent));
     } catch (error) {
       if (!isCurrent()) return;
       logger.error("Error fetching related items", error);
-      publish({ links: [], failed: true, unavailableTypes: [] });
+      publish({ ...EMPTY_RESULT, failed: true });
     }
   }, [entityId, entityType, userId, enabled, requestKey]); // No dependencies on store data!
 
@@ -182,25 +247,17 @@ export function useRelatedItems(
     };
   }, [fetchRelatedLinks]);
 
-  // Hydrate links with full object data from store
+  // Prefer current local records; use display-only titles for uncached links.
   const relatedItems = useMemo(() => {
     if (relatedLinks.length === 0) return [];
 
     const results: RelatedItem[] = [];
-    const topicsMap = new Map((topics ?? []).map((topic) => [topic.id, topic.name]));
+    const topicsMap = new Map((topics ?? []).filter(topic => topic.user_id === userId).map((topic) => [topic.id, topic.name]));
 
-    // ⚡ PERFORMANCE OPTIMIZATION:
-    // Pre-compute Map lookups (O(1)) instead of repeated array scans (O(N*M)) when hydrating links from the store.
-    // Avoid intermediate array allocations by directly building the Map.
-    const notesMap = new Map();
-    for (let i = 0; i < notes.length; i++) notesMap.set(notes[i].id, notes[i]);
-
-    const papersMap = new Map();
-    for (let i = 0; i < papers.length; i++)
-      papersMap.set(papers[i].id, papers[i]);
-
-    const ideasMap = new Map();
-    for (let i = 0; i < ideas.length; i++) ideasMap.set(ideas[i].id, ideas[i]);
+    // Index current records once rather than scanning each library for every link.
+    const notesMap = ownerRows(notes, userId);
+    const papersMap = ownerRows(papers, userId);
+    const ideasMap = ownerRows(ideas, userId);
 
     for (const link of relatedLinks) {
       let title = "";
@@ -227,7 +284,12 @@ export function useRelatedItems(
         }
       }
 
-      // Only include if found in store
+      // Metadata is a display-only fallback; opening still uses the existing
+      // owner-scoped record resolver. A newer cached row remains authoritative.
+      if (!title) {
+        const fallback = current.titles.get(`${link.type}-${link.id}`);
+        if (fallback) ({ title, updated_at } = fallback);
+      }
       if (title) {
         results.push({
           id: link.id,
@@ -255,7 +317,7 @@ export function useRelatedItems(
       if (b.updated_at < a.updated_at) return -1;
       return 0;
     });
-  }, [relatedLinks, notes, papers, ideas, topics]);
+  }, [relatedLinks, notes, papers, ideas, topics, userId, current.titles]);
 
   return {
     relatedItems,

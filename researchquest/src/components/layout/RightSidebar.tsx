@@ -151,6 +151,18 @@ export function RightSidebar() {
     { enabled: isRightSidebarOpen },
   );
 
+  // Keep the current preview order while a reader is using it. A newly
+  // hydrated high-ranking item must not evict or move the focused fifth row.
+  // Reset for a different account/record; only current links can be retained.
+  const relatedContext = `${user?.id}:${currentEntityType}:${currentEntityId}`;
+  const [relatedPreview, setRelatedPreview] = useState<{ context: string; keys: string[] } | null>(null);
+  if (relatedPreview && relatedPreview.context !== relatedContext) setRelatedPreview(null);
+  const relatedKey = (item: (typeof relatedItems)[number]) => `${item.type}-${item.id}`;
+  const retainedRelated = relatedPreview?.context === relatedContext
+    ? relatedPreview.keys.flatMap(key => relatedItems.filter(item => relatedKey(item) === key))
+    : [];
+  const visibleRelated = [...retainedRelated, ...relatedItems.filter(item => !retainedRelated.includes(item))].slice(0, 5);
+
   // Paper backlinks can be expanded past the five-item preview and filtered.
   // The state is tagged with the paper it belongs to so it resets on selection change.
   const [backlinkView, setBacklinkView] = useState<{
@@ -379,11 +391,7 @@ export function RightSidebar() {
                   </span>
                 )}
               </h3>
-              {relatedLoading ? (
-                <div className="text-caption text-text-tertiary">
-                  Loading...
-                </div>
-              ) : relatedError ? (
+              {!relatedLoading && relatedError ? (
                 <div className="space-y-2" role="alert">
                   <p className="text-caption text-text-secondary">
                     Related items could not be loaded.
@@ -396,12 +404,18 @@ export function RightSidebar() {
                     Retry
                   </button>
                 </div>
-              ) : relatedItems.length === 0 && relatedUnavailable.length === 0 ? (
+              ) : !relatedLoading && relatedItems.length === 0 && relatedUnavailable.length === 0 ? (
                 <div className="text-caption text-text-tertiary" role="status" aria-live="polite">
                   No related items found. Add topics to discover connections.
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div
+                  className="space-y-2"
+                  onFocusCapture={() => setRelatedPreview({ context: relatedContext, keys: visibleRelated.map(relatedKey) })}
+                  onBlurCapture={event => {
+                    if (!event.currentTarget.contains(event.relatedTarget)) setRelatedPreview(null);
+                  }}
+                >
                   {relatedUnavailable.length > 0 && (
                     <div
                       className="flex items-center justify-between gap-2 text-caption text-text-secondary"
@@ -415,14 +429,15 @@ export function RightSidebar() {
                       </span>
                       <button
                         type="button"
-                        onClick={() => void refreshRelated()}
+                        aria-disabled={relatedLoading || undefined}
+                        onClick={() => { if (!relatedLoading) void refreshRelated(); }}
                         className={RELATED_RETRY_CLASS}
                       >
                         Retry
                       </button>
                     </div>
                   )}
-                  {relatedItems.slice(0, 5).map((item) => (
+                  {visibleRelated.map((item) => (
                     <div key={`${item.type}-${item.id}`}>
                       <RelatedRecordLink
                         id={item.id}
@@ -471,6 +486,11 @@ export function RightSidebar() {
                       )}
                     </div>
                   ))}
+                  {relatedLoading && (
+                    <div className="text-caption text-text-tertiary" role="status">
+                      {relatedItems.length ? "Loading more related items..." : "Loading..."}
+                    </div>
+                  )}
                   {relatedItems.length > 5 && (
                     <div className="text-xs text-text-tertiary text-center pt-1">
                       +{relatedItems.length - 5} more

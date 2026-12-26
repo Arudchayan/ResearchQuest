@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RightSidebar } from "../../../components/layout/RightSidebar";
@@ -34,6 +34,7 @@ function mockReads(replies: {
   topic_notes: () => Reply;
   topic_papers: () => Reply;
   topic_ideas: () => Reply;
+  papers?: () => Reply | Promise<Reply>;
 }) {
   vi.mocked(supabase.from).mockImplementation(((table: string) => {
     let selected = "";
@@ -49,6 +50,7 @@ function mockReads(replies: {
         if (table === "topic_notes" && selected === "topic_id") {
           return resolve(replies.ownTopics());
         }
+        if (table === "papers") return Promise.resolve(replies.papers?.() ?? ok([])).then(resolve);
         return resolve(
           replies[table as "topic_notes" | "topic_papers" | "topic_ideas"](),
         );
@@ -131,6 +133,7 @@ describe("RightSidebar related items failures", () => {
       topic_papers: () =>
         papersHealthy ? ok([{ paper_id: "p-1", topic_id: "t1" }]) : fail,
       topic_ideas: () => ok([]),
+      papers: () => ok([{ id: "p-1", user_id: "user-1", title: "Uncached paper", updated_at: stamp }]),
     });
     renderSidebar();
 
@@ -158,6 +161,37 @@ describe("RightSidebar related items failures", () => {
     expect(
       screen.getByRole("link", { name: "Navigate to note Sibling note" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Navigate to paper Uncached paper" })).toHaveAttribute("href", "/papers/p-1");
+  });
+
+  it("keeps five cached rows usable during held hydration and does not evict a focused row", async () => {
+    const cached = Array.from({ length: 5 }, (_, i) => note(`cached-${i}`, `Cached ${i}`));
+    useAppStore.setState({ notes: [note("note-1", "Current"), ...cached] });
+    let resolveTitle!: (reply: Reply) => void;
+    const pending = new Promise<Reply>(resolve => { resolveTitle = resolve; });
+    mockReads({
+      ownTopics: () => ok([{ topic_id: "t1" }]),
+      topic_notes: () => ok(cached.map(row => ({ note_id: row.id, topic_id: "t1" }))),
+      topic_papers: () => ok([{ paper_id: "p-1", topic_id: "t1" }]),
+      topic_ideas: () => ok([]),
+      papers: () => pending,
+    });
+    render(<><button type="button">Outside related items</button><TooltipProvider><RightSidebar /></TooltipProvider></>);
+    const fifth = await screen.findByRole("link", { name: "Navigate to note Cached 4" });
+    expect(screen.getByText("Loading more related items...")).toBeInTheDocument();
+    expect(screen.queryByText(/No related items found/i)).not.toBeInTheDocument();
+    expect(fifth).toHaveAttribute("href", "/notes/cached-4");
+    act(() => fifth.focus());
+    await act(async () => resolveTitle(ok([{ id: "p-1", user_id: "user-1", title: "Newer paper", updated_at: "2026-12-25" }])));
+    expect(screen.queryByText("Loading more related items...")).not.toBeInTheDocument();
+    expect(fifth).toHaveFocus();
+    expect(screen.getByRole("link", { name: "Navigate to note Cached 4" })).toBe(fifth);
+    expect(screen.getByText("+1 more")).toBeInTheDocument();
+    const outside = screen.getByRole("button", { name: "Outside related items" });
+    act(() => outside.focus());
+    expect(outside).toHaveFocus();
+    expect(screen.getByRole("link", { name: "Navigate to paper Newer paper" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Navigate to note Cached 4" })).not.toBeInTheDocument();
   });
 
   it("still shows the empty state for a record with no topic connections", async () => {
