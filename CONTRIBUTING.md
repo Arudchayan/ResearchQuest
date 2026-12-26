@@ -1,94 +1,60 @@
 # Contributing
 
-Thanks for considering contributing to ResearchQuest.
+Please read the [code of conduct](CODE_OF_CONDUCT.md). Report security problems
+as [SECURITY.md](SECURITY.md) describes, not in a public issue.
 
-Please read the [Code of Conduct](CODE_OF_CONDUCT.md). Security issues belong in
-[SECURITY.md](SECURITY.md), not public issues.
+## Set up
 
-## Getting Started
+Node 22 and pnpm 10. All commands run from `researchquest/`.
 
-1. Fork the repo and clone locally.
-2. Use **Node 22** (`.nvmrc`) and **pnpm 10**.
-3. Run `pnpm install` in `researchquest/`.
-4. Prefer **demo mode** for UI work:
-   - `pnpm run dev`, then click **Use demo workspace**, or
-   - set `VITE_DEMO_MODE=1` in `.env` (copy from `.env.example`).
-5. For a real backend, add Supabase URL + anon key to `.env`.
-
-Do **not** commit `.env`, API keys, or local agent folders (`.omo/`, `.jules/`, `.wt/`).
-
-## Code Style
-
-- TypeScript strict mode. Avoid `any` unless absolutely necessary.
-- React functional components with hooks. No class components.
-- Zustand for global state; local state for component-only concerns.
-- Tailwind CSS for styling. No CSS modules or styled-components.
-- Prefer `useShallow` from Zustand for store selectors to prevent re-renders.
-- Custom hooks should return plain objects, not JSX.
-- Top-level views live in `src/lib/router.ts` (`AppView` / `VALID_VIEWS`). Keep
-  the store, sidebar, and `App.tsx` route switch in sync when adding a view.
-
-## Testing
-
-- Write tests alongside code: `src/test/` mirrors `src/` structure.
-- Use Vitest + React Testing Library for unit/integration tests.
-- Use Playwright for E2E tests.
-- Run `pnpm run test:run` before pushing.
-- Run `pnpm run build` to verify TypeScript and build.
-- Run `pnpm run lint` for ESLint.
-
-## Pull Requests
-
-1. Create a feature branch from `master`.
-2. Make focused, atomic commits.
-3. Add tests for new functionality.
-4. Update docs if behavior changes.
-5. Open a PR with a clear title and description.
-
-## Project Structure
-
-```
-src/
-├── components/     # React components, grouped by domain
-│   ├── ui/         # Reusable primitives (button, card, input, etc.)
-│   ├── layout/     # App shell, sidebar, navigation (v2 is current)
-│   ├── auth/       # Authentication screens
-│   ├── dashboard/  # Dashboard
-│   ├── papers/     # Paper management
-│   ├── notes/      # Note management
-│   ├── ideas/      # Idea board
-│   ├── topics/     # Topic management
-│   ├── tasks/      # Task manager
-│   ├── feeds/      # Feed triage (alpha)
-│   ├── focus/      # Focus workspace
-│   ├── editor/     # Markdown editor
-│   ├── entities/   # Entity CRUD operations
-│   ├── analysis/   # Experimental analysis UI (not wired)
-│   └── settings/   # Data management
-├── hooks/          # Custom React hooks (usePapers, useNotes, etc.)
-├── store/          # Zustand stores
-├── types/          # TypeScript type definitions
-├── utils/          # Utilities (security, gamification, sort, etc.)
-└── lib/            # Library config (Supabase client, router, demo)
+```sh
+pnpm install
+pnpm run dev
 ```
 
-## Development Tips
+Use the demo workspace for interface work; see the [README](README.md) for a
+real backend. Never commit `.env` files or keys.
 
-- Install once with `pnpm install` (or `pnpm run install-deps`); scripts do not
-  reinstall on every `dev`/`lint`/`build`.
-- Dev mode has hot module reload via Vite.
-- Set `PLAYWRIGHT_TEST_NO_SUPABASE=1` to skip Supabase config in tests.
-- Tests use `happy-dom` by default, `jsdom` for some specific tests.
-- Do not commit `.env` files or API keys.
+## Before you push
 
-## Performance Considerations
+```sh
+pnpm check
+```
 
-- Lazy-load route-level components.
-- Use `useShallow` for Zustand selectors.
-- Avoid unnecessary Supabase subscriptions.
-- CSS containment on sidebars and panels.
-- Profile with React DevTools before optimizing.
+It runs lint, type checks, the debt ratchets, the design-token gate and the
+unit tests. Strict type errors and lint warnings are counted in
+`ratchet-baseline.json` and may only fall. After removing some, record it with
+`pnpm run check:ratchets --update`.
 
-## License
+## Tests
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
+| Command | Runs |
+| --- | --- |
+| `pnpm run test` | Unit tests, watching |
+| `pnpm run test:run` | Unit tests once |
+| `pnpm run test:coverage` | With coverage floors (`coverage-floors.json`) |
+| `pnpm run test:e2e` | Browser specs against a dev server |
+| `pnpm run test:first-run` | The first-visit demo path |
+| `pnpm run test:build` | What the production bundle must not contain |
+| `pnpm run test:faults` | Plants known bugs in a copy and reports any no test catches |
+
+- Component, hook and store tests run in jsdom. Other `.test.ts` files run in
+  Node; add `// @vitest-environment jsdom` as the first line if one needs a browser.
+- Database replica tests under `src/test/supabase/` are skipped unless
+  PostgreSQL 17 is installed. CI installs it.
+- Browser specs need Chromium once: `pnpm exec playwright install chromium`.
+- Edge function tests use Deno: see `.github/workflows/ci.yml` for the commands.
+- A test should fail for the bug it names. Wait for a state, not for a delay.
+
+## Pull requests
+
+Branch from `master`, keep the change focused, add tests for behaviour you
+change, and update the docs that describe it. Add user-visible changes to
+[CHANGELOG.md](CHANGELOG.md). The required CI check is **CI result**.
+
+## Conventions
+
+- Strict TypeScript; no new `any`.
+- Zustand for shared state, with `useShallow` selectors.
+- Tailwind with the tokens in [DESIGN.md](researchquest/DESIGN.md).
+- Views are listed in `src/lib/router.ts`.
