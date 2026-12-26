@@ -32,7 +32,7 @@ import { hasSnapshot } from "../store/shellStore";
 import { abortable, checkRows, isValidRow, RowContractError, withDeadline } from "../lib/boundedRead";
 import { describeReadFailure } from "../lib/readFailure";
 import { completionActionDay, useTodayPlanStore } from "../store/todayPlanStore";
-import { useEntityCrud, awardXPAndNotify, type AppStoreState } from "./useEntityCrud";
+import { useEntityCrud, awardXPQuietly, type AppStoreState } from "./useEntityCrud";
 import { validTaskSubtasks } from "../utils/taskSubtasks";
 import { retryOnRateLimit } from "../lib/rateLimitRetry";
 import type { Task } from "../types/database";
@@ -298,7 +298,7 @@ export function useTasks(
       if (payload.completed && !snapshot?.completed) {
         // The id lets a view replace this toast (Today adds Undo to it).
         toast.success("Task completed! 🎉", { id: completionToastId(snapshot?.id) });
-        awardXPAndNotify(uid, XP_REWARDS.COMPLETE_TASK, "complete_task");
+        awardXPQuietly(uid, XP_REWARDS.COMPLETE_TASK, "complete_task");
       }
     },
     onError: (op, _err, setError, toastOptions) => {

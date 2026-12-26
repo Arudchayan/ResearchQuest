@@ -34,7 +34,6 @@ import {
   awardXP,
   FOCUS_MIN_SESSION_MINUTES,
   FOCUS_XP_DAILY_CAP,
-  notifyGamificationResult,
   xpForFocusSession,
 } from "../../utils/gamification";
 import {
@@ -371,10 +370,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
           // One award per run, even if two documents both complete it.
           idempotencyKey: `focus:${userId}:${runId}`,
         })
-          .then((result) => {
-            setRunXp(runId, result?.xpEarned ?? null);
-            notifyGamificationResult(result);
-          })
+          .then((result) => setRunXp(runId, result?.xpEarned ?? null))
           .catch((err) => {
             setRunXp(runId, null);
             logger.error("Failed to award XP", err);

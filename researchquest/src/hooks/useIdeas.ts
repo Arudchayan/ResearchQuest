@@ -7,7 +7,7 @@ import {
 import { useAppStore } from "../store/appStore";
 import {
   useEntityCrud,
-  awardXPAndNotify,
+  awardXPQuietly,
   missingRowError,
   type AppStoreState,
 } from "./useEntityCrud";
@@ -242,7 +242,7 @@ export function useIdeas(userId: string | undefined) {
         const newIndex = stages.indexOf(stage);
 
         if (newIndex > oldIndex) {
-          awardXPAndNotify(
+          awardXPQuietly(
             uid,
             XP_REWARDS.ADVANCE_IDEA_STAGE,
             "advance_idea_stage",

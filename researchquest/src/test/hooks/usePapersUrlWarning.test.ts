@@ -25,7 +25,6 @@ vi.mock("sonner", () => ({
 // Mock gamification utils
 vi.mock("../../utils/gamification", () => ({
   awardXP: vi.fn().mockResolvedValue(true),
-  notifyGamificationResult: vi.fn(),
   XP_REWARDS: {
     CREATE_PAPER: 10,
     UPDATE_PAPER_STATUS: 5,
@@ -138,7 +137,7 @@ describe("usePapers source_url preserve+warn", () => {
     expect(
       (capturedInserts[0] as Record<string, unknown>).source_url,
     ).toBeUndefined();
-    expect(toast.success).toHaveBeenCalledWith("Paper added successfully");
+    expect(toast.success).toHaveBeenCalledWith("Paper added", { id: `created-${created!.id}` });
     expect(toast.warning).toHaveBeenCalledTimes(1);
     expect(toast.warning).toHaveBeenCalledWith(
       PAPER_SOURCE_URL_WARNING_SINGLE,

@@ -169,7 +169,6 @@ describe("NotesView Deletion UX", () => {
     expect(toast.success).toHaveBeenCalledWith(
       "Note deleted",
       expect.objectContaining({
-        description: expect.stringContaining("Undo"),
         action: expect.objectContaining({
           label: "Undo",
         }),

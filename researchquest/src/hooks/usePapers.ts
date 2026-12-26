@@ -1,10 +1,7 @@
 import { useCallback } from "react";
 import { supabase } from "../lib/supabase";
 import {
-  awardXP,
-  notifyGamificationResult,
   XP_REWARDS,
-  type GamificationResult,
 } from "../utils/gamification";
 import { sortByUpdatedAt } from "../utils/sort";
 import { dedupeById } from "../utils/collections";
@@ -29,12 +26,14 @@ import {
   parseReadingPosition,
   withoutLaterColumns,
 } from "../utils/paperFields";
+import { readingStatusText } from "../utils/readingStatus";
 import { isMissingColumn } from "../store/topicKindStore";
 import { logger } from "../utils/logger";
 import { useAppStore } from "../store/appStore";
 import {
   useEntityCrud,
-  awardXPAndNotify,
+  awardXPQuietly,
+  createdToastId,
   type AppStoreState,
   type CrudError,
 } from "./useEntityCrud";
@@ -142,11 +141,11 @@ const selectPapersLoading = (state: AppStoreState) => state.papersLoading;
 const selectSelectedPaper = (state: AppStoreState) => state.selectedPaper;
 const selectSetSelectedPaper = (state: AppStoreState) => state.setSelectedPaper;
 
-// Helper function to create a reading task for a newly added paper
+/** Resolves to true when the paper got a reading task. */
 async function createReadingTaskForPaper(
   userId: string,
   paper: Paper,
-): Promise<void> {
+): Promise<boolean> {
   try {
     const { data: profile } = await supabase
       .from("user_profiles")
@@ -156,9 +155,7 @@ async function createReadingTaskForPaper(
 
     const autoCreateEnabled = profile?.auto_create_reading_tasks !== false;
 
-    if (!autoCreateEnabled) {
-      return;
-    }
+    if (!autoCreateEnabled) return false;
 
     const dueDate = new Date();
     dueDate.setDate(dueDate.getDate() + 7);
@@ -179,21 +176,11 @@ async function createReadingTaskForPaper(
       completed: false,
     });
 
-    if (error) {
-      // 🛡️ Security: Log only the message, not the full error object
-      logger.error("Failed to create reading task", error);
-    } else {
-      toast.success("Reading task created", {
-        description: `Due in 7 days - check your Tasks`,
-        duration: 2000,
-      });
-    }
+    if (error) logger.error("Failed to create reading task", error);
+    return !error;
   } catch (error: unknown) {
-    // 🛡️ Security: Log only the message, not the full error object
-    logger.error(
-      "Error creating reading task",
-      error,
-    );
+    logger.error("Failed to create reading task", error);
+    return false;
   }
 }
 
@@ -625,17 +612,15 @@ export function usePapers(userId: string | undefined) {
       return sanitized;
     },
     afterCreate: (uid, paper) => {
-      void createReadingTaskForPaper(uid, paper);
+      void createReadingTaskForPaper(uid, paper).then((created) => {
+        // The same message, so adding a paper is announced once.
+        if (created) toast.success("Paper added", { id: createdToastId(paper.id), description: "A reading task is due in 7 days." });
+      });
     },
     afterUpdateSuccess: (uid, payload, _before, options) => {
       if (payload.status) {
-        if (!options?.silent) toast.success(`Paper marked as ${payload.status}`);
-        awardXPAndNotify(
-          uid,
-          XP_REWARDS.UPDATE_PAPER_STATUS,
-          "update_paper_status",
-          options?.silent,
-        );
+        if (!options?.silent) toast.success(`Paper marked as “${readingStatusText(payload.status)}”`);
+        awardXPQuietly(uid, XP_REWARDS.UPDATE_PAPER_STATUS, "update_paper_status");
       }
     },
     xpCreate: { reward: XP_REWARDS.CREATE_PAPER, action: "create_paper" },
@@ -829,7 +814,7 @@ export function usePapers(userId: string | undefined) {
         const noun = data.length === 1 ? "paper" : "papers";
         toast.warning(`Saved ${data.length} ${noun}; ${parts.join("; ")}.`);
       } else {
-        toast.success(`Successfully added ${data.length} papers`);
+        toast.success(`Added ${data.length} ${data.length === 1 ? "paper" : "papers"}`);
       }
 
       // Realtime may have inserted these rows before the create response resolves.
@@ -839,39 +824,7 @@ export function usePapers(userId: string | undefined) {
         ),
       );
 
-      // Award XP: run per-paper awards concurrently, notify once with the
-      // aggregated result so bulk imports don't stack a toast per paper.
-      void Promise.all(
-        data.map(() =>
-          awardXP(userId, XP_REWARDS.CREATE_PAPER, "create_paper").catch(
-            (e) => {
-              logger.error("Failed to award XP", e);
-              return null;
-            },
-          ),
-        ),
-      ).then((results) => {
-        const aggregated = results.reduce<GamificationResult | null>(
-          (acc, result) => {
-            if (!result) return acc;
-            if (!acc) {
-              return { ...result };
-            }
-            return {
-              xpEarned: acc.xpEarned + result.xpEarned,
-              level: Math.max(acc.level, result.level),
-              leveledUp: acc.leveledUp || result.leveledUp,
-              streak: Math.max(acc.streak, result.streak),
-              achievementsEarned: [
-                ...acc.achievementsEarned,
-                ...result.achievementsEarned,
-              ],
-            };
-          },
-          null,
-        );
-        notifyGamificationResult(aggregated);
-      });
+      for (let i = 0; i < data.length; i += 1) awardXPQuietly(userId, XP_REWARDS.CREATE_PAPER, "create_paper");
       void Promise.all(
         data.map((paper) => createReadingTaskForPaper(userId, paper)),
       );
