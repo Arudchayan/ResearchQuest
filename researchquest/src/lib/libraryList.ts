@@ -76,7 +76,11 @@ export function createLibraryList<T extends LibraryRow>({
   // Undefined precedes the first successful read. Null means all rows were fetched.
   let cursor: LibraryContinuation | null | undefined;
   let read: ListRead<T> | undefined;
+  /** The columns the server returns, learned from the rows it has returned. */
+  let columns: string[] | undefined;
   const removed = new Set<string>();
+  /** Rows being read again, and whether another change arrived meanwhile. */
+  const rereads = new Map<string, boolean>();
 
   function startRead(verify = false): ListRead<T> {
     read = {
@@ -92,7 +96,12 @@ export function createLibraryList<T extends LibraryRow>({
     const { data, error } = await withDeadline((signal) =>
       abortable(selectLibraryRows(table, ownerId, after), signal));
     if (error) throw error;
-    return checkRows<T>(table, data ?? []);
+    return learnColumns(checkRows<T>(table, data ?? []));
+  }
+
+  function learnColumns(rows: T[]) {
+    if (rows[0]) columns = Object.keys(rows[0]);
+    return rows;
   }
 
   function publishOlder(loading = false, error: string | null = null) {
@@ -104,7 +113,44 @@ export function createLibraryList<T extends LibraryRow>({
     return cursor ? compareNewestLibraryRows(row, cursor) <= 0 : cursor === null || !read;
   }
 
-  /** Apply an INSERT or UPDATE event. */
+  /**
+   * Apply an INSERT or UPDATE event. Realtime leaves out large values that an
+   * update did not change, so an event may lack a note's text or an idea's
+   * description. Showing it as it is would lose that text on the next save, and
+   * filling the gap from the row on screen could pair old text with a new
+   * revision. Such an event only says that the row changed: read it again.
+   */
+  function receiveEvent(event: T, inserted = false) {
+    if (columns ? columns.every(column => column in event) : inserted) return receive(event, inserted);
+    if (!isActive() || event.user_id !== ownerId || (!inserted && removed.has(event.id))) return;
+    // The save's own result is a whole row, and usually this same revision.
+    if (deferUntilSaved(event.id, () => receiveEvent(event, inserted))) return;
+    const shown = getItems().find(item => item.id === event.id);
+    if (shown && compareNewestLibraryRows(event, shown) >= 0) return;
+    void reread(event.id, inserted);
+  }
+
+  async function reread(id: string, inserted: boolean) {
+    if (rereads.has(id)) {
+      rereads.set(id, true);
+      return;
+    }
+    rereads.set(id, false);
+    try {
+      const { data, error } = await withDeadline((signal) =>
+        abortable(selectLibraryItem<T>(table, ownerId, id), signal));
+      if (error) throw error;
+      if (data) receive(data, inserted);
+    } catch {
+      // The row on screen keeps its older revision; the next refresh checks it.
+      unverified = true;
+    }
+    const changedAgain = rereads.get(id);
+    rereads.delete(id);
+    if (changedAgain && isActive()) void reread(id, inserted);
+  }
+
+  /** Apply a whole row. */
   function receive(row: T, inserted = false) {
     // Only an INSERT can bring back a deleted row; a late UPDATE cannot.
     if (!isActive() || !isValidRow(table, row) || row.user_id !== ownerId || (!inserted && removed.has(row.id))) return;
@@ -210,7 +256,7 @@ export function createLibraryList<T extends LibraryRow>({
 
   async function fetchSnapshot({ verify }: ListRead<T>, isCurrent: () => boolean): Promise<Snapshot<T>> {
     const [first, always] = await Promise.all([readPage(), whole?.read()]);
-    let rows = always ? newestCopies(checkRows<T>(table, always).concat(first)) : first;
+    let rows = always ? newestCopies(learnColumns(checkRows<T>(table, always)).concat(first)) : first;
     let next = continuationAfterPage(first, LIBRARY_PAGE_SIZE);
     if (!verify) return { rows, next };
     // A row can also have been removed from an older page, so read as many
@@ -310,5 +356,5 @@ export function createLibraryList<T extends LibraryRow>({
     }
   }
 
-  return { refresh, receive, remove };
+  return { refresh, receive: receiveEvent, remove };
 }

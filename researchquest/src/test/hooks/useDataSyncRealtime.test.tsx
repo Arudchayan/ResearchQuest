@@ -290,7 +290,8 @@ describe("changes during a list read (#941)", () => {
 
   test("changes during the very first read survive it", async () => {
     const response = held();
-    replies.notes = [response.promise];
+    // Until a row has been read, an update cannot be known to be whole, so it is read by itself.
+    replies.notes = [response.promise, ok(row("unseen", REVISION.a))];
     renderHook(() => useDataSync("user-1"));
     await waitFor(() => expect(readsOf("notes")).toEqual(["first"]));
     emit("notes", "INSERT", row("added", REVISION.a));
@@ -383,5 +384,62 @@ describe("account switches", () => {
   test("discards rows a read returned for another account", async () => {
     await start({ notes: [row("mine"), theirs] });
     expect(ids("notes")).toEqual(["mine"]);
+  });
+});
+
+describe("events that leave out large columns", () => {
+  const long = "A long description. ".repeat(200);
+  const whole = (updated_at: string, extra: Partial<Row> & Record<string, unknown> = {}) =>
+    ({ ...row("idea", updated_at), description: long, stage: "Seed", ...extra }) as Row;
+  const partial = (updated_at: string, extra: Record<string, unknown> = {}) => {
+    const event = { ...whole(updated_at), ...extra } as Row & { description?: string };
+    delete event.description;
+    return event;
+  };
+
+  test("the text stays, and the change is read from the server", async () => {
+    await start({ ideas: [whole(REVISION.old)] });
+    select("ideas", rows("ideas")[0]!);
+    replies.ideas = [ok(whole(REVISION.b, { stage: "Mature" }))];
+    await emit("ideas", "UPDATE", partial(REVISION.b, { stage: "Mature" }));
+    await waitFor(() => expect(rows("ideas")[0]).toMatchObject({ stage: "Mature", description: long }));
+    expect(selectedOf("ideas")).toMatchObject({ stage: "Mature", description: long });
+    expect(readsOf("ideas")).toEqual(["item"]);
+  });
+
+  test("a row not on screen arrives whole", async () => {
+    await start({ ideas: [{ ...whole(REVISION.old), id: "other" }] });
+    replies.ideas = [ok(whole(REVISION.b))];
+    await emit("ideas", "UPDATE", partial(REVISION.b));
+    await waitFor(() => expect(rows("ideas").find((item) => item.id === "idea")).toMatchObject({ description: long }));
+  });
+
+  test("a failed read leaves the row and its older revision alone, and the next refresh checks it", async () => {
+    await start({ ideas: [whole(REVISION.old)] });
+    replies.ideas = [{ data: null, error: { message: "offline" } }];
+    await emit("ideas", "UPDATE", partial(REVISION.b));
+    expect(rows("ideas")).toEqual([whole(REVISION.old)]);
+    replies.ideas = [ok([whole(REVISION.b)])];
+    act(() => useShellStore.getState().retryDataSync("ideas"));
+    await waitFor(() => expect(rows("ideas")[0]?.updated_at).toBe(REVISION.b));
+  });
+
+  test("a burst of changes ends on the newest revision with at most one read at a time", async () => {
+    await start({ ideas: [whole(REVISION.old)] });
+    const first = held();
+    replies.ideas = [first.promise, ok(whole(REVISION.c))];
+    await emit("ideas", "UPDATE", partial(REVISION.a));
+    await emit("ideas", "UPDATE", partial(REVISION.b));
+    await emit("ideas", "UPDATE", partial(REVISION.c));
+    expect(readsOf("ideas")).toEqual(["item"]);
+    await first.release(ok(whole(REVISION.a)));
+    await waitFor(() => expect(rows("ideas")[0]?.updated_at).toBe(REVISION.c));
+    expect(readsOf("ideas")).toEqual(["item", "item"]);
+  });
+
+  test("the echo of a revision already shown needs no read", async () => {
+    await start({ ideas: [whole(REVISION.b)] });
+    await emit("ideas", "UPDATE", partial(REVISION.b));
+    expect(readsOf("ideas")).toEqual([]);
   });
 });
