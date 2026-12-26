@@ -23,6 +23,7 @@ import { AppShell } from "./components/layout/v2/AppShell";
 import { CommandPalette } from "./components/layout/CommandPalette";
 import { AppLoadingSkeleton } from "./components/ui/Skeleton";
 import { StaleBanner } from "./components/layout/StaleBanner";
+import { ViewBoundary } from "./components/ErrorBoundary";
 import { UnsavedNotice } from "./components/layout/UnsavedNotice";
 import { AlertCircle, Home } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
@@ -530,13 +531,15 @@ function App() {
           <KeepAliveRecoveryContext.Provider value={Boolean(routeError)}>
             <KeepAlivePanes
               currentView={routeError ? "route-recovery" : currentView}
-              notes={<NotesView />}
-              focus={<FocusWorkspace key={`${userId}:${focusHydrateEpoch}`} userId={userId} />}
+              notes={<ViewBoundary><NotesView /></ViewBoundary>}
+              focus={<ViewBoundary><FocusWorkspace key={`${userId}:${focusHydrateEpoch}`} userId={userId} /></ViewBoundary>}
             />
           </KeepAliveRecoveryContext.Provider>
-          <Suspense fallback={<RouteLoadingFallback />}>
-            {routeContent}
-          </Suspense>
+          <ViewBoundary key={currentView}>
+            <Suspense fallback={<RouteLoadingFallback />}>
+              {routeContent}
+            </Suspense>
+          </ViewBoundary>
         </AppShell>
       </TooltipProvider>
     </div>

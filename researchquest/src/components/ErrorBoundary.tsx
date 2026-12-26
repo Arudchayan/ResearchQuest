@@ -1,4 +1,4 @@
-import React from "react";
+import React, { type ReactNode } from "react";
 import { ErrorFallback } from "./ui/ErrorFallback";
 import { logger } from "../utils/logger";
 
@@ -34,10 +34,6 @@ export class ErrorBoundary extends React.Component<
 
     // Call optional error handler
     this.props.onError?.(error, errorInfo);
-
-    // In production, you might want to send this to an error tracking service
-    // like Sentry, LogRocket, etc.
-    // Example: logErrorToService(error, errorInfo);
   }
 
   resetError = () => {
@@ -65,3 +61,12 @@ export class ErrorBoundary extends React.Component<
     return this.props.children;
   }
 }
+
+function ViewFallback({ error, resetError }: { error: Error; resetError: () => void }) {
+  return <ErrorFallback error={error} resetError={resetError} title="This view stopped working" showHomeButton={false} />;
+}
+
+/** Keeps a crash inside one view, so navigation and the other views go on working. */
+export const ViewBoundary = ({ children }: { children: ReactNode }) => (
+  <ErrorBoundary fallback={ViewFallback}>{children}</ErrorBoundary>
+);
