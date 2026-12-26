@@ -56,8 +56,8 @@ const SUBSCRIPT = ["0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌�
 function script(mark: string, text: string): string {
   const [from, to] = mark === "^" ? SUPERSCRIPT : SUBSCRIPT;
   if (/^(?:st|nd|rd|th)$/.test(text)) return text;
-  const at = [...text].map((c) => from.indexOf(c));
-  if (text && !at.includes(-1)) return at.map((i) => [...to][i]).join("");
+  const at = Array.from(text, (c) => from.indexOf(c));
+  if (text && !at.includes(-1)) return at.map((i) => to[i]).join("");
   return mark + ([...text].length > 1 ? `{${text}}` : text);
 }
 
@@ -73,6 +73,10 @@ export function closingBrace(source: string, start: number, limit = source.lengt
   return -1;
 }
 
+/** What TeX prints for characters that mean something else in its source. */
+const PRINTED = new Map([
+  ["{", ""], ["}", ""], ["~", " "], ["--", "–"], ["---", "—"], ["``", "“"], ["''", "”"],
+]);
 const TOKEN = /\\([a-zA-Z]+)\*?\s*|\\([\s\S])|-{2,3}|``|''|`([^`']*)'(?!')|[{}$~`^_]|[^\\{}$~`'^_-]+|[\s\S]/y;
 /** Pandoc's rule for a dollar sign that opens math, so prices stay prices. */
 const MATH = /\$\$?(?=\S)(?:\\[\s\S]|[^\\$])*?(?:\\[\s\S]|[^\s\\$])\$\$?(?!\d)/y;
@@ -100,9 +104,52 @@ export function decodeTeX(source: string, unknown?: Set<string>, math = false, d
     }
     const command = /\\(?:[a-zA-Z]+\s*|[\s\S])/y;
     command.lastIndex = at;
-    const next = command.exec(source)?.[0] ?? [...source.slice(at, at + 2)][0] ?? "";
+    const next = command.exec(source)?.[0] ?? Array.from(source.slice(at, at + 2))[0] ?? "";
     at += next.length;
     return next.startsWith("\\") ? decode(next, at < mathEnd) : next;
+  };
+
+  /** An accent over the first letter that follows; without one, `\~` and `\^` are the marks themselves. */
+  const accented = (mark: string, name: string): string => {
+    const base = argument().replace(/^ı/, "i").replace(/^ȷ/, "j");
+    const [first = "", ...rest] = base;
+    if (/\p{L}/u.test(first)) return (first + mark).normalize("NFC") + rest.join("");
+    return (/^[a-zA-Z]/.test(name) ? "" : name) + base;
+  };
+  const named = (name: string, token: string): string => {
+    const plain = SYMBOLS.get(name) ?? SYMBOLS.get(name.replace(/^text/, ""));
+    if (plain !== undefined) return plain;
+    switch (name) {
+      case "textsuperscript":
+      case "textsubscript": {
+        const text = argument();
+        const raised = script(name === "textsuperscript" ? "^" : "_", text);
+        return /^[_^]/.test(raised) ? text : raised;
+      }
+      case "frac":
+        return `${argument()}/${argument()}`;
+      case "enquote":
+      case "mkbibquote":
+        return `“${argument()}”`;
+      case "href":
+      case "bibinfo":
+      case "noopsort":
+        argument();
+        return "";
+    }
+    if (FUNCTIONS.test(name)) return name;
+    if (FORMATTING.test(name)) return "";
+    unknown?.add(`\\${name}`);
+    return token;
+  };
+  const dollar = (start: number): string => {
+    const inMath = start < mathEnd;
+    MATH.lastIndex = start;
+    const opens = !inMath && MATH.test(source);
+    if (!inMath && !opens) return "$";
+    if (source[at] === "$") at++;
+    mathEnd = opens ? MATH.lastIndex : -1;
+    return "";
   };
 
   while (at < source.length) {
@@ -111,57 +158,16 @@ export function decodeTeX(source: string, unknown?: Set<string>, math = false, d
     const [token, word, symbol, quoted] = TOKEN.exec(source)!;
     at = TOKEN.lastIndex;
     const inMath = start < mathEnd;
+    const name = word ?? symbol;
+    const mark = name && ACCENTS.get(name);
 
-    if (word !== undefined || symbol !== undefined) {
-      const name = word ?? symbol!;
-      const accent = ACCENTS.get(name);
-      if (accent) {
-        const base = argument().replace(/^ı/, "i").replace(/^ȷ/, "j");
-        const [first = "", ...rest] = [...base];
-        out += /\p{L}/u.test(first)
-          ? (first + accent).normalize("NFC") + rest.join("")
-          : (symbol ?? "") + base;
-        continue;
-      }
-      if (symbol !== undefined) {
-        if (/[,;: ~\\\n]/.test(symbol)) out += " ";
-        else if (!/[-!/@()[\]]/.test(symbol)) out += symbol;
-        continue;
-      }
-      const plain = SYMBOLS.get(name) ?? SYMBOLS.get(name.replace(/^text/, ""));
-      if (plain !== undefined) out += plain;
-      else if (name === "textsuperscript" || name === "textsubscript") {
-        const text = argument();
-        const raised = script(name === "textsuperscript" ? "^" : "_", text);
-        out += /^[_^]/.test(raised) ? text : raised;
-      } else if (name === "frac") {
-        out += `${argument()}/${argument()}`;
-      } else if (name === "enquote" || name === "mkbibquote") {
-        out += `“${argument()}”`;
-      } else if (name === "href" || name === "bibinfo" || name === "noopsort") {
-        argument();
-      } else if (FUNCTIONS.test(name)) out += name;
-      else if (!FORMATTING.test(name)) {
-        unknown?.add(`\\${name}`);
-        out += token;
-      }
-      continue;
-    }
-
-    if (quoted !== undefined && !inMath) out += `‘${decode(quoted, false)}’`;
-    else if (token === "$") {
-      MATH.lastIndex = start;
-      const opens = !inMath && MATH.test(source);
-      if (!inMath && !opens) out += token;
-      else if (source[at] === "$") at++;
-      mathEnd = opens ? MATH.lastIndex : -1;
-    } else if (token === "~") out += " ";
-    else if ((token === "^" || token === "_") && inMath) out += script(token, argument());
-    else if (token === "--") out += "–";
-    else if (token === "---") out += "—";
-    else if (token === "``") out += "“";
-    else if (token === "''") out += "”";
-    else if (token !== "{" && token !== "}") out += token;
+    if (mark) out += accented(mark, name);
+    else if (word) out += named(word, token);
+    else if (symbol) out += /[,;: ~\\\n]/.test(symbol) ? " " : /[-!/@()[\]]/.test(symbol) ? "" : symbol;
+    else if (quoted !== undefined && !inMath) out += `‘${decode(quoted, false)}’`;
+    else if (token === "$") out += dollar(start);
+    else if (/^[\^_]$/.test(token) && inMath) out += script(token, argument());
+    else out += PRINTED.get(token) ?? token;
   }
   return out;
 }

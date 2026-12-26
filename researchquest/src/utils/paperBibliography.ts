@@ -6,6 +6,7 @@ import type { Paper } from "../types/database";
 import { surname, type AuthorName } from "./authorName";
 import { indexToLetters } from "./bibtexWriter";
 import { citationRuns, citationText, compareForList, extractYear, type CitationStyle } from "./citation";
+import { paragraphs } from "./paperFields";
 import type { PaperWorkType } from "./paperWorkType";
 import { toReference } from "./reference";
 
@@ -37,7 +38,7 @@ function risRecord(paper: Paper): string {
   const two = (n: number | undefined) => (n ? String(n).padStart(2, "0") : "");
   const [, start = reference.pages, end = ""] = /^([^-]+)-([^-]+)$/.exec(reference.pages) ?? [];
   const range = start !== end;
-  const abstract = (paper.abstract ?? "").split(/\n\s*\n/).map(oneLine).filter(Boolean);
+  const abstract = paragraphs(paper.abstract ?? "").map(oneLine).filter(Boolean);
   const fields: [string, string][] = [
     ["TY", RIS_TYPES[type]],
     ["ID", paper.citation_key || paper.id],

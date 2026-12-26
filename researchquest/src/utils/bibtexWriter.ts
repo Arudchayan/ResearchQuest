@@ -1,7 +1,7 @@
 import type { Paper } from "../types/database";
 import { MORE_AUTHORS, surname, type AuthorName } from "./authorName";
 import { resolveIdentifier } from "./identifier";
-import { cleanCitationKey } from "./paperFields";
+import { cleanCitationKey, paragraphs } from "./paperFields";
 import { toReference } from "./reference";
 import { escapeTeX, escapeVerbatim } from "./tex";
 import { BIBTEX_SHAPES } from "./paperWorkType";
@@ -80,7 +80,8 @@ const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 /** One paper as a BibTeX entry; `key` is given when several share one file. */
 export function generateBibTeX(paper: Paper, key = makeKey(paper, new Set())): string {
   const reference = toReference(paper);
-  const { type, date, authors, moreAuthors, doi } = reference;
+  const { type, authors, moreAuthors, doi } = reference;
+  const { year, month = 0, day = "" } = reference.date ?? { year: "" };
   const shape = BIBTEX_SHAPES[type];
   const arxivId = type === "preprint" && /^10\.48550\/arxiv\.(.+)$/.exec(resolveIdentifier(doi)?.doi ?? "")?.[1];
   const braced = (text: string) => text && `{${text}}`;
@@ -89,10 +90,10 @@ export function generateBibTeX(paper: Paper, key = makeKey(paper, new Set())): s
   const fields: [string, string | undefined][] = [
     ["title", paper.title?.trim() ? braced(protectedTitle(reference.title)) : ""],
     ["author", braced([...authors.map(bibtexName), ...(moreAuthors ? [MORE_AUTHORS] : [])].join(" and "))],
-    ["year", braced(date?.year ?? "")],
+    ["year", braced(year)],
     // A bare month is a macro every style knows how to print.
-    ["month", MONTHS[(date?.month ?? 0) - 1]],
-    ["day", braced(date?.day ? String(date.day) : "")],
+    ["month", MONTHS[month - 1]],
+    ["day", braced(`${day}`)],
     [shape.venueField, text(reference.venue)],
     [shape.publisherField, text(reference.publisher)],
     ["volume", text(reference.volume)],
@@ -103,17 +104,7 @@ export function generateBibTeX(paper: Paper, key = makeKey(paper, new Set())): s
     ["archiveprefix", arxivId ? "{arXiv}" : ""],
     ["url", braced(escapeVerbatim(reference.url))],
     ["note", type === "preprint" ? "{Preprint}" : ""],
-    // A blank line is TeX's paragraph break.
-    [
-      "abstract",
-      braced(
-        (paper.abstract ?? "")
-          .split(/\n\s*\n/)
-          .map((paragraph) => escapeTeX(paragraph.replace(/\s+/g, " ").trim()))
-          .filter(Boolean)
-          .join("\n\n"),
-      ),
-    ],
+    ["abstract", braced(paragraphs(paper.abstract ?? "").map(escapeTeX).join("\n\n"))],
   ];
   const written = fields.flatMap(([name, value]) => (value ? [`  ${name} = ${value}`] : []));
   return `@${shape.entryType}{${key},\n${written.join(",\n")}\n}`;

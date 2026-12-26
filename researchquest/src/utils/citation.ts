@@ -184,44 +184,79 @@ function parts(reference: Reference, quotes: readonly [string, string]): Parts {
   };
 }
 
+/** "p. 5" or "pp. 5–9". */
+const labelledPages = (pages: string) => pages && `${/[–,]/.test(pages) ? "pp." : "p."} ${pages}`;
+const labelled = (one: string, many: string, text: string) => text && `${isMany(text) ? many : one} ${range(text)}`;
+/** "No. 12", but "NBER Working Paper 12" as it is. */
+const reportNumber = (label: string, issue: string) => (/^\d/.test(issue) ? `${label} ${range(issue)}` : issue);
+const isStandalone = ({ type }: Parts) => /^(?:book|report|dissertation)$/.test(type);
+/** An article or chapter that names no journal or book is set as a work of its own. */
+const isLoose = ({ type, container }: Parts) => /journal|chapter/.test(type) && !container;
+
+function apaAuthors({ authors, moreAuthors }: Parts): string {
+  const names = authors.map((name) => inverted(name, initials(name.given, " ")));
+  const last = names[names.length - 1] ?? "";
+  if (moreAuthors) return join(", ", ...names.slice(0, 19), names.length ? "et al." : "");
+  if (names.length > 20) return `${names.slice(0, 19).join(", ")}, … ${last}`;
+  return join(", & ", names.slice(0, -1).join(", "), last);
+}
+
+function apaDate({ type, volume, pages, date }: Parts, letter: string): string {
+  if (!date) return `(n.d.${letter && `-${letter}`})`;
+  // Works with no volume or pages to find them by are dated as fully as they can be.
+  const exact = type === "other" || (type === "proceedings-article" && !volume && !pages);
+  const month = exact && date.month ? `, ${MONTHS[date.month - 1]}` : "";
+  return `(${date.year}${letter}${month}${month && date.day ? ` ${date.day}` : ""})`;
+}
+
+/** What follows the title in brackets, and the work it is part of. */
+function apaPlace(r: Parts): { detail: string; within: string } {
+  const pages = pageRange(r.pages, "full");
+  const volume = r.volume && `Vol. ${range(r.volume)}`;
+  const bracketed = (text: string) => text && `(${text})`;
+  switch (r.type) {
+    case "book":
+      return { detail: bracketed(volume), within: "" };
+    case "report":
+      return { detail: bracketed(join("; ", reportNumber("No.", r.issue), r.series)), within: "" };
+    case "dissertation":
+      return { detail: r.link && r.source && `[${r.source}]`, within: "" };
+    case "book-chapter": {
+      const place = bracketed(join(", ", volume, labelledPages(pages)));
+      return r.container
+        ? { detail: "", within: join(" ", `In ${italic(r.container)}`, place) }
+        : { detail: place, within: "" };
+    }
+    default: {
+      const number = italic(range(r.volume)) + (r.issue && bracketed(range(r.issue)));
+      return { detail: "", within: r.container && join(", ", italic(r.container), number, pages) };
+    }
+  }
+}
+
 function apa(reference: Reference, letter: string): string {
   const r = parts(reference, US);
-  const names = r.authors.map((name) => inverted(name, initials(name.given, " ")));
-  const last = names[names.length - 1] ?? "";
-  const authors = r.moreAuthors
-    ? join(", ", ...names.slice(0, 19), names.length ? "et al." : "")
-    : names.length > 20
-      ? `${names.slice(0, 19).join(", ")}, … ${last}`
-      : join(", & ", names.slice(0, -1).join(", "), last);
-
-  const alone = !r.container;
-  const { year, month, day } = r.date ?? {};
-  // Works with no volume or pages to find them by are dated as fully as they can be.
-  const dated = r.type === "other" || (r.type === "proceedings-article" && !r.volume && !r.pages);
-  const exact = dated && month ? `, ${MONTHS[month - 1]}${day ? ` ${day}` : ""}` : "";
-  const date = year ? `(${year}${letter}${exact})` : `(n.d.${letter && `-${letter}`})`;
-
-  const pages = pageRange(r.pages, "full");
-  const labelled = pages && `${/[–,]/.test(pages) ? "pp." : "p."} ${pages}`;
-  const volume = r.volume && `Vol. ${range(r.volume)}`;
-  const number = r.issue && (/^\d/.test(r.issue) ? `No. ${r.issue}` : r.issue);
+  const authors = apaAuthors(r);
+  const date = apaDate(r, letter);
+  const { detail, within } = apaPlace(r);
   const text = typeset(r.title, US);
-  let title = alone ? italic(text) : text;
-  let source = "";
-  if (r.type === "book") title = join(" ", title, volume && `(${volume})`);
-  else if (r.type === "report") title = join(" ", title, (number || r.series) && `(${join("; ", number, r.series)})`);
-  else if (r.type === "dissertation" && r.link) title = join(" ", title, r.source && `[${r.source}]`);
-  else if (r.type === "book-chapter") {
-    const place = join(", ", volume, labelled);
-    const where = place && ` (${place})`;
-    if (alone) title += where;
-    else source = `In ${italic(r.container)}${where}`;
-  } else if (!alone) {
-    source = join(", ", italic(r.container), italic(range(r.volume)) + (r.issue && `(${range(r.issue)})`), pages);
-  }
-  const publisher = /article/.test(r.type) || (r.type === "dissertation" && r.link) ? "" : r.source;
-  const own = publisher === names.join() ? "" : publisher;
-  return join(" ", authors ? sentences(authors, date, title) : sentences(title, date), sentences(source, own), r.link);
+  const title = join(" ", r.container ? text : italic(text), detail);
+  // An author that published its own work is not named twice.
+  const unnamed =
+    /article/.test(r.type) || (r.type === "dissertation" && r.link) || r.source === authors;
+  return join(
+    " ",
+    authors ? sentences(authors, date, title) : sentences(title, date),
+    sentences(within, unnamed ? "" : r.source),
+    r.link,
+  );
+}
+
+function mlaDate({ type, date }: Parts): string {
+  if (!date) return "";
+  if (!date.month || /proceedings|chapter|book|dissertation/.test(type)) return date.year;
+  const day = type === "journal-article" || !date.day ? "" : String(date.day);
+  return join(" ", day, MLA_MONTHS[date.month - 1]!, date.year);
 }
 
 function mla(reference: Reference): string {
@@ -230,103 +265,95 @@ function mla(reference: Reference): string {
   const lead = first ? inverted(first, spaced(first.given)) : "";
   const others = r.moreAuthors || r.authors.length > 2 ? "et al." : second ? `and ${straight(second)}` : "";
 
-  const standalone = /^(?:book|report|dissertation)$/.test(r.type) || (/journal|chapter/.test(r.type) && !r.container);
-  const { year = "", month, day } = r.date ?? {};
-  const named = month ? MLA_MONTHS[month - 1]! : "";
-  const date = /proceedings|chapter|book|dissertation/.test(r.type)
-    ? year
-    : join(" ", r.type === "journal-article" || !day ? "" : String(day), named, year);
-  const pages = pageRange(r.pages, "mla");
-  const located = pages && `${/[–,]/.test(pages) ? "pp." : "p."} ${pages}`;
-  const volume = r.volume && `${isMany(r.volume) ? "vols." : "vol."} ${range(r.volume)}`;
-  const number = r.issue && `${isMany(r.issue) ? "nos." : "no."} ${range(r.issue)}`;
-  const report = r.issue && (/^\d/.test(r.issue) ? number : r.issue);
-
-  const title = standalone ? italic(typeset(r.title, US)) : `“${stop(typeset(r.title, US, 1))}”`;
+  const date = mlaDate(r);
+  const located = labelledPages(pageRange(r.pages, "mla"));
+  const volume = labelled("vol.", "vols.", r.volume);
+  const article = [italic(r.container), volume, labelled("no.", "nos.", r.issue), date, located];
   const facts = {
-    "journal-article": [italic(r.container), volume, number, date, located],
-    "proceedings-article": [italic(r.container), volume, number, date, located],
+    "journal-article": article,
+    "proceedings-article": article,
     "book-chapter": [italic(r.container), volume, r.source, date, located],
     book: [capital(volume), r.source, date],
-    report: [capital(report), r.source, date],
+    report: [capital(reportNumber("no.", r.issue)), r.source, date],
     dissertation: [date],
     preprint: [r.source, date],
     other: [r.source, date],
   }[r.type];
   return sentences(
     join(", ", lead, others),
-    title,
+    isStandalone(r) || isLoose(r) ? italic(typeset(r.title, US)) : `“${stop(typeset(r.title, US, 1))}”`,
     join(", ", ...facts, r.link),
     r.type === "dissertation" ? r.source : r.series,
   );
 }
 
-function chicago(reference: Reference): string {
-  const r = parts(reference, US);
-  const names = r.authors.map((name, i) =>
-    i ? straight(name) : inverted(name, spaced(name.given), true),
-  );
-  const last = names[names.length - 1] ?? "";
-  const authors = r.moreAuthors || names.length > 10
-    ? join(", ", ...names.slice(0, 7), names.length ? "et al." : "")
-    : join(", and ", names.slice(0, -1).join(", "), last);
+function chicagoAuthors({ authors, moreAuthors }: Parts): string {
+  const names = authors.map((name, i) => (i ? straight(name) : inverted(name, spaced(name.given), true)));
+  if (moreAuthors || names.length > 10) return join(", ", ...names.slice(0, 7), names.length ? "et al." : "");
+  return join(", and ", names.slice(0, -1).join(", "), names[names.length - 1] ?? "");
+}
 
-  const text = typeset(r.title, US);
-  const standalone = r.type === "book" || r.type === "report" || (/journal|chapter/.test(r.type) && !r.container);
-  const title = standalone ? italic(text) : `“${stop(typeset(r.title, US, 1))}”`;
+/** The sentences between the title and the link. */
+function chicagoSource(r: Parts): string[] {
   const { year = "n.d.", month, day } = r.date ?? {};
-  const named = month ? MONTHS[month - 1]! : "";
-  const monthYear = join(" ", named, year);
-  const fullDate = named && day ? `${named} ${day}, ${year}` : monthYear;
+  const monthYear = join(" ", month ? MONTHS[month - 1]! : "", year);
+  const fullDate = month && day ? `${MONTHS[month - 1]} ${day}, ${year}` : monthYear;
   const pages = pageRange(r.pages, "chicago");
-  const volume = r.volume && `${isMany(r.volume) ? "Vols." : "Vol."} ${range(r.volume)}`;
-  const number = r.issue && `${isMany(r.issue) ? "nos." : "no."} ${range(r.issue)}`;
-  const report = r.issue && (/^\d/.test(r.issue) ? `No. ${r.issue}` : r.issue);
-
-  let source: string[];
   if (r.type === "book-chapter" && r.container) {
-    const place = join(":", range(r.volume), pages);
-    source = [`In ${join(", ", italic(r.container), place)}`, join(", ", r.source, year)];
-  } else if (r.container) {
-    const serial = join(", ", join(" ", italic(r.container), range(r.volume)), number);
-    source = [
+    return [`In ${join(", ", italic(r.container), join(":", range(r.volume), pages))}`, join(", ", r.source, year)];
+  }
+  if (r.container) {
+    const serial = join(", ", join(" ", italic(r.container), range(r.volume)), labelled("no.", "nos.", r.issue));
+    return [
       r.volume || r.issue
         ? join(": ", `${serial} (${monthYear})`, pages)
         : join(", ", serial, fullDate, pages),
     ];
-  } else if (/article/.test(r.type)) {
-    source = [fullDate];
-  } else if (standalone) {
-    source = [r.type === "book" ? volume : "", r.type === "report" ? report : "", r.series, join(", ", r.source, year)];
-  } else {
-    source = [join(", ", r.type === "preprint" ? "Preprint" : "", r.source, r.type === "dissertation" ? year : fullDate)];
   }
-  return sentences(authors, title, ...source, r.link);
+  const issued = join(", ", r.source, year);
+  switch (r.type) {
+    case "journal-article":
+    case "proceedings-article":
+      return [fullDate];
+    case "book":
+      return [labelled("Vol.", "Vols.", r.volume), r.series, issued];
+    case "report":
+      return [reportNumber("No.", r.issue), r.series, issued];
+    case "book-chapter":
+    case "dissertation":
+      return [issued];
+    default:
+      return [join(", ", r.type === "preprint" ? "Preprint" : "", r.source, fullDate)];
+  }
+}
+
+function chicago(reference: Reference): string {
+  const r = parts(reference, US);
+  const whole = (isStandalone(r) && r.type !== "dissertation") || isLoose(r);
+  const title = whole ? italic(typeset(r.title, US)) : `“${stop(typeset(r.title, US, 1))}”`;
+  return sentences(chicagoAuthors(r), title, ...chicagoSource(r), r.link);
+}
+
+function harvardAuthors({ authors, moreAuthors }: Parts): string {
+  const names = authors.map((name) => inverted(name, initials(name.given, "")));
+  if (names.length && (moreAuthors || names.length > 3)) return `${names[0]} ${italic("et al.")}`;
+  return join(" and ", names.slice(0, -1).join(", "), names[names.length - 1] ?? "");
 }
 
 function harvard(reference: Reference, letter: string): string {
   const r = parts(reference, UK);
-  const names = r.authors.map((name) => inverted(name, initials(name.given, "")));
-  const last = names[names.length - 1] ?? "";
-  const authors = names.length && (r.moreAuthors || names.length > 3)
-    ? `${names[0]} ${italic("et al.")}`
-    : join(" and ", names.slice(0, -1).join(", "), last);
+  const authors = harvardAuthors(r);
   const date = `(${r.date ? r.date.year + letter : join(" ", "no date", letter)})`;
-
-  const standalone = /^(?:book|report|dissertation)$/.test(r.type);
-  const title = standalone ? italic(typeset(r.title, UK)) : `‘${typeset(r.title, UK, 1)}’`;
-  const pages = pageRange(r.pages, "full");
-  const located = pages && `${/[–,]/.test(pages) ? "pp." : "p."} ${pages}`;
-  const number = range(r.volume) + (r.issue && `(${range(r.issue)})`);
+  const text = isStandalone(r) ? italic(typeset(r.title, UK)) : `‘${typeset(r.title, UK, 1)}’`;
+  const title = r.type === "preprint" ? `${text} [Preprint]` : text;
   // Without an author, the journal or else the title takes the first place.
   const lead = authors || (r.type === "journal-article" ? italic(r.container) : "");
-  const opening = lead
-    ? [lead, date, r.type === "preprint" ? `${title} [Preprint]` : title]
-    : [r.type === "preprint" ? `${title} [Preprint]` : title, date];
-  const start = opening.join(" ");
+  const start = lead ? join(" ", lead, date, title) : `${title} ${date}`;
   const available = r.link && `Available at: ${r.link}`;
+  const located = labelledPages(pageRange(r.pages, "full"));
 
   if (r.type === "journal-article") {
+    const number = range(r.volume) + (r.issue && `(${range(r.issue)})`);
     return british(join(", ", start, authors ? italic(r.container) : "", number, located), available);
   }
   if (/article|chapter/.test(r.type)) {

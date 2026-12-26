@@ -75,7 +75,7 @@ function toEntry(record: Map<string, string[]>): Omit<ImportEntry, "id" | "origi
   const [year, full] = [publicationDate(read("PY", "Y1")), publicationDate(read("DA"))];
   const fields = {
     type: RIS_TYPES.get(type) ?? type.toLowerCase(),
-    title: read("TI", "T1", "CT") || (/BOOK$/.test(type) ? read("BT") : ""),
+    title: read("TI", "T1", "CT") || (type.endsWith("BOOK") ? read("BT") : ""),
     authors,
     date: full && (!year || full.startsWith(year)) ? full : year,
     venue: read("JF", "T2", "BT", "JO", "JA", "J2"),

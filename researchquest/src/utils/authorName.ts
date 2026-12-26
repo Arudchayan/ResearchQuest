@@ -82,15 +82,14 @@ export function parseAuthorName(name: string): AuthorName {
 
   const parts = text.split(",").map((part) => part.trim());
   let suffix = "";
+  const at = parts.findIndex((part, i) => i > 0 && SUFFIX.test(part));
+  if (at > 0) [suffix] = parts.splice(at, 1) as [string];
+  if (parts.length > 2 && !parts[parts.length - 1]) parts.pop();
   if (parts.length > 1) {
-    const at = parts.findIndex((part, i) => i > 0 && SUFFIX.test(part));
-    if (at > 0) [suffix] = parts.splice(at, 1) as [string];
-    if (parts.length > 2 && !parts[parts.length - 1]) parts.pop();
+    const [family, given] = parts as [string, string];
     // A closing comma is how EndNote and RIS files mark an organization.
-    if (parts.length > 2 || (parts.length === 2 && (!parts[1] || COMPANY.test(parts[1])))) {
-      return literalName(text.replace(/,$/, ""));
-    }
-    if (parts.length === 2) return personName(parts[0]!, parts[1]!, suffix);
+    if (parts.length > 2 || !given || COMPANY.test(given)) return literalName(text.replace(/,$/, ""));
+    return personName(family, given, suffix);
   }
 
   const words = parts[0]!.split(" ");
@@ -134,18 +133,18 @@ export function storedAuthorName(author: {
   suffix?: string;
   name?: string;
 }): string {
-  const given = author.given?.trim() ?? "";
-  const family = author.family?.trim() ?? "";
-  const suffix = author.suffix?.trim() ?? "";
+  const tidy = (part = "") => part.trim();
+  const [given, family, suffix] = [tidy(author.given), tidy(author.family), tidy(author.suffix)];
   // An organization arrives as `name`; a lone multiword family is one name too.
-  const whole = family ? (given ? "" : family) : (author.name?.trim() ?? "");
-  if (whole) return whole.includes(" ") ? `{${whole}}` : [whole, suffix].filter(Boolean).join(", ");
-  const plain = [`${given} ${family}`.trim(), suffix].filter(Boolean).join(", ");
+  const whole = family ? (given ? "" : family) : tidy(author.name);
+  const listed = (...parts: string[]) => parts.filter(Boolean).join(", ");
+  if (whole) return whole.includes(" ") ? `{${whole}}` : listed(whole, suffix);
+  const plain = listed(`${given} ${family}`.trim(), suffix);
   // Only "Family, Given" keeps a multiword surname together, unless it opens
   // with a lowercase particle that is recognised without help.
   const read = parseAuthorName(plain);
   const readable =
     !(family.includes(" ") && !/^['’]?\p{Ll}/u.test(family)) &&
     !read.literal && surname(read) === family && read.given === given && read.suffix === suffix;
-  return readable ? plain : [family, suffix, given].filter(Boolean).join(", ");
+  return readable ? plain : listed(family, suffix, given);
 }

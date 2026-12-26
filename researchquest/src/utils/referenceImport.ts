@@ -6,7 +6,7 @@
 import type { PaperDraft } from "../types/database";
 import { MORE_AUTHORS } from "./authorName";
 import { resolveIdentifier } from "./identifier";
-import { cleanCitationKey, cleanLocator } from "./paperFields";
+import { cleanCitationKey, cleanLocator, paragraphs } from "./paperFields";
 import { normalizePaperWorkType, PAPER_WORK_TYPE_LABELS } from "./paperWorkType";
 import { isValidUrl } from "./security";
 
@@ -57,61 +57,73 @@ const EXACT_TYPES =
 
 const quoted = (text: string) => `“${text.length > 60 ? `${text.slice(0, 60)}…` : text}”`;
 
-/** One paragraph per blank line, each on one line. */
-const paragraphs = (text: string) =>
-  text.split(/\n\s*\n/).map((part) => part.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n\n");
+/** Leaves out what is empty, so an absent field stays absent in the draft. */
+const present = <T extends object>(fields: T): Partial<T> =>
+  Object.fromEntries(Object.entries(fields).filter(([, value]) => value)) as Partial<T>;
+
+function webAddress(url: string | undefined, notes: string[]): string | undefined {
+  if (!url || isValidUrl(url)) return url;
+  notes.push(`${quoted(url)} is not a web address and is left out.`);
+  return undefined;
+}
+
+/** The DOI and the links, from whichever of the file's fields hold them. */
+function identifiers(fields: ImportedFields, isPreprint: boolean, notes: string[]): Partial<PaperDraft> {
+  const resolve = (text = "") => resolveIdentifier(text);
+  const doi = resolve(fields.doi);
+  const eprint = resolve(fields.eprint);
+  // The address is often the only place a file gives the DOI.
+  const linked = resolve(fields.url);
+  const fallback = isPreprint ? (eprint ?? linked) : linked;
+  const found = doi ?? (isPreprint || !linked?.arxivUrl ? fallback : null);
+  if (fields.doi && !doi) notes.push(`${quoted(fields.doi)} is not a DOI and is left out.`);
+
+  const page = eprint?.arxivUrl;
+  const known = !page || !fields.url || [found, linked].some((id) => id?.doi === eprint.doi);
+  return present({
+    doi: found?.doi,
+    source_url: webAddress(fields.url || page, notes),
+    access_links: known ? undefined : [{ label: "arXiv", url: page }],
+  });
+}
 
 export function importEntry(
   fields: ImportedFields,
   dropped: readonly string[] = [],
   notes: string[] = [],
 ): Pick<ImportEntry, "draft" | "notes"> {
-  const draft: PaperDraft = {
-    title: fields.title,
-    authors: fields.authors,
-    captured_from: fields.source,
-  };
-  const lost = new Set(dropped);
-
   const type = normalizePaperWorkType(fields.type);
-  if (type) draft.work_type = type;
   if (type && !EXACT_TYPES.test(fields.type)) {
     notes.push(`Type ${quoted(fields.type)} is saved as ${quoted(PAPER_WORK_TYPE_LABELS[type])}.`);
   }
   if (fields.authors.includes(MORE_AUTHORS)) {
     notes.push("The file names only some of the authors. The list ends in “et al.”.");
   }
-  if (fields.date) draft.publication_date = fields.date;
-  if (fields.venue) draft.venue = fields.venue;
-  if (fields.publisher) draft.publisher = fields.publisher;
-
+  const locators: Partial<PaperDraft> = {};
   for (const name of ["volume", "issue", "pages"] as const) {
     const value = cleanLocator(fields[name]);
-    if (value) draft[name] = value;
+    if (value) locators[name] = value;
     if (value?.length === 50 && fields[name]!.trim().length > 50) notes.push(`The ${name} is cut at 50 characters.`);
   }
-
-  const doi = resolveIdentifier(fields.doi ?? "");
-  const eprint = resolveIdentifier(fields.eprint ?? "");
-  // The address is often the only place a file gives the DOI.
-  const linked = resolveIdentifier(fields.url ?? "");
-  const found = doi ?? (type === "preprint" ? (eprint ?? linked) : linked?.arxivUrl ? null : linked);
-  if (found) draft.doi = found.doi;
-  if (fields.doi && !doi) notes.push(`${quoted(fields.doi)} is not a DOI and is left out.`);
-  const url = fields.url || eprint?.arxivUrl;
-  if (url && isValidUrl(url)) draft.source_url = url;
-  else if (url) notes.push(`${quoted(url)} is not a web address and is left out.`);
-  if (eprint?.arxivUrl && ![found?.doi, linked?.doi].includes(eprint.doi) && fields.url) {
-    draft.access_links = [{ label: "arXiv", url: eprint.arxivUrl }];
-  }
-
-  const abstract = paragraphs(fields.abstract ?? "");
-  if (abstract) draft.abstract = abstract;
   const key = cleanCitationKey(fields.key);
-  if (key) draft.citation_key = key;
-  else if (fields.key) notes.push(`The key ${quoted(fields.key)} cannot be used in LaTeX and is not kept.`);
+  if (fields.key && !key) notes.push(`The key ${quoted(fields.key)} cannot be used in LaTeX and is not kept.`);
 
-  if (lost.size) notes.push(`Not imported: ${[...lost].join(", ")}.`);
+  const draft: PaperDraft = {
+    title: fields.title,
+    authors: fields.authors,
+    captured_from: fields.source,
+    ...present({
+      work_type: type,
+      publication_date: fields.date,
+      venue: fields.venue,
+      publisher: fields.publisher,
+      ...locators,
+      ...identifiers(fields, type === "preprint", notes),
+      abstract: paragraphs(fields.abstract ?? "").join("\n\n"),
+      citation_key: key,
+    }),
+  };
+  if (dropped.length) notes.push(`Not imported: ${[...new Set(dropped)].join(", ")}.`);
   return { draft, ...(notes.length && { notes }) };
 }
 
