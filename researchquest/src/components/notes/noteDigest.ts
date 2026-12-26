@@ -135,7 +135,7 @@ function checkExcerpts(body: string, ranges: readonly Excerpt[], retarget: boole
         } else if (fragment) {
           const localId = resolveHeading(fragment, ids);
           if (!localId) unsafe = true;
-          else target = localId.slice(HEADING_ID_PREFIX.length);
+          else target = localId;
         }
         if (target) {
           const edit = fragmentEdit(source, node, "/notes/" + note.id + "#" + encodeURIComponent(target));

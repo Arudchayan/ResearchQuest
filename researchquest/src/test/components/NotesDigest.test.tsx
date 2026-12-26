@@ -4,6 +4,7 @@ import { TooltipProvider } from "../../components/ui/tooltip";
 import { NotesView } from "../../components/notes/NotesView";
 import { prepareNoteDigest } from "../../components/notes/noteDigest";
 import { NoteMarkdown } from "../../components/editor/sub-components/NoteMarkdown";
+import { installHistoryScroll } from "../../lib/historyScroll";
 import { noteLinkPassages } from "../../utils/noteLinks";
 import type { Note } from "../../types/database";
 
@@ -225,7 +226,7 @@ describe("Selected-note research digest (#1146)", () => {
     const preview = render(<NoteMarkdown markdown={edited} />);
     for (const id of ["a", "b"]) {
       const link = screen.getByRole("link", { name: "Jump " + id.toUpperCase() });
-      expect(link).toHaveAttribute("href", "/notes/" + id + "#methods");
+      expect(link).toHaveAttribute("href", "/notes/" + id + "#user-content-methods");
     }
     preview.unmount();
     for (const note of notes) {
@@ -247,10 +248,10 @@ describe("Selected-note research digest (#1146)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     render(<NoteMarkdown markdown={result.draft.body} />);
-    expect(screen.getByRole("link", { name: "B first" })).toHaveAttribute("href", "/notes/b#m%C3%A9thods");
-    expect(screen.getByRole("link", { name: "B second" })).toHaveAttribute("href", "/notes/b#m%C3%A9thods-1");
+    expect(screen.getByRole("link", { name: "B first" })).toHaveAttribute("href", "/notes/b#user-content-m%C3%A9thods");
+    expect(screen.getByRole("link", { name: "B second" })).toHaveAttribute("href", "/notes/b#user-content-m%C3%A9thods-1");
     expect(screen.getByRole("link", { name: "B first" })).toHaveAttribute("title", "title");
-    expect(screen.getByRole("link", { name: "A sources" })).toHaveAttribute("href", "/notes/a#sources");
+    expect(screen.getByRole("link", { name: "A sources" })).toHaveAttribute("href", "/notes/a#user-content-sources");
     expect(screen.getByRole("link", { name: "External" })).toHaveAttribute("href", "https://example.com/#user-content-m%C3%A9thods");
     expect(result.draft.body).toContain("`#user-content-méthods`");
   });
@@ -264,7 +265,7 @@ describe("Selected-note research digest (#1146)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.error);
     render(<NoteMarkdown markdown={result.draft.body} />);
-    expect(screen.getByRole("link", { name: "Jump B" })).toHaveAttribute("href", "/notes/b#methods");
+    expect(screen.getByRole("link", { name: "Jump B" })).toHaveAttribute("href", "/notes/b#user-content-methods");
     expect(screen.getByRole("link", { name: "Jump B" })).toHaveAttribute("title", "original title");
     const unresolved = [notes[0]!, makeNote("b", "B", "[Unknown](#user-content-methods)")];
     expect(prepareNoteDigest(unresolved, ["a", "b"], "u1", 100000).ok).toBe(false);
@@ -338,11 +339,71 @@ describe("Selected-note research digest (#1146)", () => {
     expect(JSON.stringify(model.state.notes)).toBe(before);
     view.unmount();
     render(<NoteMarkdown markdown={edited} />);
-    expect(screen.getByRole("link", { name: "A heading" })).toHaveAttribute("href", "/notes/a#methods");
-    expect(screen.getByRole("link", { name: "B heading" })).toHaveAttribute("href", "/notes/b#methods");
+    expect(screen.getByRole("link", { name: "A heading" })).toHaveAttribute("href", "/notes/a#user-content-methods");
+    expect(screen.getByRole("link", { name: "B heading" })).toHaveAttribute("href", "/notes/b#user-content-methods");
     expect(screen.getByRole("link", { name: "A line" })).toHaveAttribute("href", "/notes/a#L3");
     expect(screen.getByRole("link", { name: "B line" })).toHaveAttribute("href", "/notes/b#L3");
     expect(screen.getByRole("link", { name: "Original B" })).toHaveAttribute("href", "/notes/b#L3");
+  });
+
+  it.each([["a", "b", false], ["b", "a", false], ["a", "b", true], ["b", "a", true]] as const)("preserves exact resolved heading IDs in %s/%s order, edited=%s", (first, second, edited) => {
+    const notes = [
+      makeNote("a", "Policy notes", "## Policy\n\nFIRST POLICY\n\n## User Content Policy\n\nSECOND POLICY\n\n## Methods\n\nMETHOD DETAILS\n\n[First](#user-content-policy)\n\n[Second](#user-content-user-content-policy)\n\n[Methods](#methods)\n\n[Second ref][second]\n\n[second]: #user-content-user-content-policy"),
+      makeNote("b", "Other note", "Ordinary evidence"),
+    ];
+    const before = JSON.stringify(notes);
+    const result = prepareNoteDigest(notes, [first, second], "u1", 100000);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.error);
+    const markdown = edited ? result.draft.body.replace("## Synthesis", "## Synthesis\n\n### Policy\n\nNew synthesis") : result.draft.body;
+    const digest = render(<NoteMarkdown markdown={markdown} />);
+    const controls = [
+      ["First", "user-content-policy", "FIRST POLICY"],
+      ["Second", "user-content-user-content-policy", "SECOND POLICY"],
+      ["Methods", "user-content-methods", "METHOD DETAILS"],
+      ["Second ref", "user-content-user-content-policy", "SECOND POLICY"],
+    ] as const;
+    const destinations = controls.map(([name]) => screen.getByRole("link", { name }).getAttribute("href"));
+    digest.unmount();
+    const original = render(<main><NoteMarkdown markdown={notes[0]!.markdown_body} /></main>);
+    const main = screen.getByRole("main");
+    let frameId = 0;
+    const frames = new Map<number, FrameRequestCallback>();
+    const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => {
+      frames.set(++frameId, callback);
+      return frameId;
+    });
+    const cancelFrame = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(id => { frames.delete(id); });
+    const step = () => {
+      const pending = [...frames.values()];
+      frames.clear();
+      pending.forEach(run => run(0));
+    };
+    for (const heading of main.querySelectorAll<HTMLElement>("h2")) heading.scrollIntoView = vi.fn();
+    try {
+      for (const [i, [, id, text]] of controls.entries()) {
+        const href = destinations[i]!;
+        expect(href).toMatch(/^\/notes\/a#/);
+        const target = document.getElementById(id);
+        if (!target) throw new Error("Missing source heading");
+        vi.mocked(target.scrollIntoView).mockClear();
+        window.history.replaceState(null, "", href);
+        const cleanup = installHistoryScroll(main);
+        try {
+          step(); step();
+          expect(target.scrollIntoView).toHaveBeenCalledOnce();
+          expect(document.activeElement).toBe(target);
+          expect(target.nextElementSibling?.textContent).toBe(text);
+        } finally { cleanup(); }
+      }
+      expect(destinations).toEqual(controls.map(([, id]) => "/notes/a#" + id));
+      expect(JSON.stringify(notes)).toBe(before);
+    } finally {
+      requestFrame.mockRestore();
+      cancelFrame.mockRestore();
+      original.unmount();
+      window.history.replaceState(null, "", "/notes");
+    }
   });
 
   it("leaves existing draft and source notes unchanged if citations conflict", async () => {
