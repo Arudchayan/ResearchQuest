@@ -5,6 +5,7 @@ import {
   type DeepResearchData,
   type DeepResearchPaper,
   type ResearchSort,
+  CLAIMS_NOT_CHECKED,
   evidenceBasis,
   formatYears,
   paperMeta,
@@ -230,11 +231,12 @@ export function ReportView({
   return (
     <div className="space-y-3 text-small text-text-secondary">
       <p className="font-medium text-text-primary">The AI read {evidenceBasis(papers)}</p>
+      {draft.claims?.length ? <p>{CLAIMS_NOT_CHECKED}</p> : null}
       <ul aria-label="Summary claims" className="space-y-2">
         {draft.claims?.map((claim, i) => (
           <li key={i}>
             {claim.text}{" "}
-            {claim.supported ? (
+            {claim.sourceIds.length ? (
               claim.sourceIds.map((id) => {
                 const url = papers.find((p) => p.id === id)?.url;
                 return url ? (
@@ -246,7 +248,7 @@ export function ReportView({
                 );
               })
             ) : (
-              <span className="text-text-tertiary">[unsupported: no matching source]</span>
+              <span className="text-text-tertiary">[no source cited]</span>
             )}
           </li>
         ))}
