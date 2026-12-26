@@ -210,6 +210,69 @@ describe("Selected-note research digest (#1146)", () => {
     expect(prepareNoteDigest(footnotes, ["a", "b"], "u1", 100000).ok).toBe(false);
   });
 
+  it.each([["a", "b"], ["b", "a"]])("retargets duplicate Methods links to their own rendered heading in %s/%s order", (first, second) => {
+    const notes = [
+      makeNote("a", "Source A", "## Methods\n\nA method\n\n[Jump A](#user-content-methods)"),
+      makeNote("b", "Source B", "## Methods\n\nB method\n\n[Jump B](#user-content-methods)"),
+    ];
+    const before = JSON.stringify(notes);
+    const result = prepareNoteDigest(notes, [first, second], "u1", 100000);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    render(<NoteMarkdown markdown={result.draft.body} />);
+    for (const id of ["a", "b"]) {
+      const link = screen.getByRole("link", { name: "Jump " + id.toUpperCase() });
+      const target = document.getElementById(decodeURIComponent(link.getAttribute("href")!.slice(1)));
+      expect(target?.textContent).toBe("Methods");
+      expect(target?.nextElementSibling?.textContent).toBe(id.toUpperCase() + " method");
+    }
+    expect(JSON.stringify(notes)).toBe(before);
+  });
+
+  it("retargets repeated local slugs, generated digest headings and Unicode while preserving non-fragment text", () => {
+    const notes = [
+      makeNote("a", "A", "## Méthods\n\nFirst A\n\n## Sources\n\n[A sources](#user-content-sources)"),
+      makeNote("b", "B", "## *Méthods*\n\nFirst B\n\n## Méthods\n\nSecond B\n\n[**B first**](<#m%C3%A9thods> \"title\")\n\n[B second](#user-content-m%C3%A9thods-1)\n\n[External](https://example.com/#user-content-m%C3%A9thods)\n\n`#user-content-méthods`"),
+    ];
+    const result = prepareNoteDigest(notes, ["a", "b"], "u1", 100000);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    render(<NoteMarkdown markdown={result.draft.body} />);
+    for (const [name, expected] of [["B first", "First B"], ["B second", "Second B"]]) {
+      const href = screen.getByRole("link", { name }).getAttribute("href")!;
+      expect(document.getElementById(decodeURIComponent(href.slice(1)))?.nextElementSibling?.textContent).toBe(expected);
+    }
+    expect(screen.getByRole("link", { name: "B first" })).toHaveAttribute("title", "title");
+    expect(screen.getByRole("link", { name: "A sources" })).toHaveAttribute("href", "#user-content-sources-1");
+    expect(screen.getByRole("link", { name: "External" })).toHaveAttribute("href", "https://example.com/#user-content-m%C3%A9thods");
+    expect(result.draft.body).toContain("`#user-content-méthods`");
+  });
+
+  it("retargets a unique reference definition and refuses a fragment that only resolves in another source", () => {
+    const notes = [
+      makeNote("a", "A", "## Methods\n\nA method"),
+      makeNote("b", "B", "## Methods\n\nB method\n\n[Jump B][local]\n\n[local]: #user-content-methods \"original title\""),
+    ];
+    const result = prepareNoteDigest(notes, ["a", "b"], "u1", 100000);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      render(<NoteMarkdown markdown={result.draft.body} />);
+      expect(screen.getByRole("link", { name: "Jump B" })).toHaveAttribute("href", "#user-content-methods-1");
+      expect(screen.getByRole("link", { name: "Jump B" })).toHaveAttribute("title", "original title");
+    }
+    const unresolved = [notes[0]!, makeNote("b", "B", "[Unknown](#user-content-methods)")];
+    expect(prepareNoteDigest(unresolved, ["a", "b"], "u1", 100000).ok).toBe(false);
+  });
+
+  it("does not rewrite sentinel, malformed or external fragments; rejects incompatible shared reference definitions", () => {
+    const notes = [makeNote("a", "A", "## Methods\n\n[Empty](#)\n\n[Malformed](#%E0%A4)\n\n[Remote](https://example.com/#user-content-methods)"), makeNote("b", "B", "## Methods\n\n[B jump](#user-content-methods)")];
+    const result = prepareNoteDigest(notes, ["a", "b"], "u1", 100000);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.draft.body).toContain(notes[0]!.markdown_body);
+    const refs = [makeNote("a", "A", "## Methods\n\n[A][local]\n\n[local]: #user-content-methods"), makeNote("b", "B", "## Methods\n\n[B][local]\n\n[local]: #user-content-methods")];
+    expect(prepareNoteDigest(refs, ["a", "b"], "u1", 100000).ok).toBe(false);
+  });
+
   it("leaves existing draft and source notes unchanged if citations conflict", async () => {
     model.state.notes = [
       makeNote("a", "Methods", "[A][r]\n\n[r]: https://example.com/a"),

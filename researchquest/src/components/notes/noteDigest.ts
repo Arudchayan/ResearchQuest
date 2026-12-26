@@ -1,6 +1,9 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
+import { toHast } from "mdast-util-to-hast";
+import rehypeSanitize from "rehype-sanitize";
+import { HEADING_ID_PREFIX, rehypeHeadingAnchors } from "../../utils/headingAnchors";
 import type { Note } from "../../types/database";
 import { displayNoteTitle } from "../../utils/text";
 import { newComposeDraft, type NoteComposeDraft } from "./noteCompose";
@@ -45,18 +48,67 @@ function definitions(tree: MarkdownTree) {
   return found;
 }
 
-/**
- * References and footnotes are document-scoped; open fences and HTML blocks
- * can consume the following source. Compare the actual GFM parse of each
- * excerpt to its standalone parse and verify its first definitions. Refuse
- * unsafe composition rather than silently changing a citation destination.
- */
-function unsafeExcerpt(body: string, ranges: readonly { note: Note; start: number; end: number }[]): Note | undefined {
-  // Validation sentinel only, never included in the saved digest.
+type Excerpt = { note: Note; start: number; end: number };
+
+// Use the actual renderer's sanitized HAST heading IDs and positions, not a
+// second implementation of the slug allocator. Link labels can contain
+// emphasis, inline code, entities, images and nested headings.
+function headingIds(tree: MarkdownTree): Map<number, string> {
+  const rendered = toHast(tree, { allowDangerousHtml: true });
+  if (!rendered || rendered.type !== "root") throw new Error("Invalid note tree");
+  const safe = rehypeSanitize()(rendered);
+  rehypeHeadingAnchors()(safe);
+  const result = new Map<number, string>();
+  function visit(node: typeof safe | typeof safe.children[number]) {
+    if (node.type === "element" && /^h[1-6]$/.test(node.tagName) &&
+      typeof node.properties.id === "string" && node.position?.start.offset !== undefined) {
+      result.set(node.position.start.offset, node.properties.id);
+    }
+    if ("children" in node) node.children.forEach(visit);
+  }
+  visit(safe);
+  return result;
+}
+
+function resolveHeading(fragment: string, ids: { has(id: string): boolean }): string | undefined {
+  let value: string;
+  try { value = decodeURIComponent(fragment.slice(1)); }
+  catch { return undefined; }
+  if (!value) return undefined;
+  return [value, HEADING_ID_PREFIX + value, value.replace(/^note-reader-/, "")].find((id) => ids.has(id));
+}
+
+type DestinationNode = Extract<MarkdownNode, { type: "link" | "definition" }>;
+
+function fragmentEdit(source: string, node: DestinationNode, id: string) {
+  const start = node.position?.start.offset;
+  const end = node.position?.end.offset;
+  if (start === undefined || end === undefined) return undefined;
+  // Start at the end of the parsed label, so brackets inside an emphasized
+  // label cannot be mistaken for the link's delimiter.
+  const labelEnd = node.type === "link" ? (node.children[node.children.length - 1]?.position?.end.offset ?? start + 1) : start;
+  const tail = source.slice(labelEnd, end);
+  const match = node.type === "link"
+    ? /^\]\(\s*(?:<([^<>\r\n]*)>|([^\s)]+))/.exec(tail)
+    : /^\[(?:\\.|[^\]\\])*\]:\s*(?:<([^<>\r\n]*)>|([^\s]+))/.exec(tail);
+  const raw = match?.[1] ?? match?.[2];
+  if (!raw || !match) return undefined;
+  const from = labelEnd + match[0].lastIndexOf(raw);
+  return { from, to: from + raw.length, text: "#" + encodeURIComponent(id) };
+}
+
+/** Compare each standalone excerpt and its first definitions, and optionally
+ * retarget heading links whose occurrence moved. Check rewritten excerpts
+ * again, since reference definitions can collide after retargeting. */
+function checkExcerpts(body: string, ranges: readonly Excerpt[], retarget: boolean): Note[] | Note {
   const combined = parse(body + "\n\n## Digest boundary check");
   const combinedDefinitions = definitions(combined);
+  const projected = retarget ? headingIds(combined) : new Map<number, string>();
+  const projectedNames = new Set([...projected].filter(([offset]) => offset < body.length).map(([, id]) => id));
+  const notes: Note[] = [];
   for (const { note, start, end } of ranges) {
-    const standalone = parse(note.markdown_body ?? "");
+    const source = note.markdown_body ?? "";
+    const standalone = parse(source);
     const overlapping = combined.children.filter((node) => {
       const from = node.position?.start.offset;
       const to = node.position?.end.offset;
@@ -67,7 +119,52 @@ function unsafeExcerpt(body: string, ranges: readonly { note: Note; start: numbe
     for (const [key, definition] of definitions(standalone)) {
       if (combinedDefinitions.get(key) !== definition) return note;
     }
+    if (!retarget) { notes.push(note); continue; }
+    const mapping = new Map<string, string>();
+    for (const [offset, id] of headingIds(standalone)) {
+      const target = projected.get(start + offset);
+      if (!target) return note;
+      mapping.set(id, target);
+    }
+    const edits: NonNullable<ReturnType<typeof fragmentEdit>>[] = [];
+    let unsafe = false;
+    function visit(node: MarkdownTree | MarkdownNode) {
+      if ((node.type === "link" || node.type === "definition") && node.url.startsWith("#")) {
+        const localId = resolveHeading(node.url, mapping);
+        if (!localId) {
+          if (resolveHeading(node.url, projectedNames)) unsafe = true;
+        } else {
+          const target = mapping.get(localId)!;
+          if (target !== localId) {
+            const edit = fragmentEdit(source, node, target);
+            if (edit) edits.push(edit); else unsafe = true;
+          }
+        }
+      }
+      if ("children" in node) for (const child of node.children) visit(child as MarkdownNode);
+    }
+    visit(standalone);
+    if (unsafe) return note;
+    let rewritten = source;
+    for (const { from, to, text } of edits.sort((a, b) => b.from - a.from)) {
+      rewritten = rewritten.slice(0, from) + text + rewritten.slice(to);
+    }
+    notes.push(rewritten === source ? note : { ...note, markdown_body: rewritten });
   }
+  return notes;
+}
+
+function assemble(sources: readonly Note[]) {
+  const links = sources.map((note) => `- [${linkLabel(note)}](/notes/${note.id})`).join("\n");
+  let body = `## Sources\n\n${links}\n\n## Synthesis\n\n\n---\n\n`;
+  const ranges = sources.map((note, index) => {
+    if (index) body += "\n\n---\n\n";
+    body += `## Source ${index + 1}: ${linkLabel(note)}\n\n`;
+    const start = body.length;
+    body += note.markdown_body ?? "";
+    return { note, start, end: body.length };
+  });
+  return { body, ranges };
 }
 
 /** A snapshot of explicitly selected, currently owned sources; never edits them.
@@ -89,22 +186,24 @@ export function prepareNoteDigest(
     if (sourceLength > maxBody) return tooLong();
     sources.push(note);
   }
-  const links = sources.map((note) => `- [${linkLabel(note)}](/notes/${note.id})`).join("\n");
-  let body = `## Sources\n\n${links}\n\n## Synthesis\n\n\n---\n\n`;
-  const ranges = sources.map((note, index) => {
-    if (index) body += "\n\n---\n\n";
-    body += `## Source ${index + 1}: ${linkLabel(note)}\n\n`;
-    const start = body.length;
-    body += note.markdown_body ?? "";
-    return { note, start, end: body.length };
-  });
+  let { body, ranges } = assemble(sources);
   if (body.length > maxBody) return tooLong();
   let unsafe: Note | undefined;
-  try { unsafe = unsafeExcerpt(body, ranges); }
-  catch { return { ok: false, error: "The selected Markdown could not be safely checked. Choose fewer notes or use simpler formatting; no notes were changed." }; }
+  try {
+    const rewritten = checkExcerpts(body, ranges, true);
+    if (!Array.isArray(rewritten)) unsafe = rewritten;
+    else if (rewritten.some((note, index) => note !== sources[index])) {
+      ({ body, ranges } = assemble(rewritten));
+      if (body.length > maxBody) return tooLong();
+      const checked = checkExcerpts(body, ranges, false);
+      if (!Array.isArray(checked)) unsafe = checked;
+    }
+  } catch {
+    return { ok: false, error: "The selected Markdown could not be safely checked. Choose fewer notes or use simpler formatting; no notes were changed." };
+  }
   if (unsafe) return {
     ok: false,
-    error: `“${displayNoteTitle(unsafe)}” cannot be safely combined without changing its Markdown or citation destinations. Close any open code blocks or use inline links instead of conflicting references, then try again. No notes were changed.`,
+    error: `“${displayNoteTitle(unsafe)}” cannot be safely combined without changing its Markdown or citation destinations. Close any open code blocks, use inline links instead of conflicting references, or fix unresolved headings, then try again. No notes were changed.`,
   };
   return { ok: true, draft: newComposeDraft(`Digest from ${sources.length} selected notes`, "Research digest", body) };
 }
