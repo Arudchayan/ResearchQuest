@@ -588,6 +588,25 @@ describe("IdeaDetailView details", () => {
     }
   });
 
+  it("downloads the research brief only while the rendered idea owner is active", async () => {
+    renderDetail(seedIdea);
+    const open = () => fireEvent.pointerDown(screen.getByRole("button", { name: "Export idea" }), {
+      button: 0, ctrlKey: false,
+    });
+    open();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Research brief (.md)" }));
+    expect(downloadFileMock).toHaveBeenCalledWith(
+      expect.stringContaining("## Linked evidence"),
+      expect.stringMatching(/-brief-.*\.md$/),
+      "text/markdown",
+    );
+    open();
+    Object.assign(useAppStoreMock, { getState: () => ({ ...defaultStore, user: { id: "new-owner" } }) });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Research brief (.md)" }));
+    expect(downloadFileMock).toHaveBeenCalledTimes(1);
+    expect(updateIdeaMock).not.toHaveBeenCalled();
+  });
+
   it("sends only the research text to the guarded append after the provider replies", async () => {
     let resolveInvoke!: (value: unknown) => void;
     invokeMock.mockReturnValue(new Promise((resolve) => (resolveInvoke = resolve)));
