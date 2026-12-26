@@ -193,3 +193,17 @@
   padding: 8px 12px;
   white-space: normal;
 }
+
+/* Keep the optional preset controls usable without pushing results off a small screen. */
+[cmdk-dialog] [cmdk-root] {
+  max-height: calc(100dvh - 2rem);
+  display: flex;
+  flex-direction: column;
+}
+[cmdk-dialog] [cmdk-list] { min-height: 0; }
+.palette-presets { display: block; max-height: 30dvh; overflow: auto; }
+.palette-presets summary { cursor: pointer; }
+.palette-presets > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.palette-presets p { margin: 6px 0; }
+.palette-presets select, .palette-presets input { width: auto; min-width: 0; max-width: 100%; flex: 1 1 10rem; }
+.palette-presets button:disabled { opacity: .5; }

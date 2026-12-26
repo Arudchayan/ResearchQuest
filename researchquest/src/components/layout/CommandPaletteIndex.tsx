@@ -54,6 +54,8 @@ import {
 import { requestAddPaper } from "../../lib/paperShareTarget";
 import { highlightMatch } from "../../utils/highlight";
 import "./CommandPalette.css";
+import { SavedSearches } from "./SavedSearches";
+import type { SearchPreset } from "../../lib/searchPresets";
 import { displayAuthor } from "../../utils/authorName";
 
 type SearchEntryType = GlobalSearchRow["entity_type"];
@@ -358,17 +360,25 @@ function SearchResultsGroup({
 }
 
 /** Store-backed search index — mounted only while the palette is open. */
-export function CommandPaletteIndex({
-  onOpenChange,
-  onActionClose,
-  onOpenDataManagement,
-  onOpenShortcuts,
-}: {
+type PaletteProps = {
   onOpenChange: (open: boolean) => void;
   onActionClose: () => void;
   onOpenShortcuts?: () => void;
   onOpenDataManagement: () => void;
-}) {
+};
+
+export function CommandPaletteIndex(props: PaletteProps) {
+  const userId = useAppStore(state => state.user?.id);
+  // An account switch must discard the old query, scopes, presets and pending request.
+  return <AccountPalette key={userId ?? "signed-out"} {...props} />;
+}
+
+function AccountPalette({
+  onOpenChange,
+  onActionClose,
+  onOpenDataManagement,
+  onOpenShortcuts,
+}: PaletteProps) {
   const [query, setQuery] = useState("");
   const [retryCount, setRetryCount] = useState(0);
   const [scopeType, setScopeType] = useState<ScopeValue>("all");
@@ -379,6 +389,7 @@ export function CommandPaletteIndex({
   const [showAll, setShowAll] = useState(false);
   const [creation, setCreation] = useState<{ type: SearchEntryType; failed: boolean } | null>(null);
   const mounted = useRef(true);
+  const searchInput = useRef<HTMLInputElement>(null);
   const rootRef = useActiveDescendant();
   const [remote, setRemote] = useState<{
     userId: string;
@@ -622,6 +633,18 @@ export function CommandPaletteIndex({
     setYearTo("");
   });
 
+  const runPreset = (preset: SearchPreset) => changeScope(() => {
+    setQuery(preset.query);
+    setScopeType(preset.type);
+    setScopeTopic(preset.topic);
+    setRecent(preset.recent);
+    setYearFrom(preset.yearFrom);
+    setYearTo(preset.yearTo);
+    setCreation(null);
+    setRetryCount(count => count + 1); // even an identical preset reruns against current data
+    searchInput.current?.focus();
+  });
+
   const updateQuery = (next: string) => {
     if (next.trim() !== trimmedQuery) {
       setShowAll(false);
@@ -805,6 +828,7 @@ export function CommandPaletteIndex({
         >
           <Search className="w-5 h-5 text-text-tertiary mr-2" />
           <Command.Input
+            ref={searchInput}
             className="focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
             placeholder="Type a command or search..."
             value={query}
@@ -826,7 +850,8 @@ export function CommandPaletteIndex({
             {([
               ["Search scope type", scopeType, (v: string) => setScopeType(v as ScopeValue), SCOPE_OPTIONS],
               ["Search within topic", scopeTopic, setScopeTopic,
-                [["", "Any topic"], ...topicsArray.map((t) => [t.id, t.name])]],
+                [["", "Any topic"], ...topicsArray.map((t) => [t.id, t.name]),
+                  ...(scopeTopic && !topicsArray.some(t => t.id === scopeTopic) ? [[scopeTopic, "Unavailable topic"]] : [])]],
               ["Sort results", recent ? "r" : "", (v: string) => setRecent(!!v),
                 [["", "Best match"], ["r", "Recently updated"]]],
             ] as const).map(([label, value, set, options]) => (
@@ -866,6 +891,19 @@ export function CommandPaletteIndex({
               </span>
             )}
           </div>
+        )}
+
+        {userId && (
+          <SavedSearches
+            userId={userId}
+            criteria={{
+              query: trimmedQuery, type: scopeType, topic: scopeTopic, recent,
+              yearFrom: years.from === undefined ? "" : yearFrom.trim(),
+              yearTo: years.to === undefined ? "" : yearTo.trim(),
+            }}
+            canSave={!!trimmedQuery && !unclosedQuote}
+            onRun={runPreset}
+          />
         )}
 
         <div
