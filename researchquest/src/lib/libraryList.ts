@@ -7,7 +7,7 @@ import {
   writeListCache,
 } from "./idbCache";
 import { compareNewestLibraryRows, continuationAfterPage, mergeLibraryPage, type LibraryContinuation } from "./libraryContinuation";
-import { GATEWAY_DEFAULT_LIMIT, listWithGatewayFallback, selectLibraryItem, selectLibraryRows, type LibraryResource } from "./apiGateway";
+import { LIBRARY_PAGE_SIZE, selectLibraryItem, selectLibraryRows, type LibraryResource } from "./libraryQueries";
 import { deferUntilSaved, isSaving, isStaleRow } from "./rowRevisions";
 import { useLibraryPagingStore } from "../store/libraryPagingStore";
 import { abortable, checkRows, isValidRow, RowContractError, withDeadline } from "./boundedRead";
@@ -15,6 +15,8 @@ import { describeReadFailure } from "./readFailure";
 import { hasSnapshot, useShellStore } from "../store/shellStore";
 
 export type LibraryRow = { id: string; updated_at: string; user_id: string };
+
+const REREAD_RETRY_MS = 2_000;
 
 interface LibraryListOptions<T> {
   table: LibraryResource;
@@ -27,6 +29,8 @@ interface LibraryListOptions<T> {
   getSelected: () => T | null;
   /** Omit when the open record must not follow remote changes. */
   setSelected?: (item: T | null) => void;
+  /** Rows that are all loaded whatever their age; only the others are paged. */
+  whole?: { read: () => Promise<T[]>; includes: (row: T) => boolean };
 }
 
 /** What changed while one list read was in flight, to replay over its snapshot. */
@@ -47,7 +51,15 @@ interface Snapshot<T> {
   missingId?: string;
 }
 
-const PAGE_SIZE = GATEWAY_DEFAULT_LIMIT;
+/** A row that changed between two reads can be in both: keep its newer copy. */
+function newestCopies<T extends LibraryRow>(rows: readonly T[]): T[] {
+  const newest = new Map<string, T>();
+  for (const row of rows) {
+    const seen = newest.get(row.id);
+    if (!seen || isStaleRow(seen, row)) newest.set(row.id, row);
+  }
+  return [...newest.values()];
+}
 
 /**
  * One account's live copy of a library collection. List reads and realtime
@@ -55,7 +67,7 @@ const PAGE_SIZE = GATEWAY_DEFAULT_LIMIT;
  * arrive during a read are applied over its snapshot before it is published.
  */
 export function createLibraryList<T extends LibraryRow>({
-  table, ownerId, isActive, getItems, setItems, setLoading, getSelected, setSelected,
+  table, ownerId, isActive, getItems, setItems, setLoading, getSelected, setSelected, whole,
 }: LibraryListOptions<T>) {
   const cacheKey = cacheKeyForList(table, ownerId);
   const { setPage } = useLibraryPagingStore.getState();
@@ -66,7 +78,11 @@ export function createLibraryList<T extends LibraryRow>({
   // Undefined precedes the first successful read. Null means all rows were fetched.
   let cursor: LibraryContinuation | null | undefined;
   let read: ListRead<T> | undefined;
+  /** The columns the server returns, learned from the rows it has returned. */
+  let columns: string[] | undefined;
   const removed = new Set<string>();
+  /** Rows being read again, and whether another change arrived meanwhile. */
+  const rereads = new Map<string, boolean>();
 
   function startRead(verify = false): ListRead<T> {
     read = {
@@ -78,11 +94,16 @@ export function createLibraryList<T extends LibraryRow>({
     return read;
   }
 
-  async function directPage(after?: LibraryContinuation): Promise<T[]> {
+  async function readPage(after?: LibraryContinuation): Promise<T[]> {
     const { data, error } = await withDeadline((signal) =>
-      abortable(selectLibraryRows(table, ownerId, { limit: PAGE_SIZE, after }), signal));
+      abortable(selectLibraryRows(table, ownerId, after), signal));
     if (error) throw error;
-    return checkRows<T>(table, data ?? []);
+    return learnColumns(checkRows<T>(table, data ?? []));
+  }
+
+  function learnColumns(rows: T[]) {
+    if (rows[0]) columns = Object.keys(rows[0]);
+    return rows;
   }
 
   function publishOlder(loading = false, error: string | null = null) {
@@ -90,10 +111,55 @@ export function createLibraryList<T extends LibraryRow>({
   }
 
   function insideWindow(row: T) {
+    if (whole?.includes(row)) return true;
     return cursor ? compareNewestLibraryRows(row, cursor) <= 0 : cursor === null || !read;
   }
 
-  /** Apply an INSERT or UPDATE event. */
+  /**
+   * Apply an INSERT or UPDATE event. Realtime leaves out large values that an
+   * update did not change, so an event may lack a note's text or an idea's
+   * description. Showing it as it is would lose that text on the next save, and
+   * filling the gap from the row on screen could pair old text with a new
+   * revision. Such an event only says that the row changed: read it again.
+   */
+  function receiveEvent(event: T, inserted = false) {
+    if (columns ? columns.every(column => column in event) : inserted) return receive(event, inserted);
+    if (!isActive() || event.user_id !== ownerId || (!inserted && removed.has(event.id))) return;
+    if (deferUntilSaved(event.id, () => receiveEvent(event, inserted))) return;
+    const shown = getItems().find(item => item.id === event.id);
+    // An equal revision is not proof of equal text: a save answers with its new
+    // revision only, and another device may have changed the row just before it.
+    if (shown && isStaleRow(event, shown)) return;
+    void reread(event.id, inserted);
+  }
+
+  async function reread(id: string, inserted: boolean) {
+    if (rereads.has(id)) {
+      rereads.set(id, true);
+      return;
+    }
+    rereads.set(id, false);
+    const fetchRow = async () => {
+      const { data, error } = await withDeadline((signal) =>
+        abortable(selectLibraryItem<T>(table, ownerId, id), signal));
+      if (error) throw error;
+      if (data) receive(data, inserted);
+    };
+    try {
+      await fetchRow().catch(async () => {
+        await new Promise((resolve) => setTimeout(resolve, REREAD_RETRY_MS));
+        if (isActive()) await fetchRow();
+      });
+    } catch {
+      // The row on screen keeps its older revision; the next refresh checks it.
+      unverified = true;
+    }
+    const changedAgain = rereads.get(id);
+    rereads.delete(id);
+    if (changedAgain && isActive()) void reread(id, inserted);
+  }
+
+  /** Apply a whole row. */
   function receive(row: T, inserted = false) {
     // Only an INSERT can bring back a deleted row; a late UPDATE cannot.
     if (!isActive() || !isValidRow(table, row) || row.user_id !== ownerId || (!inserted && removed.has(row.id))) return;
@@ -161,11 +227,11 @@ export function createLibraryList<T extends LibraryRow>({
     const current = startRead();
     publishOlder(true);
     try {
-      const rows = await directPage(next);
+      const rows = await readPage(next);
       if (!isCurrent()) return;
       const deleted = await isDeletedAccount(ownerId);
       if (deleted || !isCurrent()) return;
-      cursor = continuationAfterPage(rows, PAGE_SIZE);
+      cursor = continuationAfterPage(rows, LIBRARY_PAGE_SIZE);
       olderPagesLoaded = true;
       setItems(mergeLibraryPage(reconcile(rows, current).shown, getItems()));
       publishOlder();
@@ -197,21 +263,19 @@ export function createLibraryList<T extends LibraryRow>({
     }
   }
 
-  async function fetchSnapshot({ known, verify }: ListRead<T>, isCurrent: () => boolean): Promise<Snapshot<T>> {
-    // The gateway lists a fixed set of columns. Notes are read directly so every
-    // column, including archived_at, arrives even when the gateway or the
-    // database is a version behind.
-    let rows = table === "notes"
-      ? await directPage()
-      : (await listWithGatewayFallback<T>(table, { limit: PAGE_SIZE }, directPage)).data;
-    let next = continuationAfterPage(rows, PAGE_SIZE);
+  async function fetchSnapshot({ verify }: ListRead<T>, isCurrent: () => boolean): Promise<Snapshot<T>> {
+    const [first, always] = await Promise.all([readPage(), whole?.read()]);
+    let rows = always ? newestCopies(learnColumns(checkRows<T>(table, always)).concat(first)) : first;
+    let next = continuationAfterPage(first, LIBRARY_PAGE_SIZE);
     if (!verify) return { rows, next };
     // A row can also have been removed from an older page, so read as many
     // rows again as are displayed, then the open record.
-    while (isCurrent() && olderPagesLoaded && next && rows.length < known.size) {
-      const page = await directPage(next);
+    let unread = getItems().filter(row => !whole?.includes(row)).length - first.length;
+    while (isCurrent() && olderPagesLoaded && next && unread > 0) {
+      const page = await readPage(next);
+      unread -= page.length;
       rows = rows.concat(page);
-      next = continuationAfterPage(page, PAGE_SIZE);
+      next = continuationAfterPage(page, LIBRARY_PAGE_SIZE);
     }
     const openId = getSelected()?.id;
     if (!isCurrent() || !next || !openId || rows.some(row => row.id === openId)) return { rows, next };
@@ -224,7 +288,7 @@ export function createLibraryList<T extends LibraryRow>({
   /** Whether a row the snapshot lacks still belongs in the list. */
   function survives(row: T, { next, missingId }: Snapshot<T>, { known, arrived, verify }: ListRead<T>) {
     const { id } = row;
-    if (next && compareNewestLibraryRows(row, next) > 0) {
+    if (next && !whole?.includes(row) && compareNewestLibraryRows(row, next) > 0) {
       // Below the pages read: absence from them proves nothing.
       return id === getSelected()?.id
         ? id !== missingId
@@ -253,7 +317,9 @@ export function createLibraryList<T extends LibraryRow>({
       if (fresh && !isStaleRow(fresh, selected)) setSelected?.(fresh);
       if (!fresh && (known.has(selected.id) || selected.id === snapshot.missingId)) setSelected?.(null);
     }
-    void writeListCache(cacheKey, mergeLibraryPage(server, []).slice(0, PAGE_SIZE));
+    let paged = 0;
+    void writeListCache(cacheKey, mergeLibraryPage(server, [])
+      .filter(row => whole?.includes(row) || ++paged <= LIBRARY_PAGE_SIZE));
   }
 
   /**
@@ -299,5 +365,5 @@ export function createLibraryList<T extends LibraryRow>({
     }
   }
 
-  return { refresh, receive, remove };
+  return { refresh, receive: receiveEvent, remove };
 }

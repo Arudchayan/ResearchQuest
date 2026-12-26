@@ -168,6 +168,10 @@ export function mergeRealtimeFeedItem(
   }
 
   const existing = current.some((item) => item.id === row.id);
+  // Realtime leaves out large values that an update did not change, such as a long summary.
+  if (current[0] && Object.keys(current[0]).some((column) => !(column in row))) {
+    return { items: current, refetch: true };
+  }
   if (!feedItemMatchesFilters(row, options)) {
     return { items: existing ? current.filter((item) => item.id !== row.id) : current, refetch: false };
   }

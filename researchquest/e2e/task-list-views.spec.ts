@@ -143,3 +143,28 @@ test("a large backlog lists a page at a time and still opens a distant task", as
   await expect(page.locator("[data-task-id]")).toHaveCount(201);
   await expect(page.locator('[data-task-list] [data-task-action="toggle"]').nth(100)).toBeFocused();
 });
+
+test("an old completed task opens from its link, and older ones load on demand", async ({ page }) => {
+  await createTask(page, "History seed");
+  await page.waitForFunction(() => localStorage.getItem("rq_demo_tables_v1")?.includes("History seed"));
+  await page.evaluate(() => {
+    const tables = JSON.parse(localStorage.getItem("rq_demo_tables_v1")!);
+    const seed = tables.tasks.find((task: { title: string }) => task.title === "History seed");
+    for (let i = 0; i < 150; i++) {
+      const number = String(i).padStart(4, "0");
+      tables.tasks.push({
+        ...seed, id: `00000000-0000-4000-8000-00000000${number}`, title: `History ${number}`, completed: true,
+        updated_at: new Date(Date.UTC(2020, 0, 1) - i * 1_000).toISOString(),
+      });
+    }
+    localStorage.setItem("rq_demo_tables_v1", JSON.stringify(tables));
+  });
+  await page.goto("/tasks/00000000-0000-4000-8000-000000000149");
+  await expect(card(page, "History 0149")).toBeInViewport();
+  await expect(page.getByText(/^Overall: \d+ open, at least \d+ completed$/)).toBeVisible();
+
+  const older = page.getByRole("button", { name: "Load older completed tasks" });
+  await older.press("Enter");
+  await expect(page.getByRole("button", { name: "All older items loaded" })).toBeFocused();
+  await expect(page.getByText(/^Overall: 15\d of \d+ tasks completed$/)).toBeVisible();
+});

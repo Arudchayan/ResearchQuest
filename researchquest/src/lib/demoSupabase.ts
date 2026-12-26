@@ -1595,8 +1595,10 @@ export const demoSupabase = {
         const trimmed = typeof value === "string" ? value.trim() : "";
         return trimmed ? trimmed : null;
       };
-      const noteIds = (args.p_linked_note_ids ?? []) as string[];
-      const paperIds = (args.p_linked_paper_ids ?? []) as string[];
+      // Like the live function: null keeps an existing idea's stored links.
+      const stored = ideas.find((idea) => idea["id"] === args["p_idea_id"]);
+      const noteIds = (args["p_linked_note_ids"] ?? stored?.["linked_note_ids"] ?? []) as string[];
+      const paperIds = (args["p_linked_paper_ids"] ?? stored?.["linked_paper_ids"] ?? []) as string[];
       const annotationsFor = (raw: unknown): Row => {
         const linked = new Set([...noteIds, ...paperIds]);
         const next: Row = {};
@@ -1633,8 +1635,8 @@ export const demoSupabase = {
             title: args.p_title,
             description: args.p_description ?? null,
             stage: args.p_stage,
-            linked_note_ids: args.p_linked_note_ids ?? [],
-            linked_paper_ids: args.p_linked_paper_ids ?? [],
+            linked_note_ids: noteIds,
+            linked_paper_ids: paperIds,
             success_criteria: has("success_criteria") ? text(details.success_criteria) : (existing.success_criteria ?? null),
             falsification_criteria: has("falsification_criteria")
               ? text(details.falsification_criteria)
@@ -1678,7 +1680,12 @@ export const demoSupabase = {
       persistDemoTables();
       return Promise.resolve({ data: created, error: null });
     }
-    return Promise.resolve({ data: null, error: null });
+    // As PostgREST answers for a function it does not have. An empty success
+    // here would hide a feature the demo cannot do.
+    return Promise.resolve({
+      data: null,
+      error: { code: "PGRST202", message: `Could not find the function public.${functionName} in the schema cache` },
+    });
   },
 };
 

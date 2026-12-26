@@ -9,16 +9,19 @@ import {
   DELETION_STORAGE_PREFIX,
 } from "../lib/idbCache";
 import { createLibraryList, type LibraryRow } from "../lib/libraryList";
+import { readOpenTasks } from "../lib/libraryQueries";
 import { afterGap, GAP_AWARE_CHANNEL } from "../lib/realtimeGap";
 import { useLibraryPagingStore } from "../store/libraryPagingStore";
 import { useLibraryStore } from "../store/libraryStore";
 import { useShellStore } from "../store/shellStore";
+import { useTasksStore } from "../store/tasksStore";
 import { activityBounds } from "../utils/activity";
 import { useActivityStore } from "../store/activityStore";
+import { sortTasksByDueDate } from "../utils/taskOrder";
 import { todayKey } from "../utils/time";
-import type { Note, Paper, Idea } from "../types/database";
+import type { Note, Paper, Idea, Task } from "../types/database";
 
-const LIBRARY_RESOURCES = ["notes", "papers", "ideas"] as const;
+const LIBRARY_RESOURCES = ["notes", "papers", "ideas", "tasks"] as const;
 type LibraryResource = (typeof LIBRARY_RESOURCES)[number];
 
 /** Whose reads the shell's sync status describes; outlives a signed-out unmount. */
@@ -56,6 +59,7 @@ export function useDataSync(userId: string | undefined) {
         selectedNote: null, selectedPaper: null, selectedIdea: null,
         notesLoading: false, papersLoading: false, ideasLoading: false,
       });
+      useTasksStore.setState({ tasks: [], selectedTask: null, tasksLoading: false });
       setFocusSessionSecondsToday(0);
       setXpToday(0);
       clearDataSyncErrors();
@@ -90,6 +94,7 @@ export function useDataSync(userId: string | undefined) {
 
     const ownerId = userId;
     const library = useLibraryStore.getState;
+    const tasks = useTasksStore.getState;
     const lists = {
       notes: createLibraryList<Note>({
         table: "notes", ownerId, isActive,
@@ -114,6 +119,16 @@ export function useDataSync(userId: string | undefined) {
         setLoading: setIdeasLoading,
         getSelected: () => library().selectedIdea,
         setSelected: setSelectedIdea,
+      }),
+      tasks: createLibraryList<Task>({
+        table: "tasks", ownerId, isActive,
+        getItems: () => tasks().tasks,
+        setItems: (rows) => tasks().setTasks(sortTasksByDueDate(rows)),
+        setLoading: tasks().setTasksLoading,
+        getSelected: () => tasks().selectedTask,
+        setSelected: tasks().setSelectedTask,
+        // Every open task counts towards what is due, so only completed ones are paged.
+        whole: { read: () => readOpenTasks(ownerId), includes: (task) => !task.completed },
       }),
     };
 
@@ -252,6 +267,7 @@ export function useDataSync(userId: string | undefined) {
       subscribeList("notes", lists.notes),
       subscribeList("papers", lists.papers),
       subscribeList("ideas", lists.ideas),
+      subscribeList("tasks", lists.tasks),
     ];
 
     const refetchFocus = debounceRealtimeRefetch(fetchFocusSessionsToday);

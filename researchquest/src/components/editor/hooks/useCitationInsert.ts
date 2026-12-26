@@ -2,8 +2,7 @@ import { useCallback, type MutableRefObject, type RefObject } from "react";
 import type { EditorView } from "@codemirror/view";
 import { NOTE_BODY_MAX_LENGTH } from "../../../hooks/useNotes";
 import { useAppStore } from "../../../store/appStore";
-import { appendUniqueId } from "../../../utils/collections";
-import type { Note, Paper } from "../../../types/database";
+import type { Paper } from "../../../types/database";
 import type { useFormatting } from "./useFormatting";
 
 interface CitationInsertOptions {
@@ -11,14 +10,14 @@ interface CitationInsertOptions {
   readonly pendingClips: RefObject<Array<{ noteId: string; paperId: string; clip: string }>>;
   readonly handleCitationSelect: ReturnType<typeof useFormatting>["handleCitationSelect"];
   readonly setCitationPickerOpen: (open: boolean) => void;
-  readonly updateNote: (noteId: string, updates: Partial<Note>) => Promise<boolean>;
+  readonly setPaperLinked: (noteId: string, paperId: string, linked: boolean) => Promise<boolean>;
 }
 
 /**
  * Puts a picked citation or evidence clip into the note and links its paper.
  * A clip is linked by the save that stores it, so it is only queued here.
  */
-export function useCitationInsert({ editorViewRef, pendingClips, handleCitationSelect, setCitationPickerOpen, updateNote }: CitationInsertOptions) {
+export function useCitationInsert({ editorViewRef, pendingClips, handleCitationSelect, setCitationPickerOpen, setPaperLinked }: CitationInsertOptions) {
   return useCallback(
     (citation: string, paper: Paper, append?: boolean, replaceSelection?: boolean) => {
       const note = useAppStore.getState().selectedNote;
@@ -32,11 +31,8 @@ export function useCitationInsert({ editorViewRef, pendingClips, handleCitationS
         return true;
       }
       handleCitationSelect(citation, setCitationPickerOpen, false, replaceSelection);
-      if (!note) return;
-      const { next, changed } = appendUniqueId(note.linked_entity_ids, paper.id);
-      if (!changed) return;
-      void updateNote(note.id, { linked_entity_ids: next });
+      if (note && !note.linked_entity_ids?.includes(paper.id)) void setPaperLinked(note.id, paper.id, true);
     },
-    [editorViewRef, pendingClips, handleCitationSelect, setCitationPickerOpen, updateNote],
+    [editorViewRef, pendingClips, handleCitationSelect, setCitationPickerOpen, setPaperLinked],
   );
 }

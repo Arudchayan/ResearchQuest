@@ -1,5 +1,4 @@
 import { ReadTimeoutError, RowContractError, type ListResource } from "./boundedRead";
-import { isRateLimitError } from "./rateLimitRetry";
 import type { ResourceErrorKind } from "../store/shellStore";
 
 /** Classify a failed list read from its status and code, never from text shown to the user. */
@@ -9,7 +8,7 @@ export function classifyReadError(error: unknown): ResourceErrorKind {
   const text = typeof message === "string" ? message : "";
   if (status === 401 || /^PGRST30[1-3]$/.test(String(code)) || /\bjwt\b/i.test(text)) return "auth";
   if (status === 403 || code === "42501") return "forbidden";
-  if (isRateLimitError(error)) return "busy";
+  if (status === 429 || /rate limit|too many requests/i.test(text)) return "busy";
   if (!navigator.onLine) return "offline";
   if (error instanceof ReadTimeoutError) return "timeout";
   return status === 0 || /fetch|network/i.test(text) ? "network" : "unknown";

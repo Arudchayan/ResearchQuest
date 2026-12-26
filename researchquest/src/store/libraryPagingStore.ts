@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { LibraryResource } from "../lib/apiGateway";
+import type { LibraryResource } from "../lib/libraryQueries";
 
 type LibraryPageControl = {
   loadOlder: () => Promise<void>;
@@ -19,3 +19,7 @@ export const useLibraryPagingStore = create<LibraryPagingState>((set) => ({
   setPage: (table, page) => set((state) => ({ pages: { ...state.pages, [table]: page } })),
   resetPages: () => set({ pages: {} }),
 }));
+
+/** True while older rows of a list have not been loaded, so its length is not a total. */
+export const useHasOlder = (table: LibraryResource) =>
+  useLibraryPagingStore((state) => state.pages[table]?.done === false);

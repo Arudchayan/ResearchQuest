@@ -22,7 +22,7 @@ export interface IdeaMoveNotice {
 
 export function useIdeaBoardActions(userId: string | undefined) {
   const { createIdea, updateIdea, deleteIdea, restoreIdea } = useIdeas(userId);
-  const { createTask } = useTasks(userId, { owner: false });
+  const { createTask } = useTasks(userId);
   const promotion = useIdeaTaskPromotion(createTask, updateIdea);
   const [updatingIdeaId, setUpdatingIdeaId] = useState<string | null>(null);
   const [ideaToDelete, setIdeaToDelete] = useState<Idea | null>(null);

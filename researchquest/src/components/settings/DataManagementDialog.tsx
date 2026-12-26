@@ -32,7 +32,7 @@ import { countLabel, ENTITY_KEYS, labels, type Counts, type EntityKey, type Sele
 
 const tableForEntity = (key: (typeof ENTITY_KEYS)[number]) => key === "researchGoals" ? "research_goals" as const : key;
 /** Library tables the app loads a page at a time (older rows on demand). */
-const PAGED_KEYS = ["notes", "papers", "ideas"] as const;
+const PAGED_KEYS = ["notes", "papers", "ideas", "tasks"] as const;
 type PagedKey = (typeof PAGED_KEYS)[number];
 type ImportCounts = Record<EntityKey, number>;
 
@@ -215,7 +215,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const connectionCount = useConnectionCount(open && activeTab === "export", user?.id);
   const knownGoalCount = goalCount?.owner === user?.id ? goalCount?.count : undefined;
   const pagedCount = (key: PagedKey, loaded: number) => serverCounts[key] ?? (partialTables.includes(key) ? null : loaded);
-  const exportCounts: Counts = { notes: pagedCount("notes", notes.length), papers: pagedCount("papers", papers.length), ideas: pagedCount("ideas", ideas.length), tasks: tasks.length, topics: Object.keys(topics).length, researchGoals: knownGoalCount ?? null };
+  const exportCounts: Counts = { notes: pagedCount("notes", notes.length), papers: pagedCount("papers", papers.length), ideas: pagedCount("ideas", ideas.length), tasks: pagedCount("tasks", tasks.length), topics: Object.keys(topics).length, researchGoals: knownGoalCount ?? null };
   const importCounts: ImportCounts = backup ? Object.fromEntries(ENTITY_KEYS.map((key) => [key, (backup[key] ?? []).length])) as ImportCounts : EMPTY_COUNTS;
   const selectedRecords = ENTITY_KEYS.reduce((total, key) => total + (importSelection[key] ? importCounts[key] : 0), 0);
   const counts = conflictPreview?.ownerId === user?.id ? conflictPreview?.counts ?? {} : {};

@@ -337,6 +337,17 @@ describe("mergeRealtimeFeedItem", () => {
     expect(duped.items[0]?.title).toBe("Newer paper (retry)");
   });
 
+  it("reads the list again when an event leaves out a large unchanged value", () => {
+    const event: Partial<FeedItem> = { ...existing, pinned_at: "2026-09-27T12:00:00.000Z" };
+    delete event.summary;
+    const result = mergeRealtimeFeedItem([existing], {
+      eventType: "UPDATE",
+      new: event as FeedItem,
+      old: null,
+    }, { type: "all", status: "new", userId: "user-1" });
+    expect(result).toEqual({ items: [existing], refetch: true });
+  });
+
   it("ignores inserts that do not match the active filters", () => {
     const job = createFeedItem({ id: "job-1", type: "job", title: "Hiring" });
     const result = mergeRealtimeFeedItem([existing], {
