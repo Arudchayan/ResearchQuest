@@ -21,6 +21,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
 import { FeedFilterBar } from "./FeedFilterBar";
 import { FeedItemCard } from "./FeedItemCard";
+import { FeedShortlistExport, useFeedShortlist } from "./FeedShortlistExport";
 import { FeedLeadForm } from "./FeedLeadForm";
 import { FeedPromotionDialog } from "./FeedPromotionDialog";
 import { FeedSourcesPanel } from "./FeedSourcesPanel";
@@ -257,10 +258,17 @@ export function FeedsView() {
     loadOlder: loadOlderFeedItems,
   });
 
+  const shortlistBlocked = !userId || !loaded || loading || pending || Boolean(error) || archiving || items.some(item => isItemBusy(item.id)) || isInvalidDateRange(applied);
+  const shortlist = useFeedShortlist({
+    owner: userId, filters: applied, items, sources: feedSources.sources, sourcesLoaded,
+    blocked: shortlistBlocked, loadingOlder,
+  });
+  const refresh = () => { shortlist.clear(); void refreshFeedItems(); };
+
   const leadCapture = useFeedLeadCapture(
     userId,
     feedSources.sources.map((candidate) => candidate.id),
-    () => void refreshFeedItems(),
+    refresh,
   );
 
   const { promotion, requestPromotion, confirmPromotion, cancelPromotion } =
@@ -301,7 +309,7 @@ export function FeedsView() {
               onToggleAddLead={() => leadCapture.setOpen((open) => !open)}
               showingSources={showingSources}
               onToggleSources={() => setShowingSources((open) => !open)}
-              onRefresh={() => void refreshFeedItems()}
+              onRefresh={refresh}
             />
           }
         />
@@ -336,8 +344,8 @@ export function FeedsView() {
           counts={counts}
           sources={feedSources.sources}
           triage={triage}
-          onChange={change}
-          onReset={reset}
+          onChange={patch => { shortlist.clear(); change(patch); }}
+          onReset={() => { shortlist.clear(); reset(); }}
         />
 
         <section aria-label="Feed items">
@@ -352,6 +360,8 @@ export function FeedsView() {
             archiving={archiving}
           />
 
+          <FeedShortlistExport shortlist={shortlist} filters={applied} />
+
           {loading ? (
             <div className="space-y-3" role="status" aria-live="polite">
               {[0, 1, 2].map((index) => (
@@ -364,7 +374,7 @@ export function FeedsView() {
               <div data-feed-end={hasMore ? undefined : true} tabIndex={-1}>
                 <FeedsInboxEmpty
                   filtersNarrowed={!isUnfiltered(applied)}
-                  onShowAll={() => change(UNFILTERED)}
+                  onShowAll={() => { shortlist.clear(); change(UNFILTERED); }}
                 />
               </div>
               {footer}
@@ -377,6 +387,7 @@ export function FeedsView() {
                   item={item}
                   compact={compactCards}
                   actionItemId={isItemBusy(item.id) ? item.id : null}
+                  shortlist={{ selected: shortlist.selectedIds.has(item.id), disabled: shortlistBlocked || loadingOlder || item.user_id !== userId || isItemBusy(item.id), onToggle: () => shortlist.toggle(item.id) }}
                   sourceAttribution={feedSourceAttribution(
                     item.source_id,
                     feedSources.sources,
