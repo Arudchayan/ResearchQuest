@@ -1,9 +1,7 @@
 import { useCallback } from "react";
 import { toast } from "sonner";
-import { selectLibraryRows } from "../lib/apiGateway";
 import { cacheKeyForList, writeListCache } from "../lib/idbCache";
 import { XP_REWARDS } from "../utils/gamification";
-import { preferNewerByUpdatedAt } from "../utils/collections";
 import { useEntityCrud, type AppStoreState } from "./useEntityCrud";
 import { useAppStore } from "../store/appStore";
 import type { Note } from "../types/database";
@@ -54,16 +52,7 @@ export function useNotes(userId: string | undefined) {
       setError(message);
       toast.error(message, toastOptions);
     },
-    onSnapshotMissing: async (setError) => {
-      if (!userId) return;
-      const { data, error } = await selectLibraryRows("notes", userId);
-      if (error) {
-        setError(error.message);
-      } else {
-        const state = useAppStore.getState();
-        state.setNotes(preferNewerByUpdatedAt(data ?? [], state.notes));
-      }
-    },
+    onSnapshotMissing: () => useAppStore.getState().retryDataSync("notes"),
     prepareCreate: (noteData, uid, fail) => {
       if (noteData.markdown_body === undefined) {
         fail("Note content is required");

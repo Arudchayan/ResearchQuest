@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { LibraryResource } from "../lib/apiGateway";
+import type { LibraryResource } from "../lib/libraryQueries";
 
 export interface UnavailableRouteItem {
   readonly resource: LibraryResource;

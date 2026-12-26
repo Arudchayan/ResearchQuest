@@ -209,7 +209,7 @@ describe("Today completion receipts", () => {
       vi.setSystemTime(new Date(2026, 5, 8, 23, 59));
       startPlan();
       const release = heldUpdates();
-      const { result } = renderHook(() => useTasks("user-1", { owner: false }));
+      const { result } = renderHook(() => useTasks("user-1"));
       let completion!: Promise<boolean>;
       act(() => { completion = result.current.completeTask(task.id); });
       expect(useAppStore.getState().tasks[0]?.completed).toBe(true);
@@ -232,7 +232,7 @@ describe("Today completion receipts", () => {
     useTodayPlanStore.getState().recordCompletion(initial, true, todayKey());
     expect(history().map(({ id }) => id)).toEqual([task.id]);
     const release = heldUpdates();
-    const { result } = renderHook(() => useTasks("user-1", { owner: false }));
+    const { result } = renderHook(() => useTasks("user-1"));
     let reopen!: Promise<boolean>, complete!: Promise<boolean>;
     act(() => { reopen = result.current.completeTask(task.id); });
     expect(useAppStore.getState().tasks[0]?.completed).toBe(false);

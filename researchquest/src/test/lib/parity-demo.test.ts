@@ -3,7 +3,7 @@
  *
  * Contract tests asserting the demo client exposes the same surface the
  * live app uses through the gateway layer (`GATEWAY_SURFACE` in
- * lib/apiGateway.ts): list reads per resource, the `global_search` RPC the
+ * lib/libraryQueries.ts): list reads per resource, the `global_search` RPC the
  * server-search path calls, the `save_idea_with_links` transaction RPC, and
  * the `fetch-paper` / `deep-research` edge functions.
  *
@@ -13,7 +13,7 @@
 import { describe, expect, it } from "vitest";
 import { demoSupabase } from "../../lib/demoSupabase";
 import { DEMO_USER_ID } from "../../lib/demoData";
-import { GATEWAY_SURFACE } from "../../lib/apiGateway";
+import { GATEWAY_SURFACE } from "../../lib/libraryQueries";
 import { MILESTONE_COLUMNS, PROJECT_COLUMNS } from "../../lib/researchProjects";
 import { QUEST_SELECT, TOPIC_SELECT } from "../../hooks/useTopics";
 

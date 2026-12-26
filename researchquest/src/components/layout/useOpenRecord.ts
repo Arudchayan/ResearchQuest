@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { selectLibraryItem } from "../../lib/apiGateway";
+import { selectLibraryItem } from "../../lib/libraryQueries";
 import { navigateToView, pathForView } from "../../lib/softNavigation";
 import { resolveViewedEntity } from "../../lib/viewedEntity";
 import { useAppStore } from "../../store/appStore";

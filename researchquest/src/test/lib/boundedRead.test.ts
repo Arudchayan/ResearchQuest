@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GatewayError, listViaGateway, listWithGatewayFallback } from "../../lib/apiGateway";
 import {
   checkRows, isValidRow, LIST_READ_TIMEOUT_MS, ReadTimeoutError, RowContractError, withDeadline,
 } from "../../lib/boundedRead";
@@ -25,31 +24,12 @@ describe("bounded reads", () => {
     expect(await outcome).toBeInstanceOf(ReadTimeoutError);
     expect(signal?.aborted).toBe(true);
   });
-
-  it("falls back to the direct read when the gateway never answers", async () => {
-    vi.useFakeTimers();
-    const fetchFn = vi.fn(() => new Promise<Response>(() => {}));
-    const read = listWithGatewayFallback(
-      "papers", { baseUrl: "https://local.invalid", accessToken: null, fetchFn }, async () => [paper],
-    );
-    await vi.advanceTimersByTimeAsync(LIST_READ_TIMEOUT_MS);
-    await expect(read).resolves.toEqual({ data: [paper], source: "direct" });
-  });
 });
 
 describe("row contract", () => {
-  const respond = (data: unknown[]) => vi.fn(async () => new Response(JSON.stringify({ data })));
-
-  it("accepts unknown columns and missing newer ones", async () => {
+  it("accepts unknown columns and missing newer ones", () => {
     const rows = [paper, { id: "p2", title: "Older database" }];
-    await expect(listViaGateway("papers", { baseUrl: "https://local.invalid", accessToken: null, fetchFn: respond(rows) }))
-      .resolves.toEqual({ data: rows });
-  });
-
-  it("rejects a successful response holding an object without an ID", async () => {
-    await expect(listViaGateway("papers", {
-      baseUrl: "https://local.invalid", accessToken: null, fetchFn: respond([paper, { title: "No ID" }]),
-    })).rejects.toBeInstanceOf(GatewayError);
+    expect(checkRows("papers", rows)).toEqual(rows);
   });
 
   it("keeps the usable rows of a rejected read apart from the bad ones", () => {
@@ -70,10 +50,11 @@ describe("read failure categories", () => {
   it.each([
     [{ message: "TypeError: Failed to fetch", code: "" }, "network"],
     [new ReadTimeoutError(), "timeout"],
-    [new GatewayError("x", { status: 401, code: "UNAUTHORIZED" }), "auth"],
+    [{ status: 401, message: "x" }, "auth"],
     [{ code: "PGRST301", message: "x" }, "auth"],
     [{ code: "42501", message: "permission denied for table notes" }, "forbidden"],
-    [new GatewayError("x", { status: 429, code: "RATE_LIMITED" }), "busy"],
+    [{ status: 429, message: "x" }, "busy"],
+    [{ message: "Rate limit exceeded" }, "busy"],
     [new RowContractError([]), "contract"],
     [{ code: "XX000", message: "secret internals" }, "unknown"],
   ])("classifies %o as %s", (error, kind) => {

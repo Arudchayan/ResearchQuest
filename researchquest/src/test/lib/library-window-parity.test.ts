@@ -4,7 +4,7 @@ import {
   listWithGatewayFallback,
   selectLibraryRows,
   type GatewayListResource,
-} from "../../lib/apiGateway";
+} from "../../lib/libraryQueries";
 
 const directFrom = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/supabase", () => ({

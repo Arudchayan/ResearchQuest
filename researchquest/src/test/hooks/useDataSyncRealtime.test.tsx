@@ -4,6 +4,7 @@ import { useDataSync } from "../../hooks/useDataSync";
 import { useNotes } from "../../hooks/useNotes";
 import { usePapers } from "../../hooks/usePapers";
 import { clearListCache } from "../../lib/idbCache";
+import { compareNewestLibraryRows } from "../../lib/libraryContinuation";
 import { useAppStore, useShellStore } from "../../store/appStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { mockSupabaseClient } from "../mocks/supabase";
@@ -18,10 +19,10 @@ vi.mock("../../utils/gamification", async (original) => ({
 }));
 
 type Row = { id: string; user_id: string; title: string; updated_at: string };
-type Table = "notes" | "papers" | "ideas";
+type Table = "notes" | "papers" | "ideas" | "tasks";
 type Result = { data: unknown; error: { message: string; code?: string } | null };
 
-const TABLES = ["notes", "papers", "ideas"] as const;
+const TABLES = ["notes", "papers", "ideas", "tasks"] as const;
 const REVISION = {
   old: "2026-01-01T00:00:00.000100+00:00",
   // Same millisecond as `old`: only a microsecond comparison can order them.
@@ -45,13 +46,17 @@ let updates: Promise<Result>[];
 function builder(table: string) {
   let kind: "first" | "older" | "item" = "first";
   let updating = false;
+  // Tasks take a second, paged read of completed rows; the queued replies are for open ones.
+  let completedTasks = false;
   const run = () => {
     if (updating) return updates.shift() ?? { data: null, error: { message: "Unexpected update" } };
+    if (completedTasks) return { data: [], error: null };
     reads.push({ table, kind });
     return replies[table]?.shift() ?? { data: kind === "item" ? null : [], error: null };
   };
   const chain: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "gte", "lte", "order", "range", "limit"]) chain[method] = () => chain;
+  for (const method of ["select", "gte", "lte", "order", "range", "limit"]) chain[method] = () => chain;
+  chain.eq = (column: string, value: unknown) => { completedTasks ||= column === "completed" && value === true; return chain; };
   chain.or = () => { kind = "older"; return chain; };
   chain.update = () => { updating = true; return chain; };
   chain.maybeSingle = () => { kind = "item"; return Promise.resolve(run()); };
@@ -74,13 +79,14 @@ const emit = (table: Table, eventType: string, value: Row, user?: string) => act
   channel(table, user).event(eventType === "DELETE" ? { eventType, old: { id: value.id }, new: {} } : { eventType, new: value }));
 
 const state = () => useAppStore.getState();
-const rows = (table: Table) => state()[table] as unknown as Row[];
+/** Newest first. Tasks are shown by due date instead; these tests are about which rows are there. */
+const rows = (table: Table) => ([...state()[table]] as unknown as Row[]).sort(compareNewestLibraryRows);
 const ids = (table: Table) => rows(table).map((item) => item.id);
 const readsOf = (table: Table) => reads.filter((read) => read.table === table).map((read) => read.kind);
 const ok = (data: unknown): Result => ({ data, error: null });
 
 const settled = () => waitFor(() => {
-  expect([state().notesLoading, state().papersLoading, state().ideasLoading]).toEqual([false, false, false]);
+  expect([state().notesLoading, state().papersLoading, state().ideasLoading, state().tasksLoading]).toEqual([false, false, false, false]);
 });
 async function start(initial: Partial<Record<Table, Row[]>> = {}) {
   for (const [table, data] of Object.entries(initial)) replies[table] = [ok(data)];
@@ -116,18 +122,19 @@ beforeEach(async () => {
     return api;
   }) as never);
   useAppStore.setState({
-    notes: [], papers: [], ideas: [], selectedNote: null, selectedPaper: null, selectedIdea: null,
-    notesLoading: false, papersLoading: false, ideasLoading: false,
-    dataSyncErrors: { notes: null, papers: null, ideas: null },
+    notes: [], papers: [], ideas: [], tasks: [],
+    selectedNote: null, selectedPaper: null, selectedIdea: null, selectedTask: null,
+    notesLoading: false, papersLoading: false, ideasLoading: false, tasksLoading: false,
+    dataSyncErrors: { notes: null, papers: null, ideas: null, tasks: null },
   });
 });
 afterEach(() => { vi.useRealTimers(); });
 
 const select = (table: Table, value: Row) => act(() => useAppStore.setState({
-  [{ notes: "selectedNote", papers: "selectedPaper", ideas: "selectedIdea" }[table]]: value,
+  [{ notes: "selectedNote", papers: "selectedPaper", ideas: "selectedIdea", tasks: "selectedTask" }[table]]: value,
 } as never));
 const selectedOf = (table: Table) => ({
-  notes: state().selectedNote, papers: state().selectedPaper, ideas: state().selectedIdea,
+  notes: state().selectedNote, papers: state().selectedPaper, ideas: state().selectedIdea, tasks: state().selectedTask,
 })[table];
 
 describe("connection gaps (#938)", () => {
@@ -143,7 +150,7 @@ describe("connection gaps (#938)", () => {
     await waitFor(() => expect(ids(table)).toEqual(["kept"]));
     await act(() => vi.advanceTimersByTimeAsync(5_000));
     expect(reads).toEqual([{ table, kind: "first" }]);
-    // The note editor may hold an unsaved draft, so only papers and ideas close.
+    // The note editor may hold an unsaved draft, so it stays open.
     expect(selectedOf(table)?.id).toBe(table === "notes" ? "removed" : undefined);
   });
 
