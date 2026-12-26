@@ -73,10 +73,10 @@ function iso(daysAgo: number, hour = 9, minute = 0): string {
   date.setHours(hour, minute, 0, 0);
   if (daysAgo !== 0) return date.toISOString();
   // A seeded revision must never be in the future: the reader's edit would
-  // then look older than the copy it replaced. Before noon, today's times are
+  // then look older than the copy it replaced. Early in the day, today's times are
   // squeezed into the hours already passed, which keeps their order.
   const midnight = new Date().setHours(0, 0, 0, 0);
-  const elapsed = Math.min(1, (Date.now() - midnight) / (date.setHours(12, 0, 0, 0) - midnight));
+  const elapsed = Math.min(1, (Date.now() - midnight) / (date.setHours(13, 0, 0, 0) - midnight));
   date.setHours(hour, minute, 0, 0);
   return new Date(midnight + (date.getTime() - midnight) * elapsed).toISOString();
 }
@@ -773,7 +773,7 @@ export function buildDemoTables(): TableMap {
     summary: index === 0 ? "Read and annotated two evaluation papers." : undefined,
     xp_earned: [45, 20, 35, 55, 15, 30, 25][index],
     streak_count: STREAK_DAYS - index,
-    created_at: iso(index, 20, 0),
+    created_at: iso(index, 8),
   }));
 
   const userProfile: Row = {
