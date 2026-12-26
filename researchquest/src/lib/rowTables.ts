@@ -55,7 +55,6 @@ async function doiTaken(id: string, fields: Fields, userId: string) {
 export const PAPERS: RowTable<Paper> = {
   name: "papers",
   label: "paper",
-  returns: "*",
   read: (id) => find(id, library().selectedPaper, library().papers),
   show: (paper) => useLibraryStore.setState(({ papers, selectedPaper }) => ({
     papers: replace(paper, papers, sortByUpdatedAt),
@@ -95,7 +94,6 @@ function stageEvent(idea: Idea, stage: Idea["stage"], reason: unknown): IdeaStag
 export const IDEAS: RowTable<Idea> = {
   name: "ideas",
   label: "idea",
-  returns: "*",
   read: (id) => find(id, library().selectedIdea, library().ideas),
   show: (idea) => useLibraryStore.setState(({ ideas, selectedIdea }) => ({
     ideas: replace(idea, ideas, sortByUpdatedAt),

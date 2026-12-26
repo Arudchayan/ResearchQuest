@@ -56,8 +56,6 @@ export interface RowTable<T extends StoredRow> {
   refuse?: (id: string, fields: Fields, userId: string, stored: T) => Promise<RowError | null>;
   /** Wraps the request, for databases that lack some columns. */
   write?: (id: string, fields: Fields, send: (fields: Fields) => PromiseLike<Reply>) => PromiseLike<Reply>;
-  /** Columns to return when the server fills some in; default only the revision. */
-  returns?: "*";
 }
 
 /** An edit that was not written and is kept until the user settles it. */
@@ -310,7 +308,9 @@ function writeAt(entry: Entry, userId: string, values: Fields, revision: string 
   const send = (fields: Fields): PromiseLike<Reply> => {
     const update = supabase.from(table.name).update(fields).eq("id", id).eq("user_id", userId);
     return (revision === null ? update.is("updated_at", null) : update.eq("updated_at", revision))
-      .select(table.returns ?? "id,updated_at");
+      // The whole row: a new revision shown over an older copy would let the
+      // next save pass its check and undo whatever that copy had missed.
+      .select();
   };
   return ask(table.write ? table.write(id, values, send) : send(values));
 }

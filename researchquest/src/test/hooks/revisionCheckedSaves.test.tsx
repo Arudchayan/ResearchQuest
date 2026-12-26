@@ -347,6 +347,38 @@ describe("a tab that missed another device's edit", () => {
   });
 });
 
+describe("after a save that did not send the text", () => {
+  const step = (id: string) => ({ id, title: id, done: false });
+
+  it.each([["another device had just changed it", false], ["the copy on screen had missed a change", true]])(
+    "keeps a note's text when %s", async (_case, unseen) => {
+      const { result } = renderHook(() => useNotes("user-1"));
+      const theirs = database.edit("notes", "n", { markdown_body: "Theirs" });
+      if (unseen) act(() => useAppStore.setState({ notes: [{ ...structuredClone(NOTE), updated_at: theirs.updated_at } as never] }));
+      await act(async () => { await result.current.updateNote("n", { title: "Mine" }); });
+      expect(state().notes[0]).toMatchObject({ title: "Mine", markdown_body: "Theirs" });
+
+      // An editor that opened before the change still holds the older text.
+      await act(async () => { await result.current.saveNote("n", { markdown_body: "Body and more" }, undefined, { markdown_body: "Body #kept" }); });
+      expect(database.row("notes", "n")).toMatchObject({ title: "Mine", markdown_body: "Theirs" });
+      expect(openClash("notes", "n")).toMatchObject({ mine: { markdown_body: "Body and more" } });
+    });
+
+  it.each([["another device had just changed it", false], ["the copy on screen had missed a change", true]])(
+    "keeps a task's checklist when %s", async (_case, unseen) => {
+      const { result } = renderHook(() => useTasks("user-1", { owner: false }));
+      const theirs = database.edit("tasks", "t", { subtasks: [step("theirs")] });
+      if (unseen) act(() => useAppStore.setState({ tasks: [{ ...structuredClone(TASK), updated_at: theirs.updated_at } as never] }));
+      await act(async () => { await result.current.updateTask("t", { priority: "high" }); });
+      expect(state().tasks[0]).toMatchObject({ priority: "high", subtasks: [step("theirs")] });
+
+      await act(async () => {
+        expect(await result.current.saveTaskEdit(structuredClone(TASK) as never, { subtasks: [step("mine")] })).toBe("conflict");
+      });
+      expect(database.row("tasks", "t")!.subtasks).toEqual([step("theirs")]);
+    });
+});
+
 type Removal = { remove: (id: string) => Promise<unknown>; restore: (row: never) => Promise<unknown> };
 const REMOVALS: [string, string, string, () => Removal][] = [
   ["notes", "n", "markdown_body", () => { const { deleteNote: remove, restoreNote: restore } = useNotes("user-1"); return { remove, restore }; }],
