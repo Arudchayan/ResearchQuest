@@ -358,6 +358,20 @@ html {
   }
 }
 
+/* The current nav item and the open row. The bar is a border because high-contrast modes drop fills. */
+@utility current-fill {
+  position: relative;
+  background-color: var(--primary-50);
+  color: var(--text-primary);
+  &::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    border-left: 3px solid var(--primary-500);
+  }
+}
+
 /* Text set for reading rather than operating: abstracts, quotations, long descriptions. */
 @utility reading {
   font-family: var(--font-serif);

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useRef, useState, useCallback } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogActions, DialogContent } from "@/components/ui/Dialog";
@@ -36,17 +36,10 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
-  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
   const recovering = useDismissDuringRouteRecovery(isOpen, onClose);
   const recoveryRef = useRef(recovering);
   recoveryRef.current = recovering;
   const visible = isOpen && !recovering;
-
-  useEffect(() => {
-    if (visible) {
-      previouslyFocusedRef.current = document.activeElement as HTMLElement;
-    }
-  }, [visible]);
 
   const handleConfirm = () => {
     if (!recoveryRef.current && !isLoading && !disableConfirm) {
@@ -81,9 +74,7 @@ export function ConfirmDialog({
             }
             return;
           }
-          if (onCloseAutoFocus) { onCloseAutoFocus(event); return; }
-          event.preventDefault();
-          previouslyFocusedRef.current?.focus();
+          onCloseAutoFocus?.(event);
         }}
       >
         {supplementalAction}

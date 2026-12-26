@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import type { ReactNode, FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -32,13 +32,6 @@ export function FormDialog({
   isSubmitDisabled = false,
 }: FormDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
-  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    if (isOpen) {
-      previouslyFocusedRef.current = document.activeElement as HTMLElement;
-    }
-  }, [isOpen]);
 
   return (
     <Dialog
@@ -67,10 +60,7 @@ export function FormDialog({
             )
             ?.focus();
         }}
-        onCloseAutoFocus={onCloseAutoFocus ?? ((event) => {
-          event.preventDefault();
-          previouslyFocusedRef.current?.focus({ preventScroll: true });
-        })}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         <form onSubmit={onSubmit}>
           <div className="space-y-4">{children}</div>

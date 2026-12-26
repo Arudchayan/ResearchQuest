@@ -25,15 +25,19 @@ export interface DialogContentProps
 /**
  * The window every modal uses: a title, a close button, a scrolling body.
  * End the body with <DialogActions>. It stays inside the visual viewport, so a
- * phone keyboard never covers the actions.
+ * phone keyboard never covers the actions, and hands focus back to whatever
+ * opened it. If that is gone by then, prevent `onCloseAutoFocus` and call
+ * focusRecord().
  */
 export const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ title, description, size = "sm", stacked, busy, className, children, ...props }, forwarded) => {
+>(({ title, description, size = "sm", stacked, busy, className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }, forwarded) => {
   const layer = stacked ? "z-modal-stacked" : "z-modal";
   const [node, setNode] = React.useState<HTMLDivElement | null>(null);
   React.useImperativeHandle(forwarded, () => node as HTMLDivElement, [node]);
+
+  const opener = React.useRef<Element | null>(null);
 
   // A phone keyboard shrinks the visual viewport without changing dvh.
   React.useEffect(() => {
@@ -65,6 +69,16 @@ export const DialogContent = React.forwardRef<
           WIDTH[size],
           className,
         )}
+        onOpenAutoFocus={(event) => {
+          opener.current = document.activeElement;
+          onOpenAutoFocus?.(event);
+        }}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event);
+          if (event.defaultPrevented) return;
+          event.preventDefault();
+          if (opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
+        }}
         {...props}
       >
         <div className="flex items-start gap-4 px-6 pt-4">
