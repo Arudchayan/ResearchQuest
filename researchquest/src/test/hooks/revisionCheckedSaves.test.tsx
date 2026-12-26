@@ -331,3 +331,87 @@ describe("edits the server could not be asked to store", () => {
     expect([waitingSaves(), unsettledCount("user-1")]).toEqual([0, 0]);
   });
 });
+
+describe("a tab that missed another device's edit", () => {
+  it("sends only the review date it set, not its older copy of the idea", async () => {
+    const { result } = renderHook(() => useIdeas("user-1"));
+    const history = [{ from: "Seed", to: "Supported", at: "2026-12-05T00:00:00Z" }];
+    database.edit("ideas", "i", { title: "Renamed", description: "Theirs", stage: "Supported", stage_history: history });
+    await act(async () => {
+      expect(await result.current.updateIdea("i", { next_review_date: "2027-02-01" }, "Seed")).toBe(true);
+    });
+    expect(database.row("ideas", "i")).toMatchObject({
+      title: "Renamed", description: "Theirs", stage: "Supported", stage_history: history, next_review_date: "2027-02-01",
+    });
+    expect(state().ideas[0]).toMatchObject({ title: "Renamed", description: "Theirs", stage: "Supported" });
+  });
+});
+
+type Removal = { remove: (id: string) => Promise<unknown>; restore: (row: never) => Promise<unknown> };
+const REMOVALS: [string, string, string, () => Removal][] = [
+  ["notes", "n", "markdown_body", () => { const { deleteNote: remove, restoreNote: restore } = useNotes("user-1"); return { remove, restore }; }],
+  ["papers", "p", "abstract", () => { const { deletePaper: remove, restorePaper: restore } = usePapers("user-1"); return { remove, restore }; }],
+  ["ideas", "i", "description", () => { const { deleteIdea: remove, restoreIdea: restore } = useIdeas("user-1"); return { remove, restore }; }],
+  ["tasks", "t", "description", () => { const { deleteTask: remove, restoreTask: restore } = useTasks("user-1", { owner: false }); return { remove, restore }; }],
+];
+
+describe.each(REMOVALS)("undoing a delete in %s", (table, id, text, hook) => {
+  const shown = () => (state()[table as "notes"] as unknown as Row[]).find((row) => row.id === id)!;
+  /** What the delete and Undo buttons do: the view passes the copy it shows. */
+  const deleteAndUndo = async (between = () => {}) => {
+    const { result } = renderHook(hook);
+    const onScreen = shown() as never;
+    await act(async () => { expect(await result.current.remove(id)).toBeTruthy(); });
+    expect(database.row(table, id)).toBeUndefined();
+    between();
+    let restored: unknown;
+    await act(async () => { restored = await result.current.restore(onScreen); });
+    await settle();
+    return restored;
+  };
+
+  it("puts back the row as it was stored, not the copy on screen", async () => {
+    const stored = database.edit(table, id, { [text]: "Theirs", later_column: "Not loaded here" });
+    await deleteAndUndo();
+    expect(database.row(table, id)).toEqual({ ...stored, updated_at: expect.any(String) });
+    expect(shown()[text]).toBe("Theirs");
+  });
+
+  it("puts back an edit that had not been stored yet", async () => {
+    const { result } = renderHook(ENTITIES.find(([name]) => name === table)![4]);
+    database.intercept = ({ kind }) => kind === "update" ? OFFLINE : undefined;
+    await act(async () => { await result.current(id, { [text]: "Mine" }); });
+    await deleteAndUndo(() => { database.intercept = undefined; });
+    expect(database.row(table, id)![text]).toBe("Mine");
+    expect(unsettledCount("user-1")).toBe(0);
+  });
+
+  it("leaves a row that is already back alone", async () => {
+    const restored = await deleteAndUndo(() => { database.tables[table]!.push({ id, user_id: "user-1", [text]: "Restored elsewhere", updated_at: "x" }); });
+    expect(restored).toBeNull();
+    expect(database.row(table, id)![text]).toBe("Restored elsewhere");
+  });
+});
+
+describe("creating a record", () => {
+  it("lists it once when its realtime event arrives before the reply", async () => {
+    const { result } = renderHook(() => useTasks("user-1", { owner: false }));
+    const held = holdRequests(database, ({ kind }) => kind === "insert");
+    let created!: Promise<unknown>;
+    act(() => { created = result.current.createTask({ title: "New" }); });
+    await settle();
+    const row = { ...TASK, ...(database.sent("insert", "tasks")[0]!.values as object), title: "New" };
+    act(() => useAppStore.setState({ tasks: [...state().tasks, row as never] }));
+    database.intercept = undefined;
+    held[0]!();
+    await act(async () => { await created; });
+    expect(state().tasks.filter(({ title }) => title === "New")).toHaveLength(1);
+  });
+
+  it("puts a paper without a status on the reading list", async () => {
+    const { result } = renderHook(() => usePapers("user-1"));
+    await act(async () => { await result.current.createPaper({ title: "New" }); });
+    expect(database.tables.papers!.find(({ title }) => title === "New")).toMatchObject({ status: "To Read" });
+    expect(state().papers.find(({ title }) => title === "New")).toMatchObject({ status: "To Read" });
+  });
+});

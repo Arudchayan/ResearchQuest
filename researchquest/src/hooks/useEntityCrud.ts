@@ -11,7 +11,7 @@ import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import { sameAccount } from "../lib/accountState";
-import { cancelSaves, isFieldPending, saveRow, type RowTable, type SaveOutcome, type SettledSave } from "../lib/rowSaves";
+import { cancelSaves, isFieldPending, resendEdits, saveRow, type Edit, type RowTable, type SaveOutcome, type SettledSave } from "../lib/rowSaves";
 import { awardXP, notifyGamificationResult } from "../utils/gamification";
 import { sortByUpdatedAt } from "../utils/sort";
 import { dedupeById } from "../utils/collections";
@@ -178,10 +178,9 @@ export interface EntityCrudConfig<
     fail: (message: string) => void,
   ) => Partial<T> | PreparedWithWarning<Partial<T>> | null;
 
-  /** Insert/delete/restore primitives. Defaults use `table` against supabase. */
+  /** Insert/delete primitives. Defaults use `table` against supabase. */
   insert?: (payload: Record<string, unknown>) => Promise<CrudResult<T>>;
-  delete?: (id: string) => Promise<{ data?: T | null; error: CrudError | null }>;
-  restore?: (payload: Record<string, unknown>) => Promise<CrudResult<T>>;
+  delete?: (id: string) => Promise<CrudResult<T>>;
 
   /** Ordering applied after optimistic writes. Default `sortByUpdatedAt`. */
   sort?: (items: T[]) => T[];
@@ -269,6 +268,10 @@ export function useEntityCrud<
   // reuses it.
   const pendingCreateRef = useRef(new Map<string, string>());
 
+  // What a delete removed: the stored row, which may hold more than the copy on
+  // screen, and any edits it did not have yet. Undo puts both back.
+  const removedRef = useRef(new Map<string, { row: T; edits: Edit[] }>());
+
   const items = useAppStore(config.items);
   const loading = useAppStore(config.loading);
   const setItemsStore = useAppStore(config.setItems);
@@ -340,26 +343,31 @@ export function useEntityCrud<
   );
 
   const deletePrimitive = useCallback(
-    async (id: string): Promise<{ data?: T | null; error: CrudError | null }> => {
+    async (id: string): Promise<CrudResult<T>> => {
       const cfg = configRef.current;
       const res = await supabase
         .from(cfg.table.name)
         .delete()
         .eq("id", id)
-        .eq("user_id", cfg.userId);
-      return { error: res.error };
+        .eq("user_id", cfg.userId)
+        .select()
+        .maybeSingle();
+      return { data: res.data ?? null, error: res.error };
     },
     [],
   );
 
   const restorePrimitive = useCallback(
     async (payload: Record<string, unknown>): Promise<CrudResult<T>> => {
-      const res = await supabase
-        .from(configRef.current.table.name)
-        .upsert(payload, { onConflict: "id" })
+      const { table, entityLabel } = configRef.current;
+      const { data, error } = await supabase
+        .from(table.name)
+        .upsert(payload, { onConflict: "id", ignoreDuplicates: true })
         .select()
-        .single();
-      return { data: res.data ?? null, error: res.error };
+        .maybeSingle();
+      return { data: data ?? null, error: error ?? (data ? null : {
+        message: `This ${entityLabel.toLowerCase()} already exists. Undo did not replace it.`,
+      }) };
     },
     [],
   );
@@ -548,11 +556,14 @@ export function useEntityCrud<
         }
         return null;
       }
-      cancelSaves(cfg.table.name, id);
+      const edits = cancelSaves(cfg.table.name, id);
       closeSelection(id, "confirmed");
-      const confirmed = "data" in result ? result.data ?? null : deleted ?? null;
-      if (confirmed || deleted) recordBackupChange(cfg.userId);
-      return { data: confirmed };
+      const row = result.data ?? deleted ?? null;
+      if (row) {
+        removedRef.current.set(id, { row, edits });
+        recordBackupChange(cfg.userId);
+      }
+      return { data: row };
     },
     [
       currentItems,
@@ -578,14 +589,15 @@ export function useEntityCrud<
         return null;
       }
 
+      const removed = removedRef.current.get(entity.id);
       const payload = {
-        ...entity,
+        ...(removed?.row ?? entity),
         user_id: cfg.userId,
         // The database stamps the revision; this device's clock may run ahead.
         updated_at: undefined,
       };
       const isSameAccount = sameAccount();
-      const result = await (cfg.restore ?? restorePrimitive)(payload).catch(asFailure);
+      const result = await restorePrimitive(payload).catch(asFailure);
       if (!isSameAccount()) return null;
       if (result.error) {
         handleError("restore", result.error);
@@ -600,6 +612,8 @@ export function useEntityCrud<
           ...fresh.filter((item) => item.id !== restored.id),
         ]),
       );
+      removedRef.current.delete(entity.id);
+      if (removed) resendEdits(cfg.table, removed.edits);
       recordBackupChange(cfg.userId);
       toast.success(`${cfg.entityLabel} restored`);
       return restored;

@@ -241,12 +241,7 @@ describe("usePapers Hook", () => {
 
       // Create a builder that resolves to an error
       const errorBuilder = createMockBuilder({
-        then: ((onFulfilled?: (value: any) => any) => {
-          return Promise.resolve({
-            data: null,
-            error: { message: "Delete failed" },
-          }).then(onFulfilled);
-        }) as any,
+        maybeSingle: vi.fn().mockResolvedValue({ data: null, error: { message: "Delete failed" } }),
       });
 
       mockSupabaseClient.from.mockImplementation(() =>

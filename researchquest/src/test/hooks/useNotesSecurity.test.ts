@@ -149,9 +149,7 @@ describe("useNotes Security", () => {
       const mockBuilder = createMockBuilder();
       const eqSpy = vi.spyOn(mockBuilder, "eq");
       eqSpy.mockReturnValue(mockBuilder);
-      mockBuilder.then = ((onFulfilled?: (value: any) => any) => {
-        return deletePromise.then(onFulfilled);
-      }) as any;
+      mockBuilder.maybeSingle = vi.fn().mockReturnValue(deletePromise);
 
       mockSupabaseClient.from.mockImplementation((tableName: string) => {
         if (tableName === "notes") {

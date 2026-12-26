@@ -70,17 +70,7 @@ export function useIdeas(userId: string | undefined) {
       const { data, error } = await supabase
         .from("ideas").delete().eq("id", id).eq("user_id", userId)
         .select().maybeSingle();
-      // DELETE RETURNING gives Undo the exact version removed, even if a
-      // different tab saved after this tab last read the idea.
       return { data: data ?? null, error: error ?? (data ? null : missingRowError("Idea")) };
-    },
-    restore: async (payload) => {
-      const { data, error } = await supabase.from("ideas")
-        .upsert(payload, { onConflict: "id", ignoreDuplicates: true })
-        .select().maybeSingle();
-      return { data: data ?? null, error: error ?? (data ? null : {
-        message: "This idea already exists. Undo did not replace it.",
-      }) };
     },
     prepareCreate: (ideaData, uid, fail) => {
       // Validate required fields

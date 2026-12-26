@@ -574,16 +574,18 @@ export function resumeKeptEdits(userId: string, tables: readonly RowTable<Stored
   for (const clash of clashes.values()) active.add(clash.edit.key);
   for (const edit of readKept(userId)) {
     const table = tables.find(({ name }) => name === edit.table);
-    if (table && !active.has(edit.key)) enqueue(table as unknown as RowTable<AnyRow>, edit, true);
+    if (table && !active.has(edit.key)) resendEdits(table, [edit]);
   }
 }
 
-/** The record was deleted here, so there is nothing left to save. */
-export function cancelSaves(table: string, id: string): void {
+/** The record was deleted here. Returns the edits it never got, for an undo. */
+export function cancelSaves(table: string, id: string): Edit[] {
   const key = entryKey(table, id);
-  clashes.get(key)?.discard();
+  const clash = clashes.get(key);
+  clash?.discard();
+  const dropped = clash ? [clash.edit] : [];
   const entry = entries.get(key);
-  if (!entry) return;
+  if (!entry) return dropped;
   entries.delete(key);
   const jobs = entry.jobs;
   entry.jobs = [];
@@ -593,6 +595,12 @@ export function cancelSaves(table: string, id: string): void {
   }
   endSave(id);
   announce();
+  return [...dropped, ...jobs.map(({ edit }) => edit)];
+}
+
+/** The record is back, so send the edits its delete dropped. */
+export function resendEdits<T extends StoredRow>(table: RowTable<T>, edits: readonly Edit[]): void {
+  for (const edit of edits) enqueue(table as unknown as RowTable<AnyRow>, edit, true);
 }
 
 const keepUnsettled = () => entries.forEach(({ jobs }) => jobs.forEach(({ edit }) => keep(edit)));
