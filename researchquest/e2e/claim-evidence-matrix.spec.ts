@@ -348,3 +348,65 @@ test("transfer does not group recorded versions that shared a previous paper lin
     .toHaveAttribute("href", "/papers/paper-0002?fromTopic=topic-memory");
   await expect(matrix.getByText("Recorded evidence at Figure 2 (paper unavailable)")).toBeVisible();
 });
+
+for (const width of [390, 1280]) {
+  test(`a saved matrix links to Connected work only on explicit activation at ${width}px`, async ({ context, page }) => {
+    await enableDemoMode(context);
+    await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
+    await page.setViewportSize({ width, height: 844 });
+    await gotoDemoView(page, "/topics/topic-ai-agents");
+    await page.getByText("Claim-to-evidence draft", { exact: true }).click();
+    const matrix = page.getByRole("region", { name: "Claim-to-evidence matrix" });
+    await matrix.getByRole("textbox", { name: "Claim", exact: true }).fill("Keep this hidden supporting claim");
+    await matrix.getByRole("button", { name: "Add claim", exact: true }).click();
+    await matrix.getByRole("combobox", { name: "Paper", exact: true }).selectOption("paper-0001");
+    await matrix.getByRole("textbox", { name: "Rationale" }).fill("Keep the original source");
+    await matrix.getByRole("textbox", { name: "Citation locator" }).fill("Page 4");
+    await matrix.getByRole("button", { name: "Add evidence", exact: true }).click();
+    await matrix.getByRole("textbox", { name: "Claim", exact: true }).fill("A disputed claim");
+    await matrix.getByRole("button", { name: "Add claim", exact: true }).click();
+    await matrix.getByRole("combobox", { name: "Paper", exact: true }).selectOption("paper-0004");
+    await matrix.getByRole("combobox", { name: "Direction" }).selectOption("disputes");
+    await matrix.getByRole("textbox", { name: "Rationale" }).fill("Keep the second source");
+    await matrix.getByRole("textbox", { name: "Citation locator" }).fill("Figure 2");
+    await matrix.getByRole("button", { name: "Add evidence", exact: true }).click();
+    await matrix.getByRole("checkbox", { name: "Disputed claims only" }).check();
+    await matrix.getByRole("button", { name: "Save as note" }).click();
+    await expect(matrix.getByText("Matrix saved as a note.")).toBeVisible();
+    const savedHref = await matrix.getByRole("link", { name: "Open saved copy" }).getAttribute("href");
+    const id = savedHref?.split("/").at(-1) ?? "";
+    expect(id).not.toBe("");
+    const snapshot = () => page.evaluate(noteId => {
+      const data = JSON.parse(localStorage.getItem("rq_demo_tables_v1") || "{}");
+      return {
+        notes: data.notes.filter((note: { id: string }) => note.id === noteId),
+        links: data.topic_notes.filter((row: { note_id: string }) => row.note_id === noteId),
+      };
+    }, id);
+    const before = await snapshot();
+    expect(before.notes).toHaveLength(1);
+    expect(before.links).toHaveLength(0);
+    expect(before.notes[0].markdown_body).toContain("Keep this hidden supporting claim");
+    expect(before.notes[0].markdown_body).toContain("A disputed claim");
+    expect(before.notes[0].linked_entity_ids).toEqual(["topic-ai-agents", "paper-0001", "paper-0004"]);
+
+    const link = matrix.getByRole("button", { name: "Link saved matrix note to this topic" });
+    await link.focus();
+    await link.press("Enter");
+    const linked = matrix.getByRole("button", { name: "Linked to this topic" });
+    await expect(linked).toHaveAttribute("aria-disabled", "true");
+    await expect(linked).toBeFocused();
+    await expect(matrix.getByText("Saved matrix note linked to this topic.")).toBeVisible();
+    await expect(page.getByRole("list", { name: "Linked notes" }).getByText("Evidence matrix: AI Agents for Research", { exact: true })).toBeVisible();
+    const after = await snapshot();
+    expect(after.notes).toEqual(before.notes);
+    expect(after.links).toEqual([expect.objectContaining({ topic_id: "topic-ai-agents", note_id: id })]);
+    // A repeated keyboard activation cannot add another junction or note.
+    await linked.press("Enter");
+    expect(await snapshot()).toEqual(after);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+    await page.reload();
+    await expect(page.getByRole("list", { name: "Linked notes" }).getByText("Evidence matrix: AI Agents for Research", { exact: true })).toHaveCount(1);
+    expect(await snapshot()).toEqual(after);
+  });
+}

@@ -298,14 +298,19 @@ export async function awardXP(
     entityId?: string;
     idempotencyKey?: string;
     durationMinutes?: number;
+    /** Optional initiating-view lifetime fence; never sent to the server. */
+    stillCurrent?: () => boolean;
   },
 ): Promise<GamificationResult | null> {
+  const stillCurrent = options?.stillCurrent;
+  if (stillCurrent && !stillCurrent()) return null;
   const { data: profile, error: fetchError } = await supabase
     .from("user_profiles")
     .select("*, notes_count, papers_count, tasks_completed_count, papers_with_insights_count")
     .eq("id", userId)
     .single();
 
+  if (stillCurrent && !stillCurrent()) return null;
   if (fetchError || !profile) {
     logger.error(
       "Failed to fetch user profile:",
@@ -315,7 +320,7 @@ export async function awardXP(
   }
 
   const rpcRow = await tryAwardXpRpc(userId, xpAmount, action, options);
-  if (!rpcRow) {
+  if ((stillCurrent && !stillCurrent()) || !rpcRow) {
     return null;
   }
   if (rpcRow.is_duplicate) {
@@ -339,7 +344,9 @@ export async function awardXP(
     action,
     rpcRow.current_streak,
     rpcCounts,
+    stillCurrent,
   );
+  if (stillCurrent && !stillCurrent()) return null;
   const achievementXp = achievementsEarned.reduce(
     (sum, achievement) => sum + achievement.xp,
     0,
@@ -392,6 +399,7 @@ async function checkAchievements(
     tasks_completed_count: number;
     papers_with_insights_count: number;
   },
+  stillCurrent?: () => boolean,
 ): Promise<Achievement[]> {
   // Optimization: Use passed currentStreak and counts instead of fetching from tables
   const earnedAchievements: Achievement[] = [];
@@ -404,12 +412,14 @@ async function checkAchievements(
       .select("achievement_type")
       .eq("user_id", userId);
 
+    if (stillCurrent && !stillCurrent()) return earnedAchievements;
     earned = new Set(existingAchievements?.map((a) => a.achievement_type) || []);
     achievementsCache.set(userId, earned);
   }
 
   // Check for 7-day streak
   if (currentStreak >= 7 && !earned.has(ACHIEVEMENTS.RESEARCH_STREAK_7.type)) {
+    if (stillCurrent && !stillCurrent()) return earnedAchievements;
     const awarded = await awardAchievement(
       userId,
       ACHIEVEMENTS.RESEARCH_STREAK_7,
@@ -420,6 +430,7 @@ async function checkAchievements(
   // Check for first paper
   if (action === "create_paper" && !earned.has(ACHIEVEMENTS.FIRST_PAPER.type)) {
     if (counts.papers_count === 1) {
+      if (stillCurrent && !stillCurrent()) return earnedAchievements;
       const awarded = await awardAchievement(userId, ACHIEVEMENTS.FIRST_PAPER);
       if (awarded) earnedAchievements.push(awarded);
     }
@@ -428,6 +439,7 @@ async function checkAchievements(
   // Check for 50 notes
   if (action === "create_note" && !earned.has(ACHIEVEMENTS.NOTE_MASTER.type)) {
     if (counts.notes_count >= 50) {
+      if (stillCurrent && !stillCurrent()) return earnedAchievements;
       const awarded = await awardAchievement(userId, ACHIEVEMENTS.NOTE_MASTER);
       if (awarded) earnedAchievements.push(awarded);
     }
@@ -439,6 +451,7 @@ async function checkAchievements(
     !earned.has(ACHIEVEMENTS.TASK_WARRIOR.type)
   ) {
     if (counts.tasks_completed_count >= 25) {
+      if (stillCurrent && !stillCurrent()) return earnedAchievements;
       const awarded = await awardAchievement(userId, ACHIEVEMENTS.TASK_WARRIOR);
       if (awarded) earnedAchievements.push(awarded);
     }
@@ -450,6 +463,7 @@ async function checkAchievements(
     !earned.has(ACHIEVEMENTS.INSIGHT_COLLECTOR.type)
   ) {
     if (counts.papers_with_insights_count >= 10) {
+      if (stillCurrent && !stillCurrent()) return earnedAchievements;
       const awarded = await awardAchievement(
         userId,
         ACHIEVEMENTS.INSIGHT_COLLECTOR,

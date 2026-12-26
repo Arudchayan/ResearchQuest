@@ -294,4 +294,41 @@ describe("Gamification Award Pipeline (RPC-only)", () => {
     expect(XP_REWARDS).toHaveProperty("CREATE_NOTE");
     expect(XP_REWARDS).toHaveProperty("FOCUS_SESSION_MINUTE");
   });
+  it("does not start a guarded XP write after a held profile read retires", async () => {
+    let current = true;
+    const pending = awardXP("user-a", XP_REWARDS.COMPLETE_TOPIC_QUEST, "complete_topic_quest", { stillCurrent: () => current });
+    current = false;
+    expect(await pending).toBeNull();
+    expect(state.rpcCalls).toHaveLength(0);
+    expect(requestAchievementGrant).not.toHaveBeenCalled();
+    expect(useAppStore.getState().user).toBeNull();
+  });
+
+  it("preserves an accepted XP RPC but never hydrates a retired receipt", async () => {
+    let epoch = 0;
+    const start = epoch;
+    let entered = () => {};
+    let release = () => {};
+    const sent = new Promise<void>(resolve => { entered = resolve; });
+    const reply = new Promise<void>(resolve => { release = resolve; });
+    mockSupabaseClient.rpc.mockImplementationOnce(async (fn: string, params: Record<string, unknown>) => {
+      state.rpcCalls.push({ fn, params });
+      entered();
+      await reply;
+      return { data: BASE_XP_ROW, error: null };
+    });
+    const pending = awardXP("user-a", XP_REWARDS.COMPLETE_TOPIC_QUEST, "complete_topic_quest", { stillCurrent: () => epoch === start });
+    try {
+      await sent;
+      epoch += 2;
+      release();
+      expect(await pending).toBeNull();
+      expect(state.rpcCalls.map(call => call.fn)).toEqual(["award_xp"]);
+      expect(requestAchievementGrant).not.toHaveBeenCalled();
+      expect(useAppStore.getState().user).toBeNull();
+    } finally {
+      release();
+    }
+  });
+
 });

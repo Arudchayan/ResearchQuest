@@ -319,6 +319,13 @@ export function TopicDetailView({
     [attachTopicToEntity, reload, topic.id],
   );
 
+  const linkSavedMatrixNote = useCallback(async (noteId: string, stillCurrent: () => boolean) => {
+    if (!attachTopicToEntity || !stillCurrent()) return false;
+    const attached = await attachTopicToEntity(topic.id, noteId, "note", stillCurrent);
+    if (attached && stillCurrent()) void reload("notes", { quiet: true });
+    return attached;
+  }, [attachTopicToEntity, reload, topic.id]);
+
   const handleRemoveFromTopic = useCallback(
     async (kind: ConnectedKind, item: ConnectedItem) => {
       if (!detachTopicFromEntity) return;
@@ -643,6 +650,7 @@ export function TopicDetailView({
             papers={(papersState.items as Paper[]).filter((paper) => paper.user_id === userId)}
             loading={!matrixIsOpen || incomplete(papersState)}
             failed={failedLoad(papersState)}
+            onLinkSavedNote={linkSavedMatrixNote}
           />
         </details>
       )}

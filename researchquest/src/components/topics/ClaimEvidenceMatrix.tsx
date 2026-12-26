@@ -17,12 +17,13 @@ type Claim = { id: number; text: string; edges: Edge[] };
 const field = "w-full rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-text-primary";
 const textField = (data: FormData, name: string) => String(data.get(name) ?? "").trim();
 
-export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }: {
+export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId, onLinkSavedNote }: {
   ownerId: string;
   topic: Pick<TopicWithCounts, "id" | "name">;
   papers: readonly Pick<Paper, "id" | "title" | "doi" | "source_url">[];
   loading: boolean;
   failed: boolean;
+  onLinkSavedNote?: (noteId: string, stillCurrent: () => boolean) => Promise<boolean>;
 }) {
   const headingId = useId();
   const nextId = useRef(0);
@@ -38,6 +39,7 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }:
   const saved = useSavedClaimMatrix({
     ownerId, topic, claims, linkedPaperIds: new Set(papersById.keys()), blocked: loading || failed,
     onError: setError, onSaved: () => setNotice("Matrix saved as a note."),
+    ...(onLinkSavedNote ? { onLink: onLinkSavedNote } : {}),
   });
 
   function addClaim(event: FormEvent<HTMLFormElement>) {
@@ -196,8 +198,19 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }:
                   Open saved copy
                 </a>
               )}
+              {saved.savedNoteId && onLinkSavedNote && (
+                <Button type="button" variant="outline" aria-disabled={saved.linkState === "linking" || saved.linkState === "linked"}
+                  className="aria-disabled:opacity-60" onClick={() => void saved.linkSavedNote()}>
+                  {saved.linkState === "linking" ? "Linking…" : saved.linkState === "linked" ? "Linked to this topic" : saved.linkState === "error" ? "Retry link to topic" : "Link saved matrix note to this topic"}
+                </Button>
+              )}
             </div>
           </div>
+          {saved.savedNoteId && onLinkSavedNote && (
+            <p role="status" className="text-small text-text-secondary">
+              {saved.linkState === "linked" ? "Saved matrix note linked to this topic." : saved.linkState === "error" ? "Your note is saved. The topic link could not be confirmed; retry the link without saving another note." : saved.linkState === "linking" ? "Linking the saved note…" : "Linking is optional. Save as a note does not add it to Connected work."}
+            </p>
+          )}
           <ul className="space-y-3">
             {visible.map((claim) => (
               <li key={claim.id} className="space-y-2 rounded-control border border-border-subtle p-3 wrap-anywhere">
