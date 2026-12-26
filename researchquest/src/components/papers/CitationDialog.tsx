@@ -127,7 +127,7 @@ export function CitationDialog({
                   <Tabs.Trigger
                     key={fmt}
                     value={fmt}
-                    className="border-b-2 border-transparent px-1 pb-3 text-sm font-medium text-text-secondary whitespace-nowrap outline-hidden transition-all hover:text-text-primary data-[state=active]:border-accent data-[state=active]:text-accent-strong"
+                    className="border-b-2 border-transparent px-1 pb-3 text-sm font-medium text-text-secondary capitalize whitespace-nowrap outline-hidden transition-all hover:text-text-primary data-[state=active]:border-accent data-[state=active]:text-accent-strong"
                   >
                     {label}
                   </Tabs.Trigger>

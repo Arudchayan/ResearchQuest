@@ -19,7 +19,7 @@ export interface Reference {
   authors: AuthorName[];
   /** The record says there are authors it does not name. */
   moreAuthors: boolean;
-  date?: ReferenceDate;
+  date: ReferenceDate | undefined;
   venue: string;
   publisher: string;
   volume: string;

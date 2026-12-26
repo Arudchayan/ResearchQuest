@@ -12,7 +12,7 @@ A research workspace for a scholar's day: a **Today** plan you work through with
 
 - **Today** — Ordered checklist for the day (due-today tasks plus items you add). Start Focus, mark done, or drag to reorder.
 - **Topics** — Organize entities into topics (Research, Area, or Subject) with automatic count tracking.
-- **Papers** — Add papers via DOI lookup, Crossref search, or manual entry. Track reading status (To Read → Reading → Read). Import from BibTeX.
+- **Papers** — Add papers via DOI lookup, Crossref search, or manual entry. Track reading status (To Read → Reading → Read). Import BibTeX and RIS files, with a list of anything a file holds that is not kept. Export both, and cite in APA 7, MLA 9, Chicago 17 or Harvard (Cite Them Right).
 - **Notes** — Write rich markdown notes with tags, links to papers/ideas, and CodeMirror editor with syntax highlighting.
 - **Ideas** — Track research ideas through stages (Seed → Developing → Supported → Mature). Link to supporting papers and notes.
 - **Tasks** — Free-form actions with due dates, priorities, and kinds (research, study, exercise, offline, …). Reading tasks can still be created when you add papers.

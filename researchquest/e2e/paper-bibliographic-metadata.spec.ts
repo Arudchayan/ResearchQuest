@@ -43,7 +43,7 @@ test("a manually captured 2019 proceedings paper keeps its year and venue after 
   const citation = page.getByRole("dialog", { name: "Cite Paper", exact: true });
   await expect(citation.locator("pre")).toContainText("@inproceedings{Lovelace2019Workshop");
   await expect(citation.locator("pre")).toContainText("booktitle = {Proceedings of the Example Symposium}");
-  await citation.getByRole("tab", { name: "APA" }).click();
+  await citation.getByRole("tab", { name: "APA 7" }).click();
   await expect(citation.locator("pre")).toContainText("(2019)");
   await expect(citation.locator("pre")).toContainText("Proceedings of the Example Symposium.");
 });

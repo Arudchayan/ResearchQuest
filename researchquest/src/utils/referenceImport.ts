@@ -35,7 +35,7 @@ export interface ImportedFields {
   title: string;
   authors: string[];
   /** "2020", "2020-05" or "2020-05-22". */
-  date?: string;
+  date: string | undefined;
   venue?: string;
   publisher?: string;
   volume?: string;
@@ -43,7 +43,7 @@ export interface ImportedFields {
   pages?: string;
   doi?: string;
   /** The arXiv page: the DOI and link of a preprint, a second link of anything else. */
-  eprint?: string;
+  eprint?: string | undefined;
   url?: string;
   abstract?: string;
   /** The citation key, or empty when the file's own is not one. */
@@ -57,9 +57,18 @@ const EXACT_TYPES =
 
 const quoted = (text: string) => `“${text.length > 60 ? `${text.slice(0, 60)}…` : text}”`;
 
+/** "2020-05-22", up to the first part that is missing or impossible. */
+export function isoDate(year: string | undefined, month: number, day: number): string | undefined {
+  if (!year) return undefined;
+  const two = (n: number) => String(n).padStart(2, "0");
+  if (!(month >= 1 && month <= 12)) return year;
+  return day >= 1 && day <= 31 ? `${year}-${two(month)}-${two(day)}` : `${year}-${two(month)}`;
+}
+
 /** Leaves out what is empty, so an absent field stays absent in the draft. */
-const present = <T extends object>(fields: T): Partial<T> =>
-  Object.fromEntries(Object.entries(fields).filter(([, value]) => value)) as Partial<T>;
+type Present<T> = { [K in keyof T]?: Exclude<T[K], undefined> };
+const present = <T extends object>(fields: T) =>
+  Object.fromEntries(Object.entries(fields).filter(([, value]) => value)) as Present<T>;
 
 function webAddress(url: string | undefined, notes: string[]): string | undefined {
   if (!url || isValidUrl(url)) return url;

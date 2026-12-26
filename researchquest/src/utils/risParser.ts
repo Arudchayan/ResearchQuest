@@ -1,5 +1,5 @@
 import { MORE_AUTHORS, parseAuthorName, storedAuthorName, surname } from "./authorName";
-import { importEntry, uniqueIds, type ImportEntry, type ParsedReferences } from "./referenceImport";
+import { importEntry, isoDate, uniqueIds, type ImportEntry, type ParsedReferences } from "./referenceImport";
 
 /** RIS reference types to the vocabulary `normalizePaperWorkType` understands. */
 const RIS_TYPES = new Map(Object.entries({
@@ -49,9 +49,7 @@ function authorName(raw: string): string {
 /** "2021/03/05/", "2021-03" or "2021", as much as it gives. */
 function publicationDate(text: string): string | undefined {
   const [, year, month, day] = /^(\d{4})(?:[/-](\d{1,2}))?(?:[/-](\d{1,2}))?(?!\d)/.exec(text) ?? [];
-  const parts = [year, month, day];
-  const known = parts.findIndex((part, i) => !Number(part) || (i === 1 && Number(part) > 12));
-  return parts.slice(0, known < 0 ? 3 : known).map((part) => part!.padStart(2, "0")).join("-") || undefined;
+  return isoDate(year, Number(month), Number(day));
 }
 
 function toEntry(record: Map<string, string[]>): Omit<ImportEntry, "id" | "originalId"> {

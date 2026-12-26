@@ -4,8 +4,8 @@
  * current BibTeX tool reads; only characters TeX gives a meaning are spelled out.
  */
 
-/** Combining marks by accent command, in text and in math. */
-const ACCENTS = new Map(
+/** Combining marks by command, in text and in math. */
+const MARKS = new Map(
   Object.entries({
     "`": "\u0300", "'": "\u0301", "^": "\u0302", "~": "\u0303", "=": "\u0304", ".": "\u0307",
     '"': "\u0308", u: "\u0306", h: "\u0309", r: "\u030a", H: "\u030b", v: "\u030c", G: "\u030f",
@@ -33,7 +33,7 @@ const SYMBOLS = new Map<string, string>([
     asciiacute=´ backslash=\\ braceleft={ braceright=} lbrace={ rbrace=} less=< greater=> textbar=| vert=| underscore=_
     dollar=$ S=§ P=¶ copyright=© registered=® trademark=™ pounds=£ sterling=£ euro=€ yen=¥ cent=¢
     ellipsis=… ldots=… dots=… cdots=⋯ bullet=• dagger=† ddagger=‡ periodcentered=· cdot=· degree=° circ=°
-    ordfeminine=ª ordmasculine=º onehalf=½ prime=′ LaTeX=LaTeX TeX=TeX BibTeX=BibTeX
+    ordfeminine=ª ordmasculine=º onehalf=½ prime=′
     varsigma=ς varepsilon=ε varphi=φ vartheta=ϑ varrho=ϱ ell=ℓ hbar=ℏ infty=∞ partial=∂ nabla=∇ aleph=ℵ
     times=× pm=± mp=∓ div=÷ ast=∗ star=⋆ leq=≤ le=≤ geq=≥ ge=≥ ll=≪ gg=≫ neq=≠ ne=≠ approx=≈ sim=∼ simeq=≃
     cong=≅ equiv=≡ propto=∝ to=→ rightarrow=→ leftarrow=← leftrightarrow=↔ Rightarrow=⇒ mapsto=↦
@@ -44,7 +44,7 @@ const SYMBOLS = new Map<string, string>([
   ...["quad", "qquad", "space", "thinspace", "nobreakspace"].map((name): [string, string] => [name, " "]),
 ]);
 /** Named functions, which print as their own names. */
-const FUNCTIONS = /^(?:log|ln|exp|min|max|sup|inf|lim|sin|cos|tan|det|dim|ker|deg|arg|Pr|mod)$/;
+const FUNCTIONS = /^(?:log|ln|exp|min|max|sup|inf|lim|sin|cos|tan|det|dim|ker|deg|arg|Pr|mod|(?:La|Bib)?TeX)$/;
 /** Commands that change only the looks of their argument. */
 const FORMATTING =
   /^(?:(?:text|math)(?:it|bf|sc|rm|tt|sf|up|sl|md|normal|cal|bb|frak|scr)|text|em(?:ph)?|it|bf|rm|sc|sl|tt|sf|[mh]box|url|path|ensuremath|operatorname|underline|protect|relax|displaystyle|normalfont|small|bm|boldsymbol|left|right|bibf?namefont)$/;
@@ -109,8 +109,8 @@ export function decodeTeX(source: string, unknown?: Set<string>, math = false, d
     return next.startsWith("\\") ? decode(next, at < mathEnd) : next;
   };
 
-  /** An accent over the first letter that follows; without one, `\~` and `\^` are the marks themselves. */
-  const accented = (mark: string, name: string): string => {
+  /** A mark over the first letter that follows; without a letter, `\~` and `\^` are the characters themselves. */
+  const marked = (mark: string, name: string): string => {
     const base = argument().replace(/^ı/, "i").replace(/^ȷ/, "j");
     const [first = "", ...rest] = base;
     if (/\p{L}/u.test(first)) return (first + mark).normalize("NFC") + rest.join("");
@@ -159,9 +159,9 @@ export function decodeTeX(source: string, unknown?: Set<string>, math = false, d
     at = TOKEN.lastIndex;
     const inMath = start < mathEnd;
     const name = word ?? symbol;
-    const mark = name && ACCENTS.get(name);
+    const mark = name && MARKS.get(name);
 
-    if (mark) out += accented(mark, name);
+    if (mark) out += marked(mark, name);
     else if (word) out += named(word, token);
     else if (symbol) out += /[,;: ~\\\n]/.test(symbol) ? " " : /[-!/@()[\]]/.test(symbol) ? "" : symbol;
     else if (quoted !== undefined && !inMath) out += `‘${decode(quoted, false)}’`;

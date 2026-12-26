@@ -1,7 +1,7 @@
 /** Reads BibTeX and biblatex files, in the forms programs and people write them. */
 import { MORE_AUTHORS, parseAuthorName, storedAuthorName, surname } from "./authorName";
 import { resolveIdentifier } from "./identifier";
-import { importEntry, uniqueIds, type ImportEntry, type ParsedReferences } from "./referenceImport";
+import { importEntry, isoDate, uniqueIds, type ImportEntry, type ParsedReferences } from "./referenceImport";
 import { closingBrace, decodeTeX, decodeVerbatim } from "./tex";
 
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
@@ -201,16 +201,12 @@ function publicationDate(read: (name: string) => string, notes: string[]): strin
   return withMonth(year, read, notes);
 }
 
-function withMonth(year: string, read: (name: string) => string, notes: string[]): string {
+function withMonth(year: string, read: (name: string) => string, notes: string[]): string | undefined {
   const text = read("month").toLowerCase();
   const month = MONTHS.findIndex((name) => text.includes(name)) + 1 || Number(/^\d{1,2}$/.exec(text)?.[0] ?? 0);
-  if (month < 1 || month > 12) {
-    if (text) notes.push(`The month “${text}” is left out.`);
-    return year;
-  }
+  if (text && (month < 1 || month > 12)) notes.push(`The month “${text}” is left out.`);
   const day = Number(/\d{1,2}/.exec(read("day") || (/[a-z]/.test(text) ? text : ""))?.[0] ?? 0);
-  const two = (n: number) => String(n).padStart(2, "0");
-  return day >= 1 && day <= 31 ? `${year}-${two(month)}-${two(day)}` : `${year}-${two(month)}`;
+  return isoDate(year, month, day);
 }
 
 const ARXIV_JOURNAL = /^(?:arxiv\b|corr$)/i;
