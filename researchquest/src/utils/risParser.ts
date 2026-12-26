@@ -2,7 +2,7 @@ import { MORE_AUTHORS, parseAuthorName, storedAuthorName, surname } from "./auth
 import { importEntry, uniqueIds, type ImportEntry, type ParsedReferences } from "./referenceImport";
 
 /** RIS reference types to the vocabulary `normalizePaperWorkType` understands. */
-const RIS_TYPES: Record<string, string> = {
+const RIS_TYPES = new Map(Object.entries({
   JOUR: "article",
   EJOUR: "article",
   MGZN: "article",
@@ -16,7 +16,7 @@ const RIS_TYPES: Record<string, string> = {
   RPRT: "report",
   UNPB: "preprint",
   GEN: "misc",
-};
+}));
 
 /** What the tags that have no place in the library hold. */
 const LABELS: Record<string, string> = {
@@ -31,6 +31,7 @@ const LABELS: Record<string, string> = {
   CY: "place",
   ET: "edition",
   JA: "short journal name",
+  JO: "short journal name",
   J2: "short journal name",
 };
 
@@ -73,7 +74,7 @@ function toEntry(record: Map<string, string[]>): Omit<ImportEntry, "id" | "origi
   // DA is the fuller date, but some programs put another year in it.
   const [year, full] = [publicationDate(read("PY", "Y1")), publicationDate(read("DA"))];
   const fields = {
-    type: RIS_TYPES[type] ?? type.toLowerCase(),
+    type: RIS_TYPES.get(type) ?? type.toLowerCase(),
     title: read("TI", "T1", "CT") || (/BOOK$/.test(type) ? read("BT") : ""),
     authors,
     date: full && (!year || full.startsWith(year)) ? full : year,

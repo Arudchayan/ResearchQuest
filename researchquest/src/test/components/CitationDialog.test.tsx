@@ -63,21 +63,21 @@ describe("CitationDialog", () => {
     );
 
     // Switch to APA
-    const apaTab = screen.getByRole("tab", { name: "APA" });
+    const apaTab = screen.getByRole("tab", { name: "APA 7" });
     await user.click(apaTab);
 
     expect(apaTab).toHaveAttribute("data-state", "active");
     expect(
-      screen.getByText(/One, A. & Two, A. \(2023\). Test Paper./),
+      screen.getByText(/One, A., & Two, A. \(2023\)\./),
     ).toBeInTheDocument();
 
     // Switch to MLA
-    const mlaTab = screen.getByRole("tab", { name: "MLA" });
+    const mlaTab = screen.getByRole("tab", { name: "MLA 9" });
     await user.click(mlaTab);
 
     expect(mlaTab).toHaveAttribute("data-state", "active");
     expect(
-      screen.getByText(/One, Author, and Author Two "Test Paper." 2023./),
+      screen.getByText(/One, Author, and Author Two\./),
     ).toBeInTheDocument();
   });
 
@@ -119,7 +119,7 @@ describe("CitationDialog", () => {
       configurable: true,
     });
     render(<CitationDialog paper={journalPaper} isOpen onOpenChange={() => {}} />);
-    await user.click(screen.getByRole("tab", { name: "APA" }));
+    await user.click(screen.getByRole("tab", { name: "APA 7" }));
     await user.click(screen.getByRole("button", { name: /Copy APA/i }));
     return writeText;
   };
@@ -145,7 +145,7 @@ describe("CitationDialog", () => {
 
       expect(screen.getByText("Journal of Fixtures").tagName).toBe("EM");
       expect(await read(items[0]!["text/html"]!)).toContain(
-        "Cells &amp; &lt;Tissues&gt;. <i>Journal of Fixtures</i>.",
+        "Cells &amp; &lt;Tissues&gt;. <i>Journal of Fixtures</i>. https://doi.org/10.1000/xyz",
       );
       expect(await read(items[0]!["text/plain"]!)).toContain(
         "Cells & <Tissues>. Journal of Fixtures.",

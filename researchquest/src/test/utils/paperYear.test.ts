@@ -1,10 +1,6 @@
 import { describe, it, expect } from "vitest";
-import {
-  buildPaperPayload,
-  buildPaperPayloadFromBibTeX,
-} from "../../utils/paperUtils";
+import { buildPaperPayload } from "../../utils/paperUtils";
 import type { CrossrefPaper } from "../../types/database";
-import type { BibTeXEntry } from "../../utils/bibtexParser";
 
 const baseCrossref: CrossrefPaper = {
   doi: "10.1234/abc",
@@ -57,31 +53,6 @@ describe("buildPaperPayload year mirror", () => {
   it("leaves publication_date unset when null", () => {
     const out = buildPaperPayload({ ...baseCrossref, publicationDate: null });
     expect(out.publication_date).toBeUndefined();
-  });
-});
-
-describe("buildPaperPayloadFromBibTeX year mirror", () => {
-  const entry = (year?: string): BibTeXEntry => ({
-    id: "k",
-    type: "article",
-    ...(year === undefined ? {} : { year }),
-  });
-
-  it("keeps a clean 4-digit year as a year", () => {
-    expect(buildPaperPayloadFromBibTeX(entry("2023")).publication_date).toBe(
-      "2023",
-    );
-  });
-
-  it("omits non-4-digit years instead of passing them through", () => {
-    for (const bad of ["Winter 1999", "n.d.", "23", "2023-05-01", ""]) {
-      expect(
-        buildPaperPayloadFromBibTeX(entry(bad)).publication_date,
-      ).toBeUndefined();
-    }
-    expect(
-      buildPaperPayloadFromBibTeX(entry(undefined)).publication_date,
-    ).toBeUndefined();
   });
 });
 

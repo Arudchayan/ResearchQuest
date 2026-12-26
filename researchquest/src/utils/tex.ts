@@ -199,5 +199,6 @@ export function decodeVerbatim(source: string): string {
     .replace(/\\(?:textasciitilde|sim|~)(?:\{\})?/g, "~")
     .replace(/\\textunderscore(?:\{\})?/g, "_")
     .replace(/\\([#$%&_^{}])/g, "$1")
-    .replace(/[{}]|\\-|\s+/g, "");
+    .replace(/[{}]|\\-|\s*\n\s*/g, "")
+    .trim();
 }

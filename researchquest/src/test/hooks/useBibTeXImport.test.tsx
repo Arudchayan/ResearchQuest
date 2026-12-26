@@ -163,7 +163,7 @@ const WITH_DUPES = `
 `;
 
 describe("useBibTeXImport parse warnings", () => {
-  it("exposes duplicateKeys warnings and keeps suffixed entries", async () => {
+  it("reports repeated keys and keeps suffixed entries", async () => {
     const onAdd = vi.fn().mockResolvedValue({ id: "1" });
     const { result } = renderHook(() => useBibTeXImport(onAdd));
     const file = makeFile("papers.bib", "", WITH_DUPES);
@@ -171,7 +171,7 @@ describe("useBibTeXImport parse warnings", () => {
       await result.current.handleFileChange(file);
     });
     expect(result.current.parsedEntries.map((e) => e.id)).toEqual(["dup", "dup-2"]);
-    expect(result.current.parseWarnings?.duplicateKeys).toEqual(["dup"]);
+    expect(result.current.parseWarnings).toEqual([expect.stringContaining("“dup”")]);
   });
 
   it("clears warnings on new file", async () => {
@@ -180,10 +180,10 @@ describe("useBibTeXImport parse warnings", () => {
     await act(async () => {
       await result.current.handleFileChange(makeFile("a.bib", "", WITH_DUPES));
     });
-    expect(result.current.parseWarnings).not.toBeNull();
+    expect(result.current.parseWarnings).toHaveLength(1);
     await act(async () => {
       await result.current.handleFileChange(makeFile("b.bib", "", TWO_TITLED));
     });
-    expect(result.current.parseWarnings).toBeNull();
+    expect(result.current.parseWarnings).toEqual([]);
   });
 });

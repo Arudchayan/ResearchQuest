@@ -21,8 +21,8 @@ interface Block {
 const ENTRY = /@\s*([a-zA-Z]+)\s*([{(])/g;
 /** Where the next entry begins, for an entry that is never closed. */
 const NEXT_ENTRY = /^[ \t]*@\s*[a-zA-Z]+\s*[{(]/gm;
-const FIELD = /([a-zA-Z][\w\-.:+]*)\s*=\s*/y;
-const NEXT_FIELD = /\n\s*[a-zA-Z][\w\-.:+]*\s*=\s*[{"\w]/g;
+const FIELD = /([a-zA-Z_][\w\-.:+]*)\s*=\s*/y;
+const NEXT_FIELD = /\n\s*[a-zA-Z_][\w\-.:+]*\s*=\s*[{"\w]/g;
 
 /** Reads one `@type{…}` whose contents start at `at`. */
 function readBlock(input: string, type: string, at: number, closer: string, macros: Fields) {
@@ -205,14 +205,14 @@ function publicationDate(read: (name: string) => string, notes: string[]): strin
 }
 
 /** How the "not imported" note names fields whose own name says little. */
-const LABELS: Record<string, string> = {
-  urldate: "access date",
-  langid: "language",
-  issn: "ISSN",
-  isbn: "ISBN",
-  pmid: "PubMed ID",
-  "bdsk-url-1": "second link",
-};
+const LABELS = new Map([
+  ["urldate", "access date"],
+  ["langid", "language"],
+  ["issn", "ISSN"],
+  ["isbn", "ISBN"],
+  ["pmid", "PubMed ID"],
+  ["bdsk-url-1", "second link"],
+]);
 
 function toEntry(block: Block, parent: Block | undefined): Omit<ImportEntry, "id" | "originalId"> {
   const { fields } = block;
@@ -252,12 +252,13 @@ function toEntry(block: Block, parent: Block | undefined): Omit<ImportEntry, "id
   // Google Scholar and DBLP write arXiv papers as articles in "arXiv" or "CoRR".
   const container = read("journaltitle", "journal");
   const preprintServer = /^(?:arxiv\b|corr$)/i.test(container);
+  const volume = read("volume");
   const server = decode(fields.get("eprinttype") ?? fields.get("archiveprefix") ?? "arxiv");
   let eprint = /^arxiv$/i.test(server) ? resolveIdentifier(decodeVerbatim(fields.get("eprint") ?? "")) : null;
   if (eprint) {
     for (const name of ["eprint", "eprinttype", "archiveprefix", "eprintclass", "primaryclass"]) used.add(name);
   } else if (preprintServer) {
-    const number = /\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7}/i.exec(`${container} ${read("volume")}`)?.[0];
+    const number = /\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7}/i.exec(`${container} ${volume}`)?.[0];
     eprint = resolveIdentifier(number ?? "");
   }
   const doi = verbatim("doi");
@@ -288,12 +289,12 @@ function toEntry(block: Block, parent: Block | undefined): Omit<ImportEntry, "id
     date: publicationDate(read, notes),
     venue,
     publisher,
-    volume: preprintServer ? "" : read("volume"),
+    volume: preprintServer ? "" : volume,
     issue: read("number", "issue"),
     pages: read("pages", "eid", "articleno"),
     doi,
     eprint: eprint?.arxivUrl,
-    url: url || (linked ? verbatim("howpublished").replace(/^.*?(?=https?:)/, "") : ""),
+    url: url || (linked ? /https?:\S+/.exec(verbatim("howpublished"))?.[0] : ""),
     // Blank lines separate paragraphs, so this one keeps its line breaks.
     abstract: decodeTeX((fields.get("abstract") ?? "").replace(/\r\n?/g, "\n"), unknown),
     key: block.key,
@@ -307,7 +308,7 @@ function toEntry(block: Block, parent: Block | undefined): Omit<ImportEntry, "id
   const dropped = [...fields].flatMap(([name, value]) =>
     used.has(name) || !value.trim() || kept.has(decodeTeX(value).trim()) || kept.has(decodeVerbatim(value))
       ? []
-      : [LABELS[name] ?? name],
+      : [LABELS.get(name) ?? name],
   );
   if (unknown.size) notes.push(`Left as written, because the command is not known: ${[...unknown].join(", ")}.`);
   return importEntry(imported, [...dropped, ...block.repeated], notes);
@@ -356,7 +357,8 @@ export function parseBibTeX(source: string): ParsedReferences {
   const byKey = new Map(blocks.map((block) => [block.key.toLowerCase(), block]));
   const entries = blocks.map((block, index) => {
     const id = ids.take(block.key || `entry-${index + 1}`);
-    const parent = byKey.get((block.fields.get("crossref") ?? "").trim().toLowerCase());
+    const crossref = (block.fields.get("crossref") ?? "").trim().toLowerCase();
+    const parent = crossref ? byKey.get(crossref) : undefined;
     const entry = toEntry(block, parent === block ? undefined : parent);
     // The library keeps the renamed key, so two papers never share one.
     if (id.originalId && entry.draft.citation_key) entry.draft.citation_key = id.id;

@@ -68,10 +68,11 @@ function bibtexName(name: AuthorName): string {
 function protectedTitle(title: string): string {
   const [first = "", ...rest] = title.split(/(\s+)/);
   const sentenceCase = rest.some((word) => /^\p{Ll}{5}/u.test(word));
-  const capital = sentenceCase ? /\p{Lu}/u : /\S\p{Lu}|^\P{L}*I\P{L}*$/u;
+  const inside = /\p{L}\S*\p{Lu}|\p{Lu}\S*\d/u;
+  const capital = sentenceCase ? /\p{Lu}/u : new RegExp(`${inside.source}|^\\P{L}*I\\P{L}*$`, "u");
   const written = (word: string, pattern: RegExp) =>
     pattern.test(word) ? `{${escapeTeX(word)}}` : escapeTeX(word);
-  return written(first, /\S\p{Lu}/u) + rest.map((word) => written(word, capital)).join("");
+  return written(first, inside) + rest.map((word) => written(word, capital)).join("");
 }
 
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
