@@ -1,85 +1,67 @@
 #!/usr/bin/env node
 /**
- * Design-token grep gate (PR9 item 20).
+ * Design-token gate. Tailwind generates nothing for a class it does not know,
+ * so a misspelt or retired token fails silently on screen. Two rules:
  *
- * Fails on undefined design tokens in `researchquest/src`:
- *   accent | brand-gradient | shadow-card | shadow-lift | coral-soft | gold-soft
- *
- * None of these exist in the src/index.css @theme tokens or src CSS, so
- * Tailwind silently generates no CSS for classes built from them. Findings are
- * suppressed only via `design-tokens.allowlist.txt` (same directory), whose
- * entries have the form:
- *
- *   <relative/path :: trimmed offending line>
- *
- * LEGIT entries cover valid Tailwind utilities the naive pattern also
- * matches (e.g. `accent-primary-500` = accent-color, `outline-focus` =
- * outline-color — both reference defined theme colors). All other entries are
- * grandfathered pre-existing violations (ratchet): remove an entry only by
- * fixing the source to a defined token. Any NEW match fails CI.
+ *  1. Colours come from the tokens in src/index.css. Tailwind's own palette
+ *     and retired token names fail everywhere.
+ *  2. Styling the design does not have (uppercase labels, letter-spacing,
+ *     control shadows) fails too, except in the files listed in
+ *     design-tokens.pending.txt, which predate DESIGN.md. The list may only
+ *     shrink: an entry with nothing left to fix also fails.
  *
  * Run: `pnpm run check:design-tokens` (from researchquest/)
- * Exit 0 on pass, 1 listing non-allow-listed findings.
  */
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, "..");
-const srcDir = path.join(appDir, "src");
-const allowlistFile = path.join(here, "design-tokens.allowlist.txt");
+const pendingFile = path.join(here, "design-tokens.pending.txt");
 
-const PATTERN = /accent|brand-gradient|shadow-card|shadow-lift|coral-soft|gold-soft/;
-const SCAN_EXT = new Set([".ts", ".tsx", ".css"]);
+const PALETTE = "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
+const RETIRED = "accent|gold|coral|violet|blue|purple|info|bg-layer-3|primary-(?:100|200|300|400|700|800|900)|(?:success|warning|purple|destructive)-foreground|(?:success|warning)-hover";
+const COLOUR = new RegExp(
+  `(?<![\\w-])(?:bg|text|border(?:-[trblxy])?|ring|outline|fill|stroke|from|via|to|divide|decoration|accent|caret)-(?:(?:${PALETTE})-\\d{2,3}|black|white|(?:${RETIRED})(?:-(?:soft|strong|bg|contrast))?)(?![\\w-])`,
+);
+const CHROME = /(?<![\w-])(?:uppercase|tracking-[a-z]+|shadow-(?:sm|xs|lift|card|hover)|animate-fade-slide-in|prose-sm)(?![\w-])/;
 
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {
     const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) out = walk(full, out);
-    else if (SCAN_EXT.has(path.extname(name))) out.push(full);
+    if (statSync(full).isDirectory()) {
+      walk(full, out);
+    } else if (name.endsWith(".tsx") || name.endsWith(".ts")) out.push(full);
   }
   return out;
 }
 
-function loadAllowlist() {
-  let text = "";
-  try {
-    text = readFileSync(allowlistFile, "utf8");
-  } catch {
-    return new Set();
-  }
-  const entries = new Set();
-  for (const raw of text.split("\n")) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-    entries.add(line.replace(/\\/g, "/"));
-  }
-  return entries;
-}
-
-const allowlist = loadAllowlist();
+const pending = new Set(
+  existsSync(pendingFile)
+    ? readFileSync(pendingFile, "utf8").split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("#"))
+    : [],
+);
 const failures = [];
+const stillPending = new Set();
 
-for (const full of walk(srcDir)) {
-  const rel = path.relative(appDir, full).replace(/\\/g, "/");
-  const text = readFileSync(full, "utf8");
-  text.split("\n").forEach((rawLine, idx) => {
-    if (!PATTERN.test(rawLine)) return;
-    const key = `${rel} :: ${rawLine.trim()}`;
-    if (!allowlist.has(key)) {
-      failures.push(`${rel}:${idx + 1}:${rawLine.trim()}`);
-    }
+for (const full of walk(path.join(appDir, "src", "components"))) {
+  const file = path.relative(appDir, full).replace(/\\/g, "/");
+  readFileSync(full, "utf8").split("\n").forEach((line, index) => {
+    const colour = COLOUR.exec(line)?.[0];
+    if (colour) failures.push(`${file}:${index + 1}: ${colour} is not a colour token`);
+    const chrome = CHROME.exec(line)?.[0];
+    if (!chrome) return;
+    if (pending.has(file)) stillPending.add(file);
+    else failures.push(`${file}:${index + 1}: ${chrome} is not part of the design`);
   });
+}
+for (const file of pending) {
+  if (!stillPending.has(file)) failures.push(`${file} is clean: remove it from design-tokens.pending.txt`);
 }
 
 if (failures.length > 0) {
-  console.error(
-    `design-token gate FAILED (${failures.length} non-allow-listed match(es)):\n` +
-      failures.map((f) => `  - ${f}`).join("\n") +
-      `\nFix the source to use defined tokens, or (LEGIT matches only) extend design-tokens.allowlist.txt.`,
-  );
+  console.error(`design-token gate FAILED (${failures.length}):\n${failures.map((line) => `  - ${line}`).join("\n")}\nSee DESIGN.md for the tokens and what each is for.`);
   process.exit(1);
 }
-
-console.log("design-token gate OK: no non-allow-listed undefined tokens in researchquest/src.");
+console.log(`design-token gate OK (${pending.size} files still pending migration).`);

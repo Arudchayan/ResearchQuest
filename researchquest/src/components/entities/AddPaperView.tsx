@@ -417,7 +417,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
         <p role="alert" className="mb-4 text-destructive">{shareDraft.error}</p>
       )}
       <div className="mb-8 flex items-center gap-3">
-        <div className="p-3 bg-primary-100 dark:bg-primary-900/20 rounded-lg">
+        <div className="p-3 bg-bg-elevated rounded-lg">
           <BookOpen className="w-6 h-6 text-primary-600" />
         </div>
         <div>
@@ -532,7 +532,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
           </div>
         )}
         {emptyState && (
-          <p className="mb-4 rounded-control bg-primary-50 p-3 text-small text-text-secondary dark:bg-primary-900/20" aria-live="polite">
+          <p className="mb-4 rounded-control bg-primary-50 p-3 text-small text-text-secondary" aria-live="polite">
             {emptyState}
           </p>
         )}

@@ -43,15 +43,12 @@ importers:
       '@codemirror/view':
         specifier: 6.43.8
         version: 6.43.8
-      '@fontsource/inter':
-        specifier: ^5.3.2
-        version: 5.3.2
-      '@fontsource/jetbrains-mono':
-        specifier: ^5.3.0
-        version: 5.3.0
-      '@fontsource/playfair-display':
-        specifier: ^5.3.0
-        version: 5.3.0
+      '@fontsource-variable/source-sans-3':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@fontsource-variable/stix-two-text':
+        specifier: ^6.0.0
+        version: 6.0.0
       '@lezer/common':
         specifier: ^1.5.7
         version: 1.5.7
@@ -743,14 +740,11 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@fontsource/inter@5.3.2':
-    resolution: {integrity: sha512-I+pXQo1WKffhFiryhbijhnUhoTYAy5WXaAXrRWe7VzMFEKUyQEnSrbNB3IogsYpw1rD0RUNm5SzrV5CCuBMQ7w==}
+  '@fontsource-variable/source-sans-3@6.0.0':
+    resolution: {integrity: sha512-yosOYKXRU1O37PiODtJIF1hOcuLR5xPsU9V8ZUhxTWM34D99Z2FT9jI9ntpnJGiJtCOCIsnsJxOu3+n8e/OOrg==}
 
-  '@fontsource/jetbrains-mono@5.3.0':
-    resolution: {integrity: sha512-fqDfB5I9f1p1TV486aUgB9t8zP84P0O1FtQR5Ol9vjwPy+S+EIGlVYm1cvj2W5shcZMTg2nZFdVMoH5wFu8a1A==}
-
-  '@fontsource/playfair-display@5.3.0':
-    resolution: {integrity: sha512-uJSABalvdWc10fEPppQjQocamT21LEyRfzzWfRfqbkPz+sRv+kKpYDKyluBUskvJREkJTos9epj1WjQROGu99Q==}
+  '@fontsource-variable/stix-two-text@6.0.0':
+    resolution: {integrity: sha512-6RkO6cesPLQ2oodNorqighawG5T94jUmv3FwobcnP7jVxfhR2akVZP5oQP2J9Xiu4lV6VEsho/PIMIdBJQJ8YQ==}
 
   '@formatjs/fast-memoize@3.1.8':
     resolution: {integrity: sha512-Y9YFFfeBDkAWmLWD3LVNHbHlyELsP2lYRNoY6+QhtPh1/ujCiX5QYBzAqe0cWdkCxKVezHLt0qjWz1veEUV7UA==}
@@ -4761,11 +4755,9 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@fontsource/inter@5.3.2': {}
+  '@fontsource-variable/source-sans-3@6.0.0': {}
 
-  '@fontsource/jetbrains-mono@5.3.0': {}
-
-  '@fontsource/playfair-display@5.3.0': {}
+  '@fontsource-variable/stix-two-text@6.0.0': {}
 
   '@formatjs/fast-memoize@3.1.8': {}
 

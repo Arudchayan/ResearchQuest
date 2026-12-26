@@ -54,11 +54,11 @@ export function XPExplainer({
   return (
     <Dialog.Root open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-tooltip bg-black/50 backdrop-blur-xs animate-in fade-in duration-200" />
+        <Dialog.Overlay className="fixed inset-0 z-tooltip bg-overlay backdrop-blur-xs animate-in fade-in duration-200" />
         <Dialog.Content onCloseAutoFocus={onCloseAutoFocus} className="fixed left-[50%] top-[50%] z-tooltip w-full max-w-3xl translate-x-[-50%] translate-y-[-50%] rounded-xl bg-bg-surface shadow-lg border border-border-subtle overflow-hidden outline-hidden animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
           <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-border-subtle bg-bg-elevated sticky top-0 z-10">
             <div className="flex items-start gap-3">
-              <span className="icon-tile bg-gold-soft text-gold-strong">
+              <span className="icon-tile bg-bg-elevated text-text-secondary">
                 <Sparkles className="w-4 h-4" aria-hidden="true" />
               </span>
               <div className="space-y-1">
@@ -119,7 +119,7 @@ export function XPExplainer({
                         </p>
                       </div>
                       <Trophy
-                        className="w-5 h-5 text-gold-strong"
+                        className="w-5 h-5 text-warning"
                         aria-hidden="true"
                       />
                     </li>
@@ -144,7 +144,7 @@ export function XPExplainer({
                       <p className="text-sm font-medium text-text-primary">
                         {formatRewardLabel(reward.key)}
                       </p>
-                      <p className="text-caption text-accent-strong font-semibold">
+                      <p className="text-caption text-primary-500 font-semibold">
                         +{reward.value} XP
                       </p>
                     </div>

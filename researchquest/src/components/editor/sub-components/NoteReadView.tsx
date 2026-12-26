@@ -109,7 +109,7 @@ export function NoteReadView({ receipt, onClose, onCloseAutoFocus }: NoteReadVie
             {sections.length === 0 && <p className="mt-1 text-caption text-text-tertiary">No headings in this note.</p>}
           </div>
           <div ref={setBody} onClick={followFragment} aria-label="Note reading content" role="region" tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain p-4 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus sm:p-8">
-            <article className="prose prose-sm mx-auto max-w-3xl break-words dark:prose-invert">
+            <article className="prose prose-sm mx-auto max-w-3xl break-words">
               <NoteMarkdown markdown={receipt.markdown || "*This note is empty.*"} components={READ_COMPONENTS} />
             </article>
           </div>

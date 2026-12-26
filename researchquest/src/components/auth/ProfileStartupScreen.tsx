@@ -1,4 +1,6 @@
 import { PinnedRecords } from "../offline/OfflinePins";
+import { Button } from "../ui/button";
+import { Mark } from "../ui/Mark";
 
 export type ProfileStartupIssue = "missing" | "error";
 
@@ -31,31 +33,14 @@ export function ProfileStartupScreen({
 }) {
   const copy = COPY[issue];
   return (
-    <main className="min-h-screen flex items-center justify-center bg-bg-base p-6">
-      <div
-        role="alert"
-        data-testid={`profile-startup-${issue}`}
-        className="w-full max-w-md p-8 bg-bg-elevated border border-border-subtle rounded-md shadow-lg text-center"
-      >
-        <h1 className="font-serif text-title font-bold text-text-primary mb-2">
-          {copy.title}
-        </h1>
-        <p className="text-small text-text-secondary mb-6">{copy.body}</p>
-        <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
-          <button
-            type="button"
-            onClick={onRetry}
-            className="px-4 py-2 bg-primary-500 text-bg-base rounded-md hover:bg-primary-600 transition-colors font-medium focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-          >
-            {copy.retry}
-          </button>
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="px-4 py-2 border border-border-moderate text-text-secondary rounded-md hover:bg-bg-surface hover:text-text-primary transition-colors font-medium"
-          >
-            Sign out
-          </button>
+    <main className="h-screen-dynamic overflow-y-auto bg-bg-base px-6 pb-8 pt-[12vh]">
+      <div role="alert" data-testid={`profile-startup-${issue}`} className="mx-auto max-w-md">
+        <Mark className="size-10" />
+        <h1 className="mt-4 font-serif text-record font-semibold">{copy.title}</h1>
+        <p className="mt-1 text-text-secondary">{copy.body}</p>
+        <div className="mt-6 flex flex-wrap gap-2">
+          <Button onClick={onRetry}>{copy.retry}</Button>
+          <Button variant="outline" onClick={onSignOut}>Sign out</Button>
         </div>
         {/* Signed in but unreachable: pinned copies are still readable. */}
         <div className="mt-6 empty:hidden"><PinnedRecords userId={userId} /></div>

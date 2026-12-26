@@ -56,7 +56,7 @@ export function PaperRefreshDialog({
   return (
     <Dialog.Root open={isOpen} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 animate-fade-in" />
+        <Dialog.Overlay className="fixed inset-0 bg-overlay backdrop-blur-xs z-50 animate-fade-in" />
         <Dialog.Content
           className="fixed left-[50%] top-[50%] max-h-[85vh] w-[90vw] max-w-[640px] translate-x-[-50%] translate-y-[-50%] rounded-xl bg-bg-surface shadow-lg focus:outline-hidden z-50 animate-slide-in border border-border-moderate flex flex-col overflow-hidden"
           aria-describedby="paper-refresh-description"

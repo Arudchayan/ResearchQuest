@@ -140,12 +140,12 @@ let createInFlight = false;
 const GLOBAL_SEARCH_DEBOUNCE_MS = 250;
 const navigationItems = [...planItems, ...libraryItems];
 const searchIcons = {
-  note: { icon: FileText, className: "text-primary-500" },
-  paper: { icon: BookOpen, className: "text-info" },
-  idea: { icon: Lightbulb, className: "text-warning" },
-  task: { icon: CheckSquare, className: "text-success" },
-  topic: { icon: Hash, className: "text-purple" },
-} satisfies Record<SearchEntryType, { icon: typeof FileText; className: string }>;
+  note: FileText,
+  paper: BookOpen,
+  idea: Lightbulb,
+  task: CheckSquare,
+  topic: Hash,
+} satisfies Record<SearchEntryType, typeof FileText>;
 
 /** Below every exact, prefix and substring score. */
 const TOKEN_MATCH_SCORE = 5;
@@ -326,7 +326,7 @@ function SearchResultsGroup({
   return (
     <Command.Group heading={heading} forceMount>
       {entries.map((entry) => {
-        const { icon: Icon, className } = searchIcons[entry.type];
+        const Icon = searchIcons[entry.type];
         return (
           <Command.Item
             key={`${entry.type}-${entry.item.id}`}
@@ -334,7 +334,7 @@ function SearchResultsGroup({
             value={valuePrefix + searchEntryValue(entry)}
             className="command-palette-result"
           >
-            <Icon className={className} />
+            <Icon aria-hidden="true" />
             <div className="flex min-w-0 flex-col">
               <span>{highlightMatch(entry.label, terms)}</span>
               {entry.snippet && (
@@ -554,11 +554,7 @@ export function CommandPaletteIndex({
 
   const toggleTheme = () => {
     const newTheme = effectiveTheme === "light" ? "dark" : "light";
-    document.body.classList.add("theme-transitioning");
     setTheme(newTheme);
-    setTimeout(() => {
-      document.body.classList.remove("theme-transitioning");
-    }, 300);
     onActionClose();
   };
 

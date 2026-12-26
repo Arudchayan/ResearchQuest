@@ -6,9 +6,8 @@ import { contentSecurityPolicy } from "./scripts/content-security-policy"
 import sourceIdentifierPlugin from 'vite-plugin-source-identifier'
 
 const repoRoot = path.resolve(__dirname, "..")
-const fontsourceAllowlist = ["inter", "playfair-display", "jetbrains-mono"].map(
-  (family) =>
-    realpathSync(path.resolve(__dirname, "node_modules", "@fontsource", family)),
+const fontPackages = ["stix-two-text", "source-sans-3"].map((family) =>
+  realpathSync(path.resolve(__dirname, "node_modules", "@fontsource-variable", family)),
 )
 
 export default defineConfig(({ mode, command }) => {
@@ -96,7 +95,7 @@ export default defineConfig(({ mode, command }) => {
       strictPort: false,
       host: true,
       fs: {
-        allow: [__dirname, ...fontsourceAllowlist],
+        allow: [__dirname, ...fontPackages],
       },
     },
     esbuild: { legalComments: "eof" },

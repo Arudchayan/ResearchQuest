@@ -5,7 +5,7 @@ const baseURL = `http://127.0.0.1:${e2ePort}`;
 
 /**
  * First-run click receipt. Serves the app with stub Supabase env so the
- * Scholar Access gate (not the missing-config wart) is the door under test.
+ * Sign-in gate (not the missing-config wart) is the door under test.
  */
 export default defineConfig({
   testDir: "e2e",

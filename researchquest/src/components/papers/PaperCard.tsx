@@ -19,7 +19,7 @@ interface PaperCardProps {
 // to exactly one Badge variant (no separate className overrides).
 const readingStatusVariants = {
   "To Read": "neutral",
-  Reading: "purple",
+  Reading: "stage-developing",
   Read: "success",
 } satisfies Record<ReadingStatus, BadgeVariant>;
 

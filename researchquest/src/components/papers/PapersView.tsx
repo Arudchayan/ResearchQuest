@@ -6,7 +6,6 @@ import { useFilteredList } from "../../hooks/useFilteredList";
 import {
   Plus,
   Search,
-  BookOpen,
   X,
   ArrowUpDown,
   ArrowLeft,
@@ -575,7 +574,6 @@ export function PapersView() {
           ) : filteredPapers.length === 0 ? !papersSyncError && (
             <EmptyState
               className="py-20"
-              icon={<BookOpen className="h-6 w-6" />}
               title={searchQuery.trim() || anyFilterActive ? "No matches found" : "No papers found"}
               description={
                 searchQuery.trim() || anyFilterActive

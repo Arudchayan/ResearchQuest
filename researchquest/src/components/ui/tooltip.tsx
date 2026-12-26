@@ -21,7 +21,7 @@ const TooltipContent = React.forwardRef<
     sideOffset={sideOffset}
     // Unmount on close so an exiting tooltip cannot consume Escape from a dialog.
     className={cn(
-      "z-tooltip overflow-hidden rounded-control bg-text-primary px-3 py-1.5 text-xs text-bg-base animate-in data-[state=closed]:animate-none fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+      "z-tooltip overflow-hidden rounded-control bg-text-primary px-2 py-1 text-caption text-bg-base animate-in data-[state=closed]:animate-none fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
       className
     )}
     {...props}

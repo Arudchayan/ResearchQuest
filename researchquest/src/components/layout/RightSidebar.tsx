@@ -258,7 +258,7 @@ export function RightSidebar() {
                 <Link2 className="w-4 h-4" />
                 Backlinks
                 {backlinks.length > 0 && (
-                  <span className="ml-auto text-xs bg-primary-50 text-primary-600 dark:text-primary-400 px-2 py-0.5 rounded-full">
+                  <span className="ml-auto text-xs bg-primary-50 text-primary-600 px-2 py-0.5 rounded-full">
                     {backlinks.length}
                   </span>
                 )}
@@ -298,7 +298,7 @@ export function RightSidebar() {
                               filter: value,
                             })
                           }
-                          className="rounded-full border border-border-subtle px-2 py-0.5 text-xs text-text-secondary aria-pressed:border-primary-400 aria-pressed:bg-primary-500/10 aria-pressed:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
+                          className="rounded-full border border-border-subtle px-2 py-0.5 text-xs text-text-secondary aria-pressed:border-primary-500 aria-pressed:bg-primary-500/10 aria-pressed:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
                         >
                           {label} ({backlinkCounts[value]})
                         </button>
@@ -351,7 +351,7 @@ export function RightSidebar() {
                           filter: "all",
                         })
                       }
-                      className="w-full rounded-md py-1 text-center text-xs text-primary-600 hover:underline dark:text-primary-400 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
+                      className="w-full rounded-md py-1 text-center text-xs text-primary-600 hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
                     >
                       {backlinksExpanded
                         ? "Show fewer"
@@ -374,7 +374,7 @@ export function RightSidebar() {
                 <Hash className="w-4 h-4" />
                 Related
                 {relatedItems.length > 0 && (
-                  <span className="ml-auto text-xs bg-primary-50 text-primary-600 dark:text-primary-400 px-2 py-0.5 rounded-full">
+                  <span className="ml-auto text-xs bg-primary-50 text-primary-600 px-2 py-0.5 rounded-full">
                     {relatedItems.length}
                   </span>
                 )}
@@ -443,7 +443,7 @@ export function RightSidebar() {
                               <span className="text-xs text-text-tertiary">
                                 {getItemTypeLabel(item.type)}
                               </span>
-                              <span className="text-xs text-primary-600 dark:text-primary-400">
+                              <span className="text-xs text-primary-600">
                                 {item.sharedTopics} shared topic
                                 {item.sharedTopics === 1 ? "" : "s"}
                               </span>
@@ -555,7 +555,7 @@ export function RightSidebar() {
 
           <div className="p-4 bg-bg-elevated rounded-lg border border-border-subtle space-y-2">
             <div className="flex items-center gap-2 text-text-primary">
-              <Snowflake className="w-4 h-4 text-primary-400" />
+              <Snowflake className="w-4 h-4 text-primary-500" />
               <h3 className="text-small font-semibold uppercase tracking-wide">
                 Energy tools
               </h3>

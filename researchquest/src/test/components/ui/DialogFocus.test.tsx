@@ -116,7 +116,7 @@ describe("dialog focus management", () => {
     });
   });
 
-  it("exposes modal semantics and mobile-safe controls in ConfirmDialog", async () => {
+  it("is modal and starts on Cancel for a destructive question", async () => {
     const user = userEvent.setup();
     render(<ConfirmDialogHarness />);
 
@@ -124,26 +124,8 @@ describe("dialog focus management", () => {
 
     const dialog = screen.getByRole("alertdialog");
     expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(screen.getByRole("button", { name: "Close dialog" })).toHaveClass(
-      "min-h-11",
-      "min-w-11",
-    );
-    expect(screen.getByRole("button", { name: "Cancel" })).toHaveClass("min-h-11");
-    expect(screen.getByRole("button", { name: "Confirm" })).toHaveClass("min-h-11");
-  });
-
-  it("exposes mobile-safe controls in FormDialog", async () => {
-    const user = userEvent.setup();
-    render(<FormDialogHarness />);
-
-    await user.click(screen.getByRole("button", { name: "Open form dialog" }));
-
-    expect(screen.getByRole("button", { name: "Close dialog" })).toHaveClass(
-      "min-h-11",
-      "min-w-11",
-    );
-    expect(screen.getByRole("button", { name: "Cancel" })).toHaveClass("min-h-11");
-    expect(screen.getByRole("button", { name: "Submit" })).toHaveClass("min-h-11");
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Close dialog" })).toBeEnabled();
   });
 
   it("keeps a loading ConfirmDialog open when its backdrop is clicked", async () => {

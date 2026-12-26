@@ -36,7 +36,7 @@ export function RelatedRecordLink({ id, type, title, status, onOpen, children }:
             }}
             aria-label={`Navigate to ${type} ${title}`}
             aria-busy={pending}
-            className="block w-full text-left p-2 rounded-md bg-bg-base hover:bg-primary-500/10 border border-border-subtle hover:border-primary-400 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
+            className="block w-full text-left p-2 rounded-md bg-bg-base hover:bg-primary-500/10 border border-border-subtle hover:border-primary-500 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
           >
             {children}
             {pending && (

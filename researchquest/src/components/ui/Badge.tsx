@@ -14,7 +14,6 @@ export type BadgeVariant =
   | "priority-overdue"
   | "success"
   | "warning"
-  | "purple"
   | "destructive";
 
 const badgeVariants = {
@@ -29,7 +28,6 @@ const badgeVariants = {
   "priority-overdue": "bg-priority-overdue-bg text-priority-overdue",
   success: "bg-success-bg text-success",
   warning: "bg-warning-bg text-warning",
-  purple: "bg-purple-bg text-purple",
   destructive: "bg-destructive-bg text-destructive",
 } satisfies Record<BadgeVariant, string>;
 
@@ -46,7 +44,7 @@ export function Badge({
     <span
       {...props}
       className={cn(
-        "inline-flex items-center gap-1 rounded-control border border-border-subtle px-2 py-0.5 text-caption font-semibold",
+        "inline-flex items-center gap-1 rounded-control px-1.5 text-caption font-semibold",
         badgeVariants[variant],
         className,
       )}

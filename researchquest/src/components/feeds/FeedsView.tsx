@@ -36,7 +36,6 @@ function FeedsInboxEmpty({
   return (
     <EmptyState
       className="surface-card border-dashed"
-      icon={<Inbox className="h-5 w-5" />}
       title={
         filtersNarrowed
           ? "Nothing matches these filters"
@@ -309,7 +308,7 @@ export function FeedsView() {
         <div
           role="note"
           aria-label="Feeds alpha notice"
-          className="rounded-xl border border-gold-strong/30 bg-gold-soft px-4 py-3 text-small text-text-secondary"
+          className="rounded-xl border border-border-subtle bg-bg-elevated px-4 py-3 text-small text-text-secondary"
         >
           <strong className="font-semibold text-text-primary">Alpha:</strong>{" "}
           Items arrive from a connected agent or API key, or you can add a lead

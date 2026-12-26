@@ -145,7 +145,7 @@ for (const [name, viewport] of [
 
 test("an unauthenticated malformed route does not expose workspace chrome", async ({ page }) => {
   await page.goto(invalidPath, { waitUntil: "domcontentloaded" });
-  await expect(page.getByText(/Scholar Access/i).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Use demo workspace" })).toBeVisible();
   await expect(page.getByTestId("app-shell")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Page Not Found" })).toHaveCount(0);
 });

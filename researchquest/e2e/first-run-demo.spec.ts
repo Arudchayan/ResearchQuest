@@ -62,7 +62,7 @@ test.describe("first-run demo click", () => {
     // Gate card receipt (loop line, solid CTA, quiet Sign In, no Submit).
     await expect(
       page.getByText(
-        "Four sample topics. Papers, notes, and Focus Studio to explore.",
+        "Test your ideas against what you have read.",
       ),
     ).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/Submit application/i)).toHaveCount(0);

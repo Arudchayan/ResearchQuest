@@ -5,7 +5,7 @@ import { enableDemoMode, gotoDemoView, seededTopicDetailHeading } from "./a11y";
  * Preview smoke (PR9 item 9): the production build in `researchquest/dist`,
  * served via `vite preview --port 4174`, must boot — and the first-run gate
  * must be a working door, not just a title. No backend is required: the app is
- * built with stub Supabase env so the Scholar Access gate renders.
+ * built with stub Supabase env so the sign-in gate renders.
  */
 test.describe("preview smoke (production build boots)", () => {
   test("scholar gate + demo entry CTA land the seeded topic loop", async ({
@@ -18,13 +18,13 @@ test.describe("preview smoke (production build boots)", () => {
     // React mounted (static gate replaced or hydrated): body has content.
     await expect(page.locator("#root")).not.toBeEmpty({ timeout: 15_000 });
 
-    // Scholar Access gate (static first-paint shell or React AuthScreen).
-    await expect(page.getByText(/Scholar Access/i).first()).toBeVisible({
+    // Sign-in gate (static first-paint shell or React AuthScreen).
+    await expect(page.getByRole("link", { name: "Use demo workspace" })).toBeVisible({
       timeout: 15_000,
     });
     await expect(
       page
-        .getByText("Four sample topics. Papers, notes, and Focus Studio to explore.")
+        .getByText("Test your ideas against what you have read.")
         .first(),
     ).toBeVisible({ timeout: 15_000 });
 

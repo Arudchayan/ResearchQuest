@@ -454,7 +454,7 @@ export function IdeaDetailView({
                         <button
                           onClick={() => void handleSave()}
                           disabled={saving}
-                          className="p-2 bg-primary-500 text-white rounded-md hover:bg-primary-600 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                          className="p-2 bg-primary-500 text-bg-base rounded-md hover:bg-primary-600 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                           aria-label="Save changes"
                         >
                           <Save className="w-5 h-5" aria-hidden="true" />
@@ -547,7 +547,7 @@ export function IdeaDetailView({
                           ref={researchTrigger}
                           onClick={() => setResearchKey(researchScope)}
                           aria-expanded={researchKey === researchScope}
-                          className="p-2 bg-info-bg text-info rounded-md hover:bg-info/20 transition-colors"
+                          className="p-2 bg-bg-elevated text-text-secondary rounded-md hover:text-text-primary transition-colors"
                           aria-label="Deep research"
                         >
                           <Search className="w-5 h-5" aria-hidden="true" />
@@ -728,7 +728,7 @@ export function IdeaDetailView({
                 />
               </>
             ) : (
-              <div className="prose prose-sm max-w-none dark:prose-invert">
+              <div className="prose prose-sm max-w-none">
                 {idea.description ? (
                   <IdeaDescription markdown={idea.description} />
                 ) : (
@@ -918,8 +918,8 @@ export function IdeaDetailView({
         </div>
 
         {/* Tips Card */}
-        <div className="mt-6 p-4 bg-info-bg border border-info/20 rounded-lg">
-          <h3 className="text-sm font-semibold text-info mb-2">
+        <div className="mt-6 p-4 bg-bg-elevated border border-border-subtle rounded-lg">
+          <h3 className="text-sm font-semibold text-text-primary mb-2">
             💡 Tip: Develop Your Idea
           </h3>
           <p className="text-sm text-text-secondary">

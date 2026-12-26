@@ -4,7 +4,7 @@ import { enableDemoMode, gotoDemoView, seededTopicDetailHeading } from "./a11y";
 /**
  * Item 97 — authenticated CRUD end to end.
  *
- * "Authenticated" here means the demo workspace session (the Scholar Access
+ * "Authenticated" here means the demo workspace session (the sign-in
  * gate's `Use demo workspace` entry): a real signed-in session against the
  * in-memory Supabase-compatible client, exercising UI → hooks → client →
  * store → UI with zero production writes. Each test gets a fresh seeded

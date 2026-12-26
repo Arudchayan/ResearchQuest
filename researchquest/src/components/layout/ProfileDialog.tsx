@@ -140,7 +140,7 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
                   <span className="text-sm font-semibold text-text-secondary">
                     Lifetime Impact
                   </span>
-                  <Award className="h-4 w-4 text-purple" />
+                  <Award className="h-4 w-4 text-text-secondary" />
                 </div>
                 <div>
                   <div className="text-2xl font-bold text-text-primary">

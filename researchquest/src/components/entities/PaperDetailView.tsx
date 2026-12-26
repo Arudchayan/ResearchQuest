@@ -243,7 +243,7 @@ export function PaperDetailView({
       case "Read":
         return "border-success bg-success-bg text-success";
       case "Reading":
-        return "border-primary-500 bg-primary-50 text-primary-500 dark:bg-primary-900/20";
+        return "border-primary-500 bg-primary-50 text-primary-500";
       default:
         return "border-border-moderate bg-bg-elevated text-text-secondary";
     }
@@ -609,7 +609,7 @@ export function PaperDetailView({
                   placeholder="Enter or paste the paper's abstract..."
                 />
               ) : (
-                <div className="prose prose-sm max-w-none dark:prose-invert">
+                <div className="prose prose-sm max-w-none">
                   <p className="text-body text-text-secondary leading-relaxed whitespace-pre-wrap">
                     {paper.abstract}
                   </p>
@@ -709,7 +709,7 @@ export function PaperDetailView({
         </div>
 
         {/* Tips Card */}
-        <div className="mt-6 rounded-surface border border-border-subtle bg-primary-50 p-4 dark:bg-primary-900/20">
+        <div className="mt-6 rounded-surface border border-border-subtle bg-primary-50 p-4">
           <h3 className="mb-2 text-small font-semibold text-text-primary">
             Reading rhythm
           </h3>

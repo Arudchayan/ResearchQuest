@@ -28,33 +28,20 @@ describe("AuthScreen first-run", () => {
     vi.unstubAllEnvs();
   });
 
-  it("shows Scholar Access eyebrow and the exact first-run loop line", () => {
+  it("says what the product does and what the demo is", () => {
     render(<AuthScreen />);
 
-    expect(screen.getByText(/Scholar Access/i)).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Four sample topics. Papers, notes, and Focus Studio to explore.",
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "ResearchQuest" })).toBeInTheDocument();
+    expect(screen.getByText("Test your ideas against what you have read.")).toBeInTheDocument();
+    expect(screen.getByText(/kept on this device\. No account needed/)).toBeInTheDocument();
   });
 
-  it("makes Use demo workspace a real link CTA (not gated on hydrate) and Sign In quiet", () => {
+  it("makes the demo a real link that works before hydration", () => {
     render(<AuthScreen />);
 
-    const demoCta = screen.getByRole("link", {
-      name: /Use demo workspace/i,
-    });
-    const signInButton = screen.getByRole("button", { name: /^Sign In$/i });
-
+    const demoCta = screen.getByRole("link", { name: /Use demo workspace/i });
     expect(demoCta).toHaveAttribute("href", DEMO_FIRST_RUN_PATH);
     expect(demoCta).toHaveAttribute("data-rq-demo-entry");
-    expect(demoCta.className).toMatch(/\bbg-black\b/);
-    expect(demoCta.className).not.toMatch(/bg-primary-500/);
-    expect(signInButton.className).not.toMatch(/\bbg-black\b|bg-primary-500/);
-    expect(signInButton.className).toMatch(
-      /border|ghost|bg-transparent|bg-bg-surface/,
-    );
   });
 
   it("links a lesson handoff into the demo task draft", () => {
@@ -82,13 +69,10 @@ describe("AuthScreen first-run", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("distinguishes demo workspace from a live signed-in account", () => {
+  it("keeps the demo apart from signing in to an account", () => {
     render(<AuthScreen />);
-    expect(
-      screen.getByText(/sample data on this device/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/already have a live ResearchQuest account/i),
-    ).toBeInTheDocument();
+    const form = screen.getByRole("form", { name: "Sign in to your account" });
+    expect(form).toContainElement(screen.getByRole("button", { name: "Sign in" }));
+    expect(form).not.toContainElement(screen.getByRole("link", { name: /Use demo workspace/i }));
   });
 });

@@ -2,6 +2,15 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+function runBoot(storage: Record<string, string>) {
+  localStorage.clear();
+  for (const [key, value] of Object.entries(storage)) localStorage.setItem(key, value);
+  document.body.innerHTML = '<main id="rq-static-gate"></main>';
+  const script = readFileSync(resolve(__dirname, "../../../public/demo-entry.js"), "utf8");
+  new Function("localStorage", script)(localStorage);
+  return document.getElementById("rq-static-gate")!;
+}
+
 describe("static first-run gate (index.html)", () => {
   const html = readFileSync(
     resolve(__dirname, "../../../index.html"),
@@ -13,10 +22,7 @@ describe("static first-run gate (index.html)", () => {
     expect(html).toContain("Use demo workspace");
     expect(html).toContain('data-rq-demo-entry');
     expect(html).toContain('href="/topics/topic-ai-agents"');
-    expect(html).toContain(
-      "Four sample topics. Papers, notes, and Focus Studio to explore.",
-    );
-    expect(html).toContain("Scholar Access");
+    expect(html).toContain("Test your ideas against what you have read.");
   });
 
   it("runs the external demo bootstrap before the module bundle", () => {
@@ -28,5 +34,12 @@ describe("static first-run gate (index.html)", () => {
     expect(script).toContain('var KEY = "rq_demo_mode"');
     expect(script).toContain('localStorage.setItem(KEY, "1")');
     expect(script).toContain("[data-rq-demo-entry]");
+  });
+
+  it("shows the door only to someone who is not already inside", () => {
+    expect(runBoot({})).toBeVisible();
+    expect(runBoot({ rq_demo_mode: "1" })).not.toBeVisible();
+    expect(runBoot({ "sb-abc-auth-token": "{}" })).not.toBeVisible();
+    localStorage.clear();
   });
 });

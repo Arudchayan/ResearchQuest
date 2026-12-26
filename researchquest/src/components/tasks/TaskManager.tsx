@@ -2,7 +2,6 @@ import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useFilteredList } from "../../hooks/useFilteredList";
 import {
-  CheckCircle2,
   Plus,
 } from "lucide-react";
 import { useTasks } from "../../hooks/useTasks";
@@ -621,13 +620,6 @@ export function TaskManager() {
           }
         }}
         title={editingTask ? "Edit Task" : duplicateOf !== null ? "Duplicate Task" : "New Task"}
-        fitVisibleViewport
-        icon={
-          <CheckCircle2
-            className="h-6 w-6 text-primary-500"
-            aria-hidden="true"
-          />
-        }
         submitText={editingTask ? "Update" : "Create"}
         isLoading={isSubmitting}
         isSubmitDisabled={!form.title.trim() || isSubmitting || duplicateBlocked}

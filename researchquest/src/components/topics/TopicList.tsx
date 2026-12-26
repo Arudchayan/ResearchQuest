@@ -1,7 +1,7 @@
 import { EmptyState } from "../ui/EmptyState";
 import { Skeleton } from "../ui/Skeleton";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../ui/tooltip";
-import { Trash2, Notebook, BookOpen, Lightbulb, Hash } from "lucide-react";
+import { Trash2, Notebook, BookOpen, Lightbulb } from "lucide-react";
 import { useAppStore } from "../../store/appStore";
 import type { TopicWithCounts } from "../../types/database";
 import { highlightMatch } from "../../utils/highlight";
@@ -57,7 +57,6 @@ export function TopicList({
       return (
         <EmptyState
           className="min-h-64"
-          icon={<Hash className="h-6 w-6" />}
           title="No matches found"
           description="Try a different keyword or reset your filters."
         />
@@ -67,7 +66,6 @@ export function TopicList({
     return (
       <EmptyState
         className="min-h-64"
-        icon={<Hash className="h-6 w-6" />}
         title="No topics yet"
         description="Create a topic to start organizing your research."
       />

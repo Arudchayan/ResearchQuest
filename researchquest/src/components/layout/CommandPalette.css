@@ -2,17 +2,16 @@
   max-width: 36rem;
   width: 100%;
   background: var(--bg-surface);
-  border-radius: 8px; /* xl / surface token */
+  border-radius: var(--radius-surface);
   padding: 8px 0;
   font-family: var(--font-sans);
-  box-shadow: 0 16px 70px rgb(0 0 0 / 20%);
-  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-lg);
   position: relative;
   overflow: hidden;
 }
 
 [cmdk-dialog] {
-  z-index: 60; /* matches zIndex.tooltip token */
+  z-index: 60;
   position: fixed;
   left: 50%;
   top: 50%;
@@ -22,7 +21,7 @@
 }
 
 [cmdk-overlay] {
-  z-index: 50; /* matches zIndex.overlay/modal token */
+  z-index: 50;
   position: fixed;
   inset: 0;
   background: var(--overlay);
@@ -50,45 +49,35 @@
   max-height: 500px;
   overflow: auto;
   overscroll-behavior: contain;
-  transition: 100ms ease;
   padding: 0 8px;
 }
 
 [cmdk-group-heading] {
   user-select: none;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--text-tertiary);
   padding: 8px;
   display: flex;
   align-items: center;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 [cmdk-item] {
   content-visibility: auto;
   cursor: pointer;
-  height: 48px;
-  border-radius: 6px; /* lg token */
-  font-size: 14px;
+  height: 40px;
+  border-radius: var(--radius-control);
+  font-size: var(--text-body);
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 0 12px;
   color: var(--text-secondary);
   user-select: none;
-  will-change: background, color;
-  transition: all 150ms ease;
 }
 
 [cmdk-item][data-selected='true'] {
-  background: var(--primary-500);
-  color: var(--bg-base);
-}
-
-[cmdk-item][data-selected='true'] svg {
-  color: var(--bg-base);
+  background: var(--primary-50);
+  color: var(--text-primary);
 }
 
 [cmdk-item][data-disabled='true'] {
@@ -98,7 +87,7 @@
 }
 
 [cmdk-empty] {
-  font-size: 14px;
+  font-size: var(--text-body);
   color: var(--text-tertiary);
   text-align: center;
   padding: 48px 0;
@@ -108,21 +97,6 @@
   width: 18px;
   height: 18px;
   color: var(--text-tertiary);
-  transition: color 150ms ease;
-}
-
-.dark [cmdk-root] {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-}
-
-.dark [cmdk-item][data-selected='true'] {
-  background: var(--primary-500);
-  color: var(--bg-base);
-}
-
-.dark [cmdk-item][data-selected='true'] svg {
-  color: var(--bg-base);
 }
 
 [cmdk-input]:focus-visible {
@@ -132,7 +106,7 @@
 
 [cmdk-item].command-palette-result {
   height: auto;
-  min-height: 48px;
+  min-height: 40px;
   padding-top: 8px;
   padding-bottom: 8px;
   align-items: flex-start;
@@ -144,16 +118,12 @@
 }
 
 .command-palette-snippet {
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--text-tertiary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
-}
-
-[cmdk-item][data-selected='true'] .command-palette-snippet {
-  color: rgba(255, 255, 255, 0.85);
 }
 
 [data-search-scope] {
@@ -163,18 +133,18 @@
   gap: 8px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border-subtle);
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--text-primary);
 }
 
 [data-search-scope] select,
 [data-search-scope] input {
-  border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border: 1px solid var(--border-moderate);
+  border-radius: var(--radius-control);
   background: var(--bg-surface);
   color: var(--text-primary);
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 [data-search-scope] input {

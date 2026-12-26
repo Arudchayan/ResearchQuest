@@ -35,15 +35,15 @@ const TARGET_LABELS: Record<FeedPromoteTarget, string> = {
 };
 
 const TYPE_CHIP_STYLES: Record<FeedItemType, string> = {
-  paper: "bg-violet-soft text-violet-strong",
-  job: "bg-blue-soft text-blue-strong",
-  news: "bg-gold-soft text-gold-strong",
-  custom: "bg-accent-soft text-accent-strong",
+  paper: "bg-bg-elevated text-text-secondary",
+  job: "bg-bg-elevated text-text-secondary",
+  news: "bg-bg-elevated text-text-secondary",
+  custom: "bg-bg-elevated text-text-secondary",
 };
 
 const STATUS_CHIP_STYLES: Record<string, string> = {
-  new: "bg-accent-soft text-accent-strong",
-  triaged: "bg-blue-soft text-blue-strong",
+  new: "bg-primary-50 text-primary-500",
+  triaged: "bg-bg-elevated text-text-secondary",
   archived: "bg-bg-elevated text-text-tertiary",
   promoted: "bg-success-bg text-success",
 };
@@ -195,7 +195,7 @@ function FeedDestinationLine({
       <a
         href={destination.href}
         aria-label={`Open saved ${TARGET_LABELS[destination.target]} for ${title}`}
-        className="inline-flex items-center gap-1 text-caption font-medium text-accent-strong underline underline-offset-4 hover:text-accent"
+        className="inline-flex items-center gap-1 text-caption font-medium text-primary-500 underline underline-offset-4 hover:text-primary-600"
       >
         Open saved {TARGET_LABELS[destination.target]}
       </a>
@@ -234,7 +234,7 @@ function FeedSourceLink({
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 text-caption font-medium text-accent-strong underline underline-offset-4 hover:text-accent"
+      className="inline-flex items-center gap-1 text-caption font-medium text-primary-500 underline underline-offset-4 hover:text-primary-600"
     >
       Open source
       <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

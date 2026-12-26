@@ -130,7 +130,7 @@ export default function EditorContent({
       {viewMode === "split" && <div className="hidden lg:block w-px bg-border-subtle shrink-0" />}
 
       <div className={`${viewMode === "split" ? "lg:w-2/5" : "w-full"} ${viewMode === "edit" ? "hidden" : "block"} h-full min-h-0 overflow-auto bg-bg-base p-4 sm:p-6`}>
-        <div ref={previewRef} onChange={toggleTask} className="prose prose-sm max-w-none dark:prose-invert">
+        <div ref={previewRef} onChange={toggleTask} className="prose prose-sm max-w-none">
           <NoteMarkdown markdown={debouncedContent || "*Start typing to see preview...*"} components={previewComponents} />
         </div>
       </div>

@@ -5,26 +5,24 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control text-sm font-medium transition-colors focus-visible:outline-hidden focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "control-size inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-3 text-small font-semibold disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default:
-          "bg-primary-500 text-bg-base shadow-sm hover:bg-primary-600",
-        destructive:
-          "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive-hover",
+        /** The one primary action of a view or dialog. */
+        default: "bg-primary-500 text-bg-base hover:bg-primary-600",
+        destructive: "bg-destructive text-bg-base hover:bg-destructive-hover",
         outline:
-          "border border-border-moderate bg-bg-surface text-text-primary shadow-sm hover:bg-bg-elevated",
-        secondary:
-          "bg-bg-elevated text-text-primary shadow-sm hover:bg-primary-100",
-        ghost: "text-text-primary hover:bg-bg-elevated",
-        link: "text-primary-500 font-semibold underline underline-offset-4 hover:text-primary-600",
+          "border border-border-moderate bg-bg-surface text-text-primary hover:border-border-strong hover:bg-bg-elevated",
+        secondary: "bg-bg-elevated text-text-primary hover:bg-border-subtle",
+        ghost: "text-text-secondary hover:bg-bg-elevated hover:text-text-primary",
+        link: "px-0 text-primary-500 underline underline-offset-4 hover:text-primary-600",
       },
       size: {
-        default: "h-9 min-h-11 px-4 py-2 md:min-h-0",
-        sm: "h-8 min-h-11 rounded-control px-3 text-xs md:min-h-0",
-        lg: "h-10 min-h-11 rounded-control px-8 md:min-h-0",
-        icon: "h-9 min-h-11 min-w-11 w-9 md:min-h-0 md:min-w-0",
+        default: "",
+        sm: "px-2",
+        lg: "min-h-10 px-4 text-body",
+        icon: "control-square px-0",
       },
     },
     defaultVariants: {
@@ -54,4 +52,4 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 )
 Button.displayName = "Button"
 
-export { Button, buttonVariants }
+export { Button }
