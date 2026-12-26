@@ -22,6 +22,7 @@
     "test:run": "vitest run --silent",
     "test:build": "vitest run --config vitest.build.config.ts",
     "test:coverage": "vitest run --coverage",
+    "test:faults": "node scripts/fault-check.mjs",
     "test:e2e": "playwright test",
     "test:e2e:axe": "playwright test e2e/axe-views.spec.ts e2e/axe-interactions.spec.ts",
     "test:e2e:matrix:preview": "playwright test -c playwright.matrix.config.ts",
