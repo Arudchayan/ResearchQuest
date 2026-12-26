@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { toast } from "sonner";
 import { cacheKeyForList, writeListCache } from "../lib/idbCache";
+import { appendUniqueId } from "../utils/collections";
 import { XP_REWARDS } from "../utils/gamification";
 import { storedCopy } from "../lib/rowSaves";
 import { NOTES } from "../lib/rowTables";
@@ -142,6 +143,16 @@ export function useNotes(userId: string | undefined) {
     [update],
   );
 
+  const setPaperLinked = useCallback(
+    (noteId: string, paperId: string, linked: boolean) => {
+      const ids = NOTES.read(noteId)?.linked_entity_ids ?? [];
+      return update(noteId, {
+        linked_entity_ids: linked ? appendUniqueId(ids, paperId).next : ids.filter((id) => id !== paperId),
+      });
+    },
+    [update],
+  );
+
   return {
     notes: crud.items,
     loading: crud.loading,
@@ -153,5 +164,6 @@ export function useNotes(userId: string | undefined) {
     restoreNote: crud.restore,
     archiveNote,
     unarchiveNote,
+    setPaperLinked,
   };
 }

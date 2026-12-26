@@ -1,38 +1,60 @@
 /**
- * Item 49 — demo parity harness.
- *
- * Contract tests asserting the demo client exposes the same surface the
- * live app uses through the gateway layer (`GATEWAY_SURFACE` in
- * lib/apiGateway.ts): list reads per resource, the `global_search` RPC the
- * server-search path calls, the `save_idea_with_links` transaction RPC, and
- * the `fetch-paper` / `deep-research` edge functions.
- *
- * Any parity failure prints the exact op/signature mismatch so the gap is
- * actionable: `PARITY MISMATCH op=... expected=... actual=...`.
+ * The demo client answers the reads, functions and edge functions the live
+ * app uses, and says so when it cannot.
  */
 import { describe, expect, it } from "vitest";
 import { demoSupabase } from "../../lib/demoSupabase";
 import { DEMO_USER_ID } from "../../lib/demoData";
-import { GATEWAY_SURFACE } from "../../lib/apiGateway";
 import { MILESTONE_COLUMNS, PROJECT_COLUMNS } from "../../lib/researchProjects";
 import { QUEST_SELECT, TOPIC_SELECT } from "../../hooks/useTopics";
 
-function parityAssert(
-  condition: unknown,
-  op: string,
-  expected: string,
-  actual: string,
-): asserts condition {
-  if (!condition) {
-    throw new Error(
-      `PARITY MISMATCH op=${op} expected=${expected} actual=${actual}`,
-    );
-  }
-}
+describe("demo parity", () => {
+  it("answers a function it does not have as PostgREST does", async () => {
+    expect(await demoSupabase.rpc("no_such_function")).toEqual({
+      data: null,
+      error: expect.objectContaining({ code: "PGRST202", message: expect.stringContaining("no_such_function") }),
+    });
+  });
 
-describe("demo parity harness (item 49)", () => {
-  it("supports every gateway list resource via .from()", async () => {
-    for (const resource of GATEWAY_SURFACE.lists) {
+  it("has every function the app calls, apart from the ones demo mode does without", async () => {
+    const sources = import.meta.glob(["../../**/*.{ts,tsx}", "!../../test/**"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+    const called = new Set(Object.values(sources)
+      .flatMap((source) => [...source.matchAll(/\.rpc\(([^,)]*)/g)].flatMap(([, argument]) => {
+        const literal = source.match(new RegExp(`const ${argument.trim()} = ("\\w+")`))?.[1] ?? argument;
+        return literal.match(/(?<=")\w+(?=")/g) ?? [argument];
+      })));
+    const missing: string[] = [];
+    for (const name of called) {
+      const { error } = await demoSupabase.rpc(name);
+      if (error?.code === "PGRST202") missing.push(name);
+    }
+    expect(missing.sort()).toEqual([
+      // No XP or badges are awarded in the demo; its profile is computed locally.
+      "award_achievement_xp", "award_xp", "grant_achievements",
+      // Demo backups read the tables and write the project pair directly.
+      "read_backup_snapshot", "read_backup_snapshot_with_projects", "restore_project_backup_pair",
+    ]);
+  });
+
+  it("keeps stored links and annotations that an idea save leaves out", async () => {
+    const save = (args: Record<string, unknown>) => demoSupabase.rpc("save_idea_with_links", {
+      p_user_id: DEMO_USER_ID, p_title: "Links", p_description: null, p_stage: "Seed", ...args,
+    });
+    const { data: created } = await save({
+      p_idea_id: null, p_linked_note_ids: ["n"], p_linked_paper_ids: ["p"],
+      p_details: { evidence_annotations: { n: { stance: "supports" } } },
+    });
+    const { data } = await save({
+      p_idea_id: (created as { id: string }).id, p_title: "Renamed", p_linked_note_ids: null, p_linked_paper_ids: null,
+    });
+    expect(data).toMatchObject({
+      title: "Renamed", linked_note_ids: ["n"], linked_paper_ids: ["p"],
+      evidence_annotations: { n: { stance: "supports" } },
+    });
+  });
+
+  it("supports every workspace list via .from()", async () => {
+    for (const resource of ["notes", "papers", "ideas", "topics", "tasks"]) {
       const { data, error } = await demoSupabase
         .from(resource)
         .select("*")
@@ -40,18 +62,6 @@ describe("demo parity harness (item 49)", () => {
         .order("updated_at", { ascending: false });
       expect(error).toBeNull();
       expect(Array.isArray(data)).toBe(true);
-      parityAssert(
-        !error,
-        `list:${resource}`,
-        "error=null",
-        `error=${error ? String(error.message ?? error) : "null"}`,
-      );
-      parityAssert(
-        Array.isArray(data),
-        `list:${resource}`,
-        "data=[] (array)",
-        `data=${typeof data}`,
-      );
     }
   });
 
@@ -131,68 +141,17 @@ describe("demo parity harness (item 49)", () => {
     expect((data as Array<Record<string, unknown>>).map((row) => row.entity_id)).toContain(tagged.id);
   });
 
-  it("exposes global_search with the exact server RPC signature", async () => {
-    const spec = GATEWAY_SURFACE.rpc.find((entry) => entry.name === "global_search");
-    parityAssert(
-      !!spec,
-      "rpc:global_search",
-      "spec present in GATEWAY_SURFACE",
-      "spec missing",
-    );
-    expect([...(spec?.args ?? [])]).toEqual([
-      "search_user_id",
-      "search_query",
-      "limit_count",
-      "p_entity_types",
-      "p_task_state",
-      "p_topic_id",
-      "p_published_from",
-      "p_published_to",
-      "p_sort",
-    ]);
-
+  it("returns global_search rows with the columns the app reads", async () => {
     const { data, error } = await demoSupabase.rpc("global_search", {
       search_user_id: DEMO_USER_ID,
       search_query: "RAG",
       limit_count: 5,
     });
-    parityAssert(
-      !error,
-      "rpc:global_search",
-      "error=null",
-      `error=${error ? String((error as { message?: string }).message ?? error) : "null"}`,
-    );
-    parityAssert(
-      Array.isArray(data) && data.length > 0,
-      "rpc:global_search",
-      "data=[>=1 match for 'RAG']",
-      `data=${JSON.stringify(data)}`,
-    );
-    const noteHit = (data as Array<Record<string, unknown>>).find(
-      (row) => row.entity_type === "note",
-    );
-    parityAssert(
-      !!noteHit,
-      "rpc:global_search",
-      "entity_type=note present",
-      `rows=${JSON.stringify(data)}`,
-    );
-    for (const key of [
-      "entity_type",
-      "entity_id",
-      "title",
-      "snippet",
-      "rank",
-      "updated_at",
-      "matched_field",
-    ]) {
-      parityAssert(
-        noteHit != null && key in (noteHit as Record<string, unknown>),
-        "rpc:global_search",
-        `row has column ${key}`,
-        `row=${JSON.stringify(noteHit)}`,
-      );
-    }
+    expect(error).toBeNull();
+    const noteHit = (data as Array<Record<string, unknown>>).find((row) => row.entity_type === "note");
+    expect(Object.keys(noteHit ?? {})).toEqual(expect.arrayContaining([
+      "entity_type", "entity_id", "title", "snippet", "rank", "updated_at", "matched_field",
+    ]));
   });
 
   it("honours limit_count and empty/other-user queries", async () => {
@@ -224,22 +183,7 @@ describe("demo parity harness (item 49)", () => {
     expect(foreign.data).toBeNull();
   });
 
-  it("keeps save_idea_with_links parity with the exact arg signature", async () => {
-    const spec = GATEWAY_SURFACE.rpc.find(
-      (entry) => entry.name === "save_idea_with_links",
-    );
-    expect([...(spec?.args ?? [])]).toEqual([
-      "p_idea_id",
-      "p_user_id",
-      "p_title",
-      "p_description",
-      "p_stage",
-      "p_linked_note_ids",
-      "p_linked_paper_ids",
-      "p_stage_reason",
-      "p_details",
-    ]);
-
+  it("creates an idea through save_idea_with_links", async () => {
     const { data, error } = await demoSupabase.rpc("save_idea_with_links", {
       p_idea_id: null,
       p_user_id: DEMO_USER_ID,
@@ -249,22 +193,12 @@ describe("demo parity harness (item 49)", () => {
       p_linked_note_ids: [],
       p_linked_paper_ids: [],
     });
-    parityAssert(
-      !error,
-      "rpc:save_idea_with_links",
-      "error=null",
-      `error=${error ? String((error as { message?: string }).message ?? error) : "null"}`,
-    );
-    parityAssert(
-      !!data && (data as { id?: unknown }).id != null,
-      "rpc:save_idea_with_links",
-      "data={id,...}",
-      `data=${JSON.stringify(data)}`,
-    );
+    expect(error).toBeNull();
+    expect(data).toMatchObject({ id: expect.any(String), title: "Parity probe idea" });
   });
 
   it("keeps edge-function parity for fetch-paper and deep-research", async () => {
-    for (const name of GATEWAY_SURFACE.functions) {
+    for (const name of ["fetch-paper", "deep-research"]) {
       const result =
         name === "fetch-paper"
           ? await demoSupabase.functions.invoke(name, {
@@ -275,18 +209,6 @@ describe("demo parity harness (item 49)", () => {
             });
       expect(result.error).toBeNull();
       expect(result.data).not.toBeNull();
-      parityAssert(
-        !result.error,
-        `functions:${name}`,
-        "error=null",
-        `error=${JSON.stringify(result.error)}`,
-      );
-      parityAssert(
-        result.data != null,
-        `functions:${name}`,
-        "data=<payload>",
-        "data=null",
-      );
     }
   });
 });

@@ -51,7 +51,7 @@ export interface RowTable<T extends StoredRow> {
   /** Edits that do not move the record to the top of its list. */
   keepsPlace?: (fields: Fields) => boolean;
   /** A reason not to write, checked with the server first. */
-  refuse?: (id: string, fields: Fields, userId: string) => Promise<RowError | null>;
+  refuse?: (id: string, fields: Fields, userId: string, stored: T) => Promise<RowError | null>;
   /** Wraps the request, for databases that lack some columns. */
   write?: (id: string, fields: Fields, send: (fields: Fields) => PromiseLike<Reply>) => PromiseLike<Reply>;
   /** Columns to return when the server fills some in; default only the revision. */
@@ -346,7 +346,7 @@ async function attempt(entry: Entry, job: Job): Promise<Attempt> {
     }
     const plan = planWrite(entry, edit, target);
     if ("stop" in plan) return plan.stop;
-    const refusal = tries === 0 && table.refuse ? await table.refuse(id, plan.fields, userId) : null;
+    const refusal = table.refuse ? await table.refuse(id, plan.fields, userId, target) : null;
     if (refusal) return { status: "failed", error: refusal };
     if (started !== account) return { status: "cancelled" };
     const reply = await writeAt(entry, userId, plan.values, target.updated_at);

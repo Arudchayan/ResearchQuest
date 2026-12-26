@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { useHasOlder } from "../../store/libraryPagingStore";
 import { CollectionExportMenu } from "../ui/CollectionExportMenu";
 import {
   convertTasksToCSV,
@@ -17,8 +18,9 @@ const FORMATS = {
   json: { extension: "json", type: "application/json", convert: convertTasksToJSON },
 } as const;
 
-/** `shown` is the filtered list; `all` is every task, in the same order. */
+/** `shown` is the filtered list; `all` is every loaded task, in the same order. */
 export function TaskExportMenu({ shown, all }: { shown: Task[]; all: Task[] }) {
+  const partial = useHasOlder("tasks");
   // Scope 0 is the shown tasks, preselected on every opening.
   const save = (scope: number, extension: string, type: string, build: (tasks: Task[]) => [string, string] | null) => {
     const name = scope ? "all" : "shown";
@@ -40,12 +42,12 @@ export function TaskExportMenu({ shown, all }: { shown: Task[]; all: Task[] }) {
 
   return (
     <CollectionExportMenu
-      scopes={[`Shown tasks (${shown.length})`, `All tasks (${all.length})`]}
+      scopes={[`Shown tasks (${shown.length})`, `${partial ? "All loaded tasks" : "All tasks"} (${all.length})`]}
       onExport={(format, scope) => {
         const { extension, type, convert } = FORMATS[format];
         save(scope, extension, type, (tasks) => [
           convert(tasks),
-          `Exported ${tasks.length} ${scope ? "tasks (all)" : "shown tasks"} as ${format.toUpperCase()}`,
+          `Exported ${tasks.length} ${scope ? `tasks (${partial ? "all loaded" : "all"})` : "shown tasks"} as ${format.toUpperCase()}`,
         ]);
       }}
       onCalendar={(scope) => save(scope, "ics", "text/calendar", (tasks) => {

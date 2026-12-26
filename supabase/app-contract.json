@@ -280,6 +280,7 @@
         }
       },
       "clientOnly": [
+        "evidence_change",
         "stage_change_reason"
       ]
     },

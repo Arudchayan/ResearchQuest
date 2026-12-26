@@ -76,6 +76,13 @@ export const PAPERS: RowTable<Paper> = {
   },
 };
 
+export const EVIDENCE_NOT_LINKED = "This evidence is no longer linked to the idea.";
+
+const linkedTo = (...copies: Partial<Idea>[]) => {
+  const of = (key: "linked_note_ids" | "linked_paper_ids") => copies.find((copy) => copy[key])?.[key] ?? [];
+  return new Set([...of("linked_note_ids"), ...of("linked_paper_ids")]);
+};
+
 const RATIONALE_MAX_LENGTH = 500;
 const STAGE_HISTORY_LIMIT = 100;
 const PLACE_KEEPING = ["priority_impact", "priority_effort", "priority_confidence", "pin_order"];
@@ -103,6 +110,13 @@ export const IDEAS: RowTable<Idea> = {
     (!("stage" in fields) || idea.stage_history !== undefined) &&
     (!("evidence_annotations" in fields || "linked_note_ids" in fields || "linked_paper_ids" in fields)
       || idea.evidence_annotations !== undefined),
+  // Another device can unlink what this one was writing about.
+  refuse: async (_id, fields, _userId, idea) => {
+    const linked = linkedTo(fields, idea);
+    const written = Object.keys((fields as Partial<Idea>).evidence_annotations ?? {});
+    return written.some((id) => !linked.has(id) && !(id in (idea.evidence_annotations ?? {})))
+      ? { message: EVIDENCE_NOT_LINKED } : null;
+  },
   derive: ({ stage_change_reason: reason, ...fields }, idea) => {
     const next = { ...fields } as Partial<Idea>;
     if (next.stage && next.stage !== idea.stage && Array.isArray(idea.stage_history)) {
@@ -111,10 +125,7 @@ export const IDEAS: RowTable<Idea> = {
     const annotations = next.evidence_annotations ?? idea.evidence_annotations;
     if (annotations && (next.linked_note_ids || next.linked_paper_ids || next.evidence_annotations)) {
       // A stance belongs to a link, so it goes when the link does.
-      const linked = new Set([
-        ...(next.linked_note_ids ?? idea.linked_note_ids ?? []),
-        ...(next.linked_paper_ids ?? idea.linked_paper_ids ?? []),
-      ]);
+      const linked = linkedTo(next, idea);
       const kept = Object.entries(annotations).filter(([id]) => linked.has(id));
       if (next.evidence_annotations || kept.length < Object.keys(annotations).length) {
         next.evidence_annotations = Object.fromEntries(kept);

@@ -5,8 +5,8 @@ import { TooltipProvider } from "../../../components/ui/tooltip";
 import { useAppStore } from "../../../store/appStore";
 
 const read = vi.hoisted(() => vi.fn());
-vi.mock("../../../lib/apiGateway", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../lib/apiGateway")>()),
+vi.mock("../../../lib/libraryQueries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../lib/libraryQueries")>()),
   selectLibraryItem: read,
 }));
 vi.mock("../../../hooks/useBacklinks", () => ({

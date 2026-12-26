@@ -25,15 +25,15 @@ import { UnsavedNotice } from "./components/layout/UnsavedNotice";
 import { AlertCircle, Home } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { useTopics } from "./hooks/useTopics";
-import { useTasks } from "./hooks/useTasks";
 import { useDataSync } from "./hooks/useDataSync";
-import { selectLibraryItem, type LibraryResource } from "./lib/apiGateway";
+import { selectLibraryItem, type LibraryResource } from "./lib/libraryQueries";
 import { isDeletedAccount, isKnownDeletedAccount, trimListCache } from "./lib/idbCache";
 import { signOutOfWorkspace } from "./lib/signOut";
 import { bindFocusAccount } from "./components/focus/focusUtils";
 import { sortByUpdatedAt } from "./utils/sort";
 import { resetSaves, resumeKeptEdits } from "./lib/rowSaves";
 import { ROW_TABLES } from "./lib/rowTables";
+import { sortTasksByDueDate } from "./utils/taskOrder";
 import { useDocumentTitle } from "./lib/documentTitle";
 import { AuthScreen } from "./components/auth/AuthScreen";
 import {
@@ -528,7 +528,6 @@ function AppDataOwners({
 }) {
   useDataSync(userId);
   useTopics(userId, { owner: true });
-  useTasks(userId, { owner: true });
   useEffect(() => {
     if (userId) resumeKeptEdits(userId, ROW_TABLES);
   }, [userId]);
@@ -540,9 +539,8 @@ function AppDataOwners({
   const tasksLoading = useTasksStore((state) => state.tasksLoading);
   // A failed copied-link read surfaces as the collection's sync error; Retry
   // or a later successful refresh clears it, which re-runs the lookup.
-  // Tasks can stop loading on an empty saved copy, so their first server read re-runs it too.
-  const librarySyncState = useShellStore(({ dataSyncErrors: errors, dataSyncRetryCounters: retries, dataSyncStatus }) =>
-    `${!dataSyncStatus.tasks?.checkedAt}:${!errors.notes}:${retries.notes}:${!errors.papers}:${retries.papers}:${!errors.ideas}:${retries.ideas}`);
+  const librarySyncState = useShellStore(({ dataSyncErrors: errors, dataSyncRetryCounters: retries }) =>
+    `${!errors.tasks}:${retries.tasks}:${!errors.notes}:${retries.notes}:${!errors.papers}:${retries.papers}:${!errors.ideas}:${retries.ideas}`);
 
   const coldLinkRead = useRef<{
     key: string;
@@ -642,6 +640,10 @@ function AppDataOwners({
     ) : route.view === "ideas" ? resolveOlder(
       "ideas", state.ideasLoading, () => libraryStore().ideas,
       () => libraryStore().selectedIdea, state.setIdeas, state.setSelectedIdea,
+    ) : route.view === "tasks" ? resolveOlder(
+      "tasks", state.tasksLoading, () => useTasksStore.getState().tasks,
+      () => useTasksStore.getState().selectedTask,
+      (tasks) => state.setTasks(sortTasksByDueDate(tasks)), state.setSelectedTask,
     ) : false;
     if (handled) return () => { cancelled = true; };
 

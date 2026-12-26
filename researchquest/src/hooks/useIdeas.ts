@@ -1,5 +1,4 @@
 import { supabase } from "../lib/supabase";
-import { selectLibraryRows } from "../lib/apiGateway";
 import { toast } from "sonner";
 import {
   XP_REWARDS,
@@ -12,9 +11,9 @@ import {
   type AppStoreState,
 } from "./useEntityCrud";
 import { recordBackupChange } from "../store/backupStore";
-import { IDEAS } from "../lib/rowTables";
+import { applyEvidenceChange } from "../lib/ideaEvidence";
+import { EVIDENCE_NOT_LINKED, IDEAS } from "../lib/rowTables";
 import { sortByUpdatedAt } from "../utils/sort";
-import { preferNewerByUpdatedAt } from "../utils/collections";
 import type { Idea, IdeaStage } from "../types/database";
 import { IDEA_DESCRIPTION_MAX_LENGTH, IDEA_TITLE_MAX_LENGTH } from "../lib/ideaLimits";
 
@@ -125,26 +124,22 @@ export function useIdeas(userId: string | undefined) {
         ...(details ? { p_details: details } : {}),
       };
     },
-    prepareUpdate: (_current, updates, fail) => {
-      const { edit, problem } = cleanIdeaEdit(updates);
+    prepareUpdate: (current, { evidence_change: change, ...updates }, fail) => {
+      const evidence = change ? applyEvidenceChange(current ?? {}, change) : {};
+      if (!evidence) {
+        fail(EVIDENCE_NOT_LINKED);
+        return null;
+      }
+      const { edit, problem } = cleanIdeaEdit({ ...updates, ...evidence });
       if (!problem) return edit;
       fail(problem);
       return null;
     },
-    onCreateNullData: async (setError) => {
+    onCreateNullData: (setError) => {
       setError("Idea could not be created. Please try again.");
       toast.error("Idea could not be created. Please try again.");
-      if (!userId) return;
-      const { data, error } = await selectLibraryRows("ideas", userId);
-      if (error) {
-        setError(error.message);
-      } else {
-        const state = useAppStore.getState();
-        const rows = preferNewerByUpdatedAt<Idea>(data ?? [], state.ideas);
-        state.setIdeas(rows);
-        const fresh = rows.find((idea) => idea.id === state.selectedIdea?.id);
-        if (fresh) state.setSelectedIdea(fresh);
-      }
+      // It may have been stored all the same, so read the list again.
+      useAppStore.getState().retryDataSync("ideas");
     },
     afterUpdateSuccess: (uid, payload, _snapshot, oldStage) => {
       const stage = payload.stage;

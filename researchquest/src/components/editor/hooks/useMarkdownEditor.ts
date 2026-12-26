@@ -25,7 +25,7 @@ export function useMarkdownEditor() {
   );
 
   const userId = user?.id;
-  const { updateNote, saveNote, createNote } = useNotes(userId);
+  const { saveNote, setPaperLinked, createNote } = useNotes(userId);
 
   const [content, setContent] = useState(selectedNote?.markdown_body || "");
   const [title, setTitle] = useState(selectedNote?.title || "");
@@ -93,8 +93,8 @@ export function useMarkdownEditor() {
     effectiveTheme,
     isZenMode,
     toggleZenMode,
-    updateNote,
     saveNote,
+    setPaperLinked,
     createNote,
     userId,
   };

@@ -73,7 +73,7 @@ describe("published workspace backup schema", () => {
       ["topicNote", exportTs, "TopicNoteLink"], ["topicPaper", exportTs, "TopicPaperLink"], ["topicIdea", exportTs, "TopicIdeaLink"],
     ] as const) {
       // Sent with a stage change and never stored on the row.
-      const expected = members(file, name).filter((field) => field !== "stage_change_reason");
+      const expected = members(file, name).filter((field) => !["stage_change_reason", "evidence_change"].includes(field));
       expect({ [definition]: listed(schema.$defs[definition].properties) }).toEqual({ [definition]: expected });
     }
     expect(schema.properties.metadata.properties.version.enum).toEqual(SUPPORTED_BACKUP_VERSIONS);

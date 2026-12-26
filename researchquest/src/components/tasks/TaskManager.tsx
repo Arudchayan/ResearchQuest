@@ -18,6 +18,8 @@ import { logger } from "../../utils/logger";
 import { useAppStore } from "../../store/appStore";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { PageHeader } from "../ui/PageHeader";
+import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
+import { RouteUnavailableBanner } from "../ui/RouteUnavailable";
 import type { TaskFilter } from "./taskTypes";
 import { DEFAULT_TASK_FILTERS, hasActiveTaskFilters, matchesTaskFilters, type TaskFilters } from "./taskFilters";
 import { DEFAULT_TASK_VIEW, loadTaskView, saveTaskView, type TaskView } from "./taskView";
@@ -95,7 +97,7 @@ export function TaskManager() {
     completeTask,
     deleteTask,
     restoreTask,
-  } = useTasks(userId, { owner: false });
+  } = useTasks(userId);
   const tasksSyncError = useAppStore(
     (state) => state.dataSyncErrors?.tasks ?? null,
   );
@@ -567,6 +569,7 @@ export function TaskManager() {
         />
       )}
       <SyncErrorNotice error={tasksSyncError} resource="tasks" className="mx-4 mt-4 shrink-0 sm:mx-6" />
+      <RouteUnavailableBanner resource="tasks" hasSelection={openedTask !== undefined} className="mx-4 mt-4 sm:mx-6" />
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <BulkEditBar
           listed={onScreen}
@@ -605,6 +608,7 @@ export function TaskManager() {
           onPinToday={(item) => useTodayPlanStore.getState().pin(item.id)}
           compact={compactView}
         />
+        {(filters.status === "all" || filters.status === "completed") && <LibraryLoadOlder table="tasks" />}
       </div>
 
       {/* Add/Edit Modal */}

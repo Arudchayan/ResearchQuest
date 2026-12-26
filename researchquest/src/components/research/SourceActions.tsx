@@ -70,10 +70,9 @@ export function SourceActions({
       const ids = drafts.flatMap((d) => matching(d, [...stored, ...created])?.id ?? []);
       const state = useAppStore.getState();
       if (state.user?.id !== userId) return;
-      const linked = (state.ideas.find((i) => i.id === idea.id) ?? idea).linked_paper_ids ?? [];
       const summary = `${created.length} added to your library, ${new Set(ids).size - created.length} already there.`;
       const failed = drafts.length - ids.length;
-      const ok = ids.length === 0 || (await updateIdea(idea.id, { linked_paper_ids: [...new Set([...linked, ...ids])] }, idea.stage));
+      const ok = ids.length === 0 || (await updateIdea(idea.id, { evidence_change: { kind: "paper", link: ids } }, idea.stage));
       setMessage(
         `${summary}${failed ? ` ${failed} could not be saved.` : ""}${
           ok ? (ids.length ? " Linked to this idea." : "") : " Not linked to this idea; save again to retry."

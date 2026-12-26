@@ -2,10 +2,13 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@te
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useEditorActions } from "../../components/editor/hooks/useEditorActions";
 import { MarkdownEditor } from "../../components/editor/MarkdownEditor";
+import { resetSaves, retrySaves, waitingSaves } from "../../lib/rowSaves";
 import { useAppStore } from "../../store/appStore";
+import { createDatabase, installDatabase, OFFLINE, type Database } from "../mocks/database";
 import { useBacklinks } from "../../hooks/useBacklinks";
 import type { Note, Paper } from "../../types/database";
 
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 vi.mock("../../utils/gamification", () => ({
   awardXP: vi.fn().mockResolvedValue(undefined),
   notifyGamificationResult: vi.fn(),
@@ -61,7 +64,12 @@ const libraryPaper: Paper = {
   publication_date: "2017-06-12",
 };
 
+let database: Database;
 function resetStore() {
+  resetSaves();
+  localStorage.clear();
+  database = createDatabase({ notes: [savedNote] });
+  installDatabase(database, savedNote.user_id);
   useAppStore.setState({
     selectedNote: { ...savedNote, linked_entity_ids: ["idea-keep"] },
     notes: [{ ...savedNote, linked_entity_ids: ["idea-keep"] }],
@@ -100,6 +108,30 @@ describe("MarkdownEditor citation linking", () => {
         "paper-cite-target",
       ]);
     });
+  });
+
+  it("keeps links added on another device while this note was open", async () => {
+    const links = () => database.row("notes", savedNote.id)!.linked_entity_ids;
+    database.edit("notes", savedNote.id, { linked_entity_ids: ["idea-keep", "added-elsewhere"] });
+    render(<MarkdownEditor />);
+    await citeLibraryPaper();
+    await waitFor(() => expect(links()).toEqual(["idea-keep", "added-elsewhere", "paper-cite-target"]));
+
+    database.edit("notes", savedNote.id, { linked_entity_ids: [...links() as string[], "added-later"] });
+    fireEvent.click(await screen.findByRole("button", { name: "Remove link to Attention Is All You Need" }));
+    await waitFor(() => expect(links()).toEqual(["idea-keep", "added-elsewhere", "added-later"]));
+    expect(useAppStore.getState().notes[0]?.linked_entity_ids).toEqual(links());
+  });
+
+  it("stores a link made while the server could not be reached, beside links added elsewhere", async () => {
+    database.intercept = () => OFFLINE;
+    render(<MarkdownEditor />);
+    await citeLibraryPaper();
+    await waitFor(() => expect(waitingSaves()).toBe(1));
+    database.edit("notes", savedNote.id, { linked_entity_ids: ["idea-keep", "added-elsewhere"] });
+    database.intercept = undefined;
+    await act(async () => { await retrySaves(); });
+    expect(database.row("notes", savedNote.id)!.linked_entity_ids).toEqual(["idea-keep", "added-elsewhere", "paper-cite-target"]);
   });
 
   it("does not duplicate a paper that is already linked", async () => {

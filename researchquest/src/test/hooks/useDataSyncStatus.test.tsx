@@ -1,7 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useDataSync } from "../../hooks/useDataSync";
-import { useTasks } from "../../hooks/useTasks";
 import { LIST_READ_TIMEOUT_MS } from "../../lib/boundedRead";
 import { cacheKeyForList, clearListCache, readListCache, writeListCache } from "../../lib/idbCache";
 import { resourcePhase } from "../../store/shellStore";
@@ -102,23 +101,6 @@ it("adds the usable rows of a malformed read without removing or caching anythin
   await waitFor(() => expect(state().dataSyncErrors.notes?.kind).toBe("contract"));
   expect(state().notes.map(({ id }) => id).sort()).toEqual(["kept", "new"]);
   expect((await readListCache(key))?.data).toHaveLength(1);
-  unmount();
-});
-
-it("never rolls a newer task on screen back to the saved copy", async () => {
-  const old = row("t1", { title: "Saved copy", updated_at: "2026-01-01T00:00:00Z" });
-  await writeListCache(cacheKeyForList("tasks", "status-user"), [old]);
-  useAppStore.setState({ tasks: [row("t1", { title: "Live edit" }), row("t2")] as never });
-  const seen: string[] = [];
-  const stop = useAppStore.subscribe(({ tasks }) => { seen.push(tasks.map((task) => task.title).join()); });
-  const read = deferred();
-  reply("tasks", () => read.promise);
-
-  const { unmount } = renderHook(() => useTasks("status-user"));
-  await waitFor(() => expect(state().dataSyncStatus.tasks?.cached).toBe(true));
-  expect(state().tasks.map((task) => task.title).sort()).toEqual(["Live edit", "t2"]);
-  expect(seen.some((titles) => titles.includes("Saved copy"))).toBe(false);
-  stop();
   unmount();
 });
 

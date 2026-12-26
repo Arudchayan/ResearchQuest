@@ -1,177 +1,23 @@
-/**
- * OWNERSHIP: tasks (sole owner)
- *
- * This hook is the exclusive realtime owner for the tasks table. It manages
- * all CRUD operations, the canonical Zustand task collection, optimistic
- * updates, and the Postgres realtime subscription for tasks.
- *
- * No other hook should subscribe to "tasks" for data ownership purposes.
- * Sidebar stats (right_sidebar_tasks) refresh deadline counts only.
- */
-import { useEffect, useState, useCallback, useRef } from "react";
-import type { RealtimeChannel } from "@supabase/supabase-js";
+import { useCallback } from "react";
 import { supabase } from "../lib/supabase";
 import { XP_REWARDS } from "../utils/gamification";
 import { toast } from "sonner";
 import { parseDateInput, todayKey } from "../utils/time";
-import { logger } from "../utils/logger";
-import {
-  cacheKeyForList,
-  clearStaleKeys,
-  markStaleKeys,
-  readListCache,
-  writeListCache,
-} from "../lib/idbCache";
-import {
-  listWithGatewayFallback,
-} from "../lib/apiGateway";
-import { afterGap, GAP_AWARE_CHANNEL } from "../lib/realtimeGap";
-import { preferNewerByUpdatedAt } from "../utils/collections";
 import { useAppStore } from "../store/appStore";
-import { hasSnapshot } from "../store/shellStore";
-import { abortable, checkRows, isValidRow, RowContractError, withDeadline } from "../lib/boundedRead";
-import { describeReadFailure } from "../lib/readFailure";
 import { completionActionDay, useTodayPlanStore } from "../store/todayPlanStore";
 import { useEntityCrud, awardXPAndNotify, type AppStoreState } from "./useEntityCrud";
 import { validTaskSubtasks } from "../utils/taskSubtasks";
 import { sortTasksByDueDate } from "../utils/taskOrder";
 import { TASKS } from "../lib/rowTables";
-import { retryOnRateLimit } from "../lib/rateLimitRetry";
 import type { Task } from "../types/database";
 
 export type { Task } from "../types/database";
-
-export interface UseTasksOptions {
-  owner?: boolean;
-}
 
 const selectTasks = (state: AppStoreState) => state.tasks;
 const selectSetTasks = (state: AppStoreState) => state.setTasks;
 const selectTasksLoading = (state: AppStoreState) => state.tasksLoading;
 const selectSelectedTask = (state: AppStoreState) => state.selectedTask;
 const selectSetSelectedTask = (state: AppStoreState) => state.setSelectedTask;
-
-function applyTasksRealtimePayload(payload: {
-  eventType: "INSERT" | "UPDATE" | "DELETE";
-  new: Record<string, unknown>;
-  old: Record<string, unknown>;
-}) {
-  const setTasks = useAppStore.getState().setTasks;
-  const previousTasks = useAppStore.getState().tasks;
-
-  if (payload.eventType !== "DELETE" && !isValidRow("tasks", payload.new)) return;
-
-  if (payload.eventType === "INSERT") {
-    const nextTask = payload.new as unknown as Task;
-    const exists = previousTasks.some((task) => task.id === nextTask.id);
-    if (exists) return;
-    setTasks(sortTasksByDueDate([...previousTasks, nextTask]));
-    return;
-  }
-
-  if (payload.eventType === "UPDATE") {
-    const updatedTask = payload.new as unknown as Task;
-    setTasks(
-      sortTasksByDueDate(
-        previousTasks.map((task) =>
-          task.id === updatedTask.id ? updatedTask : task,
-        ),
-      ),
-    );
-    return;
-  }
-
-  if (payload.eventType === "DELETE") {
-    const oldId = payload.old["id"];
-    if (typeof oldId === "string") {
-      setTasks(previousTasks.filter((task) => task.id !== oldId));
-    }
-  }
-}
-
-let tasksRealtimeChannel: RealtimeChannel | null = null;
-let tasksRealtimeUserId: string | null = null;
-let tasksRealtimeRefCount = 0;
-let tasksRecoveryTimer: ReturnType<typeof setTimeout> | undefined;
-
-/** A flapping connection is read back once. The owner hook does the read. */
-function recoverTasks() {
-  clearTimeout(tasksRecoveryTimer);
-  tasksRecoveryTimer = setTimeout(() => useAppStore.getState().retryDataSync("tasks"), 500);
-}
-
-function dropTasksChannel() {
-  clearTimeout(tasksRecoveryTimer);
-  void tasksRealtimeChannel?.unsubscribe();
-  tasksRealtimeChannel = null;
-  tasksRealtimeUserId = null;
-}
-
-function acquireTasksRealtimeSubscription(userId: string) {
-  if (
-    tasksRealtimeChannel &&
-    tasksRealtimeUserId &&
-    tasksRealtimeUserId !== userId
-  ) {
-    dropTasksChannel();
-    tasksRealtimeRefCount = 0;
-  }
-
-  tasksRealtimeRefCount += 1;
-
-  if (tasksRealtimeChannel && tasksRealtimeUserId === userId) {
-    return;
-  }
-
-  if (tasksRealtimeChannel) dropTasksChannel();
-
-  tasksRealtimeUserId = userId;
-  tasksRealtimeChannel = supabase
-    .channel(`tasks_realtime_${userId}`, GAP_AWARE_CHANNEL)
-    .on(
-      "postgres_changes",
-      {
-        event: "*",
-        schema: "public",
-        table: "tasks",
-        filter: `user_id=eq.${userId}`,
-      },
-      (payload) => {
-        applyTasksRealtimePayload(payload as {
-          eventType: "INSERT" | "UPDATE" | "DELETE";
-          new: Record<string, unknown>;
-          old: Record<string, unknown>;
-        });
-      },
-    )
-    .subscribe(afterGap(recoverTasks));
-}
-
-function releaseTasksRealtimeSubscription() {
-  tasksRealtimeRefCount = Math.max(0, tasksRealtimeRefCount - 1);
-
-  if (tasksRealtimeRefCount > 0) {
-    return;
-  }
-
-  dropTasksChannel();
-}
-
-/**
- * Lay a server read over the rows on screen, which may have changed since it
- * began. `known` holds the ids shown then: one gone since was deleted, one new
- * since was created, and a newer or saving copy is kept.
- */
-function mergeTaskRead(rows: Task[], known: Set<string>, userId: string, partial = false): Task[] {
-  const current = useAppStore.getState().tasks.filter((task) => task.user_id === userId);
-  const shown = new Set(current.map((task) => task.id));
-  const read = new Set(rows.map((task) => task.id));
-  return [
-    ...preferNewerByUpdatedAt(rows.filter((task) => shown.has(task.id) || !known.has(task.id)), current),
-    // A partial read cannot prove a deletion.
-    ...current.filter((task) => (partial || !known.has(task.id)) && !read.has(task.id)),
-  ];
-}
 
 function normalizeDate(value: string): string {
   const normalized = parseDateInput(value);
@@ -187,15 +33,8 @@ const TASK_ERROR_MESSAGE: Record<string, string> = {
   restore: "Failed to restore task. Please try again.",
 };
 
-export function useTasks(
-  userId: string | undefined,
-  { owner = true }: UseTasksOptions = {},
-) {
-  const [fetchError, setFetchError] = useState<string | null>(null);
-  const setGlobalTasks = useAppStore(selectSetTasks);
-  const setGlobalTasksLoading = useAppStore((state) => state.setTasksLoading);
-  const setDataSyncError = useAppStore((state) => state.setDataSyncError);
-
+/** Create, edit and complete tasks. `useDataSync` owns reading them. */
+export function useTasks(userId: string | undefined) {
   const crud = useEntityCrud<Task, Partial<Task>, string>({
     userId,
     items: selectTasks,
@@ -302,144 +141,6 @@ export function useTasks(
     },
   });
 
-  const taskRead = useRef(0);
-  /** Only the first read on mount shows the saved copy; later reads keep the live rows. */
-  const fetchTasks = useCallback(async (initial = false) => {
-    if (!owner || !userId) return;
-
-    const request = ++taskRead.current;
-    const isCurrent = () => request === taskRead.current;
-    // A background reread must not swap a filled screen for a loading state.
-    const before = useAppStore.getState();
-    if (!hasSnapshot(before.dataSyncStatus.tasks) && (initial || before.tasks.length === 0)) {
-      setGlobalTasksLoading(true);
-    }
-    setFetchError(null);
-    useAppStore.getState().beginDataSync("tasks");
-
-    try {
-      const cacheKey = cacheKeyForList("tasks", userId);
-
-      // Read-through cache: render cached rows instantly while revalidating.
-      try {
-        const cached = initial ? await readListCache<Task>(cacheKey) : null;
-        // Rows already read from the server this session are at least as new.
-        if (cached && isCurrent() && !useAppStore.getState().dataSyncStatus.tasks?.checkedAt) {
-          const saved = cached.data.filter((task) => isValidRow("tasks", task));
-          setGlobalTasks(sortTasksByDueDate(mergeTaskRead(saved, new Set(), userId, true)));
-          if (cached.stale) {
-            markStaleKeys(cacheKey);
-          } else {
-            clearStaleKeys(cacheKey);
-          }
-          useAppStore.getState().markDataCached("tasks");
-          if (!cached.data.length) setGlobalTasksLoading(false);
-        }
-      } catch {
-        // Cache must never break list reads.
-      }
-
-      const direct = async (): Promise<Task[]> => {
-        const { data, error: fetchError } = await withDeadline((signal) => abortable(supabase
-          .from("tasks")
-          .select("*")
-          .eq("user_id", userId)
-          .order("due_date", { ascending: true, nullsFirst: false }), signal));
-        if (fetchError) throw fetchError;
-        return checkRows<Task>("tasks", data || []);
-      };
-
-      const known = new Set(useAppStore.getState().tasks.map((task) => task.id));
-      let rows: Task[];
-      try {
-        const result = await retryOnRateLimit(() =>
-          listWithGatewayFallback<Task>("tasks", { limit: 100 }, direct),
-        );
-        rows = result.data;
-      } catch (fetchError) {
-        if (!isCurrent()) return;
-        logger.error("Failed to fetch tasks", fetchError);
-        if (fetchError instanceof RowContractError) {
-          setGlobalTasks(sortTasksByDueDate(mergeTaskRead(fetchError.rows as Task[], known, userId, true)));
-        }
-        const [message, kind] = describeReadFailure("tasks", fetchError);
-        setFetchError(message);
-        setDataSyncError("tasks", message, kind);
-        return;
-      }
-      if (!isCurrent()) return;
-      setGlobalTasks(sortTasksByDueDate(mergeTaskRead(rows, known, userId)));
-      useAppStore.getState().markDataSynced("tasks");
-      try {
-        await writeListCache(cacheKey, rows);
-      } catch {
-        // Best-effort.
-      }
-      clearStaleKeys(cacheKey);
-    } catch (fetchError) {
-      if (!isCurrent()) return;
-      logger.error("Failed to fetch tasks", fetchError);
-      const [message, kind] = describeReadFailure("tasks", fetchError);
-      setFetchError(message);
-      setDataSyncError("tasks", message, kind);
-    } finally {
-      if (isCurrent()) setGlobalTasksLoading(false);
-    }
-  }, [
-    owner,
-    setDataSyncError,
-    setGlobalTasks,
-    setGlobalTasksLoading,
-    userId,
-  ]);
-
-  const refreshTasks = useCallback(async () => {
-    if (owner) {
-      await fetchTasks();
-      return;
-    }
-
-    if (userId) {
-      useAppStore.getState().retryDataSync("tasks");
-    }
-  }, [fetchTasks, owner, userId]);
-
-  useEffect(() => {
-    if (!owner) return;
-
-    if (!userId) {
-      setGlobalTasks([]);
-      setGlobalTasksLoading(false);
-      return;
-    }
-
-    void fetchTasks(true);
-
-    // Retry signal: Dashboard may trigger a tasks retry without mounting this
-    // hook, so listen to the store-level counter and refetch when it bumps.
-    const retryUnsub = useAppStore.subscribe((state, prevState) => {
-      if (
-        state.dataSyncRetryCounters.tasks !==
-        prevState.dataSyncRetryCounters.tasks
-      ) {
-        void fetchTasks();
-      }
-    });
-
-    acquireTasksRealtimeSubscription(userId);
-
-    return () => {
-      retryUnsub();
-      releaseTasksRealtimeSubscription();
-    };
-  }, [
-    fetchTasks,
-    owner,
-    setGlobalTasks,
-    setGlobalTasksLoading,
-    userId,
-  ]);
-
   const { save } = crud;
   /** Save a task form that opened on `original`, which may have changed since. */
   const saveTaskEdit = useCallback(
@@ -479,7 +180,7 @@ export function useTasks(
   return {
     tasks: crud.items,
     loading: crud.loading,
-    error: crud.error ?? fetchError,
+    error: crud.error,
     createTask: crud.create,
     updateTask,
     saveTaskEdit,
@@ -487,6 +188,5 @@ export function useTasks(
     markTaskDone,
     deleteTask: crud.delete,
     restoreTask: crud.restore,
-    refreshTasks,
   };
 }

@@ -46,9 +46,12 @@ function afterSave(stored: NoteText, sent: NoteText, base: NoteText, now: NoteTe
   return { content, title, base: { content: content.base, title: title.base } };
 }
 
+/** The list row follows other devices; the open note keeps the links it was opened with. */
+const storedNote = (noteId: string, note: Note | null) =>
+  useAppStore.getState().notes.find((entry) => entry.id === noteId) ?? note;
+
 function clipPaperLinks(noteId: string, note: Note | null, paperIds: string[]) {
-  const current = useAppStore.getState().selectedNote;
-  const previous = (current?.id === noteId ? current : note)?.linked_entity_ids ?? [];
+  const previous = storedNote(noteId, note)?.linked_entity_ids ?? [];
   const next = [...new Set([...previous, ...paperIds])];
   return next.length > previous.length ? next : undefined;
 }

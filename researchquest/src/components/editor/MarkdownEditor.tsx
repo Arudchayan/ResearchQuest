@@ -59,8 +59,8 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
     effectiveTheme,
     isZenMode,
     toggleZenMode,
-    updateNote,
     saveNote: storeNote,
+    setPaperLinked,
     createNote,
     userId,
   } = useMarkdownEditor();
@@ -70,7 +70,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   const { applyFormatting, handleCitationSelect } = useFormatting(editorViewRef);
   const { linkDialogOpen, openLinkDialog, closeLinkDialog, handleLinkSubmit, linkTextValue, setLinkTextValue, linkUrlValue, setLinkUrlValue, linkError, linkUrlInputRef } = useLinkDialog(editorViewRef);
   const editorTools = useEditorTools(editorViewRef, setViewMode);
-  const handleCitationPicked = useCitationInsert({ editorViewRef, pendingClips, handleCitationSelect, setCitationPickerOpen, updateNote });
+  const handleCitationPicked = useCitationInsert({ editorViewRef, pendingClips, handleCitationSelect, setCitationPickerOpen, setPaperLinked });
 
 
   // Dirty-check against the stored note so clean mounts/switches never write.
@@ -130,7 +130,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
     if (!note) return;
     // An evidence clip still waiting for its save must not link it again.
     pendingClips.current = pendingClips.current.filter((entry) => entry.noteId !== note.id || entry.paperId !== paperId);
-    const removed = await updateNote(note.id, { linked_entity_ids: (note.linked_entity_ids ?? []).filter((id) => id !== paperId) });
+    const removed = await setPaperLinked(note.id, paperId, false);
     if (removed) toast.success("Paper link removed. The note’s text is unchanged.");
   };
 
