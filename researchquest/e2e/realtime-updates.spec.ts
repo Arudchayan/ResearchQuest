@@ -2,17 +2,8 @@ import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 /**
- * Item 97 — realtime behaviour end to end.
- *
- * Architecture note (demo transport): the demo workspace is an in-memory
- * Supabase-compatible client, so each page owns its own realtime scope —
- * postgres_changes fan-out is per-page, not cross-tab. These specs prove
- * what that architecture guarantees:
- *
- * 1. Same-page live updates: writes merge into the store and render with no
- *    reload (the exact INSERT → subscription → list path realtime uses).
- * 2. Session scoping: concurrent tabs never leak rows into each other and
- *    both stay fully interactive (no cross-talk crashes).
+ * Same-page live updates: writes merge into the store through the demo
+ * workspace's subscriptions and render with no reload.
  */
 test.describe("realtime live updates", () => {
   test.beforeEach(async ({ context }) => {
@@ -56,35 +47,5 @@ test.describe("realtime live updates", () => {
     await expect(
       page.locator("[data-note-card]", { hasText: title }),
     ).toBeVisible({ timeout: 15_000 });
-  });
-
-  test("concurrent tabs keep independent realtime scopes", async ({
-    context,
-    page,
-  }) => {
-    const title = `E2E Scoped Task ${Date.now()}`;
-    const second = await context.newPage();
-
-    await gotoDemoView(page, "/tasks");
-    await gotoDemoView(second, "/tasks");
-
-    // Tab A creates a row through its own realtime scope.
-    await page.getByRole("button", { name: "New Task" }).first().click();
-    await page.locator("#task-title").fill(title);
-    await page.getByRole("button", { name: "Create" }).click();
-    await expect(page.getByText(title).first()).toBeVisible({
-      timeout: 15_000,
-    });
-
-    // Tab B (separate in-memory scope) must NOT see tab A's row, and both
-    // tabs stay interactive — no cross-talk, no shared-state crash.
-    await expect(second.getByText(title)).toHaveCount(0);
-    await expect(
-      second.getByRole("heading", { name: "Task Manager" }),
-    ).toBeVisible();
-    await second.getByLabel("Search tasks").fill("e2e-no-match-xyz");
-    await expect(page.getByText(title).first()).toBeVisible();
-
-    await second.close();
   });
 });

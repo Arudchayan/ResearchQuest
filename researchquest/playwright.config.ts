@@ -16,17 +16,12 @@ const matrixEnabled = process.env.RQ_E2E_MATRIX === "1";
 
 export default defineConfig({
   testDir: "e2e",
-  // Preview / standalone / nightly-only specs have their own configs (or env
-  // gates) and must never run under the default dev-server run: preview-smoke
-  // needs `vite preview` on a prod bundle, smoke-no-supabase is a legacy
-  // skip, redesign-visual needs RQ_VISUAL_QA=1, nightly.matrix needs
-  // RQ_E2E_MATRIX=1 (plus extra browser projects).
+  // These have their own configs: preview-smoke needs `vite preview` on a
+  // production bundle, first-run is a separate receipt and the nightly matrix
+  // runs extra browser engines.
   testIgnore: [
     "preview-smoke.spec.ts",
-    // Runs through playwright.first-run.config.ts.
     "first-run-demo.spec.ts",
-    "smoke-no-supabase.spec.ts",
-    "redesign-visual.spec.ts",
     "nightly.matrix.spec.ts",
   ],
   fullyParallel: true,
