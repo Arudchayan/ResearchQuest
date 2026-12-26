@@ -37,13 +37,13 @@ test("a narrow topic brief downloads exactly the opt-in preview and restores key
   await expect(body).not.toBeChecked();
   await note.check();
   await expect(preview).toContainText("Preregistration checklist");
-  await expect(preview).not.toContainText("Specify hypotheses before analysis");
+  await expect(preview).not.toContainText("One primary outcome");
   await body.check();
   await dialog.getByRole("checkbox", { name: "Ten Simple Rules for Reproducible Computational Research" }).check();
-  await expect(preview).toContainText("Specify hypotheses before analysis");
+  await expect(preview).toContainText("One primary outcome");
   await expect(preview).toContainText("https://doi.org/10.1371/journal.pcbi.1003285");
   await expect(preview).not.toContainText("Methods for reproducibility");
-  await expect(preview).not.toContainText("Pin dependency versions");
+  await expect(preview).not.toContainText("Put all custom scripts under version control");
   await expect(preview).not.toContainText("Beyond authorship");
   const text = await preview.textContent();
   expect(await downloadBrief(page)).toBe(text);

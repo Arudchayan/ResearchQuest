@@ -19,7 +19,7 @@ for (const theme of AXE_THEMES) {
         await page.keyboard.press("Enter");
         return chart.getByRole("table", { name });
       };
-      await expect((await opening("Paper reading status")).getByRole("row", { name: /^Read 2$/ })).toBeVisible();
+      await expect((await opening("Paper reading status")).getByRole("row", { name: /^Read 7$/ })).toBeVisible();
       await expect((await opening("Focus time")).getByRole("row").last()).toContainText("125");
       await expect((await opening("Focus by topic")).getByRole("row", { name: /Memory.*60/ })).toBeVisible();
       await page.getByLabel("Weekly date range").selectOption("4");
