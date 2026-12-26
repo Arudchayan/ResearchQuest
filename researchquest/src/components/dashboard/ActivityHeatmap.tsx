@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { isDemoMode } from "../../lib/supabase";
 import { useActivityStore } from "../../store/activityStore";
 import { buildActivityGrid, type ActivityLog } from "../../utils/activity";
@@ -19,9 +19,29 @@ const daysText = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 function HeatmapGrid({ logs, date }: { logs: ActivityLog[]; date: Date }) {
   const { days, current, longest, activeDays } = useMemo(() => buildActivityGrid(logs, date), [logs, date]);
   const hint = useId();
-  const [cursor, setCursor] = useState(days.length - 1);
-  const [hover, setHover] = useState<number | null>(null);
-  const buttons = useRef<Array<HTMLButtonElement | null>>([]);
+  const [selectedDate, setSelectedDate] = useState(days[days.length - 1].key);
+  const [hoverDate, setHoverDate] = useState<string | null>(null);
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const detachedFocus = useRef<string | null>(null);
+  // Calendar keys survive a rolling-window shift. Clamp only dates that have
+  // expired (or lie beyond the new end after a local clock correction).
+  const selectedIndex = days.findIndex((day) => day.key === selectedDate);
+  const cursor = selectedIndex >= 0 ? selectedIndex : selectedDate < days[0].key ? 0 : days.length - 1;
+  const cursorDate = days[cursor].key;
+  if (selectedDate !== cursorDate) setSelectedDate(cursorDate);
+  const hover = hoverDate === null ? -1 : days.findIndex((day) => day.key === hoverDate);
+  if (hoverDate !== null && hover < 0) setHoverDate(null);
+
+  useLayoutEffect(() => {
+    const previous = detachedFocus.current;
+    detachedFocus.current = null;
+    // A keyed cell that survives retains its DOM focus. If the focused cell
+    // was actually removed, recover the roving stop before paint; never
+    // move focus away from another control.
+    if (previous && !buttons.current.has(previous) && document.activeElement === document.body) {
+      buttons.current.get(cursorDate)?.focus();
+    }
+  });
   const labels = days.map(({ date, xp, level }) =>
     `${DATE.format(date)}: ${xp.toLocaleString()} XP, level ${level} of 4`);
   const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -37,7 +57,8 @@ function HeatmapGrid({ logs, date }: { logs: ActivityLog[]; date: Date }) {
     const target = targets[event.key];
     if (target === undefined) return;
     event.preventDefault();
-    buttons.current[target]?.focus();
+    const targetDate = days[target]?.key;
+    if (targetDate) buttons.current.get(targetDate)?.focus();
   };
 
   return (
@@ -50,22 +71,29 @@ function HeatmapGrid({ logs, date }: { logs: ActivityLog[]; date: Date }) {
       <p id={hint} className="sr-only">
         Use the arrow keys to explore each day. Activity levels range from zero to four.
       </p>
-      <div data-activity-targets className="-mx-4 overflow-x-auto sm:mx-0">
+      <div data-activity-targets className="-mx-4 overflow-x-auto sm:mx-0" onMouseLeave={() => setHoverDate(null)}>
         <div className="grid min-w-[288px] max-w-96 grid-flow-col auto-cols-[minmax(24px,1fr)] grid-rows-7">
           {days.map(({ key, level }, index) => (
             <button
               key={key}
-              ref={(button) => { buttons.current[index] = button; }}
+              ref={(button) => {
+                if (button) buttons.current.set(key, button);
+                else {
+                  if (buttons.current.get(key) === document.activeElement) detachedFocus.current = key;
+                  buttons.current.delete(key);
+                }
+              }}
               type="button"
               tabIndex={index === cursor ? 0 : -1}
               aria-label={labels[index]}
               aria-describedby={hint}
               title={labels[index]}
               onKeyDown={(event) => move(event, index)}
-              onFocus={() => { setHover(null); setCursor(index); }}
-              onMouseEnter={() => setHover(index)}
-              onMouseLeave={() => setHover(null)}
-              onClick={() => setCursor(index)}
+              onFocus={() => { setHoverDate(null); setSelectedDate(key); }}
+              // Layout can synthesize enter/leave events without pointer movement.
+              // Only a real move chooses another date; leave the grid clears it.
+              onMouseMove={() => setHoverDate(key)}
+              onClick={() => { setHoverDate(null); setSelectedDate(key); }}
               className="grid h-[24px] min-w-[24px] place-items-center rounded-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2"
             >
               <span aria-hidden="true" className={`size-4 rounded-sm border ${LEVELS[level]}`} />
@@ -74,7 +102,7 @@ function HeatmapGrid({ logs, date }: { logs: ActivityLog[]; date: Date }) {
         </div>
       </div>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 text-caption text-text-secondary">
-        <p aria-hidden="true">{labels[hover ?? cursor]}</p>
+        <p aria-hidden="true">{labels[hover >= 0 ? hover : cursor]}</p>
         <p>0 = no XP · 4 = 100+ XP</p>
       </div>
       {activeDays === 0 && <p className="text-small text-text-secondary">No activity recorded in this period yet.</p>}
@@ -95,7 +123,12 @@ export function ActivityHeatmap({ owner, profile = false }: { owner: string; pro
       {isDemoMode && <p className="text-caption text-text-secondary">Demo workspace activity</p>}
       {snapshot?.status === "ready" ? (
         <>
-          <HeatmapGrid logs={snapshot.logs} date={snapshot.date} />
+          <HeatmapGrid key={snapshot.owner} logs={snapshot.logs} date={snapshot.date} />
+          {snapshot.refreshing && (
+            <p role="status" className="text-small text-text-secondary">
+              Refreshing activity history. Showing the last loaded activity while it loads.
+            </p>
+          )}
           {snapshot.refreshFailed && (
             <p role="status" className="text-small text-text-secondary">
               Could not refresh. Showing the last loaded activity; switch back to this tab to retry.

@@ -147,14 +147,25 @@ export function useDataSync(userId: string | undefined) {
 
     let activityVersion = 0;
     let activityDay: string | undefined;
+    let activityInFlightDay: string | undefined;
     const fetchActivity = async () => {
       if (!isActive()) return;
       const request = ++activityVersion;
       const date = new Date();
       const { first, last } = activityBounds(date);
-      if (activityDay !== last) {
+      activityInFlightDay = last;
+      const dayChanged = activityDay !== last;
+      if (dayChanged) {
         activityDay = last;
         setXpToday(0);
+      }
+      const { snapshot: previous } = useActivityStore.getState();
+      const retained = previous?.status === "ready" && previous.owner === userId ? previous : null;
+      // Keep the last successful calendar and its focused cells mounted
+      // until the new day's read settles. Today's XP still resets above.
+      if (retained && (dayChanged || retained.refreshFailed)) {
+        useActivityStore.setState({ snapshot: { ...retained, refreshing: true, refreshFailed: false } });
+      } else if (dayChanged) {
         useActivityStore.setState({ snapshot: { owner: userId, status: "loading", date } });
       }
       const current = () => isActive() && request === activityVersion && last === todayKey();
@@ -173,11 +184,14 @@ export function useDataSync(userId: string | undefined) {
       } catch {
         if (!current()) return;
         const { snapshot } = useActivityStore.getState();
-        if (snapshot?.status === "ready" && snapshot.owner === userId && todayKey(snapshot.date) === last) {
-          useActivityStore.setState({ snapshot: { ...snapshot, refreshFailed: true } });
+        if (snapshot?.status === "ready" && snapshot.owner === userId) {
+          useActivityStore.setState({ snapshot: { ...snapshot, refreshing: false, refreshFailed: true } });
         } else {
           useActivityStore.setState({ snapshot: { owner: userId, status: "error", date } });
         }
+      } finally {
+        // An older request must not release the newer day's retry guard.
+        if (request === activityVersion) activityInFlightDay = undefined;
       }
     };
 
@@ -190,12 +204,19 @@ export function useDataSync(userId: string | undefined) {
       midnight.setHours(24, 0, 0, 0);
       midnightTimer = setTimeout(scheduleActivityDay, midnight.getTime() - now.getTime());
       const { snapshot } = useActivityStore.getState();
-      if (activityDay !== todayKey(now) || snapshot?.status === "error" ||
-        (snapshot?.status === "ready" && snapshot.refreshFailed)) {
+      const day = todayKey(now);
+      // Visibility and focus often arrive together. Share the current day's
+      // read, but never delay a new local day behind an older pending read.
+      if (activityInFlightDay !== day && (activityDay !== day || snapshot?.status === "error" ||
+        (snapshot?.status === "ready" && snapshot.refreshFailed))) {
         void fetchActivity();
       }
     };
+    const onActivityVisible = () => {
+      if (document.visibilityState === "visible") scheduleActivityDay();
+    };
     window.addEventListener("focus", scheduleActivityDay);
+    document.addEventListener("visibilitychange", onActivityVisible);
 
     // Trailing debounce for fire-and-forget realtime refetches: burst
     // INSERT/* events collapse into one fetch per 500ms window.
@@ -302,6 +323,7 @@ export function useDataSync(userId: string | undefined) {
       document.removeEventListener("visibilitychange", onVisible);
       clearTimeout(midnightTimer);
       window.removeEventListener("focus", scheduleActivityDay);
+      document.removeEventListener("visibilitychange", onActivityVisible);
       document.removeEventListener("focus-session-recorded", refreshRecordedFocusSession);
       resetPages();
       retryUnsub();

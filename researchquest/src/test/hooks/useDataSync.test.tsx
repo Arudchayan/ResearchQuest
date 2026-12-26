@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { useDataSync } from "../../hooks/useDataSync";
 import { useAppStore } from "../../store/appStore";
@@ -6,6 +6,7 @@ import { mockIdea, mockPaper, mockSupabaseClient } from "../mocks/supabase";
 import { DELETION_STORAGE_PREFIX, cacheKeyForList, clearListCache, forgetDeletedAccountCache, writeListCache } from "../../lib/idbCache";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { useActivityStore } from "../../store/activityStore";
+import { ActivityHeatmap } from "../../components/dashboard/ActivityHeatmap";
 import type { Note } from "../../types/database";
 
 function queryResult<T>(result: { data: T[] | null; error: { message: string } | null }) {
@@ -638,4 +639,194 @@ test("deleting an owner clears activity and ignores a pending daily-log response
   expect(reads).toHaveBeenCalledTimes(1);
   expect(useAppStore.getState().xpToday).toBe(0);
   expect(useActivityStore.getState().snapshot).toBeNull();
+});
+
+test.each(["focus", "visibilitychange"] as const)("keeps the same-owner heatmap and focused date mounted during a held midnight read and %s retry", async (retryEvent) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 2, 29, 23, 59));
+  const logs = [{ date: "2026-03-22", xp_earned: 80 }, { date: "2026-03-29", xp_earned: 30 }];
+  type Result = { data: typeof logs | null; error: { message: string } | null };
+  let release!: (value: Result) => void;
+  let retryRelease!: (value: Result) => void;
+  const pending = queryResult({ data: [], error: null });
+  pending.then = (fn: (result: Result) => unknown) =>
+    new Promise<Result>((resolve) => { release = resolve; }).then(fn);
+  const retry = queryResult({ data: [], error: null });
+  retry.then = (fn: (result: Result) => unknown) =>
+    new Promise<Result>((resolve) => { retryRelease = resolve; }).then(fn);
+  const activityReads = vi.fn().mockReturnValueOnce(queryResult({ data: logs, error: null }))
+    .mockReturnValueOnce(pending).mockReturnValueOnce(retry);
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "daily_logs" ? activityReads() : queryResult({ data: [], error: null }),
+  );
+  function Workspace() {
+    useDataSync("heatmap-rollover");
+    return <ActivityHeatmap owner="heatmap-rollover" />;
+  }
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  try {
+    const { unmount } = render(<Workspace />);
+    const selected = await screen.findByRole("button", { name: /80 XP/ });
+    act(() => selected.focus());
+    expect(useAppStore.getState().xpToday).toBe(30);
+    act(() => {
+      vi.setSystemTime(new Date(2026, 2, 30, 0, 1));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(release).toBeTypeOf("function"));
+    expect(useAppStore.getState().xpToday).toBe(0);
+    expect(useActivityStore.getState().snapshot).toMatchObject({
+      owner: "heatmap-rollover", status: "ready", refreshing: true, logs,
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Refreshing activity history");
+    expect(screen.getAllByRole("button")).toHaveLength(84);
+    expect(selected).toHaveFocus();
+    expect(selected).toHaveAttribute("tabindex", "0");
+
+    await act(async () => release({ data: null, error: { message: "unavailable" } }));
+    expect(screen.getByRole("status")).toHaveTextContent("Could not refresh");
+    expect(selected).toHaveFocus();
+    expect(useAppStore.getState().xpToday).toBe(0);
+    act(() => {
+      visibility.mockReturnValue("hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(activityReads).toHaveBeenCalledTimes(2);
+    act(() => {
+      visibility.mockReturnValue("visible");
+      if (retryEvent === "focus") window.dispatchEvent(new Event("focus"));
+      else document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(retryRelease).toBeTypeOf("function"));
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(activityReads).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole("status")).toHaveTextContent("Refreshing activity history");
+    expect(selected).toHaveFocus();
+    await act(async () => retryRelease({
+      data: [...logs, { date: "2026-03-30", xp_earned: 15 }], error: null,
+    }));
+    await waitFor(() => expect(useAppStore.getState().xpToday).toBe(15));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /80 XP/ })).toBe(selected);
+    expect(selected).toHaveFocus();
+    expect(selected).toHaveAttribute("tabindex", "0");
+    expect(screen.getAllByRole("button").filter((button) => button.tabIndex === 0)).toEqual([selected]);
+    expect(activityReads).toHaveBeenCalledTimes(3);
+    unmount();
+    act(() => {
+      vi.setSystemTime(new Date(2026, 2, 31, 0, 1));
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(activityReads).toHaveBeenCalledTimes(3);
+  } finally {
+    visibility.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+test("never carries a held rollover grid into another owner's workspace", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 2, 29, 23, 59));
+  const logs = [{ date: "2026-03-22", xp_earned: 80 }];
+  type Result = { data: typeof logs | null; error: null };
+  let releaseOld!: (result: Result) => void;
+  let releaseNew!: (result: Result) => void;
+  const old = queryResult({ data: [], error: null });
+  old.then = (fn: (result: Result) => unknown) =>
+    new Promise<Result>((resolve) => { releaseOld = resolve; }).then(fn);
+  const next = queryResult({ data: [], error: null });
+  next.then = (fn: (result: Result) => unknown) =>
+    new Promise<Result>((resolve) => { releaseNew = resolve; }).then(fn);
+  const reads = vi.fn().mockReturnValueOnce(queryResult({ data: logs, error: null }))
+    .mockReturnValueOnce(old).mockReturnValueOnce(next);
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "daily_logs" ? reads() : queryResult({ data: [], error: null }),
+  );
+  function Workspace({ owner }: { owner: string }) {
+    useDataSync(owner);
+    return <><button>Outside</button><ActivityHeatmap owner={owner} /></>;
+  }
+  try {
+    const { rerender } = render(<Workspace owner="rollover-owner-a" />);
+    const selected = await screen.findByRole("button", { name: /80 XP/ });
+    const outside = screen.getByRole("button", { name: "Outside" });
+    act(() => outside.focus());
+    act(() => {
+      vi.setSystemTime(new Date(2026, 2, 30, 0, 1));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(releaseOld).toBeTypeOf("function"));
+    expect(selected).toBeInTheDocument();
+    expect(outside).toHaveFocus();
+    rerender(<Workspace owner="rollover-owner-b" />);
+    await waitFor(() => expect(releaseNew).toBeTypeOf("function"));
+    expect(screen.queryByRole("button", { name: /80 XP/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading activity history");
+    await act(async () => releaseOld({ data: logs, error: null }));
+    expect(screen.queryByRole("button", { name: /80 XP/ })).not.toBeInTheDocument();
+    await act(async () => releaseNew({ data: [{ date: "2026-03-30", xp_earned: 15 }], error: null }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /15 XP/ })).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /80 XP/ })).not.toBeInTheDocument();
+    expect(outside).toHaveFocus();
+    expect(useAppStore.getState().xpToday).toBe(15);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("shares a visibility retry of an initial error with focus, but supersedes it on a new day", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 2, 29, 23, 59));
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  type Result = { data: { date: string; xp_earned: number }[] | null; error: { message: string } | null };
+  let retryRelease!: (result: Result) => void;
+  let nextRelease!: (result: Result) => void;
+  const retry = queryResult({ data: [], error: null });
+  retry.then = (fn: (result: Result) => unknown) =>
+    new Promise<Result>((resolve) => { retryRelease = resolve; }).then(fn);
+  const next = queryResult({ data: [], error: null });
+  next.then = (fn: (result: Result) => unknown) =>
+    new Promise<Result>((resolve) => { nextRelease = resolve; }).then(fn);
+  const reads = vi.fn().mockReturnValueOnce(queryResult({ data: null, error: { message: "offline" } }))
+    .mockReturnValueOnce(retry).mockReturnValueOnce(next);
+  mockSupabaseClient.from.mockImplementation((table: string) =>
+    table === "daily_logs" ? reads() : queryResult({ data: [], error: null }),
+  );
+  try {
+    renderHook(() => useDataSync("visibility-initial-error"));
+    await waitFor(() => expect(useActivityStore.getState().snapshot?.status).toBe("error"));
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(retryRelease).toBeTypeOf("function"));
+    expect(reads).toHaveBeenCalledTimes(2);
+    act(() => {
+      vi.setSystemTime(new Date(2026, 2, 30, 0, 1));
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(nextRelease).toBeTypeOf("function"));
+    expect(reads).toHaveBeenCalledTimes(3);
+    expect(next.lte).toHaveBeenCalledWith("date", "2026-03-30");
+    await act(async () => retryRelease({ data: [{ date: "2026-03-29", xp_earned: 99 }], error: null }));
+    expect(useAppStore.getState().xpToday).toBe(0);
+    expect(useActivityStore.getState().snapshot?.status).toBe("loading");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(reads).toHaveBeenCalledTimes(3);
+    await act(async () => nextRelease({ data: [{ date: "2026-03-30", xp_earned: 15 }], error: null }));
+    await waitFor(() => expect(useAppStore.getState().xpToday).toBe(15));
+    expect(useActivityStore.getState().snapshot).toMatchObject({ owner: "visibility-initial-error", status: "ready" });
+  } finally {
+    visibility.mockRestore();
+    vi.useRealTimers();
+  }
 });
