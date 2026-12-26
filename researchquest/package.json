@@ -22,7 +22,6 @@
     "test:run": "vitest run --pool forks --maxWorkers=2 --silent",
     "test:build": "vitest run --config vitest.build.config.ts",
     "test:coverage": "vitest run --coverage",
-    "test:coverage:threshold": "vitest run --coverage",
     "test:e2e": "playwright test",
     "test:e2e:axe": "playwright test e2e/axe-views.spec.ts e2e/axe-interactions.spec.ts",
     "test:e2e:matrix:preview": "playwright test -c playwright.matrix.config.ts",
@@ -46,6 +45,7 @@
     "check:openapi-drift": "deno run --no-lock --allow-read ../supabase/functions/api/check_openapi_drift.ts",
     "test:e2e:ui": "playwright test --ui",
     "test:first-run": "playwright test -c playwright.first-run.config.ts",
+    "typecheck": "tsc -b",
     "typecheck:strict": "tsc -p tsconfig.strict.json --noEmit"
   },
   "dependencies": {

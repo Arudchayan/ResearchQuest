@@ -5,8 +5,7 @@ const baseURL = `http://127.0.0.1:${e2ePort}`;
 
 /**
  * Default e2e: Scholar Access gate with stub Supabase (no prod writes).
- * First-run click receipt lives in e2e/first-run-demo.spec.ts.
- * Prefer `pnpm run test:first-run` for the Jules-style single-command receipt.
+ * The first-run click receipt runs separately: `pnpm run test:first-run`.
  *
  * Cross-browser matrix (item 97): Firefox/WebKit/mobile projects are gated
  * behind RQ_E2E_MATRIX=1 so CI chromium stays fast. Nightly runs
@@ -24,6 +23,8 @@ export default defineConfig({
   // RQ_E2E_MATRIX=1 (plus extra browser projects).
   testIgnore: [
     "preview-smoke.spec.ts",
+    // Runs through playwright.first-run.config.ts.
+    "first-run-demo.spec.ts",
     "smoke-no-supabase.spec.ts",
     "redesign-visual.spec.ts",
     "nightly.matrix.spec.ts",
