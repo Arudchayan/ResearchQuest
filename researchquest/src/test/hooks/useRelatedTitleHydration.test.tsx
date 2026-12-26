@@ -85,6 +85,39 @@ describe("related records beyond the loaded library window", () => {
     expect(result.current.unavailableTypes).toEqual([]);
   });
 
+  it("publishes cached links before a held batch and retains usable titles during retry", async () => {
+    useAppStore.setState({ notes: [metadata("cached", "Cached note")] as never });
+    let release!: (reply: Reply) => void;
+    let pending = new Promise<Reply>(resolve => { release = resolve; });
+    const reads = setup(read => {
+      if (read.columns === "topic_id") return ok([{ topic_id: "t" }]);
+      if (read.table === "topic_notes") return ok([{ note_id: "cached", topic_id: "t" }]);
+      if (read.table === "topic_papers") return ok(["loaded", "held"].map(paper_id => ({ paper_id, topic_id: "t" })));
+      if (read.table.startsWith("topic_")) return ok([]);
+      return pending;
+    });
+    const { result } = renderHook(() => useRelatedItems("origin", "idea", "a"));
+    await waitFor(() => expect(reads.some(read => read.table === "papers")).toBe(true));
+    expect(result.current.loading).toBe(true);
+    expect(result.current.relatedItems.map(row => row.title)).toEqual(["Cached note"]);
+
+    await act(async () => release(ok([metadata("loaded", "Loaded paper")])));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.unavailableTypes).toEqual(["paper"]);
+    expect(result.current.relatedItems.map(row => row.title)).toEqual(["Cached note", "Loaded paper"]);
+
+    pending = new Promise<Reply>(resolve => { release = resolve; });
+    act(() => { void result.current.refresh(); });
+    await waitFor(() => expect(reads.filter(read => read.table === "papers")).toHaveLength(2));
+    expect(result.current.loading).toBe(true);
+    expect(result.current.relatedItems.map(row => row.title)).toEqual(["Cached note", "Loaded paper"]);
+    expect(result.current.unavailableTypes).toEqual(["paper"]);
+    await act(async () => release(ok([metadata("loaded", "Loaded paper"), metadata("held", "Recovered paper")])));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.relatedItems.map(row => row.title)).toEqual(["Cached note", "Loaded paper", "Recovered paper"]);
+    expect(result.current.unavailableTypes).toEqual([]);
+  });
+
   it("discards delayed metadata across an owner switch and disable", async () => {
     let release!: (reply: Reply) => void;
     const pending = new Promise<Reply>(resolve => { release = resolve; });
