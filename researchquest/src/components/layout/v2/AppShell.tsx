@@ -17,6 +17,8 @@ interface AppShellProps {
   /** Notices about the whole workspace. They take space above the view instead of covering it. */
   notice?: ReactNode;
   recoveringRoute?: boolean;
+  /** The next view is on its way; what is on screen is the one being left. */
+  busy?: boolean;
 }
 
 /**
@@ -24,7 +26,7 @@ interface AppShellProps {
  * screen size, and <main> is the one element that scrolls (or a ScrollPane
  * inside it), so virtual lists always know how much of them is visible.
  */
-export function AppShell({ children, notice, recoveringRoute = false }: AppShellProps) {
+export function AppShell({ children, notice, recoveringRoute = false, busy = false }: AppShellProps) {
   const mainRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (mainRef.current) return installHistoryScroll(mainRef.current);
@@ -85,7 +87,9 @@ export function AppShell({ children, notice, recoveringRoute = false }: AppShell
             id="main-content"
             data-scroll-pane=""
             tabIndex={-1}
-            className="min-w-0 flex-1 overflow-y-auto overscroll-contain bg-bg-surface outline-hidden"
+            aria-busy={busy || undefined}
+            // Positioned, so hidden labels inside scroll with it rather than stretching the page.
+            className="relative min-w-0 flex-1 overflow-y-auto overscroll-contain bg-bg-surface outline-hidden aria-busy:opacity-60 aria-busy:transition-opacity aria-busy:delay-300"
           >
             {children}
           </main>

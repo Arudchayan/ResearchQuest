@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
 import {
   hasSupabaseConfig,
   isDemoMode,
@@ -34,10 +34,7 @@ import {
 import { SupabaseConfigErrorScreen } from "./components/auth/SupabaseConfigErrorScreen";
 import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/tooltip";
-import {
-  parseRoute,
-  selectEntityForRoute,
-} from "./lib/router";
+import { parseRoute, selectEntityForRoute, type AppView } from "./lib/router";
 import {
   isSameAuthIdentity,
   shouldBlockShellForAuthEvent,
@@ -47,60 +44,20 @@ import {
   subscribeSoftNavigation,
 } from "./lib/softNavigation";
 import { useFocusHydrateEpoch } from "./components/focus/focusSessionGuard";
-import { prefetchPlanChunks } from "./lib/prefetchChunks";
+import { installViewPreloading, viewChunks } from "./lib/viewChunks";
 import { KeepAlivePanes } from "./components/layout/KeepAlivePanes";
 import { KeepAliveRecoveryContext } from "./components/layout/KeepAliveRecoveryContext";
 import { lazyWithReload } from "./lib/lazyWithReload";
 
-const DashboardLazy = lazyWithReload(() =>
-  import("./components/dashboard/Dashboard").then((module) => ({
-    default: module.Dashboard,
-  })),
-);
-
-const InsightsView = lazyWithReload(() => import("./components/insights/InsightsView"));
-
-const NotesView = lazyWithReload(() =>
-  import("./components/notes/NotesView").then((module) => ({
-    default: module.NotesView,
-  })),
-);
-
-const PapersView = lazyWithReload(() =>
-  import("./components/papers/PapersView").then((module) => ({
-    default: module.PapersView,
-  })),
-);
-
-const IdeasBoard = lazyWithReload(() =>
-  import("./components/ideas/IdeasBoard").then((module) => ({
-    default: module.IdeasBoard,
-  })),
-);
-
-const TopicsView = lazyWithReload(() =>
-  import("./components/topics/TopicsView").then((module) => ({
-    default: module.TopicsView,
-  })),
-);
-
-const TaskManager = lazyWithReload(() =>
-  import("./components/tasks/TaskManager").then((module) => ({
-    default: module.TaskManager,
-  })),
-);
-
-const FocusWorkspace = lazyWithReload(() =>
-  import("./components/focus/FocusWorkspace").then((module) => ({
-    default: module.FocusWorkspace,
-  })),
-);
-
-const FeedsView = lazyWithReload(() =>
-  import("./components/feeds/FeedsView").then((module) => ({
-    default: module.FeedsView,
-  })),
-);
+const Dashboard = lazyWithReload(() => viewChunks.dashboard().then((m) => ({ default: m.Dashboard })));
+const TaskManager = lazyWithReload(() => viewChunks.tasks().then((m) => ({ default: m.TaskManager })));
+const FocusWorkspace = lazyWithReload(() => viewChunks.focus().then((m) => ({ default: m.FocusWorkspace })));
+const PapersView = lazyWithReload(() => viewChunks.papers().then((m) => ({ default: m.PapersView })));
+const NotesView = lazyWithReload(() => viewChunks.notes().then((m) => ({ default: m.NotesView })));
+const IdeasBoard = lazyWithReload(() => viewChunks.ideas().then((m) => ({ default: m.IdeasBoard })));
+const TopicsView = lazyWithReload(() => viewChunks.topics().then((m) => ({ default: m.TopicsView })));
+const FeedsView = lazyWithReload(() => viewChunks.feeds().then((m) => ({ default: m.FeedsView })));
+const InsightsView = lazyWithReload(viewChunks.insights);
 
 const ShortcutsDialog = lazyWithReload(() =>
   import("./components/layout/ShortcutsDialog").then((module) => ({
@@ -146,9 +103,17 @@ function App() {
   );
   const focusHydrateEpoch = useFocusHydrateEpoch();
 
-  useEffect(() => {
-    prefetchPlanChunks();
-  }, []);
+  const [routeError, setRouteError] = useState<string | null>(() =>
+    typeof window !== "undefined" && !parseRoute(window.location.pathname).isValid ? "not-found" : null,
+  );
+
+  useEffect(() => installViewPreloading(), []);
+
+  // The address and the navigation change at once. The view itself follows as a
+  // transition: the old one stays until the new one is ready to draw, instead
+  // of flashing a loading message that React then holds on screen for 300 ms.
+  const destination: AppView | "not-found" = routeError ? "not-found" : currentView;
+  const shown = useDeferredValue(destination);
 
   // Latest identity announced by getSession() or an auth event. The bootstrap
   // lookup and the subscription can finish in either order; the newest
@@ -272,12 +237,6 @@ function App() {
     setProfileAttempt((n) => n + 1);
   }, []);
 
-  // -- Route error recovery state --
-
-  const [routeError, setRouteError] = useState<string | null>(() =>
-    typeof window !== "undefined" && !parseRoute(window.location.pathname).isValid ? "not-found" : null,
-  );
-
   // Save deep-link target path before redirecting unauthenticated user to auth screen
   useEffect(() => {
     if (!loading && !user) {
@@ -398,7 +357,7 @@ function App() {
 
   // Rendered bare: AppShell's <main> scrolls, and each view brings its own
   // gutters. A wrapper here would break the full height that split views need.
-  const routeContent = routeError ? (
+  const routeContent = shown === "not-found" ? (
     <div className="gutter mx-auto max-w-md py-12">
       <h1 data-view-heading="" tabIndex={-1} className="text-view font-semibold">Page not found</h1>
       <p className="mb-4 mt-1 break-words text-text-secondary">
@@ -406,21 +365,14 @@ function App() {
       </p>
       <Button type="button" onClick={() => navigateToView("dashboard")}>Go to Today</Button>
     </div>
-  ) : currentView === "dashboard" ? (
-      <DashboardLazy />
-    ) : currentView === "insights" ? (
-      <InsightsView owner={userId} />
-    ) : currentView === "notes" || currentView === "focus" ? null : currentView === "papers" ? (
-      <PapersView />
-    ) : currentView === "ideas" ? (
-      <IdeasBoard />
-    ) : currentView === "topics" ? (
-      <TopicsView />
-    ) : currentView === "tasks" ? (
-      <TaskManager />
-    ) : currentView === "feeds" ? (
-      <FeedsView />
-    ) : null;
+  ) : shown === "dashboard" ? <Dashboard />
+    : shown === "tasks" ? <TaskManager />
+    : shown === "papers" ? <PapersView />
+    : shown === "ideas" ? <IdeasBoard />
+    : shown === "topics" ? <TopicsView />
+    : shown === "feeds" ? <FeedsView />
+    : shown === "insights" ? <InsightsView owner={userId} />
+    : null;
 
   return (
       <TooltipProvider delayDuration={300}>
@@ -436,16 +388,17 @@ function App() {
         <AppDataOwners userId={userId} currentView={currentView} pathname={routePathname} />
         <AppShell
           recoveringRoute={Boolean(routeError)}
+          busy={shown !== destination}
           notice={!routeError && <StaleBanner currentView={currentView} />}
         >
-          <KeepAliveRecoveryContext.Provider value={Boolean(routeError)}>
-            <KeepAlivePanes
-              currentView={routeError ? "route-recovery" : currentView}
-              notes={<NotesView />}
-              focus={<FocusWorkspace key={`${userId}:${focusHydrateEpoch}`} userId={userId} />}
-            />
-          </KeepAliveRecoveryContext.Provider>
           <Suspense fallback={<RouteLoadingFallback />}>
+            <KeepAliveRecoveryContext.Provider value={shown === "not-found"}>
+              <KeepAlivePanes
+                currentView={shown}
+                notes={<NotesView />}
+                focus={<FocusWorkspace key={`${userId}:${focusHydrateEpoch}`} userId={userId} />}
+              />
+            </KeepAliveRecoveryContext.Provider>
             {routeContent}
           </Suspense>
         </AppShell>

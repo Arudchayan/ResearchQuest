@@ -127,7 +127,7 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
           </IconButton>
         )}
       </div>
-      <div data-scroll-pane="" className="gutter min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8">
+      <div data-scroll-pane="" data-inspector="" className="gutter min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8">
         <div className={cn(!beside && "mx-auto max-w-3xl")}>
           <Heading
             ref={titleRef}
