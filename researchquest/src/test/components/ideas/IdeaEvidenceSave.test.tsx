@@ -25,8 +25,8 @@ const stored = {
   evidence_annotations: { "note-a": { stance: "supports", rationale: "Written elsewhere" }, "paper-a": { stance: "challenges" } },
   created_at: at, updated_at: "2026-01-05T00:00:00.000Z",
 } as Idea;
-/** This tab's copy: older, and without the column at all. */
-const { evidence_annotations: _annotations, ...incomplete } = { ...stored, linked_note_ids: ["note-b"], updated_at: at };
+/** This tab's copy: older, and without the annotations. */
+const incomplete = { ...stored, linked_note_ids: ["note-b"], evidence_annotations: undefined, updated_at: at };
 
 const read = async () =>
   (await demoSupabase.from("ideas").select("*").eq("id", stored.id).single()).data as unknown as Idea;
@@ -58,7 +58,7 @@ beforeEach(async () => {
   useAppStore.setState({
     user: { id: DEMO_USER_ID } as never,
     notes: [note("note-a"), note("note-b"), note("note-c")], papers: [paper("paper-a")],
-    ideas: [incomplete as Idea], selectedIdea: null,
+    ideas: [incomplete], selectedIdea: null,
   });
 });
 
@@ -89,24 +89,25 @@ it("adds and removes one link without undoing links made elsewhere", async () =>
 
 it("works the change out again when another device saves in between", async () => {
   render(<Harness />);
-  const from = demoSupabase.from;
+  // The other device's write lands after this tab read the row.
+  const from = demoSupabase.from.bind(demoSupabase);
   let raced = false;
-  vi.spyOn(demoSupabase, "from").mockImplementation(((table: string) => {
-    const query = from(table as never) as any;
+  vi.spyOn(demoSupabase, "from").mockImplementation((table) => {
+    const query = from(table);
     const update = query.update.bind(query);
-    query.update = (values: object) => {
-      if (raced) return update(values);
-      raced = true;
-      // The other device's write lands after this tab read the row.
-      const other = from("ideas" as never) as any;
-      const won = other.update({ evidence_annotations: { "paper-a": { rationale: "Raced" } } }).eq("id", stored.id);
+    vi.spyOn(query, "update").mockImplementation((values) => {
       const mine = update(values);
-      const { maybeSingle } = mine;
-      mine.maybeSingle = async () => { await won; return maybeSingle.call(mine); };
+      if (raced) return mine;
+      raced = true;
+      const write = mine.maybeSingle.bind(mine);
+      vi.spyOn(mine, "maybeSingle").mockImplementation(async () => {
+        await from("ideas").update({ evidence_annotations: { "paper-a": { rationale: "Raced" } } }).eq("id", stored.id);
+        return write();
+      });
       return mine;
-    };
+    });
     return query;
-  }) as never);
+  });
   await annotate("note-b", "Mine");
   await waitFor(async () => expect((await read()).evidence_annotations).toEqual({
     "paper-a": { rationale: "Raced" }, "note-b": { stance: "supports", rationale: "Mine" },

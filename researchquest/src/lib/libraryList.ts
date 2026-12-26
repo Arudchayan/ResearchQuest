@@ -210,7 +210,7 @@ export function createLibraryList<T extends LibraryRow>({
 
   async function fetchSnapshot({ verify }: ListRead<T>, isCurrent: () => boolean): Promise<Snapshot<T>> {
     const [first, always] = await Promise.all([readPage(), whole?.read()]);
-    let rows = always ? newestCopies(always.concat(first)) : first;
+    let rows = always ? newestCopies(checkRows<T>(table, always).concat(first)) : first;
     let next = continuationAfterPage(first, LIBRARY_PAGE_SIZE);
     if (!verify) return { rows, next };
     // A row can also have been removed from an older page, so read as many

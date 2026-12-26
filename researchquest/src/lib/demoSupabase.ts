@@ -1596,9 +1596,9 @@ export const demoSupabase = {
         return trimmed ? trimmed : null;
       };
       // Like the live function: null keeps an existing idea's stored links.
-      const stored = ideas.find((idea) => idea.id === args.p_idea_id);
-      const noteIds = (args.p_linked_note_ids ?? stored?.linked_note_ids ?? []) as string[];
-      const paperIds = (args.p_linked_paper_ids ?? stored?.linked_paper_ids ?? []) as string[];
+      const stored = ideas.find((idea) => idea["id"] === args["p_idea_id"]);
+      const noteIds = (args["p_linked_note_ids"] ?? stored?.["linked_note_ids"] ?? []) as string[];
+      const paperIds = (args["p_linked_paper_ids"] ?? stored?.["linked_paper_ids"] ?? []) as string[];
       const annotationsFor = (raw: unknown): Row => {
         const linked = new Set([...noteIds, ...paperIds]);
         const next: Row = {};

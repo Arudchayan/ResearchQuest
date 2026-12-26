@@ -121,7 +121,7 @@ it("keeps rows on screen with a stale notice when the server is busy, and recove
   serve([task("visible")]);
   const { unmount } = await start();
   const working = mockSupabaseClient.from.getMockImplementation()!;
-  const busy: any = {};
+  const busy: Record<string, unknown> = {};
   for (const method of ["select", "eq", "gt", "or", "order", "limit", "gte", "lte"]) busy[method] = () => busy;
   busy.then = (done: (value: unknown) => unknown) =>
     Promise.resolve({ data: null, error: { message: "Too many requests", status: 429 } }).then(done);
@@ -134,5 +134,13 @@ it("keeps rows on screen with a stale notice when the server is busy, and recove
   mockSupabaseClient.from.mockImplementation(working);
   act(() => state().retryDataSync("tasks"));
   await waitFor(() => expect(state().dataSyncErrors.tasks).toBeNull());
+  unmount();
+});
+
+it("adds the readable open tasks but reports a damaged one", async () => {
+  serve([task("whole"), { ...task("damaged"), subtasks: "not a list" } as never]);
+  const { unmount } = renderHook(() => useDataSync(owner));
+  await waitFor(() => expect(state().dataSyncErrors.tasks).not.toBeNull());
+  expect(state().tasks.map(({ id }) => id)).toEqual(["whole"]);
   unmount();
 });

@@ -8,19 +8,6 @@ import { DEMO_USER_ID } from "../../lib/demoData";
 import { MILESTONE_COLUMNS, PROJECT_COLUMNS } from "../../lib/researchProjects";
 import { QUEST_SELECT, TOPIC_SELECT } from "../../hooks/useTopics";
 
-function parityAssert(
-  condition: unknown,
-  op: string,
-  expected: string,
-  actual: string,
-): asserts condition {
-  if (!condition) {
-    throw new Error(
-      `PARITY MISMATCH op=${op} expected=${expected} actual=${actual}`,
-    );
-  }
-}
-
 describe("demo parity", () => {
   it("answers a function it does not have as PostgREST does", async () => {
     expect(await demoSupabase.rpc("no_such_function")).toEqual({
@@ -75,18 +62,6 @@ describe("demo parity", () => {
         .order("updated_at", { ascending: false });
       expect(error).toBeNull();
       expect(Array.isArray(data)).toBe(true);
-      parityAssert(
-        !error,
-        `list:${resource}`,
-        "error=null",
-        `error=${error ? String(error.message ?? error) : "null"}`,
-      );
-      parityAssert(
-        Array.isArray(data),
-        `list:${resource}`,
-        "data=[] (array)",
-        `data=${typeof data}`,
-      );
     }
   });
 
@@ -172,43 +147,11 @@ describe("demo parity", () => {
       search_query: "RAG",
       limit_count: 5,
     });
-    parityAssert(
-      !error,
-      "rpc:global_search",
-      "error=null",
-      `error=${error ? String((error as { message?: string }).message ?? error) : "null"}`,
-    );
-    parityAssert(
-      Array.isArray(data) && data.length > 0,
-      "rpc:global_search",
-      "data=[>=1 match for 'RAG']",
-      `data=${JSON.stringify(data)}`,
-    );
-    const noteHit = (data as Array<Record<string, unknown>>).find(
-      (row) => row.entity_type === "note",
-    );
-    parityAssert(
-      !!noteHit,
-      "rpc:global_search",
-      "entity_type=note present",
-      `rows=${JSON.stringify(data)}`,
-    );
-    for (const key of [
-      "entity_type",
-      "entity_id",
-      "title",
-      "snippet",
-      "rank",
-      "updated_at",
-      "matched_field",
-    ]) {
-      parityAssert(
-        noteHit != null && key in (noteHit as Record<string, unknown>),
-        "rpc:global_search",
-        `row has column ${key}`,
-        `row=${JSON.stringify(noteHit)}`,
-      );
-    }
+    expect(error).toBeNull();
+    const noteHit = (data as Array<Record<string, unknown>>).find((row) => row.entity_type === "note");
+    expect(Object.keys(noteHit ?? {})).toEqual(expect.arrayContaining([
+      "entity_type", "entity_id", "title", "snippet", "rank", "updated_at", "matched_field",
+    ]));
   });
 
   it("honours limit_count and empty/other-user queries", async () => {
@@ -250,18 +193,8 @@ describe("demo parity", () => {
       p_linked_note_ids: [],
       p_linked_paper_ids: [],
     });
-    parityAssert(
-      !error,
-      "rpc:save_idea_with_links",
-      "error=null",
-      `error=${error ? String((error as { message?: string }).message ?? error) : "null"}`,
-    );
-    parityAssert(
-      !!data && (data as { id?: unknown }).id != null,
-      "rpc:save_idea_with_links",
-      "data={id,...}",
-      `data=${JSON.stringify(data)}`,
-    );
+    expect(error).toBeNull();
+    expect(data).toMatchObject({ id: expect.any(String), title: "Parity probe idea" });
   });
 
   it("keeps edge-function parity for fetch-paper and deep-research", async () => {
@@ -276,18 +209,6 @@ describe("demo parity", () => {
             });
       expect(result.error).toBeNull();
       expect(result.data).not.toBeNull();
-      parityAssert(
-        !result.error,
-        `functions:${name}`,
-        "error=null",
-        `error=${JSON.stringify(result.error)}`,
-      );
-      parityAssert(
-        result.data != null,
-        `functions:${name}`,
-        "data=<payload>",
-        "data=null",
-      );
     }
   });
 });

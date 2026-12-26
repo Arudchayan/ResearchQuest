@@ -27,7 +27,7 @@ export function tableReads(tables: Record<string, Row[]>, maxRows = 1_000) {
     let limit = Infinity;
     let counted = false;
     const orders: { column: string; sign: number }[] = [];
-    const query: any = {
+    const query: Record<string, unknown> = {
       select: (_columns: string, options?: { count?: string }) => { counted = options?.count === "exact"; return query; },
       eq: (column: string, value: unknown) => { rows = rows.filter((row) => row[column] === value); return query; },
       gt: (column: string, value: string) => { rows = rows.filter((row) => (row[column] as string) > value); return query; },
