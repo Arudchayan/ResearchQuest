@@ -10,7 +10,7 @@ import type { useConfirmDialog } from "../ui/ConfirmDialog";
 import { isComposeDirty, newComposeDraft, type NoteComposeDraft } from "./noteCompose";
 import { useStoredCompose } from "./useStoredCompose";
 import { useAppStore } from "../../store/appStore";
-import { captureCreateOwnerLifetime } from "../../lib/createOwnerLifetime";
+import { captureCreateOwnerLifetime, useCreateOwnerEpoch } from "../../lib/createOwnerLifetime";
 
 interface NoteComposeOptions {
   readonly userId: string | undefined;
@@ -34,6 +34,7 @@ export function useNoteCompose({ userId, confirm, createNote, setSelectedNote, s
   const { draft: compose, parked, current, setCompose, setParked } = useStoredCompose(userId);
   const [isCreating, setIsCreating] = useState(false);
   const observedOwner = useAppStore.getState().user?.id;
+  const canCreate = useCreateOwnerEpoch(userId);
   const pendingCreate = useRef<ReturnType<typeof captureCreateOwnerLifetime> | null>(null);
   useEffect(() => () => {
     pendingCreate.current?.dispose();
@@ -121,6 +122,7 @@ export function useNoteCompose({ userId, confirm, createNote, setSelectedNote, s
   }, [askDiscard, current, setCompose]);
 
   const commitCompose = useCallback(async () => {
+    if (!canCreate()) return;
     const { draft } = current.current;
     if (!draft || pendingCreate.current?.isCurrent()) return;
     pendingCreate.current?.dispose();
@@ -137,7 +139,7 @@ export function useNoteCompose({ userId, confirm, createNote, setSelectedNote, s
         tags: extractNoteTags(draft.body),
       });
       // A failed create keeps the draft open with its text.
-      if (note && lifetime.isCurrent() && pendingCreate.current === lifetime && current.current.draft === draft) {
+      if (note && canCreate() && lifetime.isCurrent() && pendingCreate.current === lifetime && current.current.draft === draft) {
         setCompose(null);
         openNote(note);
       }
@@ -148,7 +150,7 @@ export function useNoteCompose({ userId, confirm, createNote, setSelectedNote, s
         setIsCreating(false);
       }
     }
-  }, [createNote, current, openNote, setCompose, userId, observedOwner]);
+  }, [createNote, current, openNote, setCompose, userId, observedOwner, canCreate]);
 
   return { compose: parked ? null : compose, hasParkedDraft: parked && compose !== null, resumeDraft, setCompose, isCreating, startBlank, startTemplate, importMarkdown, openCompose, cancelCompose, leaveCompose, commitCompose };
 }

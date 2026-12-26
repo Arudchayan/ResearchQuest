@@ -17,7 +17,7 @@ import { dedupeById } from "../utils/collections";
 import { logger } from "../utils/logger";
 import { extractFunctionErrorMessage } from "../utils/errors";
 import { useAppStore } from "../store/appStore";
-import { captureCreateOwnerLifetime } from "../lib/createOwnerLifetime";
+import { captureCreateOwnerLifetime, useCreateOwnerEpoch } from "../lib/createOwnerLifetime";
 import { recordBackupChange } from "../store/backupStore";
 import { completeOnboardingCreate } from "../store/onboardingTipsStore";
 
@@ -269,9 +269,10 @@ export function useEntityCrud<
   Input = Partial<T>,
   Extra = undefined,
 >(config: EntityCrudConfig<T, Input, Extra>) {
-  // Latest-ref keeps the ops referentially stable while always reading fresh config.
+  // Latest-ref keeps operations stable within the same owner lifetime.
   const configRef = useRef(config);
   configRef.current = config;
+  const canCreate = useCreateOwnerEpoch(config.userId);
   const observedOwner = useRef(useAppStore.getState().user?.id);
   observedOwner.current = useAppStore.getState().user?.id;
 
@@ -415,13 +416,14 @@ export function useEntityCrud<
 
   const create = useCallback(
     async (input: Input): Promise<T | null> => {
+      if (!canCreate()) return null;
       const cfg = configRef.current;
       if (!cfg.userId) {
         guardFail(cfg.createVerb);
         return null;
       }
       const lifetime = captureCreateOwnerLifetime(cfg.userId, observedOwner.current);
-      const isCurrent = () => lifetime.isCurrent() && configRef.current.userId === cfg.userId;
+      const isCurrent = () => canCreate() && lifetime.isCurrent() && configRef.current.userId === cfg.userId;
       try {
         if (!isCurrent()) return null;
         const prepared = cfg.prepareCreate(input, cfg.userId, fail);
@@ -500,6 +502,7 @@ export function useEntityCrud<
       }
     },
     [
+      canCreate,
       guardFail,
       fail,
       handleError,

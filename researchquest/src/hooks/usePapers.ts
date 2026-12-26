@@ -33,7 +33,7 @@ import {
 import { isMissingColumn } from "../store/topicKindStore";
 import { logger } from "../utils/logger";
 import { useAppStore } from "../store/appStore";
-import { captureCreateOwnerLifetime } from "../lib/createOwnerLifetime";
+import { captureCreateOwnerLifetime, useCreateOwnerEpoch } from "../lib/createOwnerLifetime";
 import { completeOnboardingCreate } from "../store/onboardingTipsStore";
 import {
   useEntityCrud,
@@ -470,6 +470,7 @@ export function usePapers(userId: string | undefined) {
   const ownerRef = useRef(userId);
   ownerRef.current = userId;
   const observedOwner = useAppStore.getState().user?.id;
+  const canCreateBatch = useCreateOwnerEpoch(userId);
 
   const crud = useEntityCrud<Paper, PaperDraft, PaperUpdateOptions>({
     userId,
@@ -709,6 +710,7 @@ export function usePapers(userId: string | undefined) {
       papersData: PaperDraft[],
       { ids, onRow }: CreatePapersOptions = {},
     ): Promise<Paper[]> => {
+      if (!canCreateBatch()) return [];
       if (!userId) {
         setError("User not authenticated");
         toast.error("You must be logged in to add papers");
@@ -716,7 +718,7 @@ export function usePapers(userId: string | undefined) {
       }
 
       const lifetime = captureCreateOwnerLifetime(userId, observedOwner);
-      const isCurrent = () => lifetime.isCurrent() && ownerRef.current === userId;
+      const isCurrent = () => canCreateBatch() && lifetime.isCurrent() && ownerRef.current === userId;
       try {
         if (!isCurrent()) return [];
         const validPapers: PaperInsertPayload[] = [];
@@ -915,7 +917,7 @@ export function usePapers(userId: string | undefined) {
         lifetime.dispose();
       }
     },
-    [userId, observedOwner, setError, setItems],
+    [userId, observedOwner, canCreateBatch, setError, setItems],
   );
 
   const removePaper = crud.delete;

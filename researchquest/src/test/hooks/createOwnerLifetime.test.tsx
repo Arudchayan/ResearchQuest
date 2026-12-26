@@ -44,6 +44,79 @@ describe("shared create owner lifetime", () => {
   beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); switchOwner("a"); });
   afterEach(() => { useAppStore.setState({ user: null, notes: [], papers: [] }); });
 
+  it.each(["B", "ABA rendered", "ABA batched"] as const)("retires retained note/single/batch callbacks across %s, but fresh callbacks work", async (transition) => {
+    const inserts: { owner: string; table: string }[] = [];
+    mockSupabaseClient.from.mockImplementation((table = "papers") => {
+      if (table === "user_profiles") return { select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: { auto_create_reading_tasks: false }, error: null }) }) }) } as never;
+      return { insert: (input: { user_id: string; id?: string } | { user_id: string; id?: string }[]) => {
+        const rows = Array.isArray(input) ? input : [input];
+        const saved = rows.map((row, index) => {
+          inserts.push({ owner: row.user_id, table });
+          return table === "notes" ? note(row.user_id, row.id ?? "note-" + index) : paper(row.user_id, row.id ?? "paper-" + index);
+        });
+        return { select: () => Object.assign(Promise.resolve({ data: saved, error: null }), {
+          single: () => Promise.resolve({ data: saved[0], error: null }),
+        }) };
+      } } as never;
+    });
+    const hook = renderHook(() => {
+      const uid = useAppStore((state) => state.user?.id);
+      return { notes: useNotes(uid), papers: usePapers(uid) };
+    });
+    const oldNote = hook.result.current.notes.createNote;
+    const oldPaper = hook.result.current.papers.createPaper;
+    const oldBatch = hook.result.current.papers.createPapers;
+    if (transition === "ABA batched") act(() => leave(true));
+    else {
+      act(() => switchOwner("b"));
+      if (transition === "ABA rendered") act(() => switchOwner("a"));
+    }
+    await act(async () => {
+      expect(await oldNote({ markdown_body: "old A" })).toBeNull();
+      expect(await oldPaper({ title: "old A", authors: [] })).toBeNull();
+      expect(await oldBatch([{ title: "old A", authors: [] }])).toEqual([]);
+    });
+    expect(inserts).toEqual([]);
+    const current = hook.result.current;
+    await act(async () => {
+      expect(await current.notes.createNote({ markdown_body: "fresh" })).not.toBeNull();
+      expect(await current.papers.createPaper({ title: "fresh", authors: [] })).not.toBeNull();
+      expect(await current.papers.createPapers([{ title: "fresh", authors: [] }])).toHaveLength(1);
+    });
+    const owner = transition === "B" ? "b" : "a";
+    expect(inserts).toEqual([{ owner, table: "notes" }, { owner, table: "papers" }, { owner, table: "papers" }]);
+  });
+
+  it("retains same-owner callbacks through ordinary profile refresh", async () => {
+    const insert = vi.fn(() => ({ select: () => ({ single: () => Promise.resolve({ data: note("a", "new"), error: null }) }) }));
+    mockSupabaseClient.from.mockReturnValue({ insert } as never);
+    const hook = renderHook(() => useNotes(useAppStore((state) => state.user?.id)));
+    const old = hook.result.current.createNote;
+    act(() => useAppStore.setState({ user: { ...profile("a"), total_xp: 10 } }));
+    expect(hook.result.current.createNote).toBe(old);
+    await act(async () => { expect(await old({ markdown_body: "fresh" })).not.toBeNull(); });
+    expect(insert).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not use the replacement owner's draft through a retained compose callback", async () => {
+    const createNote = vi.fn(async () => note(useAppStore.getState().user!.id, "new"));
+    const openNote = vi.fn();
+    const hook = renderHook(() => useNoteCompose({
+      userId: useAppStore((state) => state.user?.id), createNote, openNote,
+      confirm: vi.fn(async () => true), setSelectedNote: vi.fn(), onDiscarded: vi.fn(), selectedNoteId: undefined,
+    }));
+    const old = hook.result.current.commitCompose;
+    act(() => switchOwner("b"));
+    await act(async () => { await hook.result.current.startBlank(); });
+    act(() => hook.result.current.setCompose({ ...hook.result.current.compose!, body: "B draft" }));
+    await act(async () => { await old(); });
+    expect(createNote).not.toHaveBeenCalled();
+    expect(hook.result.current.compose?.body).toBe("B draft");
+    await act(async () => { await hook.result.current.commitCompose(); });
+    expect(createNote).toHaveBeenCalledTimes(1);
+    expect(openNote).toHaveBeenCalledWith(expect.objectContaining({ user_id: "b" }));
+  });
+
   it("does not start old render callbacks on sign-out before React rerenders", async () => {
     const hook = renderHook(() => {
       const uid = useAppStore((state) => state.user?.id);
