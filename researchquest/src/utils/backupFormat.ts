@@ -36,10 +36,6 @@ const COLLECTION_RULES: Record<string, readonly Rule[]> = {
   topicIdeas: [idRule, ["topic_id", isNonEmptyText, "a topic ID"], ["idea_id", isNonEmptyText, "an idea ID"]],
 };
 
-/** Collections whose rows must be objects with unique IDs, in report order. */
-const REQUIRED_COLLECTIONS = ["notes", "papers", "ideas", "tasks", "topics"] as const;
-const OPTIONAL_COLLECTIONS = ["topicNotes", "topicPapers", "topicIdeas"] as const;
-
 /** Returns a user-facing message when the declared version is not supported. */
 export function backupVersionProblem(metadata: Record<string, unknown>): string | null {
   const version = metadata.version;
@@ -53,7 +49,8 @@ export function backupVersionProblem(metadata: Record<string, unknown>): string 
 /** Lists precise field paths for rows the writer could not safely read. */
 export function findBackupRowProblems(record: Record<string, unknown>): string[] {
   const problems: string[] = [];
-  for (const key of [...REQUIRED_COLLECTIONS, ...OPTIONAL_COLLECTIONS]) {
+  // Rule declaration order is the stable report order for both preview and writer.
+  for (const [key, rules] of Object.entries(COLLECTION_RULES)) {
     const rows = record[key];
     if (!Array.isArray(rows)) continue;
     const seen = new Map<string, number>();
@@ -62,7 +59,7 @@ export function findBackupRowProblems(record: Record<string, unknown>): string[]
         problems.push(`${key}[${index}] is not a record`);
         return;
       }
-      for (const [field, check, label] of COLLECTION_RULES[key]!) {
+      for (const [field, check, label] of rules) {
         if (!check(row[field])) problems.push(`${key}[${index}].${field} must be ${label}`);
       }
       // UUIDs compare case-insensitively in PostgreSQL.

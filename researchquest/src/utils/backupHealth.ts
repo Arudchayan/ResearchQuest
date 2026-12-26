@@ -22,18 +22,13 @@ export type BackupData = {
   [key: string]: unknown;
 };
 
-function isBackupData(value: unknown): value is BackupData {
-  if (typeof value !== "object" || value === null) return false;
-  const obj = value as Record<string, unknown>;
-  const metadata = obj.metadata;
-  if (typeof metadata !== "object" || metadata === null) return false;
-  const appName = (metadata as Record<string, unknown>).appName;
-  if (appName !== "ResearchQuest" && appName !== PROJECT_BACKUP_APP) return false;
+/** Called only after app identity, version and row shapes have been checked. */
+function hasBackupCollections(obj: Record<string, unknown>): obj is BackupData {
   for (const key of ["notes", "papers", "ideas", "tasks", "topics"]) {
     if (!Array.isArray(obj[key])) return false;
   }
-  if ((obj.tasks as unknown[]).some(task => !task || typeof task !== "object" ||
-    ("subtasks" in task && !validTaskSubtasks(task.subtasks)))) return false;
+  if ((obj.tasks as Record<string, unknown>[]).some(task =>
+    "subtasks" in task && !validTaskSubtasks(task.subtasks))) return false;
   if (!validBackupGoals(obj.researchGoals)) return false;
   readProjectBackupFile(obj);
   const quests = obj["topicQuests"];
@@ -63,10 +58,12 @@ export async function readBackupForPreview(file: File): Promise<BackupData> {
   let contents: string;
   try { contents = await file.text(); }
   catch { throw new Error("Could not read this backup file. Choose it again."); }
-  const parsed: unknown = JSON.parse(contents);
-  const appName = (parsed as { metadata?: { appName?: unknown } } | null)?.metadata?.appName;
+  const parsed = JSON.parse(contents) as Record<string, unknown> | null;
+  const appName = (parsed?.metadata as { appName?: unknown } | null)?.appName;
   // Report an unsupported version or the exact bad row before any lookup.
-  if (appName === "ResearchQuest" || appName === PROJECT_BACKUP_APP) assertBackupFormat(parsed as Record<string, unknown>);
-  if (!isBackupData(parsed)) throw new Error("This is not a valid ResearchQuest backup.");
-  return parsed;
+  if (parsed && (appName === "ResearchQuest" || appName === PROJECT_BACKUP_APP)) {
+    assertBackupFormat(parsed);
+    if (hasBackupCollections(parsed)) return parsed;
+  }
+  throw new Error("This is not a valid ResearchQuest backup.");
 }
