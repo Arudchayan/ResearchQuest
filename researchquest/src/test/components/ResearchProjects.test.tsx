@@ -6,6 +6,7 @@ const { projects, milestones, canRename, rename, lib, toastSuccess, mode } = vi.
   projects: vi.fn(), milestones: vi.fn(), canRename: vi.fn(), rename: vi.fn(), toastSuccess: vi.fn(),
   mode: { demo: false },
   lib: {
+    setDemoProjectBrief: vi.fn(),
     createResearchProject: vi.fn(), deleteResearchProject: vi.fn(), restoreResearchProject: vi.fn(),
     createProjectMilestone: vi.fn(), setMilestoneCompleted: vi.fn(), setDemoProjectDates: vi.fn(),
     deleteProjectMilestone: vi.fn(), restoreProjectMilestone: vi.fn(),
@@ -418,5 +419,60 @@ describe("Project and milestone editing", () => {
     expect(lib.restoreResearchProject).toHaveBeenCalledWith("owner", snapshot);
     expect(await screen.findByRole("checkbox", { name: "Draft" })).toBeChecked();
     expect(screen.getByRole("combobox", { name: "Research project" })).toHaveValue("one");
+  });
+});
+
+describe("demo project note save focus", () => {
+  async function beginBriefSave() {
+    mode.demo = true;
+    projects.mockResolvedValue({ rows: [project("one", "Thesis")], more: false });
+    milestones.mockResolvedValue({ rows: [], more: false });
+    let finish!: (value: string) => void;
+    let fail!: (error: Error) => void;
+    lib.setDemoProjectBrief.mockImplementation(() => new Promise<string>((resolve, reject) => {
+      finish = resolve;
+      fail = reject;
+    }));
+    render(<ResearchProjects owner="owner" />);
+    openProjects();
+    const picker = await screen.findByRole("combobox", { name: "Research project" });
+    fireEvent.change(picker, { target: { value: "one" } });
+    const brief = screen.getByRole("textbox", { name: "Project brief (optional)" });
+    fireEvent.change(brief, { target: { value: "Draft" } });
+    const save = screen.getByRole("button", { name: "Save brief" });
+    save.focus();
+    fireEvent.click(save);
+    await waitFor(() => expect(lib.setDemoProjectBrief).toHaveBeenCalledTimes(1));
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    expect(save).toHaveFocus();
+    fireEvent.click(save);
+    expect(lib.setDemoProjectBrief).toHaveBeenCalledTimes(1);
+    return { picker, brief, finish, fail };
+  }
+
+  it.each(["success", "failure", "stay"] as const)("preserves the user's next focus during a delayed save (%s)", async (result) => {
+    const { picker, brief, finish, fail } = await beginBriefSave();
+    const rejected = result === "failure";
+    if (result !== "stay") picker.focus();
+    await act(async () => {
+      if (rejected) fail(new Error("Brief save failed"));
+      else finish("Draft");
+    });
+    expect(screen.getByText(rejected ? "Brief save failed" : "Project brief saved.")).toBeVisible();
+    expect(result === "stay" ? brief : picker).toHaveFocus();
+  });
+
+  it.each(["success", "failure"] as const)("preserves deliberately moved body focus during a delayed save (%s)", async (result) => {
+    const { picker, finish, fail } = await beginBriefSave();
+    picker.focus();
+    picker.blur();
+    expect(document.body).toHaveFocus();
+    const rejected = result === "failure";
+    await act(async () => {
+      if (rejected) fail(new Error("Brief save failed"));
+      else finish("Draft");
+    });
+    expect(screen.getByText(rejected ? "Brief save failed" : "Project brief saved.")).toBeVisible();
+    expect(document.body).toHaveFocus();
   });
 });
