@@ -211,7 +211,23 @@ export function useRelatedItems(
     try {
       const result = await loadRelatedLinks(entityId, entityType, userId);
       if (!isCurrent()) return;
-      publish(result.links.length ? await hydrateMissingTitles(result, userId, isCurrent) : result);
+      if (!result.links.length) {
+        publish(result);
+        return;
+      }
+      // Relationship IDs are ready before title enrichment. Show local rows
+      // immediately and retain previously read titles for still-linked IDs
+      // during a retry. Only the current request may publish either phase.
+      setLinkState(previous => ({
+        ...result,
+        key: requestKey,
+        titles: previous.key === requestKey ? previous.titles : result.titles,
+        unavailableTypes: previous.key === requestKey
+          ? [...new Set([...previous.unavailableTypes, ...result.unavailableTypes])]
+          : result.unavailableTypes,
+      }));
+      setLoadingKey(requestKey);
+      publish(await hydrateMissingTitles(result, userId, isCurrent));
     } catch (error) {
       if (!isCurrent()) return;
       logger.error("Error fetching related items", error);
