@@ -15,6 +15,8 @@ import { mergeFields, type Fields } from "./rowMerge";
 import { beginSave, endSave, forgetSaves } from "./rowRevisions";
 import { extractFunctionErrorMessage } from "../utils/errors";
 import { logger } from "../utils/logger";
+import { onAccountChange } from "./accountState";
+import { storedKeys } from "../utils/storageKeys";
 
 export interface StoredRow {
   id: string;
@@ -206,20 +208,15 @@ function forget(edit: Edit) {
   }
 }
 
-function keptKeys(userId: string): string[] {
-  const keys: string[] = [];
-  try {
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index);
-      if (key?.startsWith(keptPrefix(userId))) keys.push(key);
-    }
-  } catch {
-    // Storage is unavailable, so nothing was kept.
-  }
-  return keys;
-}
+const keptKeys = (userId: string) => storedKeys(keptPrefix(userId));
 
-export const hasKeptEdits = (userId: string) => keptKeys(userId).length > 0;
+/** Edits of this account that are not stored, from this tab or an earlier visit. */
+export function unsettledCount(userId: string): number {
+  const keys = new Set(keptKeys(userId).map((key) => key.slice(keptPrefix(userId).length)));
+  for (const { jobs } of entries.values()) for (const { edit } of jobs) keys.add(edit.key);
+  for (const { edit } of clashes.values()) keys.add(edit.key);
+  return keys.size;
+}
 
 /** Throws if storage does, so a caller promising removal can tell. */
 export function removeKeptEdits(userId: string): void {
@@ -635,3 +632,5 @@ if (typeof window !== "undefined") {
   // A request cut off by closing the tab may not have arrived.
   window.addEventListener("pagehide", keepUnsettled);
 }
+
+onAccountChange(resetSaves);

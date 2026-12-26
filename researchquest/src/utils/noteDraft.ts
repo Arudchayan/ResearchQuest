@@ -1,4 +1,5 @@
 import type { NoteComposeDraft } from "../components/notes/noteCompose";
+import { storedKeys } from "./storageKeys";
 
 /**
  * Per-user, per-note local draft. Written while an edit has no acknowledged
@@ -74,6 +75,15 @@ export function clearNoteDraft(userId: string, noteId: string, token: string | n
 /** Reserved key for the one unsaved new note (#1138); no note ID is "compose". */
 const COMPOSE = "compose";
 
+/** Every note one account has an unsaved draft of on this device. */
+export function readNoteDrafts(userId: string): [noteId: string, draft: StoredNoteDraft][] {
+  return storedKeys(draftPrefix(userId)).flatMap((key) => {
+    const noteId = key.slice(draftPrefix(userId).length);
+    const draft = noteId === COMPOSE ? null : readNoteDraft(userId, noteId);
+    return draft ? [[noteId, draft]] : [];
+  });
+}
+
 export function readComposeDraft(userId: string): { draft: NoteComposeDraft; token: string } | null {
   try {
     const token = localStorage.getItem(draftKey(userId, COMPOSE));
@@ -105,8 +115,5 @@ export function clearComposeDraft(userId: string, token: string | null): void {
 
 /** Remove every draft one account left on this device. Throws if storage does. */
 export function removeAllNoteDrafts(userId: string): void {
-  for (let index = localStorage.length - 1; index >= 0; index--) {
-    const key = localStorage.key(index);
-    if (key?.startsWith(draftPrefix(userId))) localStorage.removeItem(key);
-  }
+  storedKeys(draftPrefix(userId)).forEach((key) => localStorage.removeItem(key));
 }

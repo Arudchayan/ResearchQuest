@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { isOverdue } from "../utils/time";
 import type { TopicQuest } from "../types/database";
+import { resetOnAccountChange } from "./accountState";
 
 /**
  * A quest is open through its due day on the user's calendar. Expiry is derived
@@ -14,3 +15,5 @@ export const isLiveQuest = (quest: TopicQuest) => questStatus(quest) === "active
 
 /** Quest id to the progress an unsaved advance started from. */
 export const useQuestFailures = create<Record<string, number | undefined>>(() => ({}));
+
+resetOnAccountChange(useQuestFailures);

@@ -1,4 +1,5 @@
 import { trustedAtlasLessonUrl } from "./savedLessonLink";
+import { learningDraftKey } from "../../lib/unsavedText";
 
 export interface LearningTaskDraft {
   title: string;
@@ -56,12 +57,10 @@ export function clearLearningTaskHandoff(url: URL): string {
 }
 
 
-const DRAFT_KEY_PREFIX = "rq_learning_handoff_draft_";
-
 /** One unsubmitted Atlas handoff per signed-in workspace, kept until it is saved or discarded. */
 export function loadLearningDraft(userId: string): LearningTaskDraft | null {
   try {
-    const { title, description, lessonUrl } = JSON.parse(localStorage.getItem(DRAFT_KEY_PREFIX + userId) ?? "{}");
+    const { title, description, lessonUrl } = JSON.parse(localStorage.getItem(learningDraftKey(userId)) ?? "{}");
     if (typeof title !== "string" || !title.trim() || typeof description !== "string") return null;
     return { title, description, lessonUrl: trustedAtlasLessonUrl(lessonUrl) };
   } catch {
@@ -72,8 +71,8 @@ export function loadLearningDraft(userId: string): LearningTaskDraft | null {
 /** Store, or with null remove, the workspace draft; blocked storage keeps the in-memory draft only. */
 export function saveLearningDraft(userId: string, draft: LearningTaskDraft | null): void {
   try {
-    if (draft) localStorage.setItem(DRAFT_KEY_PREFIX + userId, JSON.stringify(draft));
-    else localStorage.removeItem(DRAFT_KEY_PREFIX + userId);
+    if (draft) localStorage.setItem(learningDraftKey(userId), JSON.stringify(draft));
+    else localStorage.removeItem(learningDraftKey(userId));
   } catch {
     // Storage may be full or blocked.
   }

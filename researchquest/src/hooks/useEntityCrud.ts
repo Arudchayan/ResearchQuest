@@ -10,6 +10,7 @@
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
+import { sameAccount } from "../lib/accountState";
 import { cancelSaves, isFieldPending, saveRow, type RowTable, type SaveOutcome, type SettledSave } from "../lib/rowSaves";
 import { awardXP, notifyGamificationResult } from "../utils/gamification";
 import { sortByUpdatedAt } from "../utils/sort";
@@ -376,6 +377,7 @@ export function useEntityCrud<
       if (unwrapped === null) return null;
       const { warning } = unwrapped;
       let payload = unwrapped.payload;
+      const isSameAccount = sameAccount();
 
       let pending: { key: string; id: string } | null = null;
       let reconciled: CrudResult<T> | null = null;
@@ -408,6 +410,7 @@ export function useEntityCrud<
           pendingCreateRef.current.delete(pending.key);
         }
       }
+      if (!isSameAccount()) return null;
       if (result.error) {
         handleError("create", result.error);
         return null;
@@ -513,6 +516,7 @@ export function useEntityCrud<
         return null;
       }
 
+      const isSameAccount = sameAccount();
       const itemsBefore = currentItems();
       const deleted = itemsBefore.find((item) => item.id === id);
       setItemsStore(itemsBefore.filter((item) => item.id !== id));
@@ -522,6 +526,7 @@ export function useEntityCrud<
       closeSelection(id, "pending");
 
       const result = await (cfg.delete ?? deletePrimitive)(id).catch(asFailure);
+      if (!isSameAccount()) return null;
       if (result.error) {
         handleError("delete", result.error);
         if (deleted) {
@@ -579,7 +584,9 @@ export function useEntityCrud<
         // The database stamps the revision; this device's clock may run ahead.
         updated_at: undefined,
       };
+      const isSameAccount = sameAccount();
       const result = await (cfg.restore ?? restorePrimitive)(payload).catch(asFailure);
+      if (!isSameAccount()) return null;
       if (result.error) {
         handleError("restore", result.error);
         return null;

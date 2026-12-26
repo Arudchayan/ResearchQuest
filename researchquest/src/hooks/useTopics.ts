@@ -24,6 +24,7 @@ import type {
 import { useShallow } from "zustand/react/shallow";
 import type { TopicLookup } from "../components/topics/useTopicRoute";
 import { isMissingColumn, isTopicKind, useTopicKindStore, type TopicKind } from "../store/topicKindStore";
+import { onAccountChange, sameAccount } from "../lib/accountState";
 
 interface TopicRow extends TopicWithCounts {
   topic_notes?: { count: number | null }[];
@@ -71,6 +72,12 @@ const questListeners = new Set<(quest: TopicQuestWithTopic) => void>();
 function exclusively(name: string, run: () => Promise<void>): Promise<void> {
   return navigator.locks ? navigator.locks.request(name, run) : run();
 }
+
+onAccountChange(() => {
+  globalLinkCache.clear();
+  fetchedUsers.clear();
+  questInsertsInFlight.clear();
+});
 
 export function resetTopicsCache() {
   fetchedUsers.clear();
@@ -321,12 +328,14 @@ export function useTopics(
     async (topicId: string): Promise<TopicLookup | undefined> => {
       if (!userId) return;
 
+      const isSameAccount = sameAccount();
       const { data, error: fetchError } = await supabase
         .from("topics")
         .select(TOPIC_SELECT)
         .eq("user_id", userId)
         .eq("id", topicId)
         .maybeSingle();
+      if (!isSameAccount()) return;
 
       if (fetchError) {
         logger.error(
@@ -503,11 +512,13 @@ export function useTopics(
       const insert = (row: Record<string, unknown>) =>
         supabase.from("topics").insert(row).select("*").single();
       const { kind } = topicData;
+      const isSameAccount = sameAccount();
       let { data, error: insertError } = await insert(kind ? { ...payload, kind } : payload);
       if (kind && isMissingColumn(insertError)) {
         ({ data, error: insertError } = await insert(payload));
         if (data) useTopicKindStore.getState().setKind(data.id, kind);
       }
+      if (!isSameAccount()) return null;
 
       if (insertError) {
         logger.error(

@@ -6,6 +6,7 @@ import { useGamificationStore } from "../store/gamificationStore";
 import { todayKey } from "./time";
 import { requestAchievementGrant } from "./achievementGrant";
 import type { UserProfile } from "../types/database";
+import { onAccountChange, sameAccount } from "../lib/accountState";
 
 // XP rewards for different actions
 export const XP_REWARDS = {
@@ -300,6 +301,7 @@ export async function awardXP(
     durationMinutes?: number;
   },
 ): Promise<GamificationResult | null> {
+  const isSameAccount = sameAccount();
   const { data: profile, error: fetchError } = await supabase
     .from("user_profiles")
     .select("*, notes_count, papers_count, tasks_completed_count, papers_with_insights_count")
@@ -340,6 +342,7 @@ export async function awardXP(
     rpcRow.current_streak,
     rpcCounts,
   );
+  if (!isSameAccount()) return null;
   const achievementXp = achievementsEarned.reduce(
     (sum, achievement) => sum + achievement.xp,
     0,
@@ -380,6 +383,7 @@ export function clearAchievementsCache(userId?: string) {
     achievementsCache.clear();
   }
 }
+onAccountChange(clearAchievementsCache);
 
 // Check and award achievements
 async function checkAchievements(

@@ -36,6 +36,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "../ui/tooltip";
 import { usePaperLinkedNote } from "../../hooks/usePaperLinkedNote";
 import type { usePapers } from "../../hooks/usePapers";
 import { isHeldBack } from "../../lib/rowSaves";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import {
   convertPapersToMarkdown,
   convertPapersToCSV,
@@ -213,6 +214,12 @@ export function PaperDetailView({
       if (!held) toast.success("Paper updated successfully");
     }
   };
+
+  const isDirty = JSON.stringify(baselineRef.current) !== JSON.stringify({
+    title: editedTitle, authors: editedAuthors, abstract: editedAbstract, status: editedStatus,
+    doi: editedDoi, url: editedUrl, extra: editedExtra,
+  });
+  useUnsavedForm(isEditing && isDirty ? { label: `paper “${paper.title}”`, save: handleSave } : null);
 
   const handleCancel = () => {
     editGeneration.current += 1;

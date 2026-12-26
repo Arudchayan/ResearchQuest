@@ -21,14 +21,11 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { ListSkeleton } from "../ui/Skeleton";
 import { OnboardingGuide } from "../layout/OnboardingGuide";
+import { todayDraftKey } from "../../lib/unsavedText";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { CarryReview, CompletedToday, NeedsAttention } from "./TodaySections";
 
 const UNDO_WINDOW_MS = 8000;
-
-function todayDraftKey(userId: string): string {
-  return `researchquest-today-draft:${encodeURIComponent(userId)}`;
-}
 
 function readTodayDraft(userId: string | undefined): string {
   try {

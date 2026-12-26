@@ -58,6 +58,7 @@ import {
   dropIdeaEdit,
   heldIdeaEdit,
   holdIdeaEdit,
+  ideaColumns,
   ideaEditBase,
   ideaEditKey,
   mergeIdeaEdit,
@@ -243,15 +244,8 @@ export function IdeaDetailView({
     setSaving(true);
     setSaveError("");
     savingRef.current = true;
-    const base = heldIdeaEdit(editKey)?.base ?? stored;
-    const success = await onUpdate(idea.id, updates, idea.stage, {
-      title: base.title,
-      description: base.description,
-      stage: base.stage,
-      success_criteria: base.success,
-      falsification_criteria: base.falsification,
-      next_review_date: base.reviewDate,
-    });
+    const base = ideaColumns(heldIdeaEdit(editKey)?.base ?? stored);
+    const success = await onUpdate(idea.id, updates, idea.stage, base);
     savingRef.current = false;
     setSaving(false);
 
@@ -283,7 +277,7 @@ export function IdeaDetailView({
         { archived_at: archived ? null : new Date().toISOString() },
         idea.stage,
       );
-      if (ok) {
+      if (ok && !isHeldBack("ideas", idea.id)) {
         toast.success(
           archived
             ? `Idea restored to ${idea.stage}`

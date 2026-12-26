@@ -123,6 +123,8 @@ export function createDatabase(initial: Record<string, object[]> = {}) {
     step("limit", (count: number) => { range = [0, count - 1]; });
     step("range", (start: number, end: number) => { range = [start, end]; });
     step("abortSignal", () => {});
+    // Not modelled: search, and the cursor for a page after the first.
+    for (const name of ["or", "not", "ilike", "textSearch"]) step(name, () => {});
     chain.single = () => { single = "one"; return run(); };
     chain.maybeSingle = () => { single = "maybe"; return run(); };
     chain.then = (done: (value: unknown) => unknown, failed: (reason: unknown) => unknown) => run().then(done, failed);

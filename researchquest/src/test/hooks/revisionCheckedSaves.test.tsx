@@ -6,7 +6,7 @@ import { usePapers } from "../../hooks/usePapers";
 import { useTasks } from "../../hooks/useTasks";
 import { useTopics } from "../../hooks/useTopics";
 import {
-  hasKeptEdits, openClash, resetSaves, resumeKeptEdits, saveState, showUnsettledEdits, waitingSaves,
+  openClash, resetSaves, resumeKeptEdits, saveState, showUnsettledEdits, unsettledCount, waitingSaves,
 } from "../../lib/rowSaves";
 import { ROW_TABLES } from "../../lib/rowTables";
 import { useAppStore } from "../../store/appStore";
@@ -147,7 +147,7 @@ describe("one ledger for every view", () => {
     await act(async () => { held[0]!({ data: [{ id: "n", updated_at: "2026-12-21T00:00:00+00:00" }], error: null, status: 200 }); });
     expect(state().notes).toEqual([]);
     expect(saveState("notes", "n")).toBe("idle");
-    expect([hasKeptEdits("user-1"), hasKeptEdits("user-2")]).toEqual([true, false]);
+    expect([unsettledCount("user-1"), unsettledCount("user-2")]).toEqual([1, 0]);
   });
 });
 
@@ -229,7 +229,7 @@ describe("merging with another device", () => {
     await act(async () => { await result.current.updatePaper("p", { abstract: "Mine again" }); });
     act(() => openClash("papers", "p")!.discard());
     expect(database.row("papers", "p")!.abstract).toBe("Theirs again");
-    expect([openClash("papers", "p"), hasKeptEdits("user-1")]).toEqual([undefined, false]);
+    expect([openClash("papers", "p"), unsettledCount("user-1")]).toEqual([undefined, 0]);
   });
 });
 
@@ -281,7 +281,7 @@ describe("edits the server could not be asked to store", () => {
     act(() => setOnline(true));
     await settle();
     expect(database.row("tasks", "t")!.title).toBe("Mine");
-    expect(hasKeptEdits("user-1")).toBe(false);
+    expect(unsettledCount("user-1")).toBe(0);
   });
 
   it("keeps text written offline to a record that was deleted meanwhile", async () => {
@@ -292,7 +292,7 @@ describe("edits the server could not be asked to store", () => {
     act(() => setOnline(true));
     await settle();
     expect(openClash("notes", "n")).toMatchObject({ reason: "missing", theirs: null, mine: { markdown_body: "Mine" } });
-    expect(hasKeptEdits("user-1")).toBe(true);
+    expect(unsettledCount("user-1")).toBe(1);
   });
 
   it("does not read an expired session as a deleted record", async () => {
@@ -328,6 +328,6 @@ describe("edits the server could not be asked to store", () => {
     database.intercept = ({ kind }) => kind === "update" ? OFFLINE : undefined;
     await act(async () => { await result.current.updateNote("n", { title: "Mine" }); });
     await act(async () => { expect(await result.current.deleteNote("n")).toBe(true); });
-    expect([waitingSaves(), hasKeptEdits("user-1")]).toEqual([0, false]);
+    expect([waitingSaves(), unsettledCount("user-1")]).toEqual([0, 0]);
   });
 });

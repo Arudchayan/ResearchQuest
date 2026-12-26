@@ -17,7 +17,7 @@ import {
 import { useAppStore } from "../../../store/appStore";
 import { cn } from "../../../lib/utils";
 import { isDemoMode } from "../../../lib/supabase";
-import { signOutOfWorkspace } from "../../../lib/signOut";
+import { SignOut } from "../../auth/SignOut";
 import { navigateToView, pathForView } from "../../../lib/softNavigation";
 import { libraryItems, planItems } from "./navigation";
 import { XPExplainer } from "../XPExplainer";
@@ -99,10 +99,7 @@ export function Sidebar({ mobile = false, recoveringRoute = false }: { mobile?: 
       );
   }, [modalFocus.remember]);
 
-  const handleLogout = async () => {
-    await signOutOfWorkspace(user?.id);
-    // State update handled by auth listener in App.tsx
-  };
+  const [signingOut, setSigningOut] = useState(false);
 
   const toggleTheme = () => {
     const newTheme = effectiveTheme === "light" ? "dark" : "light";
@@ -353,13 +350,17 @@ export function Sidebar({ mobile = false, recoveringRoute = false }: { mobile?: 
         )}
 
         <button
-          onClick={handleLogout}
+          onClick={(event) => { modalFocus.remember(event.currentTarget); setSigningOut(true); }}
           className="w-full flex items-center gap-3 px-3 py-2.5 rounded-sm text-small font-medium text-warning hover:bg-warning-bg hover:text-warning transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
         >
           <LogOut className="w-4 h-4" aria-hidden="true" />
           Sign Out
         </button>
       </div>
+
+      {signingOut && user && (
+        <SignOut userId={user.id} onStay={() => setSigningOut(false)} onCloseAutoFocus={modalFocus.restore} />
+      )}
 
       <XPExplainer
         open={showXpGuide}
