@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import { NotesView } from "../../components/notes/NotesView";
 import { prepareNoteDigest } from "../../components/notes/noteDigest";
+import { NoteMarkdown } from "../../components/editor/sub-components/NoteMarkdown";
 import { noteLinkPassages } from "../../utils/noteLinks";
 import type { Note } from "../../types/database";
 
@@ -162,8 +163,71 @@ describe("Selected-note research digest (#1146)", () => {
     expect(prepareNoteDigest(notes, ["a", "c"], undefined, 200000).ok).toBe(false);
   });
 
+  it.each([["a", "b"], ["b", "a"]])("refuses conflicting case-insensitive citations in %s/%s order", (first, second) => {
+    const notes = [
+      makeNote("a", "Trial A", "[Trial A][paper]\n\n[paper]: https://example.com/study-a"),
+      makeNote("b", "Trial B", "[Trial B][Paper]\n\n[Paper]: https://example.com/study-b"),
+    ];
+    const result = prepareNoteDigest(notes, [first, second], "u1", 100000);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("citation destinations");
+  });
+
+  it.each([["a", "b"], ["b", "a"]])("refuses an unresolved reference becoming another source's citation in %s/%s order", (first, second) => {
+    const notes = [
+      makeNote("a", "Unresolved", "[trial]"),
+      makeNote("b", "Defined", "[trial]: https://example.com/b"),
+    ];
+    expect(prepareNoteDigest(notes, [first, second], "u1", 100000).ok).toBe(false);
+  });
+
+  it.each([["a", "b"], ["b", "a"]])("refuses an unmatched fence before another source or the final boundary in %s/%s order", (first, second) => {
+    const notes = [makeNote("a", "Code", "~~~python\nprint(1)"), makeNote("b", "Prose", "**Result B**")];
+    const result = prepareNoteDigest(notes, [first, second], "u1", 100000);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("Close any open code blocks");
+  });
+
+  it("preserves unique references, inline URLs, closed fences and literal bracket examples", () => {
+    const notes = [
+      makeNote("a", "Trial A", "[Trial A][one]\n\n[one]: https://example.com/a\n\n~~~python\nprint('[one]: literal')\n~~~"),
+      makeNote("b", "Trial B", "[Trial B][two]\n\n[two]: https://example.com/b\n\n[Direct](https://example.com/direct)"),
+    ];
+    const result = prepareNoteDigest(notes, ["a", "b"], "u1", 100000);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    for (const note of notes) expect(result.draft.body).toContain(note.markdown_body);
+    render(<NoteMarkdown markdown={result.draft.body} />);
+    expect(screen.getAllByRole("link", { name: "Trial A" }).map(link => link.getAttribute("href"))).toEqual(["/notes/a", "https://example.com/a"]);
+    expect(screen.getAllByRole("link", { name: "Trial B" }).map(link => link.getAttribute("href"))).toEqual(["/notes/b", "https://example.com/b"]);
+    expect(screen.getByRole("link", { name: "Direct" })).toHaveAttribute("href", "https://example.com/direct");
+  });
+
+  it("permits equivalent definition aliases but blocks conflicting footnotes", () => {
+    const same = [makeNote("a", "A", "[A][id]\n\n[id]: https://example.com/same"), makeNote("b", "B", "[B][ID]\n\n[ID]: https://example.com/same")];
+    expect(prepareNoteDigest(same, ["a", "b"], "u1", 100000).ok).toBe(true);
+    const footnotes = [makeNote("a", "A", "First[^note]\n\n[^note]: A detail"), makeNote("b", "B", "Second[^note]\n\n[^note]: B detail")];
+    expect(prepareNoteDigest(footnotes, ["a", "b"], "u1", 100000).ok).toBe(false);
+  });
+
+  it("leaves existing draft and source notes unchanged if citations conflict", async () => {
+    model.state.notes = [
+      makeNote("a", "Methods", "[A][r]\n\n[r]: https://example.com/a"),
+      makeNote("b", "Results", "[B][R]\n\n[R]: https://example.com/b"),
+    ];
+    const before = JSON.stringify(model.state.notes);
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Create new note" }));
+    fireEvent.change(body(), { target: { value: "Keep this draft" } });
+    choose("Methods", "Results"); prepare();
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining("citation destinations")));
+    expect(body()).toHaveValue("Keep this draft");
+    expect(createNote).not.toHaveBeenCalled();
+    expect(JSON.stringify(model.state.notes)).toBe(before);
+  });
+
   it("escapes a literal title, retains unique stable links and unmodified Markdown", () => {
-    const notes = [makeNote("a", "A ](fake)\nline", "~~~\nraw\n"), makeNote("b", "B", "Last  \n")];
+    const notes = [makeNote("a", "A ](fake)\nline", "~~~\nraw\n~~~\n"), makeNote("b", "B", "Last  \n")];
     const result = prepareNoteDigest(notes, ["b", "a", "b"], "u1", 100000);
     expect(result.ok).toBe(true);
     if (!result.ok) return;

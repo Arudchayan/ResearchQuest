@@ -76,6 +76,7 @@
     "highlight.js": "~11.11.1",
     "lowlight": "~3.3.0",
     "lucide-react": "^1.70.0",
+    "mdast-util-from-markdown": "2.0.3",
     "mdast-util-gfm": "^3.1.0",
     "micromark-extension-gfm": "^3.0.0",
     "react": "^19.3.0",
