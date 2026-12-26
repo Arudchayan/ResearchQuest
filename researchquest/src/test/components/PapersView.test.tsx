@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { readingQueueKey } from "../../lib/readingQueue";
 import { PapersView } from "../../components/papers/PapersView";
 import { useShellStore } from "../../store/shellStore";
 import type { Paper } from "../../types/database";
@@ -112,6 +113,36 @@ describe("PapersView", () => {
     render(<PapersView />);
     expect(screen.getByText("Optimized React")).toBeInTheDocument();
     expect(screen.getByText("Slow React")).toBeInTheDocument();
+  });
+
+  it("keeps a manually reordered queue when the main library sort changes and after remount", () => {
+    const key = readingQueueKey("user1");
+    localStorage.removeItem(key);
+    mockState.papers.push({ ...mockState.papers[0], id: "3", title: "Alpha Paper", doi: "10.1000/3" });
+    const queueOrder = () => within(screen.getByRole("list", { name: "Reading queue order" }))
+      .getAllByRole("listitem").map(row => row.querySelector("span")?.textContent);
+    try {
+      const view = render(<PapersView />);
+      fireEvent.click(screen.getByRole("button", { name: "Reading queue (0)" }));
+      for (const id of ["1", "2", "3"]) {
+        fireEvent.change(screen.getByLabelText("Add a loaded paper"), { target: { value: id } });
+        fireEvent.click(screen.getByRole("button", { name: "Add to queue" }));
+      }
+      expect(queueOrder()).toEqual(["Optimized React", "Slow React", "Alpha Paper"]);
+      fireEvent.click(screen.getByRole("button", { name: "Move Alpha Paper, position 3, up" }));
+      fireEvent.click(screen.getByRole("button", { name: "Move Alpha Paper, position 2, up" }));
+      expect(queueOrder()).toEqual(["Alpha Paper", "Optimized React", "Slow React"]);
+      fireEvent.change(screen.getByRole("combobox", { name: "Sort papers" }), { target: { value: "title_desc" } });
+      expect(screen.getAllByRole("button", { name: /^Open paper:/ }).map(button => button.dataset.paperId)).toEqual(["2", "1", "3"]);
+      expect(queueOrder()).toEqual(["Alpha Paper", "Optimized React", "Slow React"]);
+      view.unmount();
+      render(<PapersView />);
+      fireEvent.click(screen.getByRole("button", { name: "Reading queue (3)" }));
+      expect(queueOrder()).toEqual(["Alpha Paper", "Optimized React", "Slow React"]);
+    } finally {
+      mockState.papers.pop();
+      localStorage.removeItem(key);
+    }
   });
 
   it("uses a full-width mobile detail panel when a paper is selected", () => {
