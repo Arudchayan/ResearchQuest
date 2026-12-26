@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Expand-and-contract compatibility fixture (#1068): old client x new schema,
  * new client x schema before and after backfill, and the contract step.

@@ -19,7 +19,7 @@
     "clean": "rimraf node_modules .pnpm-store && pnpm store prune",
     "test": "vitest",
     "test:ui": "vitest --ui",
-    "test:run": "vitest run --pool forks --maxWorkers=2 --silent",
+    "test:run": "vitest run --silent",
     "test:build": "vitest run --config vitest.build.config.ts",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",

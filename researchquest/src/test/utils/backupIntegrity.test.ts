@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { backupDigest, canonicalJson, checkBackupIntegrity } from "../../utils/backupIntegrity";
 import { downloadBackup } from "../../utils/export";

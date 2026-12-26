@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // The published schema is a hand-written file. These tests fail when the
 // exporter, the record types or the importer's checks move away from it.
 import { readFileSync } from "node:fs";

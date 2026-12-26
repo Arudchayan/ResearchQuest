@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, expect, it } from "vitest";
 import { capturePaperShare, parsePaperShare, takePaperShare } from "../../lib/paperShareTarget";
 

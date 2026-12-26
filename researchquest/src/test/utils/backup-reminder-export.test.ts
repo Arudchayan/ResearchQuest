@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { beginBackup, recordBackupChange, useBackupStore } from "../../store/backupStore";
 import type { UserProfile } from "../../types/database";
