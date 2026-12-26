@@ -2,7 +2,7 @@ import { logger } from "../../utils/logger";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
 import { X, Copy, Check, Quote } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState, useLayoutEffect, useRef } from "react";
 import type { Paper } from "../../types/database";
 import {
   generateBibTeX,
@@ -31,7 +31,7 @@ const escapeHtml = (text: string) =>
  * italics for rich editors. Where rich writing is unavailable or refused, the
  * plain text still lands.
  */
-async function copyCitation(plain: string, before: string, emphasis: string, after: string) {
+async function copyCitation(plain: string, before: string, emphasis: string, after: string, isCurrent: () => boolean) {
   if (emphasis && typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
     const html = `${escapeHtml(before)}<i>${escapeHtml(emphasis)}</i>${escapeHtml(after)}`;
     try {
@@ -46,7 +46,9 @@ async function copyCitation(plain: string, before: string, emphasis: string, aft
       logger.warn("Rich clipboard write failed; copying plain text", err);
     }
   }
-  await navigator.clipboard.writeText(plain);
+  // A rejected rich write is already settled. Do not start a new clipboard
+  // write after the user has changed format, paper or dialog generation.
+  if (isCurrent()) await navigator.clipboard.writeText(plain);
 }
 
 export function CitationDialog({
@@ -56,37 +58,31 @@ export function CitationDialog({
   onCloseAutoFocus,
 }: CitationDialogProps) {
   const [format, setFormat] = useState<CitationFormat>("bibtex");
-  const [citation, setCitation] = useState("");
   const [copied, setCopied] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const inFlight = useRef(false);
+  const generation = useRef(0);
+  const expiry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  useEffect(() => {
-    if (isOpen) {
-      setCopied(false);
-      updateCitation(format);
-    }
+  // Invalidate even a round-trip back to the same format/paper. Layout cleanup
+  // runs at commit, before a held clipboard result can update the new view.
+  useLayoutEffect(() => {
+    setCopied(false);
+    return () => {
+      generation.current++;
+      clearTimeout(expiry.current);
+    };
   }, [isOpen, paper, format]);
 
-  const updateCitation = (fmt: CitationFormat) => {
-    let text = "";
-    switch (fmt) {
-      case "bibtex":
-        text = generateBibTeX(paper);
-        break;
-      case "apa":
-        text = generateAPA(paper);
-        break;
-      case "mla":
-        text = generateMLA(paper);
-        break;
-      case "chicago":
-        text = generateChicago(paper);
-        break;
-      case "harvard":
-        text = generateHarvard(paper);
-        break;
+  const citation = (() => {
+    switch (format) {
+      case "bibtex": return generateBibTeX(paper);
+      case "apa": return generateAPA(paper);
+      case "mla": return generateMLA(paper);
+      case "chicago": return generateChicago(paper);
+      case "harvard": return generateHarvard(paper);
     }
-    setCitation(text);
-  };
+  })();
 
   const { before, emphasis, after } =
     format === "bibtex"
@@ -94,16 +90,28 @@ export function CitationDialog({
       : splitCitationEmphasis(paper, format, citation);
 
   const handleCopy = async () => {
+    if (!isOpen || inFlight.current) return;
+    inFlight.current = true;
+    setCopying(true);
+    clearTimeout(expiry.current);
+    setCopied(false);
+    const copyGeneration = ++generation.current;
     try {
-      await copyCitation(citation, before, emphasis, after);
+      await copyCitation(citation, before, emphasis, after, () => generation.current === copyGeneration);
+      if (generation.current !== copyGeneration) return;
       setCopied(true);
       toast.success(
         `${format === "bibtex" ? "BibTeX" : format.toUpperCase()} copied to clipboard`,
       );
-      setTimeout(() => setCopied(false), 2000);
+      expiry.current = setTimeout(() => {
+        if (generation.current === copyGeneration) setCopied(false);
+      }, 2000);
     } catch (err) {
-      toast.error("Failed to copy to clipboard");
+      if (generation.current === copyGeneration) toast.error("Failed to copy to clipboard");
       logger.error("Clipboard error", err);
+    } finally {
+      inFlight.current = false;
+      setCopying(false);
     }
   };
 
@@ -169,6 +177,7 @@ export function CitationDialog({
                 </pre>
                 <button
                   onClick={handleCopy}
+                  aria-disabled={copying}
                   className="icon-btn absolute right-2 top-2 h-9 w-9 bg-bg-surface"
                   title="Copy to clipboard"
                   aria-label="Copy citation to clipboard"
@@ -189,6 +198,7 @@ export function CitationDialog({
             </Dialog.Close>
             <button
               onClick={handleCopy}
+                  aria-disabled={copying}
               className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-text-primary px-4 text-sm font-semibold text-bg-base shadow-lift transition-transform hover:-translate-y-0.5 hover:opacity-95 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
             >
               {copied ? (
@@ -196,7 +206,7 @@ export function CitationDialog({
               ) : (
                 <Copy className="h-4 w-4" aria-hidden="true" />
               )}
-              {copied
+              {copying ? "Copying…" : copied
                 ? "Copied!"
                 : `Copy ${format === "bibtex" ? "BibTeX" : format.toUpperCase()}`}
             </button>
