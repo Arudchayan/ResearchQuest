@@ -414,11 +414,17 @@ describe("events that leave out large columns", () => {
     await waitFor(() => expect(rows("ideas").find((item) => item.id === "idea")).toMatchObject({ description: long }));
   });
 
-  test("a failed read leaves the row and its older revision alone, and the next refresh checks it", async () => {
+  test("a failed read is tried once more; then the row stays until the next refresh checks it", async () => {
     await start({ ideas: [whole(REVISION.old)] });
-    replies.ideas = [{ data: null, error: { message: "offline" } }];
+    const failed = { data: null, error: { message: "offline" } };
+    replies.ideas = [failed, ok(whole(REVISION.a)), failed, failed];
+    await emit("ideas", "UPDATE", partial(REVISION.a));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(rows("ideas")).toEqual([whole(REVISION.a)]);
+
     await emit("ideas", "UPDATE", partial(REVISION.b));
-    expect(rows("ideas")).toEqual([whole(REVISION.old)]);
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(rows("ideas")).toEqual([whole(REVISION.a)]);
     replies.ideas = [ok([whole(REVISION.b)])];
     act(() => useShellStore.getState().retryDataSync("ideas"));
     await waitFor(() => expect(rows("ideas")[0]?.updated_at).toBe(REVISION.b));
@@ -437,9 +443,17 @@ describe("events that leave out large columns", () => {
     expect(readsOf("ideas")).toEqual(["item", "item"]);
   });
 
-  test("the echo of a revision already shown needs no read", async () => {
+  test("the echo of our own save reveals what another device changed just before it", async () => {
+    // A save answers with its new revision only, so the row shows it with the old text.
     await start({ ideas: [whole(REVISION.b)] });
+    replies.ideas = [ok(whole(REVISION.b, { description: "Rewritten elsewhere" }))];
     await emit("ideas", "UPDATE", partial(REVISION.b));
+    await waitFor(() => expect(rows("ideas")[0]).toMatchObject({ description: "Rewritten elsewhere" }));
+  });
+
+  test("an older event needs no read", async () => {
+    await start({ ideas: [whole(REVISION.b)] });
+    await emit("ideas", "UPDATE", partial(REVISION.a));
     expect(readsOf("ideas")).toEqual([]);
   });
 });
