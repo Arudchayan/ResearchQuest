@@ -16,6 +16,8 @@ import { hasSnapshot, useShellStore } from "../store/shellStore";
 
 export type LibraryRow = { id: string; updated_at: string; user_id: string };
 
+const REREAD_RETRY_MS = 2_000;
+
 interface LibraryListOptions<T> {
   table: LibraryResource;
   ownerId: string;
@@ -123,10 +125,11 @@ export function createLibraryList<T extends LibraryRow>({
   function receiveEvent(event: T, inserted = false) {
     if (columns ? columns.every(column => column in event) : inserted) return receive(event, inserted);
     if (!isActive() || event.user_id !== ownerId || (!inserted && removed.has(event.id))) return;
-    // The save's own result is a whole row, and usually this same revision.
     if (deferUntilSaved(event.id, () => receiveEvent(event, inserted))) return;
     const shown = getItems().find(item => item.id === event.id);
-    if (shown && compareNewestLibraryRows(event, shown) >= 0) return;
+    // An equal revision is not proof of equal text: a save answers with its new
+    // revision only, and another device may have changed the row just before it.
+    if (shown && isStaleRow(event, shown)) return;
     void reread(event.id, inserted);
   }
 
@@ -136,11 +139,17 @@ export function createLibraryList<T extends LibraryRow>({
       return;
     }
     rereads.set(id, false);
-    try {
+    const fetchRow = async () => {
       const { data, error } = await withDeadline((signal) =>
         abortable(selectLibraryItem<T>(table, ownerId, id), signal));
       if (error) throw error;
       if (data) receive(data, inserted);
+    };
+    try {
+      await fetchRow().catch(async () => {
+        await new Promise((resolve) => setTimeout(resolve, REREAD_RETRY_MS));
+        if (isActive()) await fetchRow();
+      });
     } catch {
       // The row on screen keeps its older revision; the next refresh checks it.
       unverified = true;
