@@ -70,10 +70,11 @@ function headingIds(tree: MarkdownTree): Map<number, string> {
   return result;
 }
 
-function resolveHeading(fragment: string, ids: { has(id: string): boolean }): string | undefined {
-  let value: string;
-  try { value = decodeURIComponent(fragment.slice(1)); }
-  catch { return undefined; }
+function fragmentName(fragment: string) {
+  try { return decodeURIComponent(fragment.slice(1)); } catch { return ""; }
+}
+
+function resolveHeading(value: string, ids: { has(id: string): boolean }): string | undefined {
   if (!value) return undefined;
   return [value, HEADING_ID_PREFIX + value, value.replace(/^note-reader-/, "")].find((id) => ids.has(id));
 }
@@ -130,15 +131,25 @@ function checkExcerpts(body: string, ranges: readonly Excerpt[], retarget: boole
     let unsafe = false;
     function visit(node: MarkdownTree | MarkdownNode) {
       if ((node.type === "link" || node.type === "definition") && node.url.startsWith("#")) {
-        const localId = resolveHeading(node.url, mapping);
-        if (!localId) {
-          if (resolveHeading(node.url, projectedNames)) unsafe = true;
+        const fragment = fragmentName(node.url);
+        // SectionLinks treats #L<number> as a 1-based source line in Preview.
+        // Explicit /notes/<id>#L<number> links never enter this branch.
+        const line = /^L([1-9]\d*)$/.exec(fragment);
+        let target: string | undefined;
+        if (line) {
+          const breaks = /\r\n?|\n/;
+          const number = Number(line[1]);
+          if (number > source.split(breaks).length) unsafe = true;
+          else target = "L" + (number + body.slice(0, start).split(breaks).length - 1);
         } else {
-          const target = mapping.get(localId)!;
-          if (target !== localId) {
-            const edit = fragmentEdit(source, node, target);
-            if (edit) edits.push(edit); else unsafe = true;
-          }
+          const localId = resolveHeading(fragment, mapping);
+          if (!localId) {
+            if (resolveHeading(fragment, projectedNames)) unsafe = true;
+          } else if (mapping.get(localId) !== localId) target = mapping.get(localId);
+        }
+        if (target) {
+          const edit = fragmentEdit(source, node, target);
+          if (edit) edits.push(edit); else unsafe = true;
         }
       }
       if ("children" in node) for (const child of node.children) visit(child as MarkdownNode);
@@ -203,7 +214,7 @@ export function prepareNoteDigest(
   }
   if (unsafe) return {
     ok: false,
-    error: `“${displayNoteTitle(unsafe)}” cannot be safely combined without changing its Markdown or citation destinations. Close any open code blocks, use inline links instead of conflicting references, or fix unresolved headings, then try again. No notes were changed.`,
+    error: `“${displayNoteTitle(unsafe)}” cannot be safely combined without changing its Markdown or citation destinations. Close any open code blocks, use inline links instead of conflicting references, or fix unresolved links, then try again. No notes were changed.`,
   };
   return { ok: true, draft: newComposeDraft(`Digest from ${sources.length} selected notes`, "Research digest", body) };
 }

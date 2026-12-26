@@ -273,6 +273,38 @@ describe("Selected-note research digest (#1146)", () => {
     expect(prepareNoteDigest(refs, ["a", "b"], "u1", 100000).ok).toBe(false);
   });
 
+  it.each([["a", "b"], ["b", "a"]])("retargets bare line fragments to their source passage in %s/%s order, preserving explicit links", (first, second) => {
+    const notes = [
+      makeNote("a", "Study A", "A notes\n\nA methodology\n\n[A line](#L3)"),
+      makeNote("b", "Study B", "B notes\r\n\r\nB methodology\r\n\r\n[B line](#%4C3)\r\n\r\n[Original B](/notes/b#L3)"),
+    ];
+    const original = JSON.stringify(notes);
+    const result = prepareNoteDigest(notes, [first, second], "u1", 100000);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    render(<NoteMarkdown markdown={result.draft.body} />);
+    for (const name of ["A", "B"]) {
+      const href = screen.getByRole("link", { name: name + " line" }).getAttribute("href")!;
+      const line = Number(href.slice(2));
+      expect(result.draft.body.split(/\r\n?|\n/)[line - 1]).toBe(name + " methodology");
+      expect(document.querySelector('[data-line="' + line + '"]')?.textContent).toBe(name + " methodology");
+    }
+    expect(screen.getByRole("link", { name: "Original B" })).toHaveAttribute("href", "/notes/b#L3");
+    expect(JSON.stringify(notes)).toBe(original);
+  });
+
+  it("retargets a source-line reference definition and rejects out-of-range source line links", () => {
+    const notes = [makeNote("a", "A", "A method"), makeNote("b", "B", "B text\n\nB method\n\n[B line][local]\n\n[local]: #L3")];
+    const result = prepareNoteDigest(notes, ["a", "b"], "u1", 100000);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      render(<NoteMarkdown markdown={result.draft.body} />);
+      const line = Number(screen.getByRole("link", { name: "B line" }).getAttribute("href")!.slice(2));
+      expect(result.draft.body.split(/\r\n?|\n/)[line - 1]).toBe("B method");
+    }
+    expect(prepareNoteDigest([notes[0]!, makeNote("b", "B", "[Invalid](#L99999)")], ["a", "b"], "u1", 100000).ok).toBe(false);
+  });
+
   it("leaves existing draft and source notes unchanged if citations conflict", async () => {
     model.state.notes = [
       makeNote("a", "Methods", "[A][r]\n\n[r]: https://example.com/a"),
