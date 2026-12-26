@@ -29,7 +29,7 @@ import { afterGap, GAP_AWARE_CHANNEL } from "../lib/realtimeGap";
 import { preferNewerByUpdatedAt } from "../utils/collections";
 import { useAppStore } from "../store/appStore";
 import { hasSnapshot } from "../store/shellStore";
-import { abortable, checkRows, isValidRow, RowContractError, withDeadline } from "../lib/boundedRead";
+import { abortable, checkRows, isValidRow, RowContractError, waitWithinReadDeadline, withDeadline } from "../lib/boundedRead";
 import { describeReadFailure } from "../lib/readFailure";
 import { completionActionDay, useTodayPlanStore } from "../store/todayPlanStore";
 import { useEntityCrud, awardXPAndNotify, type AppStoreState } from "./useEntityCrud";
@@ -345,12 +345,12 @@ export function useTasks(
         // Cache must never break list reads.
       }
 
-      const direct = async (): Promise<Task[]> => {
-        const { data, error: fetchError } = await withDeadline((signal) => abortable(supabase
+      const direct = async (signal: AbortSignal): Promise<Task[]> => {
+        const { data, error: fetchError } = await abortable(supabase
           .from("tasks")
           .select("*")
           .eq("user_id", userId)
-          .order("due_date", { ascending: true, nullsFirst: false }), signal));
+          .order("due_date", { ascending: true, nullsFirst: false }), signal);
         if (fetchError) throw fetchError;
         return checkRows<Task>("tasks", data || []);
       };
@@ -358,9 +358,10 @@ export function useTasks(
       const known = new Set(useAppStore.getState().tasks.map((task) => task.id));
       let rows: Task[];
       try {
-        const result = await retryOnRateLimit(() =>
-          listWithGatewayFallback<Task>("tasks", { limit: 100 }, direct),
-        );
+        const result = await withDeadline((signal) => retryOnRateLimit(
+          () => listWithGatewayFallback<Task>("tasks", { limit: 100 }, direct, signal),
+          (ms) => waitWithinReadDeadline(ms, signal),
+        ));
         rows = result.data;
       } catch (fetchError) {
         if (!isCurrent()) return;

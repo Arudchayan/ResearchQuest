@@ -10,9 +10,10 @@
  * needs, so routing it would zero out topic counts.
  *
  * Resilience contract:
- * - Gateway transport/server failures (network error, deadline, 5xx,
+ * - Gateway transport/server failures (network error, 5xx,
  *   malformed rows, unconfigured gateway) fall back to the direct Supabase
  *   read silently (logged only).
+ * - One deadline covers gateway and fallback; expiry ends the read, not a new attempt.
  * - Client errors (4xx — validation/auth) are surfaced, never masked by
  *   fallback, so bad requests stay visible.
  * - Demo mode skips the gateway entirely and reads direct (demoSupabase).
@@ -185,10 +186,19 @@ function parseRetryAfterMs(response: Response): number | null {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
 }
 
-export async function listViaGateway<T>(
+export function listViaGateway<T>(
   resource: GatewayListResource,
   opts: GatewayListOptions = {},
 ): Promise<{ data: T[] }> {
+  return withDeadline((signal) => readGateway<T>(resource, opts, signal));
+}
+
+async function readGateway<T>(
+  resource: GatewayListResource,
+  opts: GatewayListOptions,
+  signal: AbortSignal,
+): Promise<{ data: T[] }> {
+  signal.throwIfAborted();
   const baseUrl = opts.baseUrl === undefined ? getGatewayBaseUrl() : opts.baseUrl;
   if (!baseUrl) {
     throw new GatewayError("API gateway is not configured", {
@@ -201,51 +211,53 @@ export async function listViaGateway<T>(
   const offset = clampGatewayOffset(opts.offset);
 
   const url = `${baseUrl}/${resource}?limit=${limit}&offset=${offset}`;
-  return withDeadline(async (signal) => {
-    let accessToken = opts.accessToken;
-    if (accessToken === undefined) {
-      try {
-        const { data } = await supabase.auth.getSession();
-        accessToken = data.session?.access_token ?? null;
-      } catch {
-        accessToken = null;
-      }
-    }
-
-    let response: Response;
+  let accessToken = opts.accessToken;
+  if (accessToken === undefined) {
     try {
-      response = await (opts.fetchFn ?? fetch)(url, {
-        signal,
-        headers: {
-          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-          "Content-Type": "application/json",
-        },
-      });
-    } catch (error) {
-      throw new GatewayError(
-        error instanceof Error ? error.message : "Gateway request failed",
-        { status: 0, code: "GATEWAY_UNAVAILABLE" },
-      );
-    }
-
-    let body: unknown = null;
-    try {
-      body = await response.json();
+      const { data } = await supabase.auth.getSession();
+      accessToken = data.session?.access_token ?? null;
     } catch {
-      body = null;
+      accessToken = null;
     }
+  }
 
-    if (!response.ok) {
-      const { code, message } = extractGatewayError(body, response.status);
-      throw new GatewayError(message, {
-        status: response.status,
-        code,
-        retryAfterMs: parseRetryAfterMs(response),
-      });
-    }
+  // A stalled session lookup can resolve after expiry; do not start a late fetch.
+  signal.throwIfAborted();
+  let response: Response;
+  try {
+    response = await (opts.fetchFn ?? fetch)(url, {
+      signal,
+      headers: {
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        "Content-Type": "application/json",
+      },
+    });
+  } catch (error) {
+    throw new GatewayError(
+      error instanceof Error ? error.message : "Gateway request failed",
+      { status: 0, code: "GATEWAY_UNAVAILABLE" },
+    );
+  }
 
-    return { data: extractDataArray<T>(resource, body) };
-  });
+  signal.throwIfAborted();
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+
+  signal.throwIfAborted();
+  if (!response.ok) {
+    const { code, message } = extractGatewayError(body, response.status);
+    throw new GatewayError(message, {
+      status: response.status,
+      code,
+      retryAfterMs: parseRetryAfterMs(response),
+    });
+  }
+
+  return { data: extractDataArray<T>(resource, body) };
 }
 
 export type ListSource = "gateway" | "direct";
@@ -255,33 +267,44 @@ export type ListSource = "gateway" | "direct";
  * transport/server failure. 4xx GatewayErrors (validation/auth) are
  * re-thrown so validation errors surface instead of being masked.
  */
-export async function listWithGatewayFallback<T>(
+export function listWithGatewayFallback<T>(
   resource: GatewayListResource,
   opts: GatewayListOptions,
-  direct: () => Promise<T[]>,
+  direct: (signal: AbortSignal) => Promise<T[]>,
+  /** Optional signal from a caller's enclosing read deadline (e.g. rate-limit retries). */
+  deadlineSignal?: AbortSignal,
 ): Promise<{ data: T[]; source: ListSource }> {
-  if (readIsDemoMode()) {
-    return { data: await direct(), source: "direct" };
-  }
-  try {
-    const { data } = await listViaGateway<T>(resource, opts);
-    return { data, source: "gateway" };
-  } catch (error) {
-    if (
-      error instanceof GatewayError &&
-      error.status >= 400 &&
-      error.status < 500
-    ) {
-      throw error;
+  const run = async (signal: AbortSignal): Promise<{ data: T[]; source: ListSource }> => {
+    signal.throwIfAborted();
+    if (readIsDemoMode()) {
+      const data = await direct(signal);
+      signal.throwIfAborted();
+      return { data, source: "direct" };
     }
-    logger.warn(
-      `API gateway list failed for ${resource}; falling back to direct read`,
-      error,
-    );
-    const rows = await direct();
-    logger.warn(`API gateway list for ${resource} recovered by direct read`);
-    return { data: rows, source: "direct" };
-  }
+    try {
+      const { data } = await readGateway<T>(resource, opts, signal);
+      return { data, source: "gateway" };
+    } catch (error) {
+      // Expiry is the end of the logical read, even if the gateway ignores abort.
+      signal.throwIfAborted();
+      if (
+        error instanceof GatewayError &&
+        error.status >= 400 &&
+        error.status < 500
+      ) {
+        throw error;
+      }
+      logger.warn(
+        `API gateway list failed for ${resource}; falling back to direct read`,
+        error,
+      );
+      const rows = await direct(signal);
+      signal.throwIfAborted();
+      logger.warn(`API gateway list for ${resource} recovered by direct read`);
+      return { data: rows, source: "direct" };
+    }
+  };
+  return deadlineSignal ? run(deadlineSignal) : withDeadline(run);
 }
 
 /** Look beyond the loaded library window for an exact, normalized saved DOI. */
