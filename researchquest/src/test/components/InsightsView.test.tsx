@@ -15,6 +15,7 @@ vi.mock("../../components/insights/focusHistory", () => ({
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   useLibraryStore.setState({ papers: [], ideas: [], notes: [] });
   useTopicsStore.setState({ topics: [] });
   vi.resetAllMocks();
@@ -138,4 +139,79 @@ it("shows selected calendar-week totals without new reads and hides them during 
   await act(async () => resolveB([]));
   const next = within(await screen.findByRole("region", { name: "Focus by calendar week" }));
   expect(next.getByRole("status")).toHaveTextContent("0 min total");
+});
+
+const midnightRows: FocusInsightRow[] = [
+  { completed_at: new Date(2026, 11, 14, 12).toISOString(), target_type: "paper", target_id: null, duration_seconds: 900 },
+  { completed_at: new Date(2026, 11, 28, 0, 1).toISOString(), target_type: "note", target_id: null, duration_seconds: 60 },
+];
+
+it.each([
+  { choice: "", expected: "2026-12-28", moved: false },
+  { choice: "2026-12-14", expected: "2026-12-14", moved: false },
+  { choice: "2026-11-30", expected: "2026-12-28", moved: false },
+  { choice: "2026-12-14", expected: "2026-12-14", moved: true },
+])("keeps truthful week selection and focus on Sunday-to-Monday refresh ($choice, moved=$moved)", async ({ choice, expected, moved }) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 27, 23, 59));
+  vi.mocked(readFocusHistory).mockResolvedValue(midnightRows.slice(0, 1));
+  vi.mocked(readFocusTopicBreakdown).mockResolvedValue([]);
+  render(<InsightsView owner="a" />);
+  const range = screen.getByLabelText("Weekly date range");
+  await screen.findByRole("region", { name: "Focus by calendar week" });
+  fireEvent.change(range, { target: { value: "4" } });
+  await waitFor(() => expect(screen.queryByText("Loading focus history…")).not.toBeInTheDocument());
+  const pane = within(screen.getByRole("region", { name: "Focus by calendar week" }));
+  const selector = pane.getByLabelText("Focus week");
+  expect(selector).toHaveValue("2026-12-21");
+  expect(within(selector).getAllByRole("option")).toHaveLength(4);
+  selector.focus();
+  if (choice) fireEvent.change(selector, { target: { value: choice } });
+  let finish: (rows: FocusInsightRow[]) => void = () => {};
+  vi.mocked(readFocusHistory).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  act(() => {
+    vi.setSystemTime(new Date(2026, 11, 28, 0, 2));
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(pane.getByRole("status")).toHaveTextContent("Loading focus history…");
+  expect(pane.queryByRole("table")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Focus week")).toBe(selector);
+  expect(selector).toHaveValue(expected);
+  expect(selector).toHaveFocus();
+  if (moved) range.focus();
+  await act(async () => finish(midnightRows));
+  expect(screen.getByLabelText("Focus week")).toBe(selector);
+  expect(selector).toHaveValue(expected);
+  expect(moved ? range : selector).toHaveFocus();
+  expect(pane.getByRole("status")).toHaveTextContent(expected === "2026-12-14" ? "15 min total" : "1 min total");
+  expect(readFocusHistory).toHaveBeenCalledTimes(3);
+});
+
+it("retires same-owner selection and pending focus history across an A → B → A transition", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 27, 23, 59));
+  let finishB: (rows: FocusInsightRow[]) => void = () => {};
+  let finishA: (rows: FocusInsightRow[]) => void = () => {};
+  vi.mocked(readFocusHistory).mockResolvedValueOnce(midnightRows.slice(0, 1))
+    .mockImplementationOnce(() => new Promise(resolve => { finishB = resolve; }))
+    .mockImplementationOnce(() => new Promise(resolve => { finishA = resolve; }));
+  vi.mocked(readFocusTopicBreakdown).mockResolvedValue([]);
+  const { rerender } = render(<InsightsView owner="a" />);
+  const select = await screen.findByLabelText("Focus week");
+  select.focus();
+  fireEvent.change(select, { target: { value: "2026-12-14" } });
+  expect(select).toHaveValue("2026-12-14");
+  rerender(<InsightsView owner="b" />);
+  expect(screen.queryByLabelText("Focus week")).not.toBeInTheDocument();
+  rerender(<InsightsView owner="a" />);
+  expect(screen.queryByLabelText("Focus week")).not.toBeInTheDocument();
+  expect(screen.getByText("Loading focus history…")).toBeVisible();
+  await act(async () => finishB(midnightRows));
+  expect(screen.queryByLabelText("Focus week")).not.toBeInTheDocument();
+  await act(async () => finishA([]));
+  const fresh = screen.getByLabelText("Focus week");
+  expect(fresh).not.toBe(select);
+  expect(fresh).toHaveValue("2026-12-21");
+  expect(fresh).not.toHaveFocus();
+  expect(within(screen.getByRole("region", { name: "Focus by calendar week" })).getByRole("status")).toHaveTextContent("0 min total");
 });

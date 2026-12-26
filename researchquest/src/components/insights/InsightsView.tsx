@@ -100,10 +100,17 @@ function FocusTopicStatus({ failed, loading, onRetry, retryRef }: {
 }
 
 export default function InsightsView({ owner }: { owner: string | undefined }) {
+  const [weeks, setWeeks] = useState<InsightRange>(12);
+  // An owner transition retires both history and selection, including A → B → A.
+  return <OwnerInsights key={owner} owner={owner} weeks={weeks} setWeeks={setWeeks} />;
+}
+
+function OwnerInsights({ owner, weeks, setWeeks }: {
+  owner: string | undefined; weeks: InsightRange; setWeeks: (range: InsightRange) => void;
+}) {
   const { notes, ideas, papers } = useLibraryStore(useShallow(({ notes, ideas, papers }) => ({ notes, ideas, papers })));
   const tasks = useTasksStore((state) => state.tasks);
   const topics = useTopicsStore((state) => state.topics);
-  const [weeks, setWeeks] = useState<InsightRange>(12);
   const [day, setDay] = useState(() => todayKey());
   const [retry, setRetry] = useState(0);
   const [snapshot, setSnapshot] = useState<FocusSnapshot | null>(null);
@@ -144,6 +151,7 @@ export default function InsightsView({ owner }: { owner: string | undefined }) {
   }, [owner, now, weeks, key]);
 
   const focus = snapshot?.key === key ? snapshot : null;
+  const refreshing = !focus && snapshot !== null && !snapshot.failed;
   const topicResult = topicSnapshot?.source === focus ? topicSnapshot : null;
   const topicRows = topicResult?.attempt === topicRetry ? topicResult.rows : null;
 
@@ -201,27 +209,29 @@ export default function InsightsView({ owner }: { owner: string | undefined }) {
           <Chart title="Ideas created" summary="By week, using local dates." values={data.week.map(({ label, ideas }) => ({ label, value: ideas }))} />
           <Chart title="Idea stages" summary="Current stage of loaded ideas." values={data.stages} />
           <Chart title="Completed tasks by last update" summary="Tasks do not store a completion date. These weeks use the last edit date of tasks currently marked complete." values={data.week.map(({ label, tasks }) => ({ label, value: tasks }))} />
+          {focus && !focus.failed && (
+            <Chart title="Focus time" summary="Minutes from completed sessions by week, using local dates." unit="Minutes" values={data.week.map(({ label, focusSeconds }) => ({ label, value: focusSeconds / 60 }))} />
+          )}
+          {/* Keep the same selector mounted during a same-owner refresh. Old
+              totals remain hidden; focus never needs to be stolen back. */}
+          <FocusWeekBreakdown rows={focus && !focus.failed ? focus.rows : null} refreshing={refreshing} now={now} range={weeks} />
           {focus && !focus.failed ? (
-            <>
-              <Chart title="Focus time" summary="Minutes from completed sessions by week, using local dates." unit="Minutes" values={data.week.map(({ label, focusSeconds }) => ({ label, value: focusSeconds / 60 }))} />
-              <FocusWeekBreakdown rows={focus.rows} now={now} range={weeks} />
-              {topicRows ? (
-                <Chart title="Focus by topic" summaryRef={topicSummary} headingRef={topicHeading} summary="Top five loaded topics by minutes. Uses current topic links for focused notes and papers. A session can count under more than one topic." unit="Minutes" values={data.focusTopics.map(({ id, label, seconds }) => ({ id, label, value: seconds / 60 }))} />
-              ) : (
-                <FocusTopicStatus
-                  retryRef={retryButton}
-                  failed={topicResult !== null && topicResult.rows === null}
-                  loading={topicResult?.attempt !== topicRetry}
-                  onRetry={() => setTopicRetry((attempt) => attempt + 1)}
-                />
-              )}
-            </>
+            topicRows ? (
+              <Chart title="Focus by topic" summaryRef={topicSummary} headingRef={topicHeading} summary="Top five loaded topics by minutes. Uses current topic links for focused notes and papers. A session can count under more than one topic." unit="Minutes" values={data.focusTopics.map(({ id, label, seconds }) => ({ id, label, value: seconds / 60 }))} />
+            ) : (
+              <FocusTopicStatus
+                retryRef={retryButton}
+                failed={topicResult !== null && topicResult.rows === null}
+                loading={topicResult?.attempt !== topicRetry}
+                onRetry={() => setTopicRetry((attempt) => attempt + 1)}
+              />
+            )
           ) : focus?.failed ? (
             <div role="status" className="rounded-lg border border-border-subtle p-4">
               <p>Couldn’t load focus history.</p>
               <button type="button" onClick={() => setRetry((attempt) => attempt + 1)} className="min-h-10 rounded px-2 underline focus-visible:outline-2 focus-visible:outline-focus">Retry focus history</button>
             </div>
-          ) : <p role="status" className="text-sm text-text-secondary">Loading focus history…</p>}
+          ) : refreshing ? null : <p role="status" className="text-sm text-text-secondary">Loading focus history…</p>}
         </div>
       </div>
     </div>

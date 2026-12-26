@@ -55,15 +55,20 @@ function duration(seconds: number): string {
   return [hours ? `${hours} h` : "", minutes ? `${minutes} min` : "", remainder ? `${remainder} s` : ""].filter(Boolean).join(" ") || "0 min";
 }
 
-export function FocusWeekBreakdown({ rows, now, range }: {
-  rows: readonly FocusInsightRow[];
+export function FocusWeekBreakdown({ rows, now, range, refreshing = false }: {
+  rows: readonly FocusInsightRow[] | null;
+  refreshing?: boolean;
   now: Date;
   range: InsightRange;
 }) {
   const weeks = useMemo(() => focusCalendarWeeks(now, range), [now, range]);
   const [selected, setSelected] = useState("");
-  const week = weeks.find(({ start }) => start === selected) ?? weeks[0]!;
-  const totals = useMemo(() => focusWeekTotals(rows, week), [rows, week]);
+  const explicit = weeks.find(({ start }) => start === selected);
+  // Expired choices fall back to the current week and must not reappear later.
+  if (selected && !explicit) setSelected("");
+  const week = explicit ?? weeks[0]!;
+  const totals = useMemo(() => rows ? focusWeekTotals(rows, week) : null, [rows, week]);
+  if (!totals && !refreshing) return null;
   return (
     <section aria-label="Focus by calendar week" className="min-w-0 rounded-lg border border-border-subtle bg-bg-surface p-4">
       <h2 className="font-serif text-lg font-bold">Focus by calendar week</h2>
@@ -74,8 +79,9 @@ export function FocusWeekBreakdown({ rows, now, range }: {
           {weeks.map((item) => <option key={item.start} value={item.start}>{item.start} – {item.end}{item.current ? " (through today)" : ""}</option>)}
         </select>
       </label>
-      <p className="mt-3 text-sm text-text-secondary" role="status">{duration(totals.total)} total focus in selected week</p>
-      <table className="mt-2 w-full text-sm text-left">
+      {totals ? <>
+        <p className="mt-3 text-sm text-text-secondary" role="status">{duration(totals.total)} total focus in selected week</p>
+        <table className="mt-2 w-full text-sm text-left">
         <caption className="sr-only">Focus time by target type, {week.start} through {week.end}</caption>
         <thead><tr><th scope="col">Target</th><th scope="col" className="text-right">Time</th></tr></thead>
         <tbody>{TYPES.map((kind) => (
@@ -84,7 +90,8 @@ export function FocusWeekBreakdown({ rows, now, range }: {
             <td className="py-1 text-right tabular-nums">{duration(totals.seconds[kind])}</td>
           </tr>
         ))}</tbody>
-      </table>
+        </table>
+      </> : <p className="mt-3 text-sm text-text-secondary" role="status">Loading focus history…</p>}
     </section>
   );
 }
