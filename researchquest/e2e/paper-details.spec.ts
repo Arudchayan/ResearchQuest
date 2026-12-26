@@ -50,7 +50,7 @@ for (const [name, width] of [["desktop", 1280], ["phone", 390]] as const) {
     await position.fill("14/32");
     await position.press("Enter");
     await expect(position).toHaveValue("14 of 32");
-    await expect(details.getByText("Page 14 of 32 · 44% complete")).toBeVisible();
+    await expect(details.getByText("Page 14 of 32 · 44% read")).toBeVisible();
     await status.selectOption("To Read");
     await expect(position).toHaveValue("14 of 32");
 
