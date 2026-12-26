@@ -33,16 +33,19 @@ export type ConflictChoice = "remote" | "local" | "copy";
 
 interface NoteText { readonly content: string; readonly title: string }
 
+/** The list row follows other devices; the open note keeps the links it was opened with. */
+const storedNote = (noteId: string, note: Note | null) =>
+  useAppStore.getState().notes.find((entry) => entry.id === noteId) ?? note;
+
 function clipPaperLinks(noteId: string, note: Note | null, paperIds: string[]) {
-  const current = useAppStore.getState().selectedNote;
-  const previous = (current?.id === noteId ? current : note)?.linked_entity_ids ?? [];
+  const previous = storedNote(noteId, note)?.linked_entity_ids ?? [];
   const next = [...new Set([...previous, ...paperIds])];
   return next.length > previous.length ? next : undefined;
 }
 
 /** Tags to store: the body's hashtags plus tags assigned outside the body. */
 function tagsAfterEdit(noteId: string, note: Note | null, body: string): string[] {
-  const stored = useAppStore.getState().notes.find((entry) => entry.id === noteId) ?? note;
+  const stored = storedNote(noteId, note);
   return mergeNoteTags(stored?.tags, stored?.markdown_body, body);
 }
 

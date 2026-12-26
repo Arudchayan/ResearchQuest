@@ -147,6 +147,15 @@ export interface IdeaStageEvent {
   reason?: string;
 }
 
+/**
+ * One change to an idea's evidence. It is sent as a change, not as the whole
+ * result, so a stale or incomplete copy cannot undo other evidence.
+ */
+export type IdeaEvidenceChange =
+  | { kind: "note" | "paper"; link: string[] }
+  | { unlink: string }
+  | { annotate: string; annotation: IdeaEvidenceAnnotation };
+
 export interface Idea {
   id: string;
   user_id: string;
@@ -174,6 +183,8 @@ export interface Idea {
   pin_order?: number | null;
   /** Write-only reason stored with a stage change; never persisted on the row. */
   stage_change_reason?: string;
+  /** Write-only change to the linked evidence, applied to the stored row. */
+  evidence_change?: IdeaEvidenceChange;
   created_at: string;
   updated_at: string;
 }
