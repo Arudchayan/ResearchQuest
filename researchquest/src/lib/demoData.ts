@@ -742,7 +742,7 @@ export function buildDemoTables(): TableMap {
       id: "focus-0003",
       user_id: DEMO_USER_ID,
       target_type: "paper",
-      target_id: "paper-0009",
+      target_id: "paper-0002",
       duration_seconds: 900,
       completed_at: iso(1, 9, 0),
       created_at: iso(1, 9, 0),

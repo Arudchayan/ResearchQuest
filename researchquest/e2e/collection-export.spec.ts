@@ -7,9 +7,9 @@ const cases = [
     path: "/ideas",
     search: "Search ideas",
     trigger: "Export",
-    query: "A topic-aware research companion",
+    query: "Retrieval grounding reduces unsupported statements but does not remove them",
     property: "title",
-    excluded: "Narrative-first portfolio for research roles",
+    excluded: "A citation in an AI answer is not evidence that the source says it",
   },
   {
     path: "/topics",
@@ -25,7 +25,7 @@ const cases = [
     trigger: "Export",
     query: "Attention Is All You Need",
     property: "title",
-    excluded: "The CRediT Taxonomy: Credit Where Credit Is Due",
+    excluded: "Beyond authorship: attribution, contribution, collaboration, and credit",
   },
 ] as const;
 

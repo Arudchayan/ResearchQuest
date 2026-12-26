@@ -44,7 +44,7 @@ test("a narrow topic brief downloads exactly the opt-in preview and restores key
   await expect(preview).toContainText("https://doi.org/10.1371/journal.pcbi.1003285");
   await expect(preview).not.toContainText("Methods for reproducibility");
   await expect(preview).not.toContainText("Pin dependency versions");
-  await expect(preview).not.toContainText("The CRediT Taxonomy");
+  await expect(preview).not.toContainText("Beyond authorship");
   const text = await preview.textContent();
   expect(await downloadBrief(page)).toBe(text);
   await expect(trigger).toBeFocused();

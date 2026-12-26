@@ -5,8 +5,8 @@ test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
 });
 
-const COMPANION = "A topic-aware research companion";
-const ATTENTION = "From attention to agentic reading";
+const COMPANION = "Retrieval grounding reduces unsupported statements but does not remove them";
+const ATTENTION = "Where a source sits in a long prompt changes whether a model uses it";
 const card = (page: Page, title: string) =>
   page.getByRole("button", { name: `Open idea: ${title}`, exact: true });
 const details = (page: Page) => page.getByRole("dialog", { name: "Idea Details" });

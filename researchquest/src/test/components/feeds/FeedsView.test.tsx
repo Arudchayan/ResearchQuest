@@ -231,7 +231,7 @@ describe("FeedsView", () => {
     const user = userEvent.setup();
     render(<FeedsView />);
 
-    await user.click(screen.getByRole("button", { name: /promote orphan paper lead to task/i }));
+    await user.click(screen.getByRole("button", { name: /promote task: orphan paper lead/i }));
     expect(hookState.previewFeedPromotion).toHaveBeenCalledWith("feed-item-orphan", "task");
     expect(hookState.promoteFeedItem).not.toHaveBeenCalled();
 
@@ -240,7 +240,7 @@ describe("FeedsView", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(hookState.promoteFeedItem).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: /promote orphan paper lead to task/i }));
+    await user.click(screen.getByRole("button", { name: /promote task: orphan paper lead/i }));
     const reopened = await screen.findByRole("dialog");
     const title = within(reopened).getByLabelText("Task title");
     await user.clear(title);
@@ -356,10 +356,10 @@ describe("FeedsView", () => {
     const user = userEvent.setup();
     render(<FeedsView />);
 
-    await user.click(screen.getByRole("button", { name: `Mark ${orphanItem.title} as triaged` }));
+    await user.click(screen.getByRole("button", { name: `Triage: ${orphanItem.title}` }));
     await waitFor(() => expect(screen.getByRole("article", { name: "Second lead" })).toHaveFocus());
 
-    await user.click(screen.getByRole("button", { name: "Mark Second lead as triaged" }));
+    await user.click(screen.getByRole("button", { name: "Triage: Second lead" }));
     await waitFor(() => expect(screen.getByRole("button", { name: /end of list/i })).toHaveFocus());
   });
 
@@ -428,7 +428,7 @@ describe("FeedsView", () => {
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: `Archive ${orphanItem.title}` })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: `Promote ${orphanItem.title} to Paper` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `Promote Paper: ${orphanItem.title}` })).toBeInTheDocument();
     expect(screen.getByText("new")).toBeInTheDocument();
   });
 });

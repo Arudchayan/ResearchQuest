@@ -14,7 +14,7 @@ for (const [label, query] of [
   ["DOI prefix", "doi: 10.1087/20150211"],
 ] as const) {
   const expected = label === "DOI prefix"
-    ? { title: "The CRediT Taxonomy: Credit Where Credit Is Due", id: "paper-0006" }
+    ? { title: "Beyond authorship: attribution, contribution, collaboration, and credit", id: "paper-0006" }
     : paper;
 
   test(`opens the existing paper from global search by ${label}`, async ({ page, context, isMobile }) => {
@@ -35,7 +35,7 @@ for (const [label, query] of [
 
 for (const target of [
   paper,
-  { id: "paper-0006", title: "The CRediT Taxonomy: Credit Where Credit Is Due", doi: "10.1087/20150211" },
+  { id: "paper-0006", title: "Beyond authorship: attribution, contribution, collaboration, and credit", doi: "10.1087/20150211" },
 ]) test(`opens an out-of-window DOI match for ${target.id}`, async ({ page, context, isMobile }) => {
   await enableDemoMode(context);
   await gotoDemoView(page, "/tasks");

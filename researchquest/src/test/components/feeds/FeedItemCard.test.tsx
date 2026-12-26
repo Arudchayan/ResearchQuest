@@ -45,7 +45,7 @@ describe("FeedItemCard", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: /promote attention is all you need to task/i,
+        name: /promote task: attention is all you need/i,
       }),
     );
 
