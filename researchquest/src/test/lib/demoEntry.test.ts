@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { demoEntryPath } from "../../lib/demoEntry";
-import { DEMO_FIRST_RUN_PATH } from "../../lib/demoData";
+import { DEMO_FIRST_RUN_PATH } from "../../lib/demo";
 
 describe("demo task handoff entry", () => {
   it("keeps a valid task handoff through demo entry", () => {

@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  DEMO_TABLES_STORAGE_KEY,
-  demoSupabase,
-  readDemoBadges,
-  reloadDemoTablesFromStorage,
-  resetDemoTablesToSeed,
-} from "../../lib/demoSupabase";
+import { DEMO_TABLES_STORAGE_KEY } from "../../lib/demo";
+import { demoSupabase, readDemoBadges, reloadDemoTablesFromStorage, resetDemoTablesToSeed } from "../../lib/demoSupabase";
 
 const ownerA = "synthetic-owner-a";
 const ownerB = "synthetic-owner-b";

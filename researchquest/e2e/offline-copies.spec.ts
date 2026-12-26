@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { buildDemoTables, DEMO_USER_ID } from "../src/lib/demoData";
+import { DEMO_USER_ID } from "../src/lib/demo";
+import { buildDemoTables } from "../src/lib/demoData";
 
 const userId = "00000000-0000-4000-8000-000000001511";
 const user = {

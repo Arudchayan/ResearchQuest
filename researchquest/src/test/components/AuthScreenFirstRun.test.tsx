@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { AuthScreen } from "../../components/auth/AuthScreen";
-import { DEMO_FIRST_RUN_PATH } from "../../lib/demoData";
+import { DEMO_FIRST_RUN_PATH } from "../../lib/demo";
 
 vi.mock("../../lib/supabase", () => ({
   isDemoMode: false,

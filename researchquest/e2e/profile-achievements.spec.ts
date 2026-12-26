@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { buildDemoTables, DEMO_USER_ID } from "../src/lib/demoData";
+import { DEMO_USER_ID } from "../src/lib/demo";
+import { buildDemoTables } from "../src/lib/demoData";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test("the demo profile shows earned and locked badges without contacting Supabase", async ({ context, page }) => {

@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, expect, it, vi } from "vitest";
 import InsightsView from "../../components/insights/InsightsView";
 import { readFocusHistory, readFocusTopicBreakdown } from "../../components/insights/focusHistory";
-import { buildDemoTables, DEMO_USER_ID } from "../../lib/demoData";
+import { DEMO_USER_ID } from "../../lib/demo";
+import { buildDemoTables } from "../../lib/demoData";
 import { useLibraryStore } from "../../store/libraryStore";
 import { useTopicsStore } from "../../store/topicsStore";
 import type { Paper, Topic } from "../../types/database";

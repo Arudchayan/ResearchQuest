@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { buildDemoTables, DEMO_USER_ID } from "../src/lib/demoData";
+import { DEMO_USER_ID } from "../src/lib/demo";
+import { buildDemoTables } from "../src/lib/demoData";
 
 test("signed-in Settings creates, forgets, and revokes an API key", async ({ context, page }) => {
   const id = "00000000-0000-4000-8000-000000001572";

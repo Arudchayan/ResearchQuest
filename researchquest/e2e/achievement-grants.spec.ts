@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { buildDemoTables, DEMO_USER_ID } from "../src/lib/demoData";
+import { DEMO_USER_ID } from "../src/lib/demo";
+import { buildDemoTables } from "../src/lib/demoData";
 
 test("opening the profile grants earned badges on the server and announces them politely (mock transport)", async ({ context, page }) => {
   const owner = "00000000-0000-4000-8000-000000001569";

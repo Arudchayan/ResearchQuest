@@ -1,10 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import {
-  buildDemoTables,
-  DEMO_FIRST_RUN_NOTE_ID,
-  DEMO_FIRST_RUN_PATH,
-  DEMO_FIRST_RUN_TOPIC_ID,
-} from "../../lib/demoData";
+import { DEMO_FIRST_RUN_PATH, DEMO_FIRST_RUN_TOPIC_ID } from "../../lib/demo";
+import { buildDemoTables, DEMO_FIRST_RUN_NOTE_ID } from "../../lib/demoData";
 
 describe("demo first-run seed and entry", () => {
   beforeEach(() => {
