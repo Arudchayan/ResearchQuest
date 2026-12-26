@@ -4,7 +4,7 @@
  * once went missing from the workspace without an error.
  */
 
-import { abortable, withDeadline } from "./boundedRead";
+import { abortable, RowContractError, withDeadline } from "./boundedRead";
 import { libraryContinuationFilter, type LibraryContinuation } from "./libraryContinuation";
 import { supabase } from "./supabase";
 import type { Paper, Task } from "../types/database";
@@ -14,7 +14,7 @@ export type LibraryResource = "notes" | "papers" | "ideas" | "tasks";
 export const LIBRARY_PAGE_SIZE = 100;
 
 /** Below PostgREST's default `max-rows` of 1,000. */
-const OPEN_TASK_PAGE_SIZE = 500;
+const WHOLE_LIST_PAGE_SIZE = 500;
 
 /**
  * One page of a list, newest first, after `after` when given. Tasks page only
@@ -31,26 +31,33 @@ export function selectLibraryRows(table: LibraryResource, userId: string, after?
 }
 
 /**
- * Every open task, however many. Pages follow the id, which no edit changes, so
- * a task edited during the read is neither skipped nor repeated. The count says
- * when to stop, because a server may return shorter pages than were asked for.
+ * Every row that `select` matches, however many; it must ask for an exact
+ * count. Pages follow the id, which no edit changes, so a row edited during the
+ * read is neither skipped nor repeated. The count says when to stop, because a
+ * server may return shorter pages than were asked for.
  */
-export async function readOpenTasks(userId: string): Promise<Task[]> {
-  const rows: Task[] = [];
+export async function readWholeList<T extends { id: string }>(
+  select: () => ReturnType<typeof selectOpenTasks>,
+): Promise<T[]> {
+  const rows: T[] = [];
   for (;;) {
     const last = rows[rows.length - 1];
-    let query = supabase.from("tasks").select("*", { count: "exact" })
-      .eq("user_id", userId).eq("completed", false);
-    if (last) query = query.gt("id", last.id);
+    const query = last ? select().gt("id", last.id) : select();
     const { data, count, error } = await withDeadline((signal) =>
-      abortable(query.order("id", { ascending: true }).limit(OPEN_TASK_PAGE_SIZE), signal));
+      abortable(query.order("id", { ascending: true }).limit(WHOLE_LIST_PAGE_SIZE), signal));
     if (error) throw error;
-    const page = (data ?? []) as Task[];
+    if (data != null && !Array.isArray(data)) throw new RowContractError<T>([]);
+    const page = (data ?? []) as unknown as T[];
     rows.push(...page);
-    const more = count == null ? page.length === OPEN_TASK_PAGE_SIZE : page.length < count;
+    const more = count == null ? page.length === WHOLE_LIST_PAGE_SIZE : page.length < count;
     if (!page.length || !more) return rows;
   }
 }
+
+const selectOpenTasks = (userId: string) =>
+  supabase.from("tasks").select("*", { count: "exact" }).eq("user_id", userId).eq("completed", false);
+
+export const readOpenTasks = (userId: string) => readWholeList<Task>(() => selectOpenTasks(userId));
 
 export function selectLibraryItem<T>(table: LibraryResource, userId: string, id: string) {
   return supabase.from(table).select("*").eq("user_id", userId).eq("id", id).maybeSingle<T>();
