@@ -15,7 +15,7 @@ import { onAccountChange } from "./accountState";
  *   a resolved null/no-op — a broken cache must not break list reads.
  */
 
-export const LIST_CACHE_VERSION = "rq-list-cache/v1";
+export const LIST_CACHE_VERSION = "rq-list-cache/v2";
 export const LIST_CACHE_TTL_MS = 5 * 60 * 1000;
 
 export function cacheKeyForList(resource: string, userId: string): string {
