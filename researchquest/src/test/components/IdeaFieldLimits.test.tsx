@@ -90,6 +90,7 @@ describe("idea text limits", () => {
       "idea-1",
       { title: "A shorter title", description: "First line\nsecond line" },
       "Seed",
+      expect.objectContaining({ title: idea().title }),
     );
   });
 
@@ -100,6 +101,6 @@ describe("idea text limits", () => {
 
     type("Idea title", "Renamed");
     await save();
-    expect(onUpdate).toHaveBeenCalledWith("idea-1", { title: "Renamed" }, "Seed");
+    expect(onUpdate).toHaveBeenCalledWith("idea-1", { title: "Renamed" }, "Seed", expect.objectContaining({ title: idea().title }));
   });
 });

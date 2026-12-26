@@ -4,9 +4,19 @@ import type { NoteComposeDraft } from "../components/notes/noteCompose";
  * Per-user, per-note local draft. Written while an edit has no acknowledged
  * save yet, so a closed tab or failed write can offer the exact text back.
  */
-export interface NoteDraft {
+export interface NoteText {
   readonly title: string;
   readonly content: string;
+}
+
+export interface NoteDraft extends NoteText {
+  /**
+   * The stored text the draft was typed over. A stored note that says something
+   * else now was changed elsewhere, and restoring must not replace that unseen.
+   * Drafts from before this was recorded have none, so they count as outdated.
+   */
+  readonly base: NoteText;
+  readonly savedAt: string | null;
 }
 
 export type StoredNoteDraft = NoteDraft & { readonly token: string };
@@ -14,22 +24,32 @@ export type StoredNoteDraft = NoteDraft & { readonly token: string };
 const draftPrefix = (userId: string) => `rq:note-draft:${userId}:`;
 const draftKey = (userId: string, noteId: string) => `${draftPrefix(userId)}${noteId}`;
 
+const isNoteText = (value: unknown): value is NoteText => {
+  const { title, content } = (value ?? {}) as Record<string, unknown>;
+  return typeof title === "string" && typeof content === "string";
+};
+
 export function readNoteDraft(userId: string, noteId: string): StoredNoteDraft | null {
   try {
     const token = localStorage.getItem(draftKey(userId, noteId));
     if (token === null) return null;
     const parsed: unknown = JSON.parse(token);
     if (!parsed || typeof parsed !== "object") return null;
-    const { title, content } = parsed as Record<string, unknown>;
-    return typeof title === "string" && typeof content === "string" ? { title, content, token } : null;
+    const { title, content, base, savedAt } = parsed as Record<string, unknown>;
+    if (typeof title !== "string" || typeof content !== "string") return null;
+    return {
+      title, content, token,
+      base: isNoteText(base) ? base : { title: "", content: "" },
+      savedAt: typeof savedAt === "string" ? savedAt : null,
+    };
   } catch {
     return null;
   }
 }
 
-export function writeNoteDraft(userId: string, noteId: string, draft: NoteDraft): string | null {
+export function writeNoteDraft(userId: string, noteId: string, draft: Omit<NoteDraft, "savedAt">): string | null {
   try {
-    const token = JSON.stringify({ ...draft, revision: crypto.randomUUID() });
+    const token = JSON.stringify({ ...draft, savedAt: new Date().toISOString(), revision: crypto.randomUUID() });
     localStorage.setItem(draftKey(userId, noteId), token);
     return token;
   } catch {

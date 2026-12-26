@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useTasks } from "../../hooks/useTasks";
 import { useAppStore } from "../../store/appStore";
+import { createDatabase, installDatabase } from "../mocks/database";
 import { mockSupabaseClient } from "../mocks/supabase";
 import { useTodayPlanStore } from "../../store/todayPlanStore";
 import type { Task } from "../../types/database";
@@ -94,15 +95,8 @@ describe("useTasks performance", () => {
   it("records one Today receipt for a new Focus completion, including after rehydration", async () => {
     const owner = "focus-receipt-user";
     const task = { id: "focus-receipt-task", user_id: owner, title: "Pinned focus task", completed: false } as Task;
-    const select = vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({
-      order: vi.fn().mockResolvedValue({ data: [task], error: null }),
-    }) });
-    const update = vi.fn().mockReturnValue({
-      eq: vi.fn().mockReturnValue({ eq: vi.fn().mockReturnValue({
-        select: vi.fn().mockResolvedValue({ data: [{ id: task.id, updated_at: "2026-12-22T10:00:00Z" }], error: null }),
-      }) }),
-    });
-    mockSupabaseClient.from.mockImplementation((table: string) => table === "tasks" ? { select, update } : {});
+    const database = createDatabase({ tasks: [{ ...task, updated_at: "2026-12-22T09:00:00Z" }] });
+    installDatabase(database, owner);
     const previousUser = useAppStore.getState().user;
     useAppStore.setState({ user: { id: owner } as NonNullable<typeof previousUser> });
     const { result } = renderHook(() => useTasks(owner));
@@ -114,7 +108,7 @@ describe("useTasks performance", () => {
         expect(await result.current.markTaskDone(task.id)).toBe(true);
         expect(await result.current.markTaskDone(task.id)).toBe(true);
       });
-      expect(update).toHaveBeenCalledTimes(1);
+      expect(database.sent("update")).toHaveLength(1);
       expect(useTodayPlanStore.getState().completedIds).toEqual([task.id]);
       useTodayPlanStore.getState().setOwner(undefined);
       useTodayPlanStore.getState().setOwner(owner);

@@ -4,7 +4,8 @@ import { useNotes } from "../../hooks/useNotes";
 import { isUnchangedUpdate } from "../../hooks/useEntityCrud";
 import { useAppStore } from "../../store/appStore";
 import { beginBackup } from "../../store/backupStore";
-import { mockSupabaseClient } from "../mocks/supabase";
+import { resetSaves } from "../../lib/rowSaves";
+import { createDatabase, installDatabase, REJECTED, type Database } from "../mocks/database";
 import type { Note } from "../../types/database";
 
 vi.mock("sonner", () => ({
@@ -30,25 +31,15 @@ const note = (id: string, title: string, updated_at: string): Note => ({
 
 // Regression for #1518: an edit that changes nothing still wrote, bumped updated_at and reordered.
 describe("unchanged updates are a no-op", () => {
-  let update: ReturnType<typeof vi.fn>;
+  let database: Database;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    useAppStore.setState({
-      notes: [note("newer", "Newer", "2026-12-09T00:00:00Z"), note("older", "Older", "2026-12-01T00:00:00Z")],
-      notesLoading: false,
-    });
-    update = vi.fn(() => {
-      const chain: Record<string, unknown> = {};
-      chain.eq = vi.fn(() => chain);
-      chain.select = vi.fn(() => chain);
-      chain.single = vi.fn().mockResolvedValue({ data: { id: "older" }, error: null });
-      chain.maybeSingle = chain.single;
-      chain.then = (resolve: (value: unknown) => unknown) =>
-        Promise.resolve({ data: [{ id: "older" }], error: null }).then(resolve);
-      return chain;
-    });
-    mockSupabaseClient.from.mockImplementation(() => ({ update }) as never);
+    resetSaves();
+    const notes = [note("newer", "Newer", "2026-12-09T00:00:00Z"), note("older", "Older", "2026-12-01T00:00:00Z")];
+    useAppStore.setState({ notes, notesLoading: false });
+    database = createDatabase({ notes });
+    installDatabase(database);
   });
 
   it("does not write or reorder when the title is unchanged after trimming", async () => {
@@ -59,7 +50,7 @@ describe("unchanged updates are a no-op", () => {
       ok = await result.current.updateNote("older", { title: "  Older  " });
     });
     expect(ok).toBe(true);
-    expect(update).not.toHaveBeenCalled();
+    expect(database.sent("update")).toEqual([]);
     expect(beginBackup("user-1").changesSinceBackup).toBe(priorChanges);
     const notes = useAppStore.getState().notes;
     expect(notes.map((n) => n.id)).toEqual(["newer", "older"]);
@@ -72,18 +63,14 @@ describe("unchanged updates are a no-op", () => {
     await act(async () => {
       await result.current.updateNote("older", { title: "Older, revised" });
     });
-    expect(update).toHaveBeenCalledWith({ title: "Older, revised" });
+    expect(database.sent("update")).toEqual([expect.objectContaining({ values: { title: "Older, revised" } })]);
     expect(useAppStore.getState().notes.map((n) => n.id)).toEqual(["older", "newer"]);
     expect(beginBackup("user-1").changesSinceBackup).toBe(priorChanges + 1);
   });
 
-  it("does not count a failed optimistic save", async () => {
+  it("does not count a refused save", async () => {
     const priorChanges = beginBackup("user-1").changesSinceBackup;
-    const chain = {
-      eq: () => chain,
-      select: async () => ({ data: null, error: { message: "Offline" } }),
-    };
-    update.mockReturnValueOnce(chain);
+    database.intercept = () => REJECTED;
     const { result } = renderHook(() => useNotes("user-1"));
     await act(async () => {
       expect(await result.current.updateNote("older", { title: "Not saved" })).toBe(false);

@@ -10,7 +10,7 @@
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
-import { beginSave, endSave } from "../lib/rowRevisions";
+import { cancelSaves, isFieldPending, saveRow, type RowTable, type SaveOutcome, type SettledSave } from "../lib/rowSaves";
 import { awardXP, notifyGamificationResult } from "../utils/gamification";
 import { sortByUpdatedAt } from "../utils/sort";
 import { dedupeById } from "../utils/collections";
@@ -30,8 +30,6 @@ export interface CrudError {
 export interface CrudResult<T> {
   data: T | null;
   error: CrudError | null;
-  /** The saved row's `updated_at` when the row itself is not returned. */
-  revision?: string;
 }
 
 /**
@@ -88,6 +86,12 @@ export function isUnchangedUpdate(
   });
 }
 
+/** Matching a value that is still being stored proves nothing: that save can fail. */
+function isStoredAlready<T extends { id: string }>(table: string, current: T, payload: Partial<T>): boolean {
+  return !Object.keys(payload).some((key) => isFieldPending(table, current.id, key)) &&
+    isUnchangedUpdate(current as Record<string, unknown>, payload as Record<string, unknown>);
+}
+
 /**
  * Central unwrap for prepared payloads. Pass-through for plain payloads;
  * extracts `{ payload, warning }` wrappers produced by prepare factories.
@@ -111,14 +115,10 @@ export function unwrapPrepared<P>(
 
 export type CrudOp = "create" | "update" | "delete" | "restore";
 
-export interface CrudErrorToast {
-  action?: { label: string; onClick: () => void };
-}
-
 /** A primitive that rejects, instead of returning `{ error }`, fails the same way. */
-function asFailure(reason: unknown): { data: null; error: CrudError; rejected: true } {
+function asFailure(reason: unknown): { data: null; error: CrudError } {
   // No code: a create keeps its id, since the row may still have been stored.
-  return { data: null, error: { message: extractFunctionErrorMessage(reason, "Unknown error occurred") }, rejected: true };
+  return { data: null, error: { message: extractFunctionErrorMessage(reason, "Unknown error occurred") } };
 }
 
 /**
@@ -142,11 +142,14 @@ export function awardXPAndNotify(
 }
 
 export interface EntityCrudConfig<
-  T extends { id: string; updated_at: string },
+  T extends { id: string; user_id: string; updated_at: string },
   Input = Partial<T>,
   Extra = undefined,
 > {
   userId: string | undefined;
+
+  /** The stored record, and how edits to it are written and shown. */
+  table: RowTable<T>;
 
   /** Zustand selectors for the entity collection and loading flag. */
   items: (state: AppStoreState) => T[];
@@ -174,28 +177,13 @@ export interface EntityCrudConfig<
     fail: (message: string) => void,
   ) => Partial<T> | PreparedWithWarning<Partial<T>> | null;
 
-  /** Optimistic entity placed in the store; default `{...current, ...payload, updated_at: now}`. */
-  buildOptimisticEntity?: (
-    current: T,
-    payload: Partial<T>,
-    updates: Partial<T>,
-  ) => T;
-
-  /** Insert/update/delete/restore primitives. Defaults use `tableName` against supabase. */
-  tableName: string;
+  /** Insert/delete/restore primitives. Defaults use `table` against supabase. */
   insert?: (payload: Record<string, unknown>) => Promise<CrudResult<T>>;
-  update?: (id: string, payload: Partial<T>) => Promise<CrudResult<T>>;
   delete?: (id: string) => Promise<{ data?: T | null; error: CrudError | null }>;
   restore?: (payload: Record<string, unknown>) => Promise<CrudResult<T>>;
 
   /** Ordering applied after optimistic writes. Default `sortByUpdatedAt`. */
   sort?: (items: T[]) => T[];
-
-  /** When the update returns the confirmed row, replace the optimistic entity with it. */
-  updateReturnsData?: boolean;
-
-  /** "before" (default): auth checked before the optimistic write. "after": write first, revert if unauthenticated. */
-  updateGuard?: "before" | "after";
 
   /**
    * Assign the new row's id in the browser and keep it across retries of an
@@ -211,15 +199,11 @@ export interface EntityCrudConfig<
   deferSelectionClear?: boolean;
   /** Re-sync the selected entity when a failed delete is reverted. */
   resyncSelectedOnDeleteRevert?: boolean;
-  /** Refetch when an update targets an id not present in the store. */
-  onSnapshotMissing?: (setError: (message: string | null) => void) => void;
-
   /** Per-op error feedback; defaults to `Failed to {verb} {label}: {message}` (restore is toast-only). */
   onError?: (
     op: CrudOp,
     error: CrudError | null,
     setError: (message: string | null) => void,
-    toastOptions?: CrudErrorToast,
     extra?: Extra,
   ) => void;
 
@@ -233,7 +217,6 @@ export interface EntityCrudConfig<
     payload: Partial<T>,
     snapshot: T | null,
     extra: Extra | undefined,
-    confirmedField: (field: keyof T) => boolean,
   ) => void;
 
   /** Skip the update XP award for payloads this returns false for (e.g. archiving). */
@@ -251,7 +234,13 @@ export interface EntityCrudReturn<T, Input, Extra> {
   setError: (message: string | null) => void;
   setItems: (items: T[]) => void;
   create: (input: Input) => Promise<T | null>;
-  update: (id: string, updates: Partial<T>, extra?: Extra) => Promise<boolean>;
+  /**
+   * Resolves once the edit is stored, refused, or kept for later. `base` holds
+   * the values a form opened with, when the record may have changed behind it.
+   */
+  save: (id: string, updates: Partial<T>, extra?: Extra, base?: Partial<T>) => Promise<SaveOutcome<T>>;
+  /** `save` for callers that only ask whether the edit is safe: stored, or kept for later. */
+  update: (id: string, updates: Partial<T>, extra?: Extra, base?: Partial<T>) => Promise<boolean>;
   delete: (id: string) => Promise<boolean>;
   deleteWithSnapshot: (id: string) => Promise<T | null>;
   restore: (entity: T) => Promise<T | null>;
@@ -264,26 +253,15 @@ const opText: Record<Exclude<CrudOp, "restore">, (cfg: { createVerb: string; ent
 };
 
 export function useEntityCrud<
-  T extends { id: string; updated_at: string },
+  T extends { id: string; user_id: string; updated_at: string },
   Input = Partial<T>,
   Extra = undefined,
->(config: EntityCrudConfig<T, Input, Extra>) {
+>(config: EntityCrudConfig<T, Input, Extra>): EntityCrudReturn<T, Input, Extra> {
   // Latest-ref keeps the ops referentially stable while always reading fresh config.
   const configRef = useRef(config);
   configRef.current = config;
 
   const [error, setError] = useState<string | null>(null);
-
-  // Per-record mutation ordering (#942, #1051): every update takes the next
-  // sequence number for its record and remembers which fields it last wrote.
-  // A failed or confirmed response only touches state its own sequence still
-  // owns, so a slow older save can neither roll back nor overwrite a newer edit.
-  const mutationSeqRef = useRef(
-    new Map<string, { latest: number; pending: number; fields: Map<string, {
-      confirmed: { seq: number; value: unknown };
-      optimistic: Map<number, unknown>;
-    }> }>(),
-  );
 
   // Id held for a create whose outcome is unknown (network drop, thrown
   // error), keyed by the payload it belongs to so only an identical retry
@@ -329,10 +307,10 @@ export function useEntityCrud<
   }, []);
 
   const handleError = useCallback(
-    (op: CrudOp, crudError: CrudError | null, toastOptions?: CrudErrorToast, extra?: Extra) => {
+    (op: CrudOp, crudError: CrudError | null, extra?: Extra) => {
       const custom = configRef.current.onError;
       if (custom) {
-        custom(op, crudError, setError, toastOptions, extra);
+        custom(op, crudError, setError, extra);
         return;
       }
       if (op === "restore") {
@@ -343,7 +321,7 @@ export function useEntityCrud<
       }
       const message = `${opText[op](configRef.current)}${crudError?.message || "Unknown error occurred"}`;
       setError(message);
-      toast.error(message, toastOptions);
+      toast.error(message);
     },
     [],
   );
@@ -351,35 +329,10 @@ export function useEntityCrud<
   const insertPrimitive = useCallback(
     async (payload: Record<string, unknown>): Promise<CrudResult<T>> => {
       const res = await supabase
-        .from(configRef.current.tableName)
+        .from(configRef.current.table.name)
         .insert(payload)
         .select()
         .single();
-      return { data: res.data ?? null, error: res.error };
-    },
-    [],
-  );
-
-  const updatePrimitive = useCallback(
-    async (id: string, payload: Partial<T>): Promise<CrudResult<T>> => {
-      const cfg = configRef.current;
-      const chain = supabase
-        .from(cfg.tableName)
-        .update(payload as T)
-        .eq("id", id)
-        .eq("user_id", cfg.userId);
-      if (!cfg.updateReturnsData) {
-        // Ask for the affected ids: an update that matched no row (deleted
-        // elsewhere, or not this user's) must not report success (#1515).
-        // The revision replaces this device's clock on the visible row.
-        const res = await chain.select("id,updated_at");
-        if (res.error) return { data: null, error: res.error };
-        if (!Array.isArray(res.data) || res.data.length === 0) {
-          return { data: null, error: missingRowError(cfg.entityLabel) };
-        }
-        return { data: null, error: null, revision: res.data[0].updated_at };
-      }
-      const res = await chain.select().single();
       return { data: res.data ?? null, error: res.error };
     },
     [],
@@ -389,7 +342,7 @@ export function useEntityCrud<
     async (id: string): Promise<{ data?: T | null; error: CrudError | null }> => {
       const cfg = configRef.current;
       const res = await supabase
-        .from(cfg.tableName)
+        .from(cfg.table.name)
         .delete()
         .eq("id", id)
         .eq("user_id", cfg.userId);
@@ -401,7 +354,7 @@ export function useEntityCrud<
   const restorePrimitive = useCallback(
     async (payload: Record<string, unknown>): Promise<CrudResult<T>> => {
       const res = await supabase
-        .from(configRef.current.tableName)
+        .from(configRef.current.table.name)
         .upsert(payload, { onConflict: "id" })
         .select()
         .single();
@@ -435,7 +388,7 @@ export function useEntityCrud<
         if (held) {
           // The earlier attempt may have committed: adopt that row instead of inserting a second one.
           const existing = await Promise.resolve(supabase
-            .from(cfg.tableName)
+            .from(cfg.table.name)
             .select()
             .eq("id", pending.id)
             .eq("user_id", cfg.userId)
@@ -475,7 +428,7 @@ export function useEntityCrud<
 
       recordBackupChange(cfg.userId);
       cfg.afterCreate?.(cfg.userId, result.data);
-      completeOnboardingCreate(cfg.tableName);
+      completeOnboardingCreate(cfg.table.name);
       if (cfg.xpCreate) {
         awardXPAndNotify(
           cfg.userId,
@@ -497,177 +450,48 @@ export function useEntityCrud<
     ],
   );
 
-  const update = useCallback(
-    async function save(id: string, updates: Partial<T>, extra?: Extra): Promise<boolean> {
+  const save = useCallback(
+    async (id: string, updates: Partial<T>, extra?: Extra, base?: Partial<T>): Promise<SaveOutcome<T>> => {
       const cfg = configRef.current;
-      const itemsBefore = currentItems();
-      const current = itemsBefore.find((item) => item.id === id) ?? null;
-
-      if ((cfg.updateGuard ?? "before") !== "after" && !cfg.userId) {
+      const { userId, table } = cfg;
+      if (!userId) {
         guardFail("update");
-        return false;
+        return { status: "cancelled" };
       }
 
-      const prepared = cfg.prepareUpdate(current, updates, fail);
-      if (prepared === null) return false;
-      const unwrapped = unwrapPrepared(prepared);
-      if (unwrapped === null) return false;
-      const { payload, warning: pendingWarning } = unwrapped;
-
-      const trackers = mutationSeqRef.current;
-      const pendingTracker = trackers.get(id);
-      const repeated = new Set(Object.keys(updates).filter(key => {
-        const field = pendingTracker?.fields.get(key);
-        return (payload as Record<string, unknown>)[key] !== undefined && field &&
-          [...field.optimistic.keys()].some(seq => seq > field.confirmed.seq);
-      }));
-      // Matching a pending optimistic value is not a no-op: the earlier
-      // request can fail, so an explicitly repeated field needs its own receipt.
-      if (
-        !repeated.size && isUnchangedUpdate(
-          current as unknown as Record<string, unknown> | null,
-          payload as unknown as Record<string, unknown>,
-        )
-      ) {
-        if (pendingWarning) toast.warning(pendingWarning);
-        return Boolean(cfg.userId);
+      const current = table.read(id) ?? null;
+      const prepared = unwrapPrepared(cfg.prepareUpdate(current, updates, fail));
+      if (prepared === null) return { status: "failed", error: { message: "The edit is not valid" } };
+      const { payload, warning } = prepared;
+      if (current && isStoredAlready(table.name, current, payload)) {
+        if (warning) toast.warning(warning);
+        return { status: "saved", row: current };
       }
 
-      const tracker = pendingTracker ?? { latest: 0, pending: 0, fields: new Map() };
-      trackers.set(id, tracker);
-      const seq = ++tracker.latest;
-      tracker.pending += 1;
-      beginSave(id);
-      const settle = () => {
-        tracker.pending -= 1;
-        if (tracker.pending === 0 && trackers.get(id) === tracker) trackers.delete(id);
-        endSave(id);
-      };
-
-      let merged: T | null = null;
-      if (cfg.buildOptimisticEntity) {
-        if (current) merged = cfg.buildOptimisticEntity(current, payload, updates);
-      } else if (current) {
-        merged = { ...current, ...payload, updated_at: new Date().toISOString() };
-      }
-
-      const before = current as unknown as Record<string, unknown> | null;
-      const optimistic = merged as unknown as Record<string, unknown> | null;
-      const fields = optimistic && before
-        ? Object.keys(optimistic)
-          // Two edits can share a millisecond, but each save has its own revision.
-          .filter((key) => key === "updated_at" || repeated.has(key) || !Object.is(optimistic[key], before[key]))
-        : [];
-      for (const key of fields) {
-        let field = tracker.fields.get(key);
-        if (!field) {
-          field = { confirmed: { seq: 0, value: before?.[key] }, optimistic: new Map() };
-          tracker.fields.set(key, field);
-        }
-        field.optimistic.set(seq, optimistic?.[key]);
-      }
-      // Only pending edits newer than the last confirmed value can own the UI.
-      const visible = (field: NonNullable<ReturnType<typeof tracker.fields.get>>) => {
-        let newest = field.confirmed;
-        for (const [order, value] of field.optimistic) {
-          if (order > newest.seq) newest = { seq: order, value };
-        }
-        return newest.value;
-      };
-      const reconcile = (succeeded: boolean, confirmed?: T | null, revision?: string) => {
-        const fresh = currentItems();
-        const target = fresh.find((item) => item.id === id);
-        const record = target as unknown as Record<string, unknown> | undefined;
-        const response = confirmed as unknown as Record<string, unknown> | null;
-        let next = target;
-        if (response && tracker.latest === 1 && (!target || target === merged)) {
-          // A lone successful write may have additional server-derived fields.
-          next = confirmed!;
-        }
-        for (const key of fields) {
-          const field = tracker.fields.get(key)!;
-          const previous = visible(field);
-          const sent = field.optimistic.get(seq);
-          field.optimistic.delete(seq);
-          if (succeeded && seq > field.confirmed.seq) {
-            field.confirmed = { seq, value: response && Object.prototype.hasOwnProperty.call(response, key)
-              ? response[key]
-              : key === "updated_at" && revision ? revision : sent };
-          }
-          const value = visible(field);
-          if (next === confirmed || !record || !Object.is(record[key], previous) || Object.is(previous, value)) continue;
-          next = { ...next!, [key]: value };
-        }
-        if (next && next !== target) {
-          setItemsStore(applySort(fresh.map((item) => item.id === id ? next! : item)));
-          syncSelected(next);
+      const finish = (outcome: SettledSave<T>) => {
+        if (outcome.status === "missing") handleError("update", missingRowError(cfg.entityLabel), extra);
+        if (outcome.status === "failed") handleError("update", outcome.error, extra);
+        if (outcome.status !== "saved") return;
+        recordBackupChange(userId);
+        cfg.afterUpdateSuccess?.(userId, payload, current, extra);
+        if (warning) toast.warning(warning);
+        const { xpUpdate } = cfg;
+        if (xpUpdate && cfg.xpUpdateApplies?.(payload) !== false) {
+          awardXPAndNotify(userId, xpUpdate.reward, xpUpdate.action, xpUpdate.skipXpToast);
         }
       };
-
-      setItemsStore(
-        applySort(
-          itemsBefore.map((item) =>
-            item.id === id && merged ? merged : item,
-          ),
-        ),
-      );
-      if (merged) syncSelected(merged);
-
-      if (cfg.updateGuard === "after" && !cfg.userId) {
-        settle();
-        setItemsStore(itemsBefore);
-        if (current) syncSelected(current);
-        return false;
-      }
-
-      if (!cfg.userId) {
-        settle();
-        return false;
-      }
-
-      try {
-        const result: CrudResult<T> & { rejected?: boolean } =
-          await (cfg.update ?? updatePrimitive)(id, payload).catch(asFailure);
-        const error = result.error ?? (cfg.updateReturnsData && !result.data ? missingRowError(cfg.entityLabel) : null);
-        reconcile(!error, !error && cfg.updateReturnsData ? result.data : null, result.revision);
-        if (error) {
-          // Offer the same save again, unless the record has changed since it was rolled back.
-          const rolledBack = currentItems().find((item) => item.id === id)?.updated_at;
-          handleError("update", error, result.rejected ? { action: { label: "Retry", onClick: () => {
-            if (currentItems().find((item) => item.id === id)?.updated_at === rolledBack) void save(id, updates, extra);
-          } } } : undefined, extra);
-          if (!current) cfg.onSnapshotMissing?.(setError);
-          return false;
-        }
-      } finally {
-        settle();
-      }
-
-      recordBackupChange(cfg.userId);
-      cfg.afterUpdateSuccess?.(cfg.userId, payload, current, extra,
-        (field) => tracker.fields.get(String(field))?.confirmed.seq === seq);
-      // Pending prepare warning fires after the success path, on success only.
-      if (pendingWarning) toast.warning(pendingWarning);
-      if (cfg.xpUpdate && (cfg.xpUpdateApplies?.(payload) ?? true)) {
-        awardXPAndNotify(
-          cfg.userId,
-          cfg.xpUpdate.reward,
-          cfg.xpUpdate.action,
-          cfg.xpUpdate.skipXpToast,
-        );
-      }
-      return true;
+      const outcome = await saveRow(table, { id, userId, changes: payload, base });
+      // An edit that had to wait and then failed is kept by the ledger, which says so.
+      if (outcome.status === "waiting") void outcome.settled.then((late) => (late.status === "saved" ? finish(late) : undefined));
+      else finish(outcome);
+      return outcome;
     },
-    [
-      currentItems,
-      applySort,
-      guardFail,
-      fail,
-      syncSelected,
-      handleError,
-      updatePrimitive,
-      setItemsStore,
-    ],
+    [guardFail, fail, handleError],
+  );
+
+  const update = useCallback(
+    async (...args: Parameters<typeof save>) => ["saved", "waiting"].includes((await save(...args)).status),
+    [save],
   );
 
   // Clears the open entity when its delete starts, or, with
@@ -719,6 +543,7 @@ export function useEntityCrud<
         }
         return null;
       }
+      cancelSaves(cfg.table.name, id);
       closeSelection(id, "confirmed");
       const confirmed = "data" in result ? result.data ?? null : deleted ?? null;
       if (confirmed || deleted) recordBackupChange(cfg.userId);
@@ -789,6 +614,7 @@ export function useEntityCrud<
     setError,
     setItems: setItemsStore,
     create,
+    save,
     update,
     delete: removeAsBoolean,
     deleteWithSnapshot,

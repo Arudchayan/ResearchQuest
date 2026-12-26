@@ -51,7 +51,7 @@ function builder(table: string) {
     return replies[table]?.shift() ?? { data: kind === "item" ? null : [], error: null };
   };
   const chain: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "gte", "lte", "order", "range", "limit"]) chain[method] = () => chain;
+  for (const method of ["select", "eq", "is", "gte", "lte", "order", "range", "limit"]) chain[method] = () => chain;
   chain.or = () => { kind = "older"; return chain; };
   chain.update = () => { updating = true; return chain; };
   chain.maybeSingle = () => { kind = "item"; return Promise.resolve(run()); };
@@ -217,7 +217,7 @@ describe("connection gaps (#938)", () => {
 describe("local edits", () => {
   test.each([
     ["rejected", { data: null, error: { message: "no", code: "23514" } }, "Remote edit"],
-    ["saved", ok(row("p", "2026-01-02T00:00:05+00:00", { title: "Mine" })), "Mine"],
+    ["saved", ok([row("p", "2026-01-02T00:00:05+00:00", { title: "Mine" })]), "Mine"],
   ] as const)("a refresh leaves an unsaved edit visible; once %s the newest revision shows", async (_name, result, title) => {
     await start({ papers: [row("p")] });
     const crud = renderHook(() => usePapers("user-1"));

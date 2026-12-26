@@ -34,6 +34,8 @@ import { describeReadFailure } from "../lib/readFailure";
 import { completionActionDay, useTodayPlanStore } from "../store/todayPlanStore";
 import { useEntityCrud, awardXPAndNotify, type AppStoreState } from "./useEntityCrud";
 import { validTaskSubtasks } from "../utils/taskSubtasks";
+import { sortTasksByDueDate } from "../utils/taskOrder";
+import { TASKS } from "../lib/rowTables";
 import { retryOnRateLimit } from "../lib/rateLimitRetry";
 import type { Task } from "../types/database";
 
@@ -48,22 +50,6 @@ const selectSetTasks = (state: AppStoreState) => state.setTasks;
 const selectTasksLoading = (state: AppStoreState) => state.tasksLoading;
 const selectSelectedTask = (state: AppStoreState) => state.selectedTask;
 const selectSetSelectedTask = (state: AppStoreState) => state.setSelectedTask;
-
-function sortTasksByDueDate(taskList: Task[]): Task[] {
-  return [...taskList].sort((a, b) => {
-    const aDue = parseDateInput(a.due_date)?.getTime() ?? null;
-    const bDue = parseDateInput(b.due_date)?.getTime() ?? null;
-    if (aDue === null && bDue === null) {
-      return a.created_at > b.created_at ? 1 : -1;
-    }
-    if (aDue === null) return 1;
-    if (bDue === null) return -1;
-    if (aDue === bDue) {
-      return a.created_at > b.created_at ? 1 : -1;
-    }
-    return aDue - bDue;
-  });
-}
 
 function applyTasksRealtimePayload(payload: {
   eventType: "INSERT" | "UPDATE" | "DELETE";
@@ -220,7 +206,7 @@ export function useTasks(
     entityLabel: "Task",
     entityPlural: "tasks",
     createVerb: "create",
-    tableName: "tasks",
+    table: TASKS,
     sort: sortTasksByDueDate,
     prepareCreate: (taskData, uid, fail) => {
       if (!taskData.title || !taskData.title.trim()) {
@@ -273,6 +259,14 @@ export function useTasks(
       return { data: result.data ?? null, error: result.error };
     },
     prepareUpdate: (_current, updates, fail) => {
+      if (updates.title !== undefined && !updates.title.trim()) {
+        fail("Task title is required");
+        return null;
+      }
+      if (updates.subtasks !== undefined && !validTaskSubtasks(updates.subtasks)) {
+        fail("Use up to 50 subtasks with titles of 1–200 characters.");
+        return null;
+      }
       if (updates.title && updates.title.length > 255) {
         fail("Task title exceeds 255 characters");
         return null;
@@ -290,8 +284,8 @@ export function useTasks(
     xpCreate: { reward: XP_REWARDS.CREATE_TASK, action: "create_task" },
     clientAssignedId: true,
     resyncSelectedOnDeleteRevert: true,
-    afterUpdateSuccess: (uid, payload, snapshot, actionDay, confirmedField) => {
-      if (snapshot && actionDay && typeof payload.completed === "boolean" && confirmedField("completed")) {
+    afterUpdateSuccess: (uid, payload, snapshot, actionDay) => {
+      if (snapshot && actionDay && typeof payload.completed === "boolean") {
         useTodayPlanStore.getState().recordCompletion(snapshot, payload.completed, actionDay);
       }
       // XP + celebration only when completing, not un-completing
@@ -301,10 +295,10 @@ export function useTasks(
         awardXPAndNotify(uid, XP_REWARDS.COMPLETE_TASK, "complete_task");
       }
     },
-    onError: (op, _err, setError, toastOptions) => {
+    onError: (op, _err, setError) => {
       const message = TASK_ERROR_MESSAGE[op];
       setError(message);
-      toast.error(message, toastOptions);
+      toast.error(message);
     },
   });
 
@@ -446,35 +440,12 @@ export function useTasks(
     userId,
   ]);
 
-  // Keep the dialog snapshot as the precondition, not the realtime store's
-  // latest row. The database checks and updates it atomically.
-  const saveChecklistEdit = useCallback(async (original: Task, updates: Partial<Task>) => {
-    if (!userId || original.user_id !== userId || !validTaskSubtasks(updates.subtasks) ||
-      !updates.title?.trim() || updates.title.length > 255 ||
-      (updates.description?.length ?? 0) > 1000) return "failed";
-    const payload = { ...updates };
-    if (typeof payload.due_date === "string" && payload.due_date.trim()) {
-      payload.due_date = normalizeDate(payload.due_date.trim());
-    }
-    const query = supabase.from("tasks").update(payload)
-      .eq("id", original.id).eq("user_id", userId);
-    const { data, error } = await (original.updated_at == null
-      ? query.is("updated_at", null)
-      : query.eq("updated_at", original.updated_at)).select("*").maybeSingle();
-    if (error) return "failed";
-    if (!data) return "conflict";
-    if (useAppStore.getState().tasks.some(task => task.id === original.id && task.user_id === userId)) {
-      const saved = data as Task;
-      const store = useAppStore.getState();
-      store.setTasks(sortTasksByDueDate(store.tasks.map(task =>
-        task.id === saved.id && task.updated_at === original.updated_at ? saved : task,
-      )));
-      if (store.selectedTask?.id === saved.id) {
-        store.setSelectedTask(useAppStore.getState().tasks.find(task => task.id === saved.id) ?? null);
-      }
-    }
-    return "saved";
-  }, [userId]);
+  const { save } = crud;
+  /** Save a task form that opened on `original`, which may have changed since. */
+  const saveTaskEdit = useCallback(
+    async (original: Task, updates: Partial<Task>) => (await save(original.id, updates, undefined, original)).status,
+    [save],
+  );
 
   const updateTask = useCallback((taskId: string, updates: Partial<Task>) => {
     const task = typeof updates.completed === "boolean"
@@ -511,7 +482,7 @@ export function useTasks(
     error: crud.error ?? fetchError,
     createTask: crud.create,
     updateTask,
-    saveChecklistEdit,
+    saveTaskEdit,
     completeTask,
     markTaskDone,
     deleteTask: crud.delete,

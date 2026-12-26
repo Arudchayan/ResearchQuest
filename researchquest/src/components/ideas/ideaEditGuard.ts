@@ -26,6 +26,20 @@ export function mergeIdeaEdit({ edit, base }: HeldIdeaEdit, stored: IdeaEdit): I
 }
 
 /**
+ * What an edit counts as typed over once `stored` moved on: a field still being
+ * edited keeps its first base, so saving it can tell that it changed elsewhere.
+ */
+export function ideaEditBase(previous: HeldIdeaEdit | undefined, edit: IdeaEdit, stored: IdeaEdit): IdeaEdit {
+  const base = { ...stored };
+  for (const field of Object.keys(edit) as (keyof IdeaEdit)[]) {
+    if (previous && edit[field] !== stored[field] && previous.edit[field] !== previous.base[field]) {
+      Object.assign(base, { [field]: previous.base[field] });
+    }
+  }
+  return base;
+}
+
+/**
  * Unsaved idea edits, held in this tab until saved or discarded, so that Back,
  * a view switch or a jump to another record cannot lose them.
  */

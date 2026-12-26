@@ -21,6 +21,7 @@ import { AppShell } from "./components/layout/v2/AppShell";
 import { CommandPalette } from "./components/layout/CommandPalette";
 import { AppLoadingSkeleton } from "./components/ui/Skeleton";
 import { StaleBanner } from "./components/layout/StaleBanner";
+import { UnsavedNotice } from "./components/layout/UnsavedNotice";
 import { AlertCircle, Home } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { useTopics } from "./hooks/useTopics";
@@ -31,6 +32,8 @@ import { isDeletedAccount, isKnownDeletedAccount, trimListCache } from "./lib/id
 import { signOutOfWorkspace } from "./lib/signOut";
 import { bindFocusAccount } from "./components/focus/focusUtils";
 import { sortByUpdatedAt } from "./utils/sort";
+import { resetSaves, resumeKeptEdits } from "./lib/rowSaves";
+import { ROW_TABLES } from "./lib/rowTables";
 import { useDocumentTitle } from "./lib/documentTitle";
 import { AuthScreen } from "./components/auth/AuthScreen";
 import {
@@ -194,6 +197,7 @@ function App() {
       bindFocusAccount(nextUser?.id);
       if (isSameAuthIdentity(current, nextUser)) return;
       userRef.current = nextUser;
+      if (current?.id !== nextUser?.id) resetSaves();
       setUser(nextUser);
       setUserId(nextUser?.id);
       if (current?.id === nextUser?.id) return; // same account, e.g. email change
@@ -495,6 +499,7 @@ function App() {
         <AppDataOwners userId={userId} currentView={currentView} pathname={routePathname} />
         <AppShell recoveringRoute={Boolean(routeError)}>
           {!routeError && <StaleBanner currentView={currentView} />}
+          <UnsavedNotice currentView={currentView} />
           <KeepAliveRecoveryContext.Provider value={Boolean(routeError)}>
             <KeepAlivePanes
               currentView={routeError ? "route-recovery" : currentView}
@@ -524,6 +529,9 @@ function AppDataOwners({
   useDataSync(userId);
   useTopics(userId, { owner: true });
   useTasks(userId, { owner: true });
+  useEffect(() => {
+    if (userId) resumeKeptEdits(userId, ROW_TABLES);
+  }, [userId]);
 
   const notesLoading = useLibraryStore((state) => state.notesLoading);
   const papersLoading = useLibraryStore((state) => state.papersLoading);

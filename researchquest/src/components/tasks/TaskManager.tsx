@@ -91,7 +91,7 @@ export function TaskManager() {
     loading,
     createTask,
     updateTask,
-    saveChecklistEdit,
+    saveTaskEdit,
     completeTask,
     deleteTask,
     restoreTask,
@@ -399,18 +399,18 @@ export function TaskManager() {
       project_id: projectId || null,
     };
     try {
-      if (checklistAvailable && JSON.stringify(form.subtasks) !== JSON.stringify(taskSubtasks(editingTask))) {
-        const result = await saveChecklistEdit(editingTask, { ...changes, subtasks: form.subtasks });
-        if (result !== "saved") {
-          setTaskSaveError(result === "conflict"
-            ? "Another tab changed or deleted this task. Your edits are still here. Copy them, then close and reopen the task to retry with the latest version."
-            : "Task was not saved. Check the fields and try again.");
-          return;
-        }
-      } else if (!await updateTask(editingTask.id, changes)) {
-        setTaskSaveError("Task was not saved. Check the fields and try again.");
+      const result = await saveTaskEdit(editingTask, {
+        ...changes,
+        ...(checklistAvailable && JSON.stringify(form.subtasks) !== JSON.stringify(taskSubtasks(editingTask))
+          ? { subtasks: form.subtasks } : {}),
+      });
+      if (result === "missing" || result === "failed") {
+        setTaskSaveError(result === "missing"
+          ? "This task was deleted on another tab or device. Your edits are still here. Copy what you need before closing."
+          : "Task was not saved. Check the fields and try again.");
         return;
       }
+      // An edit that clashed or has to wait is kept, and the notice above the page says so.
       handleCancelEdit();
     } catch (error) {
       logger.error("Failed to update task", error);

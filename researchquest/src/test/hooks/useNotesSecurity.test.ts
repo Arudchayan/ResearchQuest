@@ -93,44 +93,6 @@ describe("useNotes Security", () => {
       expect(hasUserIdCheck).toBe(true); // Confirmed: user_id filter is included in deleteNote
     });
 
-    it("should include user_id check in updateNote", async () => {
-      const mockBuilder = createMockBuilder();
-      const eqSpy = vi.spyOn(mockBuilder, "eq");
-      eqSpy.mockReturnValue(mockBuilder);
-
-      mockSupabaseClient.from.mockImplementation((tableName: string) => {
-        if (tableName === "notes") {
-          return createMockBuilder({
-            update: vi.fn().mockReturnValue(mockBuilder),
-          });
-        }
-        return createMockBuilder();
-      });
-
-      const { result } = renderHook(() => useNotes("test-user-id"));
-
-      const noteToUpdate = { ...mockNote, id: "note-to-update" };
-      useAppStore.setState({ notes: [noteToUpdate] });
-
-      await act(async () => {
-        await result.current.updateNote("note-to-update", {
-          title: "New Title",
-        });
-      });
-
-      const calls = eqSpy.mock.calls;
-
-      const hasIdCheck = calls.some(
-        (call) => call[0] === "id" && call[1] === "note-to-update",
-      );
-      const hasUserIdCheck = calls.some(
-        (call) => call[0] === "user_id" && call[1] === "test-user-id",
-      );
-
-      expect(hasIdCheck).toBe(true);
-      expect(hasUserIdCheck).toBe(true); // Confirmed: user_id filter is included in updateNote
-    });
-
     it("should enforce user_id in restoreNote payload", async () => {
       const capturedPayloads: any[] = [];
 

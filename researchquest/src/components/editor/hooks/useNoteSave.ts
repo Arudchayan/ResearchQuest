@@ -1,21 +1,24 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
 import { toast } from "sonner";
-import { NOTE_BODY_MAX_LENGTH } from "../../../hooks/useNotes";
+import { NOTE_BODY_MAX_LENGTH, type useNotes } from "../../../hooks/useNotes";
+import { openClash, saveState, subscribeSaves } from "../../../lib/rowSaves";
+import { navigateToView } from "../../../lib/softNavigation";
 import { useAppStore } from "../../../store/appStore";
-import { clearNoteDraft } from "../../../utils/noteDraft";
-import { mergeNoteTags } from "../../../utils/noteTags";
+import { clearNoteDraft, type NoteText } from "../../../utils/noteDraft";
 import { persistedNoteTitle } from "../../../utils/text";
 import type { Note } from "../../../types/database";
 import type { SaveState } from "./useMarkdownEditor";
 
-interface NoteSaveOptions {
+export interface NoteSaveOptions {
   readonly content: string;
   readonly title: string;
   readonly selectedNote: Note | null;
   readonly userId: string | undefined;
+  /** The stored text this editor started from, or last stored. */
+  readonly baseRef: RefObject<NoteText>;
   readonly draftToken?: RefObject<string | null>;
-  readonly updateNote: (noteId: string, updates: Partial<Note>) => Promise<boolean>;
+  readonly saveNote: ReturnType<typeof useNotes>["saveNote"];
   readonly pendingClips: RefObject<Array<{ noteId: string; paperId: string; clip: string }>>;
   readonly setSaveState: (saveState: SaveState) => void;
   readonly setContent: (content: string) => void;
@@ -23,15 +26,25 @@ interface NoteSaveOptions {
   readonly createNote: (input: Partial<Note>) => Promise<Note | null>;
 }
 
-/** The persisted note as another tab or device left it. */
-export interface RemoteNote {
-  readonly markdown_body: string;
-  readonly title: string;
-}
-
 export type ConflictChoice = "remote" | "local" | "copy";
 
-interface NoteText { readonly content: string; readonly title: string }
+const textOf = (note: Partial<Note> | null | undefined): NoteText => ({
+  content: note?.markdown_body ?? "", title: note?.title ?? "",
+});
+
+/**
+ * The text to show and to compare with next, after `sent` was merged into the
+ * stored note. A field left alone here may have been changed elsewhere; it is
+ * shown unless something was typed in it meanwhile.
+ */
+function afterSave(stored: NoteText, sent: NoteText, base: NoteText, now: NoteText) {
+  const pickText = (field: keyof NoteText) => {
+    const adopt = stored[field] !== sent[field] && now[field] === sent[field];
+    return { adopt, base: adopt || stored[field] === sent[field] ? stored[field] : base[field] };
+  };
+  const [content, title] = [pickText("content"), pickText("title")];
+  return { content, title, base: { content: content.base, title: title.base } };
+}
 
 function clipPaperLinks(noteId: string, note: Note | null, paperIds: string[]) {
   const current = useAppStore.getState().selectedNote;
@@ -40,48 +53,53 @@ function clipPaperLinks(noteId: string, note: Note | null, paperIds: string[]) {
   return next.length > previous.length ? next : undefined;
 }
 
-/** Tags to store: the body's hashtags plus tags assigned outside the body. */
-function tagsAfterEdit(noteId: string, note: Note | null, body: string): string[] {
-  const stored = useAppStore.getState().notes.find((entry) => entry.id === noteId) ?? note;
-  return mergeNoteTags(stored?.tags, stored?.markdown_body, body);
+/** The versions to choose between when this note was also changed elsewhere. */
+export function useNoteClash(noteId: string | undefined) {
+  const clash = useSyncExternalStore(subscribeSaves, () => openClash("notes", noteId));
+  return clash?.reason === "changed" ? clash : undefined;
 }
 
-/** True when a draft would persist the same body and title as `text`. */
-function isSameText(draft: { content: string; title: string }, text: NoteText): boolean {
-  return draft.content === text.content && persistedNoteTitle(draft.title, draft.content) === text.title;
-}
+export const useIsNoteWaiting = (noteId: string | undefined) =>
+  useSyncExternalStore(subscribeSaves, () => saveState("notes", noteId) === "waiting");
 
-/**
- * The stored note follows realtime/list sync, so it matches the text this
- * editor started from or last wrote unless another tab or device saved since.
- */
-function foreignRevision(noteId: string, known: ReadonlyArray<NoteText | null>, draft: NoteText): RemoteNote | null {
-  const stored = useAppStore.getState().notes.find((entry) => entry.id === noteId);
-  if (!stored) return null;
-  const remote = { markdown_body: stored.markdown_body ?? "", title: stored.title ?? "" };
-  const matches = (entry: NoteText | null) => entry?.content === remote.markdown_body && entry.title === remote.title;
-  return known.some(matches) || matches(draft) ? null : remote;
-}
-
-export function useNoteSave({ content, title, selectedNote, userId, draftToken, updateNote, setSaveState, pendingClips, setContent, setTitle, createNote }: NoteSaveOptions) {
+export function useNoteSave({ content, title, selectedNote, userId, baseRef, draftToken, saveNote: storeNote, setSaveState, pendingClips, setContent, setTitle, createNote }: NoteSaveOptions) {
   const selectedNoteId = selectedNote?.id;
   const draftRef = useRef({ content, title, selectedNote });
   draftRef.current = { content, title, selectedNote };
-  // The persisted text this draft started from. A stored text that is neither
-  // this nor the last text written means another tab or device saved (#1000).
-  const baseRef = useRef({ content: selectedNote?.markdown_body ?? "", title: selectedNote?.title ?? "" });
-  const [conflict, setConflictState] = useState<RemoteNote | null>(null);
-  const conflictRef = useRef<RemoteNote | null>(null);
-  const setConflict = useCallback((remote: RemoteNote | null) => {
-    conflictRef.current = remote;
-    setConflictState(remote);
-  }, []);
+  const clash = useNoteClash(selectedNoteId);
   // Writes run one at a time so a late acknowledgment can never mark an
   // older revision as the newest (#999).
-  const sentRef = useRef<{ content: string; title: string } | null>(null);
   const inFlight = useRef(false);
   const queued = useRef(false);
   const resolving = useRef(false);
+  /** The text moved to a new note, because this one was deleted elsewhere. */
+  const moved = useRef(false);
+
+  // An edit kept from an earlier visit can clash before or after this editor
+  // opened on the stored text. Show that edit, unless something was typed since.
+  const seenClash = useRef<typeof clash>(undefined);
+  useEffect(() => {
+    if (clash === seenClash.current) return;
+    seenClash.current = clash;
+    const typed = draftRef.current;
+    const stored = textOf(clash?.theirs);
+    if (!clash || typed.content !== stored.content ||
+      persistedNoteTitle(typed.title, typed.content) !== persistedNoteTitle(stored.title, stored.content)) return;
+    const kept = textOf({ ...clash.theirs, ...clash.mine });
+    setContent(kept.content);
+    setTitle(kept.title);
+  }, [clash, setContent, setTitle]);
+
+  const keepText = useCallback(async () => {
+    const { content: markdown_body, title: typedTitle } = draftRef.current;
+    const copy = await createNote({ title: persistedNoteTitle(typedTitle, markdown_body) || "Untitled", markdown_body });
+    if (!copy) return;
+    moved.current = true;
+    if (userId && selectedNoteId) clearNoteDraft(userId, selectedNoteId, draftToken?.current ?? null);
+    if (useAppStore.getState().selectedNote?.id !== selectedNoteId) return;
+    useAppStore.getState().setSelectedNote(copy);
+    navigateToView("notes", `/notes/${copy.id}`);
+  }, [createNote, userId, selectedNoteId, draftToken]);
 
   const saveOnce = useCallback(async (): Promise<boolean> => {
     if (!selectedNoteId || !userId) return false;
@@ -96,49 +114,48 @@ export function useNoteSave({ content, title, selectedNote, userId, draftToken, 
 
     setSaveState("saving");
     try {
-      const { content: draftContent, title: draftTitle, selectedNote: note } = draftRef.current;
-      const title = persistedNoteTitle(draftTitle, draftContent);
-      const remote = foreignRevision(noteId, [baseRef.current, sentRef.current], { content: draftContent, title });
-      if (remote) {
-        setConflict(remote);
-        if (isCurrent()) setSaveState("error");
-        return false;
-      }
-      sentRef.current = { content: draftContent, title };
-
-      // Clip source fragments, code and URL fragments are not note tags.
-      // Tags with no marker in the stored body were assigned explicitly and
-      // survive body edits (#1133).
-      const updates: Partial<Note> = {
-        markdown_body: draftContent,
-        tags: tagsAfterEdit(noteId, note, draftContent),
-        title,
-      };
+      const { content: sentContent, title: draftTitle, selectedNote: note } = draftRef.current;
+      const sent: NoteText = { content: sentContent, title: persistedNoteTitle(draftTitle, sentContent) };
+      const base = baseRef.current;
 
       // Persist the clip and its paper relation in one note update. A failed
       // save leaves both pending; undoing an unsaved clip adds no relation.
-      const clips = pendingClips.current.filter(entry => entry.noteId === noteId && draftContent.includes(entry.clip));
+      const clips = pendingClips.current.filter(entry => entry.noteId === noteId && sentContent.includes(entry.clip));
       const linked = clips.length ? clipPaperLinks(noteId, note, clips.map(entry => entry.paperId)) : undefined;
-      if (linked) updates.linked_entity_ids = linked;
       const token = draftToken?.current ?? null;
-      const didSave = await updateNote(noteId, updates);
-      if (didSave) {
-        pendingClips.current = pendingClips.current.filter(entry => !clips.includes(entry));
-        baseRef.current = { content: draftContent, title };
-      }
-      // Saved only when no newer text was typed while this write was pending.
-      const isLatest = isSameText(draftRef.current, { content: draftContent, title });
-      if (didSave && isLatest) clearNoteDraft(userId, noteId, token);
-      if (isCurrent() && (!didSave || isLatest)) setSaveState(didSave ? "saved" : "error");
-      return didSave;
+      const outcome = await storeNote(
+        noteId,
+        { markdown_body: sentContent, title: sent.title, ...(linked ? { linked_entity_ids: linked } : {}) },
+        { keepText: () => void keepText() },
+        { markdown_body: base.content, title: base.title },
+      );
+      const { status } = outcome;
+      // Stored, or in the hands of the save path, which keeps it and says so.
+      const taken = status === "saved" || status === "waiting" || status === "conflict";
+      if (taken) pendingClips.current = pendingClips.current.filter(entry => !clips.includes(entry));
+
+      const now: NoteText = {
+        content: draftRef.current.content,
+        title: persistedNoteTitle(draftRef.current.title, draftRef.current.content),
+      };
+      const isLatest = now.content === sentContent && now.title === sent.title;
+      if (status === "saved") {
+        const after = afterSave(textOf(outcome.row), sent, base, now);
+        baseRef.current = after.base;
+        if (isCurrent() && after.content.adopt) setContent(after.base.content);
+        if (isCurrent() && after.title.adopt) setTitle(after.base.title);
+      } else if (status === "waiting") baseRef.current = sent;
+      if (taken && isLatest) clearNoteDraft(userId, noteId, token);
+      if (isCurrent() && (!taken || isLatest)) setSaveState(taken ? "saved" : "error");
+      return status === "saved" || status === "waiting";
     } catch {
       if (isCurrent()) setSaveState("error");
       return false;
     }
-  }, [selectedNoteId, userId, draftToken, updateNote, setSaveState, pendingClips, setConflict]);
+  }, [selectedNoteId, userId, baseRef, draftToken, storeNote, keepText, setSaveState, setContent, setTitle, pendingClips]);
 
   const saveNote = useCallback(async () => {
-    if (!selectedNoteId || !userId || conflictRef.current) return;
+    if (!selectedNoteId || !userId || moved.current || openClash("notes", selectedNoteId)?.reason === "changed") return;
     if (inFlight.current) {
       queued.current = true;
       return;
@@ -149,15 +166,14 @@ export function useNoteSave({ content, title, selectedNote, userId, draftToken, 
       do {
         queued.current = false;
         ok = await saveOnce();
-      } while (ok && queued.current && !conflictRef.current);
+      } while (ok && queued.current);
     } finally {
       inFlight.current = false;
     }
   }, [selectedNoteId, userId, saveOnce]);
 
   const resolveConflict = useCallback(async (choice: ConflictChoice) => {
-    const remote = conflictRef.current;
-    if (!remote || !selectedNoteId || !userId || resolving.current) return;
+    if (!clash || !selectedNoteId || !userId || resolving.current) return;
     const { content: localContent, title: localTitle } = draftRef.current;
     const token = draftToken?.current ?? null;
     resolving.current = true;
@@ -166,38 +182,37 @@ export function useNoteSave({ content, title, selectedNote, userId, draftToken, 
         const copy = await createNote({ title: `${persistedNoteTitle(localTitle, localContent) || "Untitled"} (conflict copy)`.slice(0, 255), markdown_body: localContent });
         if (!copy) return;
       }
-      const store = useAppStore.getState();
-      if (store.user?.id !== userId || store.selectedNote?.id !== selectedNoteId) return;
+      const { user, notes, selectedNote: open, setSelectedNote } = useAppStore.getState();
+      if (user?.id !== userId || open?.id !== selectedNoteId || openClash("notes", selectedNoteId) !== clash) return;
       if (choice === "local") {
-        baseRef.current = { content: remote.markdown_body, title: remote.title };
-        setConflict(null);
-        void saveNote();
+        // Written over the version shown in the notice, not one that came after.
+        baseRef.current = textOf({ ...clash.theirs, ...clash.mine });
+        setSaveState("saving");
+        const { status } = await clash.keepMine();
+        if (status !== "saved" && status !== "waiting") baseRef.current = textOf(clash.theirs);
+        // Anything typed since the clash is newer still.
+        await saveNote();
         return;
       }
-      // Copying can outlast a realtime update. Never write the captured
-      // conflict snapshot back into the original note's list or editor.
-      const latest = store.notes.find((note) => note.id === selectedNoteId);
-      if (!latest) return;
-      const latestText = { markdown_body: latest.markdown_body ?? "", title: latest.title ?? "" };
-      const localChanged = draftRef.current.content !== localContent || draftRef.current.title !== localTitle;
-      const remoteChanged = latestText.markdown_body !== remote.markdown_body || latestText.title !== remote.title;
-      store.setSelectedNote(latest);
-      if (localChanged && remoteChanged) {
-        setConflict(latestText);
+      // Copying can outlast an update from elsewhere, so read the note again.
+      const latest = notes.find((note) => note.id === selectedNoteId) ?? (clash.theirs as unknown as Note);
+      const typedSince = draftRef.current.content !== localContent || draftRef.current.title !== localTitle;
+      clash.discard();
+      if (typedSince) {
+        baseRef.current = textOf(clash.theirs);
         return;
       }
-      baseRef.current = { content: latestText.markdown_body, title: latestText.title };
-      setConflict(null);
-      if (!localChanged) {
-        clearNoteDraft(userId, selectedNoteId, token);
-        setContent(latestText.markdown_body);
-        setTitle(latestText.title);
-        setSaveState("saved");
-      }
+      clearNoteDraft(userId, selectedNoteId, token);
+      const text = textOf(latest);
+      baseRef.current = text;
+      setSelectedNote(latest);
+      setContent(text.content);
+      setTitle(text.title);
+      setSaveState("saved");
     } finally {
       resolving.current = false;
     }
-  }, [selectedNoteId, userId, draftToken, createNote, saveNote, setContent, setTitle, setSaveState, setConflict]);
+  }, [clash, selectedNoteId, userId, baseRef, draftToken, createNote, saveNote, setContent, setTitle, setSaveState]);
 
-  return { saveNote, conflict, resolveConflict };
+  return { saveNote, conflict: clash, resolveConflict };
 }

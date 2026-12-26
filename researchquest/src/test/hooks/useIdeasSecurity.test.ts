@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useIdeas } from "../../hooks/useIdeas";
+import { resetSaves } from "../../lib/rowSaves";
+import { createDatabase, installDatabase, type Database } from "../mocks/database";
 import { mockSupabaseClient } from "../mocks/supabase";
 import { useAppStore } from "../../store/appStore";
 import type { Idea } from "../../types/database";
@@ -165,6 +167,7 @@ describe("useIdeas Security", () => {
 });
 
 describe("useIdeas research details", () => {
+  let database: Database;
   const stored: Idea = {
     id: "idea-1",
     user_id: "test-user-id",
@@ -184,11 +187,14 @@ describe("useIdeas research details", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetSaves();
+    localStorage.clear();
     useAppStore.setState({ ideas: [stored] });
-    mockSupabaseClient.rpc.mockResolvedValue({ data: stored, error: null });
+    database = createDatabase({ ideas: [stored] });
+    installDatabase(database, "test-user-id");
   });
 
-  it("sends the details, the stage reason and nothing transient to the RPC", async () => {
+  it("stores the details and the stage reason, and nothing transient", async () => {
     const { result } = renderHook(() => useIdeas("test-user-id"));
     await act(async () => {
       await result.current.updateIdea(
@@ -202,21 +208,16 @@ describe("useIdeas research details", () => {
         "Developing",
       );
     });
-    const args = mockSupabaseClient.rpc.mock.calls[0]![1];
-    expect(args).toMatchObject({
-      p_stage: "Supported",
-      p_stage_reason: "Replicated twice",
-      p_details: {
-        success_criteria: "AUC > 0.9",
-        next_review_date: "2026-05-01",
-      },
-    });
-    expect(args.p_details).toEqual({ success_criteria: "AUC > 0.9", next_review_date: "2026-05-01" });
-    expect(JSON.stringify(args)).not.toContain("stage_change_reason");
+    expect(database.sent("update").map(({ values }) => values)).toEqual([{
+      stage: "Supported",
+      stage_history: [expect.objectContaining({ from: "Developing", to: "Supported", reason: "Replicated twice" })],
+      success_criteria: "AUC > 0.9",
+      next_review_date: "2026-05-01",
+    }]);
   });
 
   it("appends an optimistic stage event and never stores the reason on the row", async () => {
-    mockSupabaseClient.rpc.mockImplementation(() => new Promise(() => {}));
+    database.intercept = () => new Promise(() => {});
     const { result } = renderHook(() => useIdeas("test-user-id"));
     await act(async () => {
       void result.current.updateIdea(
@@ -233,47 +234,35 @@ describe("useIdeas research details", () => {
   });
 
   it("patches only the title and adopts newer stage, links and history from the saved row", async () => {
-    const saved: Idea = {
-      ...stored,
-      title: "Renamed",
+    const theirs = {
       stage: "Supported",
       linked_note_ids: ["n1", "n2"],
       linked_paper_ids: ["p1"],
       next_review_date: "2026-05-01",
       stage_history: [{ from: "Developing", to: "Supported", at: "2026-01-02T00:00:00Z" }],
     };
-    const builder = mockSupabaseClient.from.getMockImplementation()!();
-    builder.single.mockResolvedValueOnce({ data: saved, error: null });
-    mockSupabaseClient.from.mockReturnValueOnce(builder);
-
+    database.edit("ideas", "idea-1", theirs);
     const { result } = renderHook(() => useIdeas("test-user-id"));
     await act(async () => {
       expect(await result.current.updateIdea("idea-1", { title: "  Renamed  " }, "Developing")).toBe(true);
     });
 
-    expect(builder.update).toHaveBeenCalledExactlyOnceWith({
-      title: "Renamed",
-      updated_at: expect.any(String),
-    });
-    expect(builder.eq.mock.calls).toEqual([["id", "idea-1"], ["user_id", "test-user-id"]]);
-    expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
-    expect(useAppStore.getState().ideas[0]).toEqual(saved);
+    expect(database.sent("update").at(-1)?.values).toEqual({ title: "Renamed" });
+    expect(database.row("ideas", "idea-1")).toMatchObject({ ...theirs, title: "Renamed" });
+    expect(useAppStore.getState().ideas[0]).toEqual(database.row("ideas", "idea-1"));
   });
 
-  it("saves ratings and pins as column-only updates that keep updated_at", async () => {
-    const saved: Idea = { ...stored, pin_order: 2, priority_impact: 4 };
-    const builder = mockSupabaseClient.from.getMockImplementation()!();
-    builder.single.mockResolvedValueOnce({ data: saved, error: null });
-    mockSupabaseClient.from.mockReturnValueOnce(builder);
-
+  it("saves ratings and pins on their own, without moving the idea while they save", async () => {
+    let release!: () => void;
+    database.intercept = () => new Promise((resolve) => { release = () => resolve(); });
     const { result } = renderHook(() => useIdeas("test-user-id"));
+    let saving!: Promise<boolean>;
     await act(async () => {
-      expect(await result.current.updateIdea("idea-1", { pin_order: 2, priority_impact: 4 }, "Developing")).toBe(true);
+      saving = result.current.updateIdea("idea-1", { pin_order: 2, priority_impact: 4 }, "Developing");
     });
-
-    expect(builder.update).toHaveBeenCalledExactlyOnceWith({ priority_impact: 4, pin_order: 2 });
-    expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
-    expect(useAppStore.getState().ideas[0]?.updated_at).toBe(stored.updated_at);
+    expect(useAppStore.getState().ideas[0]).toMatchObject({ pin_order: 2, updated_at: stored.updated_at });
+    await act(async () => { release(); expect(await saving).toBe(true); });
+    expect(database.sent("update").map(({ values }) => values)).toEqual([{ priority_impact: 4, pin_order: 2 }]);
   });
 
   it("rejects out-of-range ratings without writing", async () => {
@@ -281,27 +270,27 @@ describe("useIdeas research details", () => {
     await act(async () => {
       expect(await result.current.updateIdea("idea-1", { priority_effort: 9 }, "Developing")).toBe(false);
     });
-    expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
+    expect(database.requests).toEqual([]);
   });
 
   it("reports a missing or deleted row as a failed rename", async () => {
+    database.remove("ideas", "idea-1");
     const { result } = renderHook(() => useIdeas("test-user-id"));
     await act(async () => {
       expect(await result.current.updateIdea("idea-1", { title: "Renamed" })).toBe(false);
     });
-    expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
     expect(useAppStore.getState().ideas[0]?.title).toBe(stored.title);
   });
 
   it("sends an explicit null when clearing a loaded review date", async () => {
-    useAppStore.setState({ ideas: [{ ...stored, next_review_date: "2026-05-01" }] });
+    const dated = { ...stored, next_review_date: "2026-05-01" };
+    database.tables.ideas = [dated as never];
+    useAppStore.setState({ ideas: [dated] });
     const { result } = renderHook(() => useIdeas("test-user-id"));
     await act(async () => {
       await result.current.updateIdea("idea-1", { next_review_date: null }, "Developing");
     });
-    expect(mockSupabaseClient.rpc.mock.calls[0]![1].p_details).toEqual({
-      next_review_date: null,
-    });
+    expect(database.sent("update").map(({ values }) => values)).toEqual([{ next_review_date: null }]);
   });
 
   it("omits the details for rows loaded before the columns existed", async () => {
@@ -317,16 +306,15 @@ describe("useIdeas research details", () => {
       delete legacy[key];
     }
     useAppStore.setState({ ideas: [legacy] });
+    database.tables.ideas = [structuredClone(legacy) as never];
     const { result } = renderHook(() => useIdeas("test-user-id"));
     await act(async () => {
       await result.current.updateIdea("idea-1", { description: "New context" }, "Developing");
     });
-    const args = mockSupabaseClient.rpc.mock.calls[0]![1];
-    expect(args).not.toHaveProperty("p_details");
-    expect(args).not.toHaveProperty("p_stage_reason");
+    expect(database.sent("update").map(({ values }) => values)).toEqual([{ description: "New context" }]);
   });
 
-  it("rejects overlong criteria and malformed review dates before calling the RPC", async () => {
+  it("rejects overlong criteria and malformed review dates before any request", async () => {
     const { result } = renderHook(() => useIdeas("test-user-id"));
     await act(async () => {
       expect(
@@ -336,7 +324,7 @@ describe("useIdeas research details", () => {
         await result.current.updateIdea("idea-1", { next_review_date: "next week" }),
       ).toBe(false);
     });
-    expect(mockSupabaseClient.rpc).not.toHaveBeenCalled();
+    expect(database.requests).toEqual([]);
   });
 });
 

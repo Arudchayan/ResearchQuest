@@ -7,6 +7,8 @@ import { resolveCompletedToday, useTodayPlanStore } from "../../store/todayPlanS
 import { todayKey } from "../../utils/time";
 import { useAppStore } from "../../store/appStore";
 import { useShellStore } from "../../store/shellStore";
+import { resetSaves } from "../../lib/rowSaves";
+import { createDatabase, holdRequests, installDatabase, REJECTED, type Database, type Reply } from "../mocks/database";
 import { mockSupabaseClient } from "../mocks/supabase";
 import type { Note, Paper, Task, UserProfile } from "../../types/database";
 
@@ -30,129 +32,79 @@ const paper = {
   created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z",
 } as unknown as Paper;
 
-type Result = { data: unknown; error: unknown };
+let database: Database;
+/** Updates wait here until the test answers them. */
+let held: ReturnType<typeof holdRequests>;
+const answer = (reply?: Reply) => act(async () => { held.shift()!(reply); });
 
-/** Each update call returns a promise the test settles by hand, in call order. */
-function heldUpdates() {
-  const resolvers: Array<(r: Result) => void> = [];
-  const update = vi.fn(() => {
-    const pending = new Promise<Result>((resolve) => resolvers.push(resolve));
-    const chain: Record<string, unknown> = {};
-    chain.eq = vi.fn(() => chain);
-    chain.select = vi.fn(() => chain);
-    chain.single = vi.fn(() => pending);
-    chain.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => pending.then(res, rej);
-    return chain;
-  });
-  mockSupabaseClient.from.mockImplementation(() => ({ update }) as never);
-  return resolvers;
+function useStored(tables: Record<string, object[]>) {
+  resetSaves();
+  localStorage.clear();
+  database = createDatabase(tables);
+  installDatabase(database);
+  held = holdRequests(database, ({ kind }) => kind === "update");
 }
 
 describe("overlapping saves to one record", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useStored({ notes: [note], papers: [paper] });
     useAppStore.setState({
       notes: [note], notesLoading: false, selectedNote: note,
       papers: [paper], papersLoading: false, selectedPaper: paper,
     });
   });
 
-  it("keeps newer edit B in list and selection when older save A is rejected afterwards (#942)", async () => {
-    const resolvers = heldUpdates();
+  /** Two edits in a row, the second made while the first is still out. */
+  async function editTwice(first: Partial<Note>, second: Partial<Note>) {
     const { result } = renderHook(() => useNotes("user-1"));
-    let a!: Promise<boolean>;
-    let b!: Promise<boolean>;
-    act(() => { a = result.current.updateNote("note-1", { title: "A" }); });
-    act(() => { b = result.current.updateNote("note-1", { title: "B" }); });
-    await act(async () => { resolvers[1]!({ data: [{ id: "note-1" }], error: null }); await b; });
-    await act(async () => { resolvers[0]!({ data: null, error: { message: "boom" } }); await a; });
-    expect(useAppStore.getState().notes[0]?.title).toBe("B");
-    expect(useAppStore.getState().selectedNote?.title).toBe("B");
+    let saves!: Promise<boolean>[];
+    await act(async () => { saves = [first, second].map((edit) => result.current.updateNote("note-1", edit)); });
+    // The second waits for the revision the first one returns.
+    expect(held).toHaveLength(1);
+    return saves;
+  }
+  const shown = () => [useAppStore.getState().notes[0], useAppStore.getState().selectedNote];
+
+  it("keeps the newer edit in list and selection when the older one is refused", async () => {
+    const saves = await editTwice({ title: "A" }, { title: "B" });
+    await answer(REJECTED);
+    for (const row of shown()) expect(row?.title).toBe("B");
+    await answer();
+    expect(await Promise.all(saves)).toEqual([false, true]);
+    for (const row of shown()) expect(row?.title).toBe("B");
+    expect(database.row("notes", "note-1")?.title).toBe("B");
   });
 
-  it("reverts only the failed save's own fields when a newer save touched others", async () => {
-    const resolvers = heldUpdates();
-    const { result } = renderHook(() => useNotes("user-1"));
-    let a!: Promise<boolean>;
-    let b!: Promise<boolean>;
-    act(() => { a = result.current.updateNote("note-1", { title: "A" }); });
-    act(() => { b = result.current.updateNote("note-1", { markdown_body: "Body B" }); });
-    await act(async () => { resolvers[0]!({ data: null, error: { message: "boom" } }); await a; });
-    expect(useAppStore.getState().notes[0]).toMatchObject({ title: "Draft", markdown_body: "Body B" });
-    await act(async () => { resolvers[1]!({ data: [{ id: "note-1" }], error: null }); await b; });
-    expect(useAppStore.getState().selectedNote).toMatchObject({ title: "Draft", markdown_body: "Body B" });
+  it("reverts only the refused save's own fields when a newer save touched others", async () => {
+    await editTwice({ title: "A" }, { markdown_body: "Body B" });
+    await answer(REJECTED);
+    for (const row of shown()) expect(row).toMatchObject({ title: "Draft", markdown_body: "Body B" });
+    await answer();
+    for (const row of shown()) expect(row).toMatchObject({ title: "Draft", markdown_body: "Body B" });
   });
 
-  it.each([false, true])("rolls two rejected writes back to the confirmed title (older response first: %s)", async (olderFirst) => {
-    const release = heldUpdates();
-    const { result } = renderHook(() => useNotes("user-1"));
-    let a!: Promise<boolean>, b!: Promise<boolean>;
-    act(() => { a = result.current.updateNote("note-1", { title: "A" }); });
-    act(() => { b = result.current.updateNote("note-1", { title: "B" }); });
-    const fail = { data: null, error: { message: "rejected" } };
-    for (const i of olderFirst ? [0, 1] : [1, 0]) {
-      await act(async () => { release[i]!(fail); await [a, b][i]; });
-    }
-    expect(useAppStore.getState().notes[0]?.title).toBe("Draft");
-    expect(useAppStore.getState().selectedNote?.title).toBe("Draft");
+  it("goes back to the stored title when both are refused", async () => {
+    await editTwice({ title: "A" }, { title: "B" });
+    await answer(REJECTED);
+    await answer(REJECTED);
+    for (const row of shown()) expect(row).toEqual(note);
   });
 
-  it.each([
-    [false, false], [false, true], [true, false], [true, true],
-  ])("retains a confirmed repeated field (older failure first %s, same-value-only update %s)", async (olderFirst, sameOnly) => {
-    const release = heldUpdates();
-    const { result } = renderHook(() => useNotes("user-1"));
-    let a!: Promise<boolean>, b!: Promise<boolean>;
-    act(() => { a = result.current.updateNote("note-1", { title: "A" }); });
-    act(() => { b = result.current.updateNote("note-1", sameOnly ? { title: "A" } : { title: "A", markdown_body: "Body B" }); });
-    expect(release).toHaveLength(2);
-    const failure = { data: null, error: { message: "rejected" } };
-    const success = { data: [{ id: "note-1" }], error: null };
-    for (const i of olderFirst ? [0, 1] : [1, 0]) {
-      await act(async () => { release[i]!(i === 0 ? failure : success); await [a, b][i]; });
-    }
-    expect(await a).toBe(false);
-    expect(await b).toBe(true);
-    const expected = { title: "A", markdown_body: sameOnly ? "Body" : "Body B" };
-    expect(useAppStore.getState().notes[0]).toMatchObject(expected);
-    expect(useAppStore.getState().selectedNote).toMatchObject(expected);
+  it("sends a repeated value again when the save that first carried it is refused", async () => {
+    const saves = await editTwice({ title: "A" }, { title: "A" });
+    await answer(REJECTED);
+    await answer();
+    expect(await Promise.all(saves)).toEqual([false, true]);
+    expect(database.row("notes", "note-1")?.title).toBe("A");
   });
 
-  it("restores the older confirmed write when the newer write fails", async () => {
-    const release = heldUpdates();
-    const { result } = renderHook(() => useNotes("user-1"));
-    let a!: Promise<boolean>, b!: Promise<boolean>;
-    act(() => { a = result.current.updateNote("note-1", { title: "A" }); });
-    act(() => { b = result.current.updateNote("note-1", { title: "B" }); });
-    await act(async () => { release[0]!({ data: [{ id: "note-1" }], error: null }); await a; });
-    expect(useAppStore.getState().notes[0]?.title).toBe("B");
-    await act(async () => { release[1]!({ data: null, error: { message: "rejected" } }); await b; });
-    expect(useAppStore.getState().notes[0]?.title).toBe("A");
-    expect(useAppStore.getState().selectedNote?.title).toBe("A");
-  });
-
-  it("still rolls back a lone failed save", async () => {
-    const resolvers = heldUpdates();
-    const { result } = renderHook(() => useNotes("user-1"));
-    let a!: Promise<boolean>;
-    act(() => { a = result.current.updateNote("note-1", { title: "A" }); });
-    await act(async () => { resolvers[0]!({ data: null, error: { message: "boom" } }); await a; });
-    expect(useAppStore.getState().notes[0]?.title).toBe("Draft");
-    expect(useAppStore.getState().selectedNote?.title).toBe("Draft");
-  });
-
-  it("ignores an older confirmed row that arrives after the newer one (#1051)", async () => {
-    const resolvers = heldUpdates();
-    const { result } = renderHook(() => usePapers("user-1"));
-    let a!: Promise<boolean>;
-    let b!: Promise<boolean>;
-    act(() => { a = result.current.updatePaper("paper-1", { title: "A" }); });
-    act(() => { b = result.current.updatePaper("paper-1", { title: "B" }); });
-    const row = (title: string, updated_at: string) => ({ data: { ...paper, title, updated_at }, error: null });
-    await act(async () => { resolvers[1]!(row("B", "2026-12-02T00:00:02Z")); await b; });
-    await act(async () => { resolvers[0]!(row("A", "2026-12-02T00:00:01Z")); await a; });
-    expect(useAppStore.getState().papers[0]?.title).toBe("B");
-    expect(useAppStore.getState().selectedPaper?.title).toBe("B");
+  it("goes back to the older saved write when the newer one is refused", async () => {
+    await editTwice({ title: "A" }, { title: "B" });
+    await answer();
+    for (const row of shown()) expect(row?.title).toBe("B");
+    await answer(REJECTED);
+    for (const row of shown()) expect(row?.title).toBe("A");
   });
 
   it("restores the cleared selection when its delete is rejected, unless the user picked another (#1079)", async () => {
@@ -201,20 +153,22 @@ describe("Today completion receipts", () => {
     useTodayPlanStore.getState().pin(task.id);
     useAppStore.setState({ tasks: [task], tasksLoading: false, selectedTask: task });
   }
+  const start = () => { startPlan(); useStored({ tasks: [task] }); };
   const history = () => resolveCompletedToday(useAppStore.getState().tasks, useTodayPlanStore.getState());
 
   it("does not credit a Monday completion whose successful reply arrives Tuesday", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(new Date(2026, 5, 8, 23, 59));
-      startPlan();
-      const release = heldUpdates();
+      start();
+      useTodayPlanStore.getState().pin(task.id);
       const { result } = renderHook(() => useTasks("user-1", { owner: false }));
       let completion!: Promise<boolean>;
-      act(() => { completion = result.current.completeTask(task.id); });
+      await act(async () => { completion = result.current.completeTask(task.id); });
       expect(useAppStore.getState().tasks[0]?.completed).toBe(true);
       vi.setSystemTime(new Date(2026, 5, 9, 8));
-      await act(async () => { release[0]!({ data: [{ id: task.id }], error: null }); expect(await completion).toBe(true); });
+      await answer();
+      expect(await completion).toBe(true);
       expect(useAppStore.getState().tasks[0]?.completed).toBe(true);
       expect(history()).toEqual([]);
       useTodayPlanStore.getState().setOwner(undefined);
@@ -225,22 +179,18 @@ describe("Today completion receipts", () => {
     }
   });
 
-  it("keeps the new completion receipt when an older Reopen success arrives last", async () => {
-    startPlan();
+  it("ends with a completion receipt when a task is reopened and completed again", async () => {
+    start();
     const initial = { ...task, completed: true };
+    Object.assign(database.row("tasks", task.id)!, { completed: true });
     useAppStore.setState({ tasks: [initial], selectedTask: initial });
     useTodayPlanStore.getState().recordCompletion(initial, true, todayKey());
-    expect(history().map(({ id }) => id)).toEqual([task.id]);
-    const release = heldUpdates();
     const { result } = renderHook(() => useTasks("user-1", { owner: false }));
-    let reopen!: Promise<boolean>, complete!: Promise<boolean>;
-    act(() => { reopen = result.current.completeTask(task.id); });
-    expect(useAppStore.getState().tasks[0]?.completed).toBe(false);
-    act(() => { complete = result.current.completeTask(task.id); });
-    expect(release).toHaveLength(2);
-    const success = { data: [{ id: task.id }], error: null };
-    await act(async () => { release[1]!(success); expect(await complete).toBe(true); });
-    await act(async () => { release[0]!(success); expect(await reopen).toBe(true); });
+    let saves!: Promise<boolean>[];
+    await act(async () => { saves = [result.current.completeTask(task.id), result.current.completeTask(task.id)]; });
+    await answer();
+    await answer();
+    expect(await Promise.all(saves)).toEqual([true, true]);
     expect(useAppStore.getState().tasks[0]?.completed).toBe(true);
     expect(history().map(({ id }) => id)).toEqual([task.id]);
     useTodayPlanStore.getState().setOwner(undefined);

@@ -152,30 +152,34 @@ describe("evidence clip persistence", () => {
   it("retries the body and new paper relation together after a rejected note update", async () => {
     const clip = "> Original finding";
     const pendingClips = { current: [{ noteId: savedNote.id, paperId: libraryPaper.id, clip }] };
-    const updateNote = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const storeNote = vi.fn().mockResolvedValueOnce({ status: "failed", error: {} })
+      .mockImplementationOnce(async (_id: string, changes: Partial<Note>) => ({ status: "saved", row: { ...savedNote, ...changes } }));
     const setSaveState = vi.fn();
     const { result } = renderHook(() => useEditorActions({
       content: "Draft\n\n" + clip,
       title: savedNote.title,
-      previewRef: { current: null },
+      baseRef: { current: { content: savedNote.markdown_body, title: savedNote.title ?? "" } },
       selectedNote: savedNote,
       userId: savedNote.user_id,
       pendingClips,
-      updateNote,
+      saveNote: storeNote,
       setSaveState,
+      setContent: vi.fn(),
+      setTitle: vi.fn(),
+      createNote: vi.fn(),
     }));
 
     await act(result.current.saveNote);
-    expect(updateNote).toHaveBeenCalledTimes(1);
-    expect(updateNote).toHaveBeenLastCalledWith(savedNote.id, expect.objectContaining({
+    expect(storeNote).toHaveBeenCalledTimes(1);
+    expect(storeNote.mock.calls[0]!.slice(0, 2)).toEqual([savedNote.id, expect.objectContaining({
       markdown_body: "Draft\n\n" + clip,
       linked_entity_ids: ["idea-keep", libraryPaper.id],
-    }));
+    })]);
     expect(setSaveState).toHaveBeenLastCalledWith("error");
     expect(pendingClips.current).toHaveLength(1);
 
     await act(result.current.saveNote);
-    expect(updateNote.mock.calls[1]).toEqual(updateNote.mock.calls[0]);
+    expect(storeNote.mock.calls[1]!.slice(0, 2)).toEqual(storeNote.mock.calls[0]!.slice(0, 2));
     expect(setSaveState).toHaveBeenLastCalledWith("saved");
     expect(pendingClips.current).toHaveLength(0);
   });
