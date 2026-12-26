@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseBibTeX, parseBibTeXWithWarnings, BibTeXEntry } from "../../utils/bibtexParser";
+import { parseBibTeX, parseBibTeXWithWarnings } from "../../utils/bibtexParser";
 
 describe("parseBibTeX", () => {
   it("should parse a simple article entry", () => {

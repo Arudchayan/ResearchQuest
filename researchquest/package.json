@@ -45,7 +45,9 @@
     "check:openapi-drift": "deno run --no-lock --allow-read ../supabase/functions/api/check_openapi_drift.ts",
     "test:e2e:ui": "playwright test --ui",
     "test:first-run": "playwright test -c playwright.first-run.config.ts",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.e2e.json",
+    "check:ratchets": "node scripts/check-ratchets.mjs",
+    "check": "pnpm run lint && pnpm run typecheck && pnpm run check:ratchets && pnpm run check:design-tokens && pnpm run test:run",
     "typecheck:strict": "tsc -p tsconfig.strict.json --noEmit"
   },
   "dependencies": {

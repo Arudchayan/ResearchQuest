@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AddPaperView } from '../../components/entities/AddPaperView'
-import type { CrossrefPaper } from '../../types/database'
 import { useAppStore } from '../../store/appStore'
 import { TooltipProvider } from '../../components/ui/tooltip'
 
