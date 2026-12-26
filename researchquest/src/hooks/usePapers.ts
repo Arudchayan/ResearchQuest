@@ -33,6 +33,7 @@ import {
 import { isMissingColumn } from "../store/topicKindStore";
 import { logger } from "../utils/logger";
 import { useAppStore } from "../store/appStore";
+import { captureCreateOwnerLifetime } from "../lib/createOwnerLifetime";
 import { completeOnboardingCreate } from "../store/onboardingTipsStore";
 import {
   useEntityCrud,
@@ -410,9 +411,11 @@ async function recoverBatch(
   payloads: PaperInsertPayload[],
   badRow: boolean,
   userId: string,
+  isCurrent: () => boolean,
 ): Promise<Paper[]> {
   const saved: Paper[] = [];
   const ids = payloads.flatMap((payload) => payload.id ?? []);
+  if (!isCurrent()) return saved;
   if (ids.length > 0) {
     const found = await supabase
       .from("papers")
@@ -423,8 +426,9 @@ async function recoverBatch(
   }
   if (!badRow) return saved;
   for (const payload of payloads) {
+    if (!isCurrent()) return saved;
     if (saved.some((paper) => paper.id === payload.id)) continue;
-    const { data } = await insertPaper(payload);
+    const { data } = await insertPaper(payload, isCurrent);
     if (data) saved.push(data as Paper);
   }
   return saved;
@@ -437,20 +441,21 @@ async function recoverBatch(
 async function writePaperRows<R extends { error: { code?: string } | null }>(
   rows: PaperInsertPayload[],
   write: (rows: PaperInsertPayload[]) => PromiseLike<R>,
+  isCurrent: () => boolean = () => true,
 ): Promise<R> {
   const result = await write(rows);
-  if (!isMissingColumn(result.error)) return result;
+  if (!isCurrent() || !isMissingColumn(result.error)) return result;
   const stripped = rows.map(withoutLaterColumns);
   if (!stripped.some(Boolean)) return result;
   const retried = await write(stripped.map((item, i) => item?.row ?? rows[i]!));
-  if (!retried.error && stripped.some((item) => item?.lost)) {
+  if (isCurrent() && !retried.error && stripped.some((item) => item?.lost)) {
     toast.warning(`Saved without some details. ${PAPER_DETAILS_UNAVAILABLE}`);
   }
   return retried;
 }
 
-const insertPaper = (payload: PaperInsertPayload) =>
-  writePaperRows([payload], ([row]) => supabase.from("papers").insert(row!).select().single());
+const insertPaper = (payload: PaperInsertPayload, isCurrent: () => boolean) =>
+  writePaperRows([payload], ([row]) => supabase.from("papers").insert(row!).select().single(), isCurrent);
 
 /** `silent`: the caller reports the outcome itself (a change to many papers). */
 export interface PaperUpdateOptions {
@@ -464,6 +469,7 @@ const queueUndoPositions = new WeakMap<Paper, ReadingQueuePosition>();
 export function usePapers(userId: string | undefined) {
   const ownerRef = useRef(userId);
   ownerRef.current = userId;
+  const observedOwner = useAppStore.getState().user?.id;
 
   const crud = useEntityCrud<Paper, PaperDraft, PaperUpdateOptions>({
     userId,
@@ -519,13 +525,14 @@ export function usePapers(userId: string | undefined) {
       }
       return cleaned.payload;
     },
-    insert: async (payload) => {
+    insert: async (payload, isCurrent) => {
       const doi =
         typeof payload.doi === "string" && payload.doi.trim()
           ? normalizeDoi(payload.doi)
           : undefined;
       if (doi && userId) {
         const existingDois = await fetchExistingDois([doi], userId);
+        if (!isCurrent()) return { data: null, error: null };
         if (existingDois.has(doi)) {
           return {
             data: null,
@@ -533,7 +540,8 @@ export function usePapers(userId: string | undefined) {
           };
         }
       }
-      const res = await insertPaper(payload as PaperInsertPayload);
+      if (!isCurrent()) return { data: null, error: null };
+      const res = await insertPaper(payload as PaperInsertPayload, isCurrent);
       return { data: res.data ?? null, error: res.error };
     },
     update: async (id, payload) => {
@@ -707,188 +715,207 @@ export function usePapers(userId: string | undefined) {
         return [];
       }
 
-      const validPapers: PaperInsertPayload[] = [];
-      let skippedCount = 0;
-      let urlDroppedCount = 0;
+      const lifetime = captureCreateOwnerLifetime(userId, observedOwner);
+      const isCurrent = () => lifetime.isCurrent() && ownerRef.current === userId;
+      try {
+        if (!isCurrent()) return [];
+        const validPapers: PaperInsertPayload[] = [];
+        let skippedCount = 0;
+        let urlDroppedCount = 0;
 
-      const inputIndex = new Map<PaperInsertPayload, number>();
-      const report = (payload: PaperInsertPayload, result: PaperRowResult) =>
-        onRow?.(inputIndex.get(payload)!, result);
+        const inputIndex = new Map<PaperInsertPayload, number>();
+        const report = (payload: PaperInsertPayload, result: PaperRowResult) =>
+          onRow?.(inputIndex.get(payload)!, result);
 
-      for (const [index, paperData] of papersData.entries()) {
-        const cleaned = cleanPaperDraft(paperData, userId);
-        if (!cleaned.ok) {
-          skippedCount++;
-          onRow?.(index, { outcome: "invalid" });
-          continue;
-        }
-        if (cleaned.urlDropped) urlDroppedCount++;
-        const payload = ids?.[index]
-          ? { ...cleaned.payload, id: ids[index] }
-          : cleaned.payload;
-        inputIndex.set(payload, index);
-        validPapers.push(payload);
-      }
-
-      if (validPapers.length === 0) {
-        return [];
-      }
-
-      // ARU-657: server-side DOI dedupe for the batch path — drop entries
-      // already in the user's library AND collapse duplicates within the
-      // batch itself (first occurrence wins).
-      const seenInBatch = new Set<string>();
-      const doiCandidates = new Set<string>();
-      for (const paper of validPapers) {
-        if (!paper.doi) continue;
-        const normalized = normalizeDoi(paper.doi);
-        if (seenInBatch.has(normalized)) continue;
-        seenInBatch.add(normalized);
-        doiCandidates.add(normalized);
-      }
-
-      const existingDois =
-        doiCandidates.size > 0
-          ? await fetchExistingDois([...doiCandidates], userId)
-          : new Set<string>();
-
-      // Skip reporting merges into the single post-insert toast below so a
-      // later DB error never pairs with an earlier warning.
-      let duplicateCount = 0;
-      if (existingDois.size > 0 || seenInBatch.size > 0) {
-        const deduped: PaperInsertPayload[] = [];
-        const seenFinal = new Set<string>();
-        for (const paper of validPapers) {
-          const normalized = paper.doi ? normalizeDoi(paper.doi) : null;
-          if (
-            normalized &&
-            (seenFinal.has(normalized) || existingDois.has(normalized))
-          ) {
-            duplicateCount++;
-            report(paper, {
-              outcome: "existing",
-              paperId: findLibraryPaperByDoi(useAppStore.getState().papers, normalized)?.id,
-            });
+        for (const [index, paperData] of papersData.entries()) {
+          if (!isCurrent()) return [];
+          const cleaned = cleanPaperDraft(paperData, userId);
+          if (!cleaned.ok) {
+            skippedCount++;
+            onRow?.(index, { outcome: "invalid" });
             continue;
           }
-          if (normalized) seenFinal.add(normalized);
-          deduped.push(paper);
+          if (cleaned.urlDropped) urlDroppedCount++;
+          const payload = ids?.[index]
+            ? { ...cleaned.payload, id: ids[index] }
+            : cleaned.payload;
+          inputIndex.set(payload, index);
+          validPapers.push(payload);
         }
 
-        if (deduped.length === 0) {
-          toast.warning("All papers are already in your library");
+        if (validPapers.length === 0) {
           return [];
         }
-        validPapers.length = 0;
-        validPapers.push(...deduped);
-      }
 
-      // Batch insert using Supabase
-      const batch = await writePaperRows(validPapers, (rows) =>
-        supabase.from("papers").insert(rows).select(),
-      );
-      const createError = batch.error;
-      let data = (batch.data ?? []) as Paper[];
-
-      if (createError) {
-        logger.error("Failed to insert papers batch", createError);
-        data = await recoverBatch(validPapers, /^2[23]/.test(createError.code ?? ""), userId);
-      }
-
-      let failedCount = 0;
-      for (const [position, payload] of validPapers.entries()) {
-        // Rows come back in insert order; an assigned id settles it after a recovery.
-        const saved = payload.id
-          ? (data.find((paper) => paper.id === payload.id) ??
-            (createError ? undefined : data[position]))
-          : data[position];
-        if (!saved) failedCount++;
-        report(payload, saved ? { outcome: "imported", paperId: saved.id } : { outcome: "failed" });
-      }
-
-      if (createError && data.length === 0) {
-        const errorMessage =
-          createError.message ||
-          (createError.code
-            ? `Error ${createError.code}`
-            : "Unknown database error");
-        setError(`Failed to batch create papers: ${errorMessage}`);
-        toast.error(`Failed to batch create papers: ${errorMessage}`);
-        return [];
-      }
-
-      // Single merged toast: saved count plus every skip kind (invalid
-      // entries, dropped unsafe source links, duplicates). No warning fires
-      // on the DB-error path above.
-      if (skippedCount > 0 || urlDroppedCount > 0 || duplicateCount > 0 || (createError && failedCount > 0)) {
-        const parts: string[] = [];
-        if (skippedCount > 0) parts.push(`${skippedCount} invalid skipped`);
-        if (urlDroppedCount > 0) {
-          parts.push(
-            `${urlDroppedCount} source link(s) skipped (unsafe URL)`,
-          );
+        // ARU-657: server-side DOI dedupe for the batch path — drop entries
+        // already in the user's library AND collapse duplicates within the
+        // batch itself (first occurrence wins).
+        const seenInBatch = new Set<string>();
+        const doiCandidates = new Set<string>();
+        for (const paper of validPapers) {
+          if (!paper.doi) continue;
+          const normalized = normalizeDoi(paper.doi);
+          if (seenInBatch.has(normalized)) continue;
+          seenInBatch.add(normalized);
+          doiCandidates.add(normalized);
         }
-        if (duplicateCount > 0) {
-          parts.push(
-            `${duplicateCount} duplicate${duplicateCount === 1 ? "" : "s"} skipped`,
-          );
-        }
-        if (createError && failedCount > 0) parts.push(`${failedCount} failed`);
-        const noun = data.length === 1 ? "paper" : "papers";
-        toast.warning(`Saved ${data.length} ${noun}; ${parts.join("; ")}.`);
-      } else {
-        toast.success(`Successfully added ${data.length} papers`);
-      }
 
-      // Realtime may have inserted these rows before the create response resolves.
-      setItems(
-        sortByUpdatedAt(
-          dedupeById([...data, ...useAppStore.getState().papers]),
-        ),
-      );
+        const existingDois =
+          doiCandidates.size > 0
+            ? await fetchExistingDois([...doiCandidates], userId)
+            : new Set<string>();
+        if (!isCurrent()) return [];
 
-      // Award XP: run per-paper awards concurrently, notify once with the
-      // aggregated result so bulk imports don't stack a toast per paper.
-      void Promise.all(
-        data.map(() =>
-          awardXP(userId, XP_REWARDS.CREATE_PAPER, "create_paper").catch(
-            (e) => {
-              logger.error("Failed to award XP", e);
-              return null;
-            },
-          ),
-        ),
-      ).then((results) => {
-        const aggregated = results.reduce<GamificationResult | null>(
-          (acc, result) => {
-            if (!result) return acc;
-            if (!acc) {
-              return { ...result };
+        // Skip reporting merges into the single post-insert toast below so a
+        // later DB error never pairs with an earlier warning.
+        let duplicateCount = 0;
+        if (existingDois.size > 0 || seenInBatch.size > 0) {
+          const deduped: PaperInsertPayload[] = [];
+          const seenFinal = new Set<string>();
+          for (const paper of validPapers) {
+            if (!isCurrent()) return [];
+            const normalized = paper.doi ? normalizeDoi(paper.doi) : null;
+            if (
+              normalized &&
+              (seenFinal.has(normalized) || existingDois.has(normalized))
+            ) {
+              duplicateCount++;
+              report(paper, {
+                outcome: "existing",
+                paperId: findLibraryPaperByDoi(useAppStore.getState().papers, normalized)?.id,
+              });
+              continue;
             }
-            return {
-              xpEarned: acc.xpEarned + result.xpEarned,
-              level: Math.max(acc.level, result.level),
-              leveledUp: acc.leveledUp || result.leveledUp,
-              streak: Math.max(acc.streak, result.streak),
-              achievementsEarned: [
-                ...acc.achievementsEarned,
-                ...result.achievementsEarned,
-              ],
-            };
-          },
-          null,
+            if (normalized) seenFinal.add(normalized);
+            deduped.push(paper);
+          }
+
+          if (!isCurrent()) return [];
+          if (deduped.length === 0) {
+            toast.warning("All papers are already in your library");
+            return [];
+          }
+          validPapers.length = 0;
+          validPapers.push(...deduped);
+        }
+
+        // Batch insert using Supabase
+        if (!isCurrent()) return [];
+        const batch = await writePaperRows(validPapers, (rows) =>
+          supabase.from("papers").insert(rows).select(), isCurrent,
         );
-        notifyGamificationResult(aggregated);
-      });
-      void Promise.all(
-        data.map((paper) => createReadingTaskForPaper(userId, paper)),
-      );
+        if (!isCurrent()) return [];
+        const createError = batch.error;
+        let data = (batch.data ?? []) as Paper[];
 
-      completeOnboardingCreate("papers");
+        if (createError) {
+          logger.error("Failed to insert papers batch", createError);
+          data = await recoverBatch(validPapers, /^2[23]/.test(createError.code ?? ""), userId, isCurrent);
+          if (!isCurrent()) return [];
+        }
 
-      return data as Paper[];
+        let failedCount = 0;
+        for (const [position, payload] of validPapers.entries()) {
+          if (!isCurrent()) return [];
+          // Rows come back in insert order; an assigned id settles it after a recovery.
+          const saved = payload.id
+            ? (data.find((paper) => paper.id === payload.id) ??
+              (createError ? undefined : data[position]))
+            : data[position];
+          if (!saved) failedCount++;
+          report(payload, saved ? { outcome: "imported", paperId: saved.id } : { outcome: "failed" });
+        }
+
+        if (!isCurrent()) return [];
+        if (createError && data.length === 0) {
+          const errorMessage =
+            createError.message ||
+            (createError.code
+              ? `Error ${createError.code}`
+              : "Unknown database error");
+          setError(`Failed to batch create papers: ${errorMessage}`);
+          toast.error(`Failed to batch create papers: ${errorMessage}`);
+          return [];
+        }
+
+        // Single merged toast: saved count plus every skip kind (invalid
+        // entries, dropped unsafe source links, duplicates). No warning fires
+        // on the DB-error path above.
+        if (skippedCount > 0 || urlDroppedCount > 0 || duplicateCount > 0 || (createError && failedCount > 0)) {
+          const parts: string[] = [];
+          if (skippedCount > 0) parts.push(`${skippedCount} invalid skipped`);
+          if (urlDroppedCount > 0) {
+            parts.push(
+              `${urlDroppedCount} source link(s) skipped (unsafe URL)`,
+            );
+          }
+          if (duplicateCount > 0) {
+            parts.push(
+              `${duplicateCount} duplicate${duplicateCount === 1 ? "" : "s"} skipped`,
+            );
+          }
+          if (createError && failedCount > 0) parts.push(`${failedCount} failed`);
+          const noun = data.length === 1 ? "paper" : "papers";
+          toast.warning(`Saved ${data.length} ${noun}; ${parts.join("; ")}.`);
+        } else {
+          toast.success(`Successfully added ${data.length} papers`);
+        }
+
+        // Realtime may have inserted these rows before the create response resolves.
+        setItems(
+          sortByUpdatedAt(
+            dedupeById([...data, ...useAppStore.getState().papers]),
+          ),
+        );
+
+        // Award XP: run per-paper awards concurrently, notify once with the
+        // aggregated result so bulk imports don't stack a toast per paper.
+        void Promise.all(
+          data.map(() =>
+            awardXP(userId, XP_REWARDS.CREATE_PAPER, "create_paper").catch(
+              (e) => {
+                logger.error("Failed to award XP", e);
+                return null;
+              },
+            ),
+          ),
+        ).then((results) => {
+          const aggregated = results.reduce<GamificationResult | null>(
+            (acc, result) => {
+              if (!result) return acc;
+              if (!acc) {
+                return { ...result };
+              }
+              return {
+                xpEarned: acc.xpEarned + result.xpEarned,
+                level: Math.max(acc.level, result.level),
+                leveledUp: acc.leveledUp || result.leveledUp,
+                streak: Math.max(acc.streak, result.streak),
+                achievementsEarned: [
+                  ...acc.achievementsEarned,
+                  ...result.achievementsEarned,
+                ],
+              };
+            },
+            null,
+          );
+          notifyGamificationResult(aggregated);
+        });
+        void Promise.all(
+          data.map((paper) => createReadingTaskForPaper(userId, paper)),
+        );
+
+        completeOnboardingCreate("papers");
+
+        return data as Paper[];
+      } catch (error) {
+        if (!isCurrent()) return [];
+        throw error;
+      } finally {
+        lifetime.dispose();
+      }
     },
-    [userId, setError, setItems],
+    [userId, observedOwner, setError, setItems],
   );
 
   const removePaper = crud.delete;

@@ -5,7 +5,8 @@ import { NotesView } from "../../components/notes/NotesView";
 import { useNoteCompose } from "../../components/notes/useNoteCompose";
 import type { Note } from "../../types/database";
 
-const { createNote, setSelectedNote, navigateToView } = vi.hoisted(() => ({
+const { createNote, setSelectedNote, navigateToView, owner } = vi.hoisted(() => ({
+  owner: { id: "u1" },
   createNote: vi.fn(),
   setSelectedNote: vi.fn(),
   navigateToView: vi.fn(),
@@ -26,10 +27,10 @@ vi.mock("../../hooks/useNotes", () => ({
 }));
 vi.mock("../../lib/softNavigation", () => ({ navigateToView, subscribeSoftNavigation: () => () => {} }));
 vi.mock("../../store/appStore", () => {
-  const state = { notes: [], selectedNote: null, setSelectedNote, user: { id: "u1" }, notesLoading: false };
-  const useAppStore = () => state;
-  // @ts-expect-error - mock injection
-  useAppStore.getState = () => state;
+  const state = { notes: [], selectedNote: null, setSelectedNote, user: owner, notesLoading: false };
+  const useAppStore = Object.assign((selector: (snapshot: typeof state) => unknown) => selector(state), {
+    getState: () => state, subscribe: () => () => {},
+  });
   return { useAppStore };
 });
 vi.mock("../../components/editor/MarkdownEditor", () => ({
@@ -47,6 +48,7 @@ const created: Note = {
 
 describe("NotesView blank compose (#1138)", () => {
   beforeEach(() => {
+    owner.id = "u1";
     vi.clearAllMocks();
     localStorage.clear();
     window.history.replaceState(null, "", "/notes");
@@ -159,8 +161,10 @@ describe("stored new-note draft (#1138)", () => {
     confirm: vi.fn(async () => true), createNote, setSelectedNote: vi.fn(), openNote: vi.fn(),
     onDiscarded: vi.fn(), selectedNoteId: undefined,
   };
-  const mount = (userId = "user-a") =>
-    renderHook((props) => useNoteCompose({ ...options, userId: props.userId }), { initialProps: { userId } });
+  const mount = (userId = "user-a") => {
+    owner.id = userId;
+    return renderHook((props) => useNoteCompose({ ...options, userId: props.userId }), { initialProps: { userId } });
+  };
   const type = async (result: ReturnType<typeof mount>["result"]) => {
     await act(async () => { await result.current.startBlank(); });
     act(() => { result.current.setCompose({ ...result.current.compose!, body: "typed" }); });
