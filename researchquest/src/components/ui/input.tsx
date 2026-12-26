@@ -36,7 +36,7 @@ Select.displayName = "Select"
 const Checkbox = React.forwardRef<HTMLInputElement, React.ComponentPropsWithoutRef<"input">>(
   ({ className, children, ...props }, ref) => (
     <label className={cn(children ? "control-size gap-2 text-small" : "control-square justify-center", "inline-flex cursor-pointer items-center", className)}>
-      <input ref={ref} type="checkbox" className="size-4 shrink-0 cursor-pointer accent-primary-500 disabled:cursor-not-allowed" {...props} />
+      <input ref={ref} type="checkbox" className="relative z-1 size-4 shrink-0 cursor-pointer accent-primary-500 disabled:cursor-not-allowed" {...props} />
       {children}
     </label>
   )

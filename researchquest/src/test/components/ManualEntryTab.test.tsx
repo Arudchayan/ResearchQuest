@@ -6,7 +6,7 @@ import { AddPaperView } from "../../components/entities/AddPaperView";
 import { useAppStore } from "../../store/appStore";
 import { TooltipProvider } from "../../components/ui/tooltip";
 
-function renderTab(errors: any = {}) {
+function renderTab(errors: any = {}, values: { manualTitle?: string } = {}) {
   return render(
     <ManualEntryTab
       manualTitle=""
@@ -28,6 +28,7 @@ function renderTab(errors: any = {}) {
       onAdd={vi.fn()}
       loading={false}
       errors={errors}
+      {...values}
       clearFieldError={vi.fn()}
     />,
   );
@@ -54,17 +55,17 @@ function renderView(overrides: {
 }
 
 async function goManual() {
-  await userEvent.click(screen.getByRole("tab", { name: "Manual Entry" }));
+  await userEvent.click(screen.getByRole("tab", { name: "By hand" }));
 }
 
 async function fillTitle(title: string) {
-  await userEvent.type(screen.getByPlaceholderText(/enter paper title/i), title);
+  await userEvent.type(screen.getByLabelText(/^title/i), title);
 }
 
 describe("ManualEntryTab presentational", () => {
   it("enforces UI character bounds on every field", () => {
     renderTab();
-    expect(screen.getByPlaceholderText(/enter paper title/i)).toHaveAttribute(
+    expect(screen.getByLabelText(/^title/i)).toHaveAttribute(
       "maxLength",
       "255",
     );
@@ -72,7 +73,7 @@ describe("ManualEntryTab presentational", () => {
       screen.getByPlaceholderText(/Doe, John; Smith, Jane/i),
     ).toHaveAttribute("maxLength", "255");
     expect(
-      screen.getByPlaceholderText(/10\.1038\/nature12373/i),
+      screen.getByLabelText(/^doi/i),
     ).toHaveAttribute("maxLength", "500");
     expect(
       screen.getByPlaceholderText(/https:\/\/example\.com\/paper/i),
@@ -82,18 +83,17 @@ describe("ManualEntryTab presentational", () => {
     expect(screen.getByLabelText("Abstract")).toHaveAttribute("maxLength", "5000");
   });
 
-  it("renders aria-live character counters", () => {
-    renderTab();
-    const counters = screen.getAllByText(/^\d+\/(255|500)$/);
-    expect(counters.length).toBeGreaterThanOrEqual(4);
-    for (const counter of counters) {
-      expect(counter).toHaveAttribute("aria-live", "polite");
-    }
+  it("says how much room is left only when a field is nearly full", () => {
+    const { unmount } = renderTab({}, { manualTitle: "x".repeat(200) });
+    expect(screen.queryByText(/characters/)).not.toBeInTheDocument();
+    unmount();
+    renderTab({}, { manualTitle: "x".repeat(240) });
+    expect(screen.getByLabelText(/^title/i)).toHaveAccessibleDescription("240 of 255 characters");
   });
 
   it("marks invalid fields with aria-invalid and describedby errors", () => {
     renderTab({ title: "Title is required", doi: "Bad DOI", year: "Bad year" });
-    const title = screen.getByPlaceholderText(/enter paper title/i);
+    const title = screen.getByLabelText(/^title/i);
     expect(title).toHaveAttribute("aria-invalid", "true");
     expect(title.getAttribute("aria-describedby")).toContain(
       "manual-title-error",
@@ -116,7 +116,7 @@ describe("Manual entry validation (AddPaperView)", () => {
     await goManual();
     await fillTitle("Junk DOI Paper");
     await userEvent.type(
-      screen.getByPlaceholderText(/10\.1038\/nature12373/i),
+      screen.getByLabelText(/^doi/i),
       "not-a-doi",
     );
     await userEvent.click(screen.getByRole("button", { name: /add paper/i }));
@@ -136,7 +136,7 @@ describe("Manual entry validation (AddPaperView)", () => {
     await goManual();
     await fillTitle("Trailing Punct Paper");
     await userEvent.type(
-      screen.getByPlaceholderText(/10\.1038\/nature12373/i),
+      screen.getByLabelText(/^doi/i),
       "10.1234/abc.",
     );
     await userEvent.click(screen.getByRole("button", { name: /add paper/i }));
@@ -228,7 +228,7 @@ describe("Manual entry validation (AddPaperView)", () => {
       expect(screen.getByText("Title is required")).toBeInTheDocument();
     });
     await userEvent.type(
-      screen.getByPlaceholderText(/enter paper title/i),
+      screen.getByLabelText(/^title/i),
       "Now titled",
     );
     await waitFor(() => {

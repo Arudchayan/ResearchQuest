@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { PaperDetailView } from "../../components/entities/PaperDetailView";
+import { PaperInspector } from "../../components/papers/PaperInspector";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import { useAppStore } from "../../store/appStore";
 import type { Paper } from "../../types/database";
@@ -28,11 +28,11 @@ const paper: Paper = {
   updated_at: "2023-01-01T00:00:00Z",
 };
 
-describe("PaperDetailView edit drafts and authors", () => {
+describe("PaperInspector edit drafts and authors", () => {
   const onUpdate = vi.fn();
   const ui = (p: Paper) => (
     <TooltipProvider>
-      <PaperDetailView paper={p} onUpdate={onUpdate} />
+      <PaperInspector paper={p} onUpdate={onUpdate} />
     </TooltipProvider>
   );
 
@@ -48,7 +48,7 @@ describe("PaperDetailView edit drafts and authors", () => {
     expect((screen.getByLabelText("Authors") as HTMLInputElement).value).toBe(
       "Doe, John; García, Ana",
     );
-    fireEvent.change(screen.getByRole("textbox", { name: "Paper title" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
       target: { value: "Retitled" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -72,10 +72,10 @@ describe("PaperDetailView edit drafts and authors", () => {
   it("keeps the draft and does not revert a concurrent status change", async () => {
     const { rerender } = render(ui(paper));
     fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
-    fireEvent.change(screen.getByPlaceholderText("Enter or paste the paper's abstract..."), { target: { value: "Draft abstract" } });
+    fireEvent.change(screen.getByLabelText("Abstract"), { target: { value: "Draft abstract" } });
 
     rerender(ui({ ...paper, status: "Read", authors: [...paper.authors] }));
-    expect((screen.getByPlaceholderText("Enter or paste the paper's abstract...") as HTMLTextAreaElement).value).toBe(
+    expect((screen.getByLabelText("Abstract") as HTMLTextAreaElement).value).toBe(
       "Draft abstract",
     );
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -87,7 +87,7 @@ describe("PaperDetailView edit drafts and authors", () => {
     const saved = { ...paper, doi: "10.1234/old", source_url: "https://example.com/old" };
     const { rerender } = render(ui(saved));
     fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
-    fireEvent.change(screen.getByPlaceholderText("Enter or paste the paper's abstract..."), { target: { value: "Edited abstract" } });
+    fireEvent.change(screen.getByLabelText("Abstract"), { target: { value: "Edited abstract" } });
     rerender(ui({ ...saved, title: "New title", doi: "10.1234/new", source_url: "https://example.com/new" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -121,17 +121,17 @@ describe("PaperDetailView edit drafts and authors", () => {
     onUpdate.mockImplementationOnce(() => new Promise<boolean>(resolve => { finish = resolve; }));
     const { rerender } = render(ui(paper));
     fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Paper title" }), { target: { value: "First saved title" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "First saved title" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(onUpdate).toHaveBeenCalledExactlyOnceWith("p1", { title: "First saved title" });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
-    fireEvent.change(screen.getByPlaceholderText("Enter or paste the paper's abstract..."), { target: { value: "New unsaved abstract" } });
+    fireEvent.change(screen.getByLabelText("Abstract"), { target: { value: "New unsaved abstract" } });
 
     rerender(ui({ ...paper, title: "First saved title" }));
     await act(async () => { finish(true); });
     expect(screen.getByRole("button", { name: "Save changes" })).toBeVisible();
-    expect(screen.getByPlaceholderText("Enter or paste the paper's abstract...")).toHaveValue("New unsaved abstract");
+    expect(screen.getByLabelText("Abstract")).toHaveValue("New unsaved abstract");
   });
 
 });

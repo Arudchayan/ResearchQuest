@@ -78,6 +78,7 @@ export interface ToolbarProps {
  */
 export function Toolbar({ noun, search, filters, active = [], onClearFilters, sort, children }: ToolbarProps) {
   const [open, setOpen] = React.useState(false);
+  const filterButton = React.useRef<HTMLButtonElement>(null);
   const sortSelect = (className?: string) =>
     sort && (
       <Select aria-label={`Sort ${noun}`} value={sort.value} onChange={(event) => sort.onChange(event.target.value)} className={className}>
@@ -96,6 +97,7 @@ export function Toolbar({ noun, search, filters, active = [], onClearFilters, so
             <div className="relative">
               <Dialog.Trigger asChild>
                 <Button
+                  ref={filterButton}
                   type="button"
                   variant="outline"
                   className="max-md:px-2"
@@ -141,7 +143,11 @@ export function Toolbar({ noun, search, filters, active = [], onClearFilters, so
               <button
                 type="button"
                 aria-label={`Remove filter: ${filter.label}`}
-                onClick={filter.onRemove}
+                onClick={() => {
+                  // This button is about to go; the one that sets filters stays.
+                  filterButton.current?.focus();
+                  filter.onRemove();
+                }}
                 className="inline-flex min-h-6 max-w-full items-center gap-1 rounded-control bg-primary-50 px-2 text-caption hover:text-primary-500 pointer-coarse:min-h-11"
               >
                 <span className="truncate">{filter.label}</span>

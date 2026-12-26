@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { PaperDetailView } from "../../components/entities/PaperDetailView";
+import { PaperInspector } from "../../components/papers/PaperInspector";
 import type { Paper } from "../../types/database";
 import { TooltipProvider } from "../../components/ui/tooltip";
 
@@ -58,7 +58,7 @@ vi.mock("../../hooks/useTopics", () => ({
   }),
 }));
 
-describe("PaperDetailView Actions", () => {
+describe("PaperInspector Actions", () => {
   const mockPaper: Paper = {
     id: "paper1",
     user_id: "user1",
@@ -88,17 +88,17 @@ describe("PaperDetailView Actions", () => {
     mockOnUpdate.mockResolvedValue(true);
     render(
       <TooltipProvider>
-        <PaperDetailView paper={mockPaper} onUpdate={mockOnUpdate} onDelete={mockOnDelete} />
+        <PaperInspector paper={mockPaper} onUpdate={mockOnUpdate} onDelete={mockOnDelete} />
       </TooltipProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
     const isClear = action === "clear";
     if (isClear) {
-      fireEvent.change(screen.getByPlaceholderText("Enter or paste the paper's abstract..."), {
+      fireEvent.change(screen.getByLabelText("Abstract"), {
         target: { value: "" },
       });
     } else {
-      fireEvent.change(screen.getByRole("textbox", { name: "Paper title" }), {
+      fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
         target: { value: "Renamed" },
       });
     }
@@ -115,7 +115,7 @@ describe("PaperDetailView Actions", () => {
   it("should render the Create Linked Note button", () => {
     render(
       <TooltipProvider delayDuration={0}>
-        <PaperDetailView
+        <PaperInspector
           paper={mockPaper}
           onUpdate={mockOnUpdate}
           onDelete={mockOnDelete}
@@ -136,7 +136,7 @@ describe("PaperDetailView Actions", () => {
 
     render(
       <TooltipProvider delayDuration={0}>
-        <PaperDetailView
+        <PaperInspector
           paper={mockPaper}
           onUpdate={mockOnUpdate}
           onDelete={mockOnDelete}
@@ -173,7 +173,7 @@ describe("PaperDetailView Actions", () => {
     });
     render(
       <TooltipProvider delayDuration={0}>
-        <PaperDetailView paper={mockPaper} onUpdate={mockOnUpdate} />
+        <PaperInspector paper={mockPaper} onUpdate={mockOnUpdate} />
       </TooltipProvider>,
     );
 
@@ -196,7 +196,7 @@ describe("PaperDetailView Actions", () => {
     }));
     render(
       <TooltipProvider delayDuration={0}>
-        <PaperDetailView paper={mockPaper} onUpdate={mockOnUpdate} />
+        <PaperInspector paper={mockPaper} onUpdate={mockOnUpdate} />
       </TooltipProvider>,
     );
 
@@ -220,7 +220,7 @@ describe("PaperDetailView Actions", () => {
     mockCreateNote.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "note1" });
     render(
       <TooltipProvider delayDuration={0}>
-        <PaperDetailView paper={mockPaper} onUpdate={mockOnUpdate} />
+        <PaperInspector paper={mockPaper} onUpdate={mockOnUpdate} />
       </TooltipProvider>,
     );
 
@@ -242,7 +242,7 @@ describe("PaperDetailView Actions", () => {
       mockCreateNote.mockResolvedValue({ id: "note1" });
       render(
         <TooltipProvider delayDuration={0}>
-          <PaperDetailView paper={mockPaper} onUpdate={mockOnUpdate} />
+          <PaperInspector paper={mockPaper} onUpdate={mockOnUpdate} />
         </TooltipProvider>,
       );
 
@@ -264,7 +264,7 @@ describe("PaperDetailView Actions", () => {
     mockAttachTopic.mockResolvedValue(false);
     render(
       <TooltipProvider delayDuration={0}>
-        <PaperDetailView paper={mockPaper} onUpdate={mockOnUpdate} />
+        <PaperInspector paper={mockPaper} onUpdate={mockOnUpdate} />
       </TooltipProvider>,
     );
 

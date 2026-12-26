@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { focusRecord, usingKeyboard } from "@/lib/recordFocus";
 import { Button } from "./button";
 import { IconButton } from "./IconButton";
+import { HeadingLevel } from "./Section";
 
 /**
  * Room for a list of 600px and a record of 400px. A 1280px window has it next
@@ -65,7 +66,8 @@ export interface InspectorProps {
   actions?: React.ReactNode;
   /** A MetaList. */
   meta?: React.ReactNode;
-  onClose: () => void;
+  /** Return false to stay open, for example to ask about unsaved changes first. */
+  onClose: () => void | false;
   children?: React.ReactNode;
 }
 
@@ -88,8 +90,7 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
   closeRef.current = () => {
     const active = document.activeElement;
     const held = !active || active === document.body || Boolean(ref.current?.contains(active));
-    onClose();
-    if (held) focusRecord(recordKey);
+    if (onClose() !== false && held) focusRecord(recordKey);
   };
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -140,7 +141,7 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
           </Heading>
           {subtitle && <p className="mt-1.5 text-text-secondary">{subtitle}</p>}
           {meta}
-          {children}
+          <HeadingLevel.Provider value={beside ? 3 : 2}>{children}</HeadingLevel.Provider>
         </div>
       </div>
     </section>

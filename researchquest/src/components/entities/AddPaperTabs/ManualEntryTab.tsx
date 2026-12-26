@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
-import { Loader, Plus } from "lucide-react";
 import {
   PAPER_WORK_TYPES,
   PAPER_WORK_TYPE_LABELS,
 } from "../../../utils/paperWorkType";
+import { Button } from "../../ui/button";
+import { Input, Select, Textarea } from "../../ui/input";
+import { Label } from "../../ui/label";
 
 export interface ManualEntryErrors {
   title?: string;
@@ -19,6 +21,13 @@ export const MANUAL_DOI_MAX_LENGTH = 500;
 export const MANUAL_URL_MAX_LENGTH = 500;
 export const MANUAL_VENUE_MAX_LENGTH = 500;
 export const MANUAL_ABSTRACT_MAX_LENGTH = 5000;
+
+/** Says how much room is left, once that starts to matter. */
+const Remaining = ({ id, length, max }: { id: string; length: number; max: number }) => (
+  <p id={id} aria-live="polite" className="mt-1 text-caption text-text-secondary empty:hidden">
+    {length > max * 0.9 ? `${length} of ${max} characters` : null}
+  </p>
+);
 
 interface ManualEntryTabProps {
   manualTitle: string;
@@ -73,12 +82,12 @@ function ManualBibliographicFields({
   return (
     <>
       <div>
-        <label htmlFor="manual-type" className="block text-sm font-medium mb-1">Type</label>
-        <select
+        <Label htmlFor="manual-type">Type</Label>
+        <Select
           id="manual-type"
           value={type}
           onChange={(e) => setType(e.target.value)}
-          className="w-full px-3 py-2 border rounded-lg bg-bg-base"
+          className="mt-1 w-full"
         >
           <option value="">Not specified</option>
           {PAPER_WORK_TYPES.map((workType) => (
@@ -86,16 +95,15 @@ function ManualBibliographicFields({
               {PAPER_WORK_TYPE_LABELS[workType]}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-[8rem_1fr]">
         <div>
-          <label htmlFor="manual-year" className="block text-sm font-medium mb-1">Publication year</label>
-          <input
+          <Label htmlFor="manual-year">Publication year</Label>
+          <Input
             id="manual-year"
             ref={yearRef}
-            type="text"
             inputMode="numeric"
             value={year}
             onChange={(e) => {
@@ -105,32 +113,31 @@ function ManualBibliographicFields({
             maxLength={4}
             aria-invalid={!!yearError}
             aria-describedby={yearError ? "manual-year-error" : undefined}
-            placeholder="e.g., 2019"
-            className="w-full px-3 py-2 border rounded-lg bg-bg-base"
+            placeholder="2019"
+            className="mt-1"
           />
           {yearError && (
-            <p id="manual-year-error" role="alert" className="mt-1 text-sm text-destructive">
+            <p id="manual-year-error" role="alert" className="mt-1 text-small text-destructive">
               {yearError}
             </p>
           )}
         </div>
         <div>
-          <label htmlFor="manual-venue" className="block text-sm font-medium mb-1">Venue</label>
-          <input
+          <Label htmlFor="manual-venue">Venue</Label>
+          <Input
             id="manual-venue"
-            type="text"
             value={venue}
             onChange={(e) => setVenue(e.target.value)}
             maxLength={MANUAL_VENUE_MAX_LENGTH}
             placeholder="Journal, proceedings or other venue"
-            className="w-full px-3 py-2 border rounded-lg bg-bg-base"
+            className="mt-1"
           />
         </div>
       </div>
 
       <div>
-        <label htmlFor="manual-abstract" className="block text-sm font-medium mb-1">Abstract</label>
-        <textarea
+        <Label htmlFor="manual-abstract">Abstract</Label>
+        <Textarea
           id="manual-abstract"
           value={abstract}
           onChange={(e) => setAbstract(e.target.value)}
@@ -138,11 +145,9 @@ function ManualBibliographicFields({
           maxLength={MANUAL_ABSTRACT_MAX_LENGTH}
           aria-describedby="manual-abstract-count"
           placeholder="Paste or type the abstract. Paragraph breaks are kept."
-          className="w-full px-3 py-2 border rounded-lg bg-bg-base resize-y"
+          className="mt-1 resize-y"
         />
-        <p id="manual-abstract-count" aria-live="polite" className="mt-1 text-xs text-text-secondary">
-          {abstract.length}/{MANUAL_ABSTRACT_MAX_LENGTH}
-        </p>
+        <Remaining id="manual-abstract-count" length={abstract.length} max={MANUAL_ABSTRACT_MAX_LENGTH} />
       </div>
     </>
   );
@@ -196,11 +201,10 @@ export function ManualEntryTab({
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
-        <label htmlFor="manual-title" className="block text-sm font-medium mb-1">Title <span aria-hidden="true">*</span></label>
-        <input
+        <Label htmlFor="manual-title">Title <span aria-hidden="true">*</span></Label>
+        <Input
           id="manual-title"
           ref={titleRef}
-          type="text"
           value={manualTitle}
           onChange={(e) => {
             setManualTitle(e.target.value);
@@ -210,24 +214,21 @@ export function ManualEntryTab({
           maxLength={MANUAL_TITLE_MAX_LENGTH}
           aria-invalid={!!errors.title}
           aria-describedby={`manual-title-count${errors.title ? " manual-title-error" : ""}`}
-          placeholder="Enter paper title"
-          className="w-full px-3 py-2 border rounded-lg bg-bg-base"
+          placeholder="As it appears on the paper"
+          className="mt-1"
         />
-        <p id="manual-title-count" aria-live="polite" className="mt-1 text-xs text-text-secondary">
-          {manualTitle.length}/{MANUAL_TITLE_MAX_LENGTH}
-        </p>
+        <Remaining id="manual-title-count" length={manualTitle.length} max={MANUAL_TITLE_MAX_LENGTH} />
         {errors.title && (
-          <p id="manual-title-error" role="alert" className="mt-1 text-sm text-destructive">
+          <p id="manual-title-error" role="alert" className="mt-1 text-small text-destructive">
             {errors.title}
           </p>
         )}
       </div>
 
       <div>
-        <label htmlFor="manual-authors" className="block text-sm font-medium mb-1">Authors</label>
-        <input
+        <Label htmlFor="manual-authors">Authors</Label>
+        <Input
           id="manual-authors"
-          type="text"
           value={manualAuthors}
           onChange={(e) => {
             setManualAuthors(e.target.value);
@@ -236,23 +237,20 @@ export function ManualEntryTab({
           maxLength={MANUAL_AUTHORS_MAX_LENGTH}
           aria-describedby="manual-authors-count manual-authors-hint"
           placeholder="Doe, John; Smith, Jane"
-          className="w-full px-3 py-2 border rounded-lg bg-bg-base"
+          className="mt-1"
         />
-        <p id="manual-authors-hint" className="mt-1 text-xs text-text-secondary">
+        <p id="manual-authors-hint" className="mt-1 text-caption text-text-secondary">
           Separate authors with semicolons. Write “Family, Given” for a multiword
           surname and {"{braces}"} around an organization.
         </p>
-        <p id="manual-authors-count" aria-live="polite" className="mt-1 text-xs text-text-secondary">
-          {manualAuthors.length}/{MANUAL_AUTHORS_MAX_LENGTH}
-        </p>
+        <Remaining id="manual-authors-count" length={manualAuthors.length} max={MANUAL_AUTHORS_MAX_LENGTH} />
       </div>
 
       <div>
-        <label htmlFor="manual-doi" className="block text-sm font-medium mb-1">DOI</label>
-        <input
+        <Label htmlFor="manual-doi">DOI</Label>
+        <Input
           id="manual-doi"
           ref={doiRef}
-          type="text"
           value={manualDoi}
           onChange={(e) => {
             setManualDoi(e.target.value);
@@ -261,25 +259,22 @@ export function ManualEntryTab({
           maxLength={MANUAL_DOI_MAX_LENGTH}
           aria-invalid={!!errors.doi}
           aria-describedby={`manual-doi-count${errors.doi ? " manual-doi-error" : ""}`}
-          placeholder="e.g., 10.1038/nature12373"
-          className="w-full px-3 py-2 border rounded-lg bg-bg-base"
+          placeholder="10.1038/nature12373"
+          className="mt-1"
         />
-        <p id="manual-doi-count" aria-live="polite" className="mt-1 text-xs text-text-secondary">
-          {manualDoi.length}/{MANUAL_DOI_MAX_LENGTH}
-        </p>
+        <Remaining id="manual-doi-count" length={manualDoi.length} max={MANUAL_DOI_MAX_LENGTH} />
         {errors.doi && (
-          <p id="manual-doi-error" role="alert" className="mt-1 text-sm text-destructive">
+          <p id="manual-doi-error" role="alert" className="mt-1 text-small text-destructive">
             {errors.doi}
           </p>
         )}
       </div>
 
       <div>
-        <label htmlFor="manual-url" className="block text-sm font-medium mb-1">URL</label>
-        <input
+        <Label htmlFor="manual-url">URL</Label>
+        <Input
           id="manual-url"
           ref={urlRef}
-          type="text"
           inputMode="url"
           value={manualUrl}
           onChange={(e) => {
@@ -290,13 +285,11 @@ export function ManualEntryTab({
           aria-invalid={!!errors.url}
           aria-describedby={`manual-url-count${errors.url ? " manual-url-error" : ""}`}
           placeholder="https://example.com/paper"
-          className="w-full px-3 py-2 border rounded-lg bg-bg-base"
+          className="mt-1"
         />
-        <p id="manual-url-count" aria-live="polite" className="mt-1 text-xs text-text-secondary">
-          {manualUrl.length}/{MANUAL_URL_MAX_LENGTH}
-        </p>
+        <Remaining id="manual-url-count" length={manualUrl.length} max={MANUAL_URL_MAX_LENGTH} />
         {errors.url && (
-          <p id="manual-url-error" role="alert" className="mt-1 text-sm text-destructive">
+          <p id="manual-url-error" role="alert" className="mt-1 text-small text-destructive">
             {errors.url}
           </p>
         )}
@@ -317,26 +310,12 @@ export function ManualEntryTab({
       />
 
       {errors.submit && (
-        <div role="alert" className="p-4 bg-destructive-bg border border-destructive/20 text-destructive rounded-lg">
-          {errors.submit}
-        </div>
+        <p role="alert" className="rounded-control bg-destructive-bg p-3 text-small text-destructive">{errors.submit}</p>
       )}
 
-      <button
-        type="submit"
-        disabled={loading}
-        className="w-full py-2 bg-primary-500 text-bg-base rounded-lg flex justify-center items-center gap-2 hover:bg-primary-600 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2 disabled:opacity-70 disabled:cursor-not-allowed"
-      >
-        {loading ? (
-          <>
-            <Loader className="w-4 h-4 animate-spin" /> Adding Paper...
-          </>
-        ) : (
-          <>
-            <Plus className="w-4 h-4" /> Add Paper
-          </>
-        )}
-      </button>
+      <div className="flex justify-end">
+        <Button type="submit" disabled={loading}>{loading ? "Adding…" : "Add paper"}</Button>
+      </div>
     </form>
   );
 }

@@ -122,14 +122,15 @@ describe("TopicSelector", () => {
 
     render(<TopicSelector entityId="note-1" entityType="note" />);
 
-    const picker = await screen.findByRole("combobox");
+    await userEvent.click(screen.getByRole("button", { name: "Add topic" }));
+    const picker = screen.getByRole("combobox");
     await userEvent.type(picker, "model");
     await userEvent.click(screen.getByRole("option", { name: /Modeling/ }));
     expect(attachMock).toHaveBeenCalledWith("topic-2", "note-1", "note");
 
-    const input = screen.getByPlaceholderText("e.g. Literature Review");
+    const input = screen.getByLabelText("Create and link new topic");
     await userEvent.type(input, "Visualization");
-    const addButton = screen.getByRole("button", { name: /add/i });
+    const addButton = screen.getByRole("button", { name: "Add" });
     await userEvent.click(addButton);
 
     await waitFor(() => {
@@ -153,6 +154,7 @@ describe("TopicSelector", () => {
 
     render(<TopicSelector entityId="note-1" entityType="note" />);
     const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Add topic" }));
     await user.type(screen.getByLabelText("Create and link new topic"), "Field Methods");
     // The mocked list already holds the name, so the button reads as a deliberate duplicate.
     await user.click(screen.getByRole("button", { name: "Create anyway" }));
@@ -173,7 +175,7 @@ describe("TopicSelector", () => {
     ]);
     expect(createTopic).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Remove Field Methods" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Topics" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
   });
 
   it("does not attach a late-created topic after moving to another record", async () => {
@@ -192,6 +194,7 @@ describe("TopicSelector", () => {
 
     const { rerender } = render(<TopicSelector entityId="note-1" entityType="note" />);
     const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Add topic" }));
     await user.type(screen.getByLabelText("Create and link new topic"), "Field Methods");
     await user.click(screen.getByRole("button", { name: "Add", exact: true }));
     expect(createTopic).toHaveBeenCalledOnce();
@@ -215,6 +218,7 @@ describe("TopicSelector", () => {
 
     render(<TopicSelector entityId="note-1" entityType="note" />);
     const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Add topic" }));
     await user.type(screen.getByLabelText("Create and link new topic"), "data  cleaning");
     await user.click(screen.getByRole("button", { name: "Link “Data Cleaning”" }));
 

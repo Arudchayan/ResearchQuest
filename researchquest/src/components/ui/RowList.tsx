@@ -226,7 +226,7 @@ export const Row = React.memo(function Row({
           {margin}
         </div>
       )}
-      <div className="flex min-w-0 gap-1 max-@md:col-span-2 max-@md:row-start-2">
+      <div className="flex min-w-0 gap-1 @max-md:col-span-2 @max-md:row-start-2">
         {checkable && (
           <Checkbox
             checked={checked}
@@ -249,7 +249,7 @@ export const Row = React.memo(function Row({
         </div>
       </div>
       {(trailing || actions || menu) && (
-        <div className={cn("flex items-start justify-end gap-2 max-@md:row-start-1", margin ? "max-@md:col-start-2" : "max-@md:row-start-2")}>
+        <div className={cn("flex items-start justify-end gap-2 @max-md:row-start-1", margin ? "@max-md:col-start-2" : "@max-md:row-start-2")}>
           {trailing && <div id={`${id}t`} className="text-caption text-text-secondary @md:pt-0.5">{trailing}</div>}
           {(actions || (menu && !picking)) && (
             <RowContext.Provider value={{ tabIndex, label }}>

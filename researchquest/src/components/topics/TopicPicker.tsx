@@ -1,5 +1,7 @@
 import { useId, useState } from "react";
 import type { TopicWithCounts } from "../../types/database";
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
 
 const SHOWN = 50;
 
@@ -51,10 +53,8 @@ export function TopicPicker({ topics, describe, busy, onPick }: Props) {
 
   return (
     <div>
-      <label htmlFor={id} className="block text-caption text-text-secondary mb-1">
-        Add an existing topic
-      </label>
-      <input
+      <Label htmlFor={id}>Add an existing topic</Label>
+      <Input
         id={id}
         role="combobox"
         aria-expanded={open}
@@ -63,7 +63,7 @@ export function TopicPicker({ topics, describe, busy, onPick }: Props) {
         aria-activedescendant={open && current ? `${id}-${current.id}` : undefined}
         aria-disabled={busy}
         autoComplete="off"
-        placeholder="Search topics by name…"
+        placeholder="Search topics by name"
         value={query}
         onChange={(event) => {
           setQuery(event.target.value);
@@ -73,14 +73,14 @@ export function TopicPicker({ topics, describe, busy, onPick }: Props) {
         onClick={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}
-        className="w-full rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
+        className="mt-1"
       />
       <ul
         id={`${id}-list`}
         role="listbox"
         aria-label="Matching topics"
         hidden={!open}
-        className="mt-1 max-h-60 overflow-y-auto rounded-control border border-border-subtle bg-bg-base"
+        className="mt-1 max-h-60 overflow-y-auto rounded-control border border-border-subtle bg-bg-surface"
       >
         {shown.map((topic) => (
           <li
@@ -90,7 +90,7 @@ export function TopicPicker({ topics, describe, busy, onPick }: Props) {
             aria-selected={topic === current}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => pick(topic)}
-            className={`cursor-pointer px-3 py-2 text-small text-text-primary ${topic === current ? "bg-bg-elevated" : ""}`}
+            className={`cursor-pointer px-3 py-2 text-small text-text-primary ${topic === current ? "bg-primary-50" : ""}`}
           >
             {topic.name}
             <span className="block truncate text-caption text-text-secondary">{describe(topic)}</span>

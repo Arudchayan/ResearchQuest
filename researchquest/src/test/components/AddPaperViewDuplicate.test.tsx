@@ -20,11 +20,11 @@ describe("manual add duplicate prompt", () => {
         <AddPaperView onAdd={onAdd} searchByDOI={vi.fn()} searchByQuery={vi.fn()} />
       </TooltipProvider>,
     );
-    await user.click(screen.getByRole("tab", { name: "Manual Entry" }));
+    await user.click(screen.getByRole("tab", { name: "By hand" }));
     await user.type(screen.getByLabelText(/title/i), "known work");
     await user.type(screen.getByLabelText(/authors/i), "Byron, Ada");
     await user.type(screen.getByLabelText(/year/i), "2020");
-    await user.click(screen.getByRole("button", { name: "Add Paper" }));
+    await user.click(screen.getByRole("button", { name: "Add paper" }));
 
     expect(screen.getByRole("alert")).toHaveTextContent("Possible duplicate: “Known Work”");
     expect(onAdd).not.toHaveBeenCalled();

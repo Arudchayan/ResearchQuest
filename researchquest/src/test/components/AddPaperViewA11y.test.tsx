@@ -28,10 +28,10 @@ describe('AddPaperView Accessibility', () => {
       </TooltipProvider>
     )
 
-    const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i)
+    const doiInput = screen.getByLabelText("DOI or arXiv link")
     await userEvent.type(doiInput, '10.1234/notfound')
 
-    const searchButton = screen.getByRole('button', { name: /^search$/i })
+    const searchButton = screen.getByRole('button', { name: "Look up" })
     await userEvent.click(searchButton)
 
     // Expect an alert role to contain the error message
@@ -63,23 +63,22 @@ describe('AddPaperView Accessibility', () => {
       </TooltipProvider>
     )
 
-    const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i)
+    const doiInput = screen.getByLabelText("DOI or arXiv link")
     await userEvent.type(doiInput, '10.1234/success')
 
-    const searchButton = screen.getByRole('button', { name: /^search$/i })
+    const searchButton = screen.getByRole('button', { name: "Look up" })
     await userEvent.click(searchButton)
 
     await waitFor(() => {
       expect(screen.getByText('Success Paper')).toBeInTheDocument()
     })
 
-    const addButton = screen.getByRole('button', { name: /add paper/i })
+    const addButton = screen.getByRole('button', { name: "Add to library" })
     await userEvent.click(addButton)
 
     // Expect a status role to contain the success message
     await waitFor(() => {
-      const status = screen.getByRole('status')
-      expect(status).toHaveTextContent(/paper added successfully/i)
+      expect(screen.getByText("Paper added")).toHaveAttribute('role', 'status')
     })
   })
 
@@ -94,7 +93,7 @@ describe('AddPaperView Accessibility', () => {
       </TooltipProvider>
     )
 
-    const manualTab = screen.getByText('Manual Entry')
+    const manualTab = screen.getByText('By hand')
     await userEvent.click(manualTab)
 
     // Check that the asterisk is hidden from screen readers

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { PaperDetailView } from "../../components/entities/PaperDetailView";
+import { PaperInspector } from "../../components/papers/PaperInspector";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import { useAppStore } from "../../store/appStore";
 import type { Paper } from "../../types/database";
@@ -27,7 +27,7 @@ const base = {
 const paper: Paper = { ...base, id: "p1", title: "No DOI yet", source_url: "https://old.example.com/p" };
 const other: Paper = { ...base, id: "p2", title: "Has DOI", doi: "10.5555/taken" };
 
-describe("PaperDetailView DOI and source URL editing", () => {
+describe("PaperInspector DOI and source URL editing", () => {
   const onUpdate = vi.fn();
 
   beforeEach(() => {
@@ -39,7 +39,7 @@ describe("PaperDetailView DOI and source URL editing", () => {
   const openEditor = () => {
     render(
       <TooltipProvider>
-        <PaperDetailView paper={paper} onUpdate={onUpdate} />
+        <PaperInspector paper={paper} onUpdate={onUpdate} />
       </TooltipProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
@@ -62,7 +62,7 @@ describe("PaperDetailView DOI and source URL editing", () => {
 
   it("only sends identifiers that changed", async () => {
     openEditor();
-    fireEvent.change(screen.getByRole("textbox", { name: "Paper title" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
       target: { value: "Retitled" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));

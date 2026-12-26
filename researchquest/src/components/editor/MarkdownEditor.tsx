@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { useAppStore } from "../../store/appStore";
 import { CitationPicker } from "./CitationPicker";
 import { TopicReturn } from "../topics/TopicReturn";
+import { Section } from "../ui/Section";
 import { TopicSelector } from "../topics/TopicSelector";
 import { NOTE_BODY_MAX_LENGTH } from "../../hooks/useNotes";
 import { persistedNoteTitle } from "../../utils/text";
@@ -193,7 +194,9 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
       />
 
        <div className="border-b border-border-subtle bg-bg-surface px-4 py-3 sm:px-6 sm:py-4">
-        <TopicSelector entityId={selectedNote.id} entityType="note" />
+        <Section title="Topics">
+          <TopicSelector entityId={selectedNote.id} entityType="note" />
+        </Section>
         <LinkedPapers ids={selectedNote.linked_entity_ids} onRemove={(id) => void removePaperLink(id)} />
       </div>
 

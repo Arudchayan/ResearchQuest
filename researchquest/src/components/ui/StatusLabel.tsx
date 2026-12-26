@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 import type { IdeaStage, ReadingStatus } from "@/types/database";
+import { readingStatusText } from "@/utils/readingStatus";
 
 const TONES = {
   plain: "text-text-secondary",
@@ -30,17 +31,10 @@ export function StatusLabel({ tone = "plain", detail, children, className }: {
   );
 }
 
-const READING = {
-  "To Read": { text: "To read", tone: "plain" },
-  Reading: { text: "Reading", tone: "active" },
-  Read: { text: "Read", tone: "success" },
-} satisfies Record<ReadingStatus, { text: string; tone: StatusTone }>;
-
-/** The reading status as the interface says it. */
-export const readingStatusText = (status: ReadingStatus) => READING[status].text;
+const READING = { "To Read": "plain", Reading: "active", Read: "success" } satisfies Record<ReadingStatus, StatusTone>;
 
 export function ReadingStatusLabel({ status, detail }: { status: ReadingStatus; detail?: ReactNode }) {
-  return <StatusLabel tone={READING[status].tone} detail={detail}>{READING[status].text}</StatusLabel>;
+  return <StatusLabel tone={READING[status]} detail={detail}>{readingStatusText(status)}</StatusLabel>;
 }
 
 const STAGES = {

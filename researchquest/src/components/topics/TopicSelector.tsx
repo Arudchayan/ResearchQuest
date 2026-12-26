@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Plus, X, Loader2 } from "lucide-react";
+import { X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "../../lib/supabase";
 import { TOPIC_LINKS_CHANGED } from "../../lib/topicLinkEvents";
 import { useTopics } from "../../hooks/useTopics";
 import type { TopicEntityType, TopicWithCounts } from "../../types/database";
 import { useAppStore } from "../../store/appStore";
+import { Button } from "../ui/button";
+import { Field } from "../ui/Field";
+import { Input } from "../ui/input";
 import { TopicPicker } from "./TopicPicker";
 import { findSimilarTopic, useTopicContext } from "./topicContext";
 import { SimilarTopicHint } from "./SimilarTopicHint";
@@ -15,6 +18,7 @@ interface TopicSelectorProps {
   entityType: TopicEntityType;
 }
 
+/** The topics a record is linked to, with a way to add and remove them. Give it a label: a MetaList term or a Section. */
 export function TopicSelector(props: TopicSelectorProps) {
   const storeUserId = useAppStore((state) => state.user?.id);
   const [userId, setUserId] = useState<string | undefined>(storeUserId);
@@ -45,7 +49,8 @@ function ScopedTopicSelector({ entityId, entityType, userId }: TopicSelectorProp
   const [newTopicName, setNewTopicName] = useState("");
   const busy = useRef(false);
   const mounted = useRef(false);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const retryButton = useRef<HTMLButtonElement>(null);
 
@@ -169,122 +174,125 @@ function ScopedTopicSelector({ entityId, entityType, userId }: TopicSelectorProp
 
   const retryAttachment = (button: HTMLButtonElement) => runTopicAction(async () => {
     if (!pendingTopic || !await handleAttach(pendingTopic) || !mounted.current) return;
-    if (document.activeElement === button) heading.current?.focus();
+    if (document.activeElement === button) toggle.current?.focus();
     setPendingTopic(null);
   });
 
   return (
-    <div className="bg-bg-surface border border-border-subtle rounded-lg p-4 space-y-3">
-      <div className="flex items-center justify-between">
-        <h3 ref={heading} tabIndex={-1} className="text-small font-semibold text-text-primary">Topics</h3>
-        {(loading || loadingLinks) && (
-          <Loader2 className="w-4 h-4 animate-spin text-text-tertiary" />
-        )}
-      </div>
-
+    <div className="flex flex-col items-start gap-2">
       {selectedIds.length === 0 ? (
-        <p className="text-caption text-text-tertiary" role="status" aria-live="polite">No topics linked yet.</p>
+        <p className="text-text-secondary" role="status">{loading || loadingLinks ? "Loading…" : "No topics linked yet."}</p>
       ) : (
-        <div className="flex flex-wrap gap-2">
+        <ul aria-label="Linked topics" className="flex max-w-full flex-wrap gap-x-2 gap-y-1">
           {selectedIds.map((topicId) => {
             const topic = topicsMap.get(topicId);
             if (!topic) return null;
+            const name = context.ambiguous(topic) ? `${topic.name} (${context.describe(topic)})` : topic.name;
             return (
-              <span
-                key={topic.id}
-                className="inline-flex items-center gap-2 rounded-full bg-primary-50 px-3 py-1 text-caption text-primary-600"
-              >
-                {topic.name}
-                {context.ambiguous(topic) && ` (${context.describe(topic)})`}
+              <li key={topic.id} className="flex min-w-0 items-center rounded-control bg-primary-50 pl-2">
+                <span className="truncate">{name}</span>
                 <button
                   type="button"
                   aria-label={`Remove ${topic.name}`}
                   onClick={() => void handleDetach(topic.id)}
-                  className="text-text-tertiary hover:text-destructive"
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-control text-text-secondary hover:text-destructive pointer-coarse:size-11"
                 >
-                  <X className="w-3 h-3" />
+                  <X aria-hidden="true" className="size-3.5" />
                 </button>
-              </span>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
+      <Button
+        ref={toggle}
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="-ml-2"
+      >
+        {open ? "Done" : "Add topic"}
+      </Button>
 
-      {availableTopics.length > 0 && (
-        <TopicPicker
-          topics={availableTopics}
-          describe={context.describe}
-          busy={working || loadingLinks}
-          onPick={(topic) => void handleAttach(topic)}
-        />
-      )}
-
-      <div className="pt-3 border-t border-border-subtle">
-        <label htmlFor="new-topic-input" className="block text-caption text-text-secondary mb-1">
-          Create and link new topic
-        </label>
-        <div className="flex gap-2">
-          <input
-            id="new-topic-input"
-            value={newTopicName}
-            onChange={(event) => setNewTopicName(event.target.value)}
-            disabled={working || pendingTopic !== null}
-            placeholder="e.g. Literature Review"
-            maxLength={50}
-            className="flex-1 rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:ring-2 focus:ring-focus"
-          />
-          <button
-            ref={addButton}
-            type="button"
-            onClick={() => void handleCreate()}
-            aria-disabled={working || loadingLinks || pendingTopic !== null || !entityId || !newTopicName.trim()}
-            className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-3 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+      {open && (
+        <div className="flex w-full flex-col gap-3 rounded-control bg-bg-elevated p-3">
+          {availableTopics.length > 0 && (
+            <TopicPicker
+              topics={availableTopics}
+              describe={context.describe}
+              busy={working || loadingLinks}
+              onPick={(topic) => void handleAttach(topic)}
+            />
+          )}
+          <form
+            className="flex flex-col gap-1"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleCreate();
+            }}
           >
-            {working && !pendingTopic ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Plus className="w-4 h-4" />
+            <Field label="Create and link new topic">
+              <Input
+                value={newTopicName}
+                onChange={(event) => setNewTopicName(event.target.value)}
+                disabled={working || pendingTopic !== null}
+                placeholder="Working memory"
+                maxLength={50}
+              />
+            </Field>
+            {similar && !pendingTopic && !working && (
+              <SimilarTopicHint
+                name={similar.name}
+                action={selectedIdsSet.has(similar.id) ? undefined : "Link"}
+                onUse={() => void runTopicAction(async () => {
+                  if (await handleAttach(similar) && mounted.current) setNewTopicName("");
+                })}
+              />
             )}
-            {similar ? "Create anyway" : "Add"}
-          </button>
-        </div>
-        {similar && !pendingTopic && !working && (
-          <SimilarTopicHint
-            name={similar.name}
-            action={selectedIdsSet.has(similar.id) ? undefined : "Link"}
-            onUse={() => void runTopicAction(async () => {
-              if (await handleAttach(similar) && mounted.current) setNewTopicName("");
-            })}
-          />
-        )}
-        {pendingTopic && (
-          <div className="mt-3 space-y-2 text-small text-text-secondary">
-            <p role="status">{pendingTopic.name}{working ? ": linking…" : " was created but is not linked."}</p>
-            <div className="flex flex-wrap gap-3">
-              <button
-                ref={retryButton}
-                type="button"
-                aria-disabled={working || loadingLinks}
-                onClick={(event) => void retryAttachment(event.currentTarget)}
-                className="min-h-10 rounded px-2 underline focus-visible:outline-2 focus-visible:outline-focus aria-disabled:opacity-60"
-              >
-                Retry attachment
-              </button>
-              <button
-                type="button"
-                disabled={working}
-                onClick={() => {
-                  heading.current?.focus();
-                  setPendingTopic(null);
-                }}
-                className="min-h-10 rounded px-2 underline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60"
-              >
-                Dismiss
-              </button>
+            <Button
+              ref={addButton}
+              type="submit"
+              variant="outline"
+              size="sm"
+              aria-disabled={working || loadingLinks || pendingTopic !== null || !entityId || !newTopicName.trim()}
+              className="self-start"
+            >
+              {similar ? "Create anyway" : "Add"}
+            </Button>
+          </form>
+          {pendingTopic && (
+            <div className="text-text-secondary">
+              <p role="status">{pendingTopic.name}{working ? ": linking…" : " was created but is not linked."}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  ref={retryButton}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-disabled={working || loadingLinks}
+                  onClick={(event) => void retryAttachment(event.currentTarget)}
+                >
+                  Retry attachment
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={working}
+                  onClick={() => {
+                    toggle.current?.focus();
+                    setPendingTopic(null);
+                  }}
+                >
+                  Dismiss
+                </Button>
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

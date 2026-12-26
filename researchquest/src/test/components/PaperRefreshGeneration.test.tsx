@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { PaperRefreshButton } from "../../components/papers/PaperRefreshButton";
+import { usePaperRefresh } from "../../components/papers/usePaperRefresh";
 import type { CrossrefPaper, Paper } from "../../types/database";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -22,13 +22,25 @@ function fixture() {
   const lookup = vi.fn().mockResolvedValue(provider);
   const pending: Array<{ resolve: (ok: boolean) => void; reject: (error: Error) => void }> = [];
   const update = vi.fn(() => new Promise<boolean>((resolve, reject) => pending.push({ resolve, reject })));
-  const view = (value: Paper) => <><button type="button">Outside</button><PaperRefreshButton paper={value} lookupDoi={lookup} onUpdate={update} /></>;
+  const view = (value: Paper) => <><button type="button">Outside</button><RefreshButton paper={value} lookupDoi={lookup} onUpdate={update} /></>;
   const rendered = render(view(paper));
   const open = async () => {
     await user.click(screen.getByRole("button", { name: "Refresh from DOI" }));
     return screen.findByRole("dialog", { name: "Refresh from DOI" });
   };
   return { user, lookup, update, pending, open, rerender: (value: Paper) => rendered.rerender(view(value)) };
+}
+
+/** The inspector offers this from its More menu; a button is enough to exercise it. */
+function RefreshButton(props: Parameters<typeof usePaperRefresh>[0]) {
+  const refresh = usePaperRefresh(props);
+  if (!refresh) return null;
+  return (
+    <>
+      <button type="button" onClick={refresh.start}>{refresh.loading ? "Looking up…" : "Refresh from DOI"}</button>
+      {refresh.dialog}
+    </>
+  );
 }
 
 describe("DOI review generation", () => {

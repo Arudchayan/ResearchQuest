@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { PaperDetailView } from "../../components/entities/PaperDetailView";
+import { PaperInspector } from "../../components/papers/PaperInspector";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import type { Paper } from "../../types/database";
 
@@ -9,15 +9,7 @@ vi.mock("../../components/topics/TopicSelector", () => ({
   TopicSelector: () => <div data-testid="topic-selector">Topics</div>,
 }));
 
-// Mock Tooltip to avoid TooltipProvider requirement
-vi.mock("@radix-ui/react-tooltip", () => ({
-  Provider: ({ children }: any) => children,
-  Root: ({ children }: any) => children,
-  Trigger: ({ children }: any) => children,
-  Content: () => null,
-}));
-
-describe("PaperDetailView Security", () => {
+describe("PaperInspector Security", () => {
   const mockPaper: Paper = {
     id: "1",
     user_id: "user1",
@@ -35,9 +27,8 @@ describe("PaperDetailView Security", () => {
 
   const mockOnUpdate = vi.fn();
 
-  it("should not render the View Source link if the URL is unsafe", () => {
-    render(<TooltipProvider delayDuration={0}><PaperDetailView paper={mockPaper} onUpdate={mockOnUpdate} /></TooltipProvider>);
-    const sourceLink = screen.queryByText(/View Source/i);
-    expect(sourceLink).not.toBeInTheDocument();
+  it("never links to an unsafe source address", () => {
+    render(<TooltipProvider delayDuration={0}><PaperInspector paper={mockPaper} onUpdate={mockOnUpdate} /></TooltipProvider>);
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["https://doi.org/10.1234/5678"]);
   });
 });

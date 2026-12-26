@@ -1,8 +1,9 @@
 import type { PaperShareDraft } from "../../lib/paperShareTarget";
 import { useState, useCallback } from "react";
-import { BookOpen, CheckCircle2, Info, LoaderCircle } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 import { useAppStore } from "../../store/appStore";
+import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { navigateToView } from "../../lib/softNavigation";
 import type { CrossrefPaper, Paper, PaperDraft } from "../../types/database";
@@ -48,17 +49,17 @@ interface AddPaperViewProps {
 }
 
 const TAB_LABELS: Record<"doi" | "search" | "import" | "manual", string> = {
-  doi: "DOI Search",
-  search: "Keyword Search",
-  import: "Import BibTeX / RIS",
-  manual: "Manual Entry",
+  doi: "DOI or link",
+  search: "Search",
+  import: "Import file",
+  manual: "By hand",
 };
 
 const TAB_DESCRIPTIONS: Record<keyof typeof TAB_LABELS, string> = {
-  doi: "Look up a DOI or arXiv link and review the record before adding it.",
-  search: "Search Crossref by title or keywords, then select the result you want to save.",
-  import: "Preview BibTeX or RIS entries, or a list of DOIs, before adding the selected records to your library.",
-  manual: "Create a record yourself when a DOI or Crossref result is unavailable.",
+  doi: "Look the record up, check it, then add it.",
+  search: "Search Crossref, then choose the result to add.",
+  import: "Check the entries of a BibTeX or RIS file, or a list of DOIs, before adding them.",
+  manual: "For a paper that has no DOI and is not in Crossref. Only the title is needed.",
 };
 
 export const MAX_MANUAL_AUTHORS = 50;
@@ -116,7 +117,6 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
     loading: importLoading,
     error: importError,
     setError: setImportError,
-    parsedEntries,
     rows: importRows,
     results: importResults,
     downloadReceipt,
@@ -247,7 +247,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
       );
       const created = await onAdd(draft);
       if (created) {
-        showSuccess("Paper added successfully", created);
+        showSuccess("Paper added", created);
         if (urlWarning) toast.warning(urlWarning);
         setDoiInput("");
         setDoiResult(null);
@@ -289,7 +289,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
       );
       const created = await onAdd(draft);
       if (created) {
-        showSuccess("Paper added successfully", created);
+        showSuccess("Paper added", created);
         if (urlWarning) toast.warning(urlWarning);
         setSearchQuery("");
         setSearchResults([]);
@@ -363,7 +363,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
       setManualMatch(null);
       const created = await onAdd(paperData);
       if (created) {
-        showSuccess("Paper added successfully", created);
+        showSuccess("Paper added", created);
         setManualTitle(""); setManualAuthors(""); setManualDoi(""); setManualUrl("");
         setManualYear(""); setManualVenue(""); setManualType(""); setManualAbstract("");
       }
@@ -399,45 +399,19 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
           searchResults.length === 0 &&
           !searchError
         ? "No Crossref results matched those keywords. Try broader terms or add the paper manually."
-        : activeTab === "import" &&
-            !importLoading &&
-            !importError &&
-            parsedEntries.length === 0
-          ? "Upload a .bib or .ris file, or paste DOIs, to preview them before importing."
-          : activeTab === "manual" &&
-              !manualLoading &&
-              Object.values(manualErrors).every((value) => !value) &&
-              !manualTitle.trim()
-            ? "Add a title first; authors, DOI, source URL, year, venue, and abstract are optional but help keep the record traceable."
-            : null;
+        : null;
 
   return (
-    <div className="p-6 max-w-5xl mx-auto">
+    <div>
       {shareDraft?.error && (
         <p role="alert" className="mb-4 text-destructive">{shareDraft.error}</p>
       )}
-      <div className="mb-8 flex items-center gap-3">
-        <div className="p-3 bg-bg-elevated rounded-lg">
-          <BookOpen className="w-6 h-6 text-primary-600" />
-        </div>
-        <div>
-          <h1 className="text-3xl font-bold">Add Paper to Library</h1>
-          <p className="text-text-secondary">Search by DOI, keywords, import BibTeX, or add manually</p>
-        </div>
-      </div>
-
       {successMessage && (
-        <div
-          role="status"
-          className="mb-6 flex items-center gap-3 rounded-surface border border-success bg-success-bg p-4"
-        >
-          <CheckCircle2 className="h-5 w-5 text-success" />
-          <p className="font-medium text-success">{successMessage}</p>
-        </div>
+        <p role="status" className="mb-4 rounded-control bg-success-bg p-3 text-success">{successMessage}</p>
       )}
 
       <div
-        className="flex gap-2 mb-6 border-b border-border-subtle overflow-x-auto"
+        className="mb-4 flex gap-1 overflow-x-auto border-b border-border-subtle"
         role="tablist"
         aria-label="Add paper methods"
         onKeyDown={(event) => {
@@ -482,19 +456,19 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
               resetTabState();
               setActiveTab(tab);
             }}
-            className={`relative px-6 py-3 text-small font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 ${activeTab === tab ? "text-primary-500" : "text-text-secondary hover:text-text-primary"}`}
+            className={cn(
+              "control-size -mb-px whitespace-nowrap border-b-2 px-3 text-small -outline-offset-2",
+              activeTab === tab ? "border-primary-500 font-semibold" : "border-transparent text-text-secondary hover:text-text-primary",
+            )}
           >
             {TAB_LABELS[tab]}
-            {activeTab === tab && (
-              <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary-500" />
-            )}
           </button>
         ))}
       </div>
 
-      <div className="bg-bg-surface rounded-lg border border-border-subtle shadow-sm p-6">
+      <div>
         {searchError && (activeTab === "doi" || activeTab === "search") && (
-          <div role="alert" className="mb-4 rounded-control border border-destructive bg-destructive-bg p-3 text-small text-destructive">
+          <div role="alert" className="mb-4 rounded-control bg-destructive-bg p-3 text-small text-destructive">
             {searchError}
           </div>
         )}
@@ -504,19 +478,12 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
             className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-control border border-border-subtle bg-bg-elevated p-3 text-small text-text-primary"
           >
             <p>{PAPER_DOI_ALREADY_IN_LIBRARY}</p>
-            <button
-              type="button"
-              onClick={() => openExistingPaper(duplicatePaper)}
-              className="font-medium text-primary-500 hover:text-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-            >
+            <Button type="button" variant="outline" size="sm" onClick={() => openExistingPaper(duplicatePaper)}>
               Open existing paper
-            </button>
+            </Button>
           </div>
         )}
-        <div className="mb-6 flex items-start gap-3 rounded-control border border-border-subtle bg-bg-elevated p-3 text-small text-text-secondary">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary-500" aria-hidden="true" />
-          <p>{TAB_DESCRIPTIONS[activeTab]}</p>
-        </div>
+        <p className="mb-4 text-text-secondary">{TAB_DESCRIPTIONS[activeTab]}</p>
         {isBusy && (
           <div className="mb-4 flex items-center gap-2 text-small text-text-secondary" role="status" aria-live="polite">
             <LoaderCircle className="h-4 w-4 animate-spin text-primary-500" aria-hidden="true" />
@@ -532,7 +499,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
           </div>
         )}
         {emptyState && (
-          <p className="mb-4 rounded-control bg-primary-50 p-3 text-small text-text-secondary" aria-live="polite">
+          <p className="mb-4 rounded-control bg-bg-elevated p-3 text-small" role="status">
             {emptyState}
           </p>
         )}

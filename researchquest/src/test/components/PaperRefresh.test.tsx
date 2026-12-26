@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { PaperRefreshButton } from "../../components/papers/PaperRefreshButton";
+import { usePaperRefresh } from "../../components/papers/usePaperRefresh";
 import type { CrossrefPaper, Paper } from "../../types/database";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
@@ -29,7 +29,19 @@ const provider: CrossrefPaper = {
   type: "",
 };
 
-describe("PaperRefreshButton", () => {
+/** The inspector offers this from its More menu; a button is enough to exercise it. */
+function RefreshButton(props: Parameters<typeof usePaperRefresh>[0]) {
+  const refresh = usePaperRefresh(props);
+  if (!refresh) return null;
+  return (
+    <>
+      <button type="button" onClick={refresh.start}>{refresh.loading ? "Looking up…" : "Refresh from DOI"}</button>
+      {refresh.dialog}
+    </>
+  );
+}
+
+describe("refreshing a paper from its DOI", () => {
   const lookup = vi.fn();
   const onUpdate = vi.fn();
 
@@ -40,7 +52,7 @@ describe("PaperRefreshButton", () => {
   });
 
   it("applies the accepted venue and leaves the declined title alone", async () => {
-    render(<PaperRefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />);
+    render(<RefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />);
     await userEvent.click(screen.getByRole("button", { name: "Refresh from DOI" }));
     const dialog = await screen.findByRole("dialog", { name: "Refresh from DOI" });
     expect(lookup).toHaveBeenCalledWith("10.1000/x");
@@ -54,7 +66,7 @@ describe("PaperRefreshButton", () => {
   });
 
   it("replaces an existing value only when its box is ticked", async () => {
-    render(<PaperRefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />);
+    render(<RefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />);
     await userEvent.click(screen.getByRole("button", { name: "Refresh from DOI" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("checkbox", { name: /Title/ }));
@@ -65,7 +77,7 @@ describe("PaperRefreshButton", () => {
   });
 
   it("changes nothing on cancel", async () => {
-    render(<PaperRefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />);
+    render(<RefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />);
     await userEvent.click(screen.getByRole("button", { name: "Refresh from DOI" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -79,10 +91,10 @@ describe("PaperRefreshButton", () => {
     let resolve!: (value: CrossrefPaper) => void;
     lookup.mockReturnValueOnce(new Promise<CrossrefPaper>((done) => { resolve = done; }));
     const { rerender } = render(
-      <PaperRefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />,
+      <RefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Refresh from DOI" }));
-    rerender(<PaperRefreshButton paper={{ ...paper, ...identity }} lookupDoi={lookup} onUpdate={onUpdate} />);
+    rerender(<RefreshButton paper={{ ...paper, ...identity }} lookupDoi={lookup} onUpdate={onUpdate} />);
     await act(async () => { resolve(provider); });
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -94,14 +106,14 @@ describe("PaperRefreshButton", () => {
     let resolve!: (value: CrossrefPaper) => void;
     lookup.mockReturnValueOnce(new Promise<CrossrefPaper>((done) => { resolve = done; }));
     const { rerender } = render(
-      <PaperRefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />,
+      <RefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Refresh from DOI" }));
-    rerender(<PaperRefreshButton paper={{ ...paper, venue: "Newly curated venue" }} lookupDoi={lookup} onUpdate={onUpdate} />);
+    rerender(<RefreshButton paper={{ ...paper, venue: "Newly curated venue" }} lookupDoi={lookup} onUpdate={onUpdate} />);
     await act(async () => { resolve(provider); });
 
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText("Current: Newly curated venue")).toBeInTheDocument();
+    expect(within(dialog).getByText("Now: Newly curated venue")).toBeInTheDocument();
     expect(within(dialog).getByRole("checkbox", { name: /Venue/ })).not.toBeChecked();
     expect(within(dialog).getByRole("button", { name: "Apply selected" })).toBeDisabled();
     expect(onUpdate).not.toHaveBeenCalled();
@@ -109,12 +121,12 @@ describe("PaperRefreshButton", () => {
 
   it("rejects a selected field edited while the preview was open", async () => {
     const { rerender } = render(
-      <PaperRefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />,
+      <RefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Refresh from DOI" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("checkbox", { name: /Venue/ })).toBeChecked();
-    rerender(<PaperRefreshButton paper={{ ...paper, venue: "Newly curated venue" }} lookupDoi={lookup} onUpdate={onUpdate} />);
+    rerender(<RefreshButton paper={{ ...paper, venue: "Newly curated venue" }} lookupDoi={lookup} onUpdate={onUpdate} />);
     await userEvent.click(within(dialog).getByRole("button", { name: "Apply selected" }));
 
     expect(onUpdate).not.toHaveBeenCalled();
@@ -123,11 +135,11 @@ describe("PaperRefreshButton", () => {
 
   it("preserves intervening edits to unselected fields", async () => {
     const { rerender } = render(
-      <PaperRefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />,
+      <RefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Refresh from DOI" }));
     const dialog = await screen.findByRole("dialog");
-    rerender(<PaperRefreshButton paper={{ ...paper, title: "New title from another tab" }} lookupDoi={lookup} onUpdate={onUpdate} />);
+    rerender(<RefreshButton paper={{ ...paper, title: "New title from another tab" }} lookupDoi={lookup} onUpdate={onUpdate} />);
     await userEvent.click(within(dialog).getByRole("button", { name: "Apply selected" }));
 
     expect(onUpdate).toHaveBeenCalledExactlyOnceWith("p1", { venue: "Newer Venue" });
@@ -135,10 +147,10 @@ describe("PaperRefreshButton", () => {
 
   it("renders nothing without a DOI or a lookup", () => {
     const { rerender } = render(
-      <PaperRefreshButton paper={{ ...paper, doi: undefined }} lookupDoi={lookup} onUpdate={onUpdate} />,
+      <RefreshButton paper={{ ...paper, doi: undefined }} lookupDoi={lookup} onUpdate={onUpdate} />,
     );
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
-    rerender(<PaperRefreshButton paper={paper} onUpdate={onUpdate} />);
+    rerender(<RefreshButton paper={paper} onUpdate={onUpdate} />);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 });

@@ -2,6 +2,7 @@ import * as React from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronRight, MoreHorizontal } from "lucide-react";
 
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { IconButton } from "./IconButton";
@@ -149,6 +150,8 @@ export function MenuCheckbox({ children, checked, onChange, shortcut }: { childr
 
 /** A second level. One is enough: never nest further. */
 export function MenuSub({ label, icon, children }: { label: string; icon?: React.ReactNode; children: React.ReactNode }) {
+  // A phone has no room beside the first level, so the second one covers it.
+  const beside = useMediaQuery("(min-width: 768px)");
   return (
     <DropdownMenu.Sub>
       <DropdownMenu.SubTrigger className={cn(item, "data-[state=open]:bg-primary-50")}>
@@ -157,7 +160,7 @@ export function MenuSub({ label, icon, children }: { label: string; icon?: React
         <ChevronRight aria-hidden="true" />
       </DropdownMenu.SubTrigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.SubContent collisionPadding={8} className={surface}>{children}</DropdownMenu.SubContent>
+        <DropdownMenu.SubContent sideOffset={beside ? 0 : -160} collisionPadding={8} className={surface}>{children}</DropdownMenu.SubContent>
       </DropdownMenu.Portal>
     </DropdownMenu.Sub>
   );

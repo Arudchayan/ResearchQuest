@@ -68,17 +68,17 @@ describe("AddPaperView builder warn-on-drop shape", () => {
     });
 
     await userEvent.type(
-      screen.getByPlaceholderText(/e.g., 10.1038/i),
+      screen.getByLabelText("DOI or arXiv link"),
       "10.1234/wrapper",
     );
-    await userEvent.click(screen.getByRole("button", { name: /^search$/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Look up" }));
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: /add paper to library/i }),
+        screen.getByRole("button", { name: "Add to library" }),
       ).toBeInTheDocument();
     });
     await userEvent.click(
-      screen.getByRole("button", { name: /add paper to library/i }),
+      screen.getByRole("button", { name: "Add to library" }),
     );
 
     await waitFor(() => {
@@ -104,17 +104,17 @@ describe("AddPaperView builder warn-on-drop shape", () => {
     });
 
     await userEvent.type(
-      screen.getByPlaceholderText(/e.g., 10.1038/i),
+      screen.getByLabelText("DOI or arXiv link"),
       "10.1234/plain",
     );
-    await userEvent.click(screen.getByRole("button", { name: /^search$/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Look up" }));
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: /add paper to library/i }),
+        screen.getByRole("button", { name: "Add to library" }),
       ).toBeInTheDocument();
     });
     await userEvent.click(
-      screen.getByRole("button", { name: /add paper to library/i }),
+      screen.getByRole("button", { name: "Add to library" }),
     );
 
     await waitFor(() => {
@@ -137,23 +137,23 @@ describe("AddPaperView tab-reset parity", () => {
       searchByDOI: vi.fn().mockResolvedValue(mockCrossrefPaper),
     });
 
-    const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i);
+    const doiInput = screen.getByLabelText("DOI or arXiv link");
     await userEvent.type(doiInput, "10.1234/wrapper");
-    await userEvent.click(screen.getByRole("button", { name: /^search$/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Look up" }));
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: /add paper to library/i }),
+        screen.getByRole("button", { name: "Add to library" }),
       ).toBeInTheDocument();
     });
 
-    await userEvent.click(screen.getByRole("tab", { name: "Manual Entry" }));
-    await userEvent.click(screen.getByRole("tab", { name: "DOI Search" }));
+    await userEvent.click(screen.getByRole("tab", { name: "By hand" }));
+    await userEvent.click(screen.getByRole("tab", { name: "DOI or link" }));
 
     // Result cleared, typed DOI kept.
     expect(
-      screen.queryByRole("button", { name: /add paper to library/i }),
+      screen.queryByRole("button", { name: "Add to library" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/e.g., 10.1038/i)).toHaveValue(
+    expect(screen.getByLabelText("DOI or arXiv link")).toHaveValue(
       "10.1234/wrapper",
     );
     expect(searchByDOI).toHaveBeenCalledTimes(1);
@@ -163,10 +163,10 @@ describe("AddPaperView tab-reset parity", () => {
     renderView({ searchByDOI: vi.fn().mockResolvedValue(null) });
 
     await userEvent.type(
-      screen.getByPlaceholderText(/e.g., 10.1038/i),
+      screen.getByLabelText("DOI or arXiv link"),
       "10.1234/missing",
     );
-    await userEvent.click(screen.getByRole("button", { name: /^search$/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Look up" }));
     await waitFor(() => {
       expect(screen.getByText(/paper not found/i)).toBeInTheDocument();
     });
@@ -176,7 +176,7 @@ describe("AddPaperView tab-reset parity", () => {
     await waitFor(() => {
       expect(screen.queryByText(/paper not found/i)).not.toBeInTheDocument();
     });
-    expect(screen.getByRole("tab", { name: "Keyword Search" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Search" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -184,7 +184,7 @@ describe("AddPaperView tab-reset parity", () => {
 
   it("keyboard tab switch also clears manual field errors", async () => {
     renderView();
-    await userEvent.click(screen.getByRole("tab", { name: "Manual Entry" }));
+    await userEvent.click(screen.getByRole("tab", { name: "By hand" }));
     const form = screen
       .getByRole("button", { name: /^add paper$/i })
       .closest("form")!;
@@ -198,50 +198,5 @@ describe("AddPaperView tab-reset parity", () => {
     await waitFor(() => {
       expect(screen.queryByText("Title is required")).not.toBeInTheDocument();
     });
-  });
-});
-
-describe("AddPaperView disabled-search hints", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    useAppStore.setState({ selectedPaper: null });
-  });
-
-  it("DOI search explains the disabled button via title + live hint", async () => {
-    renderView();
-    const searchButton = screen.getByRole("button", { name: /^search$/i });
-    expect(searchButton).toBeDisabled();
-    expect(searchButton).toHaveAttribute(
-      "title",
-      "Enter a DOI to enable Search.",
-    );
-    expect(
-      screen.getByText("Enter a DOI to enable Search."),
-    ).toBeInTheDocument();
-
-    await userEvent.type(
-      screen.getByPlaceholderText(/e.g., 10.1038/i),
-      "10.1234/x",
-    );
-    expect(
-      screen.queryByText("Enter a DOI to enable Search."),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /^search$/i }),
-    ).not.toHaveAttribute("title");
-  });
-
-  it("keyword search explains the disabled button via title + live hint", async () => {
-    renderView();
-    await userEvent.click(screen.getByRole("tab", { name: "Keyword Search" }));
-    const searchButton = screen.getByRole("button", { name: /^search$/i });
-    expect(searchButton).toBeDisabled();
-    expect(searchButton).toHaveAttribute(
-      "title",
-      "Enter keywords to enable Search.",
-    );
-    expect(
-      screen.getByText("Enter keywords to enable Search."),
-    ).toBeInTheDocument();
   });
 });

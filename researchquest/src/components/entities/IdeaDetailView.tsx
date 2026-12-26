@@ -23,6 +23,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import type { Idea, IdeaStage } from "../../types/database";
 import { toast } from "sonner";
 import { TopicReturn } from "../topics/TopicReturn";
+import { Section } from "../ui/Section";
 import { TopicSelector } from "../topics/TopicSelector";
 import { IdeaPriorityRatings } from "../ideas/IdeaPriorityRatings";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -835,7 +836,9 @@ export function IdeaDetailView({
           </div>
 
           <div className="p-4 sm:p-6 border-b border-border-subtle">
-            <TopicSelector entityId={idea.id} entityType="idea" />
+            <Section title="Topics">
+              <TopicSelector entityId={idea.id} entityType="idea" />
+            </Section>
           </div>
 
           {/* Metadata */}

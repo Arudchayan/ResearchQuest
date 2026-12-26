@@ -39,12 +39,12 @@ describe("CitationDialog", () => {
     render(
       <CitationDialog
         paper={mockPaper}
-        isOpen={true}
+        open
         onOpenChange={() => {}}
       />,
     );
 
-    expect(screen.getByText("Cite Paper")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Cite paper" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "BibTeX" })).toHaveAttribute(
       "data-state",
       "active",
@@ -57,7 +57,7 @@ describe("CitationDialog", () => {
     render(
       <CitationDialog
         paper={mockPaper}
-        isOpen={true}
+        open
         onOpenChange={() => {}}
       />,
     );
@@ -97,7 +97,7 @@ describe("CitationDialog", () => {
     render(
       <CitationDialog
         paper={mockPaper}
-        isOpen={true}
+        open
         onOpenChange={() => {}}
       />,
     );
@@ -118,7 +118,7 @@ describe("CitationDialog", () => {
       writable: true,
       configurable: true,
     });
-    render(<CitationDialog paper={journalPaper} isOpen onOpenChange={() => {}} />);
+    render(<CitationDialog paper={journalPaper} open onOpenChange={() => {}} />);
     await user.click(screen.getByRole("tab", { name: "APA" }));
     await user.click(screen.getByRole("button", { name: /Copy APA/i }));
     return writeText;
