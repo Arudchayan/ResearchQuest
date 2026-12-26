@@ -10,7 +10,7 @@ const VIEW_TITLES: Record<AppView, string> = {
   dashboard: "Today",
   insights: "Insights",
   tasks: "Tasks",
-  focus: "Focus Studio",
+  focus: "Focus",
   notes: "Notes",
   papers: "Papers",
   ideas: "Ideas",

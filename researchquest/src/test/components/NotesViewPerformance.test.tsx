@@ -111,7 +111,6 @@ describe("NotesView Performance", () => {
       notes: [],
       selectedNote: null,
       user: { id: "test-user", email: "test@example.com" } as any,
-      isMobileSidebarOpen: false,
     });
   });
 
@@ -183,7 +182,7 @@ describe("NotesView Performance", () => {
 
     // Update unrelated state
     act(() => {
-      useAppStore.setState({ isMobileSidebarOpen: true });
+      useAppStore.setState({ isRightSidebarOpen: true });
     });
 
     // Check render count again

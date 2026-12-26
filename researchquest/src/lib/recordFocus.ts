@@ -46,6 +46,9 @@ function focusHeading() {
 }
 
 function settleOn(keys: string[]) {
+  const active = document.activeElement;
+  // Undo sits in a message, which hands focus back to its last owner when it goes. Let it do so first.
+  if (active instanceof HTMLElement && active.closest("[data-sonner-toaster]")) active.blur();
   const origin = document.activeElement;
   let frames = 0;
   const attempt = () => {
@@ -57,8 +60,8 @@ function settleOn(keys: string[]) {
     for (const key of last ? keys : keys.slice(0, 1)) {
       if (visibleLists().some((list) => list.focus(key))) return;
     }
-    if (last) focusHeading();
-    else window.requestAnimationFrame(attempt);
+    if (!last) window.requestAnimationFrame(attempt);
+    else if (focusIsLost()) focusHeading();
   };
   window.requestAnimationFrame(attempt);
 }

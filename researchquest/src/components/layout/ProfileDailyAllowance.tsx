@@ -28,18 +28,18 @@ export function ProfileDailyAllowance({ owner, totalXp }: { owner: string; total
     return () => { active = false; };
   }, [owner, totalXp]);
 
-  return <section aria-label="Daily XP allowance" className="rounded-surface border border-border-subtle bg-bg-base p-4">
-    <h3 className="text-sm font-semibold text-text-secondary">Daily XP allowance</h3>
-    <p className="mb-3 text-caption text-text-tertiary">
+  return <section aria-label="Daily XP allowance" className="mt-6">
+    <h3 className="font-semibold">Daily XP allowance</h3>
+    <p className="mb-2 text-caption text-text-secondary">
       Each activity credits up to a daily limit. Remaining credit for <time dateTime={day}>{day}</time>:
     </p>
-    <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+    <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
       {ACTIVITIES.map(([action, label]) => {
         const left = remaining?.get(action);
         const text = remaining === undefined ? "Checking…" : left === undefined ? "Unavailable" : `${left} of ${XP_DAILY_CAPS[action]} XP left`;
         return <div key={action} className="flex justify-between gap-2">
           <dt className="text-text-secondary">{label}</dt>
-          <dd className="font-semibold text-text-primary">
+          <dd>
             {text}
           </dd>
         </div>;

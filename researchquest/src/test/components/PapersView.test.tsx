@@ -87,12 +87,10 @@ vi.mock("../../components/entities/AddPaperView", () => ({
 vi.mock("../../components/entities/PaperDetailView", () => ({
   PaperDetailView: () => <div>PaperDetailView</div>,
 }));
-vi.mock("../../components/layout/OnboardingGuide", () => ({
-  OnboardingGuide: () => <div>OnboardingGuide</div>,
-}));
 // Mock dialog (forwards className; Title renders a heading so the drawer
 // DOM depth matches the real Radix primitives)
 vi.mock("@radix-ui/react-dialog", () => ({
+  Trigger: ({ children }: any) => <div>{children}</div>,
   Root: ({ children }: any) => <div>{children}</div>,
   Portal: ({ children }: any) => <div>{children}</div>,
   Overlay: ({ children }: any) => <div>{children}</div>,

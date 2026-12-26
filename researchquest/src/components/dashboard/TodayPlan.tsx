@@ -20,7 +20,6 @@ import { useLocalDayKey } from "../../hooks/useLocalDayKey";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { ListSkeleton } from "../ui/Skeleton";
-import { OnboardingGuide } from "../layout/OnboardingGuide";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { CarryReview, CompletedToday, NeedsAttention } from "./TodaySections";
 
@@ -262,10 +261,6 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
         </div>
 
         <SyncErrorNotice error={tasksSyncError} className="mb-4" />
-
-        <div className="mb-4 empty:hidden">
-          <OnboardingGuide variant="contextual" view="dashboard" placement="inline" />
-        </div>
 
         <form onSubmit={handleAdd} className="mb-2 flex flex-wrap gap-x-2">
           <label htmlFor="today-add-title" className="sr-only">

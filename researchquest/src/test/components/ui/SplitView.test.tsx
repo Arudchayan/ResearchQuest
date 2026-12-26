@@ -9,11 +9,9 @@ import { Row, RowList } from "@/components/ui/RowList";
 import { Inspector, MetaList, ScrollPane, SplitView } from "@/components/ui/SplitView";
 import { ViewHeader } from "@/components/ui/ViewHeader";
 
+/** Gives the split view room for the record beside the list, or not. */
 function wide(matches: boolean) {
-  vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
-    matches, media: query, onchange: null, addListener: vi.fn(), removeListener: vi.fn(),
-    addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
-  }) as unknown as MediaQueryList);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(matches ? 1064 : 768);
 }
 
 function Library() {
@@ -87,6 +85,17 @@ describe("SplitView and Inspector", () => {
     expect(screen.getByRole("heading", { level: 1, name: "One" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Back to papers" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "One" })).toHaveFocus());
+  });
+
+  it("leaves a field before it leaves the record", async () => {
+    wide(true);
+    const user = userEvent.setup();
+    render(<Library />);
+    await user.click(screen.getByRole("button", { name: "One" }));
+    await user.type(screen.getByLabelText("Note"), "half a thought{Escape}");
+    expect(screen.getByLabelText("Note")).toHaveValue("half a thought");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("region", { name: "One" })).not.toBeInTheDocument();
   });
 
   it("lists only the facts it knows", async () => {

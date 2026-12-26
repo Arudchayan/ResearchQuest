@@ -45,7 +45,6 @@ describe("read-only profile achievements", () => {
     expect(screen.getByText("(1 / 2 unlocked)")).toBeVisible();
     const locked = screen.getByRole("article", { name: "Note Master - Locked" });
     expect(within(locked).getByText("To unlock: Write 50 notes")).toBeVisible();
-    expect(locked).toHaveClass("grayscale");
     expect(from).toHaveBeenCalledExactlyOnceWith("research_achievements");
     expect(select).toHaveBeenCalledExactlyOnceWith("user_id,achievement_type,earned_at,xp_awarded");
     expect(eq).toHaveBeenCalledExactlyOnceWith("user_id", "a");

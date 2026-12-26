@@ -40,11 +40,9 @@ vi.mock("../entities/AddPaperView", () => ({
 vi.mock("../entities/PaperDetailView", () => ({
   PaperDetailView: () => <div>PaperDetailView</div>,
 }));
-vi.mock("../layout/OnboardingGuide", () => ({
-  OnboardingGuide: () => <div>OnboardingGuide</div>,
-}));
 // Mock dialog (forwards className so drawer layout classes survive)
 vi.mock("@radix-ui/react-dialog", () => ({
+  Trigger: ({ children }: any) => <div>{children}</div>,
   Root: ({ children }: any) => <div>{children}</div>,
   Portal: ({ children }: any) => <div>{children}</div>,
   Overlay: ({ children }: any) => <div>{children}</div>,

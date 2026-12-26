@@ -17,8 +17,6 @@ import { ConfirmDialog, useConfirmDialog } from "../ui/ConfirmDialog";
 import type { TopicWithCounts } from "../../types/database";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { PageHeader } from "../ui/PageHeader";
-import { isDemoMode } from "../../lib/supabase";
-import { DemoExitButton } from "../demo/DemoWorkspaceNotices";
 import { navigateToView } from "../../lib/softNavigation";
 import {
   TOPIC_KIND_LABELS,
@@ -47,20 +45,6 @@ type SortOption =
   | "updated_desc"
   | "updated_asc"
   | "count_desc";
-
-function TopicsDemoBanner() {
-  return (
-    <section
-      aria-label="Demo workspace"
-      className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border-subtle bg-bg-surface px-4 py-2"
-    >
-      <p className="text-caption font-semibold uppercase tracking-wide text-primary-500">
-        Demo workspace
-      </p>
-      <DemoExitButton />
-    </section>
-  );
-}
 
 function KindFilter({
   value,
@@ -522,7 +506,6 @@ export function TopicsView() {
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg-base">
-      {isDemoMode && <TopicsDemoBanner />}
       {topicPanes}
       <ConfirmDialog
         isOpen={confirming}

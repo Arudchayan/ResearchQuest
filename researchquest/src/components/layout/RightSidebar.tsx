@@ -1,26 +1,16 @@
-import {
-  Sparkles,
-  Snowflake,
-  Coffee,
-  Flame,
-  Heart,
-  FileText,
-  Lightbulb,
-  Link2,
-  Hash,
-  CalendarCheck,
-  BookOpen,
-} from "lucide-react";
+import { BookOpen, FileText, Lightbulb } from "lucide-react";
+
 import { useAppStore } from "../../store/appStore";
 import { useMemo, useState, type MouseEvent } from "react";
-import { isDemoMode } from "../../lib/supabase";
-import { useGamificationStore } from "../../store/gamificationStore";
-import { formatTimeUntil, formatDateLabel, parseDateInput } from "../../utils/time";
+import { formatDateLabel, parseDateInput } from "../../utils/time";
 import { useBacklinks } from "../../hooks/useBacklinks";
 import { useRelatedItems } from "../../hooks/useRelatedItems";
 import { useShallow } from "zustand/react/shallow";
 import { getTopN } from "../../utils/collections";
-import { RELATED_RETRY_CLASS, RelatedRecordLink } from "./RelatedRecordLink";
+import { Button } from "../ui/button";
+import { Section } from "../ui/Section";
+import { SegmentedControl } from "../ui/SegmentedControl";
+import { RelatedRecordLink } from "./RelatedRecordLink";
 import { useOpenRecord } from "./useOpenRecord";
 import { navigateToView } from "../../lib/softNavigation";
 import { resolveViewedEntity } from "../../lib/viewedEntity";
@@ -49,35 +39,7 @@ export function RightSidebar() {
       isRightSidebarOpen: state.isRightSidebarOpen,
     })),
   );
-  const activeBoost = useGamificationStore((state) => state.activeBoost);
-  const boostCountdown = useGamificationStore((state) => state.boostCountdown);
-  const streakFreezeTokens = useGamificationStore(
-    (state) => state.streakFreezeTokens,
-  );
-  const restDays = useGamificationStore((state) => state.restDays);
-  const xpToday = useAppStore((state) => state.xpToday);
-  const storePapers = useAppStore((state) => state.papers);
-  const storeIdeas = useAppStore((state) => state.ideas);
   const storeTasks = useAppStore((state) => state.tasks);
-
-  const weeklyPapers = useMemo(
-    () => {
-      const weekAgo = new Date();
-      weekAgo.setDate(weekAgo.getDate() - 7);
-      return storePapers.filter(
-        (p) => new Date(p.created_at) >= weekAgo,
-      ).length;
-    },
-    [storePapers],
-  );
-
-  const activeIdeas = useMemo(
-    () =>
-      storeIdeas.filter((i) =>
-        ["Seed", "Growing", "Blooming"].includes(i.stage),
-      ).length,
-    [storeIdeas],
-  );
 
   const upcomingDeadlines = useMemo(() => {
     const now = new Date();
@@ -178,7 +140,6 @@ export function RightSidebar() {
   // useTasks (tasks).
 
   const hasSelection = viewedEntity !== null;
-  const nextDeadline = upcomingDeadlines[0];
 
   const openTopic = (event: MouseEvent, topicId: string) => {
     // Modified clicks keep the browser's open-in-new-tab behaviour.
@@ -194,11 +155,11 @@ export function RightSidebar() {
   const getItemIcon = (type: "note" | "paper" | "idea") => {
     switch (type) {
       case "note":
-        return <FileText className="w-4 h-4" aria-hidden="true" />;
+        return <FileText className="size-4" aria-hidden="true" />;
       case "paper":
-        return <BookOpen className="w-4 h-4" aria-hidden="true" />;
+        return <BookOpen className="size-4" aria-hidden="true" />;
       case "idea":
-        return <Lightbulb className="w-4 h-4" aria-hidden="true" />;
+        return <Lightbulb className="size-4" aria-hidden="true" />;
     }
   };
 
@@ -223,245 +184,121 @@ export function RightSidebar() {
     );
   };
 
-  const gentleReminder = (() => {
-    if (restDays > 0) {
-      return `You still have ${restDays} rest day${restDays === 1 ? "" : "s"} to lean on. Listen to your energy and take one whenever you need it.`;
-    }
-
-    if (streakFreezeTokens > 0) {
-      return `Freeze tokens are on standby to protect your streak if life gets busy.`;
-    }
-
-    if (activeBoost && boostCountdown) {
-      return `Your ${activeBoost.label ?? "focus boost"} is active for another ${boostCountdown}. Enjoy the flow!`;
-    }
-
-    if (nextDeadline) {
-      return `A tiny action toward "${nextDeadline.title}" counts. Choose the smallest next step and celebrate it.`;
-    }
-
-    return "Check in with yourself—resting, reflecting, or noodling on ideas all move the journey forward.";
-  })();
+  const record = (key: string, item: { id: string; type: "note" | "paper" | "idea"; title: string }, detail: string) => (
+    <RelatedRecordLink
+      id={item.id}
+      type={item.type}
+      title={item.title}
+      status={statusFor(key)}
+      onOpen={() => void open(key, item.type, item.id)}
+    >
+      <span className="flex items-start gap-2">
+        <span className="mt-0.5 text-text-secondary">{getItemIcon(item.type)}</span>
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2">{item.title}</span>
+          <span className="block text-caption text-text-secondary">{detail}</span>
+        </span>
+      </span>
+    </RelatedRecordLink>
+  );
 
   return (
-    <div className="sidebar-scroll flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
-      <div className="p-4 space-y-4">
-        {!hasSelection ? (
-          <div className="text-center py-8 text-text-tertiary">
-            <p className="text-small">Select an item to see details</p>
-          </div>
-        ) : (
-          <>
-            {/* Backlinks Panel */}
-            <div className="bg-bg-elevated rounded-lg border border-border-subtle p-3">
-              <h3 className="text-small font-semibold text-text-primary mb-2 flex items-center gap-2">
-                <Link2 className="w-4 h-4" />
-                Backlinks
-                {backlinks.length > 0 && (
-                  <span className="ml-auto text-xs bg-primary-50 text-primary-600 px-2 py-0.5 rounded-full">
-                    {backlinks.length}
-                  </span>
+    <div className="p-4">
+      {!hasSelection ? (
+        <p className="text-text-secondary">Open a note, paper or idea to see what links to it.</p>
+      ) : (
+        <>
+          <Section title="Backlinks" count={backlinks.length || undefined}>
+            {backlinksLoading ? (
+              <p role="status" className="text-text-secondary">Loading…</p>
+            ) : backlinks.length === 0 ? (
+              <p role="status" className="text-text-secondary">
+                No items link to this yet. A link from a note or an idea shows up here.
+              </p>
+            ) : (
+              <>
+                {backlinksExpanded && (
+                  <SegmentedControl
+                    label="Filter backlinks"
+                    className="mb-2"
+                    value={backlinkFilter}
+                    onChange={(filter) => setBacklinkView({ entityId: currentEntityId, expanded: true, filter })}
+                    options={[
+                      { value: "all", label: `All (${backlinkCounts.all})` },
+                      { value: "note", label: `Notes (${backlinkCounts.note})` },
+                      { value: "idea", label: `Ideas (${backlinkCounts.idea})` },
+                    ]}
+                  />
                 )}
-              </h3>
-              {backlinksLoading ? (
-                <div className="text-caption text-text-tertiary">
-                  Loading...
-                </div>
-              ) : backlinks.length === 0 ? (
-                <div className="text-caption text-text-tertiary" role="status" aria-live="polite">
-                  No items link to this yet. Link from notes or ideas to create
-                  connections.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {backlinksExpanded && (
-                    <div
-                      role="group"
-                      aria-label="Filter backlinks"
-                      className="flex flex-wrap gap-1"
-                    >
-                      {(
-                        [
-                          ["all", "All"],
-                          ["note", "Notes"],
-                          ["idea", "Ideas"],
-                        ] as const
-                      ).map(([value, label]) => (
-                        <button
-                          key={value}
-                          type="button"
-                          aria-pressed={backlinkFilter === value}
-                          onClick={() =>
-                            setBacklinkView({
-                              entityId: currentEntityId,
-                              expanded: true,
-                              filter: value,
-                            })
-                          }
-                          className="rounded-full border border-border-subtle px-2 py-0.5 text-xs text-text-secondary aria-pressed:border-primary-500 aria-pressed:bg-primary-500/10 aria-pressed:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
-                        >
-                          {label} ({backlinkCounts[value]})
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                <ul>
                   {visibleBacklinks.map((item) => (
-                    <div key={item.id}>
-                      <RelatedRecordLink
-                        id={item.id}
-                        type={item.type}
-                        title={item.title}
-                        status={statusFor(`backlink:${item.id}`)}
-                        onOpen={() => void open(`backlink:${item.id}`, item.type, item.id)}
-                      >
-                        <div className="flex items-start gap-2">
-                          <div className="text-text-tertiary mt-0.5">
-                            {getItemIcon(item.type)}
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="text-caption font-medium text-text-primary line-clamp-2">
-                              {item.title}
-                            </div>
-                            <div className="text-xs text-text-tertiary mt-0.5">
-                              {getItemTypeLabel(item.type)}
-                            </div>
-                          </div>
-                        </div>
-                      </RelatedRecordLink>
+                    <li key={item.id}>
+                      {record(`backlink:${item.id}`, item, getItemTypeLabel(item.type))}
                       {item.passages?.map(({ line, excerpt }) => (
                         <a
                           key={line}
                           href={`/notes/${item.id}#L${line}`}
                           aria-label={`Open passage in ${item.title}: ${excerpt}`}
-                          className="mt-1 block break-words rounded-md border-l-2 border-border-moderate py-1 pl-2 text-caption text-text-secondary hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+                          className="mb-1 ml-8 block break-words border-l-2 border-border-moderate py-1 pl-2 text-caption text-text-secondary hover:text-text-primary"
                         >
                           {excerpt}
                         </a>
                       ))}
-                    </div>
+                    </li>
                   ))}
-                  {backlinks.length > 5 && backlinksExpandable ? (
-                    <button
-                      type="button"
-                      aria-expanded={backlinksExpanded}
-                      onClick={() =>
-                        setBacklinkView({
-                          entityId: currentEntityId,
-                          expanded: !backlinksExpanded,
-                          filter: "all",
-                        })
-                      }
-                      className="w-full rounded-md py-1 text-center text-xs text-primary-600 hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
-                    >
-                      {backlinksExpanded
-                        ? "Show fewer"
-                        : `Show all ${backlinks.length} (+${backlinks.length - 5} more)`}
-                    </button>
-                  ) : (
-                    backlinks.length > 5 && (
-                      <div className="text-xs text-text-tertiary text-center pt-1">
-                        +{backlinks.length - 5} more
-                      </div>
-                    )
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Related Entities */}
-            <div className="bg-bg-elevated rounded-lg border border-border-subtle p-3">
-              <h3 className="text-small font-semibold text-text-primary mb-2 flex items-center gap-2">
-                <Hash className="w-4 h-4" />
-                Related
-                {relatedItems.length > 0 && (
-                  <span className="ml-auto text-xs bg-primary-50 text-primary-600 px-2 py-0.5 rounded-full">
-                    {relatedItems.length}
-                  </span>
-                )}
-              </h3>
-              {relatedLoading ? (
-                <div className="text-caption text-text-tertiary">
-                  Loading...
-                </div>
-              ) : relatedError ? (
-                <div className="space-y-2" role="alert">
-                  <p className="text-caption text-text-secondary">
-                    Related items could not be loaded.
-                  </p>
-                  <button
+                </ul>
+                {backlinks.length > 5 && (backlinksExpandable ? (
+                  <Button
                     type="button"
-                    onClick={() => void refreshRelated()}
-                    className={RELATED_RETRY_CLASS}
+                    variant="link"
+                    aria-expanded={backlinksExpanded}
+                    onClick={() => setBacklinkView({ entityId: currentEntityId, expanded: !backlinksExpanded, filter: "all" })}
                   >
-                    Retry
-                  </button>
-                </div>
-              ) : relatedItems.length === 0 && relatedUnavailable.length === 0 ? (
-                <div className="text-caption text-text-tertiary" role="status" aria-live="polite">
-                  No related items found. Add topics to discover connections.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {relatedUnavailable.length > 0 && (
-                    <div
-                      className="flex items-center justify-between gap-2 text-caption text-text-secondary"
-                      role="alert"
-                    >
-                      <span>
-                        {relatedUnavailable
-                          .map((type) => RELATED_TYPE_PLURAL[type])
-                          .join(", ")}{" "}
-                        unavailable.
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void refreshRelated()}
-                        className={RELATED_RETRY_CLASS}
-                      >
-                        Retry
-                      </button>
-                    </div>
-                  )}
+                    {backlinksExpanded ? "Show fewer" : `Show all ${backlinks.length}`}
+                  </Button>
+                ) : (
+                  <p className="px-2 text-caption text-text-secondary">{backlinks.length - 5} more</p>
+                ))}
+              </>
+            )}
+          </Section>
+
+          <Section title="Related" count={relatedItems.length || undefined}>
+            {relatedLoading ? (
+              <p role="status" className="text-text-secondary">Loading…</p>
+            ) : relatedError ? (
+              <div role="alert">
+                <p className="mb-2 text-text-secondary">Related items could not be loaded.</p>
+                <Button type="button" variant="outline" onClick={() => void refreshRelated()}>Retry</Button>
+              </div>
+            ) : relatedItems.length === 0 && relatedUnavailable.length === 0 ? (
+              <p role="status" className="text-text-secondary">
+                No related items found. Records that share a topic with this one show up here.
+              </p>
+            ) : (
+              <>
+                {relatedUnavailable.length > 0 && (
+                  <div role="alert" className="mb-2 flex items-center justify-between gap-2 text-text-secondary">
+                    <span>{relatedUnavailable.map((type) => RELATED_TYPE_PLURAL[type]).join(", ")} unavailable.</span>
+                    <Button type="button" variant="outline" onClick={() => void refreshRelated()}>Retry</Button>
+                  </div>
+                )}
+                <ul>
                   {relatedItems.slice(0, 5).map((item) => (
-                    <div key={`${item.type}-${item.id}`}>
-                      <RelatedRecordLink
-                        id={item.id}
-                        type={item.type}
-                        title={item.title}
-                        status={statusFor(`related:${item.id}`)}
-                        onOpen={() => void open(`related:${item.id}`, item.type, item.id)}
-                      >
-                        <div className="flex items-start gap-2">
-                          <div className="text-text-tertiary mt-0.5">
-                            {getItemIcon(item.type)}
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="text-caption font-medium text-text-primary line-clamp-2">
-                              {item.title}
-                            </div>
-                            <div className="flex items-center gap-2 mt-0.5">
-                              <span className="text-xs text-text-tertiary">
-                                {getItemTypeLabel(item.type)}
-                              </span>
-                              <span className="text-xs text-primary-600">
-                                {item.sharedTopics} shared topic
-                                {item.sharedTopics === 1 ? "" : "s"}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </RelatedRecordLink>
+                    <li key={`${item.type}-${item.id}`}>
+                      {record(
+                        `related:${item.id}`,
+                        item,
+                        `${getItemTypeLabel(item.type)} · ${item.sharedTopics} shared topic${item.sharedTopics === 1 ? "" : "s"}`,
+                      )}
                       {item.topics.length > 0 && (
-                        <ul
-                          aria-label={`Topics shared with ${item.title}`}
-                          className="mt-1 flex flex-wrap gap-1 px-2"
-                        >
+                        <ul aria-label={`Topics shared with ${item.title}`} className="mb-1 ml-8 flex flex-wrap gap-x-3">
                           {item.topics.map((topic) => (
                             <li key={topic.id}>
                               <a
                                 href={`/topics/${topic.id}`}
                                 onClick={(event) => openTopic(event, topic.id)}
-                                className="inline-block rounded-full bg-primary-500/10 px-2 py-0.5 text-xs text-text-primary hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
+                                className="inline-block min-h-6 text-caption text-primary-600 hover:underline"
                               >
                                 {topic.name}
                               </a>
@@ -469,138 +306,37 @@ export function RightSidebar() {
                           ))}
                         </ul>
                       )}
-                    </div>
+                    </li>
                   ))}
-                  {relatedItems.length > 5 && (
-                    <div className="text-xs text-text-tertiary text-center pt-1">
-                      +{relatedItems.length - 5} more
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </>
-        )}
-
-        <div className="pt-4 border-t border-border-subtle space-y-4">
-          <div className="p-4 bg-bg-elevated rounded-lg border border-border-subtle space-y-3">
-            <div className="flex items-center gap-2 text-text-primary">
-              <Sparkles className="w-4 h-4 text-primary-500" />
-              <h3 className="text-small font-semibold uppercase tracking-wide">
-                Today's wins
-              </h3>
-            </div>
-            <div className="space-y-2 text-caption text-text-secondary">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-primary-500" />
-                <span>+{xpToday} XP collected today{isDemoMode ? " (demo only)" : ""}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Flame className="w-4 h-4 text-success" />
-                <span>
-                  {user?.current_streak || 0} day streak · longest{" "}
-                  {user?.longest_streak || 0} days
-                  {isDemoMode ? " (demo only)" : ""}
-                </span>
-              </div>
-              <p className="text-text-tertiary">
-                This week: {weeklyPapers} paper{weeklyPapers === 1 ? "" : "s"}{" "}
-                touched · {activeIdeas} idea{activeIdeas === 1 ? "" : "s"}{" "}
-                simmering
-              </p>
-            </div>
-          </div>
-
-          <div className="p-4 bg-bg-elevated rounded-lg border border-border-subtle">
-            <div className="flex items-center gap-2 text-text-primary">
-              <CalendarCheck className="w-4 h-4 text-primary-500" />
-              <h3 className="text-small font-semibold uppercase tracking-wide">
-                Upcoming focus
-              </h3>
-            </div>
-            {upcomingDeadlines.length > 0 ? (
-              <ul className="mt-2 space-y-2">
-                {upcomingDeadlines.slice(0, 3).map((deadline) => (
-                  <li
-                    key={deadline.id}
-                    className="text-caption bg-bg-base/60 rounded-md p-2 border border-border-subtle/60"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openTask(deadline)}
-                        aria-label={`Open task: ${deadline.title}`}
-                        className="min-h-6 min-w-0 truncate rounded-sm text-left font-medium text-text-primary underline-offset-2 hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
-                      >
-                        {deadline.title}
-                      </button>
-                      <span className="text-text-tertiary">
-                        {formatDateLabel(deadline.due_date)}
-                      </span>
-                    </div>
-                    <div className="text-text-secondary mt-1">
-                      Due in {formatTimeUntil(deadline.due_date)} · choose one
-                      kind step forward.
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-2 text-caption text-text-secondary">
-                No deadlines on the horizon this week. Follow your curiosity or
-                take a restorative pause.
-              </p>
+                </ul>
+                {relatedItems.length > 5 && <p className="px-2 text-caption text-text-secondary">{relatedItems.length - 5} more</p>}
+              </>
             )}
-          </div>
+          </Section>
+        </>
+      )}
 
-          <div className="p-4 bg-bg-elevated rounded-lg border border-border-subtle space-y-2">
-            <div className="flex items-center gap-2 text-text-primary">
-              <Snowflake className="w-4 h-4 text-primary-500" />
-              <h3 className="text-small font-semibold uppercase tracking-wide">
-                Energy tools
-              </h3>
-            </div>
-            <div className="text-caption text-text-secondary space-y-1">
-              <div className="flex items-start gap-2">
-                <Sparkles className="w-4 h-4 text-primary-500 mt-0.5" />
-                <span>
-                  {activeBoost
-                    ? `${activeBoost.label ?? "Focus boost"} active${boostCountdown ? ` • ${boostCountdown} remaining` : ""}`
-                    : "Boosts are resting. Activate one when you want an intentional sprint."}
-                </span>
-              </div>
-              <div className="flex items-start gap-2">
-                <Coffee className="w-4 h-4 text-success mt-0.5" />
-                <span>
-                  {streakFreezeTokens > 0 || restDays > 0 ? (
-                    <>
-                      {streakFreezeTokens} freeze token
-                      {streakFreezeTokens === 1 ? "" : "s"} · {restDays} rest day
-                      {restDays === 1 ? "" : "s"} ready to deploy.
-                    </>
-                  ) : (
-                    "No freeze tokens or rest days banked right now."
-                  )}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="p-4 bg-bg-elevated rounded-lg border border-border-subtle">
-            <div className="flex items-start gap-3 text-text-primary">
-              <Heart className="w-5 h-5 text-primary-500 mt-0.5" />
-              <div>
-                <h3 className="text-small font-semibold uppercase tracking-wide">
-                  Gentle reminder
-                </h3>
-                <p className="mt-2 text-caption text-text-secondary leading-relaxed">
-                  {gentleReminder}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <Section title="Due this week" className="mt-6">
+        {upcomingDeadlines.length === 0 ? (
+          <p className="text-text-secondary">Nothing due in the next seven days.</p>
+        ) : (
+          <ul>
+            {upcomingDeadlines.slice(0, 3).map((task) => (
+              <li key={task.id}>
+                <button
+                  type="button"
+                  onClick={() => openTask(task)}
+                  aria-label={`Open task: ${task.title}, due ${formatDateLabel(task.due_date)}`}
+                  className="flex min-h-8 w-full items-baseline gap-2 rounded-control px-2 py-1 text-left hover:bg-bg-elevated"
+                >
+                  <span className="min-w-0 flex-1 truncate">{task.title}</span>
+                  <span className="shrink-0 text-caption text-text-secondary">{formatDateLabel(task.due_date)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
     </div>
   );
 }

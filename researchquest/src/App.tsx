@@ -4,11 +4,6 @@ import {
   isDemoMode,
   supabase,
 } from "./lib/supabase";
-import {
-  DEMO_FIRST_RUN_PATH,
-  ensureDemoFirstRunPath,
-  markDemoWorkspaceEntered,
-} from "./lib/demoData";
 import { useShallow } from "zustand/react/shallow";
 import { useAppStore } from "./store/appStore";
 import { useLibraryStore } from "./store/libraryStore";
@@ -21,7 +16,6 @@ import { AppShell } from "./components/layout/v2/AppShell";
 import { CommandPalette } from "./components/layout/CommandPalette";
 import { AppLoadingSkeleton } from "./components/ui/Skeleton";
 import { StaleBanner } from "./components/layout/StaleBanner";
-import { AlertCircle, Home } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { useTopics } from "./hooks/useTopics";
 import { useTasks } from "./hooks/useTasks";
@@ -38,6 +32,7 @@ import {
   type ProfileStartupIssue,
 } from "./components/auth/ProfileStartupScreen";
 import { SupabaseConfigErrorScreen } from "./components/auth/SupabaseConfigErrorScreen";
+import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/tooltip";
 import {
   parseRoute,
@@ -56,10 +51,6 @@ import { prefetchPlanChunks } from "./lib/prefetchChunks";
 import { KeepAlivePanes } from "./components/layout/KeepAlivePanes";
 import { KeepAliveRecoveryContext } from "./components/layout/KeepAliveRecoveryContext";
 import { lazyWithReload } from "./lib/lazyWithReload";
-
-function redirectDemoHomeIfNeeded(): boolean {
-  return ensureDemoFirstRunPath(isDemoMode);
-}
 
 const DashboardLazy = lazyWithReload(() =>
   import("./components/dashboard/Dashboard").then((module) => ({
@@ -117,15 +108,11 @@ const ShortcutsDialog = lazyWithReload(() =>
   })),
 );
 
-const ToasterLazy = lazyWithReload(() =>
-  import("sonner").then((module) => ({ default: module.Toaster })),
-);
+const AppToaster = lazyWithReload(() => import("./components/ui/AppToaster"));
 
 function RouteLoadingFallback() {
   return (
-    <div data-route-loading className="flex h-full min-h-[320px] items-center justify-center px-6 py-10 text-sm text-text-secondary">
-      Loading view…
-    </div>
+    <p data-route-loading role="status" className="gutter py-4 text-text-secondary">Loading…</p>
   );
 }
 
@@ -312,16 +299,9 @@ function App() {
 
   // URL-based routing — initial load, back/forward, soft link clicks, recovery
   useEffect(() => {
-    // Demo first-run: never leave a stranger on `/` / dashboard.
-    redirectDemoHomeIfNeeded();
-
-    const applyPath = (pathname: string, { enforceDemoHome = false } = {}) => {
-      if (enforceDemoHome) {
-        redirectDemoHomeIfNeeded();
-      }
-      const activePathname = enforceDemoHome ? window.location.pathname : pathname;
-      setRoutePathname(activePathname);
-      const route = parseRoute(activePathname);
+    const applyPath = (pathname: string) => {
+      setRoutePathname(pathname);
+      const route = parseRoute(pathname);
 
       if (route.isValid && route.view) {
         setCurrentView(route.view);
@@ -331,29 +311,23 @@ function App() {
         // silently replace) and present a recovery UI instead.
         setRouteError("not-found");
       }
-      useAppStore.getState().setIsMobileSidebarOpen(false);
     };
 
     const handlePopState = () => {
-      // Back/forward to bare `/` in demo should recover to the first-run topic.
-      applyPath(window.location.pathname, { enforceDemoHome: true });
+      applyPath(window.location.pathname);
     };
 
     const handleSoftNav = (path: string) => {
-      // Soft clicks intentionally allow `/` (dashboard) even in demo mode.
       let pathname = path;
       try {
         pathname = new URL(path, window.location.origin).pathname;
       } catch {
         pathname = path.split("?")[0]?.split("#")[0] || path;
       }
-      if (isDemoMode && pathname !== DEMO_FIRST_RUN_PATH) {
-        markDemoWorkspaceEntered();
-      }
       applyPath(pathname);
     };
 
-    applyPath(window.location.pathname, { enforceDemoHome: true });
+    applyPath(window.location.pathname);
     window.addEventListener("popstate", handlePopState);
     const unsubscribeSoft = subscribeSoftNavigation(handleSoftNav);
     return () => {
@@ -422,32 +396,15 @@ function App() {
     );
   }
 
-  // Route content is rendered bare: AppShell's <main> is the single page-scroll
-  // owner, and each view owns its own wrapper (split-pane views keep h-full
-  // with internal scroll regions; page-scroll views normalize to
-  // `p-4 sm:p-6 lg:p-8` with a per-view max-w). Do not add padding or
-  // overflow wrappers here — they create double gutters and nested scrollers.
-  // TopicsView already owns the full-height handoff for its list/detail
-  // split panes; an extra wrapper would break that handoff.
+  // Rendered bare: AppShell's <main> scrolls, and each view brings its own
+  // gutters. A wrapper here would break the full height that split views need.
   const routeContent = routeError ? (
-    <div className="flex h-full min-h-[320px] items-center justify-center p-6">
-      <div className="min-w-0 max-w-md text-center">
-        <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-full bg-destructive-bg">
-          <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
-        </div>
-        <h1 className="mb-2 text-xl font-bold text-text-primary">Page Not Found</h1>
-        <p className="mb-6 break-words text-text-secondary">
-          The page "<span className="font-mono text-text-primary break-all">{routePathname}</span>" doesn't exist.
-          Choose another destination from the workspace navigation.
-        </p>
-        <button
-          onClick={() => navigateToView("dashboard")}
-          className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-4 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-        >
-          <Home className="h-4 w-4" aria-hidden="true" />
-          Go Home
-        </button>
-      </div>
+    <div className="gutter mx-auto max-w-md py-12">
+      <h1 data-view-heading="" tabIndex={-1} className="text-view font-semibold">Page not found</h1>
+      <p className="mb-4 mt-1 break-words text-text-secondary">
+        Nothing lives at <span className="break-all font-mono text-text-primary">{routePathname}</span>.
+      </p>
+      <Button type="button" onClick={() => navigateToView("dashboard")}>Go to Today</Button>
     </div>
   ) : currentView === "dashboard" ? (
       <DashboardLazy />
@@ -466,7 +423,6 @@ function App() {
     ) : null;
 
   return (
-    <div className="min-h-screen bg-bg-base text-text-primary selection:bg-primary-500 selection:text-bg-base">
       <TooltipProvider delayDuration={300}>
         <CommandPalette />
         <Suspense fallback={null}>
@@ -474,27 +430,14 @@ function App() {
         </Suspense>
 
         <Suspense fallback={null}>
-          <ToasterLazy
-            // "KeyNone" is not a valid key; disables sonner's hotkey (empty array would match every keydown)
-            hotkey={["KeyNone"]}
-            // Bottom, so toasts never cover the close/back actions in dialog and panel headers.
-            position="bottom-center"
-            richColors
-            expand={false}
-            duration={2500}
-            // --toast-bottom (index.css) keeps toasts above the mobile tab bar.
-            offset={{ bottom: "var(--toast-bottom)" }}
-            mobileOffset={{ bottom: "var(--toast-bottom)" }}
-            visibleToasts={3}
-            theme={effectiveTheme}
-            closeButton
-            toastOptions={{ duration: 2500 }}
-          />
+          <AppToaster theme={effectiveTheme} />
         </Suspense>
 
         <AppDataOwners userId={userId} currentView={currentView} pathname={routePathname} />
-        <AppShell recoveringRoute={Boolean(routeError)}>
-          {!routeError && <StaleBanner currentView={currentView} />}
+        <AppShell
+          recoveringRoute={Boolean(routeError)}
+          notice={!routeError && <StaleBanner currentView={currentView} />}
+        >
           <KeepAliveRecoveryContext.Provider value={Boolean(routeError)}>
             <KeepAlivePanes
               currentView={routeError ? "route-recovery" : currentView}
@@ -507,7 +450,6 @@ function App() {
           </Suspense>
         </AppShell>
       </TooltipProvider>
-    </div>
   );
 }
 

@@ -18,7 +18,6 @@ import { logger } from "../utils/logger";
 import { extractFunctionErrorMessage } from "../utils/errors";
 import { useAppStore } from "../store/appStore";
 import { recordBackupChange } from "../store/backupStore";
-import { completeOnboardingCreate } from "../store/onboardingTipsStore";
 
 export type AppStoreState = ReturnType<typeof useAppStore.getState>;
 
@@ -475,7 +474,6 @@ export function useEntityCrud<
 
       recordBackupChange(cfg.userId);
       cfg.afterCreate?.(cfg.userId, result.data);
-      completeOnboardingCreate(cfg.tableName);
       if (cfg.xpCreate) {
         awardXPAndNotify(
           cfg.userId,

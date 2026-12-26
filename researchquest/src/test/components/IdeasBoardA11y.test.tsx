@@ -44,11 +44,6 @@ vi.mock("../../hooks/useIdeas", () => ({
   })),
 }));
 
-// Mock OnboardingGuide to avoid complexity
-vi.mock("../../components/layout/OnboardingGuide", () => ({
-  OnboardingGuide: () => <div data-testid="onboarding-guide">Guide</div>,
-}));
-
 // Mock IdeaDetailView
 vi.mock("../../components/entities/IdeaDetailView", () => ({
   IdeaDetailView: () => <div data-testid="idea-detail-view">Detail View</div>,

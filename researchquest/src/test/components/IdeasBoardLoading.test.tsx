@@ -31,28 +31,6 @@ vi.mock("../../hooks/useIdeas", () => ({
   }),
 }));
 
-// Mock other components used in IdeasBoard to avoid rendering them fully
-vi.mock("../entities/IdeaDetailView", () => ({
-  IdeaDetailView: () => <div>IdeaDetailView</div>,
-}));
-vi.mock("../layout/OnboardingGuide", () => ({
-  OnboardingGuide: () => <div>OnboardingGuide</div>,
-}));
-vi.mock("../ui/ConfirmDialog", () => ({
-  ConfirmDialog: () => <div>ConfirmDialog</div>,
-}));
-
-// Mock dialog
-vi.mock("@radix-ui/react-dialog", () => ({
-  Root: ({ children }: any) => <div>{children}</div>,
-  Portal: ({ children }: any) => <div>{children}</div>,
-  Overlay: ({ children }: any) => <div>{children}</div>,
-  Content: ({ children }: any) => <div>{children}</div>,
-  Title: ({ children }: any) => <div>{children}</div>,
-  Description: ({ children }: any) => <div>{children}</div>,
-  Close: ({ children }: any) => <div>{children}</div>,
-}));
-
 describe("IdeasBoard Loading State", () => {
   it("renders loading skeletons when ideasLoading is true", () => {
     render(<IdeasBoard />);

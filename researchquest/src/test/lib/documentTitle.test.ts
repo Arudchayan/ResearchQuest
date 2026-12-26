@@ -15,7 +15,7 @@ describe("document titles for workspace destinations", () => {
     expect(new Set(titles).size).toBe(VALID_VIEWS.length);
     for (const title of titles) expect(title).toMatch(/^[A-Z][A-Za-z ]+ \| ResearchQuest$/);
     expect(documentTitleFor("dashboard", null)).toBe("Today | ResearchQuest");
-    expect(documentTitleFor("focus", null)).toBe("Focus Studio | ResearchQuest");
+    expect(documentTitleFor("focus", null)).toBe("Focus | ResearchQuest");
   });
 
   it("uses the view title for records, without the record's own text", () => {

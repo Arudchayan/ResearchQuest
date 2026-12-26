@@ -63,6 +63,8 @@ export function MoreMenu({ children, label = "More", ...props }: Omit<MenuProps,
   );
 }
 
+const hint = (keys?: string) => keys && <kbd aria-hidden="true" className="font-sans text-caption text-text-tertiary">{keys}</kbd>;
+
 export interface MenuItemProps {
   children: React.ReactNode;
   onSelect: () => void;
@@ -87,7 +89,7 @@ export function MenuItem({ children, onSelect, icon, shortcut, disabled, destruc
     >
       {icon}
       <span className="min-w-0 flex-1">{children}</span>
-      {shortcut && <kbd className="font-sans text-caption text-text-tertiary">{shortcut}</kbd>}
+      {hint(shortcut)}
     </DropdownMenu.Item>
   );
 }
@@ -135,11 +137,12 @@ export function MenuRadioGroup<T extends string>({ label, value, onChange, optio
   );
 }
 
-export function MenuCheckbox({ children, checked, onChange }: { children: React.ReactNode; checked: boolean; onChange: (checked: boolean) => void }) {
+export function MenuCheckbox({ children, checked, onChange, shortcut }: { children: React.ReactNode; checked: boolean; onChange: (checked: boolean) => void; shortcut?: string }) {
   return (
     <DropdownMenu.CheckboxItem checked={checked} onCheckedChange={onChange} className={cn(item, "pl-9")}>
       {check}
-      {children}
+      <span className="min-w-0 flex-1">{children}</span>
+      {hint(shortcut)}
     </DropdownMenu.CheckboxItem>
   );
 }

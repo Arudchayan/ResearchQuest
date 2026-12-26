@@ -78,6 +78,7 @@ const SHORTCUTS: ShortcutSection[] = [
       { keys: ["Tab"], description: "Navigate Focus" },
       { keys: ["Enter"], description: "Select Item" },
       { keys: ["Esc"], description: "Close Dialogs" },
+      { keys: ["Alt", "T"], description: "Go to the latest message, for example to undo" },
     ],
   },
 ];

@@ -2,7 +2,7 @@ import { ConfirmDialog, useConfirmDialog } from "../ui/ConfirmDialog";
 import { logger } from "../../utils/logger";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { isDemoMode, supabase } from "../../lib/supabase";
+import { supabase } from "../../lib/supabase";
 import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { navigateToView } from "../../lib/softNavigation";
@@ -54,11 +54,6 @@ import {
 } from "../../store/topicKindStore";
 import { AddExistingDialog } from "./AddExistingDialog";
 import { ClaimEvidenceMatrix } from "./ClaimEvidenceMatrix";
-import { OnboardingGuide } from "../layout/OnboardingGuide";
-import {
-  DEMO_FIRST_RUN_TOPIC_ID,
-  markDemoWorkspaceEntered,
-} from "../../lib/demoData";
 
 interface TopicDetailViewProps {
   topic: TopicWithCounts;
@@ -218,10 +213,6 @@ export function TopicDetailView({
   }, [base, description, name, topic.id, topic.name, topic.description]);
 
   useEffect(() => { setBriefScope(null); setAddKind(null); setMatrixOpen(null); }, [scope]);
-
-  /** Keep the first-run guidance with the starter sample. */
-  const isFirstRunTopic =
-    isDemoMode && topic.id === DEMO_FIRST_RUN_TOPIC_ID;
 
   const handleSave = async () => {
     // Send only the fields this draft changed so another session's edit to the
@@ -413,33 +404,6 @@ export function TopicDetailView({
         hasError={failedLoad(notesState) || failedLoad(papersState)}
       />
       <div ref={root} className="p-4 sm:p-6 max-w-5xl mx-auto space-y-6">
-      {isFirstRunTopic && (
-        <section
-          aria-label="Getting started with the demo"
-          className="rounded-xl border border-border-subtle bg-bg-surface p-4 shadow-sm sm:p-6"
-        >
-          <p className="mt-1 text-body text-text-secondary">
-            Four sample topics — you’re on AI Agents (three papers + a note).
-            Focus Studio starts empty. Explore freely — nothing here affects
-            real data.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                markDemoWorkspaceEntered();
-                navigateToView("dashboard");
-              }}
-              className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-3 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-            >
-              Go to full workspace
-            </button>
-          </div>
-          <div className="mt-4">
-            <OnboardingGuide storageKey="rq_demo_onboarding_complete" />
-          </div>
-        </section>
-      )}
       <div className="bg-bg-surface border border-border-subtle rounded-xl shadow-sm p-4 sm:p-6 space-y-4">
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
           <div className="flex-1 space-y-2">

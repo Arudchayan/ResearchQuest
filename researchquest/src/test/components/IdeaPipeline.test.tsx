@@ -134,10 +134,6 @@ vi.mock("../../components/topics/TopicSelector", () => ({
   TopicSelector: () => <div data-testid="topic-selector" />,
 }));
 
-vi.mock("../../components/layout/OnboardingGuide", () => ({
-  OnboardingGuide: () => <div data-testid="onboarding-guide" />,
-}));
-
 const seedIdea: Idea = {
   id: "idea-1",
   user_id: "test-user-id",

@@ -14,11 +14,7 @@ src/components/feeds/FeedSourceRow.tsx
 src/components/feeds/FeedSourcesPanel.tsx
 src/components/feeds/FeedsView.tsx
 src/components/focus/FocusWorkspace.tsx
-src/components/layout/OnboardingGuide.tsx
-src/components/layout/ProfileDialog.tsx
-src/components/layout/RightSidebar.tsx
 src/components/layout/ShortcutsDialog.tsx
-src/components/layout/v2/Sidebar.tsx
 src/components/notes/NoteComposer.tsx
 src/components/notes/NotesSidebar.tsx
 src/components/papers/CitationDialog.tsx

@@ -78,7 +78,6 @@ describe("NotesView Re-renders", () => {
       notes: [],
       selectedNote: null,
       notesLoading: false,
-      isMobileSidebarOpen: false,
       papers: [],
       ideas: [],
       tasks: [],
@@ -106,7 +105,7 @@ describe("NotesView Re-renders", () => {
 
     // Update unrelated property
     act(() => {
-      useAppStore.setState({ isMobileSidebarOpen: true });
+      useAppStore.setState({ isRightSidebarOpen: true });
     });
 
     // Expect render count to NOT increase

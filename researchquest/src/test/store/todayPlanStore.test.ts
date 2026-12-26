@@ -6,10 +6,6 @@ import {
 } from "../../store/todayPlanStore";
 import { todayKey } from "../../utils/time";
 import type { Task, UserProfile } from "../../types/database";
-import {
-  tipForView,
-  useOnboardingTipsStore,
-} from "../../store/onboardingTipsStore";
 import { useShellStore } from "../../store/shellStore";
 import { useTasksStore } from "../../store/tasksStore";
 
@@ -36,7 +32,6 @@ describe("todayPlanStore", () => {
       completedIds: [],
       pendingFocusTaskId: null,
     });
-    useOnboardingTipsStore.setState({ doneIds: [] });
   });
 
   it("includes due-today and pinned incomplete tasks in pin order", () => {
@@ -50,7 +45,6 @@ describe("todayPlanStore", () => {
       "pinned",
       "due",
     ]);
-    expect(tipForView("dashboard")).toBeNull();
   });
 
   it("ignores yesterday's pins and ordering", () => {

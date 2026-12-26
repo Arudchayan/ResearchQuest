@@ -144,7 +144,7 @@ describe("RightSidebar paper backlinks list", () => {
       screen.getAllByRole("link", { name: /^Navigate to/ }),
     ).toHaveLength(11);
 
-    await user.click(screen.getByRole("button", { name: /Ideas \(2\)/ }));
+    await user.click(screen.getByRole("radio", { name: /Ideas \(2\)/ }));
     const ideaButtons = screen.getAllByRole("link", {
       name: /^Navigate to idea/,
     });
@@ -153,7 +153,7 @@ describe("RightSidebar paper backlinks list", () => {
       screen.queryByRole("link", { name: /^Navigate to note/ }),
     ).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: /Notes \(9\)/ }));
+    await user.click(screen.getByRole("radio", { name: /Notes \(9\)/ }));
     expect(
       screen.getAllByRole("link", { name: /^Navigate to note/ }),
     ).toHaveLength(9);

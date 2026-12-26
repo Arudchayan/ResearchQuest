@@ -1,22 +1,44 @@
 import * as React from "react";
 import { ArrowLeft, X } from "lucide-react";
 
-import { BESIDE, useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/utils";
 import { focusRecord, usingKeyboard } from "@/lib/recordFocus";
 import { Button } from "./button";
 import { IconButton } from "./IconButton";
 
 /**
- * A list with the open record beside it (1280px and up) or instead of it.
- * The list stays mounted, so its search, scroll position and focus survive.
+ * Room for a list of 600px and a record of 400px. A 1280px window has it next
+ * to the sidebar, and loses it again while the context panel is open.
+ */
+const BESIDE_WIDTH = 1000;
+
+const BesideContext = React.createContext(false);
+
+/**
+ * A list with the open record beside it, or instead of it where there is no
+ * room for both. The list stays mounted, so its search, scroll position and
+ * focus survive.
  */
 export function SplitView({ children, inspector }: { children: React.ReactNode; inspector?: React.ReactNode }) {
-  const open = Boolean(inspector);
+  const ref = React.useRef<HTMLDivElement>(null);
+  const [beside, setBeside] = React.useState(false);
+  React.useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => {
+      // Zero while a kept-alive view is hidden; it comes back at the size it left.
+      if (element.offsetWidth > 0) setBeside(element.offsetWidth >= BESIDE_WIDTH);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <div className="relative flex h-full min-h-0 bg-bg-surface">
-      <div className={cn("flex min-w-0 flex-1 flex-col", open && "max-xl:invisible")}>{children}</div>
-      {inspector}
+    <div ref={ref} className="relative flex h-full min-h-0 bg-bg-surface">
+      <div className={cn("flex min-w-0 flex-1 flex-col", inspector && !beside && "invisible")}>{children}</div>
+      <BesideContext.Provider value={beside}>{inspector}</BesideContext.Provider>
     </div>
   );
 }
@@ -49,7 +71,9 @@ export interface InspectorProps {
 
 /** One open record. Escape or Close returns focus to its row. */
 export function Inspector({ recordKey, title, serif = true, subtitle, listName, actions, meta, onClose, children }: InspectorProps) {
-  const beside = useMediaQuery(BESIDE);
+  const beside = React.useContext(BesideContext);
+  const besideRef = React.useRef(beside);
+  besideRef.current = beside;
   const ref = React.useRef<HTMLElement>(null);
   const titleRef = React.useRef<HTMLHeadingElement>(null);
   const Heading = beside ? "h2" : "h1";
@@ -57,7 +81,7 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
   React.useEffect(() => {
     ref.current?.querySelector("[data-scroll-pane]")?.scrollTo?.(0, 0);
     // Beside the list a mouse click leaves focus on the row, so j and k go on working.
-    if (!window.matchMedia(BESIDE).matches || usingKeyboard()) titleRef.current?.focus({ preventScroll: true });
+    if (!besideRef.current || usingKeyboard()) titleRef.current?.focus({ preventScroll: true });
   }, [recordKey]);
 
   const closeRef = React.useRef(() => {});
@@ -72,7 +96,11 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
       // A menu, dialog or field that used this Escape has already claimed it.
       if (event.key !== "Escape" || event.defaultPrevented || ref.current?.closest("[hidden],[inert]")) return;
       event.preventDefault();
-      closeRef.current();
+      const target = event.target;
+      const typing = target instanceof HTMLElement && ref.current?.contains(target) && target.matches("textarea,[contenteditable='true'],input:not([type=checkbox],[type=radio])");
+      // Leaving a field must not throw away what was typed in it.
+      if (typing) titleRef.current?.focus({ preventScroll: true });
+      else closeRef.current();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -83,20 +111,24 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
       ref={ref}
       aria-label={typeof title === "string" ? title : undefined}
       aria-labelledby={typeof title === "string" ? undefined : `inspector-${recordKey}`}
-      className="flex min-w-0 flex-col bg-bg-surface max-xl:absolute max-xl:inset-0 max-xl:z-10 xl:w-100 xl:shrink-0 xl:border-l xl:border-border-subtle"
+      className={cn("flex min-w-0 flex-col bg-bg-surface", beside ? "w-100 shrink-0 border-l border-border-subtle" : "absolute inset-0")}
     >
       <div className="gutter flex min-h-13 shrink-0 items-center gap-1 py-1">
-        <Button type="button" variant="ghost" onClick={() => closeRef.current()} className="-ml-3 mr-auto xl:hidden">
-          <ArrowLeft aria-hidden="true" />
-          <span className="max-sm:sr-only">Back to {listName}</span>
-        </Button>
-        <div className="ml-auto flex min-w-0 items-center xl:ml-0 xl:mr-auto xl:-ml-3">{actions}</div>
-        <IconButton label="Close" onClick={() => closeRef.current()} className="-mr-2 max-xl:hidden">
-          <X aria-hidden="true" />
-        </IconButton>
+        {!beside && (
+          <Button type="button" variant="ghost" onClick={() => closeRef.current()} className="-ml-3 mr-auto">
+            <ArrowLeft aria-hidden="true" />
+            <span className="max-sm:sr-only">Back to {listName}</span>
+          </Button>
+        )}
+        <div className={cn("flex min-w-0 items-center", beside ? "-ml-3 mr-auto" : "-mr-3 ml-auto")}>{actions}</div>
+        {beside && (
+          <IconButton label="Close" onClick={() => closeRef.current()} className="-mr-2">
+            <X aria-hidden="true" />
+          </IconButton>
+        )}
       </div>
       <div data-scroll-pane="" className="gutter min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8">
-        <div className="max-xl:mx-auto max-xl:max-w-3xl">
+        <div className={cn(!beside && "mx-auto max-w-3xl")}>
           <Heading
             ref={titleRef}
             id={`inspector-${recordKey}`}
