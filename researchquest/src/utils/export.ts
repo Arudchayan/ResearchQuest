@@ -10,11 +10,10 @@ import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest, ResearchG
 import { displayAuthors } from "./authorName";
 import { assignKeys, generateBibTeX } from "./citation";
 import { PAPER_WORK_TYPE_LABELS, normalizePaperWorkType } from "./paperWorkType";
-import { isDemoMode, supabase } from "../lib/supabase";
+import { isDemoMode } from "../lib/supabase";
 import { readDemoProjectBackupPair } from "../lib/demoSupabase";
 import { logger } from "./logger";
 import { deriveTitleFromMarkdown } from "./text";
-import { MAX_FILE_SIZE_BYTES } from "./security";
 import { formatDueDate } from "./time";
 
 /** Rows from `topic_notes` (export/import backup). */
@@ -154,21 +153,24 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
     return exportSignedInWorkspace({ userId, profile: entityPayload.user, omitProfile, includeResearchGoals, manifestOptions, onStep });
   }
 
-  const [topicNotesRes, topicPapersRes, topicIdeasRes, quests, researchGoals] = await Promise.all([
-    supabase.from("topic_notes").select("*").eq("user_id", userId),
-    supabase.from("topic_papers").select("*").eq("user_id", userId),
-    supabase.from("topic_ideas").select("*").eq("user_id", userId),
+  const failed: string[] = [];
+  const links = <T extends { id: string; user_id: string }>(table: string) => readOwnedRows<T>(table, userId).catch((error: unknown) => {
+    logger.error(`[RQ] ${table} export fetch failed`, error);
+    failed.push(table);
+    return [];
+  });
+  const [topicNotes, topicPapers, topicIdeas, quests, researchGoals] = await Promise.all([
+    links<TopicNoteLink>("topic_notes"),
+    links<TopicPaperLink>("topic_papers"),
+    links<TopicIdeaLink>("topic_ideas"),
     input.topics.length ? readOwnedRows<TopicQuest>("topic_quests", userId) : null,
     includeResearchGoals ? readBackupGoals(userId) : null,
   ]);
 
   // An unreadable relationship table is not an empty one: stop before any
   // file is produced so Retry can export all three collections.
-  const failed = ([["topic_notes", topicNotesRes], ["topic_papers", topicPapersRes], ["topic_ideas", topicIdeasRes]] as const)
-    .filter(([, res]) => res.error);
   if (failed.length > 0) {
-    for (const [table, res] of failed) logger.error(`[RQ] ${table} export fetch failed`, res.error);
-    throw new Error(`Could not read your topic connections (${failed.map(([table]) => table).join(", ")}). No backup was downloaded. Try again.`);
+    throw new Error(`Could not read your topic connections (${failed.join(", ")}). No backup was downloaded. Try again.`);
   }
 
   onStep?.();
@@ -180,9 +182,7 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
     ...entityPayload,
     ...(demoPair ? { researchProjects: demoPair.researchProjects, researchMilestones: demoPair.researchMilestones } : {}),
     ...(researchGoals === null ? {} : { researchGoals }),
-    topicNotes: (topicNotesRes.data ?? []) as TopicNoteLink[],
-    topicPapers: (topicPapersRes.data ?? []) as TopicPaperLink[],
-    topicIdeas: (topicIdeasRes.data ?? []) as TopicIdeaLink[],
+    topicNotes, topicPapers, topicIdeas,
     ...(quests === null ? {} : { topicQuests: quests.filter(({ topic_id }) => topicIds.has(topic_id)) }),
   }, { unverified, ...manifestOptions });
   return { unverified, health };
@@ -229,9 +229,6 @@ export async function downloadBackup(data: Omit<ExportData, "metadata">, { requi
   const filename = `researchquest_backup${projectPair ? "_projects" : ""}${unverified ? "_unverified" : ""}_${dateStr}.json`;
 
   const blob = new Blob([jsonString], { type: "application/json" });
-  if (blob.size > MAX_FILE_SIZE_BYTES) {
-    throw new Error(`This backup exceeds the ${MAX_FILE_SIZE_BYTES / (1024 * 1024)} MiB restore limit. Keep your original workspace for full recovery. Choosing fewer record types creates a partial backup and may omit linked records.`);
-  }
   downloadFile(blob, filename, "application/json");
   return { ...summarizeBackup(exportPayload), totals: backupTotals(exportPayload) };
 }
