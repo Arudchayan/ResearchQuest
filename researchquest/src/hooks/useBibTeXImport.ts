@@ -1,5 +1,6 @@
 import { useState, useCallback, useMemo, useRef } from "react";
-import { parseBibTeXWithWarnings, type BibTeXEntry, type BibTeXWarnings } from "../utils/bibtexParser";
+import { parseBibTeX } from "../utils/bibtexParser";
+import type { ImportEntry } from "../utils/referenceImport";
 import { parseRIS } from "../utils/risParser";
 import { validateFileSize } from "../utils/security";
 import { logger } from "../utils/logger";
@@ -24,11 +25,11 @@ export function useBibTeXImport(
 ) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [parsedEntries, setParsedEntries] = useState<BibTeXEntry[]>([]);
+  const [parsedEntries, setParsedEntries] = useState<ImportEntry[]>([]);
   const [selectedEntryIds, setSelectedEntryIds] = useState<Set<string>>(new Set());
   const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null);
   const [importStats, setImportStats] = useState<ImportStats | null>(null);
-  const [parseWarnings, setParseWarnings] = useState<BibTeXWarnings | null>(null);
+  const [parseWarnings, setParseWarnings] = useState<string[]>([]);
   const [results, setResults] = useState<Map<string, PaperRowResult>>(new Map());
   const [receipt, setReceipt] = useState<ReturnType<typeof buildImportReceipt> | null>(null);
   const library = useAppStore((state) => state.papers);
@@ -46,13 +47,13 @@ export function useBibTeXImport(
     setParsedEntries([]);
     setSelectedEntryIds(new Set());
     setImportStats(null);
-    setParseWarnings(null);
+    setParseWarnings([]);
     setResults(new Map());
     setReceipt(null);
     paperIds.current = new Map();
   }, []);
 
-  const preview = useCallback((entries: BibTeXEntry[]) => {
+  const preview = useCallback((entries: ImportEntry[]) => {
     setParsedEntries(entries);
     // Only new works start selected; a possible duplicate is opt-in.
     const rows = classifyImportRows(entries, useAppStore.getState().papers);
@@ -83,14 +84,8 @@ export function useBibTeXImport(
 
     try {
       const text = await file.text();
-      const { entries, warnings } = isRis
-        ? { entries: parseRIS(text), warnings: null }
-        : parseBibTeXWithWarnings(text);
-      setParseWarnings(
-        warnings && (warnings.duplicateKeys.length > 0 || warnings.stringYears.length > 0)
-          ? warnings
-          : null
-      );
+      const { entries, warnings } = isRis ? parseRIS(text) : parseBibTeX(text);
+      setParseWarnings(warnings);
       if (entries.length === 0) {
         setError(`No valid ${isRis ? "RIS" : "BibTeX"} entries found in file.`);
       } else {

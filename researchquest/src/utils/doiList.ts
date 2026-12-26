@@ -1,23 +1,18 @@
 /** Turn a pasted list of DOIs into import entries, one per identifier. */
-import type { CrossrefPaper, Paper } from "../types/database";
-import { parseArxivUrl } from "./arxiv";
-import type { BibTeXEntry } from "./bibtexParser";
-import { buildPaperPayload, DOI_PATTERN, findLibraryPaperByDoi, normalizeDoi } from "./paperUtils";
+import type { CrossrefPaper, Paper, PaperDraft } from "../types/database";
+import { DOI_PATTERN, normalizeDoi, resolveIdentifier } from "./identifier";
+import { buildPaperPayload, findLibraryPaperByDoi } from "./paperUtils";
+import type { ImportEntry } from "./referenceImport";
 
 /** The lookup service allows 30 requests a minute. */
 export const MAX_DOI_LIST = 30;
 const CONCURRENCY = 3;
 
-function doiOf(token: string): string {
-  const link = parseArxivUrl(token);
-  return normalizeDoi(link?.doi ?? token).replace(/[.,;)\]}>]+$/, "");
-}
-
 export function splitDoiList(text: string): string[] {
   return text
     .split(/\s+/)
     .map((token) => token.replace(/^[,;]+|[,;]+$/g, ""))
-    .filter((token) => token && !/^doi:$/i.test(token));
+    .filter((token) => token && !/^(?:doi|arxiv):$/i.test(token));
 }
 
 /**
@@ -30,14 +25,14 @@ export async function lookupDoiList(
   library: readonly Paper[],
   search: (doi: string) => Promise<CrossrefPaper | null>,
   onProgress?: (done: number, total: number) => void,
-): Promise<BibTeXEntry[]> {
-  const found = new Map<string, Pick<BibTeXEntry, "title" | "authors" | "draft" | "problem">>();
+): Promise<ImportEntry[]> {
+  const found = new Map<string, { draft?: PaperDraft; problem?: string }>();
   const queue: string[] = [];
-  for (const doi of new Set(tokens.map(doiOf))) {
+  for (const doi of new Set(tokens.map(normalizeDoi))) {
     const saved = DOI_PATTERN.test(doi) ? findLibraryPaperByDoi(library, doi) : undefined;
     if (saved) {
       const { title, authors } = saved;
-      found.set(doi, { title, authors, draft: { title, authors, doi } });
+      found.set(doi, { draft: { title, authors, doi } });
     } else if (DOI_PATTERN.test(doi)) {
       queue.push(doi);
     } else {
@@ -56,7 +51,7 @@ export async function lookupDoiList(
         found.set(
           doi,
           paper
-            ? { title: paper.title, authors: paper.authors, draft: buildPaperPayload(paper) }
+            ? { draft: buildPaperPayload(paper) }
             : { problem: "No record found for this DOI" },
         );
       } catch (error) {
@@ -73,16 +68,14 @@ export async function lookupDoiList(
   await Promise.all(Array.from({ length: CONCURRENCY }, work));
 
   return tokens.map((token, index) => {
-    const result = found.get(doiOf(token))!;
+    const { draft, problem } = found.get(normalizeDoi(token))!;
     // As in the single lookup, a pasted arXiv link stays the source link.
-    const link = parseArxivUrl(token);
+    const arxivUrl = resolveIdentifier(token)?.arxivUrl;
     return {
-      ...result,
-      ...(link && result.draft && { draft: { ...result.draft, source_url: link.url } }),
       id: `doi-${index + 1}`,
       originalId: token,
-      type: "doi",
-      title: result.title ?? token,
+      draft: draft ? { ...draft, ...(arxivUrl && { source_url: arxivUrl }) } : { title: token, authors: [] },
+      ...(problem && { problem }),
     };
   });
 }

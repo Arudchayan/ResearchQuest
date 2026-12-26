@@ -1,569 +1,372 @@
-import type { PaperDraft } from "../types/database";
-import { parseAuthorName } from "./authorName";
-export interface BibTeXEntry {
-  id: string;
+/** Reads BibTeX and biblatex files, in the forms programs and people write them. */
+import { MORE_AUTHORS, parseAuthorName, storedAuthorName, surname } from "./authorName";
+import { resolveIdentifier } from "./identifier";
+import { importEntry, uniqueIds, type ImportEntry, type ParsedReferences } from "./referenceImport";
+import { closingBrace, decodeTeX, decodeVerbatim } from "./tex";
+
+const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+
+/** A field value as written: joined pieces, macros resolved, still in TeX. */
+type Fields = Map<string, string>;
+
+interface Block {
   type: string;
-  title?: string;
-  authors?: string[];
-  year?: string;
-  journal?: string;
-  booktitle?: string;
-  publisher?: string;
-  doi?: string;
-  url?: string;
-  abstract?: string;
-  raw?: string;
-  originalId?: string;
-  /** Set for RIS entries only: the record's own ID, or "" without one. */
-  risKey?: string;
-  /** A looked-up DOI row brings its own draft, or why it cannot be added. */
-  draft?: PaperDraft;
-  problem?: string;
-  [key: string]: any;
+  key: string;
+  fields: Fields;
+  /** Names given a second, different value. */
+  repeated: string[];
+  notes: string[];
 }
 
-export interface BibTeXWarnings {
-  duplicateKeys: string[];
-  stringYears: string[];
-}
+const ENTRY = /@\s*([a-zA-Z]+)\s*([{(])/g;
+/** Where the next entry begins, for an entry that is never closed. */
+const NEXT_ENTRY = /^[ \t]*@\s*[a-zA-Z]+\s*[{(]/gm;
+const FIELD = /([a-zA-Z][\w\-.:+]*)\s*=\s*/y;
+const NEXT_FIELD = /\n\s*[a-zA-Z][\w\-.:+]*\s*=\s*[{"\w]/g;
 
-export interface BibTeXParseResult {
-  entries: BibTeXEntry[];
-  warnings: BibTeXWarnings;
-}
+/** Reads one `@type{…}` whose contents start at `at`. */
+function readBlock(input: string, type: string, at: number, closer: string, macros: Fields) {
+  NEXT_ENTRY.lastIndex = at;
+  const limit = NEXT_ENTRY.exec(input)?.index ?? input.length;
+  const block: Block = { type, key: "", fields: new Map(), repeated: [], notes: [] };
+  const skip = (pattern: RegExp) => {
+    while (at < limit && pattern.test(input[at]!)) at++;
+  };
 
-/**
- * Robust BibTeX parser.
- * Handles nested braces, quoted strings, and mixed types.
- */
-export function parseBibTeX(input: string): BibTeXEntry[] {
-  return parseBibTeXWithWarnings(input).entries;
-}
-
-export function parseBibTeXWithWarnings(input: string): BibTeXParseResult {
-  const warnings: BibTeXWarnings = { duplicateKeys: [], stringYears: [] };
-  if (!input || typeof input !== "string") return { entries: [], warnings };
-
-  // First pass: collect @string macro definitions (case-insensitive keys).
-  const stringMacros = collectStringMacros(input);
-
-  const entries: BibTeXEntry[] = [];
-  const seenIds = new Map<string, number>();
-  const duplicateKeySet = new Set<string>();
-  let pos = 0;
-
-  while (pos < input.length) {
-    // Find start of entry '@'
-    const atIndex = input.indexOf("@", pos);
-    if (atIndex === -1) break;
-
-    // Check if it's a comment or preamble (ignore for now)
-    // We assume @type{...
-
-    // Update raw start position
-    const entryStart = atIndex;
-    pos = atIndex + 1;
-
-    // Parse type
-    // Match @type{
-    const typeMatch = input.substring(pos).match(/^([a-zA-Z]+)\s*\{/);
-    if (!typeMatch) {
-      // Not a valid entry start, skip
-      pos++;
-      continue;
+  if (type !== "string") {
+    const pattern = closer === ")" ? /^[^,{}=)]*/ : /^[^,{}=]*/;
+    const [key = ""] = pattern.exec(input.slice(at, Math.min(limit, at + 500))) ?? [];
+    // "@article{title = {…}" has no key.
+    if (input[at + key.length] !== "=") {
+      block.key = key.trim();
+      at += key.length;
     }
+  }
 
-    const type = typeMatch[1]!.toLowerCase();
-
-    // Move pos to after '{'
-    pos += typeMatch[0]!.length;
-
-    // Find the end of the entry (matching brace), honoring backslash escapes.
-    let braceCount = 1;
-    let blockEnd = -1;
-
-    // We start scanning from current pos (inside the entry)
-    let scanPos = pos;
-
-    while (scanPos < input.length) {
-      const char = input[scanPos];
-      if (char === "\\") {
-        // Skip escaped char (guard trailing backslash).
-        scanPos++;
-        if (scanPos < input.length) scanPos++;
-        continue;
-      }
-      if (char === "{") {
-        braceCount++;
-      } else if (char === "}") {
-        braceCount--;
-      }
-
-      if (braceCount === 0) {
-        blockEnd = scanPos;
-        break;
-      }
-      scanPos++;
+  /** Text up to `end`, or to the next field when the value is never closed. */
+  const delimited = (name: string, end: number): string => {
+    const start = at + 1;
+    NEXT_FIELD.lastIndex = start;
+    const next = NEXT_FIELD.exec(input)?.index ?? limit;
+    // A value that takes in other fields and the entry's own closing brace was never closed.
+    if (end >= 0 && (next > end || /\S/.test(input.slice(end + 1, limit)))) {
+      at = end + 1;
+      return input.slice(start, end);
     }
+    block.notes.push(`The ${name} is never closed. Check this entry against the file.`);
+    at = Math.min(next, limit);
+    return input.slice(start, at).replace(/[\s,)}"]+$/, "");
+  };
 
-    if (blockEnd === -1) {
-      // Unclosed entry, abort parsing this chunk
-      // Try to recover by searching for next @
-      pos = atIndex + 1;
-      continue;
+  const quote = (): number => {
+    let depth = 0;
+    for (let i = at + 1; i < limit; i++) {
+      const c = input[i];
+      if (c === "\\") i++;
+      else if (c === "{") depth++;
+      else if (c === "}") depth--;
+      else if (c === '"' && depth <= 0) return i;
     }
+    return -1;
+  };
 
-    // Extract content inside the main braces
-    const content = input.substring(pos, blockEnd);
-
-    // Find the ID (first token before comma)
-    const firstCommaIndex = content.indexOf(",");
-    let id = "";
-    let body = "";
-
-    if (firstCommaIndex !== -1) {
-      id = content.substring(0, firstCommaIndex).trim();
-      body = content.substring(firstCommaIndex + 1);
-    } else {
-      // Maybe entry has no fields? @misc{key}
-      id = content.trim();
-      body = "";
-    }
-
-    // Skip if we shouldn't parse this type
-    if (type !== "comment" && type !== "preamble" && type !== "string") {
-      const rawId = id;
-      let finalId = rawId;
-      // CASE-SENSITIVE duplicate handling: first keeps id, repeats get -2, -3...
-      if (seenIds.has(rawId)) {
-        const count = (seenIds.get(rawId) ?? 1) + 1;
-        seenIds.set(rawId, count);
-        let suffix = count;
-        let candidate = `${rawId}-${suffix}`;
-        // Ensure generated id does not collide with an existing id.
-        while (seenIds.has(candidate)) {
-          suffix++;
-          candidate = `${rawId}-${suffix}`;
+  const readValue = (name: string): string => {
+    let value = "";
+    for (;;) {
+      if (input[at] === "{") value += delimited(name, closingBrace(input, at, limit));
+      else if (input[at] === '"') value += delimited(name, quote());
+      else {
+        const start = at;
+        skip(closer === ")" ? /[^\s,{}()"#]/ : /[^\s,{}"#]/);
+        const word = input.slice(start, at);
+        const month = MONTHS.indexOf(word.toLowerCase()) + 1;
+        const known = macros.get(word.toLowerCase()) ?? (month ? MONTHS[month - 1] : undefined);
+        if (known === undefined && /[a-z]/i.test(word)) {
+          block.notes.push(`The ${name} is the abbreviation “${word}”, which this file does not define.`);
         }
-        seenIds.set(rawId, suffix);
-        seenIds.set(candidate, 1);
-        finalId = candidate;
-        duplicateKeySet.add(rawId);
-      } else {
-        seenIds.set(rawId, 1);
+        value += known ?? word;
       }
-
-      const entry: BibTeXEntry = {
-        id: finalId,
-        type,
-        raw: input.substring(entryStart, blockEnd + 1),
-      };
-      if (finalId !== rawId) {
-        entry.originalId = rawId;
+      const before = at;
+      skip(/\s/);
+      if (input[at] !== "#") {
+        at = before;
+        return value;
       }
-
-      const stringYearVanished = parseFields(body, entry, stringMacros);
-      if (stringYearVanished) {
-        warnings.stringYears.push(finalId);
-      }
-      entries.push(entry);
+      at++;
+      skip(/\s/);
     }
+  };
 
-    pos = blockEnd + 1;
-  }
-
-  warnings.duplicateKeys = [...duplicateKeySet];
-
-  return { entries, warnings };
-}
-
-/**
- * Scan the input for @string{...} definitions and return a map of
- * lowercased macro name -> resolved value.
- */
-function collectStringMacros(input: string): Map<string, string> {
-  const macros = new Map<string, string>();
-  let pos = 0;
-  while (pos < input.length) {
-    const atIndex = input.indexOf("@", pos);
-    if (atIndex === -1) break;
-    pos = atIndex + 1;
-    const typeMatch = input.substring(pos).match(/^([a-zA-Z]+)\s*\{/);
-    if (!typeMatch) {
-      pos++;
+  let stray = "";
+  for (;;) {
+    skip(/[\s,]/);
+    if (at >= limit) {
+      block.notes.push("The entry is never closed. Check it against the file.");
+      break;
+    }
+    if (input[at] === closer) {
+      at++;
+      break;
+    }
+    FIELD.lastIndex = at;
+    const name = FIELD.exec(input)?.[1]?.toLowerCase();
+    if (!name) {
+      const end = input[at] === "{" ? closingBrace(input, at, limit) : -1;
+      const next = end < 0 ? at + 1 : end + 1;
+      stray += input.slice(at, next);
+      at = next;
       continue;
     }
-    const type = typeMatch[1]!.toLowerCase();
-    pos += typeMatch[0]!.length;
-    let braceCount = 1;
-    let blockEnd = -1;
-    let scanPos = pos;
-    while (scanPos < input.length) {
-      const char = input[scanPos];
-      if (char === "\\") {
-        scanPos++;
-        if (scanPos < input.length) scanPos++;
-        continue;
-      }
-      if (char === "{") braceCount++;
-      else if (char === "}") braceCount--;
-      if (braceCount === 0) {
-        blockEnd = scanPos;
-        break;
-      }
-      scanPos++;
-    }
-    if (blockEnd === -1) {
-      pos = atIndex + 1;
-      continue;
-    }
-    const content = input.substring(pos, blockEnd);
-    if (type === "string") {
-      // @string bodies are one or more key = value pairs.
-      const fields = parseRawFields(content);
-      for (const [rawKey, rawValue] of fields) {
-        macros.set(rawKey.toLowerCase(), rawValue);
-      }
-    }
-    pos = blockEnd + 1;
+    at = FIELD.lastIndex;
+    const value = readValue(name);
+    if (type === "string") macros.set(name, value);
+    // BibTeX takes the first of two values.
+    else if (!block.fields.get(name)?.trim()) block.fields.set(name, value);
+    else if (value.trim() && value !== block.fields.get(name)) block.repeated.push(`second ${name}`);
   }
-  return macros;
+  if (stray.trim() && type !== "string") {
+    block.notes.push(`Text without a field name is left out: “${stray.trim().slice(0, 60)}”.`);
+  }
+  return { block, end: at, limit };
 }
 
-/**
- * Parse a @string body (or any field list) into raw key/value pairs
- * without post-processing. Used for macro collection.
- */
-function parseRawFields(body: string): Array<[string, string]> {
-  const pairs: Array<[string, string]> = [];
-  let cursor = 0;
-  while (cursor < body.length) {
-    while (cursor < body.length && /[\s,]/.test(body[cursor]!)) cursor++;
-    if (cursor >= body.length) break;
-    const keyMatch = body.substring(cursor).match(/^([a-zA-Z0-9\-_.:]+)\s*=/);
-    if (!keyMatch) {
-      cursor++;
-      continue;
-    }
-    const key = keyMatch[1]!;
-    cursor += keyMatch[0]!.length;
-    while (cursor < body.length && /\s/.test(body[cursor]!)) cursor++;
-    if (cursor >= body.length) break;
-    const { value, nextCursor } = readFieldValue(body, cursor);
-    cursor = nextCursor;
-    pairs.push([key, value]);
-  }
-  return pairs;
-}
-
-/**
- * Read a single field value starting at cursor. Returns the unescaped,
- * whitespace-normalized value and the cursor after the value.
- */
-function readFieldValue(
-  body: string,
-  cursor: number
-): { value: string; nextCursor: number; wasBareWord: boolean } {
-  let value = "";
-  let wasBareWord = false;
-  const char = body[cursor];
-
-  if (char === "{") {
-    // Braced value: { ... } with backslash-escape-aware scanning.
-    let balance = 1;
-    const start = cursor + 1;
-    cursor++; // Enter brace
-
-    while (cursor < body.length && balance > 0) {
-      const c = body[cursor];
-      if (c === "\\") {
-        // Skip escaped char (guard trailing backslash).
-        cursor++;
-        if (cursor < body.length) cursor++;
-        continue;
-      }
-      if (c === "{") balance++;
-      else if (c === "}") balance--;
-
-      if (balance > 0) cursor++;
-    }
-
-    // cursor is at closing brace
-    value = body.substring(start, cursor);
-    cursor++; // consume closing brace
-    value = unescapeBibTeXValue(value);
-  } else if (char === '"') {
-    // Quoted value: " ... "
-    const start = cursor + 1;
-    cursor++;
-    while (cursor < body.length) {
-      if (body[cursor] === '"') {
-        // Check for escaped quote? BibTeX doesn't strictly support \" inside "..."
-        // but usually relies on braces inside quotes for special chars.
-        break;
-      }
-      if (body[cursor] === "\\") {
-        cursor++; // Skip escape (guard trailing backslash below)
-        if (cursor >= body.length) break;
-      }
-      cursor++;
-    }
-    value = body.substring(start, cursor);
-    cursor++; // consume closing quote
-    value = unescapeBibTeXValue(value);
-  } else {
-    // Numeric or raw string (up to comma or closing brace of entry - but we are processing body)
-    // Basically read until comma or whitespace or } (though } shouldn't appear if not braced)
-    // Standard says: run of chars not containing space, comma, brace, quote, equals
-    // But here we rely on simple delimiter scan
-    let end = cursor;
-    while (end < body.length && !/[\s,}]/.test(body[end]!)) {
-      end++;
-    }
-    value = body.substring(cursor, end);
-    cursor = end;
-    wasBareWord = true;
-    // Bare words are macro references or numbers; unescape harmless but apply for consistency.
-    value = unescapeBibTeXValue(value);
-  }
-
-  // Normalize whitespace in value
-  const cleanValue = value.replace(/[\r\n\s]+/g, " ").trim();
-  return { value: cleanValue, nextCursor: cursor, wasBareWord };
-}
-
-/**
- * Unescape one level of standard BibTeX escapes:
- * `\{` -> `{`, `\}` -> `}`, `\\` -> `\`.
- */
-function unescapeBibTeXValue(s: string): string {
-  let out = "";
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (c === "\\" && i + 1 < s.length) {
-      const next = s[i + 1];
-      if (next === "{" || next === "}" || next === "\\") {
-        out += next;
-        i++;
-        continue;
-      }
-    }
-    out += c;
-  }
-  return out;
-}
-
-function parseFields(
-  body: string,
-  entry: BibTeXEntry,
-  stringMacros?: Map<string, string>
-): boolean {
-  let cursor = 0;
-  let stringYearVanished = false;
-
-  while (cursor < body.length) {
-    // Skip whitespace and commas
-    while (cursor < body.length && /[\s,]/.test(body[cursor]!)) cursor++;
-    if (cursor >= body.length) break;
-
-    // Parse key
-    // Key is alphanumeric + - _ . :
-    const keyMatch = body.substring(cursor).match(/^([a-zA-Z0-9\-_.:]+)\s*=/);
-    if (!keyMatch) {
-      cursor++; // Skip invalid character and try again
-      continue;
-    }
-
-    const rawKey = keyMatch[1]!;
-    const key = rawKey.toLowerCase();
-    cursor += keyMatch[0]!.length;
-
-    // Skip whitespace after =
-    while (cursor < body.length && /\s/.test(body[cursor]!)) cursor++;
-
-    if (cursor >= body.length) break;
-
-    // Prevent prototype pollution
-    if (key === "__proto__" || key === "constructor" || key === "prototype") {
-      // Still need to consume the value to keep cursor in sync.
-      const skipped = readFieldValue(body, cursor);
-      cursor = skipped.nextCursor;
-      continue;
-    }
-
-    const { value: cleanValue, nextCursor, wasBareWord } = readFieldValue(body, cursor);
-    cursor = nextCursor;
-
-    // Resolve @string macros for bare-word values (case-insensitive).
-    let resolvedValue = cleanValue;
-    let wasFromStringMacro = false;
-    if (wasBareWord && stringMacros && stringMacros.has(cleanValue.toLowerCase())) {
-      resolvedValue = stringMacros.get(cleanValue.toLowerCase())!;
-      wasFromStringMacro = true;
-    }
-
-    // Post-process specific fields
-    if (key === "author") {
-      entry.authors = parseAuthors(resolvedValue);
-    } else if (key === "year" || key === "date") {
-      const trimmed = resolvedValue.trim();
-      if (/^\d{4}$/.test(trimmed)) {
-        entry.year = trimmed;
-      } else {
-        // Omit non-4-digit years. Warn if a @string-defined year vanished.
-        if (wasFromStringMacro) {
-          stringYearVanished = true;
-        }
-      }
-    } else {
-      // Handle common "double brace" issue in BibTeX titles {{Title}} -> {Title}
-      // Our parser stripped the outer {}. So {{Title}} became {Title}.
-      // We typically want "Title".
-      // But actually, {Title} means "preserve case".
-      // If we strip it, we get Title.
-      // Let's strip one level if present.
-      let processed = resolvedValue;
-      if (processed.startsWith("{") && processed.endsWith("}")) {
-        processed = processed.substring(1, processed.length - 1);
-      }
-
-      entry[key] = processed;
-    }
-  }
-
-  return stringYearVanished;
-}
-
-function parseAuthors(authorString: string): string[] {
-  // Brace-depth-aware split on /\s+and\s+/i at depth 0 only.
+/** Splits outside braces, so "{Barnes and Noble}" stays in one piece. */
+function splitOutside(text: string, separator: RegExp): string[] {
   const parts: string[] = [];
-  let cur = "";
-  let depth = 0;
-  let i = 0;
-  while (i < authorString.length) {
-    const c = authorString[i]!;
-    if (c === "\\" && i + 1 < authorString.length) {
-      // Preserve escape sequence in current author.
-      cur += c + authorString[i + 1]!;
-      i += 2;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "{") {
+      const end = closingBrace(text, i);
+      if (end > 0) i = end;
       continue;
     }
-    if (c === "{") {
-      depth++;
-      cur += c;
+    if (text[i] === "\\") {
       i++;
       continue;
     }
-    if (c === "}") {
-      if (depth > 0) depth--;
-      cur += c;
-      i++;
-      continue;
-    }
-    if (depth === 0) {
-      // Try to match /\s+and\s+/i at this position.
-      const rest = authorString.substring(i);
-      const andMatch = rest.match(/^\s+and\s+/i);
-      if (andMatch) {
-        parts.push(cur);
-        cur = "";
-        i += andMatch[0].length;
-        continue;
-      }
-    }
-    cur += c;
-    i++;
+    separator.lastIndex = i;
+    const match = separator.exec(text);
+    if (!match) continue;
+    parts.push(text.slice(start, i));
+    start = i + match[0].length;
+    i = start - 1;
   }
-  parts.push(cur);
-  return parts
-    .map((a) => normalizeAuthorName(a))
-    .filter((a) => a.length > 0);
+  return [...parts, text.slice(start)].map((part) => part.trim()).filter(Boolean);
 }
 
-const UMLAUT_LETTER: Record<string, string> = {
-  a: "ä",
-  e: "ë",
-  i: "ï",
-  o: "ö",
-  u: "ü",
-  y: "ÿ",
-  A: "Ä",
-  E: "Ë",
-  I: "Ï",
-  O: "Ö",
-  U: "Ü",
-  Y: "Ÿ",
+/** The contents of a value that is one group, but not of `{\"O}`. */
+const wholeGroup = (text: string) =>
+  text.startsWith("{") && text[1] !== "\\" && closingBrace(text, 0) === text.length - 1
+    ? text.slice(1, -1)
+    : undefined;
+
+/** One stored author from a BibTeX name; braces around a word group keep it together. */
+function authorName(raw: string, decode: (tex: string) => string, notes: string[]): string {
+  const whole = wholeGroup(raw);
+  if (whole !== undefined) return storedAuthorName({ name: decode(whole) });
+  const parts = splitOutside(raw, /,/y).map(decode);
+  const plain = parts.join(", ");
+  if (/^(?:others|et al\.?)$/i.test(plain)) return MORE_AUTHORS;
+  if (parts.length > 1) {
+    const name = parseAuthorName(plain);
+    if (!name.literal) return storedAuthorName({ ...name, family: surname(name) });
+    if (parts.length > 2) notes.push(`“${plain}” is kept as one name. BibTeX separates authors with “and”.`);
+    return plain;
+  }
+  const words = splitOutside(raw, /\s+/y);
+  const family = wholeGroup(words.pop() ?? "");
+  return words.length && family && /\s/.test(family)
+    ? storedAuthorName({ family: decode(family), given: decode(words.join(" ")) })
+    : plain;
+}
+
+/** "2020-05-22", as much of it as `date`, or `year` with `month` and `day`, gives. */
+function publicationDate(read: (name: string) => string, notes: string[]): string | undefined {
+  const date = read("date");
+  const [, start] = /^(\d{4}(?:-\d{2}(?:-\d{2})?)?)(?:$|T|\/)/.exec(date) ?? [];
+  if (start) {
+    if (/\/./.test(date)) notes.push(`Of the dates “${date}” only the first is kept.`);
+    return start;
+  }
+  const year = read("year");
+  for (const text of [date, year]) {
+    if (text && !/^\d{4}$/.test(text)) notes.push(`The date “${text}” does not start with a four-digit year and is left out.`);
+  }
+  if (!/^\d{4}$/.test(year)) return undefined;
+  const text = read("month").toLowerCase();
+  const month = MONTHS.findIndex((name) => text.includes(name)) + 1 || Number(/^\d{1,2}$/.exec(text)?.[0] ?? 0);
+  if (month < 1 || month > 12) {
+    if (text) notes.push(`The month “${text}” is left out.`);
+    return year;
+  }
+  const day = Number(/\d{1,2}/.exec(read("day") || (/[a-z]/.test(text) ? text : ""))?.[0] ?? 0);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return day >= 1 && day <= 31 ? `${year}-${two(month)}-${two(day)}` : `${year}-${two(month)}`;
+}
+
+/** How the "not imported" note names fields whose own name says little. */
+const LABELS: Record<string, string> = {
+  urldate: "access date",
+  langid: "language",
+  issn: "ISSN",
+  isbn: "ISBN",
+  pmid: "PubMed ID",
+  "bdsk-url-1": "second link",
 };
 
-/**
- * Decode common BibTeX/TeX umlaut forms (`{\"{o}}`, `{\"o}`, `\"{o}`, `\"o`)
- * before braces are stripped for display.
- */
-function decodeBibTeXUmlauts(s: string): string {
-  const patterns = [
-    /\{\\"\{([a-zA-Z])\}\}/g,
-    /\\"\{([a-zA-Z])\}/g,
-    /\{\\"([a-zA-Z])\}/g,
-    /\\"([a-zA-Z])/g,
-  ];
-  let out = s;
-  for (const pattern of patterns) {
-    out = out.replace(
-      pattern,
-      (match, letter: string) => UMLAUT_LETTER[letter] ?? match,
-    );
-  }
-  return out;
-}
-
-/**
- * Map BibTeX `Last, First` (exactly one comma) onto the same `First Last`
- * string Crossref/DOI import stores. Names without a comma, with extra
- * commas (Jr. form), or with a generational suffix stay unchanged.
- */
-function lastFirstToFirstLast(name: string): string {
-  const comma = name.indexOf(",");
-  if (comma === -1) return name;
-  if (name.indexOf(",", comma + 1) !== -1) return name;
-  const last = name.slice(0, comma).trim();
-  const first = name.slice(comma + 1).trim();
-  if (!first) return last;
-  if (/^(Jr\.?|Sr\.?|II|III|IV|Esq\.?)$/i.test(first)) return name;
-  const reordered = `${first} ${last}`.replace(/\s+/g, " ").trim();
-  // Keep "Family, Given" when reordering would lose where the surname starts.
-  return parseAuthorName(reordered).family === last ? reordered : name;
-}
-
-function isFullyBraceWrapped(s: string): boolean {
-  if (!s.startsWith("{") || !s.endsWith("}")) return false;
-  let depth = 0;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (c === "\\" && i + 1 < s.length) {
-      i++;
-      continue;
+function toEntry(block: Block, parent: Block | undefined): Omit<ImportEntry, "id" | "originalId"> {
+  const { fields } = block;
+  const notes = [...block.notes];
+  if (parent) {
+    for (const [name, value] of parent.fields) {
+      // The title of the parent is the book its chapters are in.
+      const inherited = name === "title" && !parent.fields.has("booktitle") ? "booktitle" : name;
+      if (name !== "title" || inherited === "booktitle") {
+        if (!fields.has(inherited)) fields.set(inherited, value);
+      }
     }
-    if (c === "{") depth++;
-    else if (c === "}") {
-      depth--;
-      if (depth === 0) return i === s.length - 1;
-    }
+    fields.delete("crossref");
   }
-  return false;
+
+  const used = new Set<string>();
+  const unknown = new Set<string>();
+  const decode = (tex: string) => decodeTeX(tex, unknown).replace(/\s+/g, " ").trim();
+  /** The first of these fields that has a value; the others count as not imported. */
+  const read = (...names: string[]): string => {
+    const name = names.find((candidate) => fields.get(candidate)?.trim());
+    if (!name) return "";
+    used.add(name);
+    return decode(fields.get(name)!);
+  };
+  const verbatim = (name: string): string => {
+    used.add(name);
+    return decodeVerbatim(fields.get(name) ?? "");
+  };
+
+  let type = block.type;
+  const title = read("title");
+  const subtitle = title && read("subtitle");
+  const authors = splitOutside(fields.get("author") ?? "", /\s+and\s+/iy).map((name) => authorName(name, decode, notes));
+  used.add("author");
+
+  // Google Scholar and DBLP write arXiv papers as articles in "arXiv" or "CoRR".
+  const container = read("journaltitle", "journal");
+  const preprintServer = /^(?:arxiv\b|corr$)/i.test(container);
+  const server = decode(fields.get("eprinttype") ?? fields.get("archiveprefix") ?? "arxiv");
+  let eprint = /^arxiv$/i.test(server) ? resolveIdentifier(decodeVerbatim(fields.get("eprint") ?? "")) : null;
+  if (eprint) {
+    for (const name of ["eprint", "eprinttype", "archiveprefix", "eprintclass", "primaryclass"]) used.add(name);
+  } else if (preprintServer) {
+    const number = /\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7}/i.exec(`${container} ${read("volume")}`)?.[0];
+    eprint = resolveIdentifier(number ?? "");
+  }
+  const doi = verbatim("doi");
+  const url = verbatim("url");
+  if (preprintServer) type = "preprint";
+  else if (/^(?:misc|online|unpublished)$/.test(type)) {
+    const onArxiv = eprint ?? [doi, url].some((id) => /^10\.48550\/arxiv\./.test(resolveIdentifier(id)?.doi ?? ""));
+    const labelled = /^preprint$/i.test(decode(fields.get("note") ?? ""));
+    if (labelled) used.add("note");
+    if (onArxiv || labelled) type = "preprint";
+  }
+
+  const howpublished = fields.get("howpublished") ?? "";
+  const linked = /\\url|^\s*\{?https?:/.test(howpublished);
+  const venue = preprintServer
+    ? ""
+    : container ||
+      read("booktitle") ||
+      (/book|report|collection|proceedings|thesis/.test(type) ? read("series") : "") ||
+      (linked ? "" : read("howpublished")) ||
+      read("eventtitle");
+  const publisher = read("publisher", "institution", "school", "organization") || (preprintServer ? "arXiv" : "");
+
+  const imported = {
+    type,
+    title: subtitle ? `${title}${/[?!:]$/.test(title) ? "" : ":"} ${subtitle}` : title,
+    authors,
+    date: publicationDate(read, notes),
+    venue,
+    publisher,
+    volume: preprintServer ? "" : read("volume"),
+    issue: read("number", "issue"),
+    pages: read("pages", "eid", "articleno"),
+    doi,
+    eprint: eprint?.arxivUrl,
+    url: url || (linked ? verbatim("howpublished").replace(/^.*?(?=https?:)/, "") : ""),
+    // Blank lines separate paragraphs, so this one keeps its line breaks.
+    abstract: decodeTeX((fields.get("abstract") ?? "").replace(/\r\n?/g, "\n"), unknown),
+    key: block.key,
+    source: "bibtex" as const,
+  };
+  used.add("abstract");
+
+  if (imported.date && fields.has("date")) used.add("year").add("month").add("day");
+  // A second field that repeats an imported value loses nothing.
+  const kept = new Set<unknown>(Object.values(imported));
+  const dropped = [...fields].flatMap(([name, value]) =>
+    used.has(name) || !value.trim() || kept.has(decodeTeX(value).trim()) || kept.has(decodeVerbatim(value))
+      ? []
+      : [LABELS[name] ?? name],
+  );
+  if (unknown.size) notes.push(`Left as written, because the command is not known: ${[...unknown].join(", ")}.`);
+  return importEntry(imported, [...dropped, ...block.repeated], notes);
 }
 
-/** One stored author spelling from a reference-file name. */
-export function normalizeAuthorName(raw: string): string {
-  let clean = raw.trim().replace(/[\r\n\s]+/g, " ");
-  if (!clean) return "";
-  const wrappedLiteral = isFullyBraceWrapped(clean);
-  clean = decodeBibTeXUmlauts(clean);
-  clean = clean.replace(/[{}]/g, "").replace(/\s+/g, " ").trim();
-  if (!clean || /^others$/i.test(clean)) return "";
-  // Braces are kept only when the plain text would be read as "Given Family".
-  if (wrappedLiteral) {
-    const { given, literal } = parseAuthorName(clean);
-    return literal || !given ? clean : `{${clean}}`;
+export function parseBibTeX(source: string): ParsedReferences {
+  const input = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const macros: Fields = new Map();
+  const blocks: Block[] = [];
+  let outside = false;
+
+  // Abbreviations first: a file may define them after the entries that use them.
+  for (const pass of ["string", "entries"]) {
+    let at = 0;
+    for (;;) {
+      ENTRY.lastIndex = at;
+      const match = ENTRY.exec(input);
+      if (!match) break;
+      const type = match[1]!.toLowerCase();
+      const start = ENTRY.lastIndex;
+      // An email address in the text between entries.
+      if (/\w/.test(input[match.index - 1] ?? "")) {
+        at = start;
+        continue;
+      }
+      if (type === "comment" || type === "preamble") {
+        const end = match[2] === "{" ? closingBrace(input, start - 1) : -1;
+        at = end < 0 ? start : end + 1;
+        continue;
+      }
+      if ((type === "string") !== (pass === "string")) {
+        // Entries are read once, in the second pass.
+        at = start;
+        continue;
+      }
+      const { block, end, limit } = readBlock(input, type, start, match[2] === "{" ? "}" : ")", macros);
+      if (type !== "string") {
+        blocks.push(block);
+        outside ||= /^\s*[a-zA-Z]+\s*=\s*[{"\d]/m.test(input.slice(end, limit));
+      }
+      at = end;
+    }
   }
-  return lastFirstToFirstLast(clean);
+
+  const ids = uniqueIds();
+  const byKey = new Map(blocks.map((block) => [block.key.toLowerCase(), block]));
+  const entries = blocks.map((block, index) => {
+    const id = ids.take(block.key || `entry-${index + 1}`);
+    const parent = byKey.get((block.fields.get("crossref") ?? "").trim().toLowerCase());
+    const entry = toEntry(block, parent === block ? undefined : parent);
+    // The library keeps the renamed key, so two papers never share one.
+    if (id.originalId && entry.draft.citation_key) entry.draft.citation_key = id.id;
+    return { ...id, ...entry };
+  });
+  return {
+    entries,
+    warnings: [
+      ...ids.warnings(),
+      ...(outside ? ["Some fields stand after the closing brace of their entry and were not read."] : []),
+    ],
+  };
 }

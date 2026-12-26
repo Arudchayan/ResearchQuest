@@ -1,3 +1,4 @@
+import { convertPapersToBibTeX } from "../../utils/bibtexWriter";
 import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -38,7 +39,6 @@ import {
   convertPapersToMarkdown,
   convertPapersToCSV,
   convertPapersToJSON,
-  convertPapersToBibTeX,
   downloadFile,
 } from "../../utils/export";
 import { logger } from "../../utils/logger";

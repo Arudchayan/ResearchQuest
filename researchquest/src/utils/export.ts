@@ -8,7 +8,6 @@ import { DEMO_USER_ID } from "../lib/demoData";
 import { taskSubtasks } from "./taskSubtasks";
 import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest, ResearchGoal } from "../types/database";
 import { displayAuthors } from "./authorName";
-import { assignKeys, generateBibTeX } from "./citation";
 import { PAPER_WORK_TYPE_LABELS, normalizePaperWorkType } from "./paperWorkType";
 import { isDemoMode, supabase } from "../lib/supabase";
 import { readDemoProjectBackupPair } from "../lib/demoSupabase";
@@ -279,11 +278,6 @@ export function convertPapersToMarkdown(papers: Paper[]): string {
       return `# ${title}\n*Added: ${date}*${status}${authors}${publicationDate}${type}${venue}${publisher}${locators}${doi}${sourceUrl}${links}${abstractMissing}${body}`;
     })
     .join("\n\n---\n\n");
-}
-
-export function convertPapersToBibTeX(papers: Paper[]): string {
-  const keys = assignKeys(papers);
-  return papers.map((p) => generateBibTeX(p, undefined, keys.get(p))).join("\n\n");
 }
 
 function toJSON(value: unknown): string {

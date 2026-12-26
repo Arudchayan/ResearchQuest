@@ -1,26 +1,10 @@
 import type { CrossrefPaper, Paper, PaperDraft } from "../types/database";
 import { isValidUrl } from "../utils/security";
-import type { BibTeXEntry } from "../utils/bibtexParser";
 import { normalizePaperWorkType } from "./paperWorkType";
-import { parseAuthorName } from "./authorName";
-import { cleanCitationKey, cleanLocator } from "./paperFields";
+import { parseAuthorName, surname } from "./authorName";
+import { doisMatch } from "./identifier";
 
-/** Shared DOI shape: `10.<registrant>/<suffix>`, tested after normalization. */
-export const DOI_PATTERN = /^10\.\d{4,}\/\S+$/;
-
-/** Lowercase, strip resolver prefixes and a leading `doi:` so spelling variants match. */
-export function normalizeDoi(doi: string): string {
-  let value = doi.trim().toLowerCase();
-  value = value.replace(/^https?:\/\/(dx\.)?doi\.org\//, "");
-  value = value.replace(/^doi:\s*/, "");
-  return value;
-}
-
-export function doisMatch(left: string, right: string): boolean {
-  const a = normalizeDoi(left);
-  const b = normalizeDoi(right);
-  return a.length > 0 && a === b;
-}
+export { DOI_PATTERN, doisMatch, normalizeDoi } from "./identifier";
 
 /** First loaded library paper whose DOI matches after normalization, if any. */
 export function findLibraryPaperByDoi<T extends Pick<Paper, "doi">>(
@@ -53,7 +37,7 @@ function identityKey(paper: PaperIdentity): string | null {
   const known = identityKeys.get(paper);
   if (known !== undefined) return known;
   const title = foldText(paper.title ?? "");
-  const family = foldText(parseAuthorName(paper.authors?.[0] ?? "").family);
+  const family = foldText(surname(parseAuthorName(paper.authors?.[0] ?? "")));
   const year = paper.publication_date?.slice(0, 4);
   const key = title && family && year ? `${title}|${family}|${year}` : null;
   identityKeys.set(paper, key);
@@ -107,47 +91,6 @@ export const buildPaperPayload = (paper: CrossrefPaper) => {
   if (workType) paperData.work_type = workType;
   // arXiv DOIs are answered by DataCite, every other one by Crossref.
   paperData.captured_from = /^10\.48550\/arxiv\./i.test(paper.doi ?? "") ? "datacite" : "crossref";
-
-  return paperData;
-};
-
-export const buildPaperPayloadFromBibTeX = (entry: BibTeXEntry) => {
-  const paperData: PaperDraft = {
-    title: entry.title || "Untitled",
-    authors: entry.authors || [],
-  };
-
-  if (entry.doi && entry.doi.trim()) paperData.doi = entry.doi.trim();
-  if (entry.url && entry.url.trim()) {
-    const url = entry.url.trim();
-    if (isValidUrl(url)) {
-      paperData.source_url = url;
-    }
-  }
-  if (entry.abstract && entry.abstract.trim())
-    paperData.abstract = entry.abstract.trim();
-  if (entry.year) {
-    const year = entry.year.toString();
-    // Only mirror clean 4-digit years; omit anything else.
-    if (/^\d{4}$/.test(year)) paperData.publication_date = year;
-  }
-  const venue = (entry.journal || entry.booktitle || "").trim();
-  if (venue) paperData.venue = venue;
-  if (entry.publisher && entry.publisher.trim())
-    paperData.publisher = entry.publisher.trim();
-  const workType = normalizePaperWorkType(entry.type);
-  if (workType) paperData.work_type = workType;
-
-  const volume = cleanLocator(entry.volume);
-  if (volume) paperData.volume = volume;
-  const issue = cleanLocator(entry.issue || entry.number);
-  if (issue) paperData.issue = issue;
-  const pages = cleanLocator(entry.pages);
-  if (pages) paperData.pages = pages;
-  // RIS entries carry their own key, if any; a BibTeX entry's id is its key.
-  const citationKey = cleanCitationKey(entry.risKey ?? entry.id);
-  if (citationKey) paperData.citation_key = citationKey;
-  paperData.captured_from = entry.risKey === undefined ? "bibtex" : "ris";
 
   return paperData;
 };

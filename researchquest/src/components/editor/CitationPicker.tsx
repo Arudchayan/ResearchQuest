@@ -7,7 +7,7 @@ import { BookOpen, Search } from "lucide-react";
 import { usePapers } from "../../hooks/usePapers";
 import { useAppStore } from "../../store/appStore";
 import { extractYear } from "../../utils/citation";
-import { displayAuthors, parseAuthorName } from "../../utils/authorName";
+import { displayAuthors, parseAuthorName, surname } from "../../utils/authorName";
 import type { Paper } from "../../types/database";
 // The dialog's styles; otherwise only present once the command palette has loaded.
 import "../layout/CommandPalette.css";
@@ -42,7 +42,7 @@ export function CitationPicker({
     const year = extractYear(paper.publication_date);
 
     const first = paper.authors?.[0];
-    const firstAuthor = (first && parseAuthorName(first).family) || "Anonymous";
+    const firstAuthor = (first && surname(parseAuthorName(first))) || "Anonymous";
 
     const authorText =
       paper.authors?.length > 1 ? `${firstAuthor} et al.` : firstAuthor;

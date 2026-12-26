@@ -3,7 +3,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { CalendarDays, Check, Download, FileJson, FileText, Table } from "lucide-react";
 import { Button } from "./button";
 import { cn } from "../../lib/utils";
-import type { CitationStyle } from "../../utils/citation";
+import { CITATION_STYLES, type CitationStyle } from "../../utils/citation";
 
 const standardFormats = ["markdown", "csv", "json"] as const;
 const paperFormats = ["markdown", "bibtex", "ris", "references", "csv", "json"] as const;
@@ -18,8 +18,6 @@ const entries = {
   csv: { label: "CSV (.csv)", Icon: Table },
   json: { label: "JSON (.json)", Icon: FileJson },
 };
-
-const styles = { apa: "APA", mla: "MLA", chicago: "Chicago", harvard: "Harvard" };
 
 export type PaperExportScope = "all" | "filtered" | "selected";
 
@@ -154,7 +152,7 @@ export function CollectionExportMenu(props: Props) {
                 label="Reference style"
                 value={style}
                 onChange={(value) => setStyle(value as CitationStyle)}
-                options={Object.entries(styles)}
+                options={Object.entries(CITATION_STYLES)}
               />
             </>
           )}
@@ -182,7 +180,7 @@ export function CollectionExportMenu(props: Props) {
                 )}
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
-                {label}{format === "references" && `, ${styles[style]}`}{papers && ` — ${scope} papers`}
+                {label}{format === "references" && `, ${CITATION_STYLES[style]}`}{papers && ` — ${scope} papers`}
               </DropdownMenu.Item>
             );
           })}
