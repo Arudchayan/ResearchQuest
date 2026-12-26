@@ -15,7 +15,11 @@ test("New Idea keeps focus in the dialog through forward and reverse Tab", async
   await expect(title).toBeFocused();
   await title.fill("Keyboard order idea");
 
+  const template = dialog.getByRole("combobox", { name: "Research template (optional)" });
+  const insert = dialog.getByRole("button", { name: "Insert template" });
+  await expect(insert).toBeDisabled();
   const stops = [
+    template,
     dialog.getByRole("textbox", { name: "Description" }),
     dialog.getByRole("combobox", { name: "Starting stage (optional)" }),
     dialog.getByRole("button", { name: "Cancel" }),
@@ -26,10 +30,19 @@ test("New Idea keeps focus in the dialog through forward and reverse Tab", async
     await page.keyboard.press("Tab");
     await expect(stop).toBeFocused();
   }
-  for (const stop of [stops[3], stops[2], stops[1], stops[0], title]) {
+  for (const stop of [...stops.slice(0, -1).reverse(), title]) {
     await page.keyboard.press("Shift+Tab");
     await expect(stop).toBeFocused();
   }
+
+  await page.keyboard.press("Tab");
+  await expect(template).toBeFocused();
+  await template.selectOption("replication");
+  await expect(insert).toBeEnabled();
+  await page.keyboard.press("Tab");
+  await expect(insert).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(template).toBeFocused();
 
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
