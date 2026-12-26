@@ -50,19 +50,19 @@ function definitions(tree: MarkdownTree) {
 
 type Excerpt = { note: Note; start: number; end: number };
 
-// Use the actual renderer's sanitized HAST heading IDs and positions, not a
+// Use the actual renderer's sanitized HAST heading IDs, not a
 // second implementation of the slug allocator. Link labels can contain
 // emphasis, inline code, entities, images and nested headings.
-function headingIds(tree: MarkdownTree): Map<number, string> {
+function headingIds(tree: MarkdownTree): Set<string> {
   const rendered = toHast(tree, { allowDangerousHtml: true });
   if (!rendered || rendered.type !== "root") throw new Error("Invalid note tree");
   const safe = rehypeSanitize()(rendered);
   rehypeHeadingAnchors()(safe);
-  const result = new Map<number, string>();
+  const result = new Set<string>();
   function visit(node: typeof safe | typeof safe.children[number]) {
     if (node.type === "element" && /^h[1-6]$/.test(node.tagName) &&
-      typeof node.properties.id === "string" && node.position?.start.offset !== undefined) {
-      result.set(node.position.start.offset, node.properties.id);
+      typeof node.properties.id === "string") {
+      result.add(node.properties.id);
     }
     if ("children" in node) node.children.forEach(visit);
   }
@@ -81,7 +81,7 @@ function resolveHeading(value: string, ids: { has(id: string): boolean }): strin
 
 type DestinationNode = Extract<MarkdownNode, { type: "link" | "definition" }>;
 
-function fragmentEdit(source: string, node: DestinationNode, id: string) {
+function fragmentEdit(source: string, node: DestinationNode, destination: string) {
   const start = node.position?.start.offset;
   const end = node.position?.end.offset;
   if (start === undefined || end === undefined) return undefined;
@@ -95,17 +95,15 @@ function fragmentEdit(source: string, node: DestinationNode, id: string) {
   const raw = match?.[1] ?? match?.[2];
   if (!raw || !match) return undefined;
   const from = labelEnd + match[0].lastIndexOf(raw);
-  return { from, to: from + raw.length, text: "#" + encodeURIComponent(id) };
+  return { from, to: from + raw.length, text: destination };
 }
 
 /** Compare each standalone excerpt and its first definitions, and optionally
- * retarget heading links whose occurrence moved. Check rewritten excerpts
+ * preserve copied source anchors across later synthesis edits. Check rewritten excerpts
  * again, since reference definitions can collide after retargeting. */
 function checkExcerpts(body: string, ranges: readonly Excerpt[], retarget: boolean): Note[] | Note {
   const combined = parse(body + "\n\n## Digest boundary check");
   const combinedDefinitions = definitions(combined);
-  const projected = retarget ? headingIds(combined) : new Map<number, string>();
-  const projectedNames = new Set([...projected].filter(([offset]) => offset < body.length).map(([, id]) => id));
   const notes: Note[] = [];
   for (const { note, start, end } of ranges) {
     const source = note.markdown_body ?? "";
@@ -121,34 +119,26 @@ function checkExcerpts(body: string, ranges: readonly Excerpt[], retarget: boole
       if (combinedDefinitions.get(key) !== definition) return note;
     }
     if (!retarget) { notes.push(note); continue; }
-    const mapping = new Map<string, string>();
-    for (const [offset, id] of headingIds(standalone)) {
-      const target = projected.get(start + offset);
-      if (!target) return note;
-      mapping.set(id, target);
-    }
+    const ids = headingIds(standalone);
     const edits: NonNullable<ReturnType<typeof fragmentEdit>>[] = [];
     let unsafe = false;
     function visit(node: MarkdownTree | MarkdownNode) {
       if ((node.type === "link" || node.type === "definition") && node.url.startsWith("#")) {
         const fragment = fragmentName(node.url);
-        // SectionLinks treats #L<number> as a 1-based source line in Preview.
-        // Explicit /notes/<id>#L<number> links never enter this branch.
+        // Keep evidence links bound to the original note: edits to the digest
+        // can shift both absolute line offsets and duplicate heading slugs.
         const line = /^L([1-9]\d*)$/.exec(fragment);
         let target: string | undefined;
         if (line) {
-          const breaks = /\r\n?|\n/;
-          const number = Number(line[1]);
-          if (number > source.split(breaks).length) unsafe = true;
-          else target = "L" + (number + body.slice(0, start).split(breaks).length - 1);
-        } else {
-          const localId = resolveHeading(fragment, mapping);
-          if (!localId) {
-            if (resolveHeading(fragment, projectedNames)) unsafe = true;
-          } else if (mapping.get(localId) !== localId) target = mapping.get(localId);
+          if (Number(line[1]) > source.split(/\r\n?|\n/).length) unsafe = true;
+          else target = fragment;
+        } else if (fragment) {
+          const localId = resolveHeading(fragment, ids);
+          if (!localId) unsafe = true;
+          else target = localId.slice(HEADING_ID_PREFIX.length);
         }
         if (target) {
-          const edit = fragmentEdit(source, node, target);
+          const edit = fragmentEdit(source, node, "/notes/" + note.id + "#" + encodeURIComponent(target));
           if (edit) edits.push(edit); else unsafe = true;
         }
       }
@@ -167,7 +157,7 @@ function checkExcerpts(body: string, ranges: readonly Excerpt[], retarget: boole
 
 function assemble(sources: readonly Note[]) {
   const links = sources.map((note) => `- [${linkLabel(note)}](/notes/${note.id})`).join("\n");
-  let body = `## Sources\n\n${links}\n\n## Synthesis\n\n\n---\n\n`;
+  let body = `## Sources\n\n${links}\n\nCopied section and line links open the original source notes.\n\n## Synthesis\n\n\n---\n\n`;
   const ranges = sources.map((note, index) => {
     if (index) body += "\n\n---\n\n";
     body += `## Source ${index + 1}: ${linkLabel(note)}\n\n`;

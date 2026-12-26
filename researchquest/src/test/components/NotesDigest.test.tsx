@@ -170,7 +170,8 @@ describe("Selected-note research digest (#1146)", () => {
     ];
     const result = prepareNoteDigest(notes, [first, second], "u1", 100000);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toContain("citation destinations");
+    if (result.ok) throw new Error("Expected conflicting citations to be rejected");
+    expect(result.error).toContain("citation destinations");
   });
 
   it.each([["a", "b"], ["b", "a"]])("refuses an unresolved reference becoming another source's citation in %s/%s order", (first, second) => {
@@ -185,7 +186,8 @@ describe("Selected-note research digest (#1146)", () => {
     const notes = [makeNote("a", "Code", "~~~python\nprint(1)"), makeNote("b", "Prose", "**Result B**")];
     const result = prepareNoteDigest(notes, [first, second], "u1", 100000);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toContain("Close any open code blocks");
+    if (result.ok) throw new Error("Expected unclosed fence to be rejected");
+    expect(result.error).toContain("Close any open code blocks");
   });
 
   it("preserves unique references, inline URLs, closed fences and literal bracket examples", () => {
@@ -210,7 +212,7 @@ describe("Selected-note research digest (#1146)", () => {
     expect(prepareNoteDigest(footnotes, ["a", "b"], "u1", 100000).ok).toBe(false);
   });
 
-  it.each([["a", "b"], ["b", "a"]])("retargets duplicate Methods links to their own rendered heading in %s/%s order", (first, second) => {
+  it.each([["a", "b"], ["b", "a"]])("preserves duplicate Methods links as original-note anchors in %s/%s order", (first, second) => {
     const notes = [
       makeNote("a", "Source A", "## Methods\n\nA method\n\n[Jump A](#user-content-methods)"),
       makeNote("b", "Source B", "## Methods\n\nB method\n\n[Jump B](#user-content-methods)"),
@@ -219,12 +221,19 @@ describe("Selected-note research digest (#1146)", () => {
     const result = prepareNoteDigest(notes, [first, second], "u1", 100000);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    render(<NoteMarkdown markdown={result.draft.body} />);
+    const edited = result.draft.body.replace("## Synthesis", "## Synthesis\n\n### Methods\n\nNew synthesis method");
+    const preview = render(<NoteMarkdown markdown={edited} />);
     for (const id of ["a", "b"]) {
       const link = screen.getByRole("link", { name: "Jump " + id.toUpperCase() });
-      const target = document.getElementById(decodeURIComponent(link.getAttribute("href")!.slice(1)));
+      expect(link).toHaveAttribute("href", "/notes/" + id + "#methods");
+    }
+    preview.unmount();
+    for (const note of notes) {
+      const original = render(<NoteMarkdown markdown={note.markdown_body} />);
+      const target = document.getElementById("user-content-methods");
       expect(target?.textContent).toBe("Methods");
-      expect(target?.nextElementSibling?.textContent).toBe(id.toUpperCase() + " method");
+      expect(target?.nextElementSibling?.textContent).toBe(note.id.toUpperCase() + " method");
+      original.unmount();
     }
     expect(JSON.stringify(notes)).toBe(before);
   });
@@ -238,12 +247,10 @@ describe("Selected-note research digest (#1146)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     render(<NoteMarkdown markdown={result.draft.body} />);
-    for (const [name, expected] of [["B first", "First B"], ["B second", "Second B"]]) {
-      const href = screen.getByRole("link", { name }).getAttribute("href")!;
-      expect(document.getElementById(decodeURIComponent(href.slice(1)))?.nextElementSibling?.textContent).toBe(expected);
-    }
+    expect(screen.getByRole("link", { name: "B first" })).toHaveAttribute("href", "/notes/b#m%C3%A9thods");
+    expect(screen.getByRole("link", { name: "B second" })).toHaveAttribute("href", "/notes/b#m%C3%A9thods-1");
     expect(screen.getByRole("link", { name: "B first" })).toHaveAttribute("title", "title");
-    expect(screen.getByRole("link", { name: "A sources" })).toHaveAttribute("href", "#user-content-sources-1");
+    expect(screen.getByRole("link", { name: "A sources" })).toHaveAttribute("href", "/notes/a#sources");
     expect(screen.getByRole("link", { name: "External" })).toHaveAttribute("href", "https://example.com/#user-content-m%C3%A9thods");
     expect(result.draft.body).toContain("`#user-content-méthods`");
   });
@@ -255,20 +262,23 @@ describe("Selected-note research digest (#1146)", () => {
     ];
     const result = prepareNoteDigest(notes, ["a", "b"], "u1", 100000);
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      render(<NoteMarkdown markdown={result.draft.body} />);
-      expect(screen.getByRole("link", { name: "Jump B" })).toHaveAttribute("href", "#user-content-methods-1");
-      expect(screen.getByRole("link", { name: "Jump B" })).toHaveAttribute("title", "original title");
-    }
+    if (!result.ok) throw new Error(result.error);
+    render(<NoteMarkdown markdown={result.draft.body} />);
+    expect(screen.getByRole("link", { name: "Jump B" })).toHaveAttribute("href", "/notes/b#methods");
+    expect(screen.getByRole("link", { name: "Jump B" })).toHaveAttribute("title", "original title");
     const unresolved = [notes[0]!, makeNote("b", "B", "[Unknown](#user-content-methods)")];
     expect(prepareNoteDigest(unresolved, ["a", "b"], "u1", 100000).ok).toBe(false);
+    // Even an unresolved slug that is absent today can collide with a later
+    // Synthesis edit. Refuse it instead of silently binding it to new text.
+    expect(prepareNoteDigest([notes[0]!, makeNote("b", "B", "[Unknown](#new-section)")], ["a", "b"], "u1", 100000).ok).toBe(false);
   });
 
   it("does not rewrite sentinel, malformed or external fragments; rejects incompatible shared reference definitions", () => {
     const notes = [makeNote("a", "A", "## Methods\n\n[Empty](#)\n\n[Malformed](#%E0%A4)\n\n[Remote](https://example.com/#user-content-methods)"), makeNote("b", "B", "## Methods\n\n[B jump](#user-content-methods)")];
     const result = prepareNoteDigest(notes, ["a", "b"], "u1", 100000);
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.draft.body).toContain(notes[0]!.markdown_body);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.draft.body).toContain(notes[0]!.markdown_body);
     const refs = [makeNote("a", "A", "## Methods\n\n[A][local]\n\n[local]: #user-content-methods"), makeNote("b", "B", "## Methods\n\n[B][local]\n\n[local]: #user-content-methods")];
     expect(prepareNoteDigest(refs, ["a", "b"], "u1", 100000).ok).toBe(false);
   });
@@ -282,14 +292,19 @@ describe("Selected-note research digest (#1146)", () => {
     const result = prepareNoteDigest(notes, [first, second], "u1", 100000);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    render(<NoteMarkdown markdown={result.draft.body} />);
+    const edited = result.draft.body.replace("## Synthesis", "## Synthesis\n\nA synthesis finding.\nTwo more details.");
+    const preview = render(<NoteMarkdown markdown={edited} />);
     for (const name of ["A", "B"]) {
-      const href = screen.getByRole("link", { name: name + " line" }).getAttribute("href")!;
-      const line = Number(href.slice(2));
-      expect(result.draft.body.split(/\r\n?|\n/)[line - 1]).toBe(name + " methodology");
-      expect(document.querySelector('[data-line="' + line + '"]')?.textContent).toBe(name + " methodology");
+      expect(screen.getByRole("link", { name: name + " line" })).toHaveAttribute("href", "/notes/" + name.toLowerCase() + "#L3");
     }
     expect(screen.getByRole("link", { name: "Original B" })).toHaveAttribute("href", "/notes/b#L3");
+    preview.unmount();
+    for (const note of notes) {
+      const original = render(<NoteMarkdown markdown={note.markdown_body} />);
+      expect(note.markdown_body.split(/\r\n?|\n/)[2]).toBe(note.id.toUpperCase() + " methodology");
+      expect(document.querySelector('[data-line="3"]')?.textContent).toBe(note.id.toUpperCase() + " methodology");
+      original.unmount();
+    }
     expect(JSON.stringify(notes)).toBe(original);
   });
 
@@ -297,12 +312,37 @@ describe("Selected-note research digest (#1146)", () => {
     const notes = [makeNote("a", "A", "A method"), makeNote("b", "B", "B text\n\nB method\n\n[B line][local]\n\n[local]: #L3")];
     const result = prepareNoteDigest(notes, ["a", "b"], "u1", 100000);
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      render(<NoteMarkdown markdown={result.draft.body} />);
-      const line = Number(screen.getByRole("link", { name: "B line" }).getAttribute("href")!.slice(2));
-      expect(result.draft.body.split(/\r\n?|\n/)[line - 1]).toBe("B method");
-    }
+    if (!result.ok) throw new Error(result.error);
+    render(<NoteMarkdown markdown={result.draft.body} />);
+    expect(screen.getByRole("link", { name: "B line" })).toHaveAttribute("href", "/notes/b#L3");
+    expect(notes[1]!.markdown_body.split("\n")[2]).toBe("B method");
     expect(prepareNoteDigest([notes[0]!, makeNote("b", "B", "[Invalid](#L99999)")], ["a", "b"], "u1", 100000).ok).toBe(false);
+  });
+
+  it.each([["Study A", "Study B"], ["Study B", "Study A"]])("creates an edited digest with original heading and line destinations in %s/%s order", async (first, second) => {
+    model.state.notes = [
+      makeNote("a", "Study A", "## Methods\n\nA methodology\n\n[A heading](#user-content-methods)\n\n[A line](#L3)"),
+      makeNote("b", "Study B", "## Methods\n\nB methodology\n\n[B heading][method]\n\n[method]: #methods\n\n[B line](#%4C3)\n\n[Original B](/notes/b#L3)"),
+    ];
+    const before = JSON.stringify(model.state.notes);
+    createNote.mockResolvedValue(makeNote("new-digest", "Digest", "saved"));
+    const view = mount();
+    choose(first, second); prepare();
+    const draft = (body() as HTMLTextAreaElement).value;
+    expect(draft).toContain("Copied section and line links open the original source notes.");
+    const edited = draft.replace("## Synthesis", "## Synthesis\n\n### Methods\n\nA synthesis finding.\nTwo more details.");
+    fireEvent.change(body(), { target: { value: edited } });
+    fireEvent.click(screen.getByRole("button", { name: "Create note" }));
+    await waitFor(() => expect(createNote).toHaveBeenCalledTimes(1));
+    expect(createNote).toHaveBeenCalledWith(expect.objectContaining({ markdown_body: edited }));
+    expect(JSON.stringify(model.state.notes)).toBe(before);
+    view.unmount();
+    render(<NoteMarkdown markdown={edited} />);
+    expect(screen.getByRole("link", { name: "A heading" })).toHaveAttribute("href", "/notes/a#methods");
+    expect(screen.getByRole("link", { name: "B heading" })).toHaveAttribute("href", "/notes/b#methods");
+    expect(screen.getByRole("link", { name: "A line" })).toHaveAttribute("href", "/notes/a#L3");
+    expect(screen.getByRole("link", { name: "B line" })).toHaveAttribute("href", "/notes/b#L3");
+    expect(screen.getByRole("link", { name: "Original B" })).toHaveAttribute("href", "/notes/b#L3");
   });
 
   it("leaves existing draft and source notes unchanged if citations conflict", async () => {
