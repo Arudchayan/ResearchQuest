@@ -29,7 +29,7 @@ This file says what to build with. `src/components/papers/` is the reference: co
 | Match, quoted evidence | `<mark>` or `bg-highlight` |
 | States | `text-success`, `-warning`, `-destructive` and their `-bg` |
 
-Both themes come from these. Never write `dark:` for a colour, a hex value or a Tailwind palette class.
+Both themes come from these. Never write `dark:`, a hex value, a Tailwind palette class or an arbitrary value (`text-[11px]`, `bg-[#fff]`): the token gate reads all of `src` and fails on any name `index.css` does not define.
 
 | Text | Class | Size |
 | --- | --- | --- |
@@ -40,12 +40,13 @@ Both themes come from these. Never write `dark:` for a colour, a hex value or a 
 | Interface text | `text-body` (default) | 15/20 |
 | Controls | `text-small` | 14/20 |
 | Metadata | `text-caption` | 13/18 |
+| Markdown source | `font-mono text-code` | 14/20 |
 
-- Weights: 400 and 600. No uppercase, letter-spacing, italics for emphasis or text below 13px.
+- Weights: 400 and 600. Numbers are `tabular-nums`, not mono; mono is for code. No uppercase, letter-spacing, italics for emphasis or text below 13px.
 - Radius: `rounded-control` (4px) on controls, `rounded-surface` (8px) on overlays, none on rows and panes.
 - Shadow: `shadow-md` on menus, `shadow-lg` on dialogs. The primitives set them.
 - Motion: `animate-fade-in` and `animate-slide-in` on overlays, 120 to 160 ms. Nothing else moves.
-- Density: `control-size` is 32px, and 44px with a coarse pointer. `gutter` is 24px, and 16px below 768px.
+- Density: `control-size` is 32px, and 44px with a coarse pointer, whatever the text size. `gutter` is 24px, and 16px below 768px. Titles, toolbars and rows all start at the gutter; nothing is centred.
 - Long text to read: the `reading` class. Rendered Markdown: `prose`, which has the same face and both themes; no `dark:prose-invert`.
 
 ## Layout
@@ -62,7 +63,7 @@ Both themes come from these. Never write `dark:` for a colour, a hex value or a 
 
 - A view fills its pane and has **one** `ScrollPane`. Never give a list its own height or `overflow`: virtual lists measure the nearest ScrollPane.
 - The inspector is 400px beside the list when the pane has room for both, otherwise it replaces the list. SplitView keeps the list mounted, so search, scroll and focus survive.
-- A page without a list (Today, Focus, Insights) uses ViewHeader and `Section`s in a ScrollPane.
+- A page without a list (Today, Focus, Insights) has a ViewHeader and then `gutter` content, left-aligned.
 - Style for the space a component has, not the window: `@md:` and `@max-md:` container variants inside rows and panes (`max-@md:` does not exist and generates nothing).
 
 ## Rows
@@ -76,11 +77,12 @@ Both themes come from these. Never write `dark:` for a colour, a hex value or a 
 | Task | Due date | Sans, with checkbox | Project | Priority, only when high |
 | Feed item | Published | Serif (it is a paper title) | Source | Save |
 
-Two lines, 59px. When the list is narrow the margin moves above the title by itself.
+Two lines, 59px. When the list is narrow the margin moves above the title by itself. `margins` on RowList sets the column for all rows: `default` (6rem), `wide` (7rem, for a stage or a date in words) or `none`. A row without a margin keeps the empty column, so titles stay aligned. The title takes at most 40rem and the trailing fact follows it, so on a wide screen the two stay together.
 
 ## Primitives (`src/components/ui`)
 
-**ViewHeader** — title (the page's one `h1`), count, More, one action.
+**ViewHeader** — title (the page's one `h1`, and the sidebar's word for the view; Today greets instead), count, More, one action.
+Do take `count` from `useRecordCount` (null while unknown or failed, "100+" while partial) and pass `matches` while a search or filter narrows the list: the header shows "3 of 14" and announces it. Don't count the rows yourself.
 Do put export, selection, refresh and settings in `more`. Don't add a subtitle, an icon or a second button.
 
 **Toolbar** — `search`, `filters` (`FilterField`s), `active` tokens, `sort`.
@@ -90,24 +92,24 @@ Do give every active filter a label that reads on its own ("Reading", "2019 to 2
 Do pass `label` (the plain title), `verb` ("Open note") and stable keys (the record's id). Do use `checked` for selection mode or a task's done state, `menu` for the row's own menu. Don't nest a link or button in `title`, and don't wrap a Row in a card. Undated or grouped rows get a `heading`.
 
 **Inspector, MetaList** — one open record: up to three text actions, one MoreMenu, title, facts, then `Section`s.
-Do leave out facts with no value (MetaList does). Do return `false` from `onClose` to ask about unsaved changes. Pass `serif={false}` for ideas, tasks and topics. Don't put Delete beside Close: it goes last in More.
+Do leave out facts with no value (MetaList does). The record's main action is `<Button variant="main">`; the others are `ghost`, and the menu is a RecordMenu, so it is not a second "More". Pass `serif={false}` for ideas, tasks and topics. Don't put Delete beside Close: it goes last in More.
 
 **Section** — a titled part, separated by space. Headings take the right level by nesting. Don't box it.
 
-**StatusLabel, ReadingStatusLabel, StageLabel** — a state in words. Don't use a pill, an icon or colour alone.
+**StatusLabel, ReadingStatusLabel, StageLabel** — a state in words. Don't use a pill, an icon or colour alone. The state that needs nothing from you is quiet: "Read" is grey, "Reading" is petrol.
 
 **Menu, MoreMenu, RecordMenu** with **MenuItem, MenuLink, MenuRadioGroup, MenuCheckbox, MenuSub, MenuLabel, MenuSeparator**.
 Do name items with a verb and a noun: "Select papers". One submenu level at most. `destructive` items come last after a separator.
 
 **ExportMenuItems** in `<MenuSub label="Export">`, **RefreshMenuItem** in More, **OfflineMenuItems** with `useOfflineCopy` in an inspector's More.
 
-**Button** — `default` for the primary action, `outline` beside it, `ghost` in headers and rows, `destructive` only in a confirmation. Text, not icons. **IconButton** only for close, search, back and more; `label` is its name and tooltip.
+**Button** — `default` for the view's primary action, `main` for an open record's, `outline` beside it, `ghost` in headers and rows, `destructive` only in a confirmation. Text, not icons. **IconButton** only for close, search, back and more; `label` is its name and tooltip.
 
 **Field** with **Input, Textarea, Select** — the label is always visible; hint and error are wired up. Don't use a placeholder as a label. **Checkbox** takes its label as children. **SegmentedControl** for two to four choices worth seeing at once, **Select** for more.
 
 **TabList, TabPanel** — parts of a dialog, one at a time. Render only the open panel. Don't use tabs inside a view: use Sections, a filter or a SegmentedControl.
 
-**Dialog** (`DialogContent title`, `DialogActions`), **FormDialog, ConfirmDialog** — Cancel first, then the action. Don't build another overlay. **ConfirmDialog** only when undo is impossible or work would be lost.
+**Dialog** (`DialogContent title`, `DialogActions`), **FormDialog, ConfirmDialog** — Cancel first, then the action. Don't build another overlay. A dialog opens on its first field, asks about its own unsaved forms, and leaves room for a toast on a phone. **ConfirmDialog** only when undo is impossible or work would be lost.
 
 **EmptyState** — what goes here and the one way to start. Two sentences at most. Different words for "nothing yet" and "nothing matches".
 
@@ -117,10 +119,11 @@ Do name items with a verb and a noun: "Select papers". One submenu level at most
 
 - **Focus.** Opening a record focuses its title; Escape, Close and Back return focus to its row. When something removes the focused element, call `focusRecord(id)` or `beforeRemoval(id)` from `src/lib/recordFocus.ts`. `useUndoDelete` does this for deletes.
 - **Deleting** is undoable from the toast. Use `useUndoDelete`; the time stops while the toast has the pointer or focus.
-- **Toasts.** One per action, from the hook that did the work. A follow-up updates it through the same `id` (`createdToastId`). None for something the screen already shows.
+- **Toasts.** One per action, from the hook that did the work. A follow-up updates it through the same `id` (`createdToastId`). None for something the screen already shows, such as a status you just chose.
 - **Loading** shows `RowListSkeleton`; keep old rows on screen while refreshing. **Failure** shows `<SyncErrorNotice error={…}>` above the rows with a way to try again. Don't show "last checked" when all is well (the notice's `resource` prop does; the last view to migrate deletes it).
-- **Links.** Rows open in place, and the URL follows. Navigation is an `<a href>`, so it opens in a new tab.
-- **Lazy parts.** Views load through `src/lib/viewChunks.ts`. Never import a view, the editor or `lib/demoSupabase` from the shell.
+- **The address follows the record.** `const { open, close } = useRecordRoute("papers", selected, select)`: opening pushes, Back returns to the list, a reload opens the record, and a deleted record leaves no dead link. Never only set state. Navigation is an `<a href>`, so it opens in a new tab.
+- **Unsaved text.** A form calls `const release = useUnsavedForm(dirty ? { label, save } : null)`. Row changes, navigation, Back, Close, Escape and sign-out then ask by themselves. Call `release()` when you close it after saving; use `askBeforeLeaving(leave)` for another way out. A field that saves by itself says `autosaves: true` and is saved instead of asked about.
+- **Lazy parts.** Views load through `src/lib/viewChunks.ts`, and extras the page can do without through `lazyOptional`, which never takes the workspace down. Never import a view, the editor or `lib/demoSupabase` from the shell.
 
 ## Accessibility
 
@@ -135,9 +138,10 @@ Do name items with a verb and a noun: "Select papers". One submenu level at most
 
 Short, plain, sentence case. No exclamation marks, emoji, hype or "successfully". Buttons say what happens: "Add paper", not "Submit". Errors say what went wrong and what to do. Same word for the same thing: *Add* a paper, *New* note, idea, topic or task; *To read, Reading, Read*; *Supports, Challenges, Not yet judged*; *Keep offline*.
 
-## Migrating a view
+## What is not rebuilt
 
-1. Replace `PageHeader` with ViewHeader, controls with Toolbar, cards with RowList, the detail pane with Inspector.
-2. Delete what you replaced. The last user of `PageHeader`, `ui/Skeleton.tsx` or `resource` on SyncErrorNotice deletes that too.
-3. Remove your files from `scripts/design-tokens.pending.txt` and your view from `PENDING` in `e2e/layout-guard.spec.ts`. Both lists only shrink.
-4. In specs, find an open record with `inspector(page)` from `e2e/inspector.ts`, and header actions with `chooseMore(page, "Export", "CSV (.csv)")`.
+Papers, Notes and Ideas are built from the primitives above. Today, Tasks, Focus, Topics, Feeds and Insights have the shell, header, tokens and buttons, but still their own cards and toolbars. When you rebuild one:
+
+1. Replace controls with Toolbar, cards with RowList, the detail pane with Inspector, and delete what you replaced. The last user of `PageHeader`, `ui/Skeleton.tsx` or `resource` on SyncErrorNotice deletes that too.
+2. Remove your files from `scripts/design-tokens.pending.txt` and your view from `PENDING` in `e2e/layout-guard.spec.ts`. Both lists only shrink.
+3. In specs, find an open record with `inspector(page)` from `e2e/inspector.ts`, and header actions with `chooseMore(page, "Export", "CSV (.csv)")`.
