@@ -80,10 +80,8 @@ export function useNoteSave({ content, title, selectedNote, userId, baseRef, dra
 
   // An edit kept from an earlier visit can clash before or after this editor
   // opened on the stored text. Show that edit, unless something was typed since.
-  const seenClash = useRef<typeof clash>(undefined);
+  // The mount effect that loads the stored text can run twice, so this one may too.
   useEffect(() => {
-    if (clash === seenClash.current) return;
-    seenClash.current = clash;
     const typed = draftRef.current;
     const stored = textOf(clash?.theirs);
     if (!clash || typed.content !== stored.content ||
