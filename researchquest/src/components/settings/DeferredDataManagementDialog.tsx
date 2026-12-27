@@ -43,7 +43,7 @@ function LoadingDataManagement({ onClose, onCloseAutoFocus, failed, retry }: Omi
             event.preventDefault();
             if (cancelled.current) onCloseAutoFocus?.(event);
           }}
-          className="fixed left-1/2 top-1/2 z-tooltip w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-surface border border-border-subtle bg-bg-surface p-5 shadow-lg outline-hidden"
+          className="fixed left-1/2 top-1/2 z-tooltip w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-surface border border-border-subtle bg-bg-surface p-5 shadow-lg outline-none"
         >
           <Dialog.Title className="text-base font-semibold text-text-primary">Data Management</Dialog.Title>
           <Dialog.Description className="mt-2 text-small text-text-secondary" role={failed ? "alert" : "status"}>

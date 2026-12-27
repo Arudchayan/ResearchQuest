@@ -1,8 +1,8 @@
 import * as React from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 
 import { cn } from "@/lib/utils";
-import { registerRows } from "@/lib/recordFocus";
+import { focusOpenRecord, registerRows, usingKeyboard } from "@/lib/recordFocus";
 import { Button, type ButtonProps } from "./button";
 import { Checkbox } from "./input";
 import { RecordMenu } from "./Menu";
@@ -10,8 +10,16 @@ import { RecordMenu } from "./Menu";
 /** Below this every row is rendered, so the browser's own find-in-page works. */
 const VIRTUAL_FROM = 80;
 
-/** Inside the row being rendered: is it the list's one tab stop? */
-const RowContext = React.createContext<{ tabIndex: 0 | -1; label: string }>({ tabIndex: 0, label: "" });
+/** The column of facts before the titles, one width for the whole list so that every title lines up. */
+const COLUMNS = {
+  default: "@md:grid-cols-[6rem_minmax(0,40rem)_1fr]",
+  wide: "@md:grid-cols-[7rem_minmax(0,40rem)_1fr]",
+  none: "@md:grid-cols-[minmax(0,47rem)_1fr]",
+} as const;
+export type RowMargins = keyof typeof COLUMNS;
+
+/** Inside the row being rendered: is it the list's one tab stop, and how wide is the margin? */
+const RowContext = React.createContext<{ tabIndex: 0 | -1; label: string; margins: RowMargins }>({ tabIndex: 0, label: "", margins: "default" });
 
 export interface RowListProps<T> {
   /** Names the list: "Papers". */
@@ -24,6 +32,8 @@ export interface RowListProps<T> {
   selectedKey?: string | null | undefined;
   /** A heading to print above an item, when a group starts there. */
   heading?: ((item: T, index: number) => React.ReactNode) | undefined;
+  /** "wide" for idea stages, "none" for a list whose rows never have a margin. */
+  margins?: RowMargins | undefined;
   className?: string | undefined;
 }
 
@@ -32,7 +42,7 @@ export interface RowListProps<T> {
  * Enter opens. Long lists render only what is on screen, measured against the
  * nearest ScrollPane, so never give a list its own height or overflow.
  */
-export function RowList<T>({ label, items, getKey, children, selectedKey, heading, className }: RowListProps<T>) {
+export function RowList<T>({ label, items, getKey, children, selectedKey, heading, margins = "default", className }: RowListProps<T>) {
   const listRef = React.useRef<HTMLUListElement>(null);
   const [activeKey, setActiveKey] = React.useState<string | null>(null);
   const lastIndex = React.useRef(0);
@@ -54,6 +64,11 @@ export function RowList<T>({ label, items, getKey, children, selectedKey, headin
     getItemKey: (index) => getKey(items[index]!),
     estimateSize: () => 59,
     overscan: 8,
+    // The row with the tab stop, and perhaps the focus, stays when it is scrolled away.
+    rangeExtractor: (range) => {
+      const near = defaultRangeExtractor(range);
+      return active < 0 || near.includes(active) ? near : [...near, active].sort((a, b) => a - b);
+    },
     scrollMargin,
   });
   React.useLayoutEffect(() => {
@@ -124,7 +139,7 @@ export function RowList<T>({ label, items, getKey, children, selectedKey, headin
     return (
       <li key={key} data-row-key={key} {...place}>
         {above && <h2 className="gutter border-b border-border-subtle bg-bg-base py-1.5 text-caption font-semibold text-text-secondary">{above}</h2>}
-        <RowContext.Provider value={{ tabIndex: index === active ? 0 : -1, label: "" }}>
+        <RowContext.Provider value={{ tabIndex: index === active ? 0 : -1, label: "", margins }}>
           {children(item, index)}
         </RowContext.Provider>
       </li>
@@ -163,7 +178,7 @@ export interface RowProps {
   label: string;
   /** What opening does, before the title: "Open paper". */
   verb?: string | undefined;
-  /** The fact this kind of record is found by: a citation key, a date, a stage. */
+  /** The fact this kind of record is found by: a citation key, a date, a stage. A record without one keeps its place in the column. */
   margin?: React.ReactNode;
   title: React.ReactNode;
   /** The title is something you read, not something you wrote: set it in the serif. */
@@ -193,11 +208,15 @@ export interface RowProps {
 export const Row = React.memo(function Row({
   label, verb, margin, title, serif, secondary, trailing, actions, menu, selected, checked, onCheckedChange, checkVerb = "Select", done, href, onOpen,
 }: RowProps) {
-  const { tabIndex } = React.useContext(RowContext);
+  const { tabIndex, margins } = React.useContext(RowContext);
   const id = React.useId();
   const checkable = checked !== undefined;
   const picking = checkable && !onOpen;
   const parts = [margin && `${id}m`, secondary && `${id}s`, trailing && `${id}t`].filter(Boolean).join(" ");
+  const open = onOpen && (() => {
+    // Already open: Enter goes on to it.
+    if (!(selected && usingKeyboard() && focusOpenRecord())) onOpen();
+  });
   const main = {
     "data-row-main": "",
     tabIndex,
@@ -205,10 +224,10 @@ export const Row = React.memo(function Row({
     "aria-describedby": parts || undefined,
     "aria-current": selected || undefined,
     // The title is the control; its hit area is the whole row.
-    className: "block w-full text-left outline-hidden after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-focus",
+    className: "block w-full text-left outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-focus",
   } as const;
   const heading = (
-    <span className={cn("line-clamp-2 wrap-break-word font-semibold @md:line-clamp-1", serif ? "font-serif text-row" : "text-body leading-5.5", done && "text-text-tertiary line-through")}>
+    <span dir="auto" className={cn("line-clamp-2 wrap-break-word text-left font-semibold @md:line-clamp-1", serif ? "font-serif text-row" : "text-body leading-5.5", done && "text-text-tertiary line-through")}>
       {title}
     </span>
   );
@@ -216,44 +235,47 @@ export const Row = React.memo(function Row({
   return (
     <div
       className={cn(
-        "gutter relative grid min-h-[59px] grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 border-b border-border-subtle py-[9px] hover:bg-bg-elevated/50 @md:grid-cols-[6rem_minmax(0,1fr)_auto]",
+        "gutter relative grid min-h-14.75 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 border-b border-border-subtle py-2.25 hover:bg-bg-elevated/50 max-md:py-3 pointer-coarse:py-3",
+        COLUMNS[margins],
         (selected || (picking && checked)) && "current-fill hover:bg-primary-50",
-        !margin && "@md:grid-cols-[minmax(0,1fr)_auto]",
       )}
     >
       {margin && (
-        <div id={`${id}m`} className="text-caption text-text-secondary @md:truncate @md:pt-0.5 @md:text-right">
+        <div id={`${id}m`} dir="auto" className="text-left text-caption text-text-secondary @md:truncate @md:pt-0.5 @md:text-right">
           {margin}
         </div>
       )}
-      <div className="flex min-w-0 gap-1 @max-md:col-span-2 @max-md:row-start-2">
+      <div className={cn("flex min-w-0 gap-1", margins !== "none" && "@md:col-start-2", margin && "@max-md:col-span-2 @max-md:row-start-2")}>
         {checkable && (
-          <Checkbox
-            checked={checked}
-            onChange={(event) => onCheckedChange?.(event.target.checked)}
-            aria-label={`${checkVerb}: ${label}`}
-            aria-describedby={picking ? parts || undefined : undefined}
-            tabIndex={tabIndex}
-            data-row-check=""
-            {...(picking ? { "data-row-main": "" } : {})}
-            className={cn("-my-1.5 -ml-2 shrink-0", picking ? "after:absolute after:inset-0" : "relative z-10")}
-          />
+          // As tall as the title's first line: a control of any size sits on its centre.
+          <span className="-ml-2 flex h-5.5 shrink-0 items-center max-md:-ml-3.5 pointer-coarse:-ml-3.5">
+            <Checkbox
+              checked={checked}
+              onChange={(event) => onCheckedChange?.(event.target.checked)}
+              aria-label={`${checkVerb}: ${label}`}
+              aria-describedby={picking ? parts || undefined : undefined}
+              tabIndex={tabIndex}
+              data-row-check=""
+              {...(picking ? { "data-row-main": "" } : {})}
+              className={picking ? "after:absolute after:inset-0" : "relative z-10"}
+            />
+          </span>
         )}
         <div className="min-w-0 flex-1">
           {picking ? heading : href ? (
-            <a href={href} onClick={onOpen && ((event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) { event.preventDefault(); onOpen(); } })} {...main}>{heading}</a>
+            <a href={href} onClick={open && ((event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) { event.preventDefault(); open(); } })} {...main}>{heading}</a>
           ) : (
-            <button type="button" onClick={onOpen} {...main}>{heading}</button>
+            <button type="button" onClick={open} {...main}>{heading}</button>
           )}
-          {secondary && <div id={`${id}s`} className="truncate text-caption text-text-secondary">{secondary}</div>}
+          {secondary && <div id={`${id}s`} dir="auto" className="truncate text-left text-caption text-text-secondary">{secondary}</div>}
         </div>
       </div>
       {(trailing || actions || menu) && (
-        <div className={cn("flex items-start justify-end gap-2 @max-md:row-start-1", margin ? "@max-md:col-start-2" : "@max-md:row-start-2")}>
-          {trailing && <div id={`${id}t`} className="text-caption text-text-secondary @md:pt-0.5">{trailing}</div>}
+        <div className={cn("flex h-5.5 min-w-0 items-center justify-between gap-2 @max-md:col-start-2 @max-md:row-start-1", margin && "@max-md:h-4.5")}>
+          {trailing && <div id={`${id}t`} className="max-w-48 truncate text-caption text-text-secondary">{trailing}</div>}
           {(actions || (menu && !picking)) && (
-            <RowContext.Provider value={{ tabIndex, label }}>
-              <div className="relative z-10 -my-1 -mr-2 flex items-center">
+            <RowContext.Provider value={{ tabIndex, label, margins }}>
+              <div className="relative z-10 -mr-2 ml-auto flex shrink-0 items-center max-md:-mr-3.5 pointer-coarse:-mr-3.5">
                 {actions}
                 {menu && !picking && <RecordMenu record={label} tabIndex={tabIndex}>{menu}</RecordMenu>}
               </div>
@@ -278,10 +300,10 @@ export function RowAction({ children, ...props }: Omit<ButtonProps, "aria-label"
 /** Stand-in rows while the first page loads. */
 export function RowListSkeleton({ label, rows = 8 }: { label: string; rows?: number }) {
   return (
-    <div role="status" aria-label={label}>
+    <div role="status" aria-label={label} className="@container">
       {Array.from({ length: rows }, (_, index) => (
-        <div key={index} aria-hidden="true" className="gutter grid min-h-[59px] grid-cols-[6rem_1fr] items-center gap-x-4 border-b border-border-subtle">
-          <div className="ml-auto h-3 w-16 animate-pulse rounded-control bg-bg-elevated" />
+        <div key={index} aria-hidden="true" className="gutter grid min-h-14.75 items-center gap-x-4 border-b border-border-subtle @md:grid-cols-[6rem_minmax(0,40rem)]">
+          <div className="h-3 w-16 @md:ml-auto animate-pulse rounded-control bg-bg-elevated" />
           <div className="space-y-2">
             <div className="h-3.5 animate-pulse rounded-control bg-bg-elevated" style={{ width: `${70 - (index % 3) * 15}%` }} />
             <div className="h-3 w-2/5 animate-pulse rounded-control bg-bg-elevated" />

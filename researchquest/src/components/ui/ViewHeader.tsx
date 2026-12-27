@@ -21,7 +21,7 @@ export function ViewHeader({ title, count, countLabel, more, action, className }
   return (
     <header className={cn("gutter flex min-h-13 shrink-0 items-center gap-2 bg-bg-surface py-1", className)}>
       <div className="flex min-w-0 flex-1 items-baseline gap-2">
-        <h1 data-view-heading tabIndex={-1} className="truncate text-title font-semibold outline-hidden">
+        <h1 data-view-heading tabIndex={-1} className="truncate text-title font-semibold outline-none">
           {title}
         </h1>
         {count !== undefined && (

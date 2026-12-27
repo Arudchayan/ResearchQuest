@@ -5,7 +5,8 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "control-size inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-3 text-small font-semibold disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  // The clear border is the edge of a filled button in forced colours, which drop its fill.
+  "control-size inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-control border border-transparent px-3 text-small font-semibold disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -13,10 +14,10 @@ const buttonVariants = cva(
         default: "bg-primary-500 text-bg-base hover:bg-primary-600",
         destructive: "bg-destructive text-bg-base hover:bg-destructive-hover",
         outline:
-          "border border-border-moderate bg-bg-surface text-text-primary hover:border-border-strong hover:bg-bg-elevated",
+          "border-border-moderate bg-bg-surface text-text-primary hover:border-border-strong hover:bg-bg-elevated",
         secondary: "bg-bg-elevated text-text-primary hover:bg-border-subtle",
         ghost: "text-text-secondary hover:bg-bg-elevated hover:text-text-primary",
-        link: "px-0 text-primary-500 underline underline-offset-4 hover:text-primary-600",
+        link: "border-0 px-0 text-primary-500 underline underline-offset-4 hover:text-primary-600",
       },
       size: {
         default: "",

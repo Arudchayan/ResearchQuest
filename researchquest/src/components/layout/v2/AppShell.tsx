@@ -90,7 +90,7 @@ export function AppShell({ children, notice, recoveringRoute = false, busy = fal
             tabIndex={-1}
             aria-busy={busy || undefined}
             // Positioned, so hidden labels inside scroll with it rather than stretching the page.
-            className="relative min-w-0 flex-1 overflow-y-auto overscroll-contain bg-bg-surface outline-hidden aria-busy:opacity-60 aria-busy:transition-opacity aria-busy:delay-300"
+            className="relative min-w-0 flex-1 overflow-y-auto overscroll-contain bg-bg-surface outline-none aria-busy:opacity-60 aria-busy:transition-opacity aria-busy:delay-300"
           >
             {children}
           </main>

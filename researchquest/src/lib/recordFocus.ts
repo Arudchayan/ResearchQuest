@@ -77,6 +77,13 @@ export function beforeRemoval(id: string): () => void {
   return () => settleOn(next ? [next] : []);
 }
 
+/** Moves focus into the open record. False when none is open. */
+export function focusOpenRecord(): boolean {
+  const title = [...document.querySelectorAll<HTMLElement>("[data-inspector] [data-view-heading]")].find((heading) => !heading.closest("[hidden],[inert]"));
+  title?.focus({ preventScroll: true });
+  return Boolean(title);
+}
+
 let keyboard = false;
 if (typeof window !== "undefined") {
   window.addEventListener("keydown", (event) => { if (!event.metaKey && !event.ctrlKey && !event.altKey) keyboard = true; }, true);

@@ -144,7 +144,7 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
             id={`inspector-${recordKey}`}
             tabIndex={-1}
             data-view-heading=""
-            className={cn("wrap-break-word font-semibold outline-hidden", serif ? "font-serif text-record" : "text-title")}
+            className={cn("wrap-break-word font-semibold outline-none", serif ? "font-serif text-record" : "text-title")}
           >
             {title}
           </h1>
