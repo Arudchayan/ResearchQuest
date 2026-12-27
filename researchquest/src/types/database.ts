@@ -302,7 +302,7 @@ export interface CrossrefPaper {
 
 /** A retraction or correction the registry reports; not stored on the paper. */
 export interface PaperNotice {
-  type: "retraction" | "expression-of-concern" | "correction";
+  type: "retraction" | "partial-retraction" | "expression-of-concern" | "correction";
   /** "other-work" means the looked-up record is itself the notice. */
   about: "this-work" | "other-work";
   /** The notice's DOI, or for "other-work" the DOI it is about. */
