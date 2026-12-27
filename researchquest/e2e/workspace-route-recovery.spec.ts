@@ -131,7 +131,8 @@ for (const [name, viewport] of [
       await page.goBack();
       await expect(page).toHaveURL(/\/notes$/);
       await expect(marker).toHaveCount(1);
-      expect(await marker.evaluate(el => Boolean(el.closest("[hidden][inert]")))).toBeFalsy();
+      // The address changes first; the view follows once it is ready to show.
+      await expect.poll(() => marker.evaluate(el => Boolean(el.closest("[hidden][inert]")))).toBe(false);
       await expect(recovery(page)).toHaveCount(0);
     });
   });
