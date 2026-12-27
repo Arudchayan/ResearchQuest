@@ -64,6 +64,10 @@ export default defineConfig(({ mode, command }) => {
         "@": path.resolve(__dirname, "./src"),
         // supabase-js imports Storage unconditionally; the app never calls it.
         "@supabase/storage-js": path.resolve(__dirname, "./src/lib/storageUnavailable.ts"),
+        // Passkeys in auth-js, and SVG attributes for notes that cannot hold an
+        // SVG: imported by these paths, never reached (see the stand-in file).
+        "./lib/webauthn": path.resolve(__dirname, "./src/lib/dependencyUnused.ts"),
+        "./lib/svg.js": path.resolve(__dirname, "./src/lib/dependencyUnused.ts"),
         // @uiw/react-codemirror imports both; the note editor uses neither.
         "@codemirror/lint": path.resolve(__dirname, "./src/lib/codemirrorUnused.ts"),
         "@codemirror/theme-one-dark": path.resolve(__dirname, "./src/lib/codemirrorUnused.ts"),
