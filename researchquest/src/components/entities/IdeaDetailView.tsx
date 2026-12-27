@@ -518,21 +518,21 @@ export function IdeaDetailView({
                           align="end"
                         >
                           <DropdownMenu.Item
-                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-hidden"
+                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-none"
                             onSelect={() => handleExport("markdown")}
                           >
                             <FileText className="w-4 h-4 text-text-secondary" />
                             Markdown
                           </DropdownMenu.Item>
                           <DropdownMenu.Item
-                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-hidden"
+                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-none"
                             onSelect={() => handleExport("csv")}
                           >
                             <Table className="w-4 h-4 text-text-secondary" />
                             CSV
                           </DropdownMenu.Item>
                           <DropdownMenu.Item
-                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-hidden"
+                            className="flex items-center gap-2 px-2 py-1.5 text-sm text-text-primary hover:bg-bg-elevated rounded cursor-pointer outline-none"
                             onSelect={() => handleExport("json")}
                           >
                             <FileJson className="w-4 h-4 text-text-secondary" />

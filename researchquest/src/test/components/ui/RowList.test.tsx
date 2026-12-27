@@ -66,6 +66,16 @@ describe("RowList keyboard", () => {
     expect(onOpen).toHaveBeenCalledExactlyOnceWith("p3");
   });
 
+  it("goes on to the open record when its row is entered again", async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    render(<><List rows={items(2)} onOpen={onOpen} selected="p1" /><div data-inspector=""><h1 data-view-heading="" tabIndex={-1}>Paper 1</h1></div></>);
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("heading", { name: "Paper 1" })).toHaveFocus();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("leaves shortcuts with a modifier, and keys inside a row menu, alone", async () => {
     const user = userEvent.setup();
     render(<List rows={items(3)} />);
@@ -164,11 +174,10 @@ describe("focus after a record changes", () => {
 describe("long lists", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("renders only what is near the screen and still reaches the last row by key", async () => {
+  function long() {
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(59);
     vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(590);
     vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(59 * 400);
-    const user = userEvent.setup();
     const { container } = render(<div data-scroll-pane=""><List rows={items(400)} /></div>);
     const pane = container.firstElementChild as HTMLElement;
     pane.scrollTo = ((options: ScrollToOptions) => {
@@ -177,10 +186,31 @@ describe("long lists", () => {
     }) as typeof pane.scrollTo;
     const list = screen.getByRole("list", { name: "Papers" });
     list.getBoundingClientRect = () => ({ top: -pane.scrollTop }) as DOMRect;
+    return { list, pane };
+  }
+
+  it("renders only what is near the screen and still reaches the last row by key", async () => {
+    const user = userEvent.setup();
+    const { list } = long();
     expect(within(list).getAllByRole("listitem").length).toBeLessThan(60);
     expect(within(list).getAllByRole("listitem")[0]).toHaveAttribute("aria-setsize", "400");
     await user.tab();
     await user.keyboard("{End}");
     await waitFor(() => expect(row(399)).toHaveFocus());
+  });
+
+  it("keeps the row with the focus, and so its tab stop, when it is scrolled away", async () => {
+    const user = userEvent.setup();
+    const { list, pane } = long();
+    await user.tab();
+    await user.keyboard("j");
+    act(() => pane.scrollTo({ top: 59 * 200 }));
+    await waitFor(() => expect(row(200)).toBeInTheDocument());
+    expect(row(1)).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Open paper: Paper 0" })).not.toBeInTheDocument();
+    // First in the document, as it is in the list.
+    expect(within(list).getAllByRole("listitem")[0]).toHaveAttribute("aria-posinset", "2");
+    await user.keyboard("j");
+    await waitFor(() => expect(row(2)).toHaveFocus());
   });
 });

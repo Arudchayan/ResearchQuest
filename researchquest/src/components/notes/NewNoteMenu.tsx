@@ -6,7 +6,7 @@ import { NOTE_TEMPLATES, type NoteTemplate } from "../../utils/noteTemplates";
 import { Button } from "../ui/button";
 
 const ITEM_CLASS =
-  "flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-secondary outline-hidden transition-colors data-highlighted:bg-bg-elevated data-highlighted:text-text-primary md:min-h-0";
+  "flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-secondary outline-none transition-colors data-highlighted:bg-bg-elevated data-highlighted:text-text-primary md:min-h-0";
 
 interface NewNoteMenuProps {
   readonly disabled: boolean;

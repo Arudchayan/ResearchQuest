@@ -76,8 +76,8 @@ export function DemoBar() {
   const [hidden, setHidden] = useState(() => readFlag(BAR_KEY));
   if (!isDemoMode || hidden) return null;
   return (
-    <section aria-label="Demo workspace" className="gutter flex shrink-0 items-center gap-2 border-b border-border-subtle bg-bg-base text-caption">
-      <p className="min-w-0 flex-1 py-1">
+    <section aria-label="Demo workspace" className="gutter flex shrink-0 flex-wrap items-center justify-end gap-x-2 border-b border-border-subtle bg-bg-base text-caption">
+      <p className="flex-[1_1_10rem] py-1">
         Demo workspace: sample data on this device<span className="max-md:hidden">. Change anything; nothing here reaches an account.</span>
       </p>
       <Button type="button" variant="link" onClick={() => openShellDialog("demo-exit")}>Exit demo</Button>

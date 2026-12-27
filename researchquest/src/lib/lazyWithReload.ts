@@ -74,6 +74,29 @@ export function guardImport<T>(
   });
 }
 
+const RETRY_AFTER = [2_000, 15_000, 60_000];
+
+async function keepTrying<T>(importer: () => Promise<{ default: T }>): Promise<{ default: T }> {
+  for (const wait of RETRY_AFTER) {
+    try {
+      return await importer();
+    } catch {
+      await new Promise((resolve) => { setTimeout(resolve, wait); });
+    }
+  }
+  return importer();
+}
+
+/**
+ * For a part of the shell the workspace can do without, such as messages or
+ * the list of shortcuts. When it fails to load nothing on screen is replaced or
+ * reloaded: it is asked for a few times more, and then left out.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- as lazyWithReload below.
+export function lazyOptional<T extends ComponentType<any>>(importer: () => Promise<{ default: T }>): LazyExoticComponent<T> {
+  return lazy(() => keepTrying(importer).catch(() => ({ default: (() => null) as unknown as T })));
+}
+
 /**
  * Drop-in replacement for `React.lazy` for route-level split points.
  *

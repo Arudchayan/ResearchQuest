@@ -26,7 +26,7 @@ import { selectLibraryItem, type LibraryResource } from "./lib/libraryQueries";
 import { onAccountChange } from "./lib/accountState";
 import { useDocumentTitle } from "./lib/documentTitle";
 import { isDeletedAccount, isKnownDeletedAccount, trimListCache } from "./lib/idbCache";
-import { lazyWithReload } from "./lib/lazyWithReload";
+import { lazyOptional, lazyWithReload } from "./lib/lazyWithReload";
 import { parseRoute, selectEntityForRoute, type AppView } from "./lib/router";
 import { resumeKeptEdits } from "./lib/rowSaves";
 import { ROW_TABLES } from "./lib/rowTables";
@@ -53,13 +53,13 @@ const TopicsView = lazyWithReload(() => viewChunks.topics().then((m) => ({ defau
 const FeedsView = lazyWithReload(() => viewChunks.feeds().then((m) => ({ default: m.FeedsView })));
 const InsightsView = lazyWithReload(viewChunks.insights);
 
-const ShortcutsDialog = lazyWithReload(() =>
+const ShortcutsDialog = lazyOptional(() =>
   import("./components/layout/ShortcutsDialog").then((module) => ({
     default: module.ShortcutsDialog,
   })),
 );
 
-const AppToaster = lazyWithReload(() => import("./components/ui/AppToaster"));
+const AppToaster = lazyOptional(() => import("./components/ui/AppToaster"));
 
 // Messages name records, and Undo would act on them.
 onAccountChange(() => toast.dismiss());

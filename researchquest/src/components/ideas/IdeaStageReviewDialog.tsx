@@ -108,7 +108,7 @@ export function IdeaStageReviewDialog({ move, busy = false, onCancel, onConfirm 
                 onChange={(event) => setReason(event.target.value)}
                 maxLength={EVIDENCE_LIMITS.rationale}
                 rows={3}
-                className="w-full resize-none rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary outline-hidden focus:ring-2 focus:ring-focus"
+                className="w-full resize-none rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary outline-none focus:ring-2 focus:ring-focus"
                 placeholder="Saved with this stage change in the idea's history"
               />
             </div>

@@ -5,7 +5,8 @@ import { AXE_THEMES, enableDemoMode, expectAxeTheme, gotoDemoView } from "./a11y
 /**
  * The layout every view has to keep at every size: nothing wider than the
  * window, no control cut off or covered by another, search wide enough to read
- * what you typed, and a focus ring on everything that takes focus.
+ * what you typed, and a focus ring on everything that takes focus. The same with
+ * enlarged text and in forced colours.
  */
 const WIDTHS = [320, 390, 768, 1024, 1280, 1440, 1920];
 
@@ -128,6 +129,55 @@ for (const theme of AXE_THEMES) {
     });
   });
 }
+
+/** The browser's own text size, which only rem follows. */
+const enlarge = (page: Page, percent: number) => page.addStyleTag({ content: `html { font-size: ${percent}% !important }` });
+
+for (const [width, percent] of [[390, 200], [320, 150], [1280, 200]] as const) {
+  test(`everything stays on screen at ${width}px with ${percent}% text`, async ({ page, context }) => {
+    test.setTimeout(90_000);
+    await enableDemoMode(context);
+    for (const [view, path] of Object.entries(VIEWS) as [View, string][]) {
+      if (PENDING.includes(view)) continue;
+      // The view measures itself on the way back to this width.
+      await page.setViewportSize({ width: width - 20, height: height(width) });
+      await gotoDemoView(page, path);
+      await enlarge(page, percent);
+      await page.setViewportSize({ width, height: height(width) });
+      const title = page.locator("#main-content [data-view-heading]").filter({ visible: true }).last();
+      await expect(title).toBeVisible();
+      expect(await title.evaluate((heading) => heading.scrollWidth - heading.clientWidth), `the title of ${view} is cut`).toBeLessThanOrEqual(0);
+      await expect.poll(() => overflow(page), { message: `${view} overflows the page` }).toBeLessThanOrEqual(0);
+      await expect.poll(() => controlProblems(page), { message: view }).toEqual([]);
+    }
+  });
+}
+
+test.describe("forced colours", () => {
+  test.use({ colorScheme: "light", contextOptions: { forcedColors: "active" } });
+
+  test("nothing is boxed that has no focus, and every button has an edge", async ({ page, context }) => {
+    test.setTimeout(90_000);
+    await enableDemoMode(context);
+    for (const path of Object.values(VIEWS)) {
+      await gotoDemoView(page, path);
+      const problems = await page.evaluate(() => {
+        (document.activeElement as HTMLElement | null)?.blur();
+        const found: string[] = [];
+        for (const element of document.querySelectorAll<HTMLElement>("#main-content, #main-content *, aside *, header *, nav *")) {
+          if (!element.checkVisibility({ visibilityProperty: true })) continue;
+          const style = getComputedStyle(element);
+          const name = `${element.tagName.toLowerCase()} “${(element.getAttribute("aria-label") || element.textContent || "").trim().slice(0, 40)}”`;
+          if (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) found.push(`${name} is boxed`);
+          // A filled button is its fill, which this mode takes away.
+          if (element.matches("button[class*=bg-primary-500], button[class*=bg-destructive]") && parseFloat(style.borderTopWidth) === 0) found.push(`${name} has no edge`);
+        }
+        return found;
+      });
+      expect(problems, path).toEqual([]);
+    }
+  });
+});
 
 for (const width of WIDTHS) {
   test(`every destination is reachable at ${width}px`, async ({ page, context }) => {

@@ -1000,7 +1000,7 @@ export function CommandPaletteIndex({
               }}
             >
               <Keyboard />
-              <span>Keyboard Shortcuts</span>
+              <span>Keyboard shortcuts</span>
             </Command.Item>
           </Command.Group>
 

@@ -26,7 +26,7 @@ export function SearchField({ label, value, onChange, placeholder, className, in
     own.current?.focus();
   };
   return (
-    <div className={cn("relative min-w-50", className)}>
+    <div className={cn("relative min-w-[min(12.5rem,100%)]", className)}>
       <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-text-tertiary" />
       <Input
         ref={own}
@@ -91,7 +91,8 @@ export function Toolbar({ noun, search, filters, active = [], onClearFilters, so
   return (
     <div role="group" aria-label={`Find ${noun}`} className="gutter shrink-0 border-b border-border-subtle bg-bg-surface pb-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        {search && <SearchField label={`Search ${noun}`} {...search} className="flex-[1_1_12.5rem] md:flex-[1_1_15rem]" />}
+        {search && <SearchField label={`Search ${noun}`} {...search} // Ends where the title column of the rows below ends.
+          className="max-w-192 flex-[1_1_12.5rem] md:flex-[1_1_15rem]" />}
         {filters && (
           <Dialog.Root modal={false} open={open} onOpenChange={setOpen}>
             <div className="relative">
@@ -133,7 +134,7 @@ export function Toolbar({ noun, search, filters, active = [], onClearFilters, so
             </div>
           </Dialog.Root>
         )}
-        {sortSelect(cn("w-44", filters && "max-md:hidden"))}
+        {sortSelect(cn("w-44 max-w-full", filters && "max-md:hidden"))}
         {children}
       </div>
       {active.length > 0 && (

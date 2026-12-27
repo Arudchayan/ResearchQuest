@@ -55,7 +55,7 @@ const CODE_LANGUAGES = [
 
 const ICON_BUTTON = "rounded-control p-2 text-text-secondary min-h-11 min-w-11 transition-colors md:min-h-0 md:min-w-0 hover:bg-bg-surface hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2";
 const MENU_SURFACE = "z-dropdown rounded-surface border border-border-subtle bg-bg-surface p-1 shadow-md animate-in fade-in-0 zoom-in-95";
-const MENU_ITEM = "flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated";
+const MENU_ITEM = "flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated";
 
 /**
  * Menu content whose items can hand focus to the editor: an action passed to
@@ -357,7 +357,7 @@ function MoreMenuItem({ icon: Icon, label, shortcut, active, onSelect }: MoreMen
   return (
     <DropdownMenu.Item
       onSelect={onSelect}
-      className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated ${active ? "bg-primary-50 text-text-primary" : ""}`}
+      className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated ${active ? "bg-primary-50 text-text-primary" : ""}`}
     >
       <Icon className="h-4 w-4" aria-hidden="true" />
       <span className="flex-1">{label}</span>
