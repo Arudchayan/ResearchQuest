@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FeedsView } from "../../../components/feeds/FeedsView";
+import { buildFeedShortlist } from "../../../components/feeds/feedShortlistData";
 import {
   DEFAULT_FEED_FILTERS,
   forgetFeedSearch,
@@ -430,5 +431,77 @@ describe("FeedsView", () => {
     expect(screen.getByRole("button", { name: `Archive ${orphanItem.title}` })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: `Promote ${orphanItem.title} to Paper` })).toBeInTheDocument();
     expect(screen.getByText("new")).toBeInTheDocument();
+  });
+});
+
+
+describe("reviewed Feed shortlist", () => {
+  const owner = "test-user";
+  const source: FeedSource = { id: "source-known", user_id: owner, name: "Known source", kind: "arxiv",
+    config: { token: "SOURCE_SECRET" }, enabled: true, created_at: "2026-01-01", updated_at: "2026-01-01" };
+  const fixtures = Array.from({ length: 7 }, (_, i): FeedItem => ({
+    ...orphanItem, id: `shortlist-${i}`, title: i < 2 ? "Duplicate title" : `Lead ${i}`,
+    source_id: i === 0 ? source.id : i === 1 ? "gone" : null,
+    payload: { token: "RAW_SECRET" }, external_id: "EXTERNAL_SECRET",
+    triage_note: "PRIVATE_NOTE", dismiss_reason: "other",
+  }));
+  it("exports an exact allowlisted owner selection with truthful attribution and opt-in notes", () => {
+    const selectedIds = new Set(fixtures.slice(0, 5).map(item => item.id));
+    const args = { owner, selectedIds, items: fixtures, filters: { ...DEFAULT_FEED_FILTERS }, sources: [source], sourcesLoaded: true, includeAnnotations: false };
+    const result = buildFeedShortlist(args)!;
+    expect(result.leads.map(item => item.id)).toEqual([...selectedIds]);
+    expect(result.leads[0].source).toEqual({ state: "known", label: source.name });
+    expect(result.leads[1].source.state).toBe("removed");
+    expect(result.leads[2].source.state).toBe("unattributed");
+    expect(JSON.stringify(result)).not.toMatch(/SOURCE_SECRET|RAW_SECRET|EXTERNAL_SECRET|PRIVATE_NOTE|test-user/);
+    expect(buildFeedShortlist({ ...args, sourcesLoaded: false })?.leads[1].source.state).toBe("unknown");
+    expect(buildFeedShortlist({ ...args, includeAnnotations: true })?.leads[0]).toMatchObject({ triageNote: "PRIVATE_NOTE", dismissReason: "other" });
+    expect(buildFeedShortlist({ ...args, owner: "other" })).toBeNull();
+    expect(buildFeedShortlist({ ...args, items: fixtures.slice(1) })).toBeNull();
+    expect(buildFeedShortlist({ ...args, filters: { ...args.filters, status: "archived" } })).toBeNull();
+    const search = buildFeedShortlist({ ...args, selectedIds: new Set([fixtures[0].id]), filters: { ...args.filters, q: "Duplicate title" } });
+    expect(search?.scope).toMatchObject({ searchApplied: true, searchTextIncluded: false });
+  });
+
+  it("retains loaded selections across paging but invalidates a reviewed file on filter or refresh", async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    useAppStore.setState({ user: { id: owner } as never });
+    hookState.items = fixtures.slice(0, 5);
+    hookState.totalCount = 7;
+    hookState.loaded = true;
+    hookState.loading = false;
+    hookState.loadingOlder = false;
+    hookState.error = null;
+    hookState.archiving = false;
+    sourcesState.sources = [source];
+    sourcesState.loading = false;
+    sourcesState.error = null;
+    const { rerender } = render(<FeedsView />);
+    const boxes = () => screen.getAllByRole("checkbox", { name: /for shortlist$/ });
+    const preview = screen.getByRole("button", { name: "Preview shortlist export" });
+    expect(preview).toBeDisabled();
+    for (const box of boxes().slice(0, 4)) await user.click(box);
+    hookState.loadingOlder = true; rerender(<FeedsView />);
+    expect(preview).toBeDisabled();
+    hookState.items = fixtures; hookState.loadingOlder = false; rerender(<FeedsView />);
+    await user.click(boxes()[5]);
+    await user.click(preview);
+    const reviewed = screen.getByLabelText("Shortlist export preview");
+    const data = JSON.parse(reviewed.textContent!);
+    expect(data.leads.map((item: { id: string }) => item.id)).toEqual([fixtures[0].id, fixtures[1].id, fixtures[2].id, fixtures[3].id, fixtures[5].id]);
+    expect(reviewed).not.toHaveTextContent("PRIVATE_NOTE");
+    await user.click(screen.getByRole("checkbox", { name: "Include private triage notes and dismissal reasons" }));
+    expect(screen.queryByRole("button", { name: "Download shortlist JSON" })).not.toBeInTheDocument();
+    await user.click(preview);
+    expect(screen.getByLabelText("Shortlist export preview")).toHaveTextContent("PRIVATE_NOTE");
+    await user.click(screen.getByRole("button", { name: "Refresh", exact: true }));
+    expect(screen.queryByRole("button", { name: "Download shortlist JSON" })).not.toBeInTheDocument();
+    expect(preview).toBeDisabled();
+    await user.click(boxes()[0]);
+    await user.click(preview);
+    await user.type(screen.getByRole("searchbox", { name: "Search titles and summaries" }), "private query");
+    expect(screen.queryByRole("button", { name: "Download shortlist JSON" })).not.toBeInTheDocument();
+    expect(preview).toBeDisabled();
   });
 });

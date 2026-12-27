@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
 // The normal demo stays empty. Seed through its client so this test exercises
@@ -286,3 +287,36 @@ test("Feeds expands a long summary from the keyboard and collapses it in place",
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(toggle).toBeFocused();
 });
+
+
+for (const width of [390, 1280]) {
+  test(`review and export five selected feed leads at ${width}px`, async ({ page, context }) => {
+    await enableDemoMode(context);
+    await page.setViewportSize({ width, height: 844 });
+    await gotoDemoView(page, "/tasks");
+    const titles = Array.from({ length: 7 }, (_, i) => `Shortlist lead ${i}`);
+    await insertLeads(page, titles);
+    const library = page.getByRole("button", { name: "Library", exact: true });
+    if (await library.isVisible()) await library.click();
+    await page.getByRole("link", { name: "Feeds", exact: true }).click();
+    const shortlist = page.getByRole("region", { name: "Reviewed lead shortlist" });
+    const preview = shortlist.getByRole("button", { name: "Preview shortlist export" });
+    await expect(preview).toBeDisabled();
+    for (const title of titles.slice(0, 5)) await page.getByRole("checkbox", { name: `Select ${title} for shortlist` }).check();
+    await preview.click();
+    await expect(shortlist.getByText("5 selected for shortlist")).toBeVisible();
+    const filePromise = page.waitForEvent("download");
+    await shortlist.getByRole("button", { name: "Download shortlist JSON" }).click();
+    const file = await filePromise;
+    const path = await file.path();
+    expect(path).not.toBeNull();
+    const data = JSON.parse(await readFile(path!, "utf8"));
+    expect(data.leads.map((item: { id: string }) => item.id).sort()).toEqual(titles.slice(0, 5).sort());
+    expect(Object.keys(data.leads[0]).sort()).toEqual(["id", "source", "status", "title", "type"]);
+    expect(data.leads.every((item: { source: { state: string }; status: string }) => item.source.state === "unattributed" && item.status === "new")).toBe(true);
+    await page.getByRole("searchbox", { name: "Search titles and summaries" }).fill("Shortlist lead 6");
+    await expect(shortlist.getByRole("button", { name: "Download shortlist JSON" })).toHaveCount(0);
+    await expect(preview).toBeDisabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
