@@ -120,7 +120,9 @@ export default defineConfig(({ mode, command }) => {
           manualChunks(id, graph) {
             if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "react-vendor";
             if (/node_modules\/@supabase\//.test(id)) return "supabase";
-            if (/node_modules\/(@codemirror|@lezer|@uiw|crelt|style-mod|w3c-keyname)\//.test(id)) return "cm-core";
+            // The stand-ins are imported by CodeMirror's packages and import one, so they go with them: two
+            // chunks that need each other can run in the wrong order.
+            if (/node_modules\/(@codemirror|@lezer|@uiw|crelt|style-mod|w3c-keyname)\/|\/codemirrorUnused\./.test(id)) return "cm-core";
             shared ??= sharedChunks(path.resolve(__dirname, "src"), graph);
             return shared.get(id);
           },
