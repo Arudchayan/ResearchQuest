@@ -45,6 +45,20 @@ function same(a: string, b: string): boolean {
 
 type Candidate = Omit<PaperRefreshChange, "defaultSelected">;
 
+const PUBLICATION_FIELDS: ReadonlySet<PaperRefreshField> = new Set(["venue", "publisher", "work_type"]);
+const PREPRINT_VENUE = /arxiv|preprint|rxiv/i;
+
+/**
+ * A preprint record describes the preprint, so it must not be pre-selected over
+ * where a saved paper was published, even to fill a blank beside the venue.
+ */
+function preprintOverPublished(paper: Paper, incoming: CrossrefPaper): boolean {
+  if (normalizePaperWorkType(incoming.type) !== "preprint" && !/^10\.48550\//.test(incoming.doi ?? "")) return false;
+  const venue = paper.venue?.trim() ?? "";
+  const type = normalizePaperWorkType(paper.work_type);
+  return venue ? !PREPRINT_VENUE.test(venue) : Boolean(type) && type !== "preprint";
+}
+
 function yearCandidate(paper: Paper, incoming: CrossrefPaper): Candidate[] {
   const year = incoming.publicationDate?.toString() ?? "";
   if (!/^\d{4}$/.test(year)) return [];
@@ -140,7 +154,11 @@ export function buildPaperRefreshChanges(
     ...sourceUrlCandidate(paper, incoming),
   ];
 
+  const keepPublication = preprintOverPublished(paper, incoming);
   return candidates
     .filter((c) => c.incoming.trim() && !same(c.current, c.incoming))
-    .map((c) => ({ ...c, defaultSelected: !c.current.trim() }));
+    .map((c) => ({
+      ...c,
+      defaultSelected: !c.current.trim() && !(keepPublication && PUBLICATION_FIELDS.has(c.field)),
+    }));
 }
