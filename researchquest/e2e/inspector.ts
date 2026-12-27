@@ -1,0 +1,20 @@
+import type { Locator, Page } from "@playwright/test";
+
+/**
+ * The open record. It sits beside the list or replaces it, depending on the
+ * width, and is a region rather than a dialog in both cases. Views stay mounted
+ * after you leave them, so only the visible one counts.
+ */
+export function inspector(page: Page): Locator {
+  return page.locator("section", { has: page.locator("[data-inspector]") }).filter({ visible: true });
+}
+
+/**
+ * Picks from a More menu, following submenus: `chooseMore(page, "Export", "CSV (.csv)")`.
+ * `scope` says whose menu it is when both the view and the open record have one.
+ */
+export async function chooseMore(scope: Page | Locator, ...items: (string | RegExp)[]) {
+  const page = "page" in scope ? scope.page() : scope;
+  await scope.getByRole("button", { name: "More", exact: true }).filter({ visible: true }).first().click();
+  for (const name of items) await page.getByRole("menuitem", { name }).last().click();
+}
