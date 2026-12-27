@@ -1,69 +1,62 @@
 import { describe, expect, it } from "vitest";
-import { displayAuthor, parseAuthorName, storedAuthorName } from "../../utils/authorName";
-import { generateAPA, generateBibTeX, generateChicago, generateHarvard, generateMLA } from "../../utils/citation";
-import { parseBibTeX } from "../../utils/bibtexParser";
-import type { Paper } from "../../types/database";
-
-const paper = (authors: string[]): Paper => ({
-  id: "1",
-  user_id: "u",
-  title: "Work",
-  authors,
-  publication_date: "2020",
-  status: "To Read",
-  created_at: "2020-01-01",
-  updated_at: "2020-01-01",
-});
+import { displayAuthor, displayAuthors, parseAuthorName, storedAuthorName, surname } from "../../utils/authorName";
 
 describe("author names", () => {
-  it("renders a multiword surname and a consortium without invented initials", () => {
-    const cited = paper(["García Márquez, Gabriel", "{Synthetic Genome Project}", "ATLAS Collaboration"]);
-
-    expect(generateAPA(cited)).toMatch(/^García Márquez, G\., Synthetic Genome Project, & ATLAS Collaboration \(2020\)/);
-    expect(generateHarvard(cited)).toMatch(/^García Márquez, G, Synthetic Genome Project and ATLAS Collaboration \(2020\)/);
-    expect(generateMLA(paper(["{Synthetic Genome Project}", "García Márquez, Gabriel"]))).toMatch(
-      /^Synthetic Genome Project, and Gabriel García Márquez /,
-    );
-    expect(generateChicago(cited)).toMatch(
-      /^García Márquez, Gabriel, and Synthetic Genome Project, and ATLAS Collaboration /,
-    );
-    expect(generateBibTeX(cited)).toContain(
-      "author = {García Márquez, Gabriel and {Synthetic Genome Project} and {ATLAS Collaboration}}",
-    );
+  it.each([
+    ["Ludwig van Beethoven", "van Beethoven", "Ludwig", ""],
+    ["Juan de la Cruz", "de la Cruz", "Juan", ""],
+    ["Jane Q. Smith", "Smith", "Jane Q.", ""],
+    ["King, Jr., Martin Luther", "King", "Martin Luther", "Jr."],
+    ["King, Martin Luther, Jr.", "King", "Martin Luther", "Jr."],
+    ["Robert Downey Jr.", "Downey", "Robert", "Jr."],
+    ["Sammy Davis, Jr.", "Davis", "Sammy", "Jr."],
+    ["Vincent Van Gogh", "Van Gogh", "Vincent", ""],
+    ["Santiago Ramón y Cajal", "Ramón y Cajal", "Santiago", ""],
+    ["Muḥammad ibn Mūsā al-Khwārizmī", "al-Khwārizmī", "Muḥammad ibn Mūsā", ""],
+    ["d'Alembert, Jean le Rond", "d'Alembert", "Jean le Rond", ""],
+    ["bell hooks", "hooks", "bell", ""],
+    ["村上, 春樹", "村上", "春樹", ""],
+    // Imports before "Family, Given" was kept stored East Asian names given name first.
+    ["春樹 村上", "村上", "春樹", ""],
+    ["강 한", "한", "강", ""],
+    ["Seán Ó Briain", "Ó Briain", "Seán", ""],
+    ["Nuala Ní Dhomhnaill", "Ní Dhomhnaill", "Nuala", ""],
+    ["Muiris Mac Conghail", "Mac Conghail", "Muiris", ""],
+    ["Augustus De Morgan", "De Morgan", "Augustus", ""],
+    ["Cuong Van Pham", "Pham", "Cuong Van", ""],
+    ["Johnson Jr, Sammy", "Johnson", "Sammy", "Jr"],
+    ["Hector Bureau", "Bureau", "Hector", ""],
+    ["Ann Marie Council", "Council", "Ann Marie", ""],
+    ["Plato", "Plato", "", ""],
+  ])("splits %s", (name, family, given, suffix) => {
+    const parsed = parseAuthorName(name);
+    expect([surname(parsed), parsed.given, parsed.suffix, parsed.literal]).toEqual([family, given, suffix, false]);
   });
 
   it.each([
-    ["Ludwig van Beethoven", "van Beethoven", "Ludwig"],
-    ["Juan de la Cruz", "de la Cruz", "Juan"],
-    ["Jane Q. Smith", "Smith", "Jane Q."],
-    ["King, Jr., Martin Luther", "King", "Martin Luther"],
-    ["Plato", "Plato", ""],
-  ])("splits the legacy or comma form %s", (name, family, given) => {
-    expect(parseAuthorName(name)).toMatchObject({ family, given });
+    "{Synthetic Genome Project}", "ATLAS Collaboration", "United Nations", "World Health Organization",
+    "Barnes & Noble, Inc.", "Royal College of Physicians", "Medical Research Council", "Bureau of Statistics", "Ministry of Health,", "National Academies of Sciences, Engineering, and Medicine",
+  ])("keeps the organization %s whole", (name) => {
+    expect(parseAuthorName(name)).toMatchObject({ given: "", literal: true });
   });
 
   it("reads back in byline order without braces", () => {
     expect(displayAuthor("García Márquez, Gabriel")).toBe("Gabriel García Márquez");
     expect(displayAuthor("{Synthetic Genome Project}")).toBe("Synthetic Genome Project");
-    expect(displayAuthor("Martin King, Jr.")).toBe("Martin King, Jr.");
+    expect(displayAuthor("King, Jr., Martin")).toBe("Martin King, Jr.");
+    expect(displayAuthor("村上, 春樹")).toBe("村上春樹");
+    // Without a comma it could be either order.
+    expect(displayAuthor("春樹 村上")).toBe("春樹 村上");
+    expect(displayAuthors(["Ada Fixture", "others"])).toBe("Ada Fixture, et al.");
   });
 
-  it("stores provider structure only where the plain form would lose it", () => {
-    expect(storedAuthorName({ given: "Ada", family: "Fixture" })).toBe("Ada Fixture");
-    expect(storedAuthorName({ given: "Vincent", family: "Van Gogh" })).toBe("Van Gogh, Vincent");
-    expect(storedAuthorName({ given: "Vincent", family: "van Gogh" })).toBe("Vincent van Gogh");
-    expect(storedAuthorName({ name: "ATLAS Collaboration" })).toBe("{ATLAS Collaboration}");
-    expect(storedAuthorName({})).toBe("");
-  });
-
-  it("keeps BibTeX structure through import", () => {
-    const [entry] = parseBibTeX(
-      "@article{k, author = {{Synthetic Genome Project} and García Márquez, Gabriel and LeCun, Yann}}",
-    );
-    expect(entry!.authors).toEqual([
-      "{Synthetic Genome Project}",
-      "García Márquez, Gabriel",
-      "Yann LeCun",
-    ]);
+  it("stores every structured name in a spelling that reads back the same", () => {
+    const words = ["Ada", "van", "Van", "De", "Ó", "bell", "Mac", "春樹", "Council", "ibn", "J."];
+    for (const a of words) for (const b of words) for (const c of words) {
+      for (const [given, family] of [[a, `${b} ${c}`], [`${a} ${b}`, c], [a, b]] as const) {
+        const read = parseAuthorName(storedAuthorName({ given, family }));
+        expect({ given, family, read: [read.given, surname(read)] }).toEqual({ given, family, read: [given, family] });
+      }
+    }
   });
 });

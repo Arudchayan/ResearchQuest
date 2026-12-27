@@ -121,8 +121,8 @@ Deno.test("deep-research: synthesis input, verified claim sources, and provenanc
     [true, true, true, true, true, true, false],
   );
   deepStrictEqual(data.claims, [
-    { text: "Method six is used.", sourceIds: ["S6"], supported: true },
-    { text: "Unsupported statement.", sourceIds: [], supported: false },
+    { text: "Method six is used.", sourceIds: ["S6"], citesListedSource: true, supported: true },
+    { text: "Unsupported statement.", sourceIds: [], citesListedSource: false, supported: false },
   ]);
   strictEqual(data.provenance.mode, "ai");
   strictEqual(data.provenance.synthesisProvider, "openai");

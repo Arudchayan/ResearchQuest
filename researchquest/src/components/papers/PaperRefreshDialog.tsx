@@ -2,12 +2,14 @@ import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { RefreshCw, X } from "lucide-react";
 import { Button } from "../ui/button";
-import type { Paper } from "../../types/database";
+import type { Paper, PaperNotice } from "../../types/database";
+import { PaperNotices } from "./PaperNotices";
 import type { PaperRefreshChange } from "../../utils/paperRefresh";
 
 interface PaperRefreshDialogProps {
   paper: Paper;
   changes: PaperRefreshChange[];
+  notices?: PaperNotice[] | undefined;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   onApply: (patch: Partial<Paper>) => Promise<boolean>;
@@ -22,6 +24,7 @@ interface PaperRefreshDialogProps {
 export function PaperRefreshDialog({
   paper,
   changes,
+  notices,
   isOpen,
   onOpenChange,
   onApply,
@@ -75,6 +78,9 @@ export function PaperRefreshDialog({
               ? `"${paper.title}" already matches what the provider reports.`
               : "Tick the fields to update. Your current values stay unless you tick a replacement."}
           </p>
+          <div className="px-6 pt-3 empty:hidden">
+            <PaperNotices notices={notices} />
+          </div>
           <ul className="min-h-0 flex-1 space-y-3 overflow-y-auto p-6">
             {changes.map((change) => {
               const id = `paper-refresh-${change.field}`;

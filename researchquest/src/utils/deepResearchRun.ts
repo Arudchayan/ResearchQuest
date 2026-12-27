@@ -112,12 +112,21 @@ export function buildSearchReceipt(
   const { mode = "unknown", synthesisProvider = null } = draft.provenance ?? {};
   return {
     format: "researchquest.search-receipt",
-    version: 1,
+    version: 2,
     ...receiptRetrieval(found),
     results: (found.papers ?? []).map((p) => receiptResult(p, selected)),
     synthesis: { mode, provider: synthesisProvider },
     // Claims exist only when a synthesis ran.
-    ...(draft.claims?.length ? { generated: { claims: draft.claims, keywords: draft.suggestedKeywords } } : {}),
+    ...(draft.claims?.length
+      ? {
+          generated: {
+            checkedAgainstSources: false,
+            // Picked field by field: older search services also send a `supported` flag.
+            claims: draft.claims.map(({ text, sourceIds }) => ({ text, sourceIds })),
+            keywords: draft.suggestedKeywords,
+          },
+        }
+      : {}),
     ...(idea ? { idea: { title: idea.title, description: idea.description ?? "" } } : {}),
   };
 }

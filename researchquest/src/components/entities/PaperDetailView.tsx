@@ -1,3 +1,4 @@
+import { convertPapersToBibTeX } from "../../utils/bibtexWriter";
 import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -8,7 +9,6 @@ import {
   Save,
   X,
   Link as LinkIcon,
-  Sparkles,
   Trash,
   Quote,
   FileText,
@@ -38,7 +38,6 @@ import {
   convertPapersToMarkdown,
   convertPapersToCSV,
   convertPapersToJSON,
-  convertPapersToBibTeX,
   downloadFile,
 } from "../../utils/export";
 import { logger } from "../../utils/logger";
@@ -249,31 +248,10 @@ export function PaperDetailView({
     }
   };
 
-  const statusCopy: Record<ReadingStatus, { title: string; helper: string }> = {
-    "To Read": {
-      title: "Queue it up",
-      helper:
-        "Skim the abstract and block a quick focus session to unlock your first XP for this paper.",
-    },
-    Reading: {
-      title: "Stay in flow",
-      helper:
-        "Log highlights or open questions while you read—updating progress keeps Focus Studio in sync.",
-    },
-    Read: {
-      title: "Wrap and reflect",
-      helper:
-        "Capture a short summary or next action. Marking papers as read awards bonus XP streak credit.",
-    },
-  };
-
-  const statusOrder: ReadingStatus[] = ["To Read", "Reading", "Read"];
-  const statusForProgress = isEditing ? editedStatus : paper.status;
-  const statusIndex = Math.max(0, statusOrder.indexOf(statusForProgress));
-  // A recorded position stands in for the status estimate until it is read.
-  const position = statusForProgress === "Read" ? null : positionPercent(paper.reading_position);
-  const progressPercent =
-    position ?? Math.round(((statusIndex + 1) / statusOrder.length) * 100);
+  // Progress is only ever what the reader recorded; a status is not a measure.
+  const position = (isEditing ? editedStatus : paper.status) === "Read"
+    ? null
+    : positionPercent(paper.reading_position);
 
   const handleExport = (format: "markdown" | "bibtex" | "csv" | "json") => {
     try {
@@ -561,35 +539,21 @@ export function PaperDetailView({
                   )}
                 </div>
               )}
-              <div className="mt-4 space-y-3">
-                <div className="flex items-center justify-between text-caption text-text-tertiary uppercase tracking-wide">
-                  <span>{statusCopy[statusForProgress].title}</span>
-                  <span>
-                    {position !== null && paper.reading_position?.includes(" of ")
-                      ? `Page ${paper.reading_position} · `
-                      : ""}
-                    {progressPercent}% complete
-                  </span>
-                </div>
-                <div className="h-2 bg-bg-base rounded-full overflow-hidden">
-                  <div
-                    className="h-full w-full origin-left bg-primary-500 transition-transform"
-                    style={{ transform: `scaleX(${progressPercent / 100})` }}
-                    aria-hidden
-                  />
-                </div>
-                <p className="text-sm text-text-secondary leading-relaxed">
-                  {statusCopy[statusForProgress].helper}
-                </p>
-                <div className="flex items-start gap-3 rounded-lg border border-border-subtle bg-bg-elevated/60 p-3">
-                  <Sparkles className="w-4 h-4 text-primary-500 mt-0.5" />
-                  <p className="text-sm text-text-secondary leading-relaxed">
-                    Updating statuses, linking topics, or finishing summaries
-                    all grant XP. Every change is reflected instantly in Focus
-                    Studio so you can track your research momentum.
+              {position !== null && (
+                <div className="mt-4 space-y-2">
+                  <p className="text-caption text-text-tertiary">
+                    {paper.reading_position?.includes(" of ") ? `Page ${paper.reading_position} · ` : ""}
+                    {position}% read
                   </p>
+                  <div className="h-2 bg-bg-base rounded-full overflow-hidden">
+                    <div
+                      className="h-full w-full origin-left bg-primary-500 transition-transform"
+                      style={{ transform: `scaleX(${position / 100})` }}
+                      aria-hidden
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
 

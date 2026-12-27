@@ -6,6 +6,7 @@ const RIS = `TY  - JOUR
 TI  - Über die Gründe
 AU  - Müller, Jürgen
 PY  - 2021
+KW  - causality
 ER  - 
 
 TY  - JOUR
@@ -40,6 +41,9 @@ test("previews a RIS file, imports the new work and offers a receipt", async ({
     buffer: Buffer.from(RIS),
   });
   await expect(dialog.getByText("2 entries: 1 new, 1 already in library")).toBeVisible();
+  await expect(dialog.getByRole("checkbox", { name: /Über die Gründe/ })).toHaveAccessibleDescription(
+    "Not imported: keywords (KW).",
+  );
   await dialog.getByRole("button", { name: "Import Selected (1)" }).click();
   await expect(dialog.getByText("Imported 1 of 1 entries successfully.")).toBeVisible();
 
@@ -52,4 +56,5 @@ test("previews a RIS file, imports the new work and offers a receipt", async ({
     "imported",
     "already-in-library",
   ]);
+  expect(receipt.entries[0].notes).toEqual(["Not imported: keywords (KW)."]);
 });

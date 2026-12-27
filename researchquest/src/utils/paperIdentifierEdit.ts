@@ -1,5 +1,5 @@
 import type { Paper } from "../types/database";
-import { DOI_PATTERN, sanitizeDoiInput } from "../hooks/usePapers";
+import { DOI_PATTERN, normalizeDoi } from "../hooks/usePapers";
 import { isValidUrl } from "./security";
 import {
   doisMatch,
@@ -37,7 +37,7 @@ export function checkPaperIdentifierEdit(
   const sameDoi = doi === (paper.doi ?? "") || (!!paper.doi && doisMatch(doi, paper.doi));
   if (!sameDoi) {
     if (doi) {
-      const normalized = sanitizeDoiInput(doi);
+      const normalized = normalizeDoi(doi);
       if (!DOI_PATTERN.test(normalized)) {
         errors.doi = "Invalid DOI format. Expected e.g. 10.1038/nature12373.";
       } else if (

@@ -4,14 +4,13 @@ import {
   convertPapersToMarkdown,
   convertPapersToCSV,
   convertPapersToJSON,
-  convertPapersToBibTeX,
   convertNotesToCSV,
   convertNotesToJSON,
   convertNotesToMarkdown,
   convertIdeasToMarkdown,
   convertIdeasToCSV,
 } from "../../utils/export";
-import { generateBibTeX } from "../../utils/citation";
+import { convertPapersToBibTeX, generateBibTeX } from "../../utils/bibtexWriter";
 import type { Paper, Note } from "../../types/database";
 
 const mockPapers: Paper[] = [
@@ -133,7 +132,7 @@ describe("Export Utils", () => {
       expect(bibtex).toContain("@article{One2023Test");
 
       expect(bibtex).toContain('title = {Test Paper "With Quotes"}');
-      expect(bibtex).toContain("author = {Author One and Author Two}");
+      expect(bibtex).toContain("author = {One, Author and Two, Author}");
       expect(bibtex).toContain("year = {2023}");
 
       // Check second paper

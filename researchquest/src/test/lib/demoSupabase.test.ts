@@ -53,7 +53,7 @@ describe("demoSupabase", () => {
       .select("id", { count: "exact", head: true })
       .eq("user_id", DEMO_USER_ID);
 
-    expect(count).toBe(7);
+    expect(count).toBe(13);
     expect(data).toHaveLength(0);
   });
 
@@ -316,7 +316,10 @@ describe("demoSupabase", () => {
     expect(data?.data?.summary).toContain("attention");
     expect(data?.data?.reasoningSteps.length).toBeGreaterThan(0);
     expect(data?.data?.provenance.mode).toBe("demo");
-    expect(data?.data?.claims.every((c: { supported: boolean }) => c.supported)).toBe(true);
+    for (const claim of data?.data?.claims ?? []) {
+      expect(claim.text).toContain("simulated");
+      expect(claim).not.toHaveProperty("supported");
+    }
   });
 
   it("invokes fetch-paper for DOI and query lookups", async () => {
@@ -476,6 +479,9 @@ describe("demoSupabase", () => {
 
   it("supports PostgREST or() filters used by Load older and older-than", async () => {
     resetDemoTablesToSeed();
+    // The seeded sample leads would share these pages.
+    await demoSupabase.from("feed_items").delete().eq("user_id", DEMO_USER_ID);
+
     const newer = await demoSupabase.from("feed_items").insert({
       user_id: DEMO_USER_ID,
       type: "paper",

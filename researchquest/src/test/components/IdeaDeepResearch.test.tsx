@@ -177,7 +177,9 @@ describe("IdeaDetailView deep research", () => {
     const saved = appendResearch.mock.calls[0][1] as string;
     expect(saved).toContain("**Provenance:** AI synthesis (openai)");
     expect(saved).toContain("Backed claim. [S1](https://example.org/S1)");
-    expect(saved).toContain("Loose claim. [unsupported: no matching source]");
+    expect(saved).toContain("Loose claim. [no source cited]");
+    expect(saved).toContain("Claims were not checked against the text of the sources.");
+    expect(saved).not.toMatch(/\bsupported\b|verified/i);
     expect(saved).toContain("2 of 5 returned sources (S1, S3); 3 excluded during screening.");
     expect(saved).toContain("used for synthesis");
     expect(saved).not.toContain("Freddie Mercury");

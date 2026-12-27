@@ -3,9 +3,8 @@
  *
  * Providers (Crossref) and BibTeX use their own vocabularies; both are folded
  * into this small set when a paper is saved. Records saved before work types
- * existed have no type and export as `@article`, as they always did. Any
- * provider type outside the table below is stored as `other` and exports as
- * `@misc`.
+ * existed have no type and count as journal articles. Any provider type outside
+ * the table below is stored as `other` and exports as `@misc`.
  */
 export const PAPER_WORK_TYPES = [
   "journal-article",
@@ -31,8 +30,8 @@ export const PAPER_WORK_TYPE_LABELS: Record<PaperWorkType, string> = {
   other: "Other",
 };
 
-export type BibTeXVenueField = "journal" | "booktitle" | "howpublished";
-export type BibTeXPublisherField = "publisher" | "school" | "institution";
+type BibTeXVenueField = "journal" | "booktitle" | "series" | "howpublished";
+type BibTeXPublisherField = "publisher" | "school" | "institution";
 
 interface BibTeXShape {
   entryType: string;
@@ -40,14 +39,13 @@ interface BibTeXShape {
   publisherField: BibTeXPublisherField;
 }
 
-const ARTICLE_SHAPE: BibTeXShape = {
-  entryType: "article",
-  venueField: "journal",
-  publisherField: "publisher",
-};
-
-const BIBTEX_SHAPES: Record<PaperWorkType, BibTeXShape> = {
-  "journal-article": ARTICLE_SHAPE,
+/** The BibTeX entry type and fields each work type is written to. */
+export const BIBTEX_SHAPES: Record<PaperWorkType, BibTeXShape> = {
+  "journal-article": {
+    entryType: "article",
+    venueField: "journal",
+    publisherField: "publisher",
+  },
   "proceedings-article": {
     entryType: "inproceedings",
     venueField: "booktitle",
@@ -60,7 +58,7 @@ const BIBTEX_SHAPES: Record<PaperWorkType, BibTeXShape> = {
   },
   book: {
     entryType: "book",
-    venueField: "howpublished",
+    venueField: "series",
     publisherField: "publisher",
   },
   preprint: {
@@ -75,7 +73,7 @@ const BIBTEX_SHAPES: Record<PaperWorkType, BibTeXShape> = {
   },
   report: {
     entryType: "techreport",
-    venueField: "howpublished",
+    venueField: "series",
     publisherField: "institution",
   },
   other: {
@@ -85,29 +83,22 @@ const BIBTEX_SHAPES: Record<PaperWorkType, BibTeXShape> = {
   },
 };
 
-const PROVIDER_ALIASES: Record<string, PaperWorkType> = {
-  article: "journal-article",
-  "journal-article": "journal-article",
-  "proceedings-article": "proceedings-article",
-  "paper-conference": "proceedings-article",
-  inproceedings: "proceedings-article",
-  conference: "proceedings-article",
-  "book-chapter": "book-chapter",
-  incollection: "book-chapter",
-  inbook: "book-chapter",
-  book: "book",
-  monograph: "book",
-  "edited-book": "book",
-  "reference-book": "book",
-  "posted-content": "preprint",
-  preprint: "preprint",
-  dissertation: "dissertation",
-  phdthesis: "dissertation",
-  mastersthesis: "dissertation",
-  thesis: "dissertation",
-  report: "report",
-  techreport: "report",
+/** Provider, BibTeX and biblatex names for each work type. */
+const ALIASES: Record<Exclude<PaperWorkType, "other">, string> = {
+  "journal-article": "article",
+  "proceedings-article": "paper-conference inproceedings conference",
+  "book-chapter": "incollection inbook bookinbook suppbook suppcollection inreference",
+  book: "monograph edited-book reference-book mvbook collection mvcollection proceedings mvproceedings",
+  preprint: "posted-content",
+  dissertation: "phdthesis mastersthesis thesis",
+  report: "techreport",
 };
+
+const WORK_TYPES = new Map(
+  Object.entries(ALIASES).flatMap(([type, aliases]) =>
+    [type, ...aliases.split(" ")].map((name): [string, PaperWorkType] => [name, type as PaperWorkType]),
+  ),
+);
 
 /**
  * Fold a provider or BibTeX type into a supported work type. Blank input has
@@ -118,13 +109,5 @@ export function normalizePaperWorkType(
 ): PaperWorkType | undefined {
   const key = raw?.trim().toLowerCase().replace(/[\s_]+/g, "-");
   if (!key) return undefined;
-  return PROVIDER_ALIASES[key] ?? "other";
-}
-
-/** BibTeX entry type and field names for a stored work type (legacy → article). */
-export function bibtexShapeForWorkType(
-  workType: string | null | undefined,
-): BibTeXShape {
-  const normalized = normalizePaperWorkType(workType);
-  return normalized ? BIBTEX_SHAPES[normalized] : ARTICLE_SHAPE;
+  return WORK_TYPES.get(key) ?? "other";
 }

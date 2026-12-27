@@ -43,13 +43,6 @@ import {
 const PAPER_TITLE_MAX_LENGTH = 255;
 const PAPER_ABSTRACT_MAX_LENGTH = 5000;
 
-const DOI_TRAILING_JUNK_PATTERN = /[.,;)\]}>]+$/;
-
-/** Normalize a raw DOI input and strip trailing pasted punctuation. */
-export function sanitizeDoiInput(raw: string): string {
-  return normalizeDoi(raw).replace(DOI_TRAILING_JUNK_PATTERN, "");
-}
-
 /** Warn-and-keep copy for single creates that drop an unsafe source URL. */
 export const PAPER_SOURCE_URL_WARNING_SINGLE =
   "Paper saved without its source link — the URL looked unsafe. You can paste an http(s) link via Edit.";
@@ -269,7 +262,7 @@ function cleanPaperDraft(
   };
 
   if (paperData.doi && paperData.doi.trim()) {
-    const normalizedDoi = sanitizeDoiInput(paperData.doi);
+    const normalizedDoi = normalizeDoi(paperData.doi);
     if (!normalizedDoi || !DOI_PATTERN.test(normalizedDoi)) {
       return { ok: false, reason: "doi-invalid" };
     }
@@ -594,7 +587,7 @@ export function usePapers(userId: string | undefined) {
           // Clear intent: an empty DOI removes the stored one.
           sanitized.doi = null;
         } else {
-          const normalized = sanitizeDoiInput(raw);
+          const normalized = normalizeDoi(raw);
           if (!DOI_PATTERN.test(normalized)) {
             fail(CREATE_FAIL_REASON_MESSAGE["doi-invalid"]);
             return null;

@@ -5,8 +5,8 @@ test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
 });
 
-const COMPANION = "A topic-aware research companion";
-const ATTENTION = "From attention to agentic reading";
+const COMPANION = "Retrieval grounding reduces unsupported statements but does not remove them";
+const ATTENTION = "Where a source sits in a long prompt changes whether a model uses it";
 const open = (page: Page, title: string) =>
   page.getByRole("button", { name: `Open idea: ${title}`, exact: true });
 
@@ -15,15 +15,15 @@ test("topic filter combines with search and clears back to every idea", async ({
   await page.getByLabel("Filter by topic").selectOption({ label: "AI Agents for Research" });
   await expect(open(page, COMPANION)).toBeVisible();
   await expect(open(page, ATTENTION)).toBeVisible();
-  await expect(open(page, "Coordination rituals for human-AI teams")).toHaveCount(0);
+  await expect(open(page, "Visible lookup steps make an assistant easier to audit")).toHaveCount(0);
 
-  await page.getByRole("textbox", { name: "Search ideas" }).fill("attention");
+  await page.getByRole("textbox", { name: "Search ideas" }).fill("long prompt");
   await expect(open(page, ATTENTION)).toBeVisible();
   await expect(open(page, COMPANION)).toHaveCount(0);
 
   await page.getByLabel("Filter by topic").selectOption({ label: "All topics" });
   await page.getByRole("textbox", { name: "Search ideas" }).fill("");
-  await expect(open(page, "Coordination rituals for human-AI teams")).toBeVisible();
+  await expect(open(page, "Visible lookup steps make an assistant easier to audit")).toBeVisible();
 });
 
 test("pinned ideas keep their order across a reload and leave stages untouched", async ({ page }) => {
@@ -64,7 +64,7 @@ test("compact list shows every stage at 320px without horizontal scrolling", asy
   await gotoDemoView(page, "/ideas");
   await page.getByRole("button", { name: "Compact list" }).click();
   await expect(open(page, COMPANION)).toBeVisible();
-  await expect(open(page, "Legible uncertainty in AI-assisted drafting")).toBeVisible();
+  await expect(open(page, "Recording your own judgement before seeing the AI's reduces overreliance")).toBeVisible();
   const overflow = await page.evaluate(() =>
     [...document.querySelectorAll("main *, [role=main] *")]
       .filter((el) => {
@@ -96,25 +96,25 @@ test("keyboard move keeps focus on the moved card and Escape leaves cards alone"
     `${ATTENTION} moved to Developing`,
   );
 
-  const grip = page.getByRole("button", { name: /^Pick up Coordination rituals/ });
+  const grip = page.getByRole("button", { name: /^Pick up Visible lookup steps/ });
   await grip.focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Escape");
-  await expect(page.getByLabel("Change stage for Coordination rituals for human-AI teams")).toHaveValue("Seed");
+  await expect(page.getByLabel("Change stage for Visible lookup steps make an assistant easier to audit")).toHaveValue("Seed");
 });
 
 test("dragging a card onto another stage moves it", async ({ page }) => {
   await gotoDemoView(page, "/ideas");
-  const card = page.locator("div.group").filter({ has: open(page, "Coordination rituals for human-AI teams") });
+  const card = page.locator("div.group").filter({ has: open(page, "Visible lookup steps make an assistant easier to audit") });
   await card.dragTo(page.locator("#idea-stage-Developing"));
-  await expect(page.getByLabel("Change stage for Coordination rituals for human-AI teams")).toHaveValue("Developing");
+  await expect(page.getByLabel("Change stage for Visible lookup steps make an assistant easier to audit")).toHaveValue("Developing");
 });
 
 test("bulk move shifts selected ideas to a stage", async ({ page }) => {
   await gotoDemoView(page, "/ideas");
   await page.getByLabel(`Select ${ATTENTION} for bulk move`).check();
-  await page.getByLabel("Select Coordination rituals for human-AI teams for bulk move").check();
+  await page.getByLabel("Select Visible lookup steps make an assistant easier to audit for bulk move").check();
   const bar = page.getByRole("region", { name: "Bulk move" });
   await bar.getByLabel("Move to").selectOption("Developing");
   await bar.getByRole("button", { name: "Move selected" }).click();

@@ -4,7 +4,7 @@ import { Badge, type BadgeVariant } from "../ui/Badge";
 import { Card } from "../ui/card";
 import type { Paper, ReadingStatus } from "../../types/database";
 import { highlightMatch } from "../../utils/highlight";
-import { displayAuthors, parseAuthorName } from "../../utils/authorName";
+import { displayAuthors, parseAuthorName, surname } from "../../utils/authorName";
 
 interface PaperCardProps {
   paper: Paper;
@@ -26,7 +26,7 @@ const readingStatusVariants = {
 const firstAuthorSlug = (authors: string[] | undefined): string => {
   const first = authors?.[0];
   if (!first) return "ANON";
-  const lastWord = parseAuthorName(first).family.split(" ").pop();
+  const lastWord = surname(parseAuthorName(first)).split(" ").pop();
   return lastWord ? lastWord.toUpperCase() : "ANON";
 };
 

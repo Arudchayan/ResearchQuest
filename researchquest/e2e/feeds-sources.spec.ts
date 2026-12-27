@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { startWithEmptyInbox } from "./demoSeed";
 
 const MODULE_PATH = "/src/lib/demoSupabase.ts";
 const OWNER = "demo-user-0001";
@@ -9,7 +10,7 @@ type Seed = {
   leads?: Array<{ id: string; title: string; source_id: string | null }>;
 };
 
-// The normal demo stays empty, so seed through its client before opening Feeds.
+// Seed through the demo client before opening Feeds.
 async function seed(page: Page, { sources = [], leads = [] }: Seed) {
   await page.evaluate(async ({ modulePath, owner, sources, leads }) => {
     const { demoSupabase } = await import(modulePath);
@@ -47,6 +48,7 @@ async function seed(page: Page, { sources = [], leads = [] }: Seed) {
 
 async function openFeeds(page: Page, context: Parameters<typeof enableDemoMode>[0], data: Seed) {
   await enableDemoMode(context);
+  await startWithEmptyInbox(context);
   await gotoDemoView(page, "/tasks");
   await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
   await seed(page, data);
@@ -140,7 +142,7 @@ test("Feeds saves a manual lead, then triages it; cancel and an invalid URL crea
   await expect(card.getByRole("link", { name: /open source/i })).toHaveAttribute("href", "https://example.org/survey");
   expect(await leadCount()).toBe(1);
 
-  await card.getByRole("button", { name: "Mark Manual survey lead as triaged" }).click();
+  await card.getByRole("button", { name: "Triage: Manual survey lead" }).click();
   await expect(inbox.getByRole("heading", { name: "Manual survey lead" })).toHaveCount(0);
 });
 
@@ -232,7 +234,7 @@ test("Feeds previews a Task, edits its title, and cancel creates nothing", async
   const inbox = await openFeeds(page, context, { leads: PROMOTE_LEADS });
   const tasksBefore = await countRows(page, "tasks");
 
-  await inbox.getByRole("button", { name: "Promote Task lead to Task" }).click();
+  await inbox.getByRole("button", { name: "Promote Task: Task lead" }).click();
   let dialog = page.getByRole("dialog", { name: "Promote to Task" });
   await expect(dialog.getByLabel("Task title")).toHaveValue("Task lead");
   await dialog.getByLabel("Task title").fill("Cancelled title");
@@ -242,7 +244,7 @@ test("Feeds previews a Task, edits its title, and cancel creates nothing", async
   await expect(inbox.getByRole("heading", { name: "Task lead" })).toBeVisible();
   await expect(inbox.locator("article", { has: page.getByRole("heading", { name: "Task lead" }) })).toContainText("new");
 
-  await inbox.getByRole("button", { name: "Promote Task lead to Task" }).click();
+  await inbox.getByRole("button", { name: "Promote Task: Task lead" }).click();
   dialog = page.getByRole("dialog", { name: "Promote to Task" });
   await dialog.getByLabel("Task title").fill("Edited task title");
   await dialog.getByRole("button", { name: "Create task" }).click();
@@ -259,7 +261,7 @@ test("Feeds previews a Task, edits its title, and cancel creates nothing", async
 test("Feeds opens each promoted destination after a reload and labels a removed one unavailable", async ({ page, context }) => {
   const inbox = await openFeeds(page, context, { leads: PROMOTE_LEADS });
   const promote = async (title: string, target: "Paper" | "Task" | "Note", commit: string) => {
-    await inbox.getByRole("button", { name: `Promote ${title} to ${target}` }).click();
+    await inbox.getByRole("button", { name: `Promote ${target}: ${title}` }).click();
     await page.getByRole("dialog", { name: `Promote to ${target}` }).getByRole("button", { name: commit }).click();
     await expect(inbox.getByRole("heading", { name: title })).toHaveCount(0);
   };
@@ -310,7 +312,7 @@ test("Feeds repromotes an undone lead by reusing the same note, or creating anot
     return { status: data.status, noteId: data.payload.promotion?.entity_id as string | undefined };
   }, MODULE_PATH);
 
-  await inbox.getByRole("button", { name: "Promote Note lead to Note" }).click();
+  await inbox.getByRole("button", { name: "Promote Note: Note lead" }).click();
   const firstDialog = page.getByRole("dialog", { name: "Promote to Note" });
   await expect(firstDialog.getByRole("radio")).toHaveCount(0);
   await firstDialog.getByRole("button", { name: "Create note" }).click();
@@ -323,7 +325,7 @@ test("Feeds repromotes an undone lead by reusing the same note, or creating anot
   await expect(inbox.getByRole("heading", { name: "Note lead" })).toBeVisible();
   expect(await countRows(page, "notes")).toBe(notesBefore + 1);
 
-  await inbox.getByRole("button", { name: "Promote Note lead to Note" }).click();
+  await inbox.getByRole("button", { name: "Promote Note: Note lead" }).click();
   const again = page.getByRole("dialog", { name: "Promote to Note" });
   await expect(again.getByRole("radio", { name: /reuse existing note/i })).toBeChecked();
   await again.getByRole("button", { name: "Link existing Note" }).click();
@@ -332,7 +334,7 @@ test("Feeds repromotes an undone lead by reusing the same note, or creating anot
   expect(await countRows(page, "notes")).toBe(notesBefore + 1);
 
   await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await inbox.getByRole("button", { name: "Promote Note lead to Note" }).click();
+  await inbox.getByRole("button", { name: "Promote Note: Note lead" }).click();
   const another = page.getByRole("dialog", { name: "Promote to Note" });
   await another.getByRole("radio", { name: /create another note/i }).check();
   await another.getByRole("button", { name: "Create note" }).click();
@@ -360,7 +362,7 @@ test("Removing a source keeps its lead, which reloads as Unattributed and triage
   const reloaded = page.getByRole("region", { name: "Feed items", exact: true });
   await expect(reloaded.getByRole("heading", { name: "Gamma lead" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Mark Gamma lead as triaged" }).click();
+  await page.getByRole("button", { name: "Triage: Gamma lead" }).click();
   await expect(reloaded.getByRole("heading", { name: "Gamma lead" })).toHaveCount(0);
   const stored = await page.evaluate(async (path) => {
     const { demoSupabase } = await import(path);

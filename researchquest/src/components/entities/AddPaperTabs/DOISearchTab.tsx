@@ -3,6 +3,7 @@ import { Loader, Search, X, Plus } from "lucide-react";
 import type { CrossrefPaper } from "../../../types/database";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../../ui/tooltip";
 import { displayAuthors } from "../../../utils/authorName";
+import { PaperNotices } from "../../papers/PaperNotices";
 
 function formatAuthorsLine(authors: string[]) {
   if (authors.length === 0) return "";
@@ -96,6 +97,9 @@ export function DOISearchTab({
 
       {doiResult && (
         <div className="space-y-4">
+          <div role="status" className="empty:hidden">
+            <PaperNotices notices={doiResult.notices} />
+          </div>
           <div className="p-6 border-2 border-primary-500 rounded-lg bg-bg-elevated">
             <h3 className="text-lg font-semibold mb-2">{doiResult.title}</h3>
             <p className="text-sm text-text-secondary mb-3">

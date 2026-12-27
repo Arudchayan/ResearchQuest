@@ -21,9 +21,14 @@ interface YearFilter {
 
 interface SummaryClaim {
   text: string;
-  /** Result ids (e.g. "S1") verified against the returned source set. */
+  /** Result ids (e.g. "S1") that exist in the source set. */
   sourceIds: string[];
-  /** False when no verified source supports the claim. */
+  /** The claim names a listed source. Its text was not checked against that source. */
+  citesListedSource: boolean;
+  /**
+   * @deprecated Same value as `citesListedSource`, kept for app builds that
+   * still read it. It never meant the claim was checked.
+   */
   supported: boolean;
 }
 
@@ -363,7 +368,7 @@ async function synthesiseWithOpenAI(
   timeoutMs: number,
 ): Promise<AISynthesisResult | null> {
   const prompt =
-    `You are a research assistant. Based on these papers for the query "${query}", write a concise 3-4 sentence summary of what these abstract excerpts report (do not judge how active the field is), one claim per sentence, covering the current state, key themes, and notable gaps. Also provide 6-8 specific search keywords.\n\nPapers:\n${buildPaperContext(papers, ids)}` +
+    `You are a research assistant. Based on these papers for the query "${query}", write a concise 3-4 sentence summary of what these abstract excerpts report (do not judge how active the field is), one claim per sentence, covering what they report and the themes they share. Also provide 6-8 specific search keywords.\n\nPapers:\n${buildPaperContext(papers, ids)}` +
     AI_PROMPT_SUFFIX;
 
   try {
@@ -398,12 +403,16 @@ async function synthesiseWithOpenAI(
   }
 }
 
+function summaryClaim(text: string, sourceIds: string[]): SummaryClaim {
+  const cites = sourceIds.length > 0;
+  return { text, sourceIds, citesListedSource: cites, supported: cites };
+}
+
 /** Keep only ids that name a paper actually supplied to synthesis. */
-function verifyClaims(claims: AIClaim[], knownIds: Set<string>): SummaryClaim[] {
-  return claims.map((claim) => {
-    const sourceIds = [...new Set(claim.sources)].filter((id) => knownIds.has(id));
-    return { text: claim.text, sourceIds, supported: sourceIds.length > 0 };
-  });
+function listedClaims(claims: AIClaim[], knownIds: Set<string>): SummaryClaim[] {
+  return claims.map((claim) =>
+    summaryClaim(claim.text, [...new Set(claim.sources)].filter((id) => knownIds.has(id)))
+  );
 }
 
 function synthesisUnavailable(corsHeaders: HeadersInit) {
@@ -569,7 +578,7 @@ export async function handleDeepResearch(
             stage: "synthesis",
             synthesisProvider: "openai",
             sourceIds: ids,
-            claims: verifyClaims(ai.claims, new Set(ids)),
+            claims: listedClaims(ai.claims, new Set(ids)),
             suggestedKeywords: ai.keywords,
           },
         },
@@ -684,12 +693,12 @@ export async function handleDeepResearch(
     }
 
     const knownIds = new Set(sourceSet.map((_, i) => sourceId(i)));
-    const claims: SummaryClaim[] = aiResult ? verifyClaims(aiResult.claims, knownIds) : [];
+    const claims: SummaryClaim[] = aiResult ? listedClaims(aiResult.claims, knownIds) : [];
     const summary = aiResult
       ? claims.map((claim) => claim.text).join(" ")
       : buildFallbackSummary(trimmedQuery, sourceSet);
     if (!aiResult && sourceSet.length > 0) {
-      claims.push({ text: summary, sourceIds: [...knownIds], supported: true });
+      claims.push(summaryClaim(summary, [...knownIds]));
     }
     const suggestedKeywords = aiResult ? aiResult.keywords : extractKeywords(trimmedQuery, sourceSet);
 

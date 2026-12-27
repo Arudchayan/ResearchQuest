@@ -1,0 +1,38 @@
+{
+  "work": {
+    "DOI": "10.1234/full",
+    "title": ["Effects of <i>Escherichia coli</i> on CO<sub>2</sub> &amp; growth"],
+    "subtitle": ["A synthetic <scp>study</scp>"],
+    "author": [
+      { "given": "Martin Luther", "family": "King", "suffix": "Jr." },
+      { "name": "Synthetic Trial Group" },
+      { "given": "Ada", "family": "Fixture", "suffix": "PhD" }
+    ],
+    "published": { "date-parts": [[2021, 3]] },
+    "container-title": ["Journal of Testing &amp; Fixtures"],
+    "publisher": "Fixture Press &amp; Sons",
+    "type": "journal-article",
+    "volume": "12",
+    "journal-issue": { "issue": "3" },
+    "article-number": "e0042",
+    "updated-by": [
+      { "DOI": "10.1234/retraction", "type": "retraction", "updated": { "date-parts": [[2022, 1, 5]] } },
+      { "DOI": "10.1234/correction", "type": "corrigendum" },
+      { "DOI": "10.1234/v2", "type": "new_version" }
+    ]
+  },
+  "expected": {
+    "title": "Effects of Escherichia coli on CO2 & growth: A synthetic study",
+    "authors": ["King, Jr., Martin Luther", "{Synthetic Trial Group}", "Ada Fixture"],
+    "publicationDateText": "2021-03",
+    "containerTitle": "Journal of Testing & Fixtures",
+    "publisher": "Fixture Press & Sons",
+    "volume": "12",
+    "issue": "3",
+    "pages": "e0042",
+    "notices": [
+      { "type": "retraction", "about": "this-work", "doi": "10.1234/retraction", "date": "2022-01-05" },
+      { "type": "correction", "about": "this-work", "doi": "10.1234/correction" }
+    ]
+  }
+}

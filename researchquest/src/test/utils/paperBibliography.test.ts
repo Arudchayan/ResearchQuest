@@ -51,7 +51,7 @@ describe("convertPapersToRIS", () => {
     ]));
     expect(records).toEqual([
       {
-        TY: ["JOUR"], ID: ["j1"], AU: ["He, Kaiming", "Smith, John, Jr.", "World Health Organization"],
+        TY: ["JOUR"], ID: ["j1"], AU: ["He, Kaiming", "Smith, John, Jr.", "World Health Organization,"],
         TI: ["Deep residual learning"], T2: ["Journal of Vision"], PB: ["Acme"], PY: ["2016"],
         DA: ["2016/06/27/"], DO: ["10.1109/cvpr.2016.90"], UR: ["https://example.org/a?b=1"],
       },
@@ -85,10 +85,10 @@ describe("convertPapersToReferences", () => {
     expect(text).toBe(convertPapersToReferences([...works].reverse(), "apa"));
     expect(text).toBe([
       "## References",
-      "Abbott, A. (2022). Early work.",
-      "Smith, J. (2018). Alpha methods revisited.",
+      "Abbott, A. (2022). *Early work*.",
+      "Smith, J. (2018). *Alpha methods revisited*.",
       "Smith, J. (2020a). Alpha methods. *Journal of \\_Tests\\_*. https://example.org/a_b",
-      "Smith, J. (2020b). Zeta methods.",
+      "Smith, J. (2020b). *Zeta methods*.",
     ].join("\n\n") + "\n");
   });
 
@@ -107,7 +107,7 @@ describe("convertPapersToReferences", () => {
       [smith("1", "One", { publication_date: undefined }), smith("2", "Two", { publication_date: undefined })],
       "harvard",
     );
-    expect(text).toContain("(n.d.-a) 'One'.");
-    expect(text).toContain("(n.d.-b) 'Two'.");
+    expect(text).toContain("(no date a) ‘One’.");
+    expect(text).toContain("(no date b) ‘Two’.");
   });
 });
