@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -19,13 +19,25 @@ describe("ViewHeader", () => {
   it("gives the view one h1, its count and one More menu", async () => {
     const user = userEvent.setup();
     const onExport = vi.fn();
-    render(<ViewHeader title="Papers" count={1204} countLabel="papers" more={<MenuItem onSelect={onExport}>Export</MenuItem>} action={<Button>Add paper</Button>} />);
+    render(<ViewHeader title="Papers" count="1,204" countLabel="papers" more={<MenuItem onSelect={onExport}>Export</MenuItem>} action={<Button>Add paper</Button>} />);
     expect(screen.getByRole("heading", { level: 1, name: "Papers" })).toBeInTheDocument();
     expect(screen.getByText(/1,204/)).toHaveTextContent("1,204 papers");
     await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(screen.getByRole("menuitem", { name: "Export" }));
     expect(onExport).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "More" })).toHaveFocus();
+  });
+
+  it("shows and announces how many records a search leaves, and no number it does not know", async () => {
+    const { rerender } = render(<ViewHeader title="Papers" count="100+" countLabel="papers" />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    rerender(<ViewHeader title="Papers" count="100+" matches={3} countLabel="papers" />);
+    expect(screen.getByText(/^3 of 100\+/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("3 of 100+ papers match"));
+    rerender(<ViewHeader title="Papers" count="100+" matches={0} countLabel="papers" />);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("No papers match"));
+    rerender(<ViewHeader title="Papers" count={null} countLabel="papers" />);
+    expect(screen.getByRole("banner")).not.toHaveTextContent(/\d/);
   });
 });
 

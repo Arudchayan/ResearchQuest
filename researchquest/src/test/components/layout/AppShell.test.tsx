@@ -47,6 +47,7 @@ describe("AppShell", () => {
     uninstall = installSoftLinkInterception();
     window.history.replaceState(null, "", "/papers");
     useLibraryPagingStore.setState(useLibraryPagingStore.getInitialState());
+    useAppStore.setState({ dataSyncStatus: { papers: { checkedAt: 1 } } });
     useAppStore.setState({
       currentView: "papers",
       user: { id: "u", username: "Ada Scholar", current_level: 1, total_xp: 0 } as never,

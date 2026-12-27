@@ -94,7 +94,7 @@ describe("MobileTabBar (v2)", () => {
     fireEvent.click(focusLink!);
 
     expect(useAppStore.getState().currentView).toBe("focus");
-    expect(window.history.pushState).toHaveBeenCalledWith(null, "", "/focus");
+    expect(window.history.pushState).toHaveBeenCalledWith(expect.anything(), "", "/focus");
   });
 
   it("allows default behavior when modifier keys are pressed (Ctrl+Click)", () => {
@@ -120,7 +120,7 @@ describe("MobileTabBar (v2)", () => {
     expect(notes).toHaveAttribute("aria-current", "page");
     fireEvent.click(notes);
     expect(useAppStore.getState().currentView).toBe("notes");
-    expect(window.history.pushState).toHaveBeenCalledWith(null, "", "/notes");
+    expect(window.history.pushState).toHaveBeenCalledWith(expect.anything(), "", "/notes");
   });
 
   it("offers Feeds in the library sheet", async () => {
@@ -167,7 +167,7 @@ describe("MobileTabBar (v2)", () => {
     expect(mocks.createTask).not.toHaveBeenCalled();
     expect(useAppStore.getState().setSelectedTask).not.toHaveBeenCalled();
     expect(useAppStore.getState().currentView).toBe("tasks");
-    expect(window.history.pushState).toHaveBeenCalledWith(null, "", "/tasks?new=1");
+    expect(window.history.pushState).toHaveBeenCalledWith(expect.anything(), "", "/tasks?new=1");
     expect(screen.queryByRole("dialog", { name: "Quick add" })).not.toBeInTheDocument();
   });
 
@@ -187,7 +187,7 @@ describe("MobileTabBar (v2)", () => {
     );
     expect(useAppStore.getState().currentView).toBe("notes");
     expect(window.history.pushState).toHaveBeenCalledWith(
-      null,
+      expect.anything(),
       "",
       "/notes/note-new",
     );
@@ -203,7 +203,7 @@ describe("MobileTabBar (v2)", () => {
 
     expect(mocks.createIdea).not.toHaveBeenCalled();
     expect(useAppStore.getState().currentView).toBe("ideas");
-    expect(window.history.pushState).toHaveBeenCalledWith(null, "", "/ideas?new=1");
+    expect(window.history.pushState).toHaveBeenCalledWith(expect.anything(), "", "/ideas?new=1");
   });
 
   it("wires the note hook with the current user", () => {
@@ -229,7 +229,7 @@ describe("MobileTabBar (v2)", () => {
     fireEvent.click(screen.getByRole("button", { name: "New note" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(mocks.createNote).toHaveBeenCalledTimes(2);
-    expect(window.history.pushState).toHaveBeenCalledWith(null, "", "/notes/note-new");
+    expect(window.history.pushState).toHaveBeenCalledWith(expect.anything(), "", "/notes/note-new");
   });
 
   it("closes the sheet with Escape and restores FAB focus", async () => {

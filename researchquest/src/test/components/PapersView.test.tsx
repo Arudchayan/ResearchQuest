@@ -127,9 +127,11 @@ describe("the paper list", () => {
 describe("finding papers", () => {
   it("combines search with filters, and each comes off on its own", async () => {
     const user = userEvent.setup();
+    useShellStore.getState().markDataSynced("papers");
     render(<PapersView />);
     await user.type(screen.getByRole("searchbox", { name: "Search papers" }), "graph");
     await waitFor(() => expect(titles()).toEqual(["Graph alpha", "Graph beta", "Graph gamma"]));
+    await waitFor(() => expect(screen.getByText("3 of 4 papers match")).toBeInTheDocument());
 
     await user.click(screen.getByRole("button", { name: "Filter" }));
     await user.click(screen.getByRole("radio", { name: "Reading" }));

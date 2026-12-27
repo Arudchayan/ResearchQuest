@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type
 import { useShallow } from "zustand/react/shallow";
 
 import { usePapers } from "../../hooks/usePapers";
+import { useRecordCount } from "../../hooks/useRecordCount";
 import { useRecordRoute } from "../../hooks/useRecordRoute";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
 import { subscribeAddPaper, takePaperShare, type PaperShareDraft } from "../../lib/paperShareTarget";
 import { focusRecord } from "../../lib/recordFocus";
 import { useAppStore } from "../../store/appStore";
-import { useLibraryPagingStore } from "../../store/libraryPagingStore";
+import { useHasOlder } from "../../store/libraryPagingStore";
 import type { Paper } from "../../types/database";
 import { displayAuthors, parseAuthorName, surname } from "../../utils/authorName";
 import type { CitationStyle } from "../../utils/citation";
@@ -120,7 +121,8 @@ export function PapersView() {
   const crud = usePapers(userId);
   const list = usePaperList(papers, userId);
   const { shown, compare } = list;
-  const older = useLibraryPagingStore((state) => state.pages.papers);
+  const count = useRecordCount("papers", papers.length);
+  const partial = useHasOlder("papers");
   const searchRef = useRef<HTMLInputElement>(null);
 
   const [adding, setAdding] = useState(false);
@@ -192,7 +194,7 @@ export function PapersView() {
             filters: list.narrowedBy,
             filteredCount: shown.length,
             totalCount: papers.length,
-            partial: Boolean(older && !older.done),
+            partial,
           }}
           onExport={handleExport}
         />
@@ -216,7 +218,9 @@ export function PapersView() {
     >
       <ViewHeader
         title="Papers"
-        count={papers.length}
+        count={count}
+        matches={list.narrowedBy.length > 0 ? shown.length : undefined}
+        countLabel="papers"
         more={picked ? undefined : more}
         action={picked ? (
           <Button key="done" type="button" variant="outline" onClick={stopPicking}>Done</Button>

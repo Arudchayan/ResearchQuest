@@ -31,7 +31,7 @@ function Library() {
         </Inspector>
       )}
     >
-      <ViewHeader title="Papers" count={2} countLabel="papers" />
+      <ViewHeader title="Papers" count="2" countLabel="papers" />
       <ScrollPane>
         <RowList label="Papers" items={["One", "Two"]} getKey={(item) => item} selectedKey={open}>
           {(item) => <Row label={item} title={item} selected={item === open} onOpen={() => setOpen(item)} />}
