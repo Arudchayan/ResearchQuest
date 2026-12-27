@@ -22,7 +22,8 @@ export function useSavedClaimMatrix({ ownerId, topic, claims, linkedPaperIds, bl
   const [savedNoteId, setSavedNoteId] = useState<string | null>(null);
   const savedNotes = notes.filter((note) => note.user_id === ownerId &&
     note.tags?.includes(CLAIM_MATRIX_NOTE_TAG) && note.linked_entity_ids?.includes(topic.id));
-  const disabled = saving || blocked || claims === savedClaims || claims.length === 0;
+  const isSaved = claims === savedClaims;
+  const disabled = saving || blocked || isSaved || claims.length === 0;
 
   async function saveNote() {
     if (inFlight.current || disabled || useAppStore.getState().user?.id !== ownerId) return;
@@ -58,5 +59,5 @@ export function useSavedClaimMatrix({ ownerId, topic, claims, linkedPaperIds, bl
     }
   }
 
-  return { disabled, notesLoading, savedNotes, savedNoteId, saving, saveNote };
+  return { disabled, isSaved, notesLoading, savedNotes, savedNoteId, saving, saveNote };
 }

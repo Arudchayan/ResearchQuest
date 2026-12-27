@@ -46,16 +46,17 @@ async function exported(snapshot: object) {
 }
 
 describe("a large workspace", () => {
-  it("exports 5,000 papers with abstracts and restores them in one transaction", async () => {
+  it("exports 5,000 papers with abstracts and restores them in parts that finish in time", async () => {
     const { size, contents } = await exported(library(5000, "Sleep strengthens recall, but only for: some tasks. ".repeat(34)));
     expect(size).toBeGreaterThan(5 * 1024 * 1024);
     await expect(importBackup(contents, owner)).resolves.toMatchObject({ success: true, imported: 10_001, skipped: 0 });
-    expect(database.calls).toHaveLength(1);
+    // Measured on PostgreSQL: 2.4 MiB finished within the usual 8 seconds, 4.9 MiB did not.
+    expect(Math.max(...database.calls.map(jsonbBytes))).toBeLessThanOrEqual(2.4 * 1024 * 1024);
     expect(database.rows("papers", owner)).toHaveLength(5000);
     expect(database.rows("topic_papers", owner)).toHaveLength(5000);
   }, 60_000);
 
-  it("restores in parts above the server's limit, and adds only the rest after a failure", async () => {
+  it("adds only the rest after a failure", async () => {
     const { contents } = await exported(library(900, "é, :".repeat(12_000)));
     database.intercept = (_plan, call) => call === 2 ? { data: null, error: { code: "40000", message: "connection lost" } } : undefined;
     const first = await importBackup(contents, owner);

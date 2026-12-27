@@ -5,6 +5,7 @@ import {
   type FeedSourceKind,
   type useFeedSources,
 } from "../../hooks/useFeedSources";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import {
   draftFieldErrors,
   type FeedSourceDraftErrors,
@@ -72,6 +73,7 @@ export function FeedSourcesPanel({
       setAdding(false);
     }
   };
+  useUnsavedForm(name.trim() || url.trim() ? { label: `feed source “${name.trim() || url}”`, save: handleAdd } : null);
 
   return (
     <section

@@ -7,7 +7,7 @@ const modulePath = "/idbCache.js";
 const compile = (name: string) => ts.transpileModule(readFileSync(`src/lib/${name}.ts`, "utf8"), {
   compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
 }).outputText;
-const modules = new Map([[modulePath, compile("idbCache")], ["/accountState", compile("accountState")]]);
+const modules = new Map([[modulePath, compile("idbCache")], ["/accountState", compile("accountState")], ["/signedOut", compile("signedOut")]]);
 
 test("deleted account cannot be recached by a late tab or a reopened tab", async ({ context }) => {
   // Intercept the fixture origin entirely. This test has no backend or live account.

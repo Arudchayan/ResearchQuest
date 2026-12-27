@@ -2,7 +2,7 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { useNotes } from "../../hooks/useNotes";
 import { useOnline } from "../../hooks/useOnline";
-import { retrySaves, subscribeSaves, unsettledClashes, waitingSaves, type Clash, type StoredRow } from "../../lib/rowSaves";
+import { retrySaves, subscribeSaves, unkeptSaves, unsettledClashes, waitingSaves, type Clash, type StoredRow } from "../../lib/rowSaves";
 import type { Fields } from "../../lib/rowMerge";
 import { useLibraryStore } from "../../store/libraryStore";
 import { useShellStore, type AppView } from "../../store/shellStore";
@@ -55,7 +55,11 @@ export function UnsavedNotice({ currentView }: { readonly currentView: AppView }
   // The open note's editor asks the same question beside the text itself.
   const [clash, ...rest] = clashes.filter(({ table, id, reason }) =>
     !(currentView === "notes" && table === "notes" && id === openNoteId && reason === "changed"));
-  const count = waiting === 1 ? "1 change is" : `${waiting} changes are`;
+  const unkept = useSyncExternalStore(subscribeSaves, unkeptSaves);
+  const are = (count: number) => (count === 1 ? "1 change is" : `${count} changes are`);
+  const where = unkept > 0
+    ? `${are(unkept)} only in this tab, because browser storage is full or blocked. Keep the tab open until`
+    : `${are(waiting)} kept on this device and will be`;
 
   return (
     <>
@@ -63,8 +67,8 @@ export function UnsavedNotice({ currentView }: { readonly currentView: AppView }
         {waiting > 0 && (
           <div className={BAR}>
             <span>{online
-              ? `The server is not answering. ${count} kept on this device and will be sent again shortly.`
-              : `You're offline. ${count} kept on this device and will be saved when you reconnect.`}</span>
+              ? `The server is not answering. ${where} ${unkept > 0 ? "this message goes" : "sent again shortly"}.`
+              : `You're offline. ${where} ${unkept > 0 ? "you reconnect" : "saved when you reconnect"}.`}</span>
             {online && <button type="button" className={BAR_ACTION} onClick={() => void retrySaves()}>Try now</button>}
           </div>
         )}

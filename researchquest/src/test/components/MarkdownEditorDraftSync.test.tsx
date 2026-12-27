@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { MarkdownEditor } from "../../components/editor/MarkdownEditor";
@@ -268,6 +269,19 @@ describe("MarkdownEditor drafts, ordering, retry and conflicts", () => {
       await act(async () => { resumeKeptEdits("user-a", ROW_TABLES); });
       expect(screen.getByText("Edit conflict")).toBeInTheDocument();
       expect(area().value).toBe("Local edit");
+    });
+
+    it("shows the local version when the editor opens on a known conflict and mounts twice", async () => {
+      await openConflict();
+      cleanup();
+      resetSaves();
+      const theirs = { ...stored() } as never;
+      useAppStore.setState({ notes: [theirs], selectedNote: theirs });
+      await act(async () => { resumeKeptEdits("user-a", ROW_TABLES); });
+      render(<StrictMode><MarkdownEditor /></StrictMode>);
+      expect(area().value).toBe("Local edit");
+      await click("Keep mine");
+      expect(stored().markdown_body).toBe("Local edit");
     });
 
     it("preserves a newer draft when using the remote version", async () => {

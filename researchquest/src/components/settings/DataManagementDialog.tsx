@@ -536,7 +536,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
               </p>
             )}
             {!importResult && isCopy && <p role="status" className="text-small text-text-secondary">This backup is from another account. Its records are added to yours as copies, and the links between them are kept.</p>}
-            {!importResult && importFile && importFile.size > RESTORE_CALL_BYTES && <p role="status" className="text-small text-text-secondary">This backup is too large to restore in one step. If a step fails, the records already restored stay, and importing the file again adds the rest.</p>}
+            {!importResult && importFile && importFile.size > RESTORE_CALL_BYTES / 2 && <p role="status" className="text-small text-text-secondary">This backup may be restored in several steps. If one fails, the records already restored stay, and importing the file again adds the rest.</p>}
             {!importResult && <section aria-label="Backup manifest" className="rounded-surface border border-border-subtle bg-bg-elevated p-4 text-small">
               <p className="font-medium text-text-primary">What this backup contains</p>
               <ul className="mt-2 space-y-1 text-text-secondary">{ENTITY_KEYS.map((key) => <li key={key}>{labels[key]}: {manifestState(backup, key)}</li>)}</ul>

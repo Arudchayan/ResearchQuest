@@ -7,6 +7,7 @@ import {
   LIST_CACHE_TTL_MS, LIST_CACHE_VERSION, markStaleKeys, readListCache,
   invalidateWorkspaceListCache, subscribeDeletedAccounts, subscribeStaleKeys, trimListCache, writeListCache,
 } from "../../lib/idbCache";
+import { setSignedOut } from "../../lib/signedOut";
 
 const key = cacheKeyForList("notes", "demo-a");
 const otherKey = cacheKeyForList("notes", "demo-b");
@@ -569,4 +570,15 @@ it("clears one account's snapshots and leaves other accounts alone", async () =>
   await clearAccountListCache("demo-a");
   expect(getStaleKeysSnapshot()).not.toContain(key);
   expect(await storedKeys([key, feed, otherKey])).toEqual([otherKey]);
+});
+
+it("does not take back a list that was still loading when its account signed out", async () => {
+  setSignedOut("demo-a", true);
+  await writeListCache(key, ["late"]);
+  await writeListCache(otherKey, ["other"]);
+  setSignedOut("demo-a", false);
+  expect(await readListCache(key)).toBeNull();
+  expect(await readListCache(otherKey)).toMatchObject({ data: ["other"] });
+  await writeListCache(key, ["back"]);
+  expect(await readListCache(key)).toMatchObject({ data: ["back"] });
 });

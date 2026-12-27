@@ -18,6 +18,7 @@ const DEVICE_STATE: Record<string, string> = {
   "hooks/useFeedItems.ts": "a counter",
   "lib/demoSupabase.ts": "the demo's own database",
   "lib/historyScroll.ts": "a counter",
+  "lib/keptEdits.ts": "cleared by the save ledger",
   "lib/lazyWithReload.ts": "a page reload",
   "lib/offlinePins.ts": "listeners",
   "lib/paperShareTarget.ts": "a share opened before signing in, handed on once",
