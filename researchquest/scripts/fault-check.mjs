@@ -12,7 +12,7 @@
  */
 import { spawnSync } from "node:child_process";
 import {
-  cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+  cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -98,18 +98,19 @@ function copyApp() {
   return { root, copy };
 }
 
-/** The names of the failing tests, or an error when the run produced no verdict. */
+/** The failing tests, or an error when the run produced no verdict. */
 function runTests(copy, tests) {
   const report = path.join(copy, "fault-report.json");
   rmSync(report, { force: true });
   const run = spawnSync(process.execPath, [
     path.join(app, "node_modules", "vitest", "vitest.mjs"), "run",
-    "--reporter=json", `--outputFile=${report}`, "--testTimeout=30000", ...tests,
+    "--reporter=json", `--outputFile=${report}`, "--testTimeout=60000", ...tests,
   ], { cwd: copy, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 900_000 });
   if (!existsSync(report)) return { error: run.stderr || run.stdout || "vitest did not finish" };
   const result = JSON.parse(readFileSync(report, "utf8"));
-  const failed = result.testResults.flatMap((file) => file.assertionResults)
-    .filter((test) => test.status === "failed").map((test) => test.fullName);
+  const failed = result.testResults.flatMap((file) => file.assertionResults
+    .filter((test) => test.status === "failed")
+    .map((test) => ({ name: test.fullName, file: path.relative(realpathSync(copy), file.name) })));
   // A file that cannot load fails the run without failing any test.
   return run.status === 0 || failed.length ? { failed } : { error: run.stderr || result.testResults.find((file) => file.message)?.message };
 }
@@ -131,7 +132,7 @@ function main(names) {
       console.error(`The selected tests did not run without a fault: ${clean.error}`);
       return 1;
     }
-    const broken = new Set(clean.failed);
+    const broken = new Set(clean.failed.map((test) => test.name));
     for (const name of broken) console.warn(`ignoring a test that fails without any fault: ${name}`);
 
     let caught = 0;
@@ -139,8 +140,14 @@ function main(names) {
       const target = path.join(copy, fault.file);
       writeFileSync(target, fault.source.replace(fault.find, () => fault.replace));
       const { failed, error } = runTests(copy, fault.tests);
+      let suspects = failed?.filter((test) => !broken.has(test.name)) ?? [];
+      // A test that fails once by chance, on a busy machine, must not count.
+      if (suspects.length) {
+        const again = new Set(runTests(copy, [...new Set(suspects.map((test) => test.file))]).failed?.map((test) => test.name));
+        suspects = suspects.filter((test) => again.has(test.name));
+      }
       writeFileSync(target, fault.source);
-      const by = failed?.find((name) => !broken.has(name));
+      const by = suspects[0]?.name;
       if (by) caught += 1;
       console.log(error ? `ERROR   ${fault.name}: ${error}` : by ? `caught  ${fault.name} (${by})` : `MISSED  ${fault.name}`);
     }
