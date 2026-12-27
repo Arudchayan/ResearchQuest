@@ -130,6 +130,10 @@ test("a workspace above 5 MiB downloads in full, and its file can be imported ag
 
   await dialog.getByRole("tab", { name: "Import Data" }).click();
   await dialog.getByLabel("Select a ResearchQuest JSON backup").setInputFiles(path);
-  await expect(dialog.getByText(/255 matching-ID records will be skipped/)).toBeVisible();
+  // Projects are checked only on import, and topic connections are counted apart.
+  const { notes, papers, ideas, tasks, topics, researchGoals } = JSON.parse(saved.toString());
+  const records = [notes, papers, ideas, tasks, topics, researchGoals].flat().length;
+  expect(records).toBeGreaterThan(220);
+  await expect(dialog.getByText(`${records} matching-ID records will be skipped`)).toBeVisible();
   await expect(dialog.getByText(/too large/)).toHaveCount(0);
 });
