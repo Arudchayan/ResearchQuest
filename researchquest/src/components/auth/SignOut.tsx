@@ -119,7 +119,7 @@ export function SignOut({ userId, onStay, onCloseAutoFocus }: {
       isLoading={busy}
       onConfirm={() => void saveThenLeave(findUnsaved(), true)}
       onClose={onStay}
-      onCloseAutoFocus={onCloseAutoFocus}
+      {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
       supplementalAction={
         <Button type="button" variant="outline" className="w-full" disabled={busy} onClick={() => { setBusy(true); void signOutOfWorkspace(userId); }}>
           Sign out without saving

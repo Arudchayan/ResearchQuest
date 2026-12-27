@@ -44,19 +44,26 @@ export class RestoreFailure extends Error {
 }
 
 const TIMED_OUT = "57014";
+/** What the server says it did, unchecked. */
+interface Receipt {
+  readonly imported?: unknown;
+  readonly skipped?: unknown;
+  readonly notRestored?: unknown;
+  readonly tables?: Readonly<Record<string, Receipt>>;
+}
+
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
 
-function readReceipt(plan: RestorePlan, receipt: Record<string, unknown> | null): RestoredPart {
+function readReceipt(plan: RestorePlan, receipt: Receipt | null): RestoredPart {
   const { imported, skipped, notRestored = 0 } = receipt ?? {};
   const expected = Object.values(plan).reduce((sum, rows) => sum + rows.length, 0);
   if (!isCount(imported) || !isCount(skipped) || !isCount(notRestored) || imported + skipped + notRestored !== expected) {
     throw new RestoreFailure("unconfirmed", "The server did not return the number of restored records.");
   }
-  const perTable = receipt?.tables as Record<string, Record<string, unknown>> | undefined;
   return {
     imported, skipped, notRestored,
     tables: Object.fromEntries(Object.entries(plan).flatMap(([table, rows]) => {
-      const entry = rows.length ? perTable?.[table] : undefined;
+      const entry = rows.length ? receipt?.tables?.[table] : undefined;
       return entry ? [[table, {
         added: Number(entry.imported), alreadyPresent: Number(entry.skipped),
         ...(entry.notRestored ? { notRestored: Number(entry.notRestored) } : {}),
@@ -90,7 +97,7 @@ export async function restoreWorkspace(plan: RestorePlan, onStored: (part: Resto
     if (error) {
       throw new RestoreFailure(/^((22|23|42|P0)[0-9A-Z]{3}|57014)$/.test(error.code) ? "rolled-back" : "unconfirmed", error.message);
     }
-    onStored(readReceipt(part, data as Record<string, unknown> | null));
+    onStored(readReceipt(part, data as Receipt | null));
   }
   return true;
 }

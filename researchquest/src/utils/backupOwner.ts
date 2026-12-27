@@ -1,7 +1,11 @@
 import { backupTables } from "./backupCollections";
 import { md5 } from "./md5";
 
-type Row = Record<string, unknown>;
+interface Row {
+  readonly [column: string]: unknown;
+  readonly id?: unknown;
+  readonly user_id?: unknown;
+}
 
 /** Projects and Milestones keep their IDs here: their restore function maps them. */
 const RESTORED_WITH_OWN_IDS = { researchProjects: "rq-project", researchMilestones: "rq-milestone" } as const;

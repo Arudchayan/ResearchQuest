@@ -6,7 +6,13 @@
  * only the user changed is kept, a field only the other side changed is left
  * alone, and a field both changed is a conflict nobody but the user can settle.
  */
-export type Fields = Record<string, unknown>;
+export interface Fields {
+  [column: string]: unknown;
+  title?: string;
+  name?: string;
+  markdown_body?: string;
+  doi?: string | null;
+}
 
 /** Lists of independent entries, where two devices adding different ones agree. */
 const SET_FIELDS = new Set([
