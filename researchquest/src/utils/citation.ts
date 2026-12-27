@@ -9,6 +9,7 @@
 import type { Paper } from "../types/database";
 import { isCjkName, surname, type AuthorName } from "./authorName";
 import { parseDate, toReference, type Reference } from "./reference";
+import { headline } from "./titleCase";
 
 export type CitationStyle = "apa" | "mla" | "chicago" | "harvard";
 
@@ -32,47 +33,65 @@ export function extractYear(date?: string | null): string {
 // Styles build one string; these mark its italics until it is split into runs.
 const ON = "\uE000";
 const OFF = "\uE001";
+/** Before a closing quotation mark, which looks like an apostrophe. */
+const CLOSE = "\uE002";
+const APOSTROPHE = "\uE003";
 
 const italic = (text: string) => text && `${ON}${text}${OFF}`;
 const join = (separator: string, ...parts: string[]) => parts.filter(Boolean).join(separator);
 /** Closes a sentence that no period, question mark or exclamation mark closes. */
 function stop(text: string, british = false): string {
-  if (/(^|[.?!][’”\uE001]*)$/.test(text)) return text;
+  if (/(?:^|[.?!])(?:\uE002[”’]|\uE001)*$/.test(text)) return text;
   // American punctuation goes inside a closing quotation mark.
-  const [closing] = british ? [""] : (/(?:”’?|‘[^’]*(’”?))\uE001?$/.exec(text) ?? [""]);
-  const at = text.length - closing.replace(/^‘[^’]*/, "").length;
+  const closing = british ? "" : /(?:\uE002[”’])*\uE001?$/.exec(text)![0];
+  const at = text.length - (closing.includes(CLOSE) ? closing.length : 0);
   return `${text.slice(0, at)}.${text.slice(at)}`;
 }
 const sentences = (...parts: string[]) => parts.filter(Boolean).map((part) => stop(part)).join(" ");
 const british = (...parts: string[]) => parts.filter(Boolean).map((part) => stop(part, true)).join(" ");
 
+const quoted = (text: string) => `“${stop(text)}${CLOSE}”`;
+
+/** Apostrophes that open or close a word: "'90s", "'68", "rock 'n' roll", "'em". */
+const settled = (text: string) =>
+  text
+    .replace(/([\p{L}\p{N}.])['‘’](?=[\p{L}\p{N}])/gu, `$1${APOSTROPHE}`)
+    .replace(/(^|[^\p{L}\p{N}])['‘’](n)['‘’](?![\p{L}\p{N}])/giu, `$1${APOSTROPHE}$2${APOSTROPHE}`)
+    .replace(/(^|[^\p{L}\p{N}])['‘’](?=(?:\d\ds?|t|em|til|tis|twas|cause)(?![\p{L}\p{N}]))/giu, `$1${APOSTROPHE}`);
+
 /**
- * Straight quotes to curly ones. Quoted words take the marks their depth asks
- * for, so a quotation inside a quoted title changes from double to single.
+ * Straight quotes to curly ones. Double quotes take the outer marks and single
+ * ones the inner. Quotations within quotations take turns, so one inside a
+ * quoted title changes from double to single.
  */
-function typeset(text: string, [outer, inner]: readonly [string, string], depth = 0): string {
-  const chars = [...text];
-  const open: string[] = [];
+function typeset(text: string, marks: readonly [string, string], depth = 0): string {
+  const chars = [...settled(text)];
   const word = (char: string | undefined) => !!char && /[\p{L}\p{N}]/u.test(char);
+  const kindOf = (char: string) => (/['‘’]/.test(char) ? "'" : /["“”]/.test(char) ? '"' : "");
+  // Where each kind of quotation can last close, so an opening mark knows it has a partner.
+  const lastClose: Record<string, number> = {};
+  chars.forEach((char, i) => {
+    if (/[‘“]/.test(char) || !chars[i - 1]?.trim()) return;
+    if (kindOf(char) !== "'" || !word(chars[i + 1])) lastClose[kindOf(char)] = i;
+  });
+  const open: string[] = [];
+  let turn = depth;
   return chars
     .map((char, i) => {
-      const single = /['‘’]/.test(char);
-      if (!single && !/["“”]/.test(char)) return char;
-      const [before, after] = [chars[i - 1], chars[i + 1]];
-      const kind = single ? "'" : '"';
-      const marks = () => ((depth + open.length) % 2 ? inner : outer);
-      if (single && (word(before) || before === ".") && word(after)) return "’";
+      const kind = kindOf(char);
+      if (!kind) return char;
+      const before = chars[i - 1];
       if (open[open.length - 1] === kind && !/[“‘]/.test(char) && before !== " ") {
         open.pop();
-        return marks()[1];
+        return CLOSE + marks[--turn % 2]![1];
       }
-      const closer = single ? /\S['’](?![\p{L}\p{N}])/u : /["”]/;
-      if (char !== "’" && char !== "”" && !word(before) && closer.test(chars.slice(i + 1).join(""))) {
-        const mark = marks()[0];
+      if (!/[’”]/.test(char) && !word(before) && (lastClose[kind] ?? 0) > i + 1) {
+        // Single quotations stay single, unless they are inside others.
+        if (!open.length) turn = depth || (kind === "'" ? 1 : 0);
         open.push(kind);
-        return mark;
+        return marks[turn++ % 2]![0];
       }
-      return single ? "’" : char;
+      return kind === "'" ? APOSTROPHE : char;
     })
     .join("");
 }
@@ -83,17 +102,24 @@ const UK = ["‘’", "“”"] as const;
 const MONTHS = "January February March April May June July August September October November December".split(" ");
 const MLA_MONTHS = "Jan. Feb. Mar. Apr. May June July Aug. Sept. Oct. Nov. Dec.".split(" ");
 
-/** "J.R.R.", and the "JRR" of PubMed files, to "J. R. R."; full names stay. */
-const spaced = (given: string) =>
-  given
-    .replace(/^\p{Lu}{2,3}$/u, (letters) => [...letters].join(" "))
+/**
+ * "JA" and "JRR" are how PubMed writes initials. "ANN" is a name in capitals,
+ * and so is "LI" where the surname is in capitals too.
+ */
+const runTogether = ({ given, family }: AuthorName) =>
+  /^\p{Lu}{2,3}$/u.test(given) &&
+  (!/[AEIOUY]/.test(given.normalize("NFD")) || (given.length < 3 && /\p{Ll}/u.test(family)));
+
+/** "J.R.R." and "JRR" to "J. R. R."; full names stay. */
+const spaced = (name: AuthorName) =>
+  (runTogether(name) ? [...name.given].join(" ") : name.given)
     .replace(/\.(?=[^\s-])/g, ". ")
     .replace(/(^|[\s-])(\p{Lu})(?=[\s-]|$)/gu, "$1$2.");
 
 /** "Jean-Paul R." to "J.-P. R."; "ibn" and abbreviations such as "Md." stay. */
-function initials(given: string, gap: string): string {
-  if (!given) return "";
-  const words = spaced(given).split(" ");
+function initials(name: AuthorName, gap: string): string {
+  if (!name.given) return "";
+  const words = spaced(name).split(" ");
   const named = words.some((word) => /^\P{Ll}/u.test(word));
   return words
     .map((word) => {
@@ -115,7 +141,7 @@ function inverted(name: AuthorName, given: string, demote = false): string {
 
 function straight(name: AuthorName): string {
   if (isCjkName(name)) return name.family + name.given;
-  return join(" ", spaced(name.given), surname(name), name.suffix);
+  return join(" ", spaced(name), surname(name), name.suffix);
 }
 
 /** "3-4" and "3–4" both print with an en dash; "RM-3420-PR" keeps its hyphens. */
@@ -132,9 +158,8 @@ function pageRange(pages: string, style: "full" | "mla" | "chicago"): string {
     (_, prefix: string, first: string, lastPrefix: string, given: string) => {
       const last = given.length < first.length ? first.slice(0, first.length - given.length) + given : given;
       const same = prefix === lastPrefix || !lastPrefix;
-      if (style === "full" || !same || last.length !== first.length) {
-        return `${prefix}${first}–${same ? prefix : lastPrefix}${last}`;
-      }
+      if (style === "full" || !same) return `${prefix}${first}–${same ? prefix : lastPrefix}${last}`;
+      if (last.length !== first.length) return `${prefix}${first}–${last}`;
       let shared = 0;
       while (shared < last.length - 1 && first[shared] === last[shared]) shared++;
       let short = last.slice(shared);
@@ -163,11 +188,12 @@ interface Parts extends Reference {
   link: string;
 }
 
-function parts(reference: Reference, quotes: readonly [string, string]): Parts {
+function parts(reference: Reference, quotes: readonly [string, string], capitals = false): Parts {
   const { type, venue, publisher } = reference;
   const contained = /article|chapter/.test(type);
   const inSeries = type === "book" || (type === "report" && !!publisher);
   const tidy = (text: string) => typeset(text, quotes);
+  const named = (text: string) => (capitals ? headline(tidy(text)) : tidy(text));
   const own = type === "dissertation" || type === "report" ? publisher || venue : venue || publisher;
   return {
     ...reference,
@@ -177,8 +203,8 @@ function parts(reference: Reference, quotes: readonly [string, string]): Parts {
       given: name.given.replace(/'/g, "’"),
       particle: name.particle.replace(/'/g, "’"),
     })),
-    container: contained ? tidy(venue) : "",
-    series: inSeries ? tidy(venue) : "",
+    container: contained ? named(venue) : "",
+    series: inSeries ? named(venue) : "",
     source: tidy(contained || inSeries ? publisher : own),
     link: link(reference),
   };
@@ -194,7 +220,7 @@ const isStandalone = ({ type }: Parts) => /^(?:book|report|dissertation)$/.test(
 const isLoose = ({ type, container }: Parts) => /journal|chapter/.test(type) && !container;
 
 function apaAuthors({ authors, moreAuthors }: Parts): string {
-  const names = authors.map((name) => inverted(name, initials(name.given, " ")));
+  const names = authors.map((name) => inverted(name, initials(name, " ")));
   const last = names[names.length - 1] ?? "";
   if (moreAuthors) return join(", ", ...names.slice(0, 19), names.length ? "et al." : "");
   if (names.length > 20) return `${names.slice(0, 19).join(", ")}, … ${last}`;
@@ -260,9 +286,9 @@ function mlaDate({ type, date }: Parts): string {
 }
 
 function mla(reference: Reference): string {
-  const r = parts(reference, US);
+  const r = parts(reference, US, true);
   const [first, second] = r.authors;
-  const lead = first ? inverted(first, spaced(first.given)) : "";
+  const lead = first ? inverted(first, spaced(first)) : "";
   const others = r.moreAuthors || r.authors.length > 2 ? "et al." : second ? `and ${straight(second)}` : "";
 
   const date = mlaDate(r);
@@ -281,14 +307,14 @@ function mla(reference: Reference): string {
   }[r.type];
   return sentences(
     join(", ", lead, others),
-    isStandalone(r) || isLoose(r) ? italic(typeset(r.title, US)) : `“${stop(typeset(r.title, US, 1))}”`,
+    isStandalone(r) || isLoose(r) ? italic(headline(typeset(r.title, US))) : quoted(headline(typeset(r.title, US, 1))),
     join(", ", ...facts, r.link),
     r.type === "dissertation" ? r.source : r.series,
   );
 }
 
 function chicagoAuthors({ authors, moreAuthors }: Parts): string {
-  const names = authors.map((name, i) => (i ? straight(name) : inverted(name, spaced(name.given), true)));
+  const names = authors.map((name, i) => (i ? straight(name) : inverted(name, spaced(name), true)));
   if (moreAuthors || names.length > 10) return join(", ", ...names.slice(0, 7), names.length ? "et al." : "");
   return join(", and ", names.slice(0, -1).join(", "), names[names.length - 1] ?? "");
 }
@@ -328,14 +354,14 @@ function chicagoSource(r: Parts): string[] {
 }
 
 function chicago(reference: Reference): string {
-  const r = parts(reference, US);
+  const r = parts(reference, US, true);
   const whole = (isStandalone(r) && r.type !== "dissertation") || isLoose(r);
-  const title = whole ? italic(typeset(r.title, US)) : `“${stop(typeset(r.title, US, 1))}”`;
+  const title = whole ? italic(headline(typeset(r.title, US))) : quoted(headline(typeset(r.title, US, 1)));
   return sentences(chicagoAuthors(r), title, ...chicagoSource(r), r.link);
 }
 
 function harvardAuthors({ authors, moreAuthors }: Parts): string {
-  const names = authors.map((name) => inverted(name, initials(name.given, "")));
+  const names = authors.map((name) => inverted(name, initials(name, "")));
   if (names.length && (moreAuthors || names.length > 3)) return `${names[0]} ${italic("et al.")}`;
   return join(" and ", names.slice(0, -1).join(", "), names[names.length - 1] ?? "");
 }
@@ -424,6 +450,8 @@ const FORMATTERS = { apa, mla, chicago, harvard };
  */
 export function citationRuns(paper: Paper, style: CitationStyle, letter = ""): CitationRun[] {
   return FORMATTERS[style](toReference(paper), letter)
+    .replace(/\uE002/g, "")
+    .replace(/\uE003/g, "’")
     .split(ON)
     .flatMap((piece, i) => {
       const [text = "", rest = ""] = i ? piece.split(OFF) : ["", piece];

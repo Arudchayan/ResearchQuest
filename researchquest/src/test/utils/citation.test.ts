@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import oracle from "../fixtures/citations.json";
+import { scannedText } from "../helpers/scannedText";
 import { parseAuthorName, type AuthorName } from "../../utils/authorName";
 import {
   citationRuns,
@@ -41,7 +42,7 @@ describe("citations against the official CSL styles", () => {
     const reasons = Object.keys(oracle.about.reasons);
     for (const work of works) {
       for (const [style, { text, reason }] of Object.entries(work.ours ?? {})) {
-        expect(reasons).toContain(reason);
+        expect(reasons).toEqual(expect.arrayContaining(reason.split(" ")));
         expect(text).not.toBe(work.csl[style as CitationStyle]);
       }
     }
@@ -86,6 +87,62 @@ describe("citations against the official CSL styles", () => {
         (oracle.list.ours.find((ours) => ours.style === style && ours.at === i)?.text ?? line).replace(/<\/?i>/g, "*"),
       ),
     );
+  });
+});
+
+describe("quotation marks and apostrophes", () => {
+  const titled = (title: string) =>
+    saved({ title, authors: [], work_type: "journal-article", venue: "Pop", volume: "9", publication_date: "2003" });
+
+  it.each([
+    ["After '68: rock 'n' roll and the '90s", "After ’68: Rock ’n’ Roll and the ’90s"],
+    ["'Tis the season for the authors' 5' ends", "’Tis the Season for the Authors’ 5’ Ends"],
+    ["The physics of 't Hooft and 'em all", "The Physics of ’t Hooft and ’Em All"],
+    ["The end of 'history'", "The End of ‘History.’"],
+    ["The heart of the lovers’", "The Heart of the Lovers’."],
+    ["The \"last\" word of 'the '90s'", "The ‘Last’ Word of ‘the ’90s.’"],
+  ])("prints %s", (title, printed) => {
+    const quoted = /[.]’?$/.test(printed) ? printed : `${printed}.`;
+    expect(citationText(titled(title), "mla")).toBe(`“${quoted}” Pop, vol. 9, 2003.`);
+  });
+
+  it("uses the other marks in Harvard", () => {
+    expect(citationText(titled('After \'68: the "end" of rock \'n\' roll'), "harvard")).toBe(
+      "Pop (2003) ‘After ’68: the “end” of rock ’n’ roll’, 9.",
+    );
+  });
+
+  it("reads a long title in time that grows with its length", () => {
+    const scan = (n: number) => scannedText(() => citationText(titled("'a \"b ".repeat(n)), "mla"));
+    expect(scan(2_000)).toBeLessThan(scan(1_000) * 2.5);
+  });
+});
+
+describe("initials", () => {
+  const by = (author: string) => citationText(saved({ title: "Work", authors: [author], work_type: "book" }), "apa");
+
+  it.each([
+    ["Smith, JA", "Smith, J. A."],
+    ["Smith, JRR", "Smith, J. R. R."],
+    ["Smith, ANN", "Smith, A."],
+    ["SMITH, ANN", "SMITH, A."],
+    ["WANG, LI", "WANG, L."],
+    ["Smith, J.R.R.", "Smith, J. R. R."],
+    ["Smith, Jean-Paul R.", "Smith, J.-P. R."],
+  ])("reads %s as %s", (author, printed) => {
+    expect(by(author)).toBe(`${printed} (n.d.). Work.`);
+  });
+});
+
+describe("page ranges", () => {
+  it.each([
+    ["S1-S12", "S1–S12", "S1–12"],
+    ["100-104", "100–104", "100–04"],
+    ["1003--1015", "1003–1015", "1003–15"],
+  ])("prints %s", (pages, full, short) => {
+    const work = saved({ title: "Work", authors: [], work_type: "journal-article", venue: "Pop", volume: "9", pages });
+    expect(citationText(work, "apa")).toBe(`Work. (n.d.). Pop, 9, ${full}.`);
+    expect(citationText(work, "mla")).toBe(`“Work.” Pop, vol. 9, pp. ${short}.`);
   });
 });
 
