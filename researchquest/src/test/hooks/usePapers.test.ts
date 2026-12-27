@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { usePapers } from "../../hooks/usePapers";
 import { useDataSync } from "../../hooks/useDataSync";
+import { createDatabase, installDatabase, REJECTED } from "../mocks/database";
 import { mockSupabaseClient, mockPaper } from "../mocks/supabase";
 import type { Paper } from "../../types/database";
 import { useAppStore } from "../../store/appStore";
@@ -184,82 +185,34 @@ describe("usePapers Hook", () => {
   });
 
   describe("Update Paper", () => {
+    const stored: Paper = { ...mockPaper, user_id: "test-user-id", status: "To Read" };
+
     it("should update paper status successfully", async () => {
-      const initialPaper: Paper = { ...mockPaper, status: "To Read" };
-      // Initialize store
-      useAppStore.setState({ papers: [initialPaper] });
-
-      mockSupabaseClient.from.mockImplementation(() =>
-        createMockBuilder({
-          update: vi.fn().mockReturnValue(
-            createMockBuilder({
-              eq: vi.fn().mockReturnValue(
-                createMockBuilder({
-                  select: vi.fn().mockReturnValue(
-                    createMockBuilder({
-                      single: vi.fn().mockImplementation(() => {
-                        const updated = { ...initialPaper, status: "Read" };
-                        return Promise.resolve({ data: updated, error: null });
-                      }),
-                    }),
-                  ),
-                }),
-              ),
-            }),
-          ),
-        }),
-      );
-
+      useAppStore.setState({ papers: [stored] });
+      const database = createDatabase({ papers: [stored] });
+      installDatabase(database, "test-user-id");
       const { result } = renderHook(() => usePapers("test-user-id"));
 
       await act(async () => {
-        await result.current.updatePaper(mockPaper.id, { status: "Read" });
+        await result.current.updatePaper(stored.id, { status: "Read" });
       });
 
-      await waitFor(() => {
-        const updated = result.current.papers.find(
-          (p) => p.id === mockPaper.id,
-        );
-        expect(updated?.status).toBe("Read");
-      });
+      expect(result.current.papers[0]?.status).toBe("Read");
+      expect(database.row("papers", stored.id)?.status).toBe("Read");
     });
 
     it("should handle update errors and revert optimistic update", async () => {
-      const initialPaper: Paper = { ...mockPaper, status: "To Read" };
-      useAppStore.setState({ papers: [initialPaper] });
-
-      // Force a failure
-      mockSupabaseClient.from.mockImplementation(() =>
-        createMockBuilder({
-          update: vi.fn().mockReturnValue(
-            createMockBuilder({
-              eq: vi.fn().mockReturnValue(
-                createMockBuilder({
-                  select: vi.fn().mockReturnValue(
-                    createMockBuilder({
-                      single: vi
-                        .fn()
-                        .mockResolvedValue({
-                          error: { message: "Update failed" },
-                        }),
-                    }),
-                  ),
-                }),
-              ),
-            }),
-          ),
-        }),
-      );
-
+      useAppStore.setState({ papers: [stored] });
+      const database = createDatabase({ papers: [stored] });
+      installDatabase(database, "test-user-id");
+      database.intercept = ({ kind }) => (kind === "update" ? REJECTED : undefined);
       const { result } = renderHook(() => usePapers("test-user-id"));
 
-      const success = await result.current.updatePaper(mockPaper.id, {
-        status: "Read",
-      });
+      let success = true;
+      await act(async () => { success = await result.current.updatePaper(stored.id, { status: "Read" }); });
 
       expect(success).toBe(false);
-      // Should revert to original status
-      expect(result.current.papers[0].status).toBe("To Read");
+      expect(result.current.papers[0]?.status).toBe("To Read");
     });
   });
 
@@ -288,12 +241,7 @@ describe("usePapers Hook", () => {
 
       // Create a builder that resolves to an error
       const errorBuilder = createMockBuilder({
-        then: ((onFulfilled?: (value: any) => any) => {
-          return Promise.resolve({
-            data: null,
-            error: { message: "Delete failed" },
-          }).then(onFulfilled);
-        }) as any,
+        maybeSingle: vi.fn().mockResolvedValue({ data: null, error: { message: "Delete failed" } }),
       });
 
       mockSupabaseClient.from.mockImplementation(() =>

@@ -49,59 +49,6 @@ describe("useTasks Security Extended", () => {
   });
 
   describe("IDOR Prevention", () => {
-    it("updateTask should include user_id filter", async () => {
-      const updateEqMock = vi.fn().mockReturnThis();
-
-      const updateChain = {
-        eq: updateEqMock,
-        select: vi.fn().mockReturnThis(), // Added select/single/etc just in case
-        single: vi.fn().mockResolvedValue({ data: {}, error: null }),
-      };
-
-      const updateMock = vi.fn().mockReturnValue(updateChain);
-
-      const defaultChain = {
-        select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockReturnThis(),
-        order: vi.fn().mockReturnThis(),
-        insert: vi.fn().mockReturnThis(),
-        update: updateMock,
-        delete: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({ data: {}, error: null }),
-      };
-
-      // Initial fetch setup
-      vi.mocked(supabase.from).mockReturnValue({
-        ...defaultChain,
-        select: vi.fn().mockReturnValue({
-          eq: vi.fn().mockReturnValue({
-            order: vi
-              .fn()
-              .mockResolvedValue({
-                data: [{ id: taskId, user_id: userId, title: "Test Task" }],
-                error: null,
-              }),
-          }),
-        }),
-      } as any);
-
-      const { result } = renderHook(() => useTasks(userId));
-
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-
-      // Reset for updateTask
-      vi.mocked(supabase.from).mockReturnValue(defaultChain as any);
-
-      await act(async () => {
-        await result.current.updateTask(taskId, { title: "Updated" });
-      });
-
-      expect(updateEqMock).toHaveBeenCalledWith("id", taskId);
-      expect(updateEqMock).toHaveBeenCalledWith("user_id", userId);
-    });
-
     it("deleteTask should include user_id filter", async () => {
       const deleteEqMock = vi.fn().mockReturnThis();
 

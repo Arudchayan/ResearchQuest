@@ -12,6 +12,9 @@ import { describeReadFailure } from "../lib/readFailure";
 import { awardXP, XP_REWARDS } from "../utils/gamification";
 import { todayKey } from "../utils/time";
 import { isLiveQuest as isLive, useQuestFailures } from "../lib/topicQuests";
+import { cancelSaves, saveRow, type SettledSave } from "../lib/rowSaves";
+import { TOPICS } from "../lib/rowTables";
+import { recordBackupChange } from "../store/backupStore";
 import { useLocalDayKey } from "./useLocalDayKey";
 import type {
   TopicWithCounts,
@@ -21,6 +24,7 @@ import type {
 import { useShallow } from "zustand/react/shallow";
 import type { TopicLookup } from "../components/topics/useTopicRoute";
 import { isMissingColumn, isTopicKind, useTopicKindStore, type TopicKind } from "../store/topicKindStore";
+import { onAccountChange, sameAccount } from "../lib/accountState";
 
 interface TopicRow extends TopicWithCounts {
   topic_notes?: { count: number | null }[];
@@ -68,6 +72,12 @@ const questListeners = new Set<(quest: TopicQuestWithTopic) => void>();
 function exclusively(name: string, run: () => Promise<void>): Promise<void> {
   return navigator.locks ? navigator.locks.request(name, run) : run();
 }
+
+onAccountChange(() => {
+  globalLinkCache.clear();
+  fetchedUsers.clear();
+  questInsertsInFlight.clear();
+});
 
 export function resetTopicsCache() {
   fetchedUsers.clear();
@@ -318,12 +328,14 @@ export function useTopics(
     async (topicId: string): Promise<TopicLookup | undefined> => {
       if (!userId) return;
 
+      const isSameAccount = sameAccount();
       const { data, error: fetchError } = await supabase
         .from("topics")
         .select(TOPIC_SELECT)
         .eq("user_id", userId)
         .eq("id", topicId)
         .maybeSingle();
+      if (!isSameAccount()) return;
 
       if (fetchError) {
         logger.error(
@@ -500,11 +512,13 @@ export function useTopics(
       const insert = (row: Record<string, unknown>) =>
         supabase.from("topics").insert(row).select("*").single();
       const { kind } = topicData;
+      const isSameAccount = sameAccount();
       let { data, error: insertError } = await insert(kind ? { ...payload, kind } : payload);
       if (kind && isMissingColumn(insertError)) {
         ({ data, error: insertError } = await insert(payload));
         if (data) useTopicKindStore.getState().setKind(data.id, kind);
       }
+      if (!isSameAccount()) return null;
 
       if (insertError) {
         logger.error(
@@ -652,41 +666,35 @@ export function useTopics(
         return false;
       }
 
-      const payload: Record<string, unknown> = {};
-      if (typeof updates.name === "string") {
-        payload["name"] = updates.name.trim();
+      const changes: Partial<TopicWithCounts> = {
+        ...(typeof updates.name === "string" ? { name: updates.name.trim() } : {}),
+        // Cleared text is stored as null, like every other blank field.
+        ...(typeof updates.description === "string" ? { description: updates.description.trim() || (null as never) } : {}),
+        ...(updates.kind ? { kind: updates.kind } : {}),
+      };
+      const finish = async (outcome: SettledSave<TopicWithCounts>) => {
+        if (outcome.status === "missing") {
+          toast.error("This topic no longer exists. It may have been deleted in another tab or device.");
+        }
+        if (outcome.status === "failed") {
+          logger.error("Failed to update topic:", outcome.error.message || "Unknown error");
+          toast.error(outcome.error.message || "The topic was not saved. Please try again.");
+        }
+        if (outcome.status !== "saved") return;
+        recordBackupChange(userId);
+        await incrementQuestProgress(topicId);
+        await awardXP(userId, XP_REWARDS.UPDATE_TOPIC, "update_topic");
+        toast.success("Topic updated");
+      };
+      const outcome = await saveRow(TOPICS, { id: topicId, userId, changes });
+      if (outcome.status === "waiting") {
+        void outcome.settled.then((late) => (late.status === "saved" ? finish(late) : undefined));
+        return true;
       }
-      if (typeof updates.description === "string") {
-        payload["description"] = updates.description.trim() || null;
-      }
-
-      const update = () =>
-        supabase.from("topics").update(payload).eq("id", topicId).eq("user_id", userId);
-      if (updates.kind) payload["kind"] = updates.kind;
-      let { error: updateError } = await update();
-      if (updates.kind && isMissingColumn(updateError)) {
-        // Before the column exists the kind stays on this device, as before.
-        useTopicKindStore.getState().setKind(topicId, updates.kind);
-        delete payload["kind"];
-        updateError = Object.keys(payload).length > 0 ? (await update()).error : null;
-      }
-
-      if (updateError) {
-        logger.error(
-          "Failed to update topic:",
-          updateError.message || "Unknown error",
-        );
-        toast.error(updateError.message);
-        return false;
-      }
-
-      await fetchTopicById(topicId);
-      await incrementQuestProgress(topicId);
-      await awardXP(userId, XP_REWARDS.UPDATE_TOPIC, "update_topic");
-      toast.success("Topic updated");
-      return true;
+      await finish(outcome);
+      return outcome.status === "saved";
     },
-    [fetchTopicById, incrementQuestProgress, userId],
+    [incrementQuestProgress, userId],
   );
 
   const deleteTopic = useCallback(
@@ -711,6 +719,7 @@ export function useTopics(
         return false;
       }
 
+      cancelSaves("topics", topicId);
       removeTopic(topicId);
       notifyTopicLinksChanged();
 

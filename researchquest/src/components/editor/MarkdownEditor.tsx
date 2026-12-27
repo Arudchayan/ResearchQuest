@@ -7,6 +7,8 @@ import { TopicReturn } from "../topics/TopicReturn";
 import { TopicSelector } from "../topics/TopicSelector";
 import { NOTE_BODY_MAX_LENGTH } from "../../hooks/useNotes";
 import { persistedNoteTitle } from "../../utils/text";
+import type { NoteText } from "../../utils/noteDraft";
+import type { Note } from "../../types/database";
 
 // Hooks
 import { useMarkdownEditor, type DisplaySaveState } from "./hooks/useMarkdownEditor";
@@ -17,6 +19,7 @@ import { useNoteDraft } from "./hooks/useNoteDraft";
 import { useEditorTools } from "./hooks/useEditorTools";
 import { useCitationInsert } from "./hooks/useCitationInsert";
 import { useNoteReader } from "./hooks/useNoteReader";
+import { useIsNoteWaiting, useNoteClash } from "./hooks/useNoteSave";
 
 // Sub-components
 import { EditorHeader } from "./sub-components/EditorHeader";
@@ -25,6 +28,7 @@ import { ConflictNotice, DraftNotice } from "./sub-components/EditorNotices";
 import { EditorFooter } from "./sub-components/EditorFooter";
 import { LinkDialog } from "./sub-components/LinkDialog";
 import EditorContent from "./sub-components/EditorContent";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { LinkedPapers } from "./sub-components/LinkedPapers";
 import { jumpToLine } from "./sub-components/SectionLinks";
 import { NoteReadView } from "./sub-components/NoteReadView";
@@ -56,7 +60,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
     effectiveTheme,
     isZenMode,
     toggleZenMode,
-    updateNote,
+    saveNote: storeNote,
     setPaperLinked,
     createNote,
     userId,
@@ -78,15 +82,21 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
       persistedNoteTitle(title, content) !== (selectedNote.title ?? ""));
   const dirtyRef = useRef(false);
   dirtyRef.current = isDirty;
-  const { pendingDraft, restoreDraft, discardDraft, draftToken } = useNoteDraft({ userId, selectedNote, title, content, isDirty, setContent, setTitle });
-  const { handleCopyMarkdown, handleCopyRichText, handleExport, handlePrint, saveNote, conflict, resolveConflict } = useEditorActions({ content, title, selectedNote, userId, draftToken, updateNote, setSaveState, pendingClips, setContent, setTitle, createNote });
+  const baseRef = useRef<NoteText>({ content: selectedNote?.markdown_body ?? "", title: selectedNote?.title ?? "" });
+  const clash = useNoteClash(selectedNote?.id);
+  const isHeld = clash?.mine.markdown_body === content && clash.mine.title === title;
+  const { pendingDraft, restoreDraft, discardDraft, draftToken } = useNoteDraft({ userId, baseRef, isHeld, selectedNote, title, content, isDirty, setContent, setTitle });
+  const { handleCopyMarkdown, handleCopyRichText, handleExport, handlePrint, saveNote, resolveConflict } = useEditorActions({ content, title, selectedNote, userId, baseRef, draftToken, saveNote: storeNote, setSaveState, pendingClips, setContent, setTitle, createNote });
   const saveNoteRef = useRef(saveNote);
   saveNoteRef.current = saveNote;
 
   // A changed draft is pending until an acknowledged write matches it; a
   // failed write stays an error until the next attempt starts.
   const isOverLimit = content.length > NOTE_BODY_MAX_LENGTH;
-  const displayedSaveState: DisplaySaveState = conflict ? "conflict" : isOverLimit ? "too-long" : saveState === "error" ? "error" : isDirty ? "pending" : saveState;
+  const isWaiting = useIsNoteWaiting(selectedNote?.id);
+  const displayedSaveState: DisplaySaveState = clash ? "conflict" : isOverLimit ? "too-long" : isWaiting ? "waiting" : saveState === "error" ? "error" : isDirty ? "pending" : saveState;
+
+  useUnsavedForm(isDirty && !clash ? { label: "note", save: async () => saveNoteRef.current(), autosaves: true } : null);
 
   // Auto-save on a note-id key, not selectedNote object identity. Skips clean
   // drafts; the unmount flush below covers in-app note switches (the view
@@ -169,8 +179,8 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
     <div className="flex h-full min-h-0 flex-col bg-bg-base" onKeyDown={handleEditorKeyDown}>
        <EditorHeader title={title} setTitle={setTitle} saveState={displayedSaveState} onSaveNow={handleSaveNow} {...(onBackToList ? { onBackToList } : {})} />
       <TopicReturn view="notes" itemId={selectedNote.id} />
-      {pendingDraft && <DraftNotice onRestore={restoreDraft} onDiscard={discardDraft} />}
-      {conflict && <ConflictNotice onResolve={(choice) => void resolveConflict(choice)} />}
+      {pendingDraft && <DraftNotice savedAt={pendingDraft.savedAt} onRestore={restoreDraft} onDiscard={discardDraft} />}
+      {clash && <ConflictNotice theirs={clash.theirs as Note | null} onResolve={(choice) => void resolveConflict(choice)} />}
 
       <EditorToolbar
         applyFormatting={applyFormatting}

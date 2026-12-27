@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { supabase } from "../lib/supabase";
 import {
   cacheKeyForList,
@@ -24,12 +24,8 @@ import type { Note, Paper, Idea, Task } from "../types/database";
 const LIBRARY_RESOURCES = ["notes", "papers", "ideas", "tasks"] as const;
 type LibraryResource = (typeof LIBRARY_RESOURCES)[number];
 
-/** Whose reads the shell's sync status describes; outlives a signed-out unmount. */
-let statusOwner: string | undefined;
-
 /** Owns the library lists, their realtime subscriptions, and today's aggregates. */
 export function useDataSync(userId: string | undefined) {
-  const previousOwner = useRef<string | undefined>(undefined);
   useEffect(() => {
     const {
       setNotes,
@@ -51,8 +47,6 @@ export function useDataSync(userId: string | undefined) {
 
     const { resetPages } = useLibraryPagingStore.getState();
     resetPages();
-    const changedOwner = previousOwner.current !== undefined && previousOwner.current !== userId;
-    previousOwner.current = userId;
     const clearWorkspace = () => {
       useLibraryStore.setState({
         notes: [], papers: [], ideas: [],
@@ -65,11 +59,8 @@ export function useDataSync(userId: string | undefined) {
       clearDataSyncErrors();
       useActivityStore.setState({ snapshot: null });
     };
-    // Another account's successful reads must not count as this one's snapshot.
-    if (statusOwner !== userId) clearDataSyncErrors();
-    statusOwner = userId;
-    if (!userId || changedOwner || isKnownDeletedAccount(userId)) clearWorkspace();
-    if (!userId || isKnownDeletedAccount(userId)) return;
+    if (!userId) return;
+    if (isKnownDeletedAccount(userId)) return clearWorkspace();
     useActivityStore.setState({ snapshot: null });
     const isActive = () => !closed && !isKnownDeletedAccount(userId);
     const unsubscribeDeletion = subscribeDeletedAccounts((deletedId) => {

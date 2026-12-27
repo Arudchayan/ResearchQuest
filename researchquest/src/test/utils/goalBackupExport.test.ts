@@ -16,7 +16,7 @@ it("does not download after a later-page goal read fails", async () => {
   from.mockImplementation((table) => ({ select: () => ({
     eq: () => table === "research_goals"
       ? { order: () => ({ range }) }
-      : Promise.resolve({ data: [], error: null }),
+      : { order: () => ({ range: async () => ({ data: [], count: 0, error: null }) }) },
   }) }));
   const create = vi.spyOn(URL, "createObjectURL");
   await expect(exportData({ ...input, includeResearchGoals: true })).rejects.toThrow("complete backup of research_goals");
@@ -25,7 +25,7 @@ it("does not download after a later-page goal read fails", async () => {
 });
 
 it("does not read goals for an explicitly excluded collection", async () => {
-  from.mockReturnValue({ select: () => ({ eq: async () => ({ data: [], error: null }) }) });
+  from.mockReturnValue({ select: () => ({ eq: () => ({ order: () => ({ range: async () => ({ data: [], count: 0, error: null }) }) }) }) });
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:goal-excluded");
   await exportData({ ...input, includeResearchGoals: false });

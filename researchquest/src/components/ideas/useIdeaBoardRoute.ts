@@ -6,9 +6,11 @@ import { useAppStore } from "../../store/appStore";
 import { dropIdeaEdit, heldIdeaEdit, ideaEditKey } from "./ideaEditGuard";
 import type { IdeaSortOption } from "./ideaBoardData";
 import type { IdeaBoardView } from "./IdeaBoardViews";
+import { onAccountChange } from "../../lib/accountState";
 
 /** The filters and view each account last used, for the way back to the board. */
 export const ideaBoardPlaces = new Map<string | undefined, IdeaBoardPlace>();
+onAccountChange(() => ideaBoardPlaces.clear());
 
 interface IdeaBoardPlace {
   searchQuery: string;

@@ -34,6 +34,9 @@ import { PaperBibliographicDetails } from "../papers/PaperBibliographicDetails";
 import { PaperRefreshButton } from "../papers/PaperRefreshButton";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../ui/tooltip";
 import { usePaperLinkedNote } from "../../hooks/usePaperLinkedNote";
+import type { usePapers } from "../../hooks/usePapers";
+import { isHeldBack } from "../../lib/rowSaves";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import {
   convertPapersToMarkdown,
   convertPapersToCSV,
@@ -66,7 +69,7 @@ const extraDraft = (paper: Paper): PaperExtraDraft => ({
 
 interface PaperDetailViewProps {
   paper: Paper;
-  onUpdate: (paperId: string, updates: Partial<Paper>) => Promise<boolean>;
+  onUpdate: ReturnType<typeof usePapers>["updatePaper"];
   onDelete?: (paperId: string) => Promise<boolean>;
   /** Looks a DOI up at the provider; enables "Refresh from DOI" when given. */
   onLookupDoi?: (doi: string) => Promise<CrossrefPaper | null>;
@@ -116,6 +119,8 @@ export function PaperDetailView({
     url: paper.source_url ?? "",
     extra: extraDraft(paper),
   });
+  // The stored row at that moment, so a save can tell what changed elsewhere.
+  const openedRef = useRef(paper);
   const lastPaperIdRef = useRef(paper.id);
 
   // Re-sync from the saved paper, but never clobber an in-progress draft
@@ -124,6 +129,7 @@ export function PaperDetailView({
     const idChanged = lastPaperIdRef.current !== paper.id;
     lastPaperIdRef.current = paper.id;
     if (isEditing && !idChanged) return;
+    openedRef.current = paper;
     baselineRef.current = {
       title: paper.title,
       authors: joinAuthors(paper.authors),
@@ -198,13 +204,21 @@ export function PaperDetailView({
       return;
     }
     const generation = ++editGeneration.current;
-    const success = await onUpdate(paper.id, updates);
+    const success = await onUpdate(paper.id, updates, {}, openedRef.current);
+    // An edit that clashed or has to wait is kept, and the notice above the page says so.
+    const held = isHeldBack("papers", paper.id);
     // An old acknowledgment must not dismiss a reopened or newer edit.
-    if (success && generation === editGeneration.current) {
+    if ((success || held) && generation === editGeneration.current) {
       setIsEditing(false);
-      toast.success("Paper updated successfully");
+      if (!held) toast.success("Paper updated successfully");
     }
   };
+
+  const isDirty = JSON.stringify(baselineRef.current) !== JSON.stringify({
+    title: editedTitle, authors: editedAuthors, abstract: editedAbstract, status: editedStatus,
+    doi: editedDoi, url: editedUrl, extra: editedExtra,
+  });
+  useUnsavedForm(isEditing && isDirty ? { label: `paper “${paper.title}”`, save: handleSave } : null);
 
   const handleCancel = () => {
     editGeneration.current += 1;
@@ -215,6 +229,7 @@ export function PaperDetailView({
 
   const handleStatusChange = async (status: ReadingStatus) => {
     const success = await onUpdate(paper.id, { status });
+    if (isHeldBack("papers", paper.id)) return;
     if (success) {
       toast.success(`Marked paper as ${status}`);
     } else {

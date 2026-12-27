@@ -46,15 +46,6 @@ export default defineConfig(({ mode, command }) => {
     plugins: [
       react(),
       ...(command === "build" ? [{
-        // Notes never contain SVG: raw HTML is not rendered and the sanitiser drops
-        // it. The Markdown renderer still imports every SVG attribute name.
-        name: "rq-without-svg-attributes",
-        enforce: "pre" as const,
-        resolveId: (source: string, importer?: string) =>
-          source === "./lib/svg.js" && importer?.includes("/property-information/")
-            ? path.resolve(__dirname, "./src/lib/svgAttributesUnused.ts")
-            : null,
-      }, {
         name: "rq-production-csp",
         transformIndexHtml(html: string) {
           const policy = contentSecurityPolicy(supabaseUrl, { allowLoopback: true });
@@ -73,6 +64,10 @@ export default defineConfig(({ mode, command }) => {
         "@": path.resolve(__dirname, "./src"),
         // supabase-js imports Storage unconditionally; the app never calls it.
         "@supabase/storage-js": path.resolve(__dirname, "./src/lib/storageUnavailable.ts"),
+        // Passkeys in auth-js, and SVG attributes for notes that cannot hold an
+        // SVG: imported by these paths, never reached (see the stand-in file).
+        "./lib/webauthn": path.resolve(__dirname, "./src/lib/dependencyUnused.ts"),
+        "./lib/svg.js": path.resolve(__dirname, "./src/lib/dependencyUnused.ts"),
         // @uiw/react-codemirror imports both; the note editor uses neither.
         "@codemirror/lint": path.resolve(__dirname, "./src/lib/codemirrorUnused.ts"),
         "@codemirror/theme-one-dark": path.resolve(__dirname, "./src/lib/codemirrorUnused.ts"),

@@ -602,6 +602,13 @@ function parseOrGroups(filters: string): Array<
   });
 }
 
+/**
+ * The time of an update, always later than the last one: a save names the
+ * revision it was made against, so two updates must never share one.
+ */
+const nextRevision = (row: Row) =>
+  new Date(Math.max(Date.now(), (Date.parse(String(row.updated_at)) || 0) + 1)).toISOString();
+
 class DemoQuery {
   private tableName: TableName;
   private operation: "read" | "insert" | "upsert" | "update" | "delete" = "read";
@@ -902,7 +909,7 @@ class DemoQuery {
         const now = new Date().toISOString();
         if (existing) {
           // Columns left out of the payload keep their stored values.
-          const row: Row = { ...existing, ...JSON.parse(JSON.stringify(input)), updated_at: now };
+          const row: Row = { ...existing, ...JSON.parse(JSON.stringify(input)), updated_at: nextRevision(existing) };
           next[next.indexOf(existing)] = row;
           inserted.push(row);
           events.push({ eventType: "UPDATE", new: row, old: existing });
@@ -916,7 +923,7 @@ class DemoQuery {
           created_at: input.created_at ?? now,
           // Like the database: only the UPDATE trigger stamps updated_at, so an
           // inserted row (for example a backup restore) keeps the value it carries.
-          updated_at: existing ? now : typeof input.updated_at === "string" ? input.updated_at : now,
+          updated_at: typeof input.updated_at === "string" ? input.updated_at : now,
         };
         if (next.some((other) => other.id === row.id || (pair && other.user_id === row.user_id
           && other[pair[0]] === row[pair[0]] && other[pair[1]] === row[pair[1]]))) {
@@ -950,9 +957,7 @@ class DemoQuery {
       const events: Parameters<ChannelSubscription["callback"]>[0][] = [];
       for (const row of matching) {
         const previous = { ...row };
-        const last = typeof row.updated_at === "string" ? Date.parse(row.updated_at) : NaN;
-        const now = new Date((this.tableName === "tasks" || this.tableName === "ideas") && Number.isFinite(last)
-          ? Math.max(Date.now(), last + 1) : Date.now()).toISOString();
+        const now = nextRevision(row);
         Object.entries(this.updatePatch).forEach(([column, value]) => {
           if (value !== undefined) row[column] = value;
         });
@@ -1631,7 +1636,7 @@ export const demoSupabase = {
             archived_at: has("archived_at") ? (details.archived_at || null) : (existing.archived_at ?? null),
             evidence_annotations: annotationsFor(has("evidence_annotations") ? details.evidence_annotations : existing.evidence_annotations),
             stage_history: stageHistory.slice(-100),
-            updated_at: new Date(Math.max(Date.now(), (Date.parse(String(existing.updated_at)) || 0) + 1)).toISOString(),
+            updated_at: nextRevision(existing),
           });
           emitTable("ideas", { eventType: "UPDATE", new: existing, old: previous });
           persistDemoTables();

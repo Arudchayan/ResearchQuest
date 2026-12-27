@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { onAccountChange } from "../lib/accountState";
 
 export const feedLeadDomId = (itemId: string) => `feed-lead-${itemId}`;
 
 /** Where the reader was when they left for a saved result. Survives the view remounting. */
 let leftFrom: { scope: string; itemId: string } | null = null;
+onAccountChange(() => { leftFrom = null; });
 
 /**
  * Keeps the reader's place in the inbox: returns them to the lead they opened a

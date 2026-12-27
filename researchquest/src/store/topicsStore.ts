@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { TopicWithCounts } from "../types/database";
 import { sortByUpdatedAt } from "../utils/sort";
+import { resetOnAccountChange } from "../lib/accountState";
 
 /**
  * Topics slice: the canonical topics list, owned solely by useTopics.
@@ -48,3 +49,5 @@ export const useTopicsStore = create<TopicsSlice>()((set, get) => ({
   topicsLoading: false,
   setTopicsLoading: (topicsLoading) => set({ topicsLoading }),
 }));
+
+resetOnAccountChange(useTopicsStore);

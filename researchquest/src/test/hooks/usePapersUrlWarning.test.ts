@@ -56,7 +56,8 @@ function buildPapersMock({
   });
   papersBuilder.update = vi.fn().mockImplementation((payload: unknown) => {
     capturedUpdates.push(payload);
-    return papersBuilder;
+    // An update answers with the rows it changed.
+    return { eq: function eq() { return this; }, select: async () => ({ ...singleResult, data: [singleResult.data] }) };
   });
   papersBuilder.single = vi.fn().mockResolvedValue(singleResult);
   papersBuilder.then = ((onFulfilled?: (value: any) => any) => {

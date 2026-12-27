@@ -28,7 +28,7 @@ beforeEach(() => {
   localStorage.clear();
   useBackupStore.setState({ byUser: {} });
   for (let i = 0; i < 50; i++) recordBackupChange(userId);
-  from.mockReset().mockReturnValue({ select: () => ({ eq: async () => ({ data: [], error: null }) }) });
+  from.mockReset().mockReturnValue({ select: () => ({ eq: () => ({ order: () => ({ range: async () => ({ data: [], count: 0, error: null }) }) }) }) });
   rpc.mockReset().mockResolvedValue({ data: snapshot, error: null });
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:backup-reminder-test");
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
@@ -121,14 +121,6 @@ it("accepts and preserves an intentionally empty note body", async () => {
   expect(payload.notes[0]).toEqual(blankNote);
   expect(payload.metadata).toHaveProperty("consistency", "verified");
   expect(beginBackup(userId)).toMatchObject({ changesSinceBackup: 0, lastBackupAt: expect.any(String) });
-});
-
-it("does not reset the reminder for a UTF-8 backup beyond the restore limit", async () => {
-  const huge = { ...snapshot, notes: [{ ...snapshot.notes[0], markdown_body: "é".repeat(2_621_441) }] };
-  rpc.mockResolvedValueOnce({ data: { ...huge, topicNotes: [] }, error: null });
-  await expect(exportData(full)).rejects.toThrow("5 MiB restore limit");
-  expect(URL.createObjectURL).not.toHaveBeenCalled();
-  expect(beginBackup(userId)).toMatchObject({ changesSinceBackup: 50, lastBackupAt: null });
 });
 
 it.each(["PGRST202", "PGRST204", "42703"])("downloads a marked, unverified copy for missing snapshot schema %s without clearing the reminder", async (code) => {

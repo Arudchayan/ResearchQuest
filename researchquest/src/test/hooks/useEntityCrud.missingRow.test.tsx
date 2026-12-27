@@ -4,7 +4,8 @@ import { toast } from "sonner";
 import { useNotes } from "../../hooks/useNotes";
 import { usePapers } from "../../hooks/usePapers";
 import { useAppStore } from "../../store/appStore";
-import { mockSupabaseClient } from "../mocks/supabase";
+import { resetSaves } from "../../lib/rowSaves";
+import { createDatabase, installDatabase, type Database } from "../mocks/database";
 import type { Note, Paper } from "../../types/database";
 
 vi.mock("sonner", () => ({
@@ -28,58 +29,53 @@ const paper = {
   created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z",
 } as unknown as Paper;
 
-/** An update chain whose terminal result is `result` for both await and .single(). */
-function updateChain(result: { data: unknown; error: unknown }) {
-  const update = vi.fn(() => {
-    const chain: Record<string, unknown> = {};
-    chain.eq = vi.fn(() => chain);
-    chain.select = vi.fn(() => chain);
-    chain.single = vi.fn().mockResolvedValue(result);
-    chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve);
-    return chain;
-  });
-  mockSupabaseClient.from.mockImplementation(() => ({ update }) as never);
-  return update;
-}
-
 // Regression for #1515: saving a record deleted from another connection reported success.
 describe("updates that reach no stored row", () => {
+  let database: Database;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    resetSaves();
+    database = createDatabase({ notes: [note], papers: [paper] });
+    installDatabase(database);
     useAppStore.setState({ notes: [note], papers: [paper], notesLoading: false, papersLoading: false });
   });
 
-  it("reports a failed note save and restores the snapshot when no row was affected", async () => {
-    updateChain({ data: [], error: null });
+  it("reports a failed note save and shows the stored copy when the note was deleted elsewhere", async () => {
+    database.remove("notes", "note-1");
     const { result } = renderHook(() => useNotes("user-1"));
     let ok = true;
-    await act(async () => {
-      ok = await result.current.updateNote("note-1", { title: "Edited elsewhere" });
-    });
+    await act(async () => { ok = await result.current.updateNote("note-1", { title: "Edited elsewhere" }); });
     expect(ok).toBe(false);
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("no longer exists"), undefined);
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("no longer exists"));
     expect(useAppStore.getState().notes[0]?.title).toBe("Draft");
   });
 
+  it("offers to keep the text of a note that was deleted elsewhere", async () => {
+    database.remove("notes", "note-1");
+    const { result } = renderHook(() => useNotes("user-1"));
+    const keepText = vi.fn();
+    await act(async () => { await result.current.updateNote("note-1", { markdown_body: "Mine" }, { keepText }); });
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining("no longer exists"),
+      expect.objectContaining({ duration: Infinity, action: { label: "Save as a new note", onClick: keepText } }),
+    );
+  });
+
   it("still reports success when the row was updated", async () => {
-    const update = updateChain({ data: [{ id: "note-1" }], error: null });
     const { result } = renderHook(() => useNotes("user-1"));
     let ok = false;
-    await act(async () => {
-      ok = await result.current.updateNote("note-1", { title: "Edited" });
-    });
-    expect(update).toHaveBeenCalledTimes(1);
+    await act(async () => { ok = await result.current.updateNote("note-1", { title: "Edited" }); });
+    expect(database.sent("update")).toHaveLength(1);
     expect(ok).toBe(true);
     expect(useAppStore.getState().notes[0]?.title).toBe("Edited");
   });
 
-  it("reports a failed paper save when a returning update comes back without a row", async () => {
-    updateChain({ data: null, error: null });
+  it("reports a failed paper save when the paper was deleted elsewhere", async () => {
+    database.remove("papers", "paper-1");
     const { result } = renderHook(() => usePapers("user-1"));
     let ok = true;
-    await act(async () => {
-      ok = await result.current.updatePaper("paper-1", { status: "Reading" });
-    });
+    await act(async () => { ok = await result.current.updatePaper("paper-1", { status: "Reading" }); });
     expect(ok).toBe(false);
     expect(toast.success).not.toHaveBeenCalled();
     expect(useAppStore.getState().papers[0]?.status).toBe("To Read");

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { LibraryResource } from "../lib/libraryQueries";
+import { resetOnAccountChange } from "../lib/accountState";
 
 type LibraryPageControl = {
   loadOlder: () => Promise<void>;
@@ -23,3 +24,5 @@ export const useLibraryPagingStore = create<LibraryPagingState>((set) => ({
 /** True while older rows of a list have not been loaded, so its length is not a total. */
 export const useHasOlder = (table: LibraryResource) =>
   useLibraryPagingStore((state) => state.pages[table]?.done === false);
+
+resetOnAccountChange(useLibraryPagingStore);

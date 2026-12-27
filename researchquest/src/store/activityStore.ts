@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { ActivityLog } from "../utils/activity";
+import { resetOnAccountChange } from "../lib/accountState";
 
 type ActivitySnapshot =
   | { owner: string; status: "loading" | "error"; date: Date }
@@ -9,3 +10,5 @@ type ActivitySnapshot =
 export const useActivityStore = create<{ snapshot: ActivitySnapshot | null }>(() => ({
   snapshot: null,
 }));
+
+resetOnAccountChange(useActivityStore);

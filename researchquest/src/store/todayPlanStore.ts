@@ -10,6 +10,7 @@ import type { Task } from "../types/database";
 import { completeOnboardingTip } from "./onboardingTipsStore";
 import { useShellStore } from "./shellStore";
 import { useTasksStore } from "./tasksStore";
+import { onAccountChange } from "../lib/accountState";
 
 // The pre-account plan. Also the prefix of each account's key.
 const PLAN_KEY = "researchquest-today-plan";
@@ -235,6 +236,7 @@ window.addEventListener("storage", (event) => {
     if (completedIds) useTodayPlanStore.setState({ ...plan, completedIds });
   }
 });
+onAccountChange(() => useTodayPlanStore.getState().setOwner(undefined));
 syncPlanOwner();
 
 export function isLocalDueToday(dueDate: string | undefined | null): boolean {

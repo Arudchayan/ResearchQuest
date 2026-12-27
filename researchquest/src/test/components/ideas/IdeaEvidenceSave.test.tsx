@@ -99,11 +99,10 @@ it("works the change out again when another device saves in between", async () =
       const mine = update(values);
       if (raced) return mine;
       raced = true;
-      const write = mine.maybeSingle.bind(mine);
-      vi.spyOn(mine, "maybeSingle").mockImplementation(async () => {
-        await from("ideas").update({ evidence_annotations: { "paper-a": { rationale: "Raced" } } }).eq("id", stored.id);
-        return write();
-      });
+      const write = mine.then.bind(mine);
+      vi.spyOn(mine, "then").mockImplementation((...then) => Promise.resolve(
+        from("ideas").update({ evidence_annotations: { "paper-a": { rationale: "Raced" } } }).eq("id", stored.id),
+      ).then(() => write(...then)) as never);
       return mine;
     });
     return query;
@@ -119,7 +118,7 @@ it("says so when the evidence was unlinked elsewhere, and does not link it again
   await demoSupabase.from("ideas").update({ linked_note_ids: ["note-a"] }).eq("id", stored.id);
   await annotate("note-b", "Mine");
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
-    expect.stringContaining("no longer linked to the idea"), undefined));
+    expect.stringContaining("no longer linked to the idea")));
   expect((await read()).linked_note_ids).toEqual(["note-a"]);
 });
 

@@ -55,7 +55,7 @@ function builder(table: string) {
     return replies[table]?.shift() ?? { data: kind === "item" ? null : [], error: null };
   };
   const chain: Record<string, unknown> = {};
-  for (const method of ["select", "gte", "lte", "order", "range", "limit"]) chain[method] = () => chain;
+  for (const method of ["select", "is", "gte", "lte", "order", "range", "limit"]) chain[method] = () => chain;
   chain.eq = (column: string, value: unknown) => { completedTasks ||= column === "completed" && value === true; return chain; };
   chain.or = () => { kind = "older"; return chain; };
   chain.update = () => { updating = true; return chain; };
@@ -72,7 +72,7 @@ function held() {
   return { promise, release: (result: Result) => act(async () => { release(result); await promise; }) };
 }
 
-type Channel = { event: (payload: unknown) => void; status: (status: string) => void };
+type Channel = { filter?: string; event: (payload: unknown) => void; status: (status: string) => void };
 let channels: Record<string, Channel>;
 const channel = (table: Table, user = "user-1") => channels[`${table}_realtime_sync_${user}`]!;
 const emit = (table: Table, eventType: string, value: Row, user?: string) => act(() =>
@@ -115,7 +115,7 @@ beforeEach(async () => {
     const entry: Channel = { event: () => {}, status: () => {} };
     channels[name] = entry;
     const api = {
-      on: (_type: string, _filter: unknown, handler: Channel["event"]) => { entry.event = handler; return api; },
+      on: (_type: string, { filter }: { filter: string }, handler: Channel["event"]) => { Object.assign(entry, { filter, event: handler }); return api; },
       subscribe: (status: Channel["status"]) => { entry.status = status; return api; },
       unsubscribe: () => {},
     };
@@ -224,7 +224,7 @@ describe("connection gaps (#938)", () => {
 describe("local edits", () => {
   test.each([
     ["rejected", { data: null, error: { message: "no", code: "23514" } }, "Remote edit"],
-    ["saved", ok(row("p", "2026-01-02T00:00:05+00:00", { title: "Mine" })), "Mine"],
+    ["saved", ok([row("p", "2026-01-02T00:00:05+00:00", { title: "Mine" })]), "Mine"],
   ] as const)("a refresh leaves an unsaved edit visible; once %s the newest revision shows", async (_name, result, title) => {
     await start({ papers: [row("p")] });
     const crud = renderHook(() => usePapers("user-1"));
@@ -456,4 +456,10 @@ describe("events that leave out large columns", () => {
     await emit("ideas", "UPDATE", partial(REVISION.a));
     expect(readsOf("ideas")).toEqual([]);
   });
+});
+
+test("asks the server for this account's changes only", async () => {
+  await start();
+  expect(Object.keys(channels)).toHaveLength(TABLES.length + 2);
+  expect(new Set(Object.values(channels).map(({ filter }) => filter))).toEqual(new Set(["user_id=eq.user-1"]));
 });

@@ -1,4 +1,6 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { toast } from "sonner";
 import {
   hasSupabaseConfig,
   isDemoMode,
@@ -21,15 +23,20 @@ import { AppShell } from "./components/layout/v2/AppShell";
 import { CommandPalette } from "./components/layout/CommandPalette";
 import { AppLoadingSkeleton } from "./components/ui/Skeleton";
 import { StaleBanner } from "./components/layout/StaleBanner";
+import { ViewBoundary } from "./components/ErrorBoundary";
+import { UnsavedNotice } from "./components/layout/UnsavedNotice";
 import { AlertCircle, Home } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { useTopics } from "./hooks/useTopics";
 import { useDataSync } from "./hooks/useDataSync";
 import { selectLibraryItem, type LibraryResource } from "./lib/libraryQueries";
 import { isDeletedAccount, isKnownDeletedAccount, trimListCache } from "./lib/idbCache";
-import { signOutOfWorkspace } from "./lib/signOut";
+import { SignOut } from "./components/auth/SignOut";
 import { bindFocusAccount } from "./components/focus/focusUtils";
 import { sortByUpdatedAt } from "./utils/sort";
+import { forgetAccount, onAccountChange } from "./lib/accountState";
+import { resumeKeptEdits } from "./lib/rowSaves";
+import { ROW_TABLES } from "./lib/rowTables";
 import { sortTasksByDueDate } from "./utils/taskOrder";
 import { useDocumentTitle } from "./lib/documentTitle";
 import { AuthScreen } from "./components/auth/AuthScreen";
@@ -56,6 +63,9 @@ import { prefetchPlanChunks } from "./lib/prefetchChunks";
 import { KeepAlivePanes } from "./components/layout/KeepAlivePanes";
 import { KeepAliveRecoveryContext } from "./components/layout/KeepAliveRecoveryContext";
 import { lazyWithReload } from "./lib/lazyWithReload";
+
+// Messages name records, and Undo would act on them.
+onAccountChange(() => toast.dismiss());
 
 function redirectDemoHomeIfNeeded(): boolean {
   return ensureDemoFirstRunPath(isDemoMode);
@@ -135,6 +145,7 @@ function App() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileIssue, setProfileIssue] = useState<ProfileStartupIssue | null>(null);
   const [profileAttempt, setProfileAttempt] = useState(0);
+  const [signingOut, setSigningOut] = useState(false);
   const [userId, setUserId] = useState<string | undefined>(undefined);
   const [pendingPath, setPendingPath] = useState<string | null>(null);
   const [routePathname, setRoutePathname] = useState(() =>
@@ -173,6 +184,8 @@ function App() {
 
     let disposed = false;
 
+    let lastAccount: string | undefined;
+
     // Apply an announced identity. Returns early for the same account so the
     // mounted workspace (route, drafts, open editors) is left alone; only a
     // real account change starts a fresh profile load and workspace.
@@ -182,6 +195,22 @@ function App() {
       bindFocusAccount(nextUser?.id);
       if (isSameAuthIdentity(current, nextUser)) return;
       userRef.current = nextUser;
+      if (current?.id !== nextUser?.id) {
+        // The old workspace closes first, so its editors put unsaved text away
+        // under their own account, and nothing of it is left to show the next.
+        flushSync(() => {
+          setUser(null);
+          setUserId(undefined);
+          setSigningOut(false);
+        });
+        forgetAccount();
+        // Whoever returns finds the page they left; someone else starts afresh.
+        if (nextUser && lastAccount && nextUser.id !== lastAccount) {
+          setPendingPath(null);
+          navigateToView("dashboard", "/");
+        }
+        lastAccount = nextUser?.id ?? lastAccount;
+      }
       setUser(nextUser);
       setUserId(nextUser?.id);
       if (current?.id === nextUser?.id) return; // same account, e.g. email change
@@ -401,12 +430,15 @@ function App() {
 
   if (profileIssue && !isDemoMode) {
     return (
-      <ProfileStartupScreen
-        issue={profileIssue}
-        userId={user.id}
-        onRetry={retryProfile}
-        onSignOut={() => void signOutOfWorkspace(user.id)}
-      />
+      <>
+        <ProfileStartupScreen
+          issue={profileIssue}
+          userId={user.id}
+          onRetry={retryProfile}
+          onSignOut={() => setSigningOut(true)}
+        />
+        {signingOut && <SignOut userId={user.id} onStay={() => setSigningOut(false)} />}
+      </>
     );
   }
 
@@ -483,16 +515,19 @@ function App() {
         <AppDataOwners userId={userId} currentView={currentView} pathname={routePathname} />
         <AppShell recoveringRoute={Boolean(routeError)}>
           {!routeError && <StaleBanner currentView={currentView} />}
+          <UnsavedNotice currentView={currentView} />
           <KeepAliveRecoveryContext.Provider value={Boolean(routeError)}>
             <KeepAlivePanes
               currentView={routeError ? "route-recovery" : currentView}
-              notes={<NotesView />}
-              focus={<FocusWorkspace key={`${userId}:${focusHydrateEpoch}`} userId={userId} />}
+              notes={<ViewBoundary><NotesView /></ViewBoundary>}
+              focus={<ViewBoundary><FocusWorkspace key={`${userId}:${focusHydrateEpoch}`} userId={userId} /></ViewBoundary>}
             />
           </KeepAliveRecoveryContext.Provider>
-          <Suspense fallback={<RouteLoadingFallback />}>
-            {routeContent}
-          </Suspense>
+          <ViewBoundary key={currentView}>
+            <Suspense fallback={<RouteLoadingFallback />}>
+              {routeContent}
+            </Suspense>
+          </ViewBoundary>
         </AppShell>
       </TooltipProvider>
     </div>
@@ -511,6 +546,9 @@ function AppDataOwners({
 }) {
   useDataSync(userId);
   useTopics(userId, { owner: true });
+  useEffect(() => {
+    if (userId) resumeKeptEdits(userId, ROW_TABLES);
+  }, [userId]);
 
   const notesLoading = useLibraryStore((state) => state.notesLoading);
   const papersLoading = useLibraryStore((state) => state.papersLoading);
