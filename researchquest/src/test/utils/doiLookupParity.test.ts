@@ -1,14 +1,24 @@
 import { describe, expect, it } from "vitest";
+import authorNames from "../../../../supabase/functions/fetch-paper/fixtures/author-names.json";
 import fullRecord from "../../../../supabase/functions/fetch-paper/fixtures/crossref-full.json";
 import { formatCrossrefWork } from "../../utils/doiLookup";
 import { buildPaperPayload } from "../../utils/paperUtils";
-import { displayAuthor } from "../../utils/authorName";
+import { displayAuthor, parseAuthorName, storedAuthorName, surname } from "../../utils/authorName";
 
 describe("demo-mode Crossref mapping", () => {
   const paper = formatCrossrefWork(fullRecord.work)!;
 
   it("agrees with the fetch-paper function on the shared record", () => {
     expect(paper).toMatchObject(fullRecord.expected);
+  });
+
+  it("stores author names as the fetch-paper function does, and reads them back", () => {
+    for (const { author, stored } of authorNames) {
+      expect(storedAuthorName(author)).toBe(stored);
+      const read = parseAuthorName(stored);
+      const { given = "", family = author.name ?? "" } = author;
+      if (family) expect([surname(read), read.given]).toEqual([family, given]);
+    }
   });
 
   it("keeps the locators on the paper draft, and never the notices", () => {

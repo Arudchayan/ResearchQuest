@@ -1,0 +1,20 @@
+[
+  { "author": {"given": "Ada", "family": "Fixture"}, "stored": "Ada Fixture" },
+  { "author": {"given": "Vincent", "family": "van Gogh"}, "stored": "Vincent van Gogh" },
+  { "author": {"given": "Vincent", "family": "Van Gogh"}, "stored": "Van Gogh, Vincent" },
+  { "author": {"given": "Gabriel", "family": "García Márquez"}, "stored": "García Márquez, Gabriel" },
+  { "author": {"given": "Seán", "family": "Ó Briain"}, "stored": "Ó Briain, Seán" },
+  { "author": {"given": "Muḥammad ibn Mūsā", "family": "al-Khwārizmī"}, "stored": "al-Khwārizmī, Muḥammad ibn Mūsā" },
+  { "author": {"given": "Xiao Van", "family": "Fixture"}, "stored": "Fixture, Xiao Van" },
+  { "author": {"given": "bell", "family": "hooks"}, "stored": "hooks, bell" },
+  { "author": {"given": "春樹", "family": "村上"}, "stored": "村上, 春樹" },
+  { "author": {"given": "강", "family": "한"}, "stored": "한, 강" },
+  { "author": {"given": "Martin Luther", "family": "King", "suffix": "Jr."}, "stored": "King, Jr., Martin Luther" },
+  { "author": {"given": "Ada", "family": "Fixture", "suffix": "PhD"}, "stored": "Ada Fixture" },
+  { "author": {"family": "Plato"}, "stored": "Plato" },
+  { "author": {"family": "Synthetic Trial Group"}, "stored": "{Synthetic Trial Group}" },
+  { "author": {"name": "World Health Organization"}, "stored": "{World Health Organization}" },
+  { "author": {"name": "UNESCO"}, "stored": "UNESCO" },
+  { "author": {"given": "Madonna"}, "stored": "Madonna" },
+  { "author": {}, "stored": "" }
+]

@@ -165,7 +165,7 @@ describe("authors", () => {
     [String.raw`G{\"{o}}del, Kurt and {van der Berg}, Ludwig`, ["Kurt Gödel", "Ludwig van der Berg"]],
     [String.raw`Gabriel {Garc{\'\i}a M{\'a}rquez}`, ["García Márquez, Gabriel"]],
     ["Van der Waal, J.", ["Van der Waal, J."]],
-    ["King, Jr., Martin Luther and Martin Luther King, Jr.", ["Martin Luther King, Jr.", "Martin Luther King, Jr."]],
+    ["King, Jr., Martin Luther and Martin Luther King, Jr.", ["King, Jr., Martin Luther", "King, Jr., Martin Luther"]],
     ["Plato and {Plato}", ["Plato", "Plato"]],
   ])("reads %s", (value, expected) => {
     expect(authors(value)).toEqual(expected);

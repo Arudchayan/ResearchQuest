@@ -309,20 +309,28 @@ function paperNotices(work: CrossrefWork | null | undefined): PaperNotice[] {
   return [...found.values()];
 }
 
+const CJK_NAME = /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}ー・\s]+$/u;
+const NAME_SUFFIX = /^(?:jr\.?|sr\.?|ii|iii|iv)$/i;
+/** A given name with a word that would be taken for the start of the surname. */
+const PARTICLE_IN_GIVEN =
+  /(?:^|\s)(?:['’]?\p{Ll}|(?:Van|Von|De|Den|Der|Del|Della|Di|Da|Du|Dos|Das|La|Le|El|Al|Ibn|St\.?|Ó|Ua|Uí|N[ií]c?|Mac)(?:\s|$))/u;
+
 /**
- * The app stores names as strings: "Family, Given" keeps a multiword surname
- * together, "Family, Jr., Given" carries a suffix and "{Name}" marks an
- * organization. Mirrors `storedAuthorName`.
+ * The app stores names as strings: "Family, Given" says where the surname
+ * starts when "Given Family" would not, "Family, Jr., Given" carries a suffix
+ * and "{Name}" marks an organization. A copy of `storedAuthorName` in the app;
+ * fixtures/author-names.json holds both to the same answers.
  */
 function authorName(author: CrossrefAuthor | undefined): string {
   const given = author?.given?.trim() ?? "";
   const family = author?.family?.trim() ?? "";
-  const whole = family ? (given ? "" : family) : (author?.name?.trim() ?? "");
+  const generation = author?.suffix?.trim() ?? "";
+  const suffix = NAME_SUFFIX.test(generation) ? generation : "";
+  const whole = family ? (given || suffix ? "" : family) : author?.name?.trim() || given;
   if (whole) return whole.includes(" ") ? `{${whole}}` : whole;
-  const suffix = author?.suffix?.trim() ?? "";
-  if (family && given && /^(?:jr\.?|sr\.?|ii|iii|iv)$/i.test(suffix)) return `${family}, ${suffix}, ${given}`;
-  if (family.includes(" ") && !/^\p{Ll}/u.test(family)) return `${family}, ${given}`;
-  return `${given} ${family}`.trim();
+  const clear = !suffix && !CJK_NAME.test(family + given) && !NAME_SUFFIX.test(family) &&
+    !PARTICLE_IN_GIVEN.test(given) && (!family.includes(" ") || /^['’]?\p{Ll}/u.test(family));
+  return clear ? `${given} ${family}`.trim() : [family, suffix, given].filter(Boolean).join(", ");
 }
 
 /** Keys whose value is empty are left out, so an absent detail stays absent. */

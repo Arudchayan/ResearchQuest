@@ -13,7 +13,7 @@ describe("parseRIS", () => {
     );
     expect(draft).toEqual({
       title: "A title that wraps",
-      authors: ["Martin Luther King, Jr.", "Vincent van Gogh", "{World Health Organization}"],
+      authors: ["King, Jr., Martin Luther", "Vincent van Gogh", "{World Health Organization}"],
       work_type: "journal-article",
       venue: "Nature",
       volume: "12",

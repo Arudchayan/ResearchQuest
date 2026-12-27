@@ -4,6 +4,7 @@ import {
   fixture,
   testRequestBoundary,
 } from "../_shared/edge-paper-test-fixtures.ts";
+import authorNames from "./fixtures/author-names.json" with { type: "json" };
 import fullRecord from "./fixtures/crossref-full.json" with { type: "json" };
 import { handleFetchPaper } from "./handler.ts";
 
@@ -265,6 +266,13 @@ Deno.test("fetch-paper: keeps multiword surnames and organizations recognisable"
     "{ATLAS Collaboration}",
     "Sukarno",
   ]);
+});
+
+Deno.test("fetch-paper: stores author names as the app does", async () => {
+  const work = { ...paper, author: authorNames.map(({ author }) => author) };
+  const f = fixture(handleFetchPaper, () => Response.json({ message: work }));
+  const data = (await (await f.send({ doi: paper.DOI })).json()).data;
+  deepStrictEqual(data.authors, authorNames.map(({ stored }) => stored));
 });
 
 const arxiv = {

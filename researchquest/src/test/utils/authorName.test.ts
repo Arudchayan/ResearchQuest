@@ -15,7 +15,18 @@ describe("author names", () => {
     ["Muḥammad ibn Mūsā al-Khwārizmī", "al-Khwārizmī", "Muḥammad ibn Mūsā", ""],
     ["d'Alembert, Jean le Rond", "d'Alembert", "Jean le Rond", ""],
     ["bell hooks", "hooks", "bell", ""],
-    ["村上 春樹", "村上", "春樹", ""],
+    ["村上, 春樹", "村上", "春樹", ""],
+    // Imports before "Family, Given" was kept stored East Asian names given name first.
+    ["春樹 村上", "村上", "春樹", ""],
+    ["강 한", "한", "강", ""],
+    ["Seán Ó Briain", "Ó Briain", "Seán", ""],
+    ["Nuala Ní Dhomhnaill", "Ní Dhomhnaill", "Nuala", ""],
+    ["Muiris Mac Conghail", "Mac Conghail", "Muiris", ""],
+    ["Augustus De Morgan", "De Morgan", "Augustus", ""],
+    ["Cuong Van Pham", "Pham", "Cuong Van", ""],
+    ["Johnson Jr, Sammy", "Johnson", "Sammy", "Jr"],
+    ["Hector Bureau", "Bureau", "Hector", ""],
+    ["Ann Marie Council", "Council", "Ann Marie", ""],
     ["Plato", "Plato", "", ""],
   ])("splits %s", (name, family, given, suffix) => {
     const parsed = parseAuthorName(name);
@@ -24,7 +35,7 @@ describe("author names", () => {
 
   it.each([
     "{Synthetic Genome Project}", "ATLAS Collaboration", "United Nations", "World Health Organization",
-    "Barnes & Noble, Inc.", "Ministry of Health,", "National Academies of Sciences, Engineering, and Medicine",
+    "Barnes & Noble, Inc.", "Royal College of Physicians", "Medical Research Council", "Bureau of Statistics", "Ministry of Health,", "National Academies of Sciences, Engineering, and Medicine",
   ])("keeps the organization %s whole", (name) => {
     expect(parseAuthorName(name)).toMatchObject({ given: "", literal: true });
   });
@@ -34,16 +45,18 @@ describe("author names", () => {
     expect(displayAuthor("{Synthetic Genome Project}")).toBe("Synthetic Genome Project");
     expect(displayAuthor("King, Jr., Martin")).toBe("Martin King, Jr.");
     expect(displayAuthor("村上, 春樹")).toBe("村上春樹");
+    // Without a comma it could be either order.
+    expect(displayAuthor("春樹 村上")).toBe("春樹 村上");
     expect(displayAuthors(["Ada Fixture", "others"])).toBe("Ada Fixture, et al.");
   });
 
-  it("stores provider structure only where the plain form would lose it", () => {
-    expect(storedAuthorName({ given: "Ada", family: "Fixture" })).toBe("Ada Fixture");
-    expect(storedAuthorName({ given: "Vincent", family: "Van Gogh" })).toBe("Van Gogh, Vincent");
-    expect(storedAuthorName({ given: "Vincent", family: "van Gogh" })).toBe("Vincent van Gogh");
-    expect(storedAuthorName({ name: "ATLAS Collaboration" })).toBe("{ATLAS Collaboration}");
-    expect(storedAuthorName({ given: "Martin Luther", family: "King", suffix: "Jr." })).toBe("Martin Luther King, Jr.");
-    expect(storedAuthorName({ family: "Plato" })).toBe("Plato");
-    expect(storedAuthorName({})).toBe("");
+  it("stores every structured name in a spelling that reads back the same", () => {
+    const words = ["Ada", "van", "Van", "De", "Ó", "bell", "Mac", "春樹", "Council", "ibn", "J."];
+    for (const a of words) for (const b of words) for (const c of words) {
+      for (const [given, family] of [[a, `${b} ${c}`], [`${a} ${b}`, c], [a, b]] as const) {
+        const read = parseAuthorName(storedAuthorName({ given, family }));
+        expect({ given, family, read: [read.given, surname(read)] }).toEqual({ given, family, read: [given, family] });
+      }
+    }
   });
 });
