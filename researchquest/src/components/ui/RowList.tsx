@@ -21,10 +21,10 @@ export interface RowListProps<T> {
   /** Returns a <Row>. */
   children: (item: T, index: number) => React.ReactNode;
   /** The record open in the inspector. */
-  selectedKey?: string | null;
+  selectedKey?: string | null | undefined;
   /** A heading to print above an item, when a group starts there. */
-  heading?: (item: T, index: number) => React.ReactNode;
-  className?: string;
+  heading?: ((item: T, index: number) => React.ReactNode) | undefined;
+  className?: string | undefined;
 }
 
 /**
@@ -51,7 +51,7 @@ export function RowList<T>({ label, items, getKey, children, selectedKey, headin
     count: items.length,
     enabled: virtual,
     getScrollElement: () => listRef.current?.closest<HTMLElement>("[data-scroll-pane]") ?? null,
-    getItemKey: (index) => getKey(items[index]),
+    getItemKey: (index) => getKey(items[index]!),
     estimateSize: () => 59,
     overscan: 8,
     scrollMargin,
@@ -66,7 +66,7 @@ export function RowList<T>({ label, items, getKey, children, selectedKey, headin
   });
 
   const focusMounted = (key: string) => {
-    const row = [...(listRef.current?.children ?? [])].find((element) => (element as HTMLElement).dataset.rowKey === key);
+    const row = [...(listRef.current?.children ?? [])].find((element) => (element as HTMLElement).dataset["rowKey"] === key);
     const control = row?.querySelector<HTMLElement>("[data-row-main]");
     control?.focus();
     return Boolean(control) && document.activeElement === control;
@@ -118,7 +118,7 @@ export function RowList<T>({ label, items, getKey, children, selectedKey, headin
   };
 
   const renderRow = (index: number, place?: React.HTMLAttributes<HTMLLIElement> & { ref?: React.Ref<HTMLLIElement>; "data-index"?: number }) => {
-    const item = items[index];
+    const item = items[index]!;
     const key = getKey(item);
     const above = heading?.(item, index);
     return (
@@ -137,7 +137,7 @@ export function RowList<T>({ label, items, getKey, children, selectedKey, headin
       aria-label={label}
       onKeyDown={onKeyDown}
       onFocus={(event) => {
-        const key = (event.target as HTMLElement).closest<HTMLElement>("[data-row-key]")?.dataset.rowKey;
+        const key = (event.target as HTMLElement).closest<HTMLElement>("[data-row-key]")?.dataset["rowKey"];
         if (key) setActiveKey(key);
       }}
       className={cn("@container relative", className)}
@@ -162,12 +162,12 @@ export interface RowProps {
   /** The record's title as plain text. Names the row, its checkbox and its actions. */
   label: string;
   /** What opening does, before the title: "Open paper". */
-  verb?: string;
+  verb?: string | undefined;
   /** The fact this kind of record is found by: a citation key, a date, a stage. */
   margin?: React.ReactNode;
   title: React.ReactNode;
   /** The title is something you read, not something you wrote: set it in the serif. */
-  serif?: boolean;
+  serif?: boolean | undefined;
   secondary?: React.ReactNode;
   /** A StatusLabel, or a short fact. */
   trailing?: React.ReactNode;
@@ -176,18 +176,18 @@ export interface RowProps {
   /** Items for the row's "…" menu. */
   menu?: React.ReactNode;
   /** Open in the inspector. */
-  selected?: boolean;
+  selected?: boolean | undefined;
   /** Shows a checkbox: completing a task, or picking rows in selection mode. */
-  checked?: boolean;
-  onCheckedChange?: (checked: boolean) => void;
+  checked?: boolean | undefined;
+  onCheckedChange?: ((checked: boolean) => void) | undefined;
   /** What the checkbox does, before the title: "Select", "Complete". */
-  checkVerb?: string;
+  checkVerb?: string | undefined;
   /** Struck through, for finished tasks. */
-  done?: boolean;
+  done?: boolean | undefined;
   /** Makes the row a link, so it opens in a new tab like one. */
-  href?: string;
+  href?: string | undefined;
   /** Omit in selection mode: the whole row then toggles the checkbox. */
-  onOpen?: () => void;
+  onOpen?: (() => void) | undefined;
 }
 
 export const Row = React.memo(function Row({

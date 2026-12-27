@@ -28,7 +28,7 @@ export interface PaperInspectorProps {
   onUpdate: (paperId: string, updates: Partial<Paper>) => Promise<boolean>;
   onDelete: (paper: Paper) => Promise<void>;
   /** Looks a DOI up at the provider; offers "Refresh from DOI" when given. */
-  onLookupDoi?: (doi: string) => Promise<CrossrefPaper | null>;
+  onLookupDoi?: ((doi: string) => Promise<CrossrefPaper | null>) | undefined;
 }
 
 const External = ({ href, children }: { href: string; children: ReactNode }) => (

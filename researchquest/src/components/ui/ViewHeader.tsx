@@ -7,14 +7,14 @@ export interface ViewHeaderProps {
   /** The view's name, as it appears in the sidebar. The page's one h1. */
   title: ReactNode;
   /** How many records the view holds. */
-  count?: number;
+  count?: number | undefined;
   /** What the count counts, for screen readers: "papers". */
-  countLabel?: string;
+  countLabel?: string | undefined;
   /** Menu items: export, select, refresh, everything that is not the primary action. */
   more?: ReactNode;
   /** The one primary action, as a Button. */
   action?: ReactNode;
-  className?: string;
+  className?: string | undefined;
 }
 
 export function ViewHeader({ title, count, countLabel, more, action, className }: ViewHeaderProps) {

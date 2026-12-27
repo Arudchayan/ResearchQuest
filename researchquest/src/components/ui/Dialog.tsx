@@ -15,11 +15,11 @@ export interface DialogContentProps
   extends Omit<React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>, "title"> {
   title: React.ReactNode;
   description?: React.ReactNode;
-  size?: keyof typeof WIDTH;
+  size?: keyof typeof WIDTH | undefined;
   /** Opens over another dialog. */
-  stacked?: boolean;
+  stacked?: boolean | undefined;
   /** Work is in flight, so the dialog cannot be closed. */
-  busy?: boolean;
+  busy?: boolean | undefined;
 }
 
 /**

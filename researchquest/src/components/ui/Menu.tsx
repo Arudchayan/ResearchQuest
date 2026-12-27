@@ -18,12 +18,12 @@ export interface MenuProps {
   /** The element that opens the menu. It must take a ref and spread its props. */
   trigger: React.ReactElement;
   children: React.ReactNode;
-  align?: "start" | "center" | "end";
-  side?: "top" | "right" | "bottom" | "left";
+  align?: "start" | "center" | "end" | undefined;
+  side?: "top" | "right" | "bottom" | "left" | undefined;
   /** Names the menu when the trigger's own text does not. */
-  label?: string;
-  onOpenChange?: (open: boolean) => void;
-  className?: string;
+  label?: string | undefined;
+  onOpenChange?: ((open: boolean) => void) | undefined;
+  className?: string | undefined;
 }
 
 export function Menu({ trigger, children, align = "end", side, label, onOpenChange, className }: MenuProps) {
@@ -71,9 +71,9 @@ export interface MenuItemProps {
   onSelect: () => void;
   icon?: React.ReactNode;
   /** Shown on the right, for example "?" */
-  shortcut?: string;
-  disabled?: boolean;
-  destructive?: boolean;
+  shortcut?: string | undefined;
+  disabled?: boolean | undefined;
+  destructive?: boolean | undefined;
 }
 
 export function MenuItem({ children, onSelect, icon, shortcut, disabled, destructive }: MenuItemProps) {
@@ -119,7 +119,7 @@ export function MenuRadioGroup<T extends string>({ label, value, onChange, optio
   value: T;
   onChange: (value: T) => void;
   options: readonly { value: T; label: React.ReactNode }[];
-  closeOnSelect?: boolean;
+  closeOnSelect?: boolean | undefined;
 }) {
   return (
     <DropdownMenu.RadioGroup aria-label={label} value={value} onValueChange={(next) => onChange(next as T)}>

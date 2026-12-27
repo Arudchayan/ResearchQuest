@@ -210,6 +210,8 @@ function WorkspaceViews({ userId }: { userId: string }) {
   const recoveryPath = routeError ? routePathname : null;
   useEffect(() => {
     if (!lastInputWasKeyboardRef.current) return;
+    // A record that opens with the view has already put focus on its title.
+    if (document.activeElement?.matches("[data-view-heading]")) return;
     document.getElementById("main-content")?.focus({ preventScroll: true });
   }, [currentView, recoveryPath]);
 

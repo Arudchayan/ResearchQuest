@@ -13,9 +13,9 @@ export interface SearchFieldProps {
   value: string;
   onChange: (value: string) => void;
   /** Says what is searched: "Titles, authors, abstracts". */
-  placeholder?: string;
-  className?: string;
-  inputRef?: React.Ref<HTMLInputElement>;
+  placeholder?: string | undefined;
+  className?: string | undefined;
+  inputRef?: React.Ref<HTMLInputElement> | undefined;
 }
 
 export function SearchField({ label, value, onChange, placeholder, className, inputRef }: SearchFieldProps) {
@@ -61,13 +61,13 @@ export interface ActiveFilter {
 export interface ToolbarProps {
   /** Names the toolbar's records: "papers". */
   noun: string;
-  search?: Omit<SearchFieldProps, "label" | "className"> & { label?: string };
+  search?: Omit<SearchFieldProps, "label" | "className"> & { label?: string } | undefined;
   /** FilterField elements. They open under one Filter button. */
   filters?: React.ReactNode;
   /** What is narrowing the list now. Drives the count on the button and the removable tokens. */
-  active?: readonly ActiveFilter[];
-  onClearFilters?: () => void;
-  sort?: { value: string; onChange: (value: string) => void; options: readonly { value: string; label: string }[] };
+  active?: readonly ActiveFilter[] | undefined;
+  onClearFilters?: (() => void) | undefined;
+  sort?: ({ value: string; onChange: (value: string) => void; options: readonly { value: string; label: string }[] }) | undefined;
   /** One more control that belongs with the list, such as a SegmentedControl. */
   children?: React.ReactNode;
 }

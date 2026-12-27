@@ -10,7 +10,7 @@ const MAX_AUTHORS = 50;
 const EMPTY = { title: "", authors: "", doi: "", url: "", type: "", year: "", venue: "", abstract: "" };
 
 export type ManualField = keyof typeof EMPTY;
-type Errors = Partial<Record<ManualField | "submit", string>>;
+type Errors = { [field in ManualField | "submit"]?: string | undefined };
 
 /** The first thing wrong with what was typed, or nothing. */
 function check(draft: typeof EMPTY, authors: string[]): Errors | null {

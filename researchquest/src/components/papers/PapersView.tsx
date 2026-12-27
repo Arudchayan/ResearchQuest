@@ -162,7 +162,7 @@ export function PapersView() {
     });
   }, []);
   const stopPicking = () => {
-    const row = document.activeElement?.closest<HTMLElement>("[data-row-key]")?.dataset.rowKey;
+    const row = document.activeElement?.closest<HTMLElement>("[data-row-key]")?.dataset["rowKey"];
     setPicked(null);
     focusRecord(row ?? shown.find((paper) => picked?.has(paper.id))?.id ?? shown[0]?.id ?? "");
   };
@@ -174,7 +174,7 @@ export function PapersView() {
 
   const handleExport = (format: PaperExportFormat, scope: PaperExportScope, style: CitationStyle) => {
     const chosen = { selected: pickedPapers, filtered: shown, all: papers }[scope];
-    exportPapers(chosen, format, format === "references" ? `references-${style}` : `papers-${scope}`, style);
+    exportPapers(chosen, format, format === "references" ? `references-${style}-${scope}` : `papers-${scope}`, style);
   };
 
   const more: ReactNode = (

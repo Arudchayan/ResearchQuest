@@ -9,7 +9,7 @@ export interface FieldProps {
   hint?: React.ReactNode;
   /** What is wrong and how to fix it. Marks the control invalid and is read out. */
   error?: React.ReactNode;
-  className?: string;
+  className?: string | undefined;
   /** One Input, Textarea or Select. */
   children: React.ReactElement<React.AriaAttributes & { id?: string }>;
 }

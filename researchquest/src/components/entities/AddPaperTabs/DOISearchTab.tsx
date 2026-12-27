@@ -19,7 +19,7 @@ interface DOISearchTabProps {
   doiResult: CrossrefPaper | null;
   isValidUrl: (url: string) => boolean;
   /** The version in the arXiv link that was looked up, such as "v2". */
-  arxivVersion?: string;
+  arxivVersion?: string | undefined;
 }
 
 export function DOISearchTab({ doiInput, setDoiInput, onSearch, onAdd, loading, isAdding, doiResult, arxivVersion }: DOISearchTabProps) {

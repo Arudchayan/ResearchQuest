@@ -57,7 +57,7 @@ export interface InspectorProps {
   recordKey: string;
   title: React.ReactNode;
   /** Defaults to true for papers and notes: titles you read. Pass false for ideas, tasks and topics. */
-  serif?: boolean;
+  serif?: boolean | undefined;
   /** One line under the title: the authors. */
   subtitle?: React.ReactNode;
   /** The list this returns to, for the Back button: "papers". */

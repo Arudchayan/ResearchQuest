@@ -17,11 +17,11 @@ export type StatusTone = keyof typeof TONES;
 
 /** A state said in words, coloured only when the state asks for attention. Not a pill. */
 export function StatusLabel({ tone = "plain", detail, children, className }: {
-  tone?: StatusTone;
+  tone?: StatusTone | undefined;
   /** A fact beside the state, in plain weight: "p. 14". */
   detail?: ReactNode;
   children: ReactNode;
-  className?: string;
+  className?: string | undefined;
 }) {
   return (
     <span className={cn("whitespace-nowrap text-caption", className)}>

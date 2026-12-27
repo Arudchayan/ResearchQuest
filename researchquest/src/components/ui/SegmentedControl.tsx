@@ -8,7 +8,7 @@ export interface SegmentedControlProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   options: readonly { value: T; label: ReactNode }[];
-  className?: string;
+  className?: string | undefined;
 }
 
 /** Two to four choices that are all worth seeing. More than four is a Select. */

@@ -35,7 +35,7 @@ export function ShellDialogs() {
   const userId = useAppStore((state) => state.user?.id);
   const { remember, restore } = useDialogFocusReturn();
   // API access belongs to the account it was opened for and closes with it.
-  const [open, setOpen] = useState<{ dialog: ShellDialog; userId?: string } | null>(null);
+  const [open, setOpen] = useState<{ dialog: ShellDialog; userId: string | undefined } | null>(null);
   // Closing a loaded dialog leaves it mounted, so it can play out and return focus itself.
   const [profileSeen, setProfileSeen] = useState(false);
 

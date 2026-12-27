@@ -13,7 +13,7 @@ export interface TabListProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   tabs: readonly { value: T; label: ReactNode }[];
-  className?: string;
+  className?: string | undefined;
 }
 
 /** Parts of a dialog, one at a time. Arrow keys, Home and End switch between them. */
