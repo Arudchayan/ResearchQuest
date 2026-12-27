@@ -201,6 +201,7 @@ export function MarkdownEditor({ onClose, beside, cursorInText, offline, menu, n
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg-surface" onKeyDown={handleEditorKeyDown}>
       <EditorToolbar
+        record={title || "Untitled"}
         applyFormatting={applyFormatting}
         handleCopyMarkdown={handleCopyMarkdown}
         handleCopyRichText={handleCopyRichText}

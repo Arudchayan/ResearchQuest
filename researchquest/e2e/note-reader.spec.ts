@@ -22,7 +22,7 @@ for (const width of [390, 1280]) {
     // Open from Preview, where the CodeMirror view stays mounted but hidden.
     await page.getByRole("radio", { name: "Preview" }).click();
     await expect(page.locator("#user-content-methods-1")).toHaveCount(1);
-    const read = page.getByRole("region", { name: "Note", exact: true }).getByRole("button", { name: "More", exact: true });
+    const read = page.getByRole("region", { name: "Note", exact: true }).getByRole("button", { name: /^More actions: / });
     await noteMenu(page, "Read note");
     let dialog = page.getByRole("dialog", { name: /Read note: Weekly reflection/ });
     await expect(dialog).toBeVisible();

@@ -4,12 +4,14 @@ import { ArrowLeft, X } from "lucide-react";
 import { CITATION_STYLES, type CitationStyle } from "../../../utils/citation";
 import { Button } from "../../ui/button";
 import { IconButton } from "../../ui/IconButton";
-import { Menu, MenuItem, MenuSeparator, MenuSub, MoreMenu } from "../../ui/Menu";
+import { Menu, MenuItem, MenuSeparator, MenuSub, RecordMenu } from "../../ui/Menu";
 import type { ViewMode } from "../hooks/useMarkdownEditor";
 
 type FormattingOption = "bold" | "italic" | "code" | "list" | "heading";
 
 interface EditorToolbarProps {
+  /** The note's title, which names its menu. */
+  record: string;
   applyFormatting: (format: FormattingOption) => void;
   handleCopyMarkdown: () => void;
   handleCopyRichText: () => void;
@@ -128,7 +130,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
           </Button>
         </div>
         <LayoutChoice viewMode={props.viewMode} setViewMode={props.setViewMode} />
-        <MoreMenu>
+        <RecordMenu record={props.record}>
           <MenuItem shortcut="Ctrl/⌘+Shift+R" onSelect={cite}>Insert citation</MenuItem>
           <MenuItem shortcut="Ctrl/⌘+Shift+K" onSelect={later(props.openLinkDialog)}>Insert link</MenuItem>
           <MenuSub label="Insert code block">
@@ -158,7 +160,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
             <MenuItem onSelect={props.handlePrint}>Print note</MenuItem>
           </MenuSub>
           {menu}
-        </MoreMenu>
+        </RecordMenu>
         {onClose && beside && (
           <IconButton label="Close" onClick={onClose} className="-mr-2">
             <X aria-hidden="true" />

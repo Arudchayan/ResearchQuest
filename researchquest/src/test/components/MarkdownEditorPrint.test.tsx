@@ -166,7 +166,7 @@ describe("MarkdownEditor print and rich-text copy", () => {
     fireEvent.change(await screen.findByTestId("codemirror-mock"), {
       target: { value: "## Latest section\n\nLatest **text** ünï 🧪\n\na < b & \"c\"\n\n<img src=x onerror=alert(1)>\n\n[x](javascript:alert(1))" },
     });
-    chooseFromMenu("More", "Copy or export", buttonName);
+    chooseFromMenu(/^More actions: /, "Copy or export", buttonName);
   }
 
   it("prints the current text and title without scripts or controls", async () => {

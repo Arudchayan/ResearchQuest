@@ -17,7 +17,7 @@ async function importNote(page: Page, name: string, body: string): Promise<strin
 
 /** Opens the outline by keyboard: More, then its submenu. */
 async function openOutline(page: Page) {
-  await page.getByRole("region", { name: "Note", exact: true }).getByRole("button", { name: "More", exact: true }).press("Enter");
+  await page.getByRole("region", { name: "Note", exact: true }).getByRole("button", { name: /^More actions: / }).press("Enter");
   await page.getByRole("menuitem", { name: "Outline" }).press("ArrowRight");
 }
 

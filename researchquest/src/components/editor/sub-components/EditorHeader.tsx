@@ -29,6 +29,7 @@ export function EditorHeader({ title, setTitle, saveState, onSaveNow }: EditorHe
         onChange={(event) => setTitle(event.target.value)}
         maxLength={255}
         data-view-heading=""
+        dir="auto"
         aria-label="Note title"
         placeholder="Title"
         className="min-w-48 flex-1 bg-transparent py-1 font-serif text-record font-semibold text-text-primary placeholder:text-text-tertiary focus-visible:-outline-offset-2"
