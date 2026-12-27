@@ -334,25 +334,29 @@ html {
   }
 }
 
-/* Every control: 32px for a mouse, 44px for a finger or a phone-sized window. */
+/*
+  Every control: 32px for a mouse, 44px for a finger or a phone-sized window. In
+  px, because a finger does not grow with the text; the label still does.
+*/
 @utility control-size {
-  min-height: 2rem;
+  min-height: 32px;
   @media (width < 768px), (pointer: coarse) {
-    min-height: 2.75rem;
+    min-height: 44px;
   }
 }
 /* A square control, such as an icon button. */
 @utility control-square {
-  min-height: 2rem;
-  min-width: 2rem;
+  min-height: 32px;
+  min-width: 32px;
   @media (width < 768px), (pointer: coarse) {
-    min-height: 2.75rem;
-    min-width: 2.75rem;
+    min-height: 44px;
+    min-width: 44px;
   }
 }
 /* The side margin shared by a view's header, toolbar and rows. */
 @utility gutter {
-  padding-inline: 1rem;
+  /* A share of the window at most, so that enlarged text keeps its room. */
+  padding-inline: min(1rem, 5vw);
   @media (width >= 768px) {
     padding-inline: 1.5rem;
   }

@@ -27,7 +27,7 @@ const createItems = [
 type CreateView = (typeof createItems)[number]["id"];
 type Sheet = "add" | "library";
 
-const tabClass = "relative flex min-h-13 flex-col items-center justify-center gap-0.5 text-caption -outline-offset-2";
+const tabClass = "relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 text-caption -outline-offset-2";
 // A border, not a fill, so the current tab survives high-contrast modes.
 const activeTab = "font-semibold text-primary-500 before:absolute before:inset-x-3 before:top-0 before:border-t-2 before:border-primary-500";
 const sheetItemClass =
@@ -115,7 +115,7 @@ export function MobileTabBar({ recoveringRoute = false }: { recoveringRoute?: bo
       if (!open && !creating) setSheet(null);
     }}>
       <nav aria-label="Primary" className="shrink-0 border-t border-border-subtle bg-bg-base pb-[env(safe-area-inset-bottom)] lg:hidden">
-        <div className={cn("grid items-center", recoveringRoute ? "grid-cols-4" : "grid-cols-5")}>
+        <div className={cn("grid items-center", recoveringRoute ? "grid-cols-4" : "grid-cols-[1fr_1fr_auto_1fr_1fr]")}>
           {planItems.map((tab) => {
             const current = !recoveringRoute && currentView === tab.id;
             return (
@@ -130,17 +130,16 @@ export function MobileTabBar({ recoveringRoute = false }: { recoveringRoute?: bo
                   {tab.label}
                 </a>
                 {tab.id === "tasks" && !recoveringRoute && (
-                  <Button
+                  <button
                     type="button"
-                    size="icon"
                     onClick={(event) => openSheet("add", event)}
                     aria-label="Quick add"
                     aria-haspopup="dialog"
                     aria-expanded={sheet === "add"}
-                    className="mx-auto rounded-full"
+                    className="control-square inline-flex items-center justify-center rounded-full border border-transparent bg-primary-500 text-bg-base hover:bg-primary-600"
                   >
-                    <Plus aria-hidden="true" />
-                  </Button>
+                    <Plus aria-hidden="true" className="size-4" />
+                  </button>
                 )}
               </Fragment>
             );

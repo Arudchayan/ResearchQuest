@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { useNotes } from "../../hooks/useNotes";
+import { useRecordCount } from "../../hooks/useRecordCount";
 import { useRecordRoute } from "../../hooks/useRecordRoute";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
 import { beforeRemoval, focusRecord, usingKeyboard } from "../../lib/recordFocus";
@@ -105,6 +106,7 @@ export function NotesView() {
   const { notes, loading, createNote, deleteNote, restoreNote, archiveNote, unarchiveNote } = useNotes(userId);
   const list = useNoteList(notes, selected);
   const { shown } = list;
+  const count = useRecordCount("notes", notes.length - list.archivedCount);
   const searchRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const { confirm, isOpen, config } = useConfirmDialog();
@@ -223,7 +225,8 @@ export function NotesView() {
       >
         <ViewHeader
           title="Notes"
-          count={notes.length - list.archivedCount}
+          count={count}
+          matches={list.query || list.filters.tag ? shown.length : undefined}
           countLabel="notes"
           more={picked ? undefined : more}
           action={picked

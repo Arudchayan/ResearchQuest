@@ -6,7 +6,7 @@ import { Button } from "../ui/button";
 import { pathForView } from "../../lib/softNavigation";
 import type { Task } from "../../types/database";
 
-const ITEM = "flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated md:min-h-0";
+const ITEM = "flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-none hover:bg-bg-elevated focus:bg-bg-elevated md:min-h-0";
 
 // The id alone: a link never carries the title or description.
 async function copyTaskLink(id: string) {
