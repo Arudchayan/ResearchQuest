@@ -22,9 +22,9 @@ describe("reading the evidence of an idea", () => {
 
   it("pairs each linked source with what is recorded about it", () => {
     expect(evidenceOf(full)).toEqual([
-      { kind: "note", id: "n1" },
       { kind: "paper", id: "p1", stance: "supports", rationale: "Fewer errors", locator: "p. 4", quote: "We found fewer." },
       { kind: "paper", id: "p2", stance: "challenges" },
+      { kind: "note", id: "n1" },
     ]);
     expect(evidenceOn(full, "p2")).toEqual({ kind: "paper", id: "p2", stance: "challenges" });
     expect(evidenceOn(full, "gone")).toBeUndefined();

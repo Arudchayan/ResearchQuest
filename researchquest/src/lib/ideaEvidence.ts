@@ -36,9 +36,9 @@ function cleanAnnotation(annotation: IdeaEvidenceAnnotation | undefined): IdeaEv
 }
 
 const LINKS = { note: "linked_note_ids", paper: "linked_paper_ids" } as const;
-const KINDS = ["note", "paper"] as const;
+const KINDS = ["paper", "note"] as const;
 
-/** Every source of an idea, notes first, each in the order it was linked. */
+/** Every source of an idea, papers before notes, each in the order it was linked. */
 export function evidenceOf(idea: EvidenceFields): Evidence[] {
   return KINDS.flatMap((kind) =>
     (idea[LINKS[kind]] ?? []).map((id) => ({ ...cleanAnnotation(idea.evidence_annotations?.[id]), kind, id })));
