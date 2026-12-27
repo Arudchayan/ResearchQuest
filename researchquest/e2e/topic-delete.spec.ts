@@ -8,7 +8,7 @@ test("topic deletion states what is unlinked, says records stay, and can be undo
 
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   const dialog = page.getByRole("alertdialog");
-  await expect(dialog).toContainText("links to 1 note, 3 papers and 2 ideas");
+  await expect(dialog).toContainText("links to 3 notes, 3 papers and 3 ideas");
   await expect(dialog).toContainText("The notes, papers and ideas themselves are kept.");
   await dialog.getByRole("button", { name: "Delete" }).click();
 

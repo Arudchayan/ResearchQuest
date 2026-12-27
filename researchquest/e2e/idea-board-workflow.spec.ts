@@ -5,7 +5,7 @@ test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
 });
 
-const COMPANION = "Retrieval grounding reduces unsupported statements but does not remove them";
+const COMPANION = "Retrieval cut hallucination in dialogue, and unsupported sentences remain";
 const ATTENTION = "Where a source sits in a long prompt changes whether a model uses it";
 const open = (page: Page, title: string) =>
   page.getByRole("button", { name: `Open idea: ${title}`, exact: true });
@@ -39,7 +39,7 @@ test("pinned ideas keep their order across a reload and leave stages untouched",
   await expect(items.first()).toContainText(COMPANION);
   await expect(items.nth(1)).toContainText(ATTENTION);
   await expect(page.getByLabel(`Change stage for ${ATTENTION}`)).toHaveValue("Seed");
-  await expect(page.getByLabel(`Change stage for ${COMPANION}`)).toHaveValue("Supported");
+  await expect(page.getByLabel(`Change stage for ${COMPANION}`)).toHaveValue("Developing");
 });
 
 test("ratings feed the priority view with factors and an unscored section", async ({ page }) => {
@@ -64,7 +64,7 @@ test("compact list shows every stage at 320px without horizontal scrolling", asy
   await gotoDemoView(page, "/ideas");
   await page.getByRole("button", { name: "Compact list" }).click();
   await expect(open(page, COMPANION)).toBeVisible();
-  await expect(open(page, "Recording your own judgement before seeing the AI's reduces overreliance")).toBeVisible();
+  await expect(open(page, "Judging first, before seeing the AI's answer, may reduce overreliance")).toBeVisible();
   const overflow = await page.evaluate(() =>
     [...document.querySelectorAll("main *, [role=main] *")]
       .filter((el) => {

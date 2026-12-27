@@ -221,13 +221,13 @@ const SEED_PAPERS: SeedPaper[] = [
       "Shunyu Yao", "Jeffrey Zhao", "Dian Yu", "Nan Du", "Izhak Shafran", "Karthik Narasimhan", "Yuan Cao",
     ],
     doi: "10.48550/arXiv.2210.03629",
-    publication_date: "2022-10-06",
+    publication_date: "2023",
     venue: "International Conference on Learning Representations (ICLR 2023)",
     work_type: "proceedings-article",
     status: "Reading",
     topic_ids: ["topic-ai-agents"],
     reading_position: "55%",
-    added: 7,
+    added: 14,
     updated: 0,
   },
   {
@@ -308,7 +308,7 @@ const SEED_PAPERS: SeedPaper[] = [
     work_type: "journal-article",
     status: "Read",
     topic_ids: ["topic-hci"],
-    added: 8,
+    added: 12,
     updated: 1,
   },
   {
@@ -321,7 +321,7 @@ const SEED_PAPERS: SeedPaper[] = [
     pages: "3784-3803",
     work_type: "proceedings-article",
     status: "To Read",
-    topic_ids: [],
+    topic_ids: ["topic-memory"],
     added: 4,
     updated: 4,
   },
@@ -411,7 +411,7 @@ export function buildDemoTables(): TableMap {
       updated_at: iso(0, 7, 0),
     },
     note("note-0001", "RAG design notes", ["retrieval", "grounding"], ["paper-0001", "idea-0001"], 20, 0, [
-      "Lewis et al. (2020), section 2.",
+      "Lewis et al. (2020).",
       "",
       "- Parametric memory is a pre-trained seq2seq model; non-parametric memory is a dense index of Wikipedia searched by a neural retriever.",
       "- Retriever and generator are fine-tuned jointly. The index can be replaced without retraining the generator.",
@@ -438,7 +438,7 @@ export function buildDemoTables(): TableMap {
     ]),
     note("note-0004", "Attention mechanisms literature map", ["attention", "long-context"],
       ["paper-0004", "paper-0002", "paper-0007", "idea-0003"], 13, 4, [
-        "- Vaswani et al. (2017): self-attention replaces recurrence, so any position can attend to any other (section 3).",
+        "- Vaswani et al. (2017): self-attention replaces recurrence, so any position can attend to any other.",
         "- Liu et al. (2024): having access is not using it. Performance drops when the relevant passage sits in the middle of a long input.",
         "- Yao et al. (2023): an agent can fetch evidence step by step instead of loading everything at once.",
         "",
@@ -506,10 +506,10 @@ export function buildDemoTables(): TableMap {
 
   const ideas: Row[] = [
     idea("idea-0001", 26, 0, {
-      title: "Retrieval grounding reduces unsupported statements but does not remove them",
+      title: "Retrieval cut hallucination in dialogue, and unsupported sentences remain",
       description:
-        "Attaching retrieved passages should lower the rate of made-up content. It does not make any single sentence safe to reuse unchecked.",
-      stage: "Supported",
+        "Shown for knowledge-grounded dialogue only. Whether retrieval does the same for literature synthesis is open, and no single sentence is safe to reuse unchecked.",
+      stage: "Developing",
       linked_note_ids: ["note-0001"],
       linked_paper_ids: ["paper-0013", "paper-0009"],
       evidence_annotations: {
@@ -518,15 +518,14 @@ export function buildDemoTables(): TableMap {
           rationale: "Human judges found less hallucination in dialogue once retrieval was added.",
         },
         "paper-0009": {
-          stance: "challenges",
-          rationale: "Limits the claim: engines that retrieve still produce many sentences their citations do not support.",
+          stance: "supports",
+          rationale: "Second half only: engines that search still produce unsupported sentences. It compares nothing with and without retrieval.",
         },
       },
       success_criteria: "At least two independent evaluations show fewer unsupported statements with retrieval than without.",
       falsification_criteria: "A controlled comparison on literature synthesis shows no reduction with retrieval.",
       stage_history: [
-        reached("Seed", "Developing", 19, "Read the RAG paper; the mechanism is plausible."),
-        reached("Developing", "Supported", 6, "Human evaluation in dialogue agrees; the search engine audit bounds it."),
+        reached("Seed", "Developing", 3, "One comparison, in dialogue, found less hallucination with retrieval."),
       ],
       next_review_date: dueIn(14),
     }),
@@ -553,7 +552,7 @@ export function buildDemoTables(): TableMap {
       },
       success_criteria: "My own audit of 50 cited sentences finds some real sources that do not support them.",
       falsification_criteria: "In that audit every real cited source fully supports its sentence.",
-      stage_history: [reached("Seed", "Developing", 9, "Two evaluations measure the gap directly.")],
+      stage_history: [reached("Seed", "Developing", 5, "Two evaluations measure the gap directly.")],
       next_review_date: dueIn(7),
     }),
     idea("idea-0003", 19, 2, {
@@ -568,37 +567,28 @@ export function buildDemoTables(): TableMap {
           stance: "supports",
           rationale: "Performance falls when the relevant document is in the middle of the context.",
         },
-        "paper-0004": {
-          stance: "challenges",
-          rationale: "Self-attention gives every position direct access, so the architecture alone does not predict the effect.",
-        },
       },
       success_criteria: "Shuffling source order changes which works a synthesis cites in my own runs.",
       falsification_criteria: "Twenty shuffled runs cite the same works at the same rate.",
       next_review_date: dueIn(10),
     }),
     idea("idea-0004", 32, 0, {
-      title: "Recording your own judgement before seeing the AI's reduces overreliance",
-      description: "Friction placed before the answer should make people check it rather than accept it.",
-      stage: "Mature",
+      title: "Judging first, before seeing the AI's answer, may reduce overreliance",
+      description:
+        "Cognitive forcing designs, taken together, reduced overreliance in a decision task. Whether judging first does so alone, or for literature checking, is untested.",
+      stage: "Developing",
       linked_note_ids: ["note-0005"],
       linked_paper_ids: ["paper-0012", "paper-0005"],
       evidence_annotations: {
         "paper-0012": {
           stance: "supports",
-          rationale: "Cognitive forcing reduced overreliance compared with simple explanations, though not to zero.",
-        },
-        "paper-0005": {
-          stance: "challenges",
-          rationale: "Its guidelines favour efficient dismissal and correction; forced friction cuts against that and may not be tolerated.",
+          rationale: "Three forcing designs, pooled, reduced overreliance compared with simple explanations, though not to zero.",
         },
       },
       success_criteria: "Participants in the judgement-first condition catch more planted errors.",
       falsification_criteria: "No difference in errors caught, or people skip the judgement step.",
       stage_history: [
-        reached("Seed", "Developing", 24, "Found an experimental result to build on."),
-        reached("Developing", "Supported", 15, "The effect is reported against a clear baseline."),
-        reached("Supported", "Mature", 5, "Scope written down: decision tasks, not yet literature checking."),
+        reached("Seed", "Developing", 6, "A related result exists, in a decision task. My experiment has not run."),
       ],
       next_review_date: dueIn(3),
     }),
@@ -628,15 +618,11 @@ export function buildDemoTables(): TableMap {
       description: "A trace of searches and observations gives a reader something specific to check.",
       stage: "Seed",
       linked_note_ids: [],
-      linked_paper_ids: ["paper-0007", "paper-0012"],
+      linked_paper_ids: ["paper-0007"],
       evidence_annotations: {
         "paper-0007": {
           stance: "supports",
           rationale: "Reasoning steps and actions are written out and can be read back.",
-        },
-        "paper-0012": {
-          stance: "challenges",
-          rationale: "Showing explanations alone did little against overreliance; a trace may read as reassurance.",
         },
       },
     }),
@@ -668,7 +654,7 @@ export function buildDemoTables(): TableMap {
   const tasks: Row[] = [
     task("task-0001", "Read RAG paper and capture three takeaways",
       "Finish the experiments and note what the method does not claim.", "high", 0, "Reading", false, 20),
-    task("task-0002", "Pre-register uncertainty experiment",
+    task("task-0002", "Pre-register the verification experiment",
       "Add exclusion rules, then file the registration.", "high", 6, "Research", false, 12),
     task("task-0003", "Summarize attention mechanisms cluster",
       "Turn the literature map into two paragraphs with page references.", "medium", 3, "Synthesis", false, 15),
@@ -679,7 +665,7 @@ export function buildDemoTables(): TableMap {
     task("task-0006", "Draft hypothesis list for HCI study",
       "Three falsifiable hypotheses with measures and analyses.", "medium", 5, "Research", false, 7),
     task("task-0007", "Read CRediT taxonomy paper",
-      "Map the contributor roles to the review's authors.", "low", -2, "Reading", true, 9),
+      "Map the contributor roles to the review's authors.", "low", 4, "Reading", false, 9),
   ];
 
   const lead = (
@@ -866,13 +852,14 @@ export function buildDemoTables(): TableMap {
 
   const topicNotes = topicLinks("topic_notes", [
     [DEMO_FIRST_RUN_TOPIC_ID, DEMO_FIRST_RUN_NOTE_ID],
+    [DEMO_FIRST_RUN_TOPIC_ID, "note-0001"],
+    [DEMO_FIRST_RUN_TOPIC_ID, "note-0002"],
     ["topic-memory", "note-0004"],
     ["topic-hci", "note-0005"],
     ["topic-hci", "note-0007"],
     ["topic-repro", "note-0008"],
     ["topic-repro", "note-0003"],
     ["topic-repro", "note-0009"],
-    ["topic-hci", "note-0002"],
   ]);
 
   const topicPapers = topicLinks("topic_papers", [
@@ -880,6 +867,7 @@ export function buildDemoTables(): TableMap {
     [DEMO_FIRST_RUN_TOPIC_ID, "paper-0004"],
     [DEMO_FIRST_RUN_TOPIC_ID, "paper-0007"],
     ["topic-memory", "paper-0002"],
+    ["topic-memory", "paper-0013"],
     ["topic-memory", "paper-0004"],
     ["topic-hci", "paper-0005"],
     ["topic-hci", "paper-0009"],
@@ -893,6 +881,7 @@ export function buildDemoTables(): TableMap {
 
   const topicIdeas = topicLinks("topic_ideas", [
     ["topic-ai-agents", "idea-0001"],
+    ["topic-ai-agents", "idea-0002"],
     ["topic-ai-agents", "idea-0003"],
     ["topic-memory", "idea-0003"],
     ["topic-hci", "idea-0004"],

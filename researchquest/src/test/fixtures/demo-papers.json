@@ -1,5 +1,5 @@
 {
-  "note": "Bibliographic details of every publication the demo shows, checked by web search on 2026-12-26. Change an entry only after checking the publisher or registry record.",
+  "note": "Bibliographic details of every publication the demo shows, checked by web search on 2026-12-26. Change an entry only after checking the publisher or registry record. `statements` are the seeded lines that carry a figure or a locator; check the source again before changing one.",
   "works": {
     "10.48550/arXiv.2005.11401": {
       "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
@@ -130,7 +130,7 @@
         "Yuan Cao"
       ],
       "doi": "10.48550/arXiv.2210.03629",
-      "publication_date": "2022-10-06",
+      "publication_date": "2023",
       "venue": "International Conference on Learning Representations (ICLR 2023)",
       "work_type": "proceedings-article",
       "checked_against": "https://arxiv.org/abs/2210.03629"
@@ -285,5 +285,71 @@
       ],
       "publication_date": "2023-02-09"
     }
-  }
+  },
+  "statements": [
+    {
+      "text": "Lewis et al. (2020)."
+    },
+    {
+      "text": "- Parametric memory is a pre-trained seq2seq model; non-parametric memory is a dense index of Wikipedia searched by a neural retriever."
+    },
+    {
+      "text": "- Vaswani et al. (2017): self-attention replaces recurrence, so any position can attend to any other."
+    },
+    {
+      "text": "- Liu et al. (2024): having access is not using it. Performance drops when the relevant passage sits in the middle of a long input."
+    },
+    {
+      "text": "- Yao et al. (2023): an agent can fetch evidence step by step instead of loading everything at once."
+    },
+    {
+      "text": "Gap: none of these tells me how to order 30 abstracts for a synthesis prompt."
+    },
+    {
+      "text": "Liu, Zhang and Liang (2023) audit four generative search engines by hand."
+    },
+    {
+      "text": "- Responses read as fluent and informative, yet only about half of generated sentences are fully supported by their citations, and about three in four citations support their sentence.",
+      "checked_against": "https://arxiv.org/abs/2304.09848"
+    },
+    {
+      "text": "Take the two measures into my own protocol. These are 2023 systems, so the rates will have moved."
+    },
+    {
+      "text": "Walters and Wilder (2023): ChatGPT wrote short literature reviews on 42 topics, and every reference was checked.",
+      "checked_against": "https://doi.org/10.1038/s41598-023-41032-5"
+    },
+    {
+      "text": "- Fabricated: 55% of GPT-3.5 citations, 18% of GPT-4 citations.",
+      "checked_against": "https://doi.org/10.1038/s41598-023-41032-5"
+    },
+    {
+      "text": "- Among the real ones, 43% (GPT-3.5) and 24% (GPT-4) had substantive errors.",
+      "checked_against": "https://doi.org/10.1038/s41598-023-41032-5"
+    },
+    {
+      "text": "- Keep a record of how every result was produced (Sandve et al., rule 1).",
+      "checked_against": "https://doi.org/10.1371/journal.pcbi.1003285"
+    },
+    {
+      "text": "- Put all custom scripts under version control (rule 4).",
+      "checked_against": "https://doi.org/10.1371/journal.pcbi.1003285"
+    },
+    {
+      "text": "- Report the full search strategy for each database (PRISMA 2020, item 7).",
+      "checked_against": "https://www.prisma-statement.org/s/PRISMA_2020_expanded_checklist-rp3l.pdf"
+    },
+    {
+      "text": "- Say how many reviewers screened each record and whether they worked independently (item 8).",
+      "checked_against": "https://www.prisma-statement.org/s/PRISMA_2020_expanded_checklist-rp3l.pdf"
+    },
+    {
+      "text": "Second half only: engines that search still produce unsupported sentences. It compares nothing with and without retrieval.",
+      "checked_against": "https://arxiv.org/abs/2304.09848"
+    },
+    {
+      "text": "About a quarter of citations did not support the sentence they followed.",
+      "checked_against": "https://arxiv.org/abs/2304.09848"
+    }
+  ]
 }

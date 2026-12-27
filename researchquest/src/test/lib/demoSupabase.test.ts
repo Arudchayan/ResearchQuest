@@ -66,9 +66,9 @@ describe("demoSupabase", () => {
       .maybeSingle();
 
     expect(data?.id).toBe("topic-ai-agents");
-    expect(data?.topic_notes?.[0]?.count).toBe(1);
+    expect(data?.topic_notes?.[0]?.count).toBe(3);
     expect(data?.topic_papers?.[0]?.count).toBe(3);
-    expect(data?.topic_ideas?.[0]?.count).toBe(2);
+    expect(data?.topic_ideas?.[0]?.count).toBe(3);
   });
 
   it("creates and reads back a task", async () => {
@@ -350,11 +350,11 @@ describe("demoSupabase", () => {
         body: { query: "transformer", rows: 1, ...body },
       })).data;
 
-    const first = await search({ fromYear: 2018, toYear: 2022 });
+    const first = await search({ fromYear: 2018, toYear: 2023 });
     expect(first?.data).toMatchObject([{ publicationDate: 2020 }]);
     expect(first?.nextOffset).toBe(1);
-    const second = await search({ fromYear: 2018, toYear: 2022, offset: 1 });
-    expect(second?.data).toMatchObject([{ publicationDate: 2022 }]);
+    const second = await search({ fromYear: 2018, toYear: 2023, offset: 1 });
+    expect(second?.data).toMatchObject([{ publicationDate: 2023 }]);
     expect(second?.nextOffset).toBeNull();
   });
 

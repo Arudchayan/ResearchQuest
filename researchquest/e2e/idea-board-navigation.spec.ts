@@ -5,7 +5,7 @@ test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
 });
 
-const COMPANION = "Retrieval grounding reduces unsupported statements but does not remove them";
+const COMPANION = "Retrieval cut hallucination in dialogue, and unsupported sentences remain";
 const ATTENTION = "Where a source sits in a long prompt changes whether a model uses it";
 const card = (page: Page, title: string) =>
   page.getByRole("button", { name: `Open idea: ${title}`, exact: true });

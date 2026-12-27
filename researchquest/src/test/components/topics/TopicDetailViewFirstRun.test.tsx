@@ -67,7 +67,7 @@ describe("TopicDetailView first-run (unified shell)", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Four sample topics — you’re on AI Agents (three papers + a note). Focus Studio starts empty. Explore freely — nothing here affects real data.",
+        "Four sample topics — you’re on AI Agents (three papers, notes and claims). Focus Studio starts empty. Explore freely — nothing here affects real data.",
       ),
     ).toBeInTheDocument();
     expect(
