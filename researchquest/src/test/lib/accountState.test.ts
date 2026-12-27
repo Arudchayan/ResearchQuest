@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 
 const root = join(__dirname, "../..");
 const STORE = /\bcreate(<[^\n]+>)?\(\)?\(/;
-const MODULE_STATE = /^(?:export )?(?:let |const \w+(?:: (?!Readonly)[^=]+)? = new (?:Map|Set|WeakMap)\b(?!.*\(\[))/m;
+// A map or set that starts with contents is a lookup table; one that starts empty is filled later.
+const MODULE_STATE = /^(?:export )?(?:let |const \w+(?:: (?!Readonly)[^=]+)? = new (?:Map|Set|WeakMap)(?:<.*>)?\(\))/m;
 
 /** Module state that says nothing about the signed-in account, or is only reachable with its id. */
 const DEVICE_STATE: Record<string, string> = {
