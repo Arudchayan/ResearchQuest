@@ -78,7 +78,6 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
   besideRef.current = beside;
   const ref = React.useRef<HTMLElement>(null);
   const titleRef = React.useRef<HTMLHeadingElement>(null);
-  const Heading = beside ? "h2" : "h1";
 
   React.useEffect(() => {
     ref.current?.querySelector("[data-scroll-pane]")?.scrollTo?.(0, 0);
@@ -130,15 +129,17 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
       </div>
       <div data-scroll-pane="" data-inspector="" className="gutter min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8">
         <div className={cn(!beside && "mx-auto max-w-3xl")}>
-          <Heading
+          <h1
             ref={titleRef}
+            // One element at every width: swapping h1 for h2 would drop the focus it holds.
+            aria-level={beside ? 2 : undefined}
             id={`inspector-${recordKey}`}
             tabIndex={-1}
             data-view-heading=""
             className={cn("wrap-break-word font-semibold outline-hidden", serif ? "font-serif text-record" : "text-title")}
           >
             {title}
-          </Heading>
+          </h1>
           {subtitle && <p className="mt-1.5 text-text-secondary">{subtitle}</p>}
           {meta}
           <HeadingLevel.Provider value={beside ? 3 : 2}>{children}</HeadingLevel.Provider>
