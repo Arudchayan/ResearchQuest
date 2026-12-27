@@ -27,6 +27,21 @@ describe("parseRIS", () => {
     expect(notes).toEqual(["Not imported: short journal name (JO), second UR, keywords (KW)."]);
   });
 
+  it.each([
+    [["TI  - T", "VL  - 2", "ET  - 2", "A2  - T"], "Not imported: edition (ET), editors (A2)."],
+    [["TI  - T", "PY  - 2020", "DA  - 2021/01/02/"], "Not imported: date (DA)."],
+    [["TI  - T", "PY  - 2020/13/45/"], "Of the date “2020/13/45” only 2020 is kept."],
+    [["TI  - T", "T1  - T", "JF  - J", "T2  - J", "UR  - https://a.b", "UR  - https://a.b", "PY  - 2020", "DA  - 2020///"], undefined],
+  ])("lists what it leaves out by its tag, whatever else has its value: %j", (lines, note) => {
+    expect(parse("TY  - JOUR", ...lines).notes).toEqual(note && [note]);
+  });
+
+  it("reads HTML that publishers leave in titles", () => {
+    expect(parse("TY  - JOUR", "TI  - <i>E. coli</i> &amp; more", "SP  - 5").draft).toMatchObject({
+      title: "E. coli & more", pages: "5",
+    });
+  });
+
   it("does not treat values as TeX", () => {
     expect(parse("TY  - JOUR", "TI  - 50% of $x_1$ {b} \\o").draft.title).toBe("50% of $x_1$ {b} \\o");
   });

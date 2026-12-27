@@ -23,16 +23,17 @@ export interface Identifier {
 
 /** Punctuation around a pasted identifier; a closing bracket stays when it has an opening one. */
 function unwrap(text: string): string {
-  let value = text.trim().replace(/^[<(["'“]+/, "");
-  for (;;) {
-    const last = value.slice(-1);
-    const opening = { ")": "(", "]": "[", "}": "{", ">": "<" }[last];
-    const loose = opening
-      ? value.split(last).length > value.split(opening).length
-      : /[.,;"'”]/.test(last);
-    if (!loose) return value;
-    value = value.slice(0, -1);
+  const value = text.trim().replace(/^[<(["'“]+/, "");
+  const count = (mark: string) => value.split(mark).length;
+  const unopened = new Map(["()", "[]", "{}", "<>"].map(([open, close]) => [close!, count(close!) - count(open!)]));
+  let end = value.length;
+  for (; end; end--) {
+    const last = value[end - 1]!;
+    const extra = unopened.get(last);
+    if (extra === undefined ? !/[.,;"'”]/.test(last) : extra < 1) break;
+    if (extra) unopened.set(last, extra - 1);
   }
+  return value.slice(0, end);
 }
 
 function decoded(text: string): string {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { doisMatch, normalizeDoi, resolveIdentifier } from "../../utils/identifier";
 
 describe("resolveIdentifier", () => {
@@ -75,5 +75,19 @@ describe("resolveIdentifier", () => {
     expect(doisMatch("arXiv:1706.03762", "https://doi.org/10.48550/arXiv.1706.03762")).toBe(true);
     expect(doisMatch("10.1234/a", "10.1234/b")).toBe(false);
     expect(doisMatch("", "")).toBe(false);
+  });
+});
+
+describe("punctuation around an identifier", () => {
+  it("goes, unless a closing bracket has its opening one", () => {
+    expect(resolveIdentifier("(10.1000/a(b)c(d)).")?.doi).toBe("10.1000/a(b)c(d)");
+    expect(resolveIdentifier("<10.1000/x>;]")?.doi).toBe("10.1000/x");
+  });
+
+  it("is counted once, however long it is", () => {
+    const split = vi.spyOn(String.prototype, "split");
+    expect(resolveIdentifier(`10.1000/x${")".repeat(50_000)}`)?.doi).toBe("10.1000/x");
+    expect(split.mock.calls.length).toBeLessThan(50);
+    split.mockRestore();
   });
 });

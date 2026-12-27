@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { scannedText } from "../helpers/scannedText";
 import { parseBibTeX } from "../../utils/bibtexParser";
 
 const parse = (input: string) => parseBibTeX(input).entries;
@@ -145,12 +146,30 @@ describe("dates", () => {
     expect(date(fields)).toBe(expected);
   });
 
-  it.each(["2023a", "2021-2022", "May 2023", "in press"])("leaves out the year %s and says so", (year) => {
+  it.each(["c. 1850", "May 2023", "in press"])("leaves out the year %s and says so", (year) => {
     const input = `@article{k, title = {T}, year = {${year}}}`;
     expect(draft(input).publication_date).toBeUndefined();
-    expect(notes(input)).toEqual([
-      `The date “${year.replace("--", "–")}” does not start with a four-digit year and is left out.`,
-    ]);
+    expect(notes(input)).toEqual([`The date “${year}” does not start with a four-digit year and is left out.`]);
+  });
+
+  it.each([
+    ["year = {2023a}", "2023", "Of the date “2023a” only 2023 is kept."],
+    ["year = {2021-2022}", "2021", "Of the date “2021-2022” only 2021 is kept."],
+    ["date = {2020-05/2020-07}", "2020-05", "Of the date “2020-05/2020-07” only 2020-05 is kept."],
+    ["date = {2020-13-45}", "2020", "Of the date “2020-13-45” only 2020 is kept."],
+    ["date = {2021-02-29}", "2021-02", "Of the date “2021-02-29” only 2021-02 is kept."],
+    ["year = 2021, month = feb, day = 31", "2021-02", "The day “31” is left out."],
+    ["year = 2021, month = {Spring}", "2021", "The month “spring” is left out."],
+    ["year = 2021, month = {Nov/Dec}", "2021-11", "Of the months “nov/dec” only the first is kept."],
+    ["date = {2020-05-22}, year = 1990, month = jan", "2020-05-22", "Not imported: year, month."],
+  ])("keeps the possible part of %s and says so", (fields, kept, note) => {
+    const input = `@article{k, title = {T}, ${fields}}`;
+    expect(draft(input).publication_date).toBe(kept);
+    expect(notes(input)).toEqual([note]);
+  });
+
+  it("does not report a year or month that only repeats the date", () => {
+    expect(notes("@article{k, title = {T}, date = {2020-05-22}, year = 2020, month = may}")).toEqual([]);
   });
 });
 
@@ -199,7 +218,7 @@ describe("biblatex and other programs' habits", () => {
       source_url: "https://example.org",
       access_links: [{ label: "arXiv", url: "https://arxiv.org/abs/2005.11401v4" }],
     });
-    expect(entry!.notes).toEqual(["Not imported: access date, location, keywords."]);
+    expect(entry!.notes).toEqual(["Not imported: arXiv category, access date, location, keywords."]);
   });
 
   it("finds publisher and type of theses and reports", () => {
@@ -217,7 +236,7 @@ describe("biblatex and other programs' habits", () => {
   it.each([
     ["Google Scholar", "@article{k, title={T}, journal={arXiv preprint arXiv:1706.03762}, year={2017}}"],
     ["DBLP", "@article{k, title={T}, journal={CoRR}, volume={abs/1706.03762}, year={2017}}"],
-    ["arXiv", "@misc{k, title={T}, year={2017}, eprint={1706.03762}, archivePrefix={arXiv}, primaryClass={cs.CL}}"],
+    ["arXiv", "@misc{k, title={T}, year={2017}, eprint={1706.03762}, archivePrefix={arXiv}}"],
     ["DataCite", "@misc{k, title={T}, year={2017}, doi={10.48550/ARXIV.1706.03762}}"],
   ])("recognises an arXiv paper from %s", (_, input) => {
     expect(draft(input)).toMatchObject({ work_type: "preprint", doi: "10.48550/arxiv.1706.03762" });
@@ -253,6 +272,63 @@ describe("biblatex and other programs' habits", () => {
       "“javascript:alert(1)” is not a web address and is left out.",
       "Not imported: editor, second title.",
     ]);
+  });
+});
+
+describe("what is not imported", () => {
+  it.each([
+    [
+      "@book{k, title={T}, author={A B}, volume={2}, edition={2}, year={1999}, origdate={1999}, translator={A B}}",
+      "Not imported: edition, origdate, translator.",
+    ],
+    [
+      "@incollection{k, title={T}, booktitle={Book}, number={3}, chapter={3}, series={Book}, maintitle={T}}",
+      "Not imported: chapter, series, maintitle.",
+    ],
+    ["@article{k, title={T}, journal={J}, pages={12}, numpages={12}}", "Not imported: numpages."],
+  ])("lists a field by its name, whatever else has its value: %s", (input, note) => {
+    expect(notes(input)).toEqual([note]);
+  });
+
+  it("does not list another name for the same thing", () => {
+    expect(
+      notes(`@article{k, title={T}, journal={Nature}, journaltitle={Nature}, number={3}, issue={3},
+        doi={10.1234/x}, url={https://a.b/c}, bdsk-url-1={https://a.b/c}, bdsk-url-2={https://doi.org/10.1234/X}}`),
+    ).toEqual([]);
+  });
+});
+
+describe("HTML in fields", () => {
+  it.each([
+    ["Deep <i>Homo sapiens</i> genomics &amp; more", "Deep Homo sapiens genomics & more"],
+    [String.raw`R\&amp;D {\&}amp;D and &lt;5 &#8211; H<sub>2</sub>O`, "R&D &D and <5 – H2O"],
+    ["The <b> element, a < b and c > d", "The <b> element, a < b and c > d"],
+  ])("reads %s", (title, text) => {
+    expect(draft(`@article{k, title = {${title}}, journal = {${title}}}`)).toMatchObject({ title: text, venue: text });
+  });
+});
+
+describe("large and hostile files", () => {
+  const scan = (input: string) => scannedText(() => parseBibTeX(input)) / input.length;
+
+  it.each<[string, (n: number) => string]>([
+    ["entries on one line each", (n) => "@article{k, title={A title}, author={Doe, Jane}, year={2000}}\n".repeat(n)],
+    ["entries on one line", (n) => "@a{k,t={x}}".repeat(n)],
+    ["entries that are never closed", (n) => "@a{k, title={x\n".repeat(n)],
+    ["braces without a partner", (n) => `@a{k, ${"{".repeat(n)}`],
+    ["values without an end", (n) => `@a{k${",\nf = {x".repeat(n)}`],
+    ["blank lines in a value", (n) => `@a{k, title={x${"\n ".repeat(n)}`],
+    ["a long word outside the fields", (n) => `@a{k, ${"x".repeat(n)}}`],
+    ["comments that are never closed", (n) => "@comment{".repeat(n)],
+    ["spaces between authors", (n) => `@a{k, author={A${" ".repeat(n)}B}}`],
+  ])("reads each character a limited number of times: %s", (_, build) => {
+    expect(scan(build(2_000))).toBeLessThan(scan(build(250)) * 1.5 + 1);
+  });
+
+  it("stops abbreviations that grow without end", () => {
+    const { entries, warnings } = parseBibTeX(`${"@string{a = a # a # a}\n".repeat(60)}@book{k, title = a}`);
+    expect(entries[0]!.draft.title).toHaveLength(2_000);
+    expect(warnings).toContain("The abbreviation “a” is too long and is cut.");
   });
 });
 

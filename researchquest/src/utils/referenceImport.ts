@@ -5,7 +5,7 @@
  */
 import type { PaperDraft, PaperNotice } from "../types/database";
 import { MORE_AUTHORS } from "./authorName";
-import { resolveIdentifier } from "./identifier";
+import { resolveIdentifier, type Identifier } from "./identifier";
 import { cleanCitationKey, cleanLocator, paragraphs } from "./paperFields";
 import { normalizePaperWorkType, PAPER_WORK_TYPE_LABELS } from "./paperWorkType";
 import { isValidUrl } from "./security";
@@ -60,11 +60,38 @@ const EXACT_TYPES =
 const quoted = (text: string) => `“${text.length > 60 ? `${text.slice(0, 60)}…` : text}”`;
 
 /** "2020-05-22", up to the first part that is missing or impossible. */
-export function isoDate(year: string | undefined, month: number, day: number): string | undefined {
+export function isoDate(year: string | undefined, month = 0, day = 0): string | undefined {
   if (!year) return undefined;
   const two = (n: number) => String(n).padStart(2, "0");
   if (!(month >= 1 && month <= 12)) return year;
-  return day >= 1 && day <= 31 ? `${year}-${two(month)}-${two(day)}` : `${year}-${two(month)}`;
+  const days = new Date(Date.UTC(Number(year), month, 0)).getUTCDate();
+  return day >= 1 && day <= days ? `${year}-${two(month)}-${two(day)}` : `${year}-${two(month)}`;
+}
+
+/** The start of a written date, with a note when something of it is lost. */
+export function leadingDate(text: string, notes: string[]): string | undefined {
+  if (!text) return undefined;
+  const [all, year, month, day] =
+    /^(\d{4})(?:[-/](\d{1,2})(?!\d))?(?:[-/](\d{1,2})(?!\d))?(?:\/|T.*)?(?!\d)/.exec(text) ?? [];
+  const date = isoDate(year, Number(month), Number(day));
+  if (!date) notes.push(`The date ${quoted(text)} does not start with a four-digit year and is left out.`);
+  else if (all !== text || date.split("-").length < [year, month, day].filter(Number).length) {
+    notes.push(`Of the date ${quoted(text)} only ${date} is kept.`);
+  }
+  return date;
+}
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+
+/** Publishers' files have HTML in titles. A tag without its partner may be what the title is about. */
+export function plainText(text: string): string {
+  let out = text;
+  for (let depth = 0; depth < 3; depth++) {
+    out = out.replace(/<(i|b|em|strong|u|sub|sup|sc|scp|span)(?: [^<>]*)?>([^<>]*)<\/\1>/gi, "$2");
+  }
+  return out.replace(/&(?:#(\d{2,6})|([a-z]{2,4}));/g, (entity, code?: string, name?: string) =>
+    code ? String.fromCodePoint(Number(code)) : (ENTITIES[name!] ?? entity),
+  );
 }
 
 /** Leaves out what is empty, so an absent field stays absent in the draft. */
@@ -78,6 +105,10 @@ function webAddress(url: string | undefined, notes: string[]): string | undefine
   return undefined;
 }
 
+/** The arXiv page, unless the file's DOI already leads there. It never leads to one version. */
+const arxivPage = (eprint: Identifier | null, doi: Identifier | null) =>
+  eprint && (eprint.arxivVersion || eprint.doi !== doi?.doi) ? eprint.arxivUrl : undefined;
+
 /** The DOI and the links, from whichever of the file's fields hold them. */
 function identifiers(fields: ImportedFields, isPreprint: boolean, notes: string[]): Partial<PaperDraft> {
   const resolve = (text = "") => resolveIdentifier(text);
@@ -89,8 +120,8 @@ function identifiers(fields: ImportedFields, isPreprint: boolean, notes: string[
   const found = doi ?? (isPreprint || !linked?.arxivUrl ? fallback : null);
   if (fields.doi && !doi) notes.push(`${quoted(fields.doi)} is not a DOI and is left out.`);
 
-  const page = eprint?.arxivUrl;
-  const known = !page || !fields.url || [found, linked].some((id) => id?.doi === eprint.doi);
+  const page = arxivPage(eprint, doi);
+  const known = !page || !fields.url || [found, linked].some((id) => id?.doi === eprint?.doi);
   return present({
     doi: found?.doi,
     source_url: webAddress(fields.url || page, notes),
@@ -120,17 +151,17 @@ export function importEntry(
   if (fields.key && !key) notes.push(`The key ${quoted(fields.key)} cannot be used in LaTeX and is not kept.`);
 
   const draft: PaperDraft = {
-    title: fields.title,
+    title: plainText(fields.title),
     authors: fields.authors,
     captured_from: fields.source,
     ...present({
       work_type: type,
       publication_date: fields.date,
-      venue: fields.venue,
-      publisher: fields.publisher,
+      venue: plainText(fields.venue ?? ""),
+      publisher: plainText(fields.publisher ?? ""),
       ...locators,
       ...identifiers(fields, type === "preprint", notes),
-      abstract: paragraphs(fields.abstract ?? "").join("\n\n"),
+      abstract: paragraphs(plainText(fields.abstract ?? "")).join("\n\n"),
       citation_key: key,
     }),
   };
@@ -141,20 +172,22 @@ export function importEntry(
 /** Gives each entry an id of its own, and says which keys the file repeats. */
 export function uniqueIds() {
   const used = new Set<string>();
-  const repeated = new Set<string>();
+  /** The number the next entry with a repeated key gets. */
+  const next = new Map<string, number>();
   return {
     take(key: string): Pick<ImportEntry, "id" | "originalId"> {
       let id = key;
-      for (let n = 2; used.has(id); n++) id = `${key}-${n}`;
+      let n = next.get(key) ?? 2;
+      while (used.has(id)) id = `${key}-${n++}`;
       used.add(id);
       if (id === key) return { id };
-      repeated.add(key);
+      next.set(key, n);
       return { id, originalId: key };
     },
     warnings(): string[] {
-      if (!repeated.size) return [];
-      const shown = [...repeated].slice(0, 3).map(quoted).join(", ");
-      const rest = repeated.size > 3 ? `, and ${repeated.size - 3} more` : "";
+      if (!next.size) return [];
+      const shown = [...next.keys()].slice(0, 3).map(quoted).join(", ");
+      const rest = next.size > 3 ? `, and ${next.size - 3} more` : "";
       return [`Keys used more than once: ${shown}${rest}. Later entries get a number after the key.`];
     },
   };

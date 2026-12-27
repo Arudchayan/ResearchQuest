@@ -1,5 +1,5 @@
 import { MORE_AUTHORS, parseAuthorName, storedAuthorName, surname } from "./authorName";
-import { importEntry, isoDate, uniqueIds, type ImportEntry, type ParsedReferences } from "./referenceImport";
+import { importEntry, leadingDate, uniqueIds, type ImportEntry, type ParsedReferences } from "./referenceImport";
 
 /** RIS reference types to the vocabulary `normalizePaperWorkType` understands. */
 const RIS_TYPES = new Map(Object.entries({
@@ -21,6 +21,7 @@ const RIS_TYPES = new Map(Object.entries({
 /** What the tags that have no place in the library hold. */
 const LABELS: Record<string, string> = {
   A2: "editors",
+  DA: "date",
   ED: "editors",
   KW: "keywords",
   N1: "notes",
@@ -46,22 +47,23 @@ function authorName(raw: string): string {
     : storedAuthorName({ ...name, family: surname(name) });
 }
 
-/** "2021/03/05/", "2021-03" or "2021", as much as it gives. */
-function publicationDate(text: string): string | undefined {
-  const [, year, month, day] = /^(\d{4})(?:[/-](\d{1,2}))?(?:[/-](\d{1,2}))?(?!\d)/.exec(text) ?? [];
-  return isoDate(year, Number(month), Number(day));
+/** The fuller of the two dates a record gives, unless they disagree: some programs put another year in DA. */
+function publicationDate(year: string, full: string, notes: string[]) {
+  // "2021/03/05/" and "2021///" end in the season, which is mostly empty.
+  const plain = (text: string) => text.replace(/\/{1,3}$/, "");
+  const first = leadingDate(plain(year), notes) ?? "";
+  const second = full.startsWith(first.slice(0, 4)) ? (leadingDate(plain(full), notes) ?? "") : "";
+  const date = second.startsWith(first) ? second : first;
+  return { date: date || undefined, usedFull: !!second && date.startsWith(second) };
 }
 
 function toEntry(record: Map<string, string[]>): Omit<ImportEntry, "id" | "originalId"> {
   const used = new Set<string>();
-  const kept = new Set<string>();
-  /** The first value of the first tag that has one. */
+  /** The first value of the first tag that has one. Another of the tags loses nothing if it has the same. */
   const read = (...tags: string[]): string => {
-    const tag = tags.find((name) => record.get(name)?.[0]);
-    if (!tag) return "";
-    used.add(tag);
-    kept.add(record.get(tag)![0]!);
-    return record.get(tag)![0]!;
+    const value = tags.map((tag) => record.get(tag)?.[0]).find(Boolean) ?? "";
+    for (const tag of tags) if (record.get(tag)?.[0] === value) used.add(tag);
+    return value;
   };
 
   const notes: string[] = [];
@@ -69,18 +71,18 @@ function toEntry(record: Map<string, string[]>): Omit<ImportEntry, "id" | "origi
   const authors = ["AU", "A1"].flatMap((tag) => record.get(tag) ?? []).filter(Boolean).map(authorName);
   const start = read("SP");
   const end = read("EP");
-  // DA is the fuller date, but some programs put another year in it.
-  const [year, full] = [publicationDate(read("PY", "Y1")), publicationDate(read("DA"))];
+  const date = publicationDate(read("PY", "Y1"), record.get("DA")?.[0] ?? "", notes);
+  if (date.usedFull) used.add("DA");
   const fields = {
     type: RIS_TYPES.get(type) ?? type.toLowerCase(),
     title: read("TI", "T1", "CT") || (type.endsWith("BOOK") ? read("BT") : ""),
     authors,
-    date: full && (!year || full.startsWith(year)) ? full : year,
+    date: date.date,
     venue: read("JF", "T2", "BT", "JO", "JA", "J2"),
     publisher: read("PB"),
     volume: read("VL"),
     issue: read("IS"),
-    pages: end && end !== start ? `${start}-${end}` : start,
+    pages: start && end && end !== start ? `${start}-${end}` : start || end,
     doi: read("DO"),
     url: read("UR", "L2"),
     abstract: read("AB", "N2"),
@@ -92,7 +94,7 @@ function toEntry(record: Map<string, string[]>): Omit<ImportEntry, "id" | "origi
 
   const dropped = [...record].flatMap(([tag, values]) => {
     if (HOUSEKEEPING.test(tag) || tag === "AU" || tag === "A1") return [];
-    const rest = values.slice(used.has(tag) ? 1 : 0).filter((value) => value && !kept.has(value));
+    const rest = values.filter((value, i) => value && !(used.has(tag) && (!i || value === values[0])));
     if (!rest.length) return [];
     return [used.has(tag) ? `second ${tag}` : LABELS[tag] ? `${LABELS[tag]} (${tag})` : tag];
   });
@@ -130,7 +132,11 @@ export function parseRIS(input: string): ParsedReferences {
       record = new Map();
     }
     if (tag === "ER") finish();
-    else if (record) record.set(tag, [...(record.get(tag) ?? []), match[2]?.trim() ?? ""]);
+    else if (record) {
+      const values = record.get(tag) ?? [];
+      values.push(match[2]?.trim() ?? "");
+      record.set(tag, values);
+    }
   }
   finish();
   return { entries, warnings: ids.warnings() };

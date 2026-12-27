@@ -23,22 +23,22 @@ const GREEK = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda m
 const GREEK_END = "sigma tau upsilon phi chi psi omega";
 const capitals = (list: string) => list.replace(/\b\w/g, (c) => c.toUpperCase());
 
-/** Commands that stand for a character. `textalpha` and the like share the math entries. */
+/**
+ * Commands that stand for a character: letters, punctuation and the symbols
+ * that occur in titles. `textalpha` and the like share the math entries. Any
+ * other command stays as written, and the import says so.
+ */
 const SYMBOLS = new Map<string, string>([
   ...pairs(`
     ss=ß ae=æ AE=Æ oe=œ OE=Œ o=ø O=Ø l=ł L=Ł aa=å AA=Å i=ı j=ȷ dh=ð DH=Ð dj=đ DJ=Đ th=þ TH=Þ ng=ŋ NG=Ŋ
     endash=– emdash=— quoteleft=‘ quoteright=’ quotedblleft=“ quotedblright=” quotesingle=' quotedbl="
     quotedblbase=„ quotesinglbase=‚ guillemotleft=« guillemotright=» guillemetleft=« guillemetright=»
-    guilsinglleft=‹ guilsinglright=› exclamdown=¡ questiondown=¿ asciitilde=~ asciicircum=^ asciigrave=\`
-    asciiacute=´ backslash=\\ braceleft={ braceright=} lbrace={ rbrace=} less=< greater=> textbar=| vert=| underscore=_
-    dollar=$ S=§ P=¶ copyright=© registered=® trademark=™ pounds=£ sterling=£ euro=€ yen=¥ cent=¢
-    ellipsis=… ldots=… dots=… cdots=⋯ bullet=• dagger=† ddagger=‡ periodcentered=· cdot=· degree=° circ=°
-    ordfeminine=ª ordmasculine=º onehalf=½ prime=′
-    varsigma=ς varepsilon=ε varphi=φ vartheta=ϑ varrho=ϱ ell=ℓ hbar=ℏ infty=∞ partial=∂ nabla=∇ aleph=ℵ
-    times=× pm=± mp=∓ div=÷ ast=∗ star=⋆ leq=≤ le=≤ geq=≥ ge=≥ ll=≪ gg=≫ neq=≠ ne=≠ approx=≈ sim=∼ simeq=≃
-    cong=≅ equiv=≡ propto=∝ to=→ rightarrow=→ leftarrow=← leftrightarrow=↔ Rightarrow=⇒ mapsto=↦
-    in=∈ notin=∉ subset=⊂ subseteq=⊆ cup=∪ cap=∩ setminus=∖ emptyset=∅ forall=∀ exists=∃ wedge=∧ vee=∨
-    neg=¬ oplus=⊕ otimes=⊗ perp=⊥ parallel=∥ mid=∣ langle=⟨ rangle=⟩ sum=∑ prod=∏ int=∫ sqrt=√`),
+    exclamdown=¡ questiondown=¿ asciitilde=~ asciicircum=^ asciigrave=\` backslash=\\ braceleft={ braceright=}
+    less=< greater=> bar=| underscore=_ mathsemicolon=;
+    dollar=$ S=§ copyright=© registered=® trademark=™ pounds=£ euro=€ yen=¥ ellipsis=… ldots=… dots=… cdots=⋯
+    bullet=• dagger=† cdot=· degree=° circ=° prime=′ varsigma=ς varepsilon=ε varphi=φ vartheta=ϑ ell=ℓ hbar=ℏ
+    infty=∞ partial=∂ nabla=∇ times=× pm=± leq=≤ le=≤ geq=≥ ge=≥ ll=≪ gg=≫ neq=≠ ne=≠ approx=≈ sim=∼ simeq=≃
+    equiv=≡ to=→ rightarrow=→ leftarrow=← leftrightarrow=↔ in=∈ subset=⊂ oplus=⊕ otimes=⊗ perp=⊥ sum=∑ int=∫ sqrt=√`),
   ...names(GREEK, 0x3b1), ...names(GREEK_END, 0x3c3),
   ...names(capitals(GREEK), 0x391), ...names(capitals(GREEK_END), 0x3a3),
   ...["quad", "qquad", "space", "thinspace", "nobreakspace"].map((name): [string, string] => [name, " "]),
