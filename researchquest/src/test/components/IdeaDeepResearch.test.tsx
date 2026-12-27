@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { IdeaDetailView } from "../../components/entities/IdeaDetailView";
+import { IdeaInspector } from "../../components/ideas/IdeaInspector";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import type { Idea } from "../../types/database";
 
@@ -103,25 +103,22 @@ function synthesisResponse(sourceIds: string[]) {
   };
 }
 
-function renderIdea(
-  description: string,
-  onUpdate = vi.fn().mockResolvedValue(true),
-) {
+function renderIdea(description: string) {
   render(
     <TooltipProvider delayDuration={0}>
-      <IdeaDetailView idea={{ ...idea, description }} onUpdate={onUpdate} />
+      <IdeaInspector idea={{ ...idea, description }} onClose={vi.fn()} onDelete={vi.fn()} />
     </TooltipProvider>,
   );
-  return onUpdate;
 }
 
 /** Opens the research panel and starts a search with the idea title. */
 async function startSearch() {
-  await userEvent.click(screen.getByRole("button", { name: "Deep research" }));
-  await userEvent.click(await screen.findByRole("button", { name: "Search sources" }));
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Deep research" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Search sources" }, { timeout: 10_000 }));
 }
 
-describe("IdeaDetailView deep research", () => {
+describe("deep research on an open idea", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     invoke.mockReset();
@@ -200,7 +197,7 @@ describe("IdeaDetailView deep research", () => {
 
       const view = render(
         <TooltipProvider delayDuration={0}>
-          <IdeaDetailView idea={idea} onUpdate={vi.fn()} />
+          <IdeaInspector idea={idea} onClose={vi.fn()} onDelete={vi.fn()} />
         </TooltipProvider>,
       );
       await startSearch();

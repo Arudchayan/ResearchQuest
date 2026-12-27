@@ -197,7 +197,8 @@ export function useIdeaBoardActions(userId: string | undefined) {
 
   return {
     updateIdea,
-    handleDeleteWithUndo,
+    deleteIdea,
+    restoreIdea,
     createIdea,
     ideaToDelete,
     setIdeaToDelete,

@@ -96,9 +96,9 @@ export function buildIdeaDraft(idea: Idea, { papers, notes }: DraftSources, styl
   const { supports, challenges, unjudged } = evidenceBySide(idea);
   const side = (sources: Evidence[], word: "for" | "against") =>
     sources.map(entry).join("\n\n") || `No evidence ${word} this idea has been recorded yet.`;
-  const questions = [
-    idea.success_criteria?.trim() && `- What would support it: ${literal(idea.success_criteria)}`,
-    idea.falsification_criteria?.trim() && `- What would count against it: ${literal(idea.falsification_criteria)}`,
+  const criteria = [
+    idea.success_criteria?.trim() && `- Success criterion: ${literal(idea.success_criteria)}`,
+    idea.falsification_criteria?.trim() && `- Falsification criterion: ${literal(idea.falsification_criteria)}`,
   ].filter(Boolean).join("\n");
 
   const sections = [
@@ -108,9 +108,10 @@ export function buildIdeaDraft(idea: Idea, { papers, notes }: DraftSources, styl
     side(supports, "for"),
     "## The case against",
     side(challenges, "against"),
-    "## Open questions",
-    questions || "No open questions have been recorded yet.",
-    ...(unjudged.length > 0 ? ["## Not yet judged", unjudged.map(unjudgedItem).join("\n")] : []),
+    "## What would change my mind",
+    criteria || "No criteria have been recorded yet.",
+    // Until they are judged, these can still turn out either way.
+    ...(unjudged.length > 0 ? ["Not yet judged:", unjudged.map(unjudgedItem).join("\n")] : []),
     convertPapersToReferences(cited, style).trimEnd(),
   ];
   // Written last: the sections above add the notes.

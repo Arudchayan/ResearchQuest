@@ -64,9 +64,9 @@ export function useEvidenceEntry(request: EvidenceRequest, onSaved: () => void) 
 
   /** The idea it is stored in, or nothing while it is only in the form. */
   const store = async (kind: SourceRef["kind"], use: string): Promise<Pick<Idea, "id" | "title"> | null> => {
-    const change = {
-      evidence_change: { kind, use, annotation: { ...texts, stance: stance === "unjudged" ? undefined : stance } },
-    };
+    const annotation = { ...texts, stance: stance === "unjudged" ? undefined : stance };
+    // Editing says something about a link, and must not bring one back that was removed elsewhere.
+    const change = { evidence_change: recorded ? { annotate: use, annotation } : { kind, use, annotation } };
     if (!idea) return createIdea({ title: newTitle ?? "", ...change });
     return (await updateIdea(idea.id, change, idea.stage)) || isHeldBack("ideas", idea.id) ? idea : null;
   };

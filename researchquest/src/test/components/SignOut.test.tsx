@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SignOut } from "../../components/auth/SignOut";
-import { holdIdeaEdit, ideaEditKey } from "../../components/ideas/ideaEditGuard";
+import { keepIdeaEdit } from "../../components/ideas/ideaEdit";
 import { draftOf, keepPaperEdit } from "../../components/papers/paperEdit";
 import { forgetAccount } from "../../lib/accountState";
 import { useUnsavedForm } from "../../lib/openForms";
@@ -55,7 +55,7 @@ describe("signing out", () => {
     writeComposeDraft("user-1", { origin: "Blank", title: "New", body: "Half a thought", baseTitle: "", baseBody: "" });
     localStorage.setItem("researchquest-today-draft:user-1", "Order primers");
     const edit = { title: "Idea", description: "Typed", stage: "Seed" as const, success: "", falsification: "", reviewDate: "" };
-    act(() => holdIdeaEdit(ideaEditKey("user-1", "i"), { edit, base: { ...edit, description: "Old" } }));
+    keepIdeaEdit("user-1", "i", { edit, base: { ...edit, description: "Old" } });
     leave();
     expect(await screen.findByRole("alertdialog")).toHaveTextContent("note “Protocol”, new note “New”, idea “Idea” and 1 more");
     expect(signOut).not.toHaveBeenCalled();

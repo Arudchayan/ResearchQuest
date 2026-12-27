@@ -137,10 +137,6 @@ export function useIdeas(userId: string | undefined) {
     },
     afterUpdateSuccess: (uid, payload, _snapshot, oldStage) => {
       const stage = payload.stage;
-      if (stage && stage !== oldStage) {
-        toast.success(`Idea stage updated to ${stage}`);
-      }
-
       if (stage && oldStage && stage !== oldStage && uid) {
         const stages: IdeaStage[] = [
           "Seed",

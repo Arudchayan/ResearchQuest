@@ -9,7 +9,7 @@ import { todayDraftKey } from "../../lib/unsavedText";
 import { clearComposeDraft, clearNoteDraft, readComposeDraft, readNoteDrafts } from "../../utils/noteDraft";
 import { persistedNoteTitle } from "../../utils/text";
 import { dropPaperEdit, keptPaperEdits, paperUpdates } from "../papers/paperEdit";
-import { dropIdeaEdit, ideaColumns, ideaEditKey, unsavedIdeaEdits } from "../ideas/ideaEditGuard";
+import { dropIdeaEdit, ideaColumns, keptIdeaEdits } from "../ideas/ideaEdit";
 import { loadLearningDraft, saveLearningDraft } from "../tasks/learningHandoff";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -54,11 +54,11 @@ function useUnsaved(userId: string) {
           }
         },
       }] : []),
-      ...unsavedIdeaEdits(userId).map(([ideaId, { edit, base }]) => ({
+      ...keptIdeaEdits(userId).map(([ideaId, { edit, base }]) => ({
         label: named("idea", edit.title),
         save: async () => {
           const { status } = await saveRow(IDEAS, { id: ideaId, userId, changes: ideaColumns(edit), base: ideaColumns(base) });
-          if (status === "saved" || isHeldBack("ideas", ideaId)) dropIdeaEdit(ideaEditKey(userId, ideaId));
+          if (status === "saved" || isHeldBack("ideas", ideaId)) dropIdeaEdit(userId, ideaId);
         },
       })),
       ...keptPaperEdits(userId).map((edit) => ({

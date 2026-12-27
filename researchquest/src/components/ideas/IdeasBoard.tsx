@@ -2,7 +2,6 @@ import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
 import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useAppStore } from "../../store/appStore";
-import { cn } from "../../lib/utils";
 import { consumeComposeIntent } from "../../lib/composeIntent";
 import { subscribeSoftNavigation } from "../../lib/softNavigation";
 import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
@@ -12,13 +11,15 @@ import { IdeaBulkBar, IdeaPinnedShortlist } from "./IdeaBoardExtras";
 import { useTopicsStore } from "../../store/topicsStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import { useIdeaTopicFilter } from "./useIdeaTopicFilter";
-import { FIRST_IDEA_BOARD_PLACE, ideaBoardPlaces, useIdeaBoardRoute } from "./useIdeaBoardRoute";
-import { IdeaUnsavedDialog } from "./IdeaUnsavedDialog";
-import { useIdeaEditGuard } from "./useIdeaEditGuard";
+import { FIRST_IDEA_BOARD_PLACE, ideaBoardPlaces } from "./useIdeaBoardRoute";
+import { IdeaInspector } from "./IdeaInspector";
+import { useRecordRoute } from "../../hooks/useRecordRoute";
+import { useUndoDelete } from "../../hooks/useUndoDelete";
+import { SplitView } from "../ui/SplitView";
+import type { Idea } from "../../types/database";
 import {
   IdeaBoardCreateDialog,
   IdeaBoardDeleteDialog,
-  IdeaBoardDetails,
 } from "./IdeaBoardDialogs";
 import {
   IdeaBoardFilters,
@@ -37,11 +38,11 @@ import { PageHeader } from "../ui/PageHeader";
 import { RouteUnavailableBanner } from "../ui/RouteUnavailable";
 import {
   buildSearchIndex,
-  exportBoardIdeas,
   filterAndSortIdeas,
   groupIdeasByStage,
   type IdeaSortOption,
 } from "./ideaBoardData";
+import { exportIdeas } from "../../utils/ideaExport";
 import { useIdeaBoardActions } from "./useIdeaBoardActions";
 
 export function IdeasBoard() {
@@ -67,9 +68,13 @@ export function IdeasBoard() {
   );
 
   const actions = useIdeaBoardActions(userId);
-  useIdeaBoardRoute();
   const place = ideaBoardPlaces.get(userId) ?? FIRST_IDEA_BOARD_PLACE;
-  const guard = useIdeaEditGuard(userId, selectedIdea, setSelectedIdea);
+  const { open, close } = useRecordRoute("ideas", selectedIdea, setSelectedIdea);
+  const { handleDeleteWithUndo } = useUndoDelete(
+    async (idea: Idea) => (await actions.deleteIdea(idea.id)) !== null,
+    (idea: Idea) => actions.restoreIdea(idea),
+    { entityLabel: "Idea" },
+  );
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const createFocus = useDialogFocusReturn();
   const { remember: rememberCreateOpener } = createFocus;
@@ -135,13 +140,10 @@ export function IdeasBoard() {
   );
 
   return (
-    <div className="relative flex h-full overflow-hidden bg-bg-base">
-      <div
-        className={cn(
-          "flex-1 flex flex-col min-w-0",
-          selectedIdea && "max-lg:hidden",
-        )}
-      >
+    <SplitView
+      instead
+      inspector={selectedIdea && <IdeaInspector idea={selectedIdea} onClose={close} onDelete={handleDeleteWithUndo} />}
+    >
         <PageHeader
           className="bg-bg-surface"
           title="Idea Board"
@@ -152,7 +154,7 @@ export function IdeasBoard() {
                 `Current results: ${countIdeas(exportSets[0])}`,
                 `${hasOlderIdeas ? "All loaded active ideas" : "All active ideas"}: ${countIdeas(exportSets[1])}`,
               ]}
-              onExport={(format, scope) => exportBoardIdeas(exportSets[scope], format)}
+              onExport={(format, scope) => exportIdeas(exportSets[scope], format)}
               onCreate={(event) => {
                 createFocus.remember(event.currentTarget);
                 setIsCreateDialogOpen(true);
@@ -189,7 +191,7 @@ export function IdeasBoard() {
             <>
               <IdeaPinnedShortlist
                 ideas={ideas}
-                setSelectedIdea={guard.select}
+                setSelectedIdea={open}
                 setPinOrder={actions.setPinOrder}
               />
               <IdeaBulkBar selected={selectedIdeas} actions={actions} />
@@ -205,7 +207,7 @@ export function IdeasBoard() {
               hasSyncError={Boolean(ideasSyncError)}
               hasFilter={Boolean(searchQuery || topicId)}
               searchQuery={searchQuery}
-              setSelectedIdea={guard.select}
+              setSelectedIdea={open}
               actions={actions}
             />
           ) : (
@@ -214,21 +216,21 @@ export function IdeasBoard() {
                 <IdeaPriorityList
                   ideas={activeIdeas}
                   searchQuery={searchQuery}
-                  setSelectedIdea={guard.select}
+                  setSelectedIdea={open}
                 />
               ) : view === "review" ? (
                 <IdeaReviewQueue
                   ideas={activeIdeas}
                   today={today}
                   searchQuery={searchQuery}
-                  setSelectedIdea={guard.select}
+                  setSelectedIdea={open}
                   actions={actions}
                 />
               ) : (
                 <IdeaArchivedList
                   ideas={archivedIdeas}
                   searchQuery={searchQuery}
-                  setSelectedIdea={guard.select}
+                  setSelectedIdea={open}
                   actions={actions}
                 />
               )}
@@ -236,14 +238,6 @@ export function IdeasBoard() {
           )}
         </div>
         <LibraryLoadOlder table="ideas" />
-      </div>
-      <IdeaBoardDetails
-        selectedIdea={selectedIdea}
-        setSelectedIdea={guard.select}
-        updateIdea={actions.updateIdea}
-        handleDeleteWithUndo={actions.handleDeleteWithUndo}
-      />
-      <IdeaUnsavedDialog guard={guard} />
       <IdeaBoardCreateDialog
         isCreateDialogOpen={isCreateDialogOpen}
         setIsCreateDialogOpen={setIsCreateDialogOpen}
@@ -261,6 +255,6 @@ export function IdeasBoard() {
         isDeleting={actions.isDeleting}
         confirmDelete={actions.confirmDelete}
       />
-    </div>
+    </SplitView>
   );
 }

@@ -8,7 +8,8 @@ import {
 } from "lucide-react";
 import { CollectionExportMenu } from "../ui/CollectionExportMenu";
 import { Button } from "../ui/button";
-import type { IdeaExportFormat, IdeaSortOption } from "./ideaBoardData";
+import type { IdeaExportFormat } from "../../utils/ideaExport";
+import type { IdeaSortOption } from "./ideaBoardData";
 import type { IdeaBoardView } from "./IdeaBoardViews";
 import { cn } from "../../lib/utils";
 

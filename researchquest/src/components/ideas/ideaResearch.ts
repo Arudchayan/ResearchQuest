@@ -43,6 +43,10 @@ export function localDateISO(now: Date = new Date()): string {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
+/** An active idea whose review date is today or earlier. */
+export const isReviewDue = (idea: Pick<Idea, "archived_at" | "next_review_date">, today = localDateISO()): boolean =>
+  !isIdeaArchived(idea) && Boolean(idea.next_review_date) && (idea.next_review_date as string) <= today;
+
 export interface IdeaReviewQueue {
   due: Idea[];
   upcoming: Idea[];

@@ -6,7 +6,8 @@ import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { EmptyState } from "../ui/EmptyState";
 import { buildReviewQueue, formatReviewDate } from "./ideaResearch";
-import { IDEA_RATING_FIELDS, PRIORITY_RULE, rankIdeasByPriority } from "./ideaBoardData";
+import { rankIdeasByPriority } from "./ideaBoardData";
+import { IDEA_RATING_FIELDS, PRIORITY_RULE } from "./ideaPriority";
 import { IDEA_STAGES } from "./ideaStages";
 import type { IdeaBoardActions } from "./useIdeaBoardActions";
 

@@ -38,7 +38,7 @@ describe("a draft from the evidence of an idea", () => {
         "# Rest helps memory", "",
         "## The case for", "", "No evidence for this idea has been recorded yet.", "",
         "## The case against", "", "No evidence against this idea has been recorded yet.", "",
-        "## Open questions", "", "No open questions have been recorded yet.", "",
+        "## What would change my mind", "", "No criteria have been recorded yet.", "",
       ].join("\n"),
     });
   });
@@ -67,10 +67,10 @@ No effect in older adults (Roe, 2021).
 
 > We found no difference. (Roe, 2021, Section 3)
 
-## Open questions
+## What would change my mind
 
-- What would support it: Two independent replications
-- What would count against it: No effect in a larger sample
+- Success criterion: Two independent replications
+- Falsification criterion: No effect in a larger sample
 
 ## References
 
@@ -95,7 +95,8 @@ Roe, R. (2021). The study of b. *Journal*.
     const of = idea({ p: { rationale: "Tests something else", locator: "p. 2", quote: "Two\nlines" }, q: {}, n: {} });
     const body = draft(of, [paper("p"), paper("q", { authors: ["Roe, Ray"], title: "eLife and *rest*" })], [note("n", "Seminar")]);
     expect(section(body, "The case for")).toBe("No evidence for this idea has been recorded yet.");
-    expect(section(body, "Not yet judged")).toBe([
+    expect(section(body, "What would change my mind")).toBe([
+      "No criteria have been recorded yet.", "", "Not yet judged:", "",
       "- The study of p (Lee, 2020, p. 2): Tests something else", "", "  > Two", "  > lines",
       "- eLife and \\*rest\\* (Roe, 2020)",
       "- [Seminar](/notes/n)",
@@ -123,7 +124,7 @@ Roe, R. (2021). The study of b. *Journal*.
     const body = draft(of);
     expect(section(body, "The case against")).toBe("It failed (paper not found in your library, p. 9).");
     expect(section(body, "The case for")).toBe("[No reason recorded] (note not found in your library).");
-    expect(section(body, "Not yet judged")).toBe("- Paper not found in your library");
+    expect(section(body, "What would change my mind")).toMatch(/\n- Paper not found in your library$/);
     expect(buildIdeaDraft(of, { papers: [], notes: [] }, "apa").linked_entity_ids).toEqual(["idea"]);
   });
 

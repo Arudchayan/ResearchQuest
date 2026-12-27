@@ -1,13 +1,6 @@
+import { ideaPriorityScore } from "./ideaPriority";
 import { compareNewestLibraryRows } from "../../lib/libraryContinuation";
-import { toast } from "sonner";
 import type { Idea, IdeaStage } from "../../types/database";
-import {
-  convertIdeasToCSV,
-  convertIdeasToJSON,
-  convertIdeasToMarkdown,
-  downloadFile,
-} from "../../utils/export";
-import { logger } from "../../utils/logger";
 
 export type IdeaSortOption =
   | "updated_desc"
@@ -16,7 +9,6 @@ export type IdeaSortOption =
   | "created_asc"
   | "title_asc"
   | "title_desc";
-export type IdeaExportFormat = "markdown" | "csv" | "json";
 
 export function buildSearchIndex(ideas: Idea[]) {
   return (ideas || []).map((idea) => ({
@@ -48,25 +40,6 @@ function compareIdeas(a: Idea, b: Idea, sort: IdeaSortOption) {
     default:
       return 0;
   }
-}
-
-export const IDEA_RATING_FIELDS = [
-  { key: "priority_impact", label: "Impact", hint: "5 = large payoff" },
-  { key: "priority_effort", label: "Effort", hint: "5 = very costly" },
-  { key: "priority_confidence", label: "Confidence", hint: "5 = well supported" },
-] as const;
-
-export const PRIORITY_RULE = "Priority = impact × confidence ÷ effort";
-
-/**
- * Priority score = impact x confidence / effort (each rated 1-5), so a
- * high-impact, well-supported, cheap idea ranks first. Null until all three
- * ratings are set; such ideas are listed separately as unscored.
- */
-export function ideaPriorityScore(idea: Idea): number | null {
-  const { priority_impact: impact, priority_effort: effort, priority_confidence: confidence } = idea;
-  if (!impact || !effort || !confidence) return null;
-  return (impact * confidence) / effort;
 }
 
 /** Scored ideas best first (ties: newest edit), and the unscored remainder. */
@@ -120,52 +93,4 @@ export function groupIdeasByStage(ideas: Idea[]) {
   };
   for (const idea of ideas) buckets[idea.stage].push(idea);
   return buckets;
-}
-
-export const IDEA_EXPORT_FORMATS: Record<
-  IdeaExportFormat,
-  { extension: string; mime: string; convert: (ideas: Idea[]) => string }
-> = {
-  markdown: {
-    extension: "md",
-    mime: "text/markdown",
-    convert: convertIdeasToMarkdown,
-  },
-  csv: { extension: "csv", mime: "text/csv", convert: convertIdeasToCSV },
-  json: {
-    extension: "json",
-    mime: "application/json",
-    convert: convertIdeasToJSON,
-  },
-};
-
-/** Serialise ideas and download them with the MIME type and extension of `format`. */
-export function downloadIdeasExport(
-  ideas: Idea[],
-  format: IdeaExportFormat,
-  baseName: string,
-) {
-  const { extension, mime, convert } = IDEA_EXPORT_FORMATS[format];
-  const timestamp = new Date().toISOString().split("T")[0];
-  downloadFile(convert(ideas), `${baseName}-${timestamp}.${extension}`, mime);
-}
-
-export function exportBoardIdeas(
-  filteredIdeas: Idea[],
-  format: IdeaExportFormat,
-) {
-  if (filteredIdeas.length === 0) {
-    toast.error("No ideas to export");
-    return;
-  }
-
-  try {
-    downloadIdeasExport(filteredIdeas, format, "research-ideas");
-    toast.success(
-      `Exported ${filteredIdeas.length} ideas as ${format.toUpperCase()}`,
-    );
-  } catch (err) {
-    logger.error("Export failed", err);
-    toast.error("Failed to export ideas");
-  }
 }

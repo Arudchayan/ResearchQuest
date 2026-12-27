@@ -33,7 +33,7 @@ type View = keyof typeof VIEWS;
  * width is checked for these. Migrate the view, then delete its name: this list
  * may only get shorter.
  */
-const PENDING: readonly View[] = ["today", "tasks", "focus", "notes", "note", "ideas", "idea", "topics", "topic", "feeds", "insights"];
+const PENDING: readonly View[] = ["today", "tasks", "focus", "notes", "note", "ideas", "topics", "topic", "feeds", "insights"];
 
 const height = (width: number) => (width < 768 ? 844 : 800);
 

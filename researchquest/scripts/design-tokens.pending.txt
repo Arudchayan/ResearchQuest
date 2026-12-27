@@ -5,7 +5,6 @@ src/components/editor/sub-components/EditorContent.tsx
 src/components/editor/sub-components/LinkDialog.tsx
 src/components/editor/sub-components/NoteLinkPicker.tsx
 src/components/editor/sub-components/NoteReadView.tsx
-src/components/entities/IdeaDetailView.tsx
 src/components/feeds/FeedItemCard.tsx
 src/components/feeds/FeedSourceRow.tsx
 src/components/feeds/FeedSourcesPanel.tsx

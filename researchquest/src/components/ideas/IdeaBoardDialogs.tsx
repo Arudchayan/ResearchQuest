@@ -1,111 +1,12 @@
-import { useRef, useState } from "react";
-import { ArrowLeft, X } from "lucide-react";
+import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import type { Idea, IdeaStage } from "../../types/database";
+import type { IdeaStage } from "../../types/database";
 import { IDEA_STAGES } from "./ideaStages";
 import { IdeaFieldLimit } from "./IdeaFieldLimit";
 import { IDEA_DESCRIPTION_MAX_LENGTH, IDEA_TITLE_MAX_LENGTH } from "../../lib/ideaLimits";
-import { IdeaDetailView } from "../entities/IdeaDetailView";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import type { IdeaBoardActions } from "./useIdeaBoardActions";
-
-interface IdeaDetailsProps {
-  selectedIdea: Idea | null;
-  setSelectedIdea: (idea: Idea | null) => void;
-  updateIdea: IdeaBoardActions["updateIdea"];
-  handleDeleteWithUndo: IdeaBoardActions["handleDeleteWithUndo"];
-}
-
-export function IdeaBoardDetails({
-  selectedIdea,
-  setSelectedIdea,
-  updateIdea,
-  handleDeleteWithUndo,
-}: IdeaDetailsProps) {
-  const lastFocusedBeforeDetailRef = useRef<Element | null>(null);
-
-  // Keep the desktop board interactive alongside this non-modal drawer.
-  return (
-    <Dialog.Root
-      open={!!selectedIdea}
-      modal={false}
-      onOpenChange={(open) => {
-        if (!open) setSelectedIdea(null);
-      }}
-    >
-      {selectedIdea && (
-        <Dialog.Content
-          aria-describedby={undefined}
-          onEscapeKeyDown={(event) => {
-            // The close may be held back by the unsaved-edits question.
-            event.preventDefault();
-            setSelectedIdea(null);
-          }}
-          onOpenAutoFocus={() => {
-            // Non-modal Radix dialogs don't guarantee focus placement;
-            // remember the opener so close can restore it.
-            lastFocusedBeforeDetailRef.current = document.activeElement;
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            const opener = lastFocusedBeforeDetailRef.current;
-            if (opener instanceof HTMLElement) opener.focus();
-            lastFocusedBeforeDetailRef.current = null;
-          }}
-          onInteractOutside={(event) => {
-            if (
-              typeof window !== "undefined" &&
-              window.matchMedia("(min-width: 1024px)").matches
-            ) {
-              event.preventDefault();
-              return;
-            }
-            setSelectedIdea(null);
-          }}
-          className="absolute inset-0 z-20 flex h-full min-h-0 w-full flex-col border-l-0 border-border-subtle bg-bg-surface shadow-lg lg:relative lg:inset-auto lg:w-[450px] lg:border-l"
-        >
-          <div className="flex items-center justify-between border-b border-border-subtle p-4">
-            <div className="flex items-center gap-3">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => setSelectedIdea(null)}
-                className="-ml-2 rounded-full lg:hidden"
-                aria-label="Back to board"
-              >
-                <ArrowLeft aria-hidden="true" />
-              </Button>
-              <Dialog.Title className="font-semibold text-text-primary">
-                Idea Details
-              </Dialog.Title>
-            </div>
-            <Dialog.Close asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Close details"
-                className="hidden rounded-full lg:inline-flex"
-              >
-                <X aria-hidden="true" />
-              </Button>
-            </Dialog.Close>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4">
-            <IdeaDetailView
-              key={selectedIdea.id}
-              idea={selectedIdea}
-              onUpdate={updateIdea}
-              onDelete={handleDeleteWithUndo}
-            />
-          </div>
-        </Dialog.Content>
-      )}
-    </Dialog.Root>
-  );
-}
 
 interface CreateDialogProps {
   isCreateDialogOpen: boolean;
