@@ -30,20 +30,28 @@ export function installHistoryScroll(main: HTMLElement): () => void {
   let frame = 0;
   // Set while the layout still shows the offset of the entry just left.
   let borrowed = false;
+  // Someone scrolled the view being left while the next one was still loading.
+  let interrupted = false;
   const stop = () => {
     window.cancelAnimationFrame(frame);
     frame = 0;
   };
+  const isBusy = () => main.getAttribute("aria-busy") === "true";
+  const onGesture = () => {
+    if (frame && isBusy()) interrupted = true;
+    else stop();
+  };
 
   const restoreEntry = (position: number | undefined, fresh: boolean, left?: HTMLElement) => {
     borrowed = left !== undefined;
+    interrupted = false;
     const hash = window.location.hash.slice(1);
     let anchorId = hash;
     try { anchorId = decodeURIComponent(hash); } catch { /* malformed fragment */ }
     let deadline = performance.now() + 2500;
 
     const restore = () => {
-      const loading = main.getAttribute("aria-busy") === "true" || main.querySelector("[data-route-loading]");
+      const loading = isBusy() || main.querySelector("[data-route-loading]");
       // A linked section can only be looked for once its lazy route has mounted.
       if (loading && anchorId) deadline = performance.now() + 2500;
       // Note section headings carry a prefix that their links leave out.
@@ -61,7 +69,10 @@ export function installHistoryScroll(main: HTMLElement): () => void {
         return;
       }
       frame = 0;
-      if (anchor && (anchor === main || main.contains(anchor))) {
+      if (interrupted) {
+        // No jump, but that offset belonged to the view that is gone.
+        if (left && !kept) target.scrollTop = 0;
+      } else if (anchor && (anchor === main || main.contains(anchor))) {
         anchor.scrollIntoView({ behavior: "instant" });
         // A followed link to a heading moves reading and keyboard position there.
         if (fresh && /^H[1-6]$/.test(anchor.tagName)) {
@@ -94,22 +105,22 @@ export function installHistoryScroll(main: HTMLElement): () => void {
   if (window.location.hash) restoreEntry(undefined, true);
 
   const onScrollKey = (event: KeyboardEvent) => {
-    if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) stop();
+    if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) onGesture();
   };
   const unsubscribe = subscribeSoftNavigation(onSoftNavigation);
   window.addEventListener("popstate", onHistory);
-  window.addEventListener("wheel", stop, { passive: true });
-  window.addEventListener("touchstart", stop, { passive: true });
-  main.addEventListener("pointerdown", stop);
+  window.addEventListener("wheel", onGesture, { passive: true });
+  window.addEventListener("touchstart", onGesture, { passive: true });
+  main.addEventListener("pointerdown", onGesture);
   window.addEventListener("keydown", onScrollKey);
   return () => {
     stop();
     unsubscribe();
     history.scrollRestoration = previousMode;
     window.removeEventListener("popstate", onHistory);
-    window.removeEventListener("wheel", stop);
-    window.removeEventListener("touchstart", stop);
-    main.removeEventListener("pointerdown", stop);
+    window.removeEventListener("wheel", onGesture);
+    window.removeEventListener("touchstart", onGesture);
+    main.removeEventListener("pointerdown", onGesture);
     window.removeEventListener("keydown", onScrollKey);
   };
 }

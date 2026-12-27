@@ -51,7 +51,8 @@ test("wheel before the delayed Today chunk resolves cancels the automatic jump",
   await gotoDemoView(page, "/feeds");
   await openLink(page);
   await started;
-  await expect(page.getByText("Loading view…", { exact: true })).toBeVisible();
+  // The view being left stays up, marked busy, until the next one can be shown.
+  await expect(page.locator("#main-content")).toHaveAttribute("aria-busy", "true");
   const main = page.locator("#main-content");
   const box = await main.boundingBox();
   if (!box) throw new Error("No main scroller");
