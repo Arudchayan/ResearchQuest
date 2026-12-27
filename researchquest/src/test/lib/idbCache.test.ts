@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { IDBDatabase as FakeDatabase, IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { readBackupForPreview, summarizeBackup } from "../../utils/backupHealth";
 import { exportData } from "../../utils/export";

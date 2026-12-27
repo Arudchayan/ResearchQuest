@@ -129,10 +129,6 @@ function RouteLoadingFallback() {
   );
 }
 
-function hasTestUser(): boolean {
-  return typeof window !== "undefined" && Boolean((window as any).__TEST_USER__);
-}
-
 function App() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -170,14 +166,6 @@ function App() {
   const authEventSeenRef = useRef(false);
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && (window as any).__TEST_USER__) {
-      setUser((window as any).__TEST_USER__)
-      setUserId((window as any).__TEST_USER__.id)
-      setLoading(false)
-      ;(window as any).__APP_STORE__ = useAppStore
-      return
-    }
-
     if (!hasSupabaseConfig) {
       setLoading(false);
       return;
@@ -411,7 +399,7 @@ function App() {
     return <AuthScreen />;
   }
 
-  if (profileIssue && !isDemoMode && !hasTestUser()) {
+  if (profileIssue && !isDemoMode) {
     return (
       <ProfileStartupScreen
         issue={profileIssue}

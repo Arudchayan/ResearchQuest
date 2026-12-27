@@ -1,17 +1,23 @@
+/**
+ * Shared by the node and DOM test projects. Browser-only parts are skipped
+ * when a test runs without a document.
+ */
 import { expect, afterEach, vi } from "vitest";
-import { cleanup } from "@testing-library/react";
-import * as matchers from "@testing-library/jest-dom/matchers";
 import "./mocks/supabase";
 
-expect.extend(matchers);
+const hasDom = typeof window !== "undefined";
 
-// Cleanup after each test
-afterEach(() => {
-  cleanup();
-});
+if (hasDom) {
+  const { cleanup } = await import("@testing-library/react");
+  const matchers = await import("@testing-library/jest-dom/matchers");
+  expect.extend(matchers);
+  afterEach(() => {
+    cleanup();
+  });
+}
 
 // Mock window.matchMedia
-Object.defineProperty(window, "matchMedia", {
+if (hasDom) Object.defineProperty(window, "matchMedia", {
   writable: true,
   value: vi.fn().mockImplementation((query) => ({
     matches: false,
@@ -89,6 +95,7 @@ function defineStorage(name: "localStorage" | "sessionStorage", mock: unknown) {
   } catch {
     // non-configurable global (Node webstorage) — leave as-is
   }
+  if (!hasDom) return;
   try {
     Object.defineProperty(window, name, {
       writable: true,

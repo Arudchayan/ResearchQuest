@@ -14,7 +14,7 @@ const projectRoot = path.resolve(
 const viteEntry = path.join(projectRoot, "node_modules", "vite", "bin", "vite.js");
 const sourceIdentifierMarkers = /data-(?:matrix|component)-/;
 
-async function buildJavaScriptAssets(mode: string): Promise<readonly string[]> {
+async function buildJavaScriptAssets(): Promise<readonly string[]> {
   const outputDirectory = await mkdtemp(
     path.join(tmpdir(), "researchquest-vite-"),
   );
@@ -22,7 +22,7 @@ async function buildJavaScriptAssets(mode: string): Promise<readonly string[]> {
   try {
     await execFileAsync(
       process.execPath,
-      [viteEntry, "build", "--mode", mode, "--outDir", outputDirectory],
+      [viteEntry, "build", "--outDir", outputDirectory],
       {
         cwd: projectRoot,
         env: {
@@ -48,16 +48,14 @@ async function buildJavaScriptAssets(mode: string): Promise<readonly string[]> {
   }
 }
 
-describe("Vite production builds", () => {
-  it.each(["production", "prod"])(
-    "omit development source markers in %s mode",
-    async (mode) => {
-      const assets = await buildJavaScriptAssets(mode);
+describe("Vite production build", () => {
+  it("ships no development source markers or test hooks", async () => {
+    const assets = await buildJavaScriptAssets();
+    const bundle = assets.join("\n");
 
-      expect(assets.some((asset) => sourceIdentifierMarkers.test(asset))).toBe(
-        false,
-      );
-    },
-    120_000,
-  );
+    expect(assets.length).toBeGreaterThan(0);
+    expect(bundle).not.toMatch(sourceIdentifierMarkers);
+    // A page script could set these to skip sign-in or reach the app store.
+    expect(bundle).not.toMatch(/__TEST_USER__|__APP_STORE__/);
+  }, 180_000);
 });

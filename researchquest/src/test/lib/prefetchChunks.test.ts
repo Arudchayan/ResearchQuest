@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 let prefetchPlanChunks: typeof import("../../lib/prefetchChunks").prefetchPlanChunks;

@@ -5,7 +5,7 @@ import { enableDemoMode, gotoDemoView } from "./a11y";
 test.beforeEach(async ({ context, page }) => {
   await context.addInitScript(() => {
     const add = document.addEventListener.bind(document);
-    document.addEventListener = (type, listener, options) => {
+    document.addEventListener = (type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
       if (type === "open-shortcuts-help") document.documentElement?.setAttribute("data-shortcuts-listener-ready", "true");
       add(type, listener, options);
     };

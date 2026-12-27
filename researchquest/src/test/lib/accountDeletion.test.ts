@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteOwnAccount } from "../../lib/accountDeletion";
 import { readNoteDraft, writeNoteDraft } from "../../utils/noteDraft";
