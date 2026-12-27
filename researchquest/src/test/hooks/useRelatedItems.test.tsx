@@ -121,6 +121,7 @@ describe("useRelatedItems", () => {
   });
 
   it("filters topic junction queries by user_id", async () => {
+    useAppStore.setState({ notes: [{ id: "note-2", user_id: "user-1", title: "Cached sibling" }] as never });
     const createBuilder = (result: { data: any[]; error: null }) => {
       const builder = {
         select: vi.fn().mockReturnThis(),
