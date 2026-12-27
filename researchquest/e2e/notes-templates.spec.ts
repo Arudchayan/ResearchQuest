@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { chooseMore } from "./inspector";
 
 test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
@@ -8,13 +9,12 @@ test.beforeEach(async ({ context }) => {
 test("a Lab template is editable before an independent note is created", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   await gotoDemoView(page, "/notes");
-  const cards = page.locator("[data-note-card]");
+  const cards = page.locator("[data-row-key]");
   await expect(cards.first()).toBeVisible();
   const before = await cards.count();
 
   const chooseLab = async () => {
-    await page.getByRole("button", { name: "New note from template or file" }).click();
-    await page.getByRole("menuitem", { name: "Lab template" }).click();
+    await chooseMore(page, "New from template", "Lab template");
   };
   const body = page.getByRole("textbox", { name: "Content (Markdown)" });
 

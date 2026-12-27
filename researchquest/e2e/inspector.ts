@@ -18,3 +18,9 @@ export async function chooseMore(scope: Page | Locator, ...items: (string | RegE
   await scope.getByRole("button", { name: "More", exact: true }).filter({ visible: true }).first().click();
   for (const name of items) await page.getByRole("menuitem", { name }).last().click();
 }
+
+/** The open note's page. */
+export const notePage = (page: Page): Locator => page.getByRole("region", { name: "Note", exact: true });
+
+/** A command from the open note's More menu. */
+export const noteMenu = (page: Page, ...items: (string | RegExp)[]) => chooseMore(notePage(page), ...items);

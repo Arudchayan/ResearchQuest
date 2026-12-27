@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { noteMenu } from "./inspector";
 
 const SNIPPET = "def square(n):\n    return n * n\nprint(square(3))";
 
@@ -22,7 +23,7 @@ test("find and replace opens from the toolbar and returns focus to the editor", 
   await editor.fill("alpha one\nalpha two\nalpha three");
   await layout(page, "Preview").click();
 
-  await page.getByRole("button", { name: /^Find and replace/ }).click();
+  await noteMenu(page, "Find and replace");
   const find = page.getByRole("textbox", { name: "Find" });
   await expect(find).toBeFocused();
   await find.pressSequentially("alpha");
@@ -34,7 +35,7 @@ test("find and replace opens from the toolbar and returns focus to the editor", 
   await expect(editor).toContainText("omega one");
   await expect(editor.locator(".cm-line").filter({ hasText: "alpha" })).toHaveCount(2);
 
-  await page.getByRole("button", { name: "close" }).click();
+  await page.getByRole("button", { name: "close", exact: true }).click();
   await expect(editor).toBeFocused();
   await editor.press("Control+f");
   await expect(find).toBeFocused();
@@ -47,7 +48,7 @@ for (const mode of ["Edit", "Split"] as const) {
     const editor = await openNote(page);
     await layout(page, mode).click();
     await editor.fill("Fresh **bold** ünï 研究 🧪");
-    await page.getByRole("button", { name: "Copy Rich Text" }).click();
+    await noteMenu(page, "Copy or export", "Copy rich text");
     await expect(page.getByText("Rich text copied to clipboard")).toBeVisible();
 
     const copied = await page.evaluate(async () => {
@@ -76,7 +77,7 @@ test("print uses the text typed before the preview caught up", async ({ context,
   const editor = await openNote(page);
   await layout(page, "Edit").click();
   await editor.fill("Printed now: 1 < 2 & **done**\n\n```\ncode\n```");
-  await page.getByRole("button", { name: "Print Note" }).click();
+  await noteMenu(page, "Copy or export", "Print note");
 
   const printed = () => page.evaluate(() => (window as unknown as { printed?: { title: string; body: string } }).printed);
   await expect.poll(printed).toBeTruthy();
@@ -90,7 +91,7 @@ test("a citation follows the selected sentence unless replacement is chosen", as
   const insert = async (replace: boolean) => {
     await editor.fill("Keep this full sentence.");
     await editor.press("Control+a");
-    await page.getByRole("button", { name: /^Insert Citation/ }).click();
+    await page.getByRole("button", { name: "Cite", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Insert Citation" });
     if (replace) await dialog.getByRole("button", { name: "Replace selected text" }).click();
     await dialog.getByRole("option").first().click();
@@ -106,7 +107,8 @@ test("a citation follows the selected sentence unless replacement is chosen", as
 test("the link dialog keeps brackets and parentheses intact", async ({ page }) => {
   const editor = await openNote(page);
   await editor.fill("");
-  await page.getByRole("button", { name: /^Insert link/ }).click();
+  await layout(page, "Split").click();
+  await noteMenu(page, "Insert link");
   const dialog = page.getByRole("dialog");
   const title = "Set [notation] (draft) \\ *v2*";
   await dialog.getByLabel(/text/i).fill(title);
@@ -121,51 +123,46 @@ test("the link dialog keeps brackets and parentheses intact", async ({ page }) =
 
 test("a selected snippet becomes a highlighted block that copies exactly", async ({ page }) => {
   const editor = await openNote(page);
+  await layout(page, "Split").click();
   await editor.fill(SNIPPET);
   await editor.press("Control+a");
-  await page.getByRole("button", { name: "Insert code block" }).click();
-  await page.getByRole("menuitem", { name: "Python" }).click();
+  await noteMenu(page, "Insert code block", "Python");
 
   await expect(editor).toBeFocused();
   await expect(editor.locator(".cm-line").first()).toHaveText("```python");
   const keyword = preview(page).locator("pre .hljs-keyword").first();
   await expect(keyword).toHaveText("def");
-  await expect(keyword).toHaveCSS("color", "rgb(196, 181, 253)");
+  await expect(keyword).toHaveCSS("color", "rgb(14, 85, 102)");
 
   await preview(page).getByRole("button", { name: "Copy code" }).click();
   await expect(page.getByText("Code copied to clipboard")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(SNIPPET);
 });
 
-test("the mobile overflow menu reaches code blocks and find", async ({ page }) => {
+test("the More menu on a phone reaches code blocks and find", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const editor = await openNote(page);
   await editor.fill("x = 1");
   await editor.press("Control+a");
 
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Insert code block" }).click();
-  await page.getByRole("menuitem", { name: "Python" }).click();
+  await noteMenu(page, "Insert code block", "Python");
   await expect(editor).toBeFocused();
   await expect(editor.locator(".cm-line").first()).toHaveText("```python");
 
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Find and replace" }).click();
+  await noteMenu(page, "Find and replace");
   await expect(page.getByRole("textbox", { name: "Find" })).toBeFocused();
 });
 
-test("dialogs opened from the mobile overflow menu keep the focus", async ({ page }) => {
+test("dialogs opened from the More menu on a phone keep the focus", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openNote(page);
 
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Insert link" }).click();
+  await noteMenu(page, "Insert link");
   await expect(page.getByLabel("URL")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Insert Citation" }).click();
+  await noteMenu(page, "Insert citation");
   const picker = page.getByRole("dialog", { name: "Insert Citation" });
   await expect(picker.getByRole("combobox")).toBeFocused();
   await expect(picker).toBeInViewport();

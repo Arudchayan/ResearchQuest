@@ -122,7 +122,7 @@ export default function EditorContent({
             basicSetup={{
               lineNumbers: false,
               foldGutter: false,
-              highlightActiveLine: false,
+              highlightActiveLine: true,
               bracketMatching: true,
               closeBrackets: true,
               autocompletion: true,

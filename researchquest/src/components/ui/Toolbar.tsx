@@ -72,6 +72,9 @@ export interface ToolbarProps {
   children?: React.ReactNode;
 }
 
+/** The width of the filter popover, `md:w-80`. */
+const POPOVER_PX = 320;
+
 /**
  * The controls that narrow or order a list. Search never drops below 200px;
  * on a phone the sort order moves into the filter sheet to leave it room.
@@ -79,6 +82,7 @@ export interface ToolbarProps {
 export function Toolbar({ noun, search, filters, active = [], onClearFilters, sort, children }: ToolbarProps) {
   const [open, setOpen] = React.useState(false);
   const filterButton = React.useRef<HTMLButtonElement>(null);
+  const [fromLeft, setFromLeft] = React.useState(false);
   const sortSelect = (className?: string) =>
     sort && (
       <Select aria-label={`Sort ${noun}`} value={sort.value} onChange={(event) => sort.onChange(event.target.value)} className={className}>
@@ -94,7 +98,18 @@ export function Toolbar({ noun, search, filters, active = [], onClearFilters, so
         {search && <SearchField label={`Search ${noun}`} {...search} // Ends where the title column of the rows below ends.
           className="max-w-192 flex-[1_1_12.5rem] md:flex-[1_1_15rem]" />}
         {filters && (
-          <Dialog.Root modal={false} open={open} onOpenChange={setOpen}>
+          <Dialog.Root
+            modal={false}
+            open={open}
+            onOpenChange={(next) => {
+              // In a narrow pane the toolbar wraps and the button lands on the left,
+              // where a popover hung from its right edge would leave the pane.
+              const button = filterButton.current?.getBoundingClientRect();
+              const pane = filterButton.current?.closest('[role="group"]')?.getBoundingClientRect();
+              if (next && button && pane) setFromLeft(button.right - pane.left < POPOVER_PX);
+              setOpen(next);
+            }}
+          >
             <div className="relative">
               <Dialog.Trigger asChild>
                 <Button
@@ -115,7 +130,10 @@ export function Toolbar({ noun, search, filters, active = [], onClearFilters, so
               {open && <div aria-hidden="true" className="fixed inset-0 z-overlay bg-overlay md:hidden" />}
               <Dialog.Content
                 aria-describedby={undefined}
-                className="z-overlay flex flex-col gap-4 border border-border-subtle bg-bg-surface p-4 shadow-md animate-fade-in max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:max-h-[80dvh] max-md:overflow-y-auto max-md:rounded-t-surface max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:absolute md:right-0 md:top-full md:mt-1 md:w-80 md:rounded-surface"
+                className={cn(
+                  "z-overlay flex flex-col gap-4 border border-border-subtle bg-bg-surface p-4 shadow-md animate-fade-in max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:max-h-[80dvh] max-md:overflow-y-auto max-md:rounded-t-surface max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:absolute md:top-full md:mt-1 md:w-80 md:rounded-surface",
+                  fromLeft ? "md:left-0" : "md:right-0",
+                )}
               >
                 <Dialog.Title className="font-semibold">Filter {noun}</Dialog.Title>
                 {sort && <FilterField label="Sort" className="md:hidden">{sortSelect("w-full")}</FilterField>}

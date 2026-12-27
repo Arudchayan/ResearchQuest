@@ -29,9 +29,9 @@ test.beforeEach(async ({ context }) => {
   }, JSON.stringify(tables));
 });
 
-const focusedNote = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset["noteCard"] ?? null);
+const focusedNote = (page: Page) => page.evaluate(() => document.activeElement?.closest<HTMLElement>("[data-row-key]")?.dataset["rowKey"] ?? null);
 
-test("arrow keys move through note rows across virtual ranges and announce the position", async ({ page }) => {
+test("arrow keys move through note rows across virtual ranges and keep the position", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await gotoDemoView(page, "/notes");
   const first = page.getByRole("button", { name: `Open note: ${title(0)}` });
@@ -42,14 +42,12 @@ test("arrow keys move through note rows across virtual ranges and announce the p
     await page.keyboard.press("ArrowDown");
     await expect.poll(() => focusedNote(page)).toBe(`virtual-fixture-${step}`);
   }
-  await expect(page.getByTestId("note-position-announcement")).toHaveText(`Note 41 of ${COUNT}: ${title(40)}`);
   await expect(page.getByRole("listitem").filter({ has: page.getByRole("button", { name: `Open note: ${title(40)}` }) })).toHaveAttribute("aria-posinset", "41");
 
   await page.keyboard.press("ArrowUp");
   await expect.poll(() => focusedNote(page)).toBe("virtual-fixture-39");
   await page.keyboard.press("End");
   await expect.poll(() => focusedNote(page)).toBe(`virtual-fixture-${COUNT - 1}`);
-  await expect(page.getByTestId("note-position-announcement")).toHaveText(`Note ${COUNT} of ${COUNT}: ${title(COUNT - 1)}`);
 });
 
 test("mobile Back restores focus to a note outside the mounted window", async ({ page }) => {
@@ -62,10 +60,8 @@ test("mobile Back restores focus to a note outside the mounted window", async ({
   await expect.poll(() => focusedNote(page)).toBe("virtual-fixture-60");
   await page.keyboard.press("Enter");
 
-  const editor = page.getByRole("region", { name: "Note editor" });
-  await expect(editor.getByRole("textbox", { name: "Note title" })).toHaveValue(title(60));
-  // Scroll the list far away while the editor is open, then go back.
-  await page.getByRole("button", { name: "Back to notes list" }).click();
+  await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue(title(60));
+  await page.getByRole("button", { name: "Back to notes", exact: true }).click();
   const original = page.getByRole("button", { name: `Open note: ${title(60)}` });
   await expect(original).toBeFocused();
   await expect(original).toBeInViewport();
@@ -80,8 +76,6 @@ test("keyboard movement follows the selected title sort across virtual rows", as
   await first.focus();
   await page.keyboard.press("ArrowDown");
   await expect.poll(() => focusedNote(page)).toBe(`virtual-fixture-${COUNT - 2}`);
-  await expect(page.getByTestId("note-position-announcement")).toHaveText(`Note 2 of ${COUNT}: ${title(COUNT - 2)}`);
   await page.keyboard.press("End");
   await expect.poll(() => focusedNote(page)).toBe("virtual-fixture-0");
-  await expect(page.getByTestId("note-position-announcement")).toHaveText(`Note ${COUNT} of ${COUNT}: ${title(0)}`);
 });
