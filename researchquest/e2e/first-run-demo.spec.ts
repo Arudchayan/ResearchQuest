@@ -22,7 +22,7 @@ async function expectSeededFirstRunDoor(page: Page) {
     page.getByText(/Retrieval-Augmented Generation/i),
   ).toBeVisible();
   await expect(page.getByText(/Attention Is All You Need/i)).toBeVisible();
-  await expect(page.getByText(/ReAct:/i)).toBeVisible();
+  await expect(page.getByText(/Lost in the Middle: How/i)).toBeVisible();
   await expect(
     page.getByRole("region", { name: /Demo workspace/i }),
   ).toBeVisible();
@@ -97,7 +97,7 @@ test.describe("first-run demo click", () => {
     await expectSeededFirstRunDoor(page);
     await expect(
       page.getByText(
-        "Four sample topics — you’re on AI Agents (three papers + a note). Focus Studio starts empty. Explore freely — nothing here affects real data.",
+        "Four sample topics — you’re on AI Agents (four papers, notes and claims). Focus Studio starts empty. Explore freely — nothing here affects real data.",
       ),
     ).toBeVisible();
     await expect(page.getByText(/Welcome to ResearchQuest/i)).toBeVisible();

@@ -5,8 +5,8 @@ test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
 });
 
-const COMPANION = "Retrieval grounding reduces unsupported statements but does not remove them";
-const ATTENTION = "Where a source sits in a long prompt changes whether a model uses it";
+const COMPANION = "A citation in an AI answer is not evidence that the source says it";
+const ATTENTION = "Retrieving more passages makes an answer more accurate";
 const open = (page: Page, title: string) =>
   page.getByRole("button", { name: `Open idea: ${title}`, exact: true });
 
@@ -17,7 +17,7 @@ test("topic filter combines with search and clears back to every idea", async ({
   await expect(open(page, ATTENTION)).toBeVisible();
   await expect(open(page, "Visible lookup steps make an assistant easier to audit")).toHaveCount(0);
 
-  await page.getByRole("textbox", { name: "Search ideas" }).fill("long prompt");
+  await page.getByRole("textbox", { name: "Search ideas" }).fill("more passages");
   await expect(open(page, ATTENTION)).toBeVisible();
   await expect(open(page, COMPANION)).toHaveCount(0);
 
@@ -38,8 +38,8 @@ test("pinned ideas keep their order across a reload and leave stages untouched",
   const items = page.getByRole("region", { name: "Pinned ideas" }).getByRole("listitem");
   await expect(items.first()).toContainText(COMPANION);
   await expect(items.nth(1)).toContainText(ATTENTION);
-  await expect(page.getByLabel(`Change stage for ${ATTENTION}`)).toHaveValue("Seed");
-  await expect(page.getByLabel(`Change stage for ${COMPANION}`)).toHaveValue("Supported");
+  await expect(page.getByLabel(`Change stage for ${ATTENTION}`)).toHaveValue("Developing");
+  await expect(page.getByLabel(`Change stage for ${COMPANION}`)).toHaveValue("Developing");
 });
 
 test("ratings feed the priority view with factors and an unscored section", async ({ page }) => {
@@ -64,7 +64,7 @@ test("compact list shows every stage at 320px without horizontal scrolling", asy
   await gotoDemoView(page, "/ideas");
   await page.getByRole("button", { name: "Compact list" }).click();
   await expect(open(page, COMPANION)).toBeVisible();
-  await expect(open(page, "Recording your own judgement before seeing the AI's reduces overreliance")).toBeVisible();
+  await expect(open(page, "Judging first, before seeing the AI's answer, may reduce overreliance")).toBeVisible();
   const overflow = await page.evaluate(() =>
     [...document.querySelectorAll("main *, [role=main] *")]
       .filter((el) => {
@@ -90,10 +90,10 @@ test("stage jump scrolls to Supported and focuses its heading on a phone", async
 test("keyboard move keeps focus on the moved card and Escape leaves cards alone", async ({ page }) => {
   await gotoDemoView(page, "/ideas");
   const select = page.getByLabel(`Change stage for ${ATTENTION}`);
-  await select.selectOption("Developing");
+  await select.selectOption("Seed");
   await expect(page.getByLabel(`Change stage for ${ATTENTION}`)).toBeFocused();
   await expect(page.getByRole("status", { name: "Idea board announcements" })).toHaveText(
-    `${ATTENTION} moved to Developing`,
+    `${ATTENTION} moved to Seed`,
   );
 
   const grip = page.getByRole("button", { name: /^Pick up Visible lookup steps/ });
@@ -116,8 +116,8 @@ test("bulk move shifts selected ideas to a stage", async ({ page }) => {
   await page.getByLabel(`Select ${ATTENTION} for bulk move`).check();
   await page.getByLabel("Select Visible lookup steps make an assistant easier to audit for bulk move").check();
   const bar = page.getByRole("region", { name: "Bulk move" });
-  await bar.getByLabel("Move to").selectOption("Developing");
+  await bar.getByLabel("Move to").selectOption("Supported");
   await bar.getByRole("button", { name: "Move selected" }).click();
-  await expect(bar.getByText(/Moved 2 to Developing/)).toBeVisible();
-  await expect(page.getByLabel(`Change stage for ${ATTENTION}`)).toHaveValue("Developing");
+  await expect(bar.getByText(/Moved 2 to Supported/)).toBeVisible();
+  await expect(page.getByLabel(`Change stage for ${ATTENTION}`)).toHaveValue("Supported");
 });

@@ -678,8 +678,8 @@ export function PaperDetailView({
             Reading rhythm
           </h3>
           <p className="text-small text-text-secondary">
-            Update the reading status as you progress through the paper. This
-            helps track your research progress and earns you XP!
+            Set the status as you go, so your library shows what is still
+            unread.
           </p>
         </div>
       </div>

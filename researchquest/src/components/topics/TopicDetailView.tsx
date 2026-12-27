@@ -419,7 +419,7 @@ export function TopicDetailView({
           className="rounded-xl border border-border-subtle bg-bg-surface p-4 shadow-sm sm:p-6"
         >
           <p className="mt-1 text-body text-text-secondary">
-            Four sample topics — you’re on AI Agents (three papers + a note).
+            Four sample topics — you’re on AI Agents (four papers, notes and claims).
             Focus Studio starts empty. Explore freely — nothing here affects
             real data.
           </p>

@@ -145,8 +145,8 @@ const SEED_PAPERS: SeedPaper[] = [
     volume: "12",
     pages: "157-173",
     work_type: "journal-article",
-    status: "To Read",
-    topic_ids: ["topic-memory"],
+    status: "Read",
+    topic_ids: ["topic-ai-agents", "topic-memory"],
     added: 18,
     updated: 1,
   },
@@ -221,13 +221,13 @@ const SEED_PAPERS: SeedPaper[] = [
       "Shunyu Yao", "Jeffrey Zhao", "Dian Yu", "Nan Du", "Izhak Shafran", "Karthik Narasimhan", "Yuan Cao",
     ],
     doi: "10.48550/arXiv.2210.03629",
-    publication_date: "2022-10-06",
+    publication_date: "2023",
     venue: "International Conference on Learning Representations (ICLR 2023)",
     work_type: "proceedings-article",
     status: "Reading",
-    topic_ids: ["topic-ai-agents"],
+    topic_ids: ["topic-memory"],
     reading_position: "55%",
-    added: 7,
+    added: 14,
     updated: 0,
   },
   {
@@ -274,7 +274,7 @@ const SEED_PAPERS: SeedPaper[] = [
     venue: "Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing",
     pages: "6465-6488",
     work_type: "proceedings-article",
-    status: "To Read",
+    status: "Read",
     topic_ids: ["topic-hci"],
     added: 6,
     updated: 6,
@@ -308,7 +308,7 @@ const SEED_PAPERS: SeedPaper[] = [
     work_type: "journal-article",
     status: "Read",
     topic_ids: ["topic-hci"],
-    added: 8,
+    added: 12,
     updated: 1,
   },
   {
@@ -320,10 +320,24 @@ const SEED_PAPERS: SeedPaper[] = [
     venue: "Findings of the Association for Computational Linguistics: EMNLP 2021",
     pages: "3784-3803",
     work_type: "proceedings-article",
-    status: "To Read",
-    topic_ids: [],
+    status: "Read",
+    topic_ids: ["topic-memory"],
     added: 4,
     updated: 4,
+  },
+  {
+    id: "paper-0014",
+    title: "Leveraging Passage Retrieval with Generative Models for Open Domain Question Answering",
+    authors: ["Gautier Izacard", "Edouard Grave"],
+    doi: "10.18653/v1/2021.eacl-main.74",
+    publication_date: "2021-04",
+    venue: "Proceedings of the 16th Conference of the European Chapter of the Association for Computational Linguistics: Main Volume",
+    pages: "874-880",
+    work_type: "proceedings-article",
+    status: "Read",
+    topic_ids: ["topic-ai-agents"],
+    added: 15,
+    updated: 5,
   },
 ];
 
@@ -411,7 +425,7 @@ export function buildDemoTables(): TableMap {
       updated_at: iso(0, 7, 0),
     },
     note("note-0001", "RAG design notes", ["retrieval", "grounding"], ["paper-0001", "idea-0001"], 20, 0, [
-      "Lewis et al. (2020), section 2.",
+      "Lewis et al. (2020).",
       "",
       "- Parametric memory is a pre-trained seq2seq model; non-parametric memory is a dense index of Wikipedia searched by a neural retriever.",
       "- Retriever and generator are fine-tuned jointly. The index can be replaced without retraining the generator.",
@@ -437,9 +451,11 @@ export function buildDemoTables(): TableMap {
       "- [ ] Confirmatory and exploratory results reported separately",
     ]),
     note("note-0004", "Attention mechanisms literature map", ["attention", "long-context"],
-      ["paper-0004", "paper-0002", "paper-0007", "idea-0003"], 13, 4, [
-        "- Vaswani et al. (2017): self-attention replaces recurrence, so any position can attend to any other (section 3).",
+      ["paper-0004", "paper-0002", "paper-0014", "paper-0007", "idea-0003"], 13, 4, [
+        "- Vaswani et al. (2017): self-attention replaces recurrence, so any position can attend to any other.",
         "- Liu et al. (2024): having access is not using it. Performance drops when the relevant passage sits in the middle of a long input.",
+        "- Izacard and Grave (2021): answers got more accurate as the generator read more retrieved passages.",
+        "- Liu et al. (2024): from 20 to 50 documents added only about 1.5% for GPT-3.5-Turbo and 1% for Claude-1.3.",
         "- Yao et al. (2023): an agent can fetch evidence step by step instead of loading everything at once.",
         "",
         "Gap: none of these tells me how to order 30 abstracts for a synthesis prompt.",
@@ -505,11 +521,11 @@ export function buildDemoTables(): TableMap {
     ({ from, to, at: iso(daysAgo, 16), reason });
 
   const ideas: Row[] = [
-    idea("idea-0001", 26, 0, {
-      title: "Retrieval grounding reduces unsupported statements but does not remove them",
+    idea("idea-0001", 26, 1, {
+      title: "Retrieval makes a model invent less",
       description:
-        "Attaching retrieved passages should lower the rate of made-up content. It does not make any single sentence safe to reuse unchecked.",
-      stage: "Supported",
+        "One comparison so far, in knowledge-grounded dialogue. The audit of search engines tests nothing without retrieval, so I have not judged it.",
+      stage: "Developing",
       linked_note_ids: ["note-0001"],
       linked_paper_ids: ["paper-0013", "paper-0009"],
       evidence_annotations: {
@@ -517,16 +533,11 @@ export function buildDemoTables(): TableMap {
           stance: "supports",
           rationale: "Human judges found less hallucination in dialogue once retrieval was added.",
         },
-        "paper-0009": {
-          stance: "challenges",
-          rationale: "Limits the claim: engines that retrieve still produce many sentences their citations do not support.",
-        },
       },
-      success_criteria: "At least two independent evaluations show fewer unsupported statements with retrieval than without.",
-      falsification_criteria: "A controlled comparison on literature synthesis shows no reduction with retrieval.",
+      success_criteria: "Independent comparisons in at least two tasks show fewer invented statements with retrieval than without.",
+      falsification_criteria: "A controlled comparison with and without retrieval finds no fewer invented statements.",
       stage_history: [
-        reached("Seed", "Developing", 19, "Read the RAG paper; the mechanism is plausible."),
-        reached("Developing", "Supported", 6, "Human evaluation in dialogue agrees; the search engine audit bounds it."),
+        reached("Seed", "Developing", 3, "One comparison, in dialogue, found less hallucination with retrieval."),
       ],
       next_review_date: dueIn(14),
     }),
@@ -553,52 +564,48 @@ export function buildDemoTables(): TableMap {
       },
       success_criteria: "My own audit of 50 cited sentences finds some real sources that do not support them.",
       falsification_criteria: "In that audit every real cited source fully supports its sentence.",
-      stage_history: [reached("Seed", "Developing", 9, "Two evaluations measure the gap directly.")],
+      stage_history: [reached("Seed", "Developing", 5, "Two evaluations measure the gap directly.")],
       next_review_date: dueIn(7),
     }),
-    idea("idea-0003", 19, 2, {
-      title: "Where a source sits in a long prompt changes whether a model uses it",
+    idea("idea-0003", 12, 0, {
+      title: "Retrieving more passages makes an answer more accurate",
       description:
-        "If this holds for synthesis, the order of pasted abstracts is a variable I have to control or report.",
-      stage: "Seed",
+        "Decides whether I should paste more abstracts into a synthesis prompt, or fewer and better ones.",
+      stage: "Developing",
       linked_note_ids: ["note-0004"],
-      linked_paper_ids: ["paper-0002", "paper-0004"],
+      linked_paper_ids: ["paper-0014", "paper-0002"],
       evidence_annotations: {
-        "paper-0002": {
+        "paper-0014": {
           stance: "supports",
-          rationale: "Performance falls when the relevant document is in the middle of the context.",
+          rationale: "A generator reading the retrieved passages together answered more accurately as their number grew.",
         },
-        "paper-0004": {
+        "paper-0002": {
           stance: "challenges",
-          rationale: "Self-attention gives every position direct access, so the architecture alone does not predict the effect.",
+          rationale: "Going from 20 to 50 documents added only about 1.5% for GPT-3.5-Turbo and 1% for Claude-1.3, and a relevant document in the middle hurt accuracy.",
         },
       },
-      success_criteria: "Shuffling source order changes which works a synthesis cites in my own runs.",
-      falsification_criteria: "Twenty shuffled runs cite the same works at the same rate.",
+      success_criteria: "On a fixed question set, going from 5 to 20 to 50 passages raises accuracy at each step by more than run-to-run variation.",
+      falsification_criteria: "Either step adds no more than run-to-run variation, or lowers accuracy.",
+      stage_history: [reached("Seed", "Developing", 6, "One study supports it and another limits it.")],
       next_review_date: dueIn(10),
     }),
-    idea("idea-0004", 32, 0, {
-      title: "Recording your own judgement before seeing the AI's reduces overreliance",
-      description: "Friction placed before the answer should make people check it rather than accept it.",
-      stage: "Mature",
+    idea("idea-0004", 32, 1, {
+      title: "Judging first, before seeing the AI's answer, may reduce overreliance",
+      description:
+        "Cognitive forcing designs, taken together, reduced overreliance in a decision task. Whether judging first does so alone, or for literature checking, is untested.",
+      stage: "Developing",
       linked_note_ids: ["note-0005"],
       linked_paper_ids: ["paper-0012", "paper-0005"],
       evidence_annotations: {
         "paper-0012": {
           stance: "supports",
-          rationale: "Cognitive forcing reduced overreliance compared with simple explanations, though not to zero.",
-        },
-        "paper-0005": {
-          stance: "challenges",
-          rationale: "Its guidelines favour efficient dismissal and correction; forced friction cuts against that and may not be tolerated.",
+          rationale: "Three forcing designs, pooled, reduced overreliance compared with simple explanations, though not to zero.",
         },
       },
       success_criteria: "Participants in the judgement-first condition catch more planted errors.",
       falsification_criteria: "No difference in errors caught, or people skip the judgement step.",
       stage_history: [
-        reached("Seed", "Developing", 24, "Found an experimental result to build on."),
-        reached("Developing", "Supported", 15, "The effect is reported against a clear baseline."),
-        reached("Supported", "Mature", 5, "Scope written down: decision tasks, not yet literature checking."),
+        reached("Seed", "Developing", 6, "A related result exists, in a decision task. My experiment has not run."),
       ],
       next_review_date: dueIn(3),
     }),
@@ -628,15 +635,11 @@ export function buildDemoTables(): TableMap {
       description: "A trace of searches and observations gives a reader something specific to check.",
       stage: "Seed",
       linked_note_ids: [],
-      linked_paper_ids: ["paper-0007", "paper-0012"],
+      linked_paper_ids: ["paper-0007"],
       evidence_annotations: {
         "paper-0007": {
           stance: "supports",
           rationale: "Reasoning steps and actions are written out and can be read back.",
-        },
-        "paper-0012": {
-          stance: "challenges",
-          rationale: "Showing explanations alone did little against overreliance; a trace may read as reassurance.",
         },
       },
     }),
@@ -668,7 +671,7 @@ export function buildDemoTables(): TableMap {
   const tasks: Row[] = [
     task("task-0001", "Read RAG paper and capture three takeaways",
       "Finish the experiments and note what the method does not claim.", "high", 0, "Reading", false, 20),
-    task("task-0002", "Pre-register uncertainty experiment",
+    task("task-0002", "Pre-register the verification experiment",
       "Add exclusion rules, then file the registration.", "high", 6, "Research", false, 12),
     task("task-0003", "Summarize attention mechanisms cluster",
       "Turn the literature map into two paragraphs with page references.", "medium", 3, "Synthesis", false, 15),
@@ -679,7 +682,7 @@ export function buildDemoTables(): TableMap {
     task("task-0006", "Draft hypothesis list for HCI study",
       "Three falsifiable hypotheses with measures and analyses.", "medium", 5, "Research", false, 7),
     task("task-0007", "Read CRediT taxonomy paper",
-      "Map the contributor roles to the review's authors.", "low", -2, "Reading", true, 9),
+      "Map the contributor roles to the review's authors.", "low", 4, "Reading", false, 9),
   ];
 
   const lead = (
@@ -866,21 +869,26 @@ export function buildDemoTables(): TableMap {
 
   const topicNotes = topicLinks("topic_notes", [
     [DEMO_FIRST_RUN_TOPIC_ID, DEMO_FIRST_RUN_NOTE_ID],
+    [DEMO_FIRST_RUN_TOPIC_ID, "note-0001"],
+    [DEMO_FIRST_RUN_TOPIC_ID, "note-0002"],
+    [DEMO_FIRST_RUN_TOPIC_ID, "note-0004"],
     ["topic-memory", "note-0004"],
     ["topic-hci", "note-0005"],
     ["topic-hci", "note-0007"],
     ["topic-repro", "note-0008"],
     ["topic-repro", "note-0003"],
     ["topic-repro", "note-0009"],
-    ["topic-hci", "note-0002"],
   ]);
 
   const topicPapers = topicLinks("topic_papers", [
     [DEMO_FIRST_RUN_TOPIC_ID, "paper-0001"],
+    [DEMO_FIRST_RUN_TOPIC_ID, "paper-0002"],
+    [DEMO_FIRST_RUN_TOPIC_ID, "paper-0014"],
     [DEMO_FIRST_RUN_TOPIC_ID, "paper-0004"],
-    [DEMO_FIRST_RUN_TOPIC_ID, "paper-0007"],
     ["topic-memory", "paper-0002"],
+    ["topic-memory", "paper-0013"],
     ["topic-memory", "paper-0004"],
+    ["topic-memory", "paper-0007"],
     ["topic-hci", "paper-0005"],
     ["topic-hci", "paper-0009"],
     ["topic-hci", "paper-0010"],
@@ -892,8 +900,9 @@ export function buildDemoTables(): TableMap {
   ]);
 
   const topicIdeas = topicLinks("topic_ideas", [
-    ["topic-ai-agents", "idea-0001"],
     ["topic-ai-agents", "idea-0003"],
+    ["topic-ai-agents", "idea-0002"],
+    ["topic-memory", "idea-0001"],
     ["topic-memory", "idea-0003"],
     ["topic-hci", "idea-0004"],
     ["topic-hci", "idea-0006"],

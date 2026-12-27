@@ -46,6 +46,7 @@ interface CrossrefWork {
   title?: string[];
   author?: CrossrefAuthor[];
   abstract?: string;
+  issued?: { "date-parts"?: number[][] };
   published?: {
     "date-parts"?: number[][];
   };
@@ -66,7 +67,7 @@ interface CrossrefWork {
 }
 
 interface PaperNotice {
-  type: "retraction" | "expression-of-concern" | "correction";
+  type: "retraction" | "partial-retraction" | "expression-of-concern" | "correction";
   /** "other-work" means the looked-up record is itself the notice. */
   about: "this-work" | "other-work";
   /** The notice's DOI, or for "other-work" the DOI it is about. */
@@ -248,10 +249,14 @@ export function normalizeAbstract(raw: unknown): string {
     .trim();
 }
 
+/** Only markup publishers are known to deposit; "x<y" in a title is text. */
+const TITLE_MARKUP =
+  /<!--[\s\S]*?-->|<\/?(?:(?:mml|jats):[\w-]+|i|b|em|strong|sub|sup|sc|scp|ovl|u|tt|p|br|italic|bold|span|font|inf|math|m[ions]|mrow|mtext|msub|msup|mfrac)(?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*\/?>/gi;
+
 /** A title or container name as plain text: publishers deposit markup and entities. */
 function cleanText(raw: unknown): string {
   if (typeof raw !== "string") return "";
-  return decodeEntitiesOnce(stripTags(raw)).replace(/\s+/g, " ").trim();
+  return decodeEntitiesOnce(raw.replace(TITLE_MARKUP, "")).replace(/\s+/g, " ").trim();
 }
 
 function fullTitle(title: unknown, subtitle: unknown): string {
@@ -281,21 +286,27 @@ const NOTICE_TYPES: Record<string, PaperNotice["type"]> = {
   corrigendum: "correction",
   erratum: "correction",
   addendum: "correction",
-  partial_retraction: "correction",
+  partial_retraction: "partial-retraction",
 };
 
 function paperNotices(work: CrossrefWork | null | undefined): PaperNotice[] {
   const own = normalizeDoi(work?.DOI ?? "");
   const found = new Map<string, PaperNotice>();
+  /** When each target was last reinstated; an undated reinstatement wins. */
+  const reinstated = new Map<PaperNotice["about"], string>();
   const read = (updates: CrossrefUpdate[] | undefined, listsTargets: boolean) => {
     for (const update of Array.isArray(updates) ? updates : []) {
       const kind = (update.type ?? "").toLowerCase().replace(/-/g, "_");
       const type = Object.hasOwn(NOTICE_TYPES, kind) ? NOTICE_TYPES[kind] : undefined;
-      if (!type) continue;
       const doi = update.DOI ?? "";
       // Some publishers record a retraction on the work as an update to itself.
       const about = listsTargets && normalizeDoi(doi) !== own ? "other-work" : "this-work";
       const date = dateText(update.updated?.["date-parts"]?.[0]);
+      if (kind === "reinstatement") {
+        const when = date ?? "9999";
+        if (when > (reinstated.get(about) ?? "")) reinstated.set(about, when);
+      }
+      if (!type) continue;
       found.set(`${type} ${about} ${normalizeDoi(doi)}`, { type, about, doi, ...(date && { date }) });
     }
   };
@@ -303,7 +314,12 @@ function paperNotices(work: CrossrefWork | null | undefined): PaperNotice[] {
   read(work?.["update-to"], true);
   // Some deposits mark a retraction only in the title.
   const marked = /^(?:retracted|withdrawn)(?: article)?\s*:/i.test(cleanText(work?.title?.[0]));
-  if (marked && ![...found.values()].some((n) => n.type === "retraction" && n.about === "this-work")) {
+  for (const [key, notice] of found) {
+    const lifted = reinstated.get(notice.about);
+    const retracts = notice.type === "retraction" || notice.type === "partial-retraction";
+    if (retracts && lifted && (notice.date ?? "") <= lifted) found.delete(key);
+  }
+  if (marked && !reinstated.has("this-work") && ![...found.values()].some((n) => n.type === "retraction" && n.about === "this-work")) {
     found.set("title", { type: "retraction", about: "this-work", doi: "" });
   }
   return [...found.values()];
@@ -349,8 +365,10 @@ function formatCrossrefWork(work: CrossrefWork | null | undefined) {
         authorName(author),
       ) || [],
     abstract: normalizeAbstract(work?.abstract),
-    publicationDate: work?.published?.["date-parts"]?.[0]?.[0] || null,
-    publicationDateText: dateText(work?.published?.["date-parts"]?.[0]),
+    publicationDate:
+      work?.published?.["date-parts"]?.[0]?.[0] || work?.issued?.["date-parts"]?.[0]?.[0] || null,
+    publicationDateText:
+      dateText(work?.published?.["date-parts"]?.[0]) ?? dateText(work?.issued?.["date-parts"]?.[0]),
     sourceUrl: work?.URL || (work?.DOI ? `https://doi.org/${work.DOI}` : ""),
     containerTitle: cleanText(work?.["container-title"]?.[0]),
     publisher: cleanText(work?.publisher),

@@ -7,7 +7,7 @@ const cases = [
     path: "/ideas",
     search: "Search ideas",
     trigger: "Export",
-    query: "Retrieval grounding reduces unsupported statements but does not remove them",
+    query: "Retrieval makes a model invent less",
     property: "title",
     excluded: "A citation in an AI answer is not evidence that the source says it",
   },

@@ -29,3 +29,31 @@ describe("demo-mode Crossref mapping", () => {
     expect(buildPaperPayload({ ...paper, registry: "datacite" }).captured_from).toBe("datacite");
   });
 });
+
+describe("demo-mode Crossref mapping edge cases", () => {
+  const map = (work: Record<string, unknown>) => formatCrossrefWork({ DOI: "10.5555/x", title: ["T"], ...work })!;
+
+  it("keeps a less-than sign that is not a known tag", () => {
+    expect(map({ title: ["Testing whether x<y holds"] }).title).toBe("Testing whether x<y holds");
+    expect(map({ title: ['<i>In vivo</i> tests where a<b and <mml:math display="inline"><mml:mi>n</mml:mi></mml:math>>2'] }).title)
+      .toBe("In vivo tests where a<b and n>2");
+  });
+
+  it("strips every face tag Crossref documents from a title", () => {
+    const tags = ["b", "i", "u", "ovl", "sup", "sub", "scp", "tt", "em", "strong", "sc"];
+    expect(map({ title: [tags.map((tag) => `<${tag}>a</${tag}>`).join("")] }).title).toBe("a".repeat(tags.length));
+  });
+
+  it("drops a retraction that was later reinstated, and names a partial one", () => {
+    const update = (type: string, year: number) => ({ type, DOI: `10.5555/${type}`, updated: { "date-parts": [[year]] } });
+    expect(map({ "updated-by": [update("retraction", 2020), update("reinstatement", 2021)] }).notices).toBeUndefined();
+    expect(map({ "updated-by": [update("reinstatement", 2019), update("retraction", 2020)] }).notices)
+      .toMatchObject([{ type: "retraction" }]);
+    expect(map({ "updated-by": [update("partial_retraction", 2020)] }).notices)
+      .toMatchObject([{ type: "partial-retraction" }]);
+  });
+
+  it("falls back to the issued date as the server does", () => {
+    expect(map({ issued: { "date-parts": [[2019, 4]] } })).toMatchObject({ publicationDate: 2019, publicationDateText: "2019-04" });
+  });
+});

@@ -355,6 +355,14 @@ describe("IdeaDetailView deep research", () => {
     expect(appendResearch.mock.calls[0][1]).toContain(`**Evidence basis:** AI read abstracts only, no full texts. ${counts}`);
   });
 
+  it("does not say abstracts were read when no source had one", async () => {
+    const bare = [{ ...papers[0]!, abstract: null, abstractStatus: "missing" as const }];
+    invoke.mockResolvedValue(searchResponse({ papers: bare }));
+    renderIdea("Original");
+    await startSearch();
+    expect(await screen.findByText("Synthesis would read titles and source details only: none of the 1 source(s) had an abstract, and no full text was read.")).toBeInTheDocument();
+  });
+
   it("sorts the results without changing which sources are selected", async () => {
     const paper = (id: string, year: number | null, citationCount: number | null) =>
       ({ ...papers[0]!, id, title: `Paper ${id}`, year, citationCount, url: null });

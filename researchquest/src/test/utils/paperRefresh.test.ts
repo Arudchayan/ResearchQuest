@@ -71,3 +71,28 @@ describe("buildPaperRefreshChanges", () => {
     ).toEqual([]);
   });
 });
+
+describe("refreshing a published paper from its preprint DOI", () => {
+  const published: Paper = {
+    id: "p", user_id: "u", title: "T", authors: [], status: "Read",
+    venue: "NeurIPS 2020", work_type: "proceedings-article",
+    created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+  };
+  const preprint: CrossrefPaper = {
+    doi: "10.48550/arXiv.2005.11401", title: "T", authors: [], abstract: "", url: "",
+    containerTitle: "arXiv", publisher: "arXiv", type: "preprint",
+  };
+  const ticked = (paper: Paper) =>
+    buildPaperRefreshChanges(paper, preprint).filter((c) => c.defaultSelected).map((c) => c.field);
+
+  it("offers venue, type and publisher but ticks none of them", () => {
+    expect(buildPaperRefreshChanges(published, preprint).map((c) => c.field))
+      .toEqual(["venue", "publisher", "work_type"]);
+    expect(ticked(published)).toEqual([]);
+    expect(ticked({ ...published, venue: "" })).toEqual([]);
+  });
+
+  it("still fills a record that has nothing about publication", () => {
+    expect(ticked({ ...published, venue: "", work_type: "" })).toEqual(["venue", "publisher", "work_type"]);
+  });
+});
