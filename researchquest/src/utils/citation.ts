@@ -37,10 +37,15 @@ const OFF = "\uE001";
 const CLOSE = "\uE002";
 const APOSTROPHE = "\uE003";
 
-const italic = (text: string) => text && `${ON}${text}${OFF}`;
-const join = (separator: string, ...parts: string[]) => parts.filter(Boolean).join(separator);
+export const italic = (text: string) => text && `${ON}${text}${OFF}`;
+export const join = (separator: string, ...parts: string[]) => parts.filter(Boolean).join(separator);
+/** Adds a comma, inside the closing quotation marks where they are American. */
+export function comma(text: string, british = false): string {
+  const at = british ? text.length : text.search(/(?:\uE002[”’])*$/);
+  return `${text.slice(0, at)},${text.slice(at)}`;
+}
 /** Closes a sentence that no period, question mark or exclamation mark closes. */
-function stop(text: string, british = false): string {
+export function stop(text: string, british = false): string {
   if (/(?:^|[.?!])(?:\uE002[”’]|\uE001)*$/.test(text)) return text;
   // American punctuation goes inside a closing quotation mark.
   const closing = british ? "" : /(?:\uE002[”’])*\uE001?$/.exec(text)![0];
@@ -117,7 +122,7 @@ const spaced = (name: AuthorName) =>
     .replace(/(^|[\s-])(\p{Lu})(?=[\s-]|$)/gu, "$1$2.");
 
 /** "Jean-Paul R." to "J.-P. R."; "ibn" and abbreviations such as "Md." stay. */
-function initials(name: AuthorName, gap: string): string {
+export function initials(name: AuthorName, gap: string): string {
   if (!name.given) return "";
   const words = spaced(name).split(" ");
   const named = words.some((word) => /^\P{Ll}/u.test(word));
@@ -146,13 +151,13 @@ function straight(name: AuthorName): string {
 
 /** "3-4" and "3–4" both print with an en dash; "RM-3420-PR" keeps its hyphens. */
 const range = (text: string) => text.replace(/(\d|^[ivxlcdm]+)\s*(?:-+|–|—)\s*(?=[A-Za-z]*\d|[ivxlcdm]+$)/g, "$1–");
-const isMany = (text: string) => /\d\s*[-–,&]\s*\d/.test(text);
+export const isMany = (text: string) => /\d\s*[-–,&]\s*\d/.test(text);
 
 /**
  * Page ranges as each style shortens them: MLA keeps two digits of the second
  * number, Chicago follows its table (100–104, 107–8, 321–28, 1087–89).
  */
-function pageRange(pages: string, style: "full" | "mla" | "chicago"): string {
+export function pageRange(pages: string, style: "full" | "mla" | "chicago"): string {
   return pages.replace(
     /([A-Za-z]*)(\d+)\s*(?:-+|–|—)\s*([A-Za-z]*)(\d+)/g,
     (_, prefix: string, first: string, lastPrefix: string, given: string) => {
@@ -178,7 +183,7 @@ const doiUrl = (doi: string) =>
 const link = ({ doi, url }: Reference) => (doi ? doiUrl(doi) : url);
 
 /** What each style needs beyond the record itself. */
-interface Parts extends Reference {
+export interface Parts extends Reference {
   /** The journal, proceedings or book the work is part of. */
   container: string;
   /** The series of a book or report. */
@@ -188,7 +193,7 @@ interface Parts extends Reference {
   link: string;
 }
 
-function parts(reference: Reference, quotes: readonly [string, string], capitals = false): Parts {
+export function parts(reference: Reference, quotes: readonly [string, string], capitals = false): Parts {
   const { type, venue, publisher } = reference;
   const contained = /article|chapter/.test(type);
   const inSeries = type === "book" || (type === "report" && !!publisher);
@@ -218,6 +223,13 @@ const reportNumber = (label: string, issue: string) => (/^\d/.test(issue) ? `${l
 const isStandalone = ({ type }: Parts) => /^(?:book|report|dissertation)$/.test(type);
 /** An article or chapter that names no journal or book is set as a work of its own. */
 const isLoose = ({ type, container }: Parts) => /journal|chapter/.test(type) && !container;
+/** Whether a reference sets the title in italics; it puts others in quotation marks, or leaves them plain. */
+const isItalic: Record<CitationStyle, (r: Parts) => boolean> = {
+  apa: (r) => !r.container,
+  mla: (r) => isStandalone(r) || isLoose(r),
+  chicago: (r) => (isStandalone(r) && r.type !== "dissertation") || isLoose(r),
+  harvard: isStandalone,
+};
 
 function apaAuthors({ authors, moreAuthors }: Parts): string {
   const names = authors.map((name) => inverted(name, initials(name, " ")));
@@ -266,7 +278,7 @@ function apa(reference: Reference, letter: string): string {
   const date = apaDate(r, letter);
   const { detail, within } = apaPlace(r);
   const text = typeset(r.title, US);
-  const title = join(" ", r.container ? text : italic(text), detail);
+  const title = join(" ", isItalic.apa(r) ? italic(text) : text, detail);
   // An author that published its own work is not named twice.
   const unnamed =
     /article/.test(r.type) || (r.type === "dissertation" && r.link) || r.source === authors;
@@ -307,7 +319,7 @@ function mla(reference: Reference): string {
   }[r.type];
   return sentences(
     join(", ", lead, others),
-    isStandalone(r) || isLoose(r) ? italic(headline(typeset(r.title, US))) : quoted(headline(typeset(r.title, US, 1))),
+    isItalic.mla(r) ? italic(headline(typeset(r.title, US))) : quoted(headline(typeset(r.title, US, 1))),
     join(", ", ...facts, r.link),
     r.type === "dissertation" ? r.source : r.series,
   );
@@ -355,8 +367,7 @@ function chicagoSource(r: Parts): string[] {
 
 function chicago(reference: Reference): string {
   const r = parts(reference, US, true);
-  const whole = (isStandalone(r) && r.type !== "dissertation") || isLoose(r);
-  const title = whole ? italic(headline(typeset(r.title, US))) : quoted(headline(typeset(r.title, US, 1)));
+  const title = isItalic.chicago(r) ? italic(headline(typeset(r.title, US))) : quoted(headline(typeset(r.title, US, 1)));
   return sentences(chicagoAuthors(r), title, ...chicagoSource(r), r.link);
 }
 
@@ -370,7 +381,7 @@ function harvard(reference: Reference, letter: string): string {
   const r = parts(reference, UK);
   const authors = harvardAuthors(r);
   const date = `(${r.date ? r.date.year + letter : join(" ", "no date", letter)})`;
-  const text = isStandalone(r) ? italic(typeset(r.title, UK)) : `‘${typeset(r.title, UK, 1)}’`;
+  const text = isItalic.harvard(r) ? italic(typeset(r.title, UK)) : `‘${typeset(r.title, UK, 1)}’`;
   const title = r.type === "preprint" ? `${text} [Preprint]` : text;
   // Without an author, the journal or else the title takes the first place.
   const lead = authors || (r.type === "journal-article" ? italic(r.container) : "");
@@ -390,6 +401,19 @@ function harvard(reference: Reference, letter: string): string {
   }
   const series = r.series && r.type === "book" ? `(${r.series})` : "";
   return british(start, r.type === "report" ? r.issue : "", join(" ", r.source, series), available);
+}
+
+/**
+ * A title in running text, in quotation marks or italics as in the reference.
+ * `short` leaves out the subtitle.
+ */
+export function titleInText(r: Parts, style: CitationStyle, short: boolean): string {
+  const [marks, alone] = [style === "harvard" ? UK : US, isItalic[style](r)];
+  const text = typeset(r.title, marks, alone ? 0 : 1);
+  const full = style === "harvard" ? text : headline(text);
+  const [, main = full] = /^([^“”‘]{4,}?)(?::|(?<=[?!]))\s/.exec(full) ?? [];
+  const title = short ? main : full;
+  return alone ? italic(title) : `${marks[0][0]}${title}${CLOSE}${marks[0][1]}`;
 }
 
 /** How many authors each style names before "et al.", given how many there are. */
@@ -448,8 +472,12 @@ const FORMATTERS = { apa, mla, chicago, harvard };
  * The reference for one paper. `letter` tells apart works a list would
  * otherwise cite the same way: 2020a, 2020b.
  */
-export function citationRuns(paper: Paper, style: CitationStyle, letter = ""): CitationRun[] {
-  return FORMATTERS[style](toReference(paper), letter)
+export const citationRuns = (paper: Paper, style: CitationStyle, letter = ""): CitationRun[] =>
+  toRuns(FORMATTERS[style](toReference(paper), letter));
+
+/** Splits marked text into runs. */
+export function toRuns(marked: string): CitationRun[] {
+  return marked
     .replace(/\uE002/g, "")
     .replace(/\uE003/g, "’")
     .split(ON)

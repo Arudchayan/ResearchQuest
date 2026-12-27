@@ -5,7 +5,7 @@
 import type { Paper } from "../types/database";
 import { surname, type AuthorName } from "./authorName";
 import { indexToLetters } from "./bibtexWriter";
-import { citationRuns, citationText, compareForList, extractYear, type CitationStyle } from "./citation";
+import { citationRuns, citationText, compareForList, extractYear, type CitationRun, type CitationStyle } from "./citation";
 import { paragraphs } from "./paperFields";
 import type { PaperWorkType } from "./paperWorkType";
 import { toReference } from "./reference";
@@ -69,17 +69,20 @@ export function convertPapersToRIS(papers: Paper[]): string {
 }
 
 /** Markdown control characters in a citation, left alone inside links. */
-const escapeMarkdown = (text: string) =>
+export const escapeMarkdown = (text: string) =>
   text
     .split(/(https?:\/\/\S+)/)
     .map((part, i) => (i % 2 ? part : part.replace(/[\\`*_[\]<>]/g, "\\$&")))
     .join("");
 
-/** A Markdown "References" section, one paragraph per paper, italics kept. */
-export function convertPapersToReferences(papers: Paper[], style: CitationStyle): string {
+export const citationMarkdown = (runs: CitationRun[]): string =>
+  runs.map(({ text, italic }) => (italic ? `*${escapeMarkdown(text)}*` : escapeMarkdown(text))).join("");
+
+/** The papers in list order, each with the letter that tells it apart from others of its authors and year. */
+export function letteredList(papers: Paper[], style: CitationStyle): { paper: Paper; letter: string }[] {
   const authorDate = style === "apa" || style === "harvard";
   const entries = [...papers].sort(compareForList(style)).map((paper) => {
-    // What two entries must share to be told apart by a letter after the year.
+    // What two entries must share to need a letter after the year.
     const year = extractYear(paper.publication_date);
     const [before = ""] = citationText(paper, style).split(year === "n.d." ? /\((?:n\.d\.|no date)\)/ : `(${year}`);
     return { paper, group: authorDate ? `${before}${year}` : "" };
@@ -87,18 +90,16 @@ export function convertPapersToReferences(papers: Paper[], style: CitationStyle)
   const totals = new Map<string, number>();
   for (const { group } of entries) totals.set(group, (totals.get(group) ?? 0) + 1);
   const seen = new Map<string, number>();
-
-  const lines = entries.map(({ paper, group }) => {
-    let letter = "";
-    if (group && totals.get(group)! > 1) {
-      const n = seen.get(group) ?? 0;
-      seen.set(group, n + 1);
-      letter = indexToLetters(n);
-    }
-    return citationRuns(paper, style, letter)
-      .map(({ text, italic }) => (italic ? `*${escapeMarkdown(text)}*` : escapeMarkdown(text)))
-      .join("");
+  return entries.map(({ paper, group }) => {
+    if (!group || totals.get(group)! < 2) return { paper, letter: "" };
+    const n = seen.get(group) ?? 0;
+    seen.set(group, n + 1);
+    return { paper, letter: indexToLetters(n) };
   });
+}
 
+/** A Markdown "References" section, one paragraph per paper, italics kept. */
+export function convertPapersToReferences(papers: Paper[], style: CitationStyle): string {
+  const lines = letteredList(papers, style).map(({ paper, letter }) => citationMarkdown(citationRuns(paper, style, letter)));
   return lines.length ? `## References\n\n${lines.join("\n\n")}\n` : "";
 }
