@@ -14,7 +14,7 @@ describe("rehypeHighlightCode", () => {
     ["r", "x <- function(a) 1"],
     ["ts", "const a: number = 1"],
     ["html", "<p class=\"a\">Hi</p>"],
-    ["scss", ".a { color: red; }"],
+    ["sql", "SELECT id FROM papers"],
     ["arduino", "int led = 13;"],
   ])("colours %s and keeps its text", (language, body) => {
     const code = renderCode(language, body);
@@ -23,7 +23,7 @@ describe("rehypeHighlightCode", () => {
     expect(code.textContent).toBe(`${body}\n`);
   });
 
-  it.each(["swift", "not-a-language"])("shows %s as plain code", (language) => {
+  it.each(["swift", "css", "not-a-language"])("shows %s as plain code", (language) => {
     const code = renderCode(language, "let a = \"<b>\"");
     expect(code.children).toHaveLength(0);
     expect(code.textContent).toBe("let a = \"<b>\"\n");

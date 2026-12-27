@@ -46,6 +46,15 @@ export default defineConfig(({ mode, command }) => {
     plugins: [
       react(),
       ...(command === "build" ? [{
+        // Notes never contain SVG: raw HTML is not rendered and the sanitiser drops
+        // it. The Markdown renderer still imports every SVG attribute name.
+        name: "rq-without-svg-attributes",
+        enforce: "pre" as const,
+        resolveId: (source: string, importer?: string) =>
+          source === "./lib/svg.js" && importer?.includes("/property-information/")
+            ? path.resolve(__dirname, "./src/lib/svgAttributesUnused.ts")
+            : null,
+      }, {
         name: "rq-production-csp",
         transformIndexHtml(html: string) {
           const policy = contentSecurityPolicy(supabaseUrl, { allowLoopback: true });
