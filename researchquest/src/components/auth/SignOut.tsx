@@ -92,6 +92,11 @@ export function SignOut({ userId, onStay, onCloseAutoFocus }: {
   const saveThenLeave = async (items: Unsaved[], failed: boolean) => {
     setBusy(true);
     for (const { save } of items) await save();
+    // A form that was saved closes or empties with its next render.
+    const isOpen = () => unsavedForms().some(({ autosaves }) => failed || autosaves);
+    for (let tries = 0; items.length > 0 && isOpen() && tries < 10; tries += 1) {
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+    }
     const left = findUnsaved();
     if (left.length === 0) return signOutOfWorkspace(userId);
     setBusy(false);

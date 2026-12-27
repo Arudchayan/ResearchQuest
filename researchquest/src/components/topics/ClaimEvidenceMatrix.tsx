@@ -3,6 +3,7 @@ import { decodeMatrixDraft, encodeMatrixDraft, MATRIX_DRAFT_TOO_LARGE, MAX_MATRI
 import { useSavedClaimMatrix } from "../../hooks/useSavedClaimMatrix";
 import { hasMatrixNoteSnapshot, readMatrixNoteSnapshot } from "../../utils/claimMatrixNoteSnapshot";
 import { recordMatrixSource, type MatrixEvidence } from "../../utils/claimMatrixNote";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { paperPathFromTopic } from "../../lib/paperTopicOrigin";
 import type { Note, Paper, TopicWithCounts } from "../../types/database";
 import { downloadFile } from "../../utils/export";
@@ -39,6 +40,11 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }:
     ownerId, topic, claims, linkedPaperIds: new Set(papersById.keys()), blocked: loading || failed,
     onError: setError, onSaved: () => setNotice("Matrix saved as a note."),
   });
+
+  const section = useRef<HTMLElement>(null);
+  const isDirty = () => (claims.length > 0 && !saved.isSaved) ||
+    Array.from(section.current?.querySelectorAll<HTMLInputElement>("input[maxlength]") ?? []).some(({ value }) => value.trim());
+  useUnsavedForm({ label: `claim matrix of “${topic.name}”`, save: saved.saveNote, isDirty });
 
   function addClaim(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -109,7 +115,7 @@ export function ClaimEvidenceMatrix({ topic, papers, loading, failed, ownerId }:
   }
 
   return (
-    <section aria-labelledby={headingId} className="space-y-4 border-t border-border-subtle p-4 sm:p-6">
+    <section ref={section} aria-labelledby={headingId} className="space-y-4 border-t border-border-subtle p-4 sm:p-6">
       <h3 id={headingId} className="text-lg font-semibold text-text-primary">Claim-to-evidence matrix</h3>
       <p className="text-small text-text-secondary">
         Draft only until you save a copy. Save as a note or download the draft before leaving this topic.

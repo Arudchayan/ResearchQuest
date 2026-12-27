@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "../ui/button";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { SimilarTopicHint } from "./SimilarTopicHint";
 import { findSimilarTopic } from "./topicContext";
 import { TOPIC_KIND_LABELS, TOPIC_KINDS, type TopicKind } from "../../store/topicKindStore";
@@ -24,8 +25,8 @@ export function NewTopicForm({ open, topics, onCreate, onOpenExisting }: NewTopi
 
   const similar = findSimilarTopic(topics, name);
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async (event?: React.FormEvent) => {
+    event?.preventDefault();
     if (!name.trim() || submitting) return;
     setSubmitting(true);
     try {
@@ -39,6 +40,8 @@ export function NewTopicForm({ open, topics, onCreate, onOpenExisting }: NewTopi
       setSubmitting(false);
     }
   };
+
+  useUnsavedForm(name.trim() || description.trim() ? { label: `new topic “${name.trim() || "Untitled"}”`, save: submit } : null);
 
   if (!open) return null;
   return (
