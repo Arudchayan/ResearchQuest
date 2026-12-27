@@ -69,7 +69,7 @@ export interface InspectorProps {
   subtitle?: React.ReactNode;
   /** The list this returns to, for the Back button: "papers". */
   listName: string;
-  /** Up to three text buttons and one MoreMenu. Anything destructive goes in the menu. */
+  /** The record's main action as a `main` Button, up to two ghost ones, and a RecordMenu. Anything destructive goes in the menu. */
   actions?: React.ReactNode;
   /** A MetaList. */
   meta?: React.ReactNode;
@@ -103,7 +103,8 @@ export function useRecordPane(recordKey: string, onClose: () => void, focusTitle
     return () => {
       if (!section?.contains(document.activeElement)) return;
       const key = keyRef.current;
-      window.requestAnimationFrame(() => { if (!section.isConnected) focusRecord(key); });
+      // By then whatever closed it may have put focus somewhere itself.
+      window.requestAnimationFrame(() => { if (!section.isConnected && document.activeElement === document.body) focusRecord(key); });
     };
   }, []);
 
@@ -152,14 +153,14 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
             <span className="max-sm:sr-only">Back to {listName}</span>
           </Button>
         )}
-        <div className={cn("flex min-w-0 flex-wrap items-center gap-1", beside ? "-ml-3 mr-auto" : "-mr-[min(0.75rem,3vw)] ml-auto")}>{actions}</div>
+        <div className={cn("flex min-w-0 flex-wrap items-center gap-1", beside ? "mr-auto" : "-mr-[min(0.75rem,3vw)] ml-auto")}>{actions}</div>
         {beside && (
           <IconButton label="Close" onClick={close} className="-mr-2">
             <X aria-hidden="true" />
           </IconButton>
         )}
       </div>
-      <div data-scroll-pane="" data-inspector="" className="gutter min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8">
+      <div data-scroll-pane="" data-inspector="" className="gutter min-h-0 flex-1 overflow-y-auto overscroll-contain wrap-break-word pb-8 pt-1">
         <div className={cn(!beside && "mx-auto max-w-3xl")}>
           <h1
             ref={titleRef}
@@ -167,12 +168,13 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
             aria-level={beside ? 2 : undefined}
             id={`inspector-${recordKey}`}
             tabIndex={-1}
+            dir="auto"
             data-view-heading=""
             className={cn("wrap-break-word font-semibold outline-none", serif ? "font-serif text-record" : "text-title")}
           >
             {title}
           </h1>
-          {subtitle && <p className="mt-1.5 text-text-secondary">{subtitle}</p>}
+          {subtitle && <div dir="auto" className="mt-1.5 text-text-secondary">{subtitle}</div>}
           {meta}
           <HeadingLevel.Provider value={beside ? 3 : 2}>{children}</HeadingLevel.Provider>
         </div>
@@ -186,11 +188,11 @@ export function MetaList({ items }: { items: readonly (readonly [term: string, v
   const known = items.filter(([, value]) => value !== null && value !== undefined && value !== "" && value !== false);
   if (known.length === 0) return null;
   return (
-    <dl className="my-4 grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-4 gap-y-1.5 border-y border-border-subtle py-3 text-small">
+    <dl className="my-5 grid grid-cols-[4.5rem_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2.5 border-y border-border-subtle py-4 text-small">
       {known.map(([term, value]) => (
         <React.Fragment key={term}>
           <dt className="text-right text-text-secondary">{term}</dt>
-          <dd className="min-w-0 wrap-break-word">{value}</dd>
+          <dd dir="auto" className="min-w-0 wrap-break-word">{value}</dd>
         </React.Fragment>
       ))}
     </dl>

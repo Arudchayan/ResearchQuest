@@ -145,6 +145,18 @@ export function displayAuthors(authors: string[]): string {
 }
 
 /**
+ * The first authors of a long list: "First, Second, Third and 57 more". A list
+ * no longer than `most` is shown whole.
+ */
+export function shortAuthors(authors: string[], most = 4): string {
+  const incomplete = authors[authors.length - 1] === MORE_AUTHORS;
+  const known = incomplete ? authors.slice(0, -1) : authors;
+  if (known.length <= most) return displayAuthors(authors);
+  const first = displayAuthors(known.slice(0, 3));
+  return incomplete ? `${first}, et al.` : `${first} and ${known.length - 3} more`;
+}
+
+/**
  * The stored spelling of a structured author from a lookup or a reference
  * file. `authorName` in the fetch-paper Edge function is its copy, and both are
  * tested on the same names.

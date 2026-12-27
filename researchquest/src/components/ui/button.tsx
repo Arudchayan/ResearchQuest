@@ -12,6 +12,8 @@ const buttonVariants = cva(
       variant: {
         /** The one primary action of a view or dialog. */
         default: "bg-primary-500 text-bg-base hover:bg-primary-600",
+        /** The main action of an open record, which stands beside the view's own. */
+        main: "border-primary-500 text-primary-500 hover:bg-primary-50",
         destructive: "bg-destructive text-bg-base hover:bg-destructive-hover",
         outline:
           "border-border-moderate bg-bg-surface text-text-primary hover:border-border-strong hover:bg-bg-elevated",

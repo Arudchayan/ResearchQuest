@@ -10,7 +10,7 @@ import { focusRecord } from "../../lib/recordFocus";
 import { useAppStore } from "../../store/appStore";
 import { useHasOlder } from "../../store/libraryPagingStore";
 import type { Paper } from "../../types/database";
-import { displayAuthors, parseAuthorName, surname } from "../../utils/authorName";
+import { parseAuthorName, shortAuthors, surname } from "../../utils/authorName";
 import type { CitationStyle } from "../../utils/citation";
 import { highlightMatch } from "../../utils/highlight";
 import { exportPapers, type PaperExportFormat } from "../../utils/paperExport";
@@ -36,10 +36,10 @@ import { PaperSelectionBar } from "./PaperSelectionBar";
 import { PAPER_SORTS, usePaperList, type PaperList } from "./usePaperList";
 
 /** "Yao 2022": how a paper is referred to. The name gives way before the year does. */
-function CitationMargin({ paper }: { paper: Paper }) {
+function citationMargin(paper: Paper) {
   const author = paper.authors?.[0];
   const year = paperPublicationYear(paper);
-  if (!author && !year) return "No author";
+  if (!author && !year) return null;
   return (
     <span className="flex min-w-0 gap-1 @md:justify-end">
       {author && <span className="truncate">{surname(parseAuthorName(author))}</span>}{" "}
@@ -63,10 +63,10 @@ function PaperRow({ paper, query, open, picked, onOpen, onPick }: {
     <Row
       label={title}
       verb="Open paper"
-      margin={<CitationMargin paper={paper} />}
+      margin={citationMargin(paper)}
       title={highlightMatch(title, query)}
       serif
-      secondary={paper.authors?.length ? highlightMatch(displayAuthors(paper.authors), query) : "No author"}
+      secondary={paper.authors?.length ? highlightMatch(shortAuthors(paper.authors), query) : "No author"}
       trailing={<ReadingStatusLabel status={paper.status} detail={page && (page.endsWith("%") ? page : `p. ${page}`)} />}
       selected={open}
       {...(picked === undefined

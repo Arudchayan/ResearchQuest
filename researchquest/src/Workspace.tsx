@@ -141,11 +141,10 @@ function WorkspaceViews({ userId }: { userId: string }) {
   const [routePathname, setRoutePathname] = useState(() => window.location.pathname);
   // Entity arrays are left to AppDataOwners, so a change to a list does not
   // re-render the shell and the open view.
-  const { currentView, setCurrentView, effectiveTheme } = useAppStore(
+  const { currentView, setCurrentView } = useAppStore(
     useShallow((state) => ({
       currentView: state.currentView,
       setCurrentView: state.setCurrentView,
-      effectiveTheme: state.effectiveTheme,
     })),
   );
   const focusHydrateEpoch = useFocusHydrateEpoch();
@@ -235,7 +234,7 @@ function WorkspaceViews({ userId }: { userId: string }) {
   // gutters. A wrapper here would break the full height that split views need.
   const routeContent = shown === "not-found" ? (
     <div className="gutter mx-auto max-w-md py-12">
-      <h1 data-view-heading="" tabIndex={-1} className="text-view font-semibold">Page not found</h1>
+      <h1 data-view-heading="" tabIndex={-1} className="text-title font-semibold">Page not found</h1>
       <p className="mb-4 mt-1 break-words text-text-secondary">
         Nothing lives at <span className="break-all font-mono text-text-primary">{routePathname}</span>.
       </p>
@@ -259,7 +258,7 @@ function WorkspaceViews({ userId }: { userId: string }) {
         </Suspense>
 
         <Suspense fallback={null}>
-          <AppToaster theme={effectiveTheme} />
+          <AppToaster />
         </Suspense>
 
         <AppDataOwners userId={userId} currentView={currentView} pathname={routePathname} />

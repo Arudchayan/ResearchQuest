@@ -84,6 +84,10 @@
   --text-title--line-height: 1.625rem;
   --text-record: 1.4375rem; /* 23/28 title of an open record */
   --text-record--line-height: 1.75rem;
+  --text-code: 0.875rem; /* 14/20 Markdown source, set in the mono face */
+  --text-code--line-height: 1.25rem;
+  --text-timer: 3.5rem; /* the running focus timer */
+  --text-timer--line-height: 1;
 
   --text-xs: 0.8125rem;
   --text-xs--line-height: 1.125rem;
@@ -142,14 +146,25 @@
   }
 }
 
-/* Toasts sit above the mobile tab bar, which is hidden from 1024px up. */
+/*
+  Toasts sit above the mobile tab bar, which is hidden from 1024px up. While one
+  shows there, AppToaster sets --toast-strip to the height it needs: the shell
+  leaves that much free, and a dialog keeps clear of --toast-reach.
+*/
 html {
   --toast-bottom: calc(env(safe-area-inset-bottom) + 4.5rem);
+  --toast-reach: 0px;
+}
+html[style*='--toast-strip'] {
+  --toast-reach: calc(var(--toast-bottom) + var(--toast-strip));
 }
 
 @media (min-width: 1024px) {
   html {
     --toast-bottom: 1rem;
+  }
+  html[style*='--toast-strip'] {
+    --toast-reach: 0px;
   }
 }
 

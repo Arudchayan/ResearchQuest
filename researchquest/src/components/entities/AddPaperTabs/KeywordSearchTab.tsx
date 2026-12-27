@@ -7,7 +7,7 @@ import { Field } from "../../ui/Field";
 import { Input, Select } from "../../ui/input";
 import { Label } from "../../ui/label";
 import { ClearableInput } from "./ClearableInput";
-import { displayAuthors } from "../../../utils/authorName";
+import { shortAuthors } from "../../../utils/authorName";
 import { PaperNotices } from "../../papers/PaperNotices";
 
 interface KeywordSearchTabProps {
@@ -139,7 +139,7 @@ export function KeywordSearchTab({
                 )}
               >
                 <span className="line-clamp-2 font-serif text-row font-semibold">{result.title}</span>
-                <span className="block truncate text-caption text-text-secondary">{displayAuthors(result.authors)}</span>
+                <span className="block truncate text-caption text-text-secondary">{shortAuthors(result.authors)}</span>
                 {result.notices?.some((notice) => notice.type === "retraction" && notice.about === "this-work") && (
                   <span className="block text-caption font-semibold text-destructive">Retracted</span>
                 )}
@@ -162,7 +162,7 @@ export function KeywordSearchTab({
           {selectedResult ? (
             <article>
               <h3 className="font-serif text-record font-semibold">{selectedResult.title}</h3>
-              <p className="mt-1 text-text-secondary">{displayAuthors(selectedResult.authors)}</p>
+              <p className="mt-1 text-text-secondary">{shortAuthors(selectedResult.authors)}</p>
               <div className="mt-3 empty:hidden">
                 <PaperNotices notices={selectedResult.notices} />
               </div>

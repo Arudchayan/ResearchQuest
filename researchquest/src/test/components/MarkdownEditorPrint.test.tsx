@@ -85,7 +85,6 @@ vi.mock("../../utils/gamification", () => ({
 // Mock text utils
 vi.mock("../../utils/text", () => ({
   countWords: () => 10,
-  estimateReadingTime: () => "1 min",
   deriveTitleFromMarkdown: (body: string) => body.split("\n")[0] || "Untitled Note",
   isPlaceholderNoteTitle: (title?: string | null) =>
     !title?.trim() || title.trim() === "Untitled Note",

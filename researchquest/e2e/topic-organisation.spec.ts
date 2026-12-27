@@ -110,7 +110,7 @@ test("the reading breakdown follows a linked paper without changing membership",
   const status = page.getByRole("combobox", { name: "Reading status" });
   const next = (await status.inputValue()) === "Reading" ? "Read" : "Reading";
   await status.selectOption(next);
-  await expect(page.getByText(`Paper marked as “${next}”`)).toBeVisible();
+  await expect(status).toHaveValue(next);
   await page.getByRole("button", { name: /^Back to topic/ }).click();
 
   await expect(progress).not.toHaveText(new RegExp(`${before[0]} To Read · ${before[1]} Reading · ${before[2]} Read`));

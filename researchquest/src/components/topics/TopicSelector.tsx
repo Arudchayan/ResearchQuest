@@ -180,41 +180,46 @@ function ScopedTopicSelector({ entityId, entityType, userId }: TopicSelectorProp
 
   return (
     <div className="flex flex-col items-start gap-2">
-      {selectedIds.length === 0 ? (
-        <p className="text-text-secondary" role="status">{loading || loadingLinks ? "Loading…" : "No topics linked yet."}</p>
-      ) : (
-        <ul aria-label="Linked topics" className="flex max-w-full flex-wrap gap-x-2 gap-y-1">
-          {selectedIds.map((topicId) => {
-            const topic = topicsMap.get(topicId);
-            if (!topic) return null;
-            const name = context.ambiguous(topic) ? `${topic.name} (${context.describe(topic)})` : topic.name;
-            return (
-              <li key={topic.id} className="flex min-w-0 items-center rounded-control bg-primary-50 pl-2">
-                <span className="truncate">{name}</span>
-                <button
-                  type="button"
-                  aria-label={`Remove ${topic.name}`}
-                  onClick={() => void handleDetach(topic.id)}
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-control text-text-secondary hover:text-destructive pointer-coarse:size-11"
+      <div className="flex max-w-full flex-wrap items-center gap-x-1 gap-y-1">
+        {selectedIds.length === 0 ? (
+          <p className="text-text-secondary" role="status">{loading || loadingLinks ? "Loading…" : "No topics linked yet."}</p>
+        ) : (
+          <ul aria-label="Linked topics" className="flex max-w-full flex-wrap gap-x-2 gap-y-1">
+            {selectedIds.map((topicId) => {
+              const topic = topicsMap.get(topicId);
+              if (!topic) return null;
+              const name = context.ambiguous(topic) ? `${topic.name} (${context.describe(topic)})` : topic.name;
+              return (
+                <li
+                  key={topic.id}
+                  // The fill stays as tall as the text when a finger makes the button taller.
+                  className="relative isolate flex min-w-0 items-center pl-2 before:absolute before:inset-0 before:-z-1 before:rounded-control before:bg-primary-50 pointer-coarse:before:inset-y-2"
                 >
-                  <X aria-hidden="true" className="size-3.5" />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <Button
-        ref={toggle}
-        type="button"
-        variant="ghost"
-        size="sm"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="-ml-2"
-      >
-        {open ? "Done" : "Add topic"}
-      </Button>
+                  <span className="truncate">{name}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${topic.name}`}
+                    onClick={() => void handleDetach(topic.id)}
+                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-control text-text-secondary hover:text-destructive pointer-coarse:size-11"
+                  >
+                    <X aria-hidden="true" className="size-3.5" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <Button
+          ref={toggle}
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "Done" : "Add topic"}
+        </Button>
+      </div>
 
       {open && (
         <div className="flex w-full flex-col gap-3 rounded-control bg-bg-elevated p-3">

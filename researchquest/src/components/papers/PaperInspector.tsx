@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { usePaperLinkedNote } from "../../hooks/usePaperLinkedNote";
 import type { usePapers } from "../../hooks/usePapers";
 import type { CrossrefPaper, Paper, ReadingStatus } from "../../types/database";
-import { displayAuthors } from "../../utils/authorName";
+import { displayAuthors, shortAuthors } from "../../utils/authorName";
 import { exportPapers } from "../../utils/paperExport";
 import { READING_STATUSES, readingStatusText } from "../../utils/readingStatus";
 import { captureSource, cleanAccessLinks } from "../../utils/paperFields";
@@ -15,7 +15,7 @@ import { TopicSelector } from "../topics/TopicSelector";
 import { Button } from "../ui/button";
 import { Inspector, MetaList } from "../ui/SplitView";
 import { Select } from "../ui/input";
-import { MenuItem, MenuSeparator, MenuSub, MoreMenu } from "../ui/Menu";
+import { MenuItem, MenuSeparator, MenuSub, RecordMenu } from "../ui/Menu";
 import { Section } from "../ui/Section";
 import { CitationDialog } from "./CitationDialog";
 import { PaperEditForm } from "./PaperEditForm";
@@ -67,7 +67,7 @@ function PaperFacts({ paper, onUpdate, offline }: Pick<PaperInspectorProps, "pap
     <MetaList
       items={[
         ["Status", (
-          <div className="-my-1 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Select
               aria-label="Reading status"
               value={paper.status}
@@ -93,6 +93,22 @@ function PaperFacts({ paper, onUpdate, offline }: Pick<PaperInspectorProps, "pap
   );
 }
 
+/** Everyone, unless that would push the paper itself off the screen. */
+function Authors({ authors }: { authors: string[] }) {
+  const [all, setAll] = useState(false);
+  const some = shortAuthors(authors, 12);
+  const everyone = displayAuthors(authors);
+  if (some === everyone) return everyone;
+  return (
+    <>
+      {all ? everyone : some}{" "}
+      <button type="button" onClick={() => setAll(!all)} className="font-semibold text-primary-500 underline-offset-2 hover:underline">
+        {all ? "Show fewer" : "Show all authors"}
+      </button>
+    </>
+  );
+}
+
 const EXPORTS = [["bibtex", "BibTeX"], ["ris", "RIS"], ["markdown", "Markdown"], ["csv", "CSV"], ["json", "JSON"]] as const;
 
 function PaperActions({ paper, onEdit, editRef, onDelete, onLookupDoi, onUpdate, offline }: Pick<PaperInspectorProps, "paper" | "onLookupDoi" | "onUpdate"> & {
@@ -106,12 +122,12 @@ function PaperActions({ paper, onEdit, editRef, onDelete, onLookupDoi, onUpdate,
   const refresh = usePaperRefresh({ paper, lookupDoi: onLookupDoi, onUpdate });
   return (
     <>
-      <Button type="button" variant="ghost" aria-label="Cite paper" onClick={() => setCiting(true)}>Cite</Button>
+      <Button type="button" variant="main" aria-label="Cite paper" onClick={() => setCiting(true)}>Cite</Button>
       {openLinkedNote
         ? <Button type="button" variant="ghost" aria-label="Note on this paper" onClick={openLinkedNote}>Note</Button>
         : <Button type="button" variant="ghost" aria-label="Create linked note" disabled={isCreatingLinkedNote} onClick={() => void createPaperLinkedNote()}>Note</Button>}
       <Button ref={editRef} type="button" variant="ghost" aria-label="Edit paper" onClick={onEdit}>Edit</Button>
-      <MoreMenu>
+      <RecordMenu record={paper.title || "Untitled"}>
         {openLinkedNote && <MenuItem disabled={isCreatingLinkedNote} onSelect={() => void createPaperLinkedNote()}>Create another note</MenuItem>}
         {refresh && (
           <MenuItem disabled={refresh.loading} onSelect={refresh.start}>{refresh.loading ? "Looking up…" : "Refresh from DOI"}</MenuItem>
@@ -126,7 +142,7 @@ function PaperActions({ paper, onEdit, editRef, onDelete, onLookupDoi, onUpdate,
         <OfflineMenuItems copy={offline} />
         <MenuSeparator />
         <MenuItem destructive onSelect={onDelete}>Delete paper</MenuItem>
-      </MoreMenu>
+      </RecordMenu>
       <CitationDialog paper={paper} open={citing} onOpenChange={setCiting} />
       {refresh?.dialog}
     </>
@@ -157,7 +173,7 @@ export function PaperInspector({ paper, onClose, onUpdate, onDelete, onLookupDoi
       recordKey={paper.id}
       title={isEditing ? "Edit paper" : paper.title || "Untitled"}
       serif={!isEditing}
-      subtitle={!isEditing && displayAuthors(paper.authors)}
+      subtitle={!isEditing && paper.authors.length > 0 && <Authors key={paper.id} authors={paper.authors} />}
       listName="papers"
       onClose={onClose}
       actions={!isEditing && (
@@ -185,7 +201,7 @@ export function PaperInspector({ paper, onClose, onUpdate, onDelete, onLookupDoi
           {/* PLACE: "Your notes" and "Used as evidence in" go here, each as a <Section>, before the abstract. */}
           {paper.abstract && (
             <Section title="Abstract">
-              <p className="max-w-[68ch] whitespace-pre-wrap font-serif text-reading">{paper.abstract}</p>
+              <p dir="auto" className="reading whitespace-pre-wrap">{paper.abstract}</p>
             </Section>
           )}
         </>

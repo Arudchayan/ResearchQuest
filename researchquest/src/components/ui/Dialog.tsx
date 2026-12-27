@@ -24,7 +24,6 @@ export function Dialog({ onOpenChange, children, ...props }: React.ComponentProp
     </DialogPrimitive.Root>
   );
 }
-export const DialogTrigger = DialogPrimitive.Trigger;
 
 const WIDTH = { sm: "max-w-md", md: "max-w-xl", lg: "max-w-3xl" } as const;
 
@@ -86,7 +85,7 @@ export const DialogContent = React.forwardRef<
         aria-modal="true"
         {...(description ? {} : { "aria-describedby": undefined })}
         className={cn(
-          "fixed left-1/2 top-(--dialog-center,50%) flex max-h-[calc(var(--dialog-height,100dvh)-1rem)] w-[calc(100%-1rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-surface border border-border-subtle bg-bg-surface shadow-lg animate-fade-in",
+          "fixed left-1/2 top-[calc(var(--dialog-center,50%)-var(--toast-reach)/2)] flex max-h-[calc(var(--dialog-height,100dvh)-1rem-var(--toast-reach))] w-[calc(100%-1rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-surface border border-border-subtle bg-bg-surface shadow-lg animate-fade-in",
           layer,
           WIDTH[size],
           className,

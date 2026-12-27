@@ -15,7 +15,7 @@ export function inspector(page: Page): Locator {
  */
 export async function chooseMore(scope: Page | Locator, ...items: (string | RegExp)[]) {
   const page = "page" in scope ? scope.page() : scope;
-  await scope.getByRole("button", { name: "More", exact: true }).filter({ visible: true }).first().click();
+  await scope.getByRole("button", { name: /^More($| actions: )/ }).filter({ visible: true }).first().click();
   for (const name of items) await page.getByRole("menuitem", { name }).last().click();
 }
 
