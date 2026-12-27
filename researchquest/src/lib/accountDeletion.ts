@@ -5,6 +5,7 @@ import { forgetDeletedAccountCache } from "./idbCache";
 import { supabase } from "./supabase";
 import { removeAllNoteDrafts } from "../utils/noteDraft";
 import { saveTaskView } from "../components/tasks/taskView";
+import { clearReadingQueue } from "./readingQueue";
 
 export const accountDeletionEnabled = import.meta.env.VITE_ENABLE_ACCOUNT_DELETION === "true";
 
@@ -51,7 +52,12 @@ export async function deleteOwnAccount(
   };
   // Drafts are keyed by account, so they go even if another account signed in
   // meanwhile. Last, so an editor closing on sign-out cannot leave one behind.
-  const results = await Promise.allSettled([purge, logout().finally(() => {
+  const signedOut = logout();
+  // Clear only this owner's queue even if sign-out fails or another profile signed in.
+  const queueCleanup = signedOut.finally(() => {
+    if (!clearReadingQueue(userId)) throw new Error("Reading queue cleanup failed");
+  });
+  const results = await Promise.allSettled([purge, queueCleanup, signedOut.finally(() => {
     saveTaskView(userId, null);
     removeAllNoteDrafts(userId);
     window.localStorage.removeItem(parkedFocusTimerKey(userId));

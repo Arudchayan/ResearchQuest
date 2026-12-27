@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteOwnAccount } from "../../lib/accountDeletion";
 import { readNoteDraft, writeNoteDraft } from "../../utils/noteDraft";
 import { cacheKeyForList, readListCache, writeListCache } from "../../lib/idbCache";
+import { changeReadingQueue, readingQueueKey } from "../../lib/readingQueue";
 
 const auth = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -32,6 +33,8 @@ describe("account deletion client", () => {
     await writeListCache(otherKey, ["other note"]);
     localStorage.setItem("researchquest-focus-timer", "fixture");
     localStorage.setItem("unrelated", "keep");
+    changeReadingQueue(userId, { type: "add", id: "old-paper" });
+    changeReadingQueue("other-fixture", { type: "add", id: "other-paper" });
     auth.getSession.mockResolvedValue(session(userId));
     auth.signOut.mockResolvedValue({ error: null });
     auth.invoke.mockResolvedValueOnce({ data: null, error: new Error("not confirmed") });
@@ -39,6 +42,7 @@ describe("account deletion client", () => {
     expect(auth.signOut).not.toHaveBeenCalled();
     expect((await readListCache(deletedKey))?.data).toEqual(["deleted note"]);
     expect(localStorage.getItem("researchquest-focus-timer")).toBe("fixture");
+    expect(localStorage.getItem(readingQueueKey(userId))).toBe('["old-paper"]');
 
     auth.invoke.mockResolvedValue({ data: { deleted: true }, error: null });
     await expect(deleteOwnAccount(userId, "DELETE", "synthetic")).resolves.toEqual({ localCleanupFailed: false });
@@ -52,6 +56,8 @@ describe("account deletion client", () => {
     expect((await readListCache(otherKey))?.data).toEqual(["other note"]);
     expect(localStorage.getItem("researchquest-focus-timer")).toBeNull();
     expect(localStorage.getItem("unrelated")).toBe("keep");
+    expect(localStorage.getItem(readingQueueKey(userId))).toBeNull();
+    expect(localStorage.getItem(readingQueueKey("other-fixture"))).toBe('["other-paper"]');
   });
 
   it("does not send a deletion request if a different user is now signed in", async () => {
@@ -71,6 +77,8 @@ describe("account deletion client", () => {
     // Focus runs set aside at sign-out (#997).
     localStorage.setItem("researchquest-focus-timer:owner", "private intention");
     localStorage.setItem("researchquest-focus-timer:owner-2", "keep");
+    changeReadingQueue("owner", { type: "add", id: "owner-paper" });
+    changeReadingQueue("owner-2", { type: "add", id: "other-paper" });
     auth.getSession.mockResolvedValue(session("owner"));
     auth.signOut.mockImplementation(async () => {
       // An editor closing during sign-out writes one more draft.
@@ -80,6 +88,7 @@ describe("account deletion client", () => {
     auth.invoke.mockResolvedValueOnce({ data: null, error: new Error("not confirmed") });
     await expect(deleteOwnAccount("owner", "DELETE", "synthetic")).rejects.toThrow("could not be confirmed");
     expect(readNoteDraft("owner", "note-1")?.content).toBe("private text");
+    expect(localStorage.getItem(readingQueueKey("owner"))).toBe('["owner-paper"]');
 
     auth.invoke.mockResolvedValue({ data: { deleted: true }, error: null });
     await expect(deleteOwnAccount("owner", "DELETE", "synthetic")).resolves.toEqual({ localCleanupFailed: true });
@@ -89,5 +98,7 @@ describe("account deletion client", () => {
     expect(localStorage.getItem("rq_task_view_owner-2")).toBe("{}");
     expect(localStorage.getItem("researchquest-focus-timer:owner")).toBeNull();
     expect(localStorage.getItem("researchquest-focus-timer:owner-2")).toBe("keep");
+    expect(localStorage.getItem(readingQueueKey("owner"))).toBeNull();
+    expect(localStorage.getItem(readingQueueKey("owner-2"))).toBe('["other-paper"]');
   });
 });
