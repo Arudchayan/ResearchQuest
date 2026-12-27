@@ -56,7 +56,8 @@ export function FormDialog({
           }
           dialogRef.current
             ?.querySelector<HTMLElement>(
-              'input:not([disabled]), select:not([disabled]), textarea:not([disabled])',
+              // Of a group of radio buttons, the chosen one is its tab stop.
+              "input:not([disabled],[type=radio]:not(:checked)), select:not([disabled]), textarea:not([disabled])",
             )
             ?.focus();
         }}

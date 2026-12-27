@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { usePaperLinkedNote } from "../../hooks/usePaperLinkedNote";
 import type { usePapers } from "../../hooks/usePapers";
+import { notesAbout } from "../../lib/ideaEvidence";
+import { useAppStore } from "../../store/appStore";
 import type { CrossrefPaper, Paper, ReadingStatus } from "../../types/database";
 import { displayAuthors } from "../../utils/authorName";
 import { exportPapers } from "../../utils/paperExport";
@@ -9,6 +11,11 @@ import { READING_STATUSES, readingStatusText } from "../../utils/readingStatus";
 import { captureSource, cleanAccessLinks } from "../../utils/paperFields";
 import { normalizePaperWorkType, PAPER_WORK_TYPE_LABELS } from "../../utils/paperWorkType";
 import { isValidUrl } from "../../utils/security";
+import type { EvidenceRequest } from "../evidence/evidenceEntry";
+import { EvidenceUses } from "../evidence/EvidenceUses";
+import { LinkedNotes } from "../evidence/LinkedNotes";
+import { useEvidenceForm } from "../evidence/useEvidenceForm";
+import { useSelectedText } from "../evidence/useSelectedText";
 import { OfflineMenuItems, offlineNote, useOfflineCopy } from "../offline/OfflinePins";
 import { TopicReturn } from "../topics/TopicReturn";
 import { TopicSelector } from "../topics/TopicSelector";
@@ -95,19 +102,19 @@ function PaperFacts({ paper, onUpdate, offline }: Pick<PaperInspectorProps, "pap
 
 const EXPORTS = [["bibtex", "BibTeX"], ["ris", "RIS"], ["markdown", "Markdown"], ["csv", "CSV"], ["json", "JSON"]] as const;
 
-function PaperActions({ paper, onEdit, editRef, onDelete, onLookupDoi, onUpdate, offline }: Pick<PaperInspectorProps, "paper" | "onLookupDoi" | "onUpdate"> & {
+function PaperActions({ paper, onUse, onEdit, editRef, onDelete, onLookupDoi, onUpdate, offline }: Pick<PaperInspectorProps, "paper" | "onLookupDoi" | "onUpdate"> & {
+  onUse: () => void;
   onEdit: () => void;
   editRef: Ref<HTMLButtonElement>;
   onDelete: () => void;
   offline: ReturnType<typeof useOfflineCopy>;
 }) {
   const [citing, setCiting] = useState(false);
-  const { createPaperLinkedNote, isCreatingLinkedNote } = usePaperLinkedNote(paper);
   const refresh = usePaperRefresh({ paper, lookupDoi: onLookupDoi, onUpdate });
   return (
     <>
+      <Button type="button" variant="ghost" onClick={onUse}>Use as evidence</Button>
       <Button type="button" variant="ghost" aria-label="Cite paper" onClick={() => setCiting(true)}>Cite</Button>
-      <Button type="button" variant="ghost" aria-label="Create linked note" disabled={isCreatingLinkedNote} onClick={() => void createPaperLinkedNote()}>Note</Button>
       <Button ref={editRef} type="button" variant="ghost" aria-label="Edit paper" onClick={onEdit}>Edit</Button>
       <MoreMenu>
         {refresh && (
@@ -130,6 +137,44 @@ function PaperActions({ paper, onEdit, editRef, onDelete, onLookupDoi, onUpdate,
   );
 }
 
+function YourNotes({ paper }: { paper: Paper }) {
+  const notes = useAppStore((state) => state.notes);
+  const about = useMemo(() => notesAbout(notes, paper.id), [notes, paper.id]);
+  const { createPaperLinkedNote, isCreatingLinkedNote } = usePaperLinkedNote(paper);
+  return (
+    <LinkedNotes
+      title="Your notes"
+      notes={about}
+      action={(
+        <Button type="button" variant="ghost" size="sm" aria-label="New note about this paper" disabled={isCreatingLinkedNote} onClick={() => void createPaperLinkedNote()}>
+          New note
+        </Button>
+      )}
+    />
+  );
+}
+
+/** What you have made of the paper, then what it says. A passage selected in the abstract can be quoted. */
+function PaperContent({ paper, ask, abstractRef, selected, onUse }: {
+  paper: Paper;
+  ask: (request: EvidenceRequest) => void;
+  abstractRef: Ref<HTMLParagraphElement>;
+  selected: string;
+  onUse: () => void;
+}) {
+  return (
+    <>
+      <YourNotes paper={paper} />
+      <EvidenceUses source={{ kind: "paper", id: paper.id }} ask={ask} />
+      {paper.abstract && (
+        <Section title="Abstract" action={selected && <Button type="button" variant="ghost" size="sm" onClick={onUse}>Use selection as evidence</Button>}>
+          <p ref={abstractRef} className="max-w-[68ch] whitespace-pre-wrap font-serif text-reading">{paper.abstract}</p>
+        </Section>
+      )}
+    </>
+  );
+}
+
 /** The open paper: what it is, what you have made of it, and its abstract. */
 export function PaperInspector({ paper, onClose, onUpdate, onDelete, onLookupDoi }: PaperInspectorProps) {
   const [editing, setEditing] = useState<string | null>(null);
@@ -142,6 +187,14 @@ export function PaperInspector({ paper, onClose, onUpdate, onDelete, onLookupDoi
   const offline = useOfflineCopy("paper", paper);
   const editRef = useRef<HTMLButtonElement>(null);
   const isEditing = editing === paper.id;
+
+  const { ask, form } = useEvidenceForm();
+  const abstractRef = useRef<HTMLParagraphElement>(null);
+  const { text: selected, take } = useSelectedText(abstractRef);
+  const use = () => {
+    const quote = take();
+    ask({ source: { kind: "paper", id: paper.id }, ...(quote && { quote, place: "abstract" }) });
+  };
 
   const wasEditing = useRef(false);
   useEffect(() => {
@@ -160,6 +213,7 @@ export function PaperInspector({ paper, onClose, onUpdate, onDelete, onLookupDoi
       actions={!isEditing && (
         <PaperActions
           paper={paper}
+          onUse={use}
           editRef={editRef}
           onEdit={() => setEditing(paper.id)}
           onDelete={() => void onDelete(paper)}
@@ -178,15 +232,9 @@ export function PaperInspector({ paper, onClose, onUpdate, onDelete, onLookupDoi
       {isEditing ? (
         <PaperEditForm key={paper.id} paper={paper} onUpdate={onUpdate} onDone={() => setEditing(null)} />
       ) : (
-        <>
-          {/* PLACE: "Your notes" and "Used as evidence in" go here, each as a <Section>, before the abstract. */}
-          {paper.abstract && (
-            <Section title="Abstract">
-              <p className="max-w-[68ch] whitespace-pre-wrap font-serif text-reading">{paper.abstract}</p>
-            </Section>
-          )}
-        </>
+        <PaperContent paper={paper} ask={ask} abstractRef={abstractRef} selected={selected} onUse={use} />
       )}
+      {form}
     </Inspector>
   );
 }

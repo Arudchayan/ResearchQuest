@@ -42,7 +42,7 @@ test("a note from a topic paper inherits just its origin and it stays editable",
   await expect(
     paper.getByRole("button", { name: `Remove ${otherTopic}` }),
   ).toBeVisible();
-  await paper.getByRole("button", { name: "Create linked note" }).click();
+  await paper.getByRole("button", { name: "New note about this paper" }).click();
   await expect(page).toHaveURL(/\/notes\//);
   const noteUrl = page.url();
   await expect(
@@ -87,7 +87,7 @@ test("reopening the same paper from the Papers list clears the origin", async ({
   await expect(page).toHaveURL(/\/papers\/paper-0001$/);
 
   await page.getByRole("button", { name: `Open paper: ${paperTitle}` }).click();
-  await paper.getByRole("button", { name: "Create linked note" }).click();
+  await paper.getByRole("button", { name: "New note about this paper" }).click();
   await expect(page).toHaveURL(/\/notes\//);
   await expect(page.getByRole("button", { name: "Add topic" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Back to topic/ })).toHaveCount(0);

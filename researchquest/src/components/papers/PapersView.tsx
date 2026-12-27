@@ -9,11 +9,11 @@ import { focusRecord } from "../../lib/recordFocus";
 import { useAppStore } from "../../store/appStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import type { Paper } from "../../types/database";
-import { displayAuthors, parseAuthorName, surname } from "../../utils/authorName";
+import { displayAuthors } from "../../utils/authorName";
 import type { CitationStyle } from "../../utils/citation";
+import { citationKeyParts } from "../../utils/citationKey";
 import { highlightMatch } from "../../utils/highlight";
 import { exportPapers, type PaperExportFormat } from "../../utils/paperExport";
-import { paperPublicationYear } from "../../utils/paperYearFilter";
 import { AddPaperView } from "../entities/AddPaperView";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { Button } from "../ui/button";
@@ -36,12 +36,11 @@ import { PAPER_SORTS, usePaperList, type PaperList } from "./usePaperList";
 
 /** "Yao 2022": how a paper is referred to. The name gives way before the year does. */
 function CitationMargin({ paper }: { paper: Paper }) {
-  const author = paper.authors?.[0];
-  const year = paperPublicationYear(paper);
+  const { author, year } = citationKeyParts(paper);
   if (!author && !year) return "No author";
   return (
     <span className="flex min-w-0 gap-1 @md:justify-end">
-      {author && <span className="truncate">{surname(parseAuthorName(author))}</span>}{" "}
+      {author && <span className="truncate">{author}</span>}{" "}
       {year && <span>{year}</span>}
     </span>
   );
