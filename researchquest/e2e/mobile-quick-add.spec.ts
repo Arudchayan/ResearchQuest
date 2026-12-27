@@ -43,9 +43,10 @@ test("Quick add New Task saves one named task that survives reload", async ({ pa
 
 test("Quick add New Idea opens the idea composer without saving a placeholder", async ({ page }) => {
   await openQuickAdd(page, "New Idea");
-  const dialog = page.getByRole("dialog", { name: "Capture New Idea" });
+  const dialog = page.getByRole("dialog", { name: "New idea" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("textbox", { name: "Title", exact: true })).toBeFocused();
+  // A finger opens the keyboard by choosing a field, not by opening the dialog.
+  await expect(dialog).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await page.reload();

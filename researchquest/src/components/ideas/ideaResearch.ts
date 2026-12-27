@@ -8,8 +8,7 @@ import { IDEA_STAGES } from "./ideaStages";
 /** Stages that the app describes as evidence-backed. */
 const REVIEWED_TARGET_STAGES: readonly IdeaStage[] = ["Supported", "Mature"];
 
-const stageIndex = (stage: IdeaStage) =>
-  IDEA_STAGES.findIndex(({ id }) => id === stage);
+const stageIndex = (stage: IdeaStage) => IDEA_STAGES.indexOf(stage);
 
 /** A forward move into an evidence-backed stage gets a readiness review. */
 export function stageNeedsReadinessReview(
@@ -26,7 +25,7 @@ export function isIdeaArchived(idea: Pick<Idea, "archived_at">): boolean {
 /** Stage events, oldest first, ignoring malformed stored entries. */
 export function readStageHistory(idea: Pick<Idea, "stage_history">): IdeaStageEvent[] {
   if (!Array.isArray(idea.stage_history)) return [];
-  const known = new Set<string>(IDEA_STAGES.map(({ id }) => id));
+  const known = new Set<string>(IDEA_STAGES);
   return idea.stage_history.filter(
     (event): event is IdeaStageEvent =>
       Boolean(event) &&
@@ -46,24 +45,6 @@ export function localDateISO(now: Date = new Date()): string {
 /** An active idea whose review date is today or earlier. */
 export const isReviewDue = (idea: Pick<Idea, "archived_at" | "next_review_date">, today = localDateISO()): boolean =>
   !isIdeaArchived(idea) && Boolean(idea.next_review_date) && (idea.next_review_date as string) <= today;
-
-export interface IdeaReviewQueue {
-  due: Idea[];
-  upcoming: Idea[];
-}
-
-/** Active ideas with a review date: due (today or earlier) vs upcoming. */
-export function buildReviewQueue(ideas: Idea[], today: string): IdeaReviewQueue {
-  const scheduled = ideas
-    .filter((idea) => !isIdeaArchived(idea) && Boolean(idea.next_review_date))
-    .sort((a, b) =>
-      (a.next_review_date as string).localeCompare(b.next_review_date as string),
-    );
-  return {
-    due: scheduled.filter((idea) => (idea.next_review_date as string) <= today),
-    upcoming: scheduled.filter((idea) => (idea.next_review_date as string) > today),
-  };
-}
 
 /** Format a stored YYYY-MM-DD date for display without time zone drift. */
 export function formatReviewDate(value: string): string {

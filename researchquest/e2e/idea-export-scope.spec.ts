@@ -2,22 +2,21 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { createIdea, ideaRow } from "./ideas";
+import { chooseMore } from "./inspector";
 
-test("Idea Board export offers the filtered results or every active idea", async ({ context, page }) => {
+test("the export offers the filtered results or every active idea", async ({ context, page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await enableDemoMode(context);
   await gotoDemoView(page, "/ideas");
   for (const name of ["Scoped export one", "Scoped export two", "Left out of the filter"]) {
-    await page.getByRole("button", { name: "Create a new idea" }).click();
-    const dialog = page.getByRole("dialog", { name: "Capture New Idea" });
-    await dialog.getByRole("textbox", { name: "Title", exact: true }).fill(name);
-    await dialog.getByRole("button", { name: "Create Idea" }).click();
-    await expect(dialog).toBeHidden();
+    await createIdea(page, name);
   }
-  await page.getByRole("textbox", { name: "Search ideas" }).fill("Scoped export");
+  await page.getByRole("searchbox", { name: "Search ideas" }).fill("Scoped export");
+  await expect(ideaRow(page, "Left out of the filter")).toHaveCount(0);
 
   const exportJson = async (scope: RegExp) => {
-    await page.getByRole("button", { name: "Export", exact: true }).click();
+    await chooseMore(page, "Export");
     const choice = page.getByRole("menuitemradio", { name: scope });
     await choice.click();
     const count = Number((await choice.textContent())?.match(/: (\d+) /)?.[1]);
@@ -34,5 +33,5 @@ test("Idea Board export offers the filtered results or every active idea", async
   expect(current).toHaveLength(2);
   expect(all.length).toBeGreaterThan(current.length);
   expect(all).toEqual(expect.arrayContaining(current));
-  await expect(page.getByRole("textbox", { name: "Search ideas" })).toHaveValue("Scoped export");
+  await expect(page.getByRole("searchbox", { name: "Search ideas" })).toHaveValue("Scoped export");
 });

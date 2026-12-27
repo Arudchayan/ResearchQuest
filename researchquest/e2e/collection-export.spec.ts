@@ -5,13 +5,6 @@ import { chooseMore } from "./inspector";
 
 const cases = [
   {
-    path: "/ideas",
-    search: "Search ideas",
-    trigger: "Export",
-    query: "Retrieval makes a model invent less",
-    property: "title",
-  },
-  {
     path: "/topics",
     search: "Search topics",
     trigger: "Export topics",

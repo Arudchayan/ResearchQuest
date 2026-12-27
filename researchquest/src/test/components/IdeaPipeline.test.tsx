@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { IdeasBoard } from "../../components/ideas/IdeasBoard";
-import { TooltipProvider } from "../../components/ui/tooltip";
+import { useIdeaTaskPromotion } from "../../hooks/useIdeaTaskPromotion";
 import type { Idea, Task } from "../../types/database";
 
 const {
@@ -102,13 +101,6 @@ const seedIdea: Idea = {
   updated_at: "2024-01-01T00:00:00Z",
 };
 
-const matureIdea: Idea = {
-  ...seedIdea,
-  id: "idea-2",
-  title: "Mature Idea",
-  description: "Mature idea description",
-  stage: "Mature",
-};
 
 const mockTask = {
   id: "task-1",
@@ -171,7 +163,18 @@ const promotePayload = {
   source_idea_id: seedIdea.id,
 };
 
-describe("Idea pipeline: promote to task (idea cards)", () => {
+/** The list and the open idea both offer this as a menu item. */
+function Promote() {
+  const { byIdea, pendingIdeaId, promote } = useIdeaTaskPromotion(createTaskMock, updateIdeaMock);
+  const [idea] = useAppStoreMock((state: typeof defaultStore) => state.ideas) as Idea[];
+  return idea && (
+    <button type="button" disabled={pendingIdeaId !== null} onClick={() => void promote(idea)}>
+      {byIdea.has(idea.id) ? "Open task" : "Promote to task"}
+    </button>
+  );
+}
+
+describe("a task from an idea", () => {
   beforeEach(() => {
     updateIdeaMock.mockReset().mockResolvedValue(true);
     createTaskMock.mockReset().mockResolvedValue(mockTask);
@@ -198,7 +201,7 @@ describe("Idea pipeline: promote to task (idea cards)", () => {
   });
 
   it("creates a task and advances the idea one stage", async () => {
-    render(<IdeasBoard />);
+    render(<Promote />);
 
     fireEvent.click(
       screen.getByRole("button", { name: "Promote to task" }),
@@ -225,7 +228,7 @@ describe("Idea pipeline: promote to task (idea cards)", () => {
       description: longDescription,
     };
     setStore({ ...defaultStore, ideas: [longIdea] });
-    render(<IdeasBoard />);
+    render(<Promote />);
 
     fireEvent.click(
       screen.getByRole("button", { name: "Promote to task" }),
@@ -246,7 +249,7 @@ describe("Idea pipeline: promote to task (idea cards)", () => {
   it("opens the currently linked task after reload without creating another", () => {
     const linkedTask = { ...mockTask, title: "Renamed task", source_idea_id: seedIdea.id };
     setStore({ ...defaultStore, tasks: [linkedTask] });
-    render(<IdeasBoard />);
+    render(<Promote />);
     fireEvent.click(screen.getByRole("button", { name: "Open task" }));
     expect(setSelectedTaskMock).toHaveBeenCalledWith(linkedTask);
     expect(window.location.pathname).toBe("/tasks/task-1");
@@ -256,7 +259,7 @@ describe("Idea pipeline: promote to task (idea cards)", () => {
 
   it("does not create an unlinked task or advance the idea when the schema is unavailable", async () => {
     promotionAvailabilityMock.mockResolvedValueOnce({ error: new Error("missing column") });
-    render(<IdeasBoard />);
+    render(<Promote />);
     fireEvent.click(screen.getByRole("button", { name: "Promote to task" }));
     await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith(expect.stringContaining("Idea promotion is unavailable")));
     expect(createTaskMock).not.toHaveBeenCalled();
@@ -270,7 +273,7 @@ describe("Idea pipeline: promote to task (idea cards)", () => {
     const linkedTask = { ...mockTask, source_idea_id: seedIdea.id };
     createTaskMock.mockResolvedValueOnce(null);
     findPromotedTaskMock.mockResolvedValueOnce({ data: linkedTask });
-    render(<IdeasBoard />);
+    render(<Promote />);
     fireEvent.click(screen.getByRole("button", { name: "Promote to task" }));
     await waitFor(() => expect(setSelectedTaskMock).toHaveBeenCalledWith(linkedTask));
     expect(updateIdeaMock).not.toHaveBeenCalled();
@@ -279,7 +282,7 @@ describe("Idea pipeline: promote to task (idea cards)", () => {
 
   it("does not advance the stage when task creation fails", async () => {
     createTaskMock.mockResolvedValueOnce(null);
-    render(<IdeasBoard />);
+    render(<Promote />);
 
     fireEvent.click(
       screen.getByRole("button", { name: "Promote to task" }),
@@ -300,7 +303,7 @@ describe("Idea pipeline: promote to task (idea cards)", () => {
         resolveTask = resolve;
       }),
     );
-    render(<IdeasBoard />);
+    render(<Promote />);
 
     const promoteButton = screen.getByRole("button", {
       name: "Promote to task",

@@ -3,7 +3,7 @@ import type { Session } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../App";
-import { ideaBoardPlaces } from "../../components/ideas/useIdeaBoardRoute";
+import { ideaPlace, keepIdeaPlace } from "../../components/ideas/ideaPlace";
 import { keepIdeaEdit, keptIdeaEdits } from "../../components/ideas/ideaEdit";
 import { useFocusRecording } from "../../components/focus/focusRecording";
 import { loadFeedFilters, saveFeedFilters, UNFILTERED } from "../../lib/feedFilters";
@@ -92,7 +92,7 @@ async function work() {
     saveFeedFilters("user-a", { ...UNFILTERED, q: "Aurora search" });
     markStaleKeys("list:notes:user-a");
     topicPlaces.set("user-a-topic", { top: 1, expanded: {} });
-    ideaBoardPlaces.set("user-a", { searchQuery: "Aurora" } as never);
+    keepIdeaPlace("user-a", { ...ideaPlace("user-a"), query: "Aurora" });
     const values = { title: "Aurora edit", description: "", stage: "Seed" as const, success: "", falsification: "", reviewDate: "" };
     keepIdeaEdit("user-a", "user-a-idea", { edit: values, base: { ...values, title: "Aurora idea" } });
     writeNoteDraft("user-a", "user-a-note", { title: "Aurora note", content: "Aurora draft", base: { title: "", content: "" } });
@@ -116,8 +116,8 @@ describe("changing accounts in one tab", () => {
     expect(everything()).not.toMatch(/Aurora|user-a/);
     await waitFor(() => expect(document.body.textContent).not.toMatch(/Aurora/));
     expect(window.location.pathname).toBe("/");
-    expect([waitingSaves(), openClash("notes", "user-a-note"), topicPlaces.size, ideaBoardPlaces.get("user-a")])
-      .toEqual([0, undefined, 0, undefined]);
+    expect([waitingSaves(), openClash("notes", "user-a-note"), topicPlaces.size, ideaPlace("user-a").query])
+      .toEqual([0, undefined, 0, ""]);
     expect(getStaleKeysSnapshot().join()).not.toContain("user-a");
     expect([keptIdeaEdits("user-b"), readRecentResults("user-b"), loadFeedFilters("user-b").q]).toEqual([[], null, ""]);
     expect(readNoteDraft("user-b", "user-a-note")).toBeNull();

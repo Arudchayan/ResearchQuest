@@ -32,15 +32,14 @@ for (const theme of AXE_THEMES) {
         await gotoDemoView(page, "/ideas");
         await expectAxeTheme(page, theme);
         await page
-          .getByRole("button", { name: "Create a new idea" })
+          .getByRole("button", { name: "New idea", exact: true })
           .click();
-        const dialog = page.getByRole("dialog", { name: "Capture New Idea" });
+        const dialog = page.getByRole("dialog", { name: "New idea" });
         await expect(dialog).toBeVisible({ timeout: 15_000 });
 
         await expectNoAxeViolations(page, { testInfo });
 
-        // Radix auto-focus lands on the title field (has the `autoFocus` attr).
-        await expect(page.locator("#create-idea-title")).toBeFocused();
+        await expect(dialog.getByRole("textbox", { name: "Idea", exact: true })).toBeFocused();
         // Cycle well past the dialog's focusable count; focus must stay inside.
         await assertFocusContained(page, '[role="dialog"]', 14);
 

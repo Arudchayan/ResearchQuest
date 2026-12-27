@@ -52,7 +52,7 @@ function IdeaFacts({ idea, onUpdate, onMove, offline }: {
         ["Stage", (
           <div className="-mt-1 mb-1">
             <Select aria-label="Stage" value={idea.stage} onChange={(event) => onMove(event.target.value as IdeaStage)} className="w-40">
-              {IDEA_STAGES.map(({ id }) => <option key={id} value={id}>{id}</option>)}
+              {IDEA_STAGES.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
             </Select>
           </div>
         )],
