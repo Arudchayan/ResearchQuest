@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 
 /** The account menu: a row at the foot of the sidebar, an initial in the header below 1024px. */
 export function accountButton(page: Page): Locator {
-  return page.getByRole("button", { name: /^Account$|, account$/ }).filter({ visible: true });
+  return page.getByRole("button", { name: /^Account$|, account\b/ }).filter({ visible: true });
 }
 
 type AccountItem = "Profile" | "Insights" | "Keyboard shortcuts" | "Data and backup" | "API access" | "Exit demo" | "Sign out";

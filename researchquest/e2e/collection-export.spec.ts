@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { chooseMore } from "./inspector";
 
 const cases = [
   {
@@ -9,7 +10,6 @@ const cases = [
     trigger: "Export",
     query: "A topic-aware research companion",
     property: "title",
-    excluded: "Narrative-first portfolio for research roles",
   },
   {
     path: "/topics",
@@ -17,26 +17,16 @@ const cases = [
     trigger: "Export topics",
     query: "AI Agents for Research",
     property: "name",
-    excluded: "Memory & Attention",
-  },
-  {
-    path: "/papers",
-    search: "Search papers",
-    trigger: "Export",
-    query: "Attention Is All You Need",
-    property: "title",
-    excluded: "The CRediT Taxonomy: Credit Where Credit Is Due",
   },
 ] as const;
 
-for (const { path, search, trigger, query, property, excluded } of cases) {
+for (const { path, search, trigger, query, property } of cases) {
   test(`${path} export preserves keyboard focus and downloads filtered results`, async ({
     context,
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await enableDemoMode(context);
-    await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
     await gotoDemoView(page, path);
 
     const opener = page.getByRole("button", { name: trigger, exact: true });
@@ -47,12 +37,7 @@ for (const { path, search, trigger, query, property, excluded } of cases) {
     const box = (await menu.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(391);
-    const suffix = path === "/papers" ? " — all papers" : "";
-    const expectedFormats = ["Markdown (.md)", "CSV (.csv)", "JSON (.json)"];
-    if (path === "/papers") expectedFormats.splice(1, 0, "BibTeX (.bib)", "RIS (.ris)", "References (.md), APA");
-    await expect(menu.getByRole("menuitem")).toHaveText(
-      expectedFormats.map((format) => format + suffix),
-    );
+    await expect(menu.getByRole("menuitem")).toHaveText(["Markdown (.md)", "CSV (.csv)", "JSON (.json)"]);
     await page.keyboard.press("Escape");
     await expect(opener).toBeFocused();
 
@@ -65,28 +50,35 @@ for (const { path, search, trigger, query, property, excluded } of cases) {
     expect(json.suggestedFilename()).toMatch(/\.json$/);
     const records = JSON.parse(await readFile(await json.path(), "utf8"));
     expect(records.map((record: Record<string, string>) => record[property])).toEqual([query]);
-
-    if (path === "/papers") {
-      await opener.click();
-      await expect(menu.getByRole("menuitemradio", { name: "Current results: 1 paper" })).toBeChecked();
-      const everything = menu.getByRole("menuitemradio", { name: /^Full library: \d+ papers$/ });
-      const total = Number(/\d+/.exec((await everything.textContent())!)![0]);
-      await everything.click();
-      const [full] = await Promise.all([
-        page.waitForEvent("download"),
-        menu.getByRole("menuitem", { name: "JSON (.json) — all papers", exact: true }).click(),
-      ]);
-      expect(JSON.parse(await readFile(await full.path(), "utf8"))).toHaveLength(total);
-
-      await opener.click();
-      const [bib] = await Promise.all([
-        page.waitForEvent("download"),
-        menu.getByRole("menuitem", { name: "BibTeX (.bib) — filtered papers", exact: true }).click(),
-      ]);
-      expect(bib.suggestedFilename()).toMatch(/\.bib$/);
-      const citation = await readFile(await bib.path(), "utf8");
-      expect(citation).toContain(query);
-      expect(citation).not.toContain(excluded);
-    }
   });
 }
+
+test("the library exports what is shown or everything, in every format", async ({ context, page }) => {
+  const query = "Attention Is All You Need";
+  await page.setViewportSize({ width: 390, height: 844 });
+  await enableDemoMode(context);
+  await gotoDemoView(page, "/papers");
+  const exported = async (...choice: (string | RegExp)[]) => {
+    const [file] = await Promise.all([page.waitForEvent("download"), chooseMore(page, "Export", ...choice)]);
+    return { name: file.suggestedFilename(), text: await readFile(await file.path(), "utf8") };
+  };
+
+  const total = (JSON.parse((await exported("JSON (.json)")).text) as unknown[]).length;
+  expect(total).toBeGreaterThan(1);
+
+  await page.getByRole("searchbox", { name: "Search papers" }).fill(query);
+  await expect(page.getByRole("button", { name: /^Open paper:/ })).toHaveCount(1);
+  const shown = JSON.parse((await exported("JSON (.json)")).text) as { title: string }[];
+  expect(shown.map((paper) => paper.title)).toEqual([query]);
+
+  const bib = await exported("BibTeX (.bib)");
+  expect(bib.name).toMatch(/\.bib$/);
+  expect(bib.text).toContain(query);
+  expect(bib.text).not.toContain("The CRediT Taxonomy");
+
+  await chooseMore(page, "Export");
+  await expect(page.getByRole("menuitemradio", { name: "Current results: 1 paper" })).toBeChecked();
+  await page.getByRole("menuitemradio", { name: `Full library: ${total} papers` }).click();
+  const [full] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "JSON (.json)" }).click()]);
+  expect(JSON.parse(await readFile(await full.path(), "utf8"))).toHaveLength(total);
+});

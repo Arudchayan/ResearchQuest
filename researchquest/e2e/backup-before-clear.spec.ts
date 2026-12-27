@@ -1,11 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { chooseAccount } from "./shell";
 
 test("backup from the clear confirmation includes demo review quests without clearing anything", async ({ context, page }) => {
   await enableDemoMode(context);
   await gotoDemoView(page, "/tasks");
-  await page.getByRole("button", { name: "Data & Backup" }).press("Enter");
+  await chooseAccount(page, "Data and backup", { keyboard: true });
   await page.getByRole("tab", { name: "Clear data" }).press("Enter");
   await page.getByRole("button", { name: "Clear all data" }).press("Enter");
   const confirm = page.getByRole("alertdialog", { name: "Clear all research data" });

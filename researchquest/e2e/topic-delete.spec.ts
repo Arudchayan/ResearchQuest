@@ -3,7 +3,6 @@ import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test("topic deletion states what is unlinked, says records stay, and can be undone", async ({ context, page }) => {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
   await gotoDemoView(page, "/topics/topic-ai-agents");
 
   await page.getByRole("button", { name: "Delete", exact: true }).click();

@@ -1,14 +1,15 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { inspector } from "./inspector";
 
 const title = "Attention Is All You Need";
 
 async function openNested(page: Page) {
   const card = page.getByRole("button", { name: `Open paper: ${title}`, exact: true });
-  const details = page.getByRole("dialog", { name: "Paper Details", exact: true });
+  const details = inspector(page);
   const headerCite = details.getByRole("button", { name: "Cite paper", exact: true }).first();
-  const citation = page.getByRole("dialog", { name: "Cite Paper", exact: true });
+  const citation = page.getByRole("dialog", { name: "Cite paper", exact: true });
   await card.click();
   await headerCite.click();
   return { card, details, headerCite, citation };
@@ -69,7 +70,7 @@ test("dismissing a paper opened from a topic puts keyboard focus in the Library"
   await page.getByRole("button").filter({ has: page.getByText(paperTitle, { exact: true }) }).press("Enter");
   await expect(page).toHaveURL(/\/papers\/paper-0001\?fromTopic=topic-ai-agents$/);
 
-  const details = page.getByRole("dialog", { name: "Paper Details", exact: true });
+  const details = inspector(page);
   const card = page.getByRole("button", { name: `Open paper: ${paperTitle}`, exact: true });
   await expect(details).toBeVisible();
   await expect.poll(() => details.evaluate((el) => el.contains(document.activeElement))).toBe(true);
@@ -77,7 +78,8 @@ test("dismissing a paper opened from a topic puts keyboard focus in the Library"
   await page.keyboard.press("Escape");
   await expect(details).toBeHidden();
   await expect(card).toBeFocused();
-  await page.keyboard.press("Tab");
+  // The list is one tab stop and the last on the page, so its neighbour is behind it.
+  await page.keyboard.press("Shift+Tab");
   await expect.poll(() => card.evaluate((el) =>
     document.activeElement !== el && Boolean(el.closest("main")?.contains(document.activeElement)),
   )).toBe(true);

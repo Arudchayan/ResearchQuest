@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { chooseAccount } from "./shell";
 
 const { RQ_BACKUP_HEALTH_EMAIL: email, RQ_BACKUP_HEALTH_PASSWORD: password } = process.env;
 test("signed-in Backup health inspects files without writes or reminder changes", async ({ page, context }) => {
@@ -10,7 +11,7 @@ test("signed-in Backup health inspects files without writes or reminder changes"
   await page.getByLabel(/^Email$/).fill(email!);
   await page.getByLabel(/^Password$/).fill(password!);
   await page.getByRole("button", { name: /^Sign In$/i }).click();
-  await page.getByRole("button", { name: "Data & Backup" }).click();
+  await chooseAccount(page, "Data and backup");
   const dialog = page.getByRole("dialog", { name: "Data Management" });
   const download = page.waitForEvent("download");
   await dialog.getByRole("button", { name: /^Download Backup/ }).click();
@@ -63,7 +64,7 @@ test("a fresh download does not discard an in-flight restore preview", async ({ 
   await page.getByLabel(/^Email$/).fill(email!);
   await page.getByLabel(/^Password$/).fill(password!);
   await page.getByRole("button", { name: /^Sign In$/i }).click();
-  await page.getByRole("button", { name: "Data & Backup" }).click();
+  await chooseAccount(page, "Data and backup");
   const dialog = page.getByRole("dialog", { name: "Data Management" });
   const download = async () => {
     const pending = page.waitForEvent("download");

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { inspector } from "./inspector";
 
 test("renaming preserves the abstract and clearing persists after reopening and reload", async ({
   context,
@@ -8,14 +9,14 @@ test("renaming preserves the abstract and clearing persists after reopening and 
   await enableDemoMode(context);
   const path = "/papers/paper-0001";
   await gotoDemoView(page, path);
-  const paper = page.getByRole("dialog", { name: "Paper Details" });
+  const paper = inspector(page);
   const edit = paper.getByRole("button", { name: "Edit paper" });
   const save = paper.getByRole("button", { name: "Save changes" });
-  const abstract = paper.getByPlaceholder("Enter or paste the paper's abstract...");
+  const abstract = paper.getByRole("textbox", { name: "Abstract" });
   await edit.click();
   const original = await abstract.inputValue();
   expect(original.length).toBeGreaterThan(0);
-  await paper.getByRole("textbox", { name: "Paper title" }).fill("Renamed paper");
+  await paper.getByRole("textbox", { name: "Title" }).fill("Renamed paper");
   await save.click();
   await expect(paper.getByRole("heading", { name: "Renamed paper" })).toBeVisible();
   await page.reload();
@@ -25,7 +26,7 @@ test("renaming preserves the abstract and clearing persists after reopening and 
   await abstract.fill("");
   await save.click();
   await expect(edit).toBeVisible();
-  await paper.getByRole("button", { name: "Close details" }).click();
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Open paper: Renamed paper" }).click();
   await expect(edit).toBeVisible();
   await expect(paper.getByRole("heading", { name: "Abstract" })).toHaveCount(0);

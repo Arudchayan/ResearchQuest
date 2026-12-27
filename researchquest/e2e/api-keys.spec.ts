@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_USER_ID } from "../src/lib/demo";
 import { buildDemoTables } from "../src/lib/demoData";
+import { accountButton, chooseAccount } from "./shell";
 
 test("signed-in Settings creates, forgets, and revokes an API key", async ({ context, page }) => {
   const id = "00000000-0000-4000-8000-000000001572";
@@ -58,16 +59,17 @@ test("signed-in Settings creates, forgets, and revokes an API key", async ({ con
   await page.getByLabel(/^Email$/).fill(user.email);
   await page.getByLabel(/^Password$/).fill("Synthetic-only-1!");
   await page.getByRole("button", { name: /^Sign In$/i }).click();
-  const open = page.getByRole("button", { name: "API access" });
+  const item = page.getByRole("menuitem", { name: "API access" });
   if (process.env.VITE_ENABLE_API_KEY_SETTINGS === "false") {
-    await expect(page.locator("#main-content")).toBeVisible();
-    await expect(open).toHaveCount(0);
+    await accountButton(page).click();
+    await expect(page.getByRole("menuitem", { name: "Data and backup" })).toBeVisible();
+    await expect(item).toHaveCount(0);
     expect(authHeader).toBe("");
     expect(created).toBe(0);
     return;
   }
   const dialog = page.getByRole("dialog", { name: "API access" });
-  await open.press("Enter");
+  await chooseAccount(page, "API access", { keyboard: true });
   await expect(dialog.getByText("No API keys yet.")).toBeVisible();
   await dialog.getByLabel("Key name").fill("Notebook integration");
   await dialog.getByRole("checkbox", { name: "notes:read", exact: true }).check();
@@ -79,9 +81,9 @@ test("signed-in Settings creates, forgets, and revokes an API key", async ({ con
   expect(Math.round((Date.parse(captured.expires_at!) - Date.now()) / 86_400_000)).toBe(30);
 
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(open).toBeFocused();
+  await expect(accountButton(page)).toBeFocused();
   await page.reload();
-  await open.click();
+  await chooseAccount(page, "API access");
   await expect(dialog.getByRole("heading", { name: /Notebook integration/ })).toBeVisible();
   await expect(dialog.getByText(key, { exact: true })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Revoke Notebook integration" }).click();

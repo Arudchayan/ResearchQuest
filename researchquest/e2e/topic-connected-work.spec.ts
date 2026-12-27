@@ -14,7 +14,6 @@ function roleSelect(page: Page) {
 
 test("a shared paper keeps an independent reading role in each topic after reload", async ({ context, page }) => {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
 
   await openTopic(page, "topic-ai-agents");
   await roleSelect(page).selectOption("starting_point");
@@ -36,7 +35,6 @@ test("a shared paper keeps an independent reading role in each topic after reloa
 
 test("Remove from topic keeps the paper and its other topic after reload", async ({ context, page }) => {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
 
   await openTopic(page, "topic-memory");
   const row = page.getByRole("listitem").filter({ hasText: SHARED_PAPER });
@@ -57,7 +55,6 @@ test("Remove from topic keeps the paper and its other topic after reload", async
 
 test("an existing note can be attached from an empty topic and survives a reload", async ({ context, page }) => {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
   await gotoDemoView(page, "/topics");
 
   await page.getByRole("button", { name: "New Topic" }).click();
@@ -88,7 +85,6 @@ test("an existing note can be attached from an empty topic and survives a reload
 
 test("Connected work searches only this topic's papers", async ({ context, page }) => {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
   await openTopic(page, "topic-ai-agents");
 
   await page.getByLabel("Search connected work").fill("attention");

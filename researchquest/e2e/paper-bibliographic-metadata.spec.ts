@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { chooseMore, inspector } from "./inspector";
 
 test.use({ viewport: { width: 1363, height: 936 } });
 test.beforeEach(async ({ context, page }) => {
@@ -9,9 +10,9 @@ test.beforeEach(async ({ context, page }) => {
 });
 
 async function openManualEntry(page: Page) {
-  await page.getByRole("button", { name: "Add Paper" }).first().click();
-  const add = page.getByRole("dialog", { name: "Add New Paper" });
-  await add.getByRole("tab", { name: "Manual Entry" }).click();
+  await page.getByRole("button", { name: "Add paper", exact: true }).first().click();
+  const add = page.getByRole("dialog", { name: "Add paper" });
+  await add.getByRole("tab", { name: "By hand" }).click();
   return add;
 }
 
@@ -19,28 +20,28 @@ test("a manually captured 2019 proceedings paper keeps its year and venue after 
   page,
 }) => {
   const add = await openManualEntry(page);
-  await add.getByLabel("Title", { exact: false }).first().fill("Workshop on Examples");
+  await add.getByRole("textbox", { name: "Title" }).fill("Workshop on Examples");
   await add.getByLabel("Authors").fill("Ada Lovelace");
   await add.getByLabel("Type").selectOption("proceedings-article");
   await add.getByLabel("Publication year").fill("2019");
   await add.getByLabel("Venue").fill("Proceedings of the Example Symposium");
-  await add.getByRole("button", { name: "Add Paper" }).click();
+  await add.getByRole("button", { name: "Add paper", exact: true }).click();
 
-  const details = page.getByRole("dialog", { name: "Paper Details" });
+  const details = inspector(page);
   await expect(details.getByRole("heading", { name: "Workshop on Examples" })).toBeVisible();
   await page.reload();
   await expect(details.getByRole("heading", { name: "Workshop on Examples" })).toBeVisible();
-  await details.getByRole("button", { name: "Close details" }).click();
+  await page.keyboard.press("Escape");
 
   // Library year sort and card year use the stored 2019.
   await page.getByLabel("Sort papers").selectOption("year_asc");
   const card = page.getByRole("button", { name: "Open paper: Workshop on Examples" });
   await expect(card).toBeVisible();
-  await expect(page.getByText("Lovelace 2019")).toBeVisible();
+  await expect(page.getByText("Lovelace 2019", { exact: true })).toBeVisible();
 
   await card.click();
   await details.getByRole("button", { name: "Cite paper", exact: true }).first().click();
-  const citation = page.getByRole("dialog", { name: "Cite Paper", exact: true });
+  const citation = page.getByRole("dialog", { name: "Cite paper", exact: true });
   await expect(citation.locator("pre")).toContainText("@inproceedings{Lovelace2019Workshop");
   await expect(citation.locator("pre")).toContainText("booktitle = {Proceedings of the Example Symposium}");
   await citation.getByRole("tab", { name: "APA" }).click();
@@ -52,18 +53,17 @@ test("a two-paragraph abstract entered at capture time shows in detail and expor
   page,
 }) => {
   const add = await openManualEntry(page);
-  await add.getByLabel("Title", { exact: false }).first().fill("Two-paragraph capture");
+  await add.getByRole("textbox", { name: "Title" }).fill("Two-paragraph capture");
   await add.getByLabel("Abstract").fill("First paragraph.\n\nSecond paragraph.");
-  await add.getByRole("button", { name: "Add Paper" }).click();
+  await add.getByRole("button", { name: "Add paper", exact: true }).click();
 
-  const details = page.getByRole("dialog", { name: "Paper Details" });
+  const details = inspector(page);
   await expect(details.getByRole("heading", { name: "Abstract", exact: true })).toBeVisible();
   const body = details.locator("p", { hasText: "First paragraph." });
   await expect(body).toHaveText("First paragraph.\n\nSecond paragraph.");
 
-  await details.getByRole("button", { name: "Export paper" }).click();
   const download = page.waitForEvent("download");
-  await page.getByRole("menuitem", { name: "JSON" }).click();
+  await chooseMore(details, "Export paper", "JSON");
   const file = await (await download).createReadStream();
   const chunks: Buffer[] = [];
   for await (const chunk of file) chunks.push(Buffer.from(chunk));
@@ -75,29 +75,29 @@ test("adds a DOI and corrects the source link, and a conflicting DOI changes not
   page,
 }) => {
   const add = await openManualEntry(page);
-  await add.getByLabel("Title", { exact: false }).first().fill("Identifier edits");
+  await add.getByRole("textbox", { name: "Title" }).fill("Identifier edits");
   await add.getByLabel("URL").fill("https://old.example.com/paper");
-  await add.getByRole("button", { name: "Add Paper" }).click();
+  await add.getByRole("button", { name: "Add paper", exact: true }).click();
 
-  const details = page.getByRole("dialog", { name: "Paper Details" });
+  const details = inspector(page);
   await expect(details.getByRole("heading", { name: "Identifier edits" })).toBeVisible();
-  await expect(details.getByRole("link", { name: "View DOI" })).toHaveCount(0);
+  await expect(details.getByRole("link", { name: /^10\./ })).toHaveCount(0);
 
   await details.getByRole("button", { name: "Edit paper" }).click();
   await details.getByLabel("DOI").fill("10.4242/added.later");
   await details.getByLabel("Source URL").fill("https://new.example.com/paper");
   await details.getByRole("button", { name: "Save changes" }).click();
-  await expect(details.getByRole("link", { name: "View DOI" })).toHaveAttribute(
+  await expect(details.getByRole("link", { name: /^10\./ })).toHaveAttribute(
     "href",
     "https://doi.org/10.4242/added.later",
   );
 
   await page.reload();
-  await expect(details.getByRole("link", { name: "View DOI" })).toHaveAttribute(
+  await expect(details.getByRole("link", { name: /^10\./ })).toHaveAttribute(
     "href",
     "https://doi.org/10.4242/added.later",
   );
-  await expect(details.getByRole("link", { name: "View Source" })).toHaveAttribute(
+  await expect(details.getByRole("link", { name: "new.example.com" })).toHaveAttribute(
     "href",
     "https://new.example.com/paper",
   );
@@ -108,12 +108,12 @@ test("adds a DOI and corrects the source link, and a conflicting DOI changes not
   await details.getByRole("button", { name: "Save changes" }).click();
   await expect(details.getByRole("alert")).toContainText("already in your library");
   await details.getByRole("button", { name: "Cancel" }).click();
-  await expect(details.getByRole("link", { name: "View DOI" })).toHaveAttribute(
+  await expect(details.getByRole("link", { name: /^10\./ })).toHaveAttribute(
     "href",
     "https://doi.org/10.4242/added.later",
   );
   await page.goto("/papers/paper-0001");
-  await expect(details.getByRole("link", { name: "View DOI" })).toHaveAttribute(
+  await expect(details.getByRole("link", { name: /^10\./ })).toHaveAttribute(
     "href",
     "https://doi.org/10.48550/arXiv.2005.11401",
   );
@@ -123,13 +123,13 @@ test("a DOI refresh applies the accepted venue and keeps the locally corrected t
   page,
 }) => {
   await gotoDemoView(page, "/papers/paper-0001");
-  const details = page.getByRole("dialog", { name: "Paper Details" });
+  const details = inspector(page);
   await details.getByRole("button", { name: "Edit paper" }).click();
-  await details.getByRole("textbox", { name: "Paper title" }).fill("RAG (my corrected title)");
+  await details.getByRole("textbox", { name: "Title" }).fill("RAG (my corrected title)");
   await details.getByRole("button", { name: "Save changes" }).click();
   await expect(details.getByRole("heading", { name: "RAG (my corrected title)" })).toBeVisible();
 
-  await details.getByRole("button", { name: "Refresh from DOI" }).click();
+  await chooseMore(details, "Refresh from DOI");
   const refresh = page.getByRole("dialog", { name: "Refresh from DOI" });
   await expect(refresh.getByRole("checkbox", { name: /Title/ })).not.toBeChecked();
   await expect(refresh.getByRole("checkbox", { name: /Venue/ })).toBeChecked();
@@ -138,7 +138,7 @@ test("a DOI refresh applies the accepted venue and keeps the locally corrected t
 
   await page.reload();
   await expect(details.getByRole("heading", { name: "RAG (my corrected title)" })).toBeVisible();
-  await expect(details.getByText("Venue", { exact: true })).toBeVisible();
+  await expect(details.getByText("In", { exact: true })).toBeVisible();
   await expect(details.getByText("arXiv", { exact: true }).first()).toBeVisible();
 });
 
@@ -146,25 +146,26 @@ test("a 2015-2022 year filter is inclusive and undated papers have their own pat
   page,
 }) => {
   const add = await openManualEntry(page);
-  await add.getByLabel("Title", { exact: false }).first().fill("Undated manuscript");
-  await add.getByRole("button", { name: "Add Paper" }).click();
-  await page.getByRole("dialog", { name: "Paper Details" }).getByRole("button", { name: "Close details" }).click();
+  await add.getByRole("textbox", { name: "Title" }).fill("Undated manuscript");
+  await add.getByRole("button", { name: "Add paper", exact: true }).click();
+  await page.keyboard.press("Escape");
 
   const cards = page.getByRole("button", { name: /^Open paper:/ });
   const total = await cards.count();
   expect(total).toBe(8);
 
+  await page.getByRole("button", { name: /^Filter/ }).click();
   await page.getByLabel("From year").fill("2015");
   await page.getByLabel("To year").fill("2022");
   // Demo years 2015, 2017, 2020 and 2022 fall inside; 2010, 2013, 2023 and the undated one do not.
   await expect(cards).toHaveCount(4);
-  await expect(page.getByText(/\s2015$/)).toHaveCount(1);
-  await expect(page.getByText(/\s2022$/)).toHaveCount(1);
+  await expect(page.getByText("Brand 2015", { exact: true })).toBeVisible();
+  await expect(page.getByText("Yao 2022", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Open paper: Undated manuscript" })).toHaveCount(0);
 
-  await page.getByLabel("Undated papers").selectOption("include");
+  await page.getByRole("combobox", { name: "Papers with no year" }).selectOption("include");
   await expect(cards).toHaveCount(5);
-  await page.getByLabel("Undated papers").selectOption("only");
+  await page.getByRole("combobox", { name: "Papers with no year" }).selectOption("only");
   await expect(cards).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Open paper: Undated manuscript" })).toBeVisible();
 });

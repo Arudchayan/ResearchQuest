@@ -1,11 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { chooseAccount } from "./shell";
+import { inspector } from "./inspector";
 
 test("a topic drafts two claims and three traceable edges without saving workspace data", async ({ context, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
   await gotoDemoView(page, "/topics/topic-ai-agents");
   await page.getByText("Claim-to-evidence draft", { exact: true }).press("Enter");
   const matrix = page.getByRole("region", { name: "Claim-to-evidence matrix" });
@@ -48,7 +49,7 @@ test("a topic drafts two claims and three traceable edges without saving workspa
     matrix.getByRole("link", { name: /The subgroup results differ/ }).click(),
   ]);
   await expect(source).toHaveURL(/\/papers\/paper-0007\?fromTopic=topic-ai-agents$/);
-  await expect(source.getByRole("dialog", { name: "Paper Details" })).toBeVisible();
+  await expect(inspector(source)).toBeVisible();
   await source.close();
   await expect(matrix.getByText("Disputes · Moderate confidence · Figure 2")).toBeVisible();
 
@@ -88,7 +89,6 @@ test("a topic drafts two claims and three traceable edges without saving workspa
 
 test("a saved matrix reopens from its topic and appears in the ordinary Notes backup", async ({ context, page }) => {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
   await gotoDemoView(page, "/topics/topic-ai-agents");
   await page.getByText("Claim-to-evidence draft", { exact: true }).click();
   const matrix = page.getByRole("region", { name: "Claim-to-evidence matrix" });
@@ -130,7 +130,7 @@ test("a saved matrix reopens from its topic and appears in the ordinary Notes ba
   expect(await page.evaluate(() => localStorage.getItem("rq_demo_tables_v1"))).toBe(storedBeforeReopen);
   await expect(matrix.getByRole("link", { name: "Evidence matrix: AI Agents for Research" })).toHaveCount(1);
   await gotoDemoView(page, "/notes");
-  await page.getByRole("button", { name: "Data & Backup" }).click();
+  await chooseAccount(page, "Data and backup");
   const dialog = page.getByRole("dialog", { name: "Data Management" });
   const [download] = await Promise.all([
     page.waitForEvent("download"),
@@ -147,7 +147,6 @@ test("a saved matrix reopens from its topic and appears in the ordinary Notes ba
 
 test("two locators keep the captured title, DOI and PDF after the linked paper changes and is removed", async ({ context, page }) => {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
   await context.route("**/src/lib/demoSupabase.ts", async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, body: `${await response.text()}
@@ -213,7 +212,6 @@ test("two locators keep the captured title, DOI and PDF after the linked paper c
 
 test("combined drafts over the download limit remain editable and do not download", async ({ context, page }) => {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
   await gotoDemoView(page, "/topics/topic-ai-agents");
   await page.getByText("Claim-to-evidence draft", { exact: true }).click();
   const matrix = page.getByRole("region", { name: "Claim-to-evidence matrix" });
@@ -247,7 +245,6 @@ test("transferring into a separate workspace appends with explicit destination l
   try {
     for (const context of [from, to]) {
       await enableDemoMode(context);
-      await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
     }
     const source = await from.newPage();
     await gotoDemoView(source, "/topics/topic-ai-agents");
@@ -321,7 +318,6 @@ test("transferring into a separate workspace appends with explicit destination l
 
 test("transfer does not group recorded versions that shared a previous paper link", async ({ context, page }) => {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
   await gotoDemoView(page, "/topics/topic-memory");
   await page.getByText("Claim-to-evidence draft", { exact: true }).click();
   const matrix = page.getByRole("region", { name: "Claim-to-evidence matrix" });

@@ -4,7 +4,6 @@ import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
 });
 
 test("an untouched demo seed exits without a prompt", async ({ page }) => {

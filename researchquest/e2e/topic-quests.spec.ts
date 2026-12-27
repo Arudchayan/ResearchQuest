@@ -5,7 +5,6 @@ const TOPIC = "/topics/topic-ai-agents";
 
 test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
 });
 
 test("a finished quest moves from the active list into history, by keyboard", async ({ page }) => {

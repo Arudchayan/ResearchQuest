@@ -7,7 +7,6 @@ test("DOI lookup tells outage, no match and unreadable answers apart, and can be
   page,
 }) => {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
   const cors = { "access-control-allow-origin": "*" };
   const stalled: Route[] = [];
   await context.route("https://api.crossref.org/**", async (route) => {
@@ -23,10 +22,10 @@ test("DOI lookup tells outage, no match and unreadable answers apart, and can be
   });
 
   await gotoDemoView(page, "/papers");
-  await page.getByRole("button", { name: "Add Paper", exact: true }).first().click();
-  const dialog = page.getByRole("dialog", { name: "Add New Paper" });
-  const input = dialog.getByLabel(/Enter DOI/);
-  const add = dialog.getByRole("button", { name: "Add Paper to Library" });
+  await page.getByRole("button", { name: "Add paper", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Add paper" });
+  const input = dialog.getByLabel("DOI or arXiv link");
+  const add = dialog.getByRole("button", { name: "Add to library" });
   const lookUp = async (doi: string) => {
     await input.fill(doi);
     await input.press("Enter");

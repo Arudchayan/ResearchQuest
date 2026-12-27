@@ -2,12 +2,12 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { chooseAccount, searchButton } from "./shell";
 
-test("manages goals by keyboard and round-trips both goal sources through Data & Backup", async ({ context, page }) => {
+test("manages goals by keyboard and round-trips both goal sources through a backup", async ({ context, page }) => {
   await page.setViewportSize({ width: 390, height: 740 });
   await enableDemoMode(context);
   await gotoDemoView(page, "/");
-  await page.getByRole("button", { name: "Go to full workspace" }).click();
   await page.emulateMedia({ reducedMotion: "reduce" });
   const goals = page.getByRole("region", { name: "Research Goals" });
   await expect(goals.locator("progress").first()).toBeVisible();
@@ -36,12 +36,7 @@ test("manages goals by keyboard and round-trips both goal sources through Data &
   await goals.getByRole("button", { name: "Archive Fixture reading plan" }).press("Enter");
   await expect(goals.getByText(/Archived · Papers added/)).toBeVisible();
 
-  // Open the dashboard's backup entry from the phone navigation.
-  const openNav = page.getByRole("button", { name: /open sidebar/i });
-  const backupButton = page.getByRole("button", { name: "Data & Backup" });
-  const closeNav = page.getByRole("button", { name: "Close sidebar" });
-  if (await openNav.isVisible()) await openNav.click();
-  await backupButton.click();
+  await chooseAccount(page, "Data and backup");
   const data = page.getByRole("dialog", { name: "Data Management" });
   const [download] = await Promise.all([page.waitForEvent("download"), data.getByRole("button", { name: /Download Backup/ }).press("Enter")]);
   const json = await readFile((await download.path())!);
@@ -52,10 +47,6 @@ test("manages goals by keyboard and round-trips both goal sources through Data &
   ]));
   await data.getByRole("button", { name: "Close data management" }).click();
   await expect(data).toBeHidden();
-  if (await closeNav.isVisible()) {
-    await page.keyboard.press("Escape");
-    await expect(closeNav).toBeHidden();
-  }
 
   await goals.getByRole("button", { name: "Delete Fixture reading plan" }).click();
   await expect(goals.getByRole("heading", { name: "Fixture reading plan" })).toHaveCount(0);
@@ -64,8 +55,7 @@ test("manages goals by keyboard and round-trips both goal sources through Data &
   await goals.getByRole("button", { name: "Delete Fixture reading plan" }).click();
   await expect(goals.getByRole("heading", { name: "Fixture reading plan" })).toHaveCount(0);
 
-  if (await openNav.isVisible()) await openNav.click();
-  await backupButton.click();
+  await chooseAccount(page, "Data and backup");
   await data.getByRole("tab", { name: "Import Data" }).press("Enter");
   await data.getByLabel("Select a ResearchQuest JSON backup").setInputFiles({ name: "goals.json", mimeType: "application/json", buffer: json });
   await expect(data.getByRole("heading", { name: "Import preview" })).toBeVisible();
@@ -75,20 +65,15 @@ test("manages goals by keyboard and round-trips both goal sources through Data &
   await expect(data.getByText("Import complete")).toBeVisible();
   await data.getByRole("button", { name: "Done" }).click();
   await expect(data).toBeHidden();
-  if (await closeNav.isVisible()) {
-    await page.keyboard.press("Escape");
-    await expect(closeNav).toBeHidden();
-  }
   await expect(goals.getByRole("heading", { name: "Fixture reading plan" })).toHaveCount(1);
 });
 
 test("palette quick export includes the same persisted owner goals", async ({ context, page }) => {
   await enableDemoMode(context);
   await gotoDemoView(page, "/");
-  await page.getByRole("button", { name: "Go to full workspace" }).click();
   const goals = page.getByRole("region", { name: "Research Goals" });
   await expect(goals.getByRole("heading", { name: "Summarize my reading list" })).toBeVisible();
-  const search = page.getByRole("button", { name: "Search or type a command", exact: true });
+  const search = searchButton(page);
   await search.click();
   const input = page.getByRole("combobox", { name: "Command Menu" });
   await input.fill("Quick Export All Data");
@@ -105,7 +90,6 @@ test("palette quick export includes the same persisted owner goals", async ({ co
 test("restore receipt counts only goals actually inserted", async ({ context, page }) => {
   await enableDemoMode(context);
   await gotoDemoView(page, "/");
-  await page.getByRole("button", { name: "Go to full workspace" }).click();
   const alreadyUsedId = "2734c7db-c8f4-47d7-b800-fe44b0c43315";
   const newId = "a67ab316-2e2b-40eb-aaf7-ba93ed0262b6";
   const record = (id: string, title: string) => ({
@@ -118,7 +102,7 @@ test("restore receipt counts only goals actually inserted", async ({ context, pa
     const { demoSupabase } = await import(modulePath);
     await demoSupabase.from("research_goals").insert(fixture);
   }, record(alreadyUsedId, "Other owner's untouched goal"));
-  await page.getByRole("button", { name: "Data & Backup" }).click();
+  await chooseAccount(page, "Data and backup");
   const data = page.getByRole("dialog", { name: "Data Management" });
   await data.getByRole("tab", { name: "Import Data" }).click();
   await data.getByLabel("Select a ResearchQuest JSON backup").setInputFiles({

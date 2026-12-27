@@ -22,14 +22,8 @@ async function invalidLink(page: Page) {
 }
 
 async function chooseFromSidebar(page: Page, name: string, mobile: boolean) {
-  const sidebar = async () => {
-    if (mobile) {
-      await page.getByRole("button", { name: "Open sidebar" }).click();
-      return page.getByRole("dialog", { name: "Main navigation" });
-    }
-    return page.getByRole("complementary", { name: "Sidebar" });
-  };
-  const nav = await sidebar();
+  if (mobile) await page.getByRole("button", { name: "Library", exact: true }).click();
+  const nav = mobile ? page.getByRole("dialog", { name: "Library" }) : page.getByRole("complementary", { name: "Sidebar" });
   await nav.getByRole("link", { name, exact: true }).click();
 }
 
@@ -91,7 +85,7 @@ for (const [name, viewport] of [
       await expect(confirm).toHaveCount(0);
       await expect(recovery(page)).toBeVisible();
       await expect.poll(() => page.evaluate(() => document.body.style.pointerEvents)).not.toBe("none");
-      await expect(page.getByRole("button", { name: "Go Home" })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Go to Today" })).toBeEnabled();
       await page.goForward();
       await expect(page).toHaveURL(/\/notes$/);
       await expect(confirm).toHaveCount(0);

@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { buildDemoTables } from "../src/lib/demoData";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { searchButton } from "./shell";
 
-test("quoted workspace search waits for closing quotes and matches whole words", async ({ page, context, isMobile }) => {
+test("quoted workspace search waits for closing quotes and matches whole words", async ({ page, context }) => {
   const tables = buildDemoTables();
   const note = tables.notes[0];
   tables.notes.unshift(
@@ -14,7 +15,7 @@ test("quoted workspace search waits for closing quotes and matches whole words",
   await context.addInitScript((seed) => localStorage.setItem("rq_demo_tables_v1", seed), JSON.stringify(tables));
   await gotoDemoView(page, "/tasks");
 
-  await page.getByRole("button", { name: isMobile ? "Open search" : "Search or type a command" }).click();
+  await searchButton(page).click();
   const input = page.getByRole("combobox", { name: "Command Menu" });
   const dialog = page.getByRole("dialog").filter({ has: input });
   await input.fill('"field note');

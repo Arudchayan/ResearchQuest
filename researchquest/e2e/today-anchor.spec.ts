@@ -3,7 +3,6 @@ import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
 });
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {

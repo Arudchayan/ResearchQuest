@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { chooseAccount } from "./shell";
 
 test("backup restore adds only new records and preserves existing ones", async ({ page, context }) => {
   await enableDemoMode(context);
   await gotoDemoView(page, "/");
-  await page.getByRole("button", { name: "Go to full workspace" }).click();
-  await page.getByRole("button", { name: "Data & Backup" }).click();
+  await chooseAccount(page, "Data and backup");
   const dialog = page.getByRole("dialog", { name: "Data Management" });
   async function downloadBackup() {
     const downloadPromise = page.waitForEvent("download");
@@ -74,7 +74,7 @@ test("backup restore adds only new records and preserves existing ones", async (
   await dialog.getByRole("button", { name: "Done" }).click();
 
   await page.reload();
-  await page.getByRole("button", { name: "Data & Backup" }).click();
+  await chooseAccount(page, "Data and backup");
   await dialog.getByRole("tab", { name: "Export Data" }).click();
   const after = JSON.parse((await downloadBackup()).toString()) as {
     notes: Array<{ id: string; title: string; markdown_body: string }>;
@@ -85,11 +85,10 @@ test("backup restore adds only new records and preserves existing ones", async (
   })]);
 });
 
-test("Data & Backup explains when the selected export exceeds the restore limit", async ({ page, context }) => {
+test("Data and backup explains when the selected export exceeds the restore limit", async ({ page, context }) => {
   await enableDemoMode(context);
   await gotoDemoView(page, "/");
-  await page.getByRole("button", { name: "Go to full workspace" }).click();
-  await page.getByRole("button", { name: "Data & Backup" }).click();
+  await chooseAccount(page, "Data and backup");
   const dialog = page.getByRole("dialog", { name: "Data Management" });
   const download = page.waitForEvent("download");
   await dialog.getByRole("button", { name: /Download Backup/ }).click();
@@ -118,7 +117,7 @@ test("Data & Backup explains when the selected export exceeds the restore limit"
   await expect(dialog.getByText("Import complete")).toBeVisible();
   await dialog.getByRole("button", { name: "Done" }).click();
   await page.reload();
-  await page.getByRole("button", { name: "Data & Backup" }).click();
+  await chooseAccount(page, "Data and backup");
   await dialog.getByRole("tab", { name: "Export Data" }).click();
   await page.setViewportSize({ width: 1280, height: 540 });
   const downloads: string[] = [];

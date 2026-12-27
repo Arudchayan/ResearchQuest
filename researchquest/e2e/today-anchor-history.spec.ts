@@ -16,7 +16,6 @@ async function openLink(page: Page) {
 test.beforeEach(async ({ page, context }) => {
   await page.setViewportSize({ width: 1280, height: 560 });
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
 });
 
 test("fresh focus and stable Back position on an anchored entry", async ({ page }) => {

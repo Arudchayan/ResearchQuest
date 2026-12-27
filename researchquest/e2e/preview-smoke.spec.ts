@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView, seededTopicDetailHeading } from "./a11y";
+import { accountButton, chooseAccount, searchButton } from "./shell";
 
 /**
  * Preview smoke (PR9 item 9): the production build in `researchquest/dist`,
@@ -65,13 +66,12 @@ test.describe("preview smoke (production build boots)", () => {
       await route.continue();
     });
     await gotoDemoView(page, "/tasks");
-    const opener = page.getByRole("button", { name: "User profile", exact: true });
+    const opener = accountButton(page);
     const dialog = page.getByRole("dialog", { name: "Researcher profile", exact: true });
     const loading = page.getByRole("status").filter({ hasText: "Opening profile…" });
     const loaded = page.waitForResponse(profileChunk);
     try {
-      await opener.focus();
-      await page.keyboard.press("Enter");
+      await chooseAccount(page, "Profile", { keyboard: true });
       await expect(loading).toBeAttached();
       await page.keyboard.press("Escape");
       await expect(loading).toHaveCount(0);
@@ -88,7 +88,7 @@ test.describe("preview smoke (production build boots)", () => {
     await expect(dialog).toHaveCount(0);
     await expect(opener).toBeFocused();
 
-    await page.keyboard.press("Enter");
+    await chooseAccount(page, "Profile", { keyboard: true });
     await expect(dialog).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
@@ -113,11 +113,11 @@ for (const width of [390, 1280]) {
     });
     await gotoDemoView(page, "/tasks");
     await expect(page.getByRole("heading", { name: "Task Manager", exact: true }).first()).toBeVisible();
-    const opener = page.getByRole("button", { name: width === 390 ? "Open search" : "Data & Backup", exact: true });
+    const opener = width === 390 ? searchButton(page) : accountButton(page);
     const open = async () => {
-      await opener.focus();
-      await page.keyboard.press("Enter");
-      if (width === 390) {
+      if (width === 1280) await chooseAccount(page, "Data and backup", { keyboard: true });
+      else {
+        await opener.press("Enter");
         const search = page.getByRole("combobox", { name: "Command Menu" });
         await search.fill("Data Management");
         await expect(page.getByRole("option", { name: /^Data Management\.{3}$/ })).toHaveAttribute("aria-selected", "true");
@@ -163,9 +163,9 @@ test("background-warmed Data Management can export a demo backup on first offlin
   const response = await warm;
   await page.evaluate(async (url) => { await import(url); }, response.url());
   await context.setOffline(true);
-  const opener = page.getByRole("button", { name: "Data & Backup", exact: true });
+  const opener = accountButton(page);
   try {
-    await opener.click();
+    await chooseAccount(page, "Data and backup");
     const dialog = page.getByRole("dialog", { name: "Data Management", exact: true });
     await expect(dialog.getByRole("tab", { name: "Export Data" })).toBeVisible();
     const download = page.waitForEvent("download");
@@ -183,8 +183,8 @@ test("a missing Data Management chunk shows a local error, not a workspace reloa
   await context.addInitScript(() => Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false }));
   await page.route(/\/assets\/DataManagementDialog-[^/]+\.js$/, (route) => route.abort());
   await gotoDemoView(page, "/tasks");
-  const opener = page.getByRole("button", { name: "Data & Backup", exact: true });
-  await opener.click();
+  const opener = accountButton(page);
+  await chooseAccount(page, "Data and backup");
   const dialog = page.getByRole("dialog", { name: "Data Management", exact: true });
   await expect(dialog.getByRole("alert")).toHaveText(/Data management couldn’t load/);
   await expect(dialog.getByRole("button", { name: "Retry" })).toBeVisible();

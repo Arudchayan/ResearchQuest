@@ -5,7 +5,6 @@ const PAPER = "Attention Is All You Need";
 
 async function start(context: BrowserContext) {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
 }
 
 async function openTopic(page: Page, id: string) {
@@ -108,10 +107,10 @@ test("the reading breakdown follows a linked paper without changing membership",
   const before = (await progress.textContent())!.match(/\d+/g)!.map(Number);
 
   await paperRow(page).getByRole("button", { name: PAPER }).click();
-  const status = page.getByRole("combobox", { name: "Change reading status" });
+  const status = page.getByRole("combobox", { name: "Reading status" });
   const next = (await status.inputValue()) === "Reading" ? "Read" : "Reading";
   await status.selectOption(next);
-  await expect(page.getByText(`Marked paper as ${next}`)).toBeVisible();
+  await expect(page.getByText(`Paper marked as “${next}”`)).toBeVisible();
   await page.getByRole("button", { name: /^Back to topic/ }).click();
 
   await expect(progress).not.toHaveText(new RegExp(`${before[0]} To Read · ${before[1]} Reading · ${before[2]} Read`));
