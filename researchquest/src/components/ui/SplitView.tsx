@@ -61,7 +61,7 @@ export function SplitView({ children, inspector, focus = "list", instead = false
       <div
         className={cn(
           "flex min-w-0 flex-col",
-          narrow ? "w-[clamp(24rem,36%,34rem)] shrink-0" : "flex-1",
+          narrow ? "w-[clamp(24rem,36%,27.5rem)] shrink-0" : "flex-1",
           inspector && !beside && "invisible",
         )}
       >

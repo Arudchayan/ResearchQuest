@@ -10,11 +10,14 @@ import { RecordMenu } from "./Menu";
 /** Below this every row is rendered, so the browser's own find-in-page works. */
 const VIRTUAL_FROM = 80;
 
-/** The column of facts before the titles, one width for the whole list so that every title lines up. */
+/**
+ * The column of facts before the titles, one width for the whole list so that every title lines up.
+ * The last column never gives up its fact: the title, which can be cut, takes what is left.
+ */
 const COLUMNS = {
-  default: "@md:grid-cols-[6rem_minmax(0,40rem)_1fr]",
-  wide: "@md:grid-cols-[7rem_minmax(0,40rem)_1fr]",
-  none: "@md:grid-cols-[minmax(0,47rem)_1fr]",
+  default: "@md:grid-cols-[6rem_minmax(0,40rem)_minmax(max-content,1fr)]",
+  wide: "@md:grid-cols-[7rem_minmax(0,40rem)_minmax(max-content,1fr)]",
+  none: "@md:grid-cols-[minmax(0,47rem)_minmax(max-content,1fr)]",
 } as const;
 export type RowMargins = keyof typeof COLUMNS;
 
