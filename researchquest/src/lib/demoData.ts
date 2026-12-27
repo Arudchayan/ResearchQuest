@@ -10,7 +10,7 @@ export const DEMO_USER_EMAIL = "demo@researchquest.app";
 export const DEMO_USER_PASSWORD = "ResearchQuest!2026";
 export const DEMO_USERNAME = "Ada Scholar";
 
-/** First-run demo lands on this topic (three papers + empty note). */
+/** First-run demo lands on this topic (an idea with papers on both sides, and an empty note). */
 export const DEMO_FIRST_RUN_TOPIC_ID = "topic-ai-agents";
 export const DEMO_FIRST_RUN_NOTE_ID = "note-first-run";
 export const DEMO_FIRST_RUN_PATH = `/topics/${DEMO_FIRST_RUN_TOPIC_ID}`;

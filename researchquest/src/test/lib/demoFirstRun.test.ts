@@ -24,14 +24,22 @@ describe("demo first-run seed and entry", () => {
     sessionStorage.clear();
   });
 
-  it("seeds the first-run topic with exactly three papers and an empty note", () => {
+  it("seeds the first-run topic with an idea that has papers on both sides, and an empty note", () => {
     const tables = buildDemoTables();
     const topicId = DEMO_FIRST_RUN_TOPIC_ID;
 
     const paperIds = tables.topic_papers
       .filter((row) => row.topic_id === topicId)
       .map((row) => row.paper_id);
-    expect(paperIds).toHaveLength(3);
+    expect(paperIds.length).toBeLessThanOrEqual(4);
+
+    const ideaIds = tables.topic_ideas.filter((row) => row.topic_id === topicId).map((row) => row.idea_id);
+    const stances = tables.ideas
+      .filter((row) => ideaIds.includes(row.id))
+      .map((idea) => Object.entries((idea.evidence_annotations ?? {}) as Record<string, { stance: string }>)
+        .filter(([paperId]) => paperIds.includes(paperId))
+        .map(([, evidence]) => evidence.stance));
+    expect(stances).toContainEqual(expect.arrayContaining(["supports", "challenges"]));
 
     const noteIds = tables.topic_notes
       .filter((row) => row.topic_id === topicId)
