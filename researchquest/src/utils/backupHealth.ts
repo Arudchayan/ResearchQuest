@@ -2,7 +2,6 @@ import { PROJECT_BACKUP_APP, readProjectBackupFile } from "./projectBackup";
 import { validTaskSubtasks } from "./taskSubtasks";
 import { validBackupGoals } from "./backupGoal";
 import { isBackupQuest } from "./backupQuest";
-import { validateFileSize } from "./security";
 import { assertBackupFormat } from "./backupFormat";
 
 export type BackupData = {
@@ -53,8 +52,6 @@ export type BackupHealth = ReturnType<typeof summarizeBackup> & {
 };
 
 export async function readBackupForPreview(file: File): Promise<BackupData> {
-  const size = validateFileSize(file);
-  if (!size.valid) throw new Error(size.message || "Backup file is too large.");
   let contents: string;
   try { contents = await file.text(); }
   catch { throw new Error("Could not read this backup file. Choose it again."); }

@@ -8,9 +8,9 @@ import type { Task } from "../../types/database";
 vi.mock("../../lib/taskChecklistAvailability", () => ({ taskChecklistAvailable: vi.fn(async () => false) }));
 vi.mock("../../lib/supabase", async () => ({ supabase: (await import("../mocks/supabase")).mockSupabaseClient, isDemoMode: false }));
 
-const { taskState, updateTaskMock } = vi.hoisted(() => ({
+const { taskState, saveMock } = vi.hoisted(() => ({
   taskState: { tasks: [] as Task[] },
-  updateTaskMock: vi.fn<(id: string, updates: Partial<Task>) => Promise<boolean>>(),
+  saveMock: vi.fn<(task: Task, updates: Partial<Task>) => Promise<string>>(),
 }));
 
 vi.mock("../../hooks/useTasks", () => ({
@@ -18,8 +18,8 @@ vi.mock("../../hooks/useTasks", () => ({
     tasks: taskState.tasks,
     loading: false,
     createTask: vi.fn(),
-    updateTask: updateTaskMock,
-    saveChecklistEdit: vi.fn(),
+    updateTask: vi.fn(),
+    saveTaskEdit: saveMock,
     completeTask: vi.fn(),
     deleteTask: vi.fn(),
     restoreTask: vi.fn(),
@@ -51,8 +51,8 @@ describe("task edit submission guard", () => {
   });
 
   it("writes once for two rapid submits and recovers after a failure", async () => {
-    let finish: (saved: boolean) => void = () => undefined;
-    updateTaskMock.mockImplementationOnce(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    let finish: (status: string) => void = () => undefined;
+    saveMock.mockImplementationOnce(() => new Promise<string>((resolve) => { finish = resolve; }));
     render(<TaskManager />);
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     await screen.findByRole("dialog", { name: "Edit Task" });
@@ -60,16 +60,16 @@ describe("task edit submission guard", () => {
 
     fireEvent.submit(form);
     fireEvent.submit(form);
-    expect(updateTaskMock).toHaveBeenCalledTimes(1);
+    expect(saveMock).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole("button", { name: "Working…" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Working…" })).toBeDisabled();
 
-    finish(false);
+    finish("failed");
     expect(await screen.findByText("Task was not saved. Check the fields and try again.")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Update" })).toBeEnabled());
 
-    updateTaskMock.mockResolvedValueOnce(true);
+    saveMock.mockResolvedValueOnce("saved");
     fireEvent.submit(form);
-    await waitFor(() => expect(updateTaskMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(2));
   });
 });

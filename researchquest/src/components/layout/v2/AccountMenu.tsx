@@ -12,7 +12,6 @@ import {
 
 import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import { openShellDialog } from "../../../lib/shellDialogs";
-import { signOutOfWorkspace } from "../../../lib/signOut";
 import { pathForView } from "../../../lib/softNavigation";
 import { isDemoMode } from "../../../lib/supabase";
 import { useAppStore } from "../../../store/appStore";
@@ -86,7 +85,7 @@ export function AccountMenu({ compact = false, recoveringRoute = false }: { comp
       {isDemoMode ? (
         <MenuItem icon={<LogOut />} onSelect={() => openShellDialog("demo-exit")}>Exit demo</MenuItem>
       ) : (
-        <MenuItem icon={<LogOut />} onSelect={() => void signOutOfWorkspace(user?.id)}>Sign out</MenuItem>
+        <MenuItem icon={<LogOut />} onSelect={() => openShellDialog("sign-out")}>Sign out</MenuItem>
       )}
     </Menu>
   );

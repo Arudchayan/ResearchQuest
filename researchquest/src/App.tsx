@@ -1,14 +1,17 @@
 import { Suspense, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { User } from "@supabase/supabase-js";
 
 import { AuthScreen } from "./components/auth/AuthScreen";
 import { SupabaseConfigErrorScreen } from "./components/auth/SupabaseConfigErrorScreen";
 import { bindFocusAccount } from "./components/focus/focusUtils";
 import { WorkspaceLoading } from "./components/layout/WorkspaceLoading";
+import { forgetAccount } from "./lib/accountState";
 import { hasStoredSession, isSameAuthIdentity } from "./lib/authBootstrap";
 import { DEFAULT_DOCUMENT_TITLE } from "./lib/documentTitle";
 import { lazyWithReload } from "./lib/lazyWithReload";
 import { parseRoute } from "./lib/router";
+import { navigateToView } from "./lib/softNavigation";
 import { hasSupabaseConfig, isDemoMode, supabase } from "./lib/supabase";
 import { preloadView } from "./lib/viewChunks";
 
@@ -40,14 +43,25 @@ export default function App() {
   useEffect(() => {
     if (!hasSupabaseConfig) return;
     let disposed = false;
+    let lastAccount: string | undefined;
 
     // Returns early for the same person, so a token refresh leaves the mounted
     // workspace (route, drafts, open editors) alone.
     const applyIdentity = (next: User | null) => {
       // Before any render for this identity, and also when nobody is signed in.
       bindFocusAccount(next?.id);
-      if (isSameAuthIdentity(userRef.current, next)) return;
+      const current = userRef.current;
+      if (isSameAuthIdentity(current, next)) return;
       userRef.current = next;
+      if (current?.id !== next?.id) {
+        // The old workspace closes first, so its editors put unsaved text away
+        // under their own account, and nothing of it is left to show the next.
+        flushSync(() => setUser(null));
+        forgetAccount();
+        // Whoever returns finds the page they left; someone else starts afresh.
+        if (next && lastAccount && next.id !== lastAccount) navigateToView("dashboard", "/");
+        lastAccount = next?.id ?? lastAccount;
+      }
       setUser(next);
     };
 

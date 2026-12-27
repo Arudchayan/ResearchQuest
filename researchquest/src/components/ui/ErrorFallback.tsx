@@ -87,7 +87,7 @@ export function ErrorFallback({
         </h2>
 
         {/* User-Friendly Message */}
-        <p className="text-body text-text-secondary text-center mb-6">
+        <p role="alert" className="text-body text-text-secondary text-center mb-6">
           {getUserFriendlyMessage(error)}
         </p>
 
@@ -112,7 +112,7 @@ export function ErrorFallback({
             className="flex-1"
           >
             <RefreshCw className="w-4 h-4" aria-hidden="true" />
-            Try Again
+            Try again
           </Button>
 
           {showHomeButton && (
@@ -123,7 +123,7 @@ export function ErrorFallback({
               className="flex-1"
             >
               <Home className="w-4 h-4" aria-hidden="true" />
-              Go Home
+              Go home
             </Button>
           )}
         </div>

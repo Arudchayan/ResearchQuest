@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowLeft, Check, Loader2, Pencil } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, CloudOff, Loader2, Pencil } from "lucide-react";
 import { useState } from "react";
 import type { DisplaySaveState } from "../hooks/useMarkdownEditor";
 
@@ -44,6 +44,7 @@ export function EditorHeader({ title, setTitle, saveState, onSaveNow, onBackToLi
 function SaveStatus({ saveState }: { readonly saveState: DisplaySaveState }) {
   switch (saveState) {
     case "pending": return <div className="flex items-center gap-2 text-caption text-text-tertiary" role="status" aria-live="polite"><Pencil className="h-4 w-4" aria-hidden="true" /><span>Unsaved changes</span></div>;
+    case "waiting": return <div className="flex items-center gap-2 text-caption text-text-tertiary" role="status" aria-live="polite"><CloudOff className="h-4 w-4" aria-hidden="true" /><span>Waiting to save</span></div>;
     case "too-long": return <div className="flex items-center gap-2 text-caption text-destructive" role="alert"><AlertCircle className="h-4 w-4" aria-hidden="true" /><span>Too long to save</span></div>;
     case "conflict": return <div className="flex items-center gap-2 text-caption text-destructive" role="alert"><AlertCircle className="h-4 w-4" aria-hidden="true" /><span>Edit conflict</span></div>;
     case "saving": return <div className="flex items-center gap-2 text-caption text-text-tertiary" role="status" aria-live="polite"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /><span>Saving</span></div>;

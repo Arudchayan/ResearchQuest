@@ -92,7 +92,9 @@ test("Connected work searches only this topic's papers", async ({ context, page 
   await expect(papers.getByRole("listitem")).toHaveCount(1);
   await expect(papers).toContainText(SHARED_PAPER);
   // Another paper in the library that mentions attention is not linked here.
-  await expect(page.getByText("Attention mechanisms literature map")).toHaveCount(0);
+  await page.getByLabel("Search connected work").fill("Ten Simple Rules");
+  await expect(papers).toHaveText("No papers in this topic match “Ten Simple Rules”.");
+  await page.getByLabel("Search connected work").fill("attention");
   await papers.getByRole("button", { name: new RegExp(`^${SHARED_PAPER}`) }).click();
   await expect(page).toHaveURL(/\/papers\/paper-0004\?fromTopic=topic-ai-agents$/);
 });

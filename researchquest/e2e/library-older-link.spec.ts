@@ -119,7 +119,7 @@ test("opens an older saved idea outside the default window from a cold link", as
   await enableDemoMode(context);
   await limitLibraryList(context);
   await page.goto("/ideas/idea-0001");
-  await expect(page.getByRole("heading", { name: "Retrieval grounding reduces unsupported statements but does not remove them", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Retrieval makes a model invent less", exact: true })).toBeVisible();
 });
 
 test("does not open a record owned by another account", async ({ context, page }) => {

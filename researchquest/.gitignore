@@ -40,3 +40,6 @@ NUL
 
 # Local Lighthouse reports
 .lighthouseci/
+
+# Test output
+coverage/

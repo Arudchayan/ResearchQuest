@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import type { usePapers } from "../../hooks/usePapers";
+import { isHeldBack } from "../../lib/rowSaves";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { useAppStore } from "../../store/appStore";
 import type { Paper } from "../../types/database";
 import { accessLinksText, cleanLocator, parseAccessLinks } from "../../utils/paperFields";
@@ -53,11 +56,13 @@ function toUpdates(paper: Paper, saved: Draft, draft: Draft) {
  */
 export function PaperEditForm({ paper, onUpdate, onDirtyChange, onDone }: {
   paper: Paper;
-  onUpdate: (paperId: string, updates: Partial<Paper>) => Promise<boolean>;
+  onUpdate: ReturnType<typeof usePapers>["updatePaper"];
   onDirtyChange: (dirty: boolean) => void;
   onDone: () => void;
 }) {
-  const [saved] = useState(() => draftOf(paper));
+  // The row as it was opened, so a save can tell what changed elsewhere since.
+  const [opened] = useState(paper);
+  const [saved] = useState(() => draftOf(opened));
   const [draft, setDraft] = useState(saved);
   const [errors, setErrors] = useState<ReturnType<typeof toUpdates>["errors"]>({});
   const [saving, setSaving] = useState(false);
@@ -83,23 +88,25 @@ export function PaperEditForm({ paper, onUpdate, onDirtyChange, onDone }: {
     },
   });
 
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
+  const save = async () => {
     const result = toUpdates(paper, saved, draft);
     setErrors(result.errors);
     if (Object.values(result.errors).some(Boolean)) return;
     if (Object.keys(result.updates).length === 0) return onDone();
     setSaving(true);
-    const ok = await onUpdate(paper.id, result.updates);
+    const ok = await onUpdate(paper.id, result.updates, {}, opened);
     if (!open.current) return;
     setSaving(false);
-    if (!ok) return;
-    toast.success("Paper saved");
+    // An edit that clashed or has to wait is kept, and the notice above the page says so.
+    const held = isHeldBack("papers", paper.id);
+    if (!ok && !held) return;
+    if (!held) toast.success("Paper saved");
     onDone();
   };
+  useUnsavedForm(dirty ? { label: `paper “${paper.title}”`, save } : null);
 
   return (
-    <form aria-label="Edit paper" onSubmit={(event) => void save(event)} className="mt-4 flex flex-col gap-4">
+    <form aria-label="Edit paper" onSubmit={(event) => { event.preventDefault(); void save(); }} className="mt-4 flex flex-col gap-4">
       <Field label="Title">
         <Textarea {...bind("title")} rows={2} maxLength={255} required autoFocus onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} />
       </Field>

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { usePapers } from "../../hooks/usePapers";
 import { toast } from "sonner";
+import { createDatabase, installDatabase } from "../mocks/database";
 import { mockSupabaseClient, mockPaper } from "../mocks/supabase";
 import { useAppStore } from "../../store/appStore";
 import type { Paper } from "../../types/database";
@@ -72,8 +73,8 @@ describe("usePapers bibliographic metadata", () => {
 });
 
 describe("usePapers DOI edits", () => {
-  const mine = { ...mockPaper, id: "mine", doi: undefined } as Paper;
-  const theirs = { ...mockPaper, id: "theirs", doi: "10.5555/taken" } as Paper;
+  const mine = { ...mockPaper, id: "mine", user_id: "test-user-id", doi: undefined } as Paper;
+  const theirs = { ...mockPaper, id: "theirs", user_id: "test-user-id", doi: "10.5555/taken" } as Paper;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -106,25 +107,22 @@ describe("usePapers DOI edits", () => {
   });
 
   it("stores the normalized DOI and rolls back when the server finds a clash", async () => {
-    const saved = { ...mine, doi: "10.1234/new" } as Paper;
-    const { updates } = buildPapersMock({ data: saved, error: null });
+    const database = createDatabase({ papers: [mine, { ...theirs, id: "elsewhere", doi: "10.9999/elsewhere" }] });
+    installDatabase(database, "test-user-id");
     const { result } = renderHook(() => usePapers("test-user-id"));
     await act(async () => {
       await result.current.updatePaper("mine", { doi: "DOI: 10.1234/NEW." });
     });
-    expect(updates[0]).toMatchObject({ doi: "10.1234/new" });
+    expect(database.row("papers", "mine")?.doi).toBe("10.1234/new");
 
-    // A row outside the loaded page already owns the DOI.
-    useAppStore.setState({ papers: [mine] });
-    const clash = buildPapersMock({ data: saved, error: null });
-    clash.neq.mockResolvedValue({ data: [{ id: "elsewhere" }], error: null });
+    // The paper that owns this DOI is not in the loaded list.
     let ok = true;
     await act(async () => {
       ok = await result.current.updatePaper("mine", { doi: "10.9999/elsewhere" });
     });
     expect(ok).toBe(false);
-    expect(clash.updates).toHaveLength(0);
+    expect(database.sent("update")).toHaveLength(1);
     expect(toast.warning).toHaveBeenCalledWith("This paper (DOI) is already in your library");
-    expect(useAppStore.getState().papers[0]?.doi).toBeUndefined();
+    expect(useAppStore.getState().papers.find(({ id }) => id === "mine")?.doi).toBe("10.1234/new");
   });
 });

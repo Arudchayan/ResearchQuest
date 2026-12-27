@@ -1,6 +1,7 @@
 import { pathForView } from "./softNavigation";
 import { parseRoute } from "./router";
 import type { ConnectedKind } from "./topicConnectedWork";
+import { onAccountChange } from "./accountState";
 
 const topicOriginParam = "fromTopic";
 
@@ -32,6 +33,7 @@ export interface TopicPlace {
 }
 
 export const topicPlaces = new Map<string, TopicPlace>();
+onAccountChange(() => topicPlaces.clear());
 
 export function getPaperTopicOrigin(
   paperId: string,

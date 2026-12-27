@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEMO_RECOVERY_STORAGE_KEY, DEMO_TABLES_STORAGE_KEY } from "../../lib/demo";
 import { clearPersistedDemoTables, demoSupabase, dismissDemoRecoveryNotice, getDemoStorageStatus, persistDemoTables, reloadDemoTablesFromStorage, resetDemoTablesToSeed } from "../../lib/demoSupabase";

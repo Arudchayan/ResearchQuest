@@ -91,10 +91,10 @@ describe("PaperInspector edit drafts and authors", () => {
     rerender(ui({ ...saved, title: "New title", doi: "10.1234/new", source_url: "https://example.com/new" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(onUpdate).toHaveBeenCalledExactlyOnceWith("p1", { abstract: "Edited abstract" }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledExactlyOnceWith("p1", { abstract: "Edited abstract" }, {}, saved));
   });
 
-  it("keeps deliberate DOI and URL clears even after their saved values change", async () => {
+  it("sends DOI and URL clears with the values they were cleared from, not newer saved ones", async () => {
     const saved = { ...paper, doi: "10.1234/old", source_url: "https://example.com/old" };
     const { rerender } = render(ui(saved));
     fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
@@ -103,7 +103,7 @@ describe("PaperInspector edit drafts and authors", () => {
     rerender(ui({ ...saved, title: "New title", doi: "10.1234/new", source_url: "https://example.com/new" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(onUpdate).toHaveBeenCalledExactlyOnceWith("p1", { doi: null, source_url: null }));
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledExactlyOnceWith("p1", { doi: null, source_url: null }, {}, saved));
   });
 
   it("closes an unchanged edit without a write after realtime changes", () => {
@@ -123,7 +123,7 @@ describe("PaperInspector edit drafts and authors", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "First saved title" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(onUpdate).toHaveBeenCalledExactlyOnceWith("p1", { title: "First saved title" });
+    expect(onUpdate).toHaveBeenCalledExactlyOnceWith("p1", { title: "First saved title" }, {}, paper);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
     fireEvent.change(screen.getByLabelText("Abstract"), { target: { value: "New unsaved abstract" } });

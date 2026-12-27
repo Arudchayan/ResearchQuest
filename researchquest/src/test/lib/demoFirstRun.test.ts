@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { DEMO_FIRST_RUN_PATH, DEMO_FIRST_RUN_TOPIC_ID } from "../../lib/demo";
 import { buildDemoTables, DEMO_FIRST_RUN_NOTE_ID } from "../../lib/demoData";
@@ -14,14 +15,14 @@ describe("demo first-run seed and entry", () => {
     sessionStorage.clear();
   });
 
-  it("seeds the first-run topic with exactly three papers and an empty note", () => {
+  it("seeds the first-run topic with its four papers and an empty note", () => {
     const tables = buildDemoTables();
     const topicId = DEMO_FIRST_RUN_TOPIC_ID;
 
     const paperIds = tables.topic_papers
       .filter((row) => row.topic_id === topicId)
       .map((row) => row.paper_id);
-    expect(paperIds).toHaveLength(3);
+    expect(paperIds).toHaveLength(4);
 
     const noteIds = tables.topic_notes
       .filter((row) => row.topic_id === topicId)

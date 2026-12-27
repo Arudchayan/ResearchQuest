@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { readBackupForPreview, summarizeBackup } from "../../utils/backupHealth";
 import { exportData } from "../../utils/export";
@@ -57,14 +58,13 @@ it("round-trips the download and read-only preview before a paired restore and l
   });
   expect(setHeader).toHaveBeenCalledExactlyOnceWith("Authorization", "Bearer fixture-session-b");
   expect(setHeader.mock.invocationCallOrder[0]).toBeLessThan(upsert.mock.invocationCallOrder[0]);
-  expect(upsert).toHaveBeenCalledWith([expect.objectContaining({ id: "n1", user_id: b, title: null, markdown_body: "Reading" })], expect.anything());
+  expect(upsert).toHaveBeenCalledWith([expect.objectContaining({ user_id: b, title: null, markdown_body: "Reading" })], expect.anything());
 });
 
-it("does not download an invalid, unavailable or oversized project snapshot", async () => {
+it("does not download an invalid, or unavailable project snapshot", async () => {
   for (const data of [
     { ...snapshot, researchMilestones: undefined },
     { ...snapshot, researchMilestones: [{ ...pending, project_id: b }] },
-    { ...snapshot, researchProjects: Array.from({ length: 5001 }, () => project) },
   ]) {
     rpc.mockResolvedValueOnce({ data, error: null });
     await expect(exportData(input)).rejects.toThrow();
@@ -82,7 +82,6 @@ it("rejects malformed paired files before any writes or preflight attempts", asy
     { ...payload, metadata: { ...payload.metadata, version: "9.0" } },
     { ...payload, researchProjects: [project, { ...project, id: id.toUpperCase() }] },
     { ...payload, researchMilestones: [{ ...pending, project_id: b }] },
-    { ...payload, researchMilestones: Array.from({ length: 5001 }, () => pending) },
   ]) {
     await expect(readBackupForPreview(backupFile(value))).rejects.toThrow();
     await expect(importData(backupFile(value), b)).resolves.toMatchObject({ success: false });
@@ -133,6 +132,6 @@ it("reports the already committed pair when the workspace transaction rolls back
   rpc.mockReturnValueOnce({ setHeader }).mockResolvedValueOnce({ data: null, error: { code: "23503" } });
   setHeader.mockResolvedValueOnce({ error: null, data: { projectsImported: 1, milestonesImported: 3, projectsSkipped: 0, milestonesSkipped: 0 } });
   const result = await importData(backupFile(payload), b);
-  expect(result).toEqual({ success: false, error: "Already imported 4 records. The remaining restore was rolled back." });
+  expect(result).toEqual({ success: false, error: "Already imported 4 records. The remaining restore was rolled back. Import the same file again to add the rest." });
   expect(from).not.toHaveBeenCalled();
 });

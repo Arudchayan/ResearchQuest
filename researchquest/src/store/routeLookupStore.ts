@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { LibraryResource } from "../lib/libraryQueries";
+import { resetOnAccountChange } from "../lib/accountState";
 
 export interface UnavailableRouteItem {
   readonly resource: LibraryResource;
@@ -16,3 +17,5 @@ export const useRouteLookupStore = create<RouteLookupState>((set) => ({
   unavailable: null,
   setUnavailable: (unavailable) => set({ unavailable }),
 }));
+
+resetOnAccountChange(useRouteLookupStore);

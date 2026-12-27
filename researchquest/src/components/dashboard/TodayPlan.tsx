@@ -20,14 +20,11 @@ import { useLocalDayKey } from "../../hooks/useLocalDayKey";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { ListSkeleton } from "../ui/Skeleton";
+import { todayDraftKey } from "../../lib/unsavedText";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { CarryReview, CompletedToday, NeedsAttention } from "./TodaySections";
 
 const UNDO_WINDOW_MS = 8000;
-
-function todayDraftKey(userId: string): string {
-  return `researchquest-today-draft:${encodeURIComponent(userId)}`;
-}
 
 function readTodayDraft(userId: string | undefined): string {
   try {

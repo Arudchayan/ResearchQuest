@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { DEMO_USER_ID } from "../lib/demo";
+import { resetOnAccountChange } from "../lib/accountState";
 
 export const BACKUP_DAY_MS = 86_400_000;
 const BACKUP_KEY = "rq_backup_reminder_v1:";
@@ -138,3 +139,5 @@ export function setBackupReminderDismissed(userId: string, dismissedForever: boo
   if (!eligible(userId)) return;
   writeBackup(userId, { ...readBackup(userId), dismissedForever, snoozedUntil: null });
 }
+
+resetOnAccountChange(useBackupStore);

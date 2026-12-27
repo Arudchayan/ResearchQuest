@@ -4,11 +4,13 @@ import type { PaperNotice } from "../../types/database";
 const TEXT: Record<PaperNotice["about"], Record<PaperNotice["type"], [string, string]>> = {
   "this-work": {
     retraction: ["Retracted", "This work has been retracted or withdrawn. Do not cite it as valid evidence."],
+    "partial-retraction": ["Partly retracted", "Part of this work has been retracted. Check which part before citing it."],
     "expression-of-concern": ["Expression of concern", "An expression of concern has been published about this work."],
     correction: ["Corrected", "A correction has been published for this work."],
   },
   "other-work": {
     retraction: ["Retraction notice", "This record is a retraction notice about another work, not the work itself."],
+    "partial-retraction": ["Partial retraction notice", "This record retracts part of another work."],
     "expression-of-concern": ["Concern notice", "This record is an expression of concern about another work."],
     correction: ["Correction notice", "This record is a correction to another work."],
   },

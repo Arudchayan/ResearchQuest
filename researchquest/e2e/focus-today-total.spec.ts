@@ -79,10 +79,10 @@ for (const order of ["save first", "realtime read first", "stale read last"] as 
     await expect(total).toHaveText("25 min");
     if (order !== "save first") {
       // Release the older response only after Today has displayed the saved row.
-      await page.evaluate(async (release) => {
+      await page.evaluate(async (release: "releaseSave" | "releaseInitial") => {
         window.focusResponseTest[release]!();
         await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-      }, order === "realtime read first" ? "releaseSave" : "releaseInitial");
+      }, order === "realtime read first" ? "releaseSave" as const : "releaseInitial" as const);
       await expect(total).toHaveText("25 min");
     }
 

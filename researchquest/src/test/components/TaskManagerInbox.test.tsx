@@ -8,10 +8,11 @@ import type { Task } from "../../types/database";
 vi.mock("../../lib/taskChecklistAvailability", () => ({ taskChecklistAvailable: vi.fn(async () => false) }));
 vi.mock("../../lib/supabase", async () => ({ supabase: (await import("../mocks/supabase")).mockSupabaseClient, isDemoMode: false }));
 
-const { taskState, createTaskMock, updateTaskMock } = vi.hoisted(() => ({
+const { taskState, createTaskMock, updateTaskMock, saveMock } = vi.hoisted(() => ({
   taskState: { tasks: [] as Task[] },
   createTaskMock: vi.fn(async (input: Partial<Task>) => ({ id: "created-1", ...input })),
   updateTaskMock: vi.fn(async (_id: string, _updates: Partial<Task>) => true),
+  saveMock: vi.fn(async (_task: Task, _updates: Partial<Task>) => "saved"),
 }));
 
 vi.mock("../../hooks/useTasks", () => ({
@@ -20,7 +21,7 @@ vi.mock("../../hooks/useTasks", () => ({
     loading: false,
     createTask: createTaskMock,
     updateTask: updateTaskMock,
-    saveChecklistEdit: vi.fn(async () => "saved"),
+    saveTaskEdit: saveMock,
     completeTask: vi.fn(async () => true),
     deleteTask: vi.fn(async () => true),
     restoreTask: vi.fn(async () => null),
@@ -104,7 +105,7 @@ describe("TaskManager inbox", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(((await screen.findByLabelText("Category")) as HTMLSelectElement).value).toBe("");
     fireEvent.submit(document.querySelector("form")!);
-    await waitFor(() => expect(updateTaskMock).toHaveBeenCalled());
-    expect(updateTaskMock.mock.calls[0]![1]).toMatchObject({ category: null });
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    expect(saveMock.mock.calls[0]![1]).toMatchObject({ category: null });
   });
 });

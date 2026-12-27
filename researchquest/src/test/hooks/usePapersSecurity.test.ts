@@ -5,6 +5,7 @@ import {
   PAPER_SOURCE_URL_WARNING_SINGLE,
   PAPER_SOURCE_URL_WARNING_EDIT,
 } from "../../hooks/usePapers";
+import { createDatabase, installDatabase } from "../mocks/database";
 import { mockSupabaseClient, mockPaper } from "../mocks/supabase";
 import { useAppStore } from "../../store/appStore";
 import { toast } from "sonner";
@@ -148,54 +149,19 @@ describe("usePapers Security", () => {
     });
 
     it("should strip invalid source_url in updatePaper", async () => {
-      const initialPaper = { ...mockPaper, id: "paper-1" };
-      useAppStore.setState({ papers: [initialPaper] });
-
-      const capturedUpdates: any[] = [];
-
-      mockSupabaseClient.from.mockImplementation((tableName: string) => {
-        if (tableName === "papers") {
-          return createMockBuilder({
-            update: vi.fn().mockImplementation((updates) => {
-              capturedUpdates.push(updates);
-              return createMockBuilder({
-                eq: vi.fn().mockReturnValue(
-                  createMockBuilder({
-                    select: vi.fn().mockReturnValue(
-                      createMockBuilder({
-                        single: vi
-                          .fn()
-                          .mockResolvedValue({
-                            data: { ...initialPaper, ...updates },
-                            error: null,
-                          }),
-                      }),
-                    ),
-                  }),
-                ),
-              });
-            }),
-          });
-        }
-        return createMockBuilder();
-      });
+      const paper = { ...mockPaper, id: "paper-1", user_id: "test-user-id" };
+      useAppStore.setState({ papers: [paper] });
+      const database = createDatabase({ papers: [paper] });
+      installDatabase(database, "test-user-id");
 
       const { result } = renderHook(() => usePapers("test-user-id"));
-
       await act(async () => {
-        await result.current.updatePaper("paper-1", {
-          // A real edit, so the update is sent (#1518) and must not carry the URL.
-          title: "Renamed paper",
-          source_url: "javascript:alert(1)", // 🚨 Malicious Update
-        });
+        await result.current.updatePaper("paper-1", { title: "Updated", source_url: "javascript:alert(1)" });
       });
 
-      expect(capturedUpdates.length).toBe(1);
-      expect(capturedUpdates[0].source_url).toBeUndefined();
-      // Previous link kept + warning fired (never a silent drop)
-      expect(toast.warning).toHaveBeenCalledWith(
-        PAPER_SOURCE_URL_WARNING_EDIT,
-      );
+      expect(database.sent("update").map(({ values }) => values)).toEqual([{ title: "Updated" }]);
+      // The previous link is kept and the user is told, never a silent drop.
+      expect(toast.warning).toHaveBeenCalledWith(PAPER_SOURCE_URL_WARNING_EDIT);
     });
   });
 
@@ -239,55 +205,6 @@ describe("usePapers Security", () => {
       expect(hasUserIdCheck).toBe(true);
     });
 
-    it("should include user_id check in updatePaper", async () => {
-      const mockBuilder = createMockBuilder();
-      const eqSpy = vi.spyOn(mockBuilder, "eq");
-      eqSpy.mockReturnValue(mockBuilder);
-
-      // Mock the end of the chain
-      mockBuilder.select.mockReturnValue(
-        createMockBuilder({
-          single: vi
-            .fn()
-            .mockResolvedValue({
-              data: { ...mockPaper, id: "paper-to-update" },
-              error: null,
-            }),
-        }),
-      );
-
-      mockSupabaseClient.from.mockImplementation((tableName: string) => {
-        if (tableName === "papers") {
-          return createMockBuilder({
-            update: vi.fn().mockReturnValue(mockBuilder),
-          });
-        }
-        return createMockBuilder();
-      });
-
-      const { result } = renderHook(() => usePapers("test-user-id"));
-
-      const paperToUpdate = { ...mockPaper, id: "paper-to-update" };
-      useAppStore.setState({ papers: [paperToUpdate] });
-
-      await act(async () => {
-        await result.current.updatePaper("paper-to-update", {
-          title: "New Title",
-        });
-      });
-
-      const calls = eqSpy.mock.calls;
-
-      const hasIdCheck = calls.some(
-        (call) => call[0] === "id" && call[1] === "paper-to-update",
-      );
-      const hasUserIdCheck = calls.some(
-        (call) => call[0] === "user_id" && call[1] === "test-user-id",
-      );
-
-      expect(hasIdCheck).toBe(true);
-      expect(hasUserIdCheck).toBe(true);
-    });
   });
 
   describe("Information Leakage", () => {

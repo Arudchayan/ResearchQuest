@@ -23,7 +23,7 @@ async function expectSeededFirstRunDoor(page: Page) {
     page.getByText(/Retrieval-Augmented Generation/i),
   ).toBeVisible();
   await expect(page.getByText(/Attention Is All You Need/i)).toBeVisible();
-  await expect(page.getByText(/ReAct:/i)).toBeVisible();
+  await expect(page.getByText(/Lost in the Middle: How/i)).toBeVisible();
   await expect(
     page.getByRole("region", { name: /Demo workspace/i }),
   ).toBeVisible();

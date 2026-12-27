@@ -92,13 +92,73 @@ describe("demo consistency", () => {
       vi.useRealTimers();
     }
     const annotations = rows("ideas").flatMap((idea) =>
-      Object.values((idea.evidence_annotations ?? {}) as Record<string, { stance: string; rationale: string }>));
+      Object.values((idea.evidence_annotations ?? {}) as Record<string, { rationale: string }>));
     expect(annotations.every((a) => a.rationale.length > 0)).toBe(true);
-    const both = rows("ideas").filter((idea) => {
-      const stances = new Set(Object.values((idea.evidence_annotations ?? {}) as Record<string, { stance: string }>)
-        .map((a) => a.stance));
-      return stances.has("supports") && stances.has("challenges");
-    });
-    expect(both.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("tells one story: finished work, evidence in the library first, everything filed", () => {
+    const papers = new Map(rows("papers").map((p) => [p.id as string, p]));
+    const added = (id: string) => String(papers.get(id)!.created_at);
+    // A task about reading a paper is done exactly when that paper is.
+    for (const [taskId, paperId] of [
+      ["task-0001", "paper-0001"], ["task-0005", "paper-0008"], ["task-0007", "paper-0006"],
+    ] as const) {
+      const done = rows("tasks").find((t) => t.id === taskId)!.completed;
+      expect([taskId, done]).toEqual([taskId, papers.get(paperId)!.status === "Read"]);
+    }
+    for (const note of rows("notes")) {
+      for (const id of list(note, "linked_entity_ids").filter((id) => papers.has(id))) {
+        expect([note.id, id, added(id) <= String(note.created_at)]).toEqual([note.id, id, true]);
+      }
+    }
+    for (const idea of rows("ideas")) {
+      for (const stage of (idea.stage_history ?? []) as { at: string }[]) {
+        for (const id of list(idea, "linked_paper_ids")) {
+          expect([idea.id, id, added(id) <= stage.at]).toEqual([idea.id, id, true]);
+        }
+      }
+    }
+    // A finding cannot be quoted from a paper nobody has opened.
+    for (const idea of rows("ideas")) {
+      for (const id of Object.keys((idea.evidence_annotations ?? {}) as object).filter((id) => papers.has(id))) {
+        expect([idea.id, id, papers.get(id)!.status]).not.toEqual([idea.id, id, "To Read"]);
+      }
+    }
+    const filed = (table: string, column: string) => new Set(rows(table).map((link) => link[column]));
+    for (const idea of rows("ideas")) {
+      expect(filed("topic_ideas", "idea_id")).toContain(idea.id);
+      for (const id of Object.keys((idea.evidence_annotations ?? {}) as object).filter((id) => papers.has(id))) {
+        expect(filed("topic_papers", "paper_id")).toContain(id);
+      }
+    }
+  });
+
+  it("opens on a claim with a supporting and a challenging paper", () => {
+    const [first] = rows("topic_ideas").filter((link) => link.topic_id === "topic-ai-agents");
+    const hero = rows("ideas").find((idea) => idea.id === first!.idea_id)!;
+    const evidence = Object.entries(hero.evidence_annotations as Record<string, { stance: string }>);
+    expect(evidence.map(([, a]) => a.stance).sort()).toEqual(["challenges", "supports"]);
+    const filed = rows("topic_papers").filter((l) => l.topic_id === "topic-ai-agents").map((l) => l.paper_id);
+    for (const [paperId] of evidence) expect(filed).toContain(paperId);
+  });
+
+  it("claims no more support than it holds", () => {
+    // Nothing here has two independent tests of its claim, so nothing is past Developing.
+    for (const idea of rows("ideas")) expect(["Seed", "Developing"]).toContain(idea.stage);
+  });
+
+  it("quotes figures and locators exactly as checked", () => {
+    const figure = /\d|\bhalf\b|\bquarter|three in four/i;
+    const prose = [
+      ...rows("notes")
+        .filter((note) => list(note, "linked_entity_ids").some((id) => id.startsWith("paper-")))
+        .flatMap((note) => String(note.markdown_body).split("\n")),
+      ...rows("ideas").flatMap((idea) =>
+        Object.values((idea.evidence_annotations ?? {}) as Record<string, { rationale: string }>)
+          .map((a) => a.rationale)),
+    ];
+    expect(prose.filter((line) => figure.test(line))).toEqual(fixture.statements.map((s) => s.text));
+    const sources = fixture.statements.flatMap((statement) => statement.checked_against ?? []);
+    expect(sources.filter((source) => !source.startsWith("https://"))).toEqual([]);
   });
 });

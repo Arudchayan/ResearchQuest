@@ -9,8 +9,8 @@ import type { Task } from "../../types/database";
 vi.mock("../../lib/taskChecklistAvailability", () => ({ taskChecklistAvailable: vi.fn(async () => false) }));
 vi.mock("../../lib/supabase", async () => ({ supabase: (await import("../mocks/supabase")).mockSupabaseClient, isDemoMode: false }));
 
-const { updateTaskMock, existing } = vi.hoisted(() => ({
-  updateTaskMock: vi.fn(async (_id: string, _updates: Partial<Task>) => true),
+const { saveMock, existing } = vi.hoisted(() => ({
+  saveMock: vi.fn(async (_task: Task, _updates: Partial<Task>) => "saved"),
   existing: {
     id: "task-1", user_id: "user-1", title: "Write report", priority: "medium", due_date: "2026-05-15",
     completed: false, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
@@ -19,8 +19,8 @@ const { updateTaskMock, existing } = vi.hoisted(() => ({
 
 vi.mock("../../hooks/useTasks", () => ({
   useTasks: () => ({
-    tasks: [existing], loading: false, createTask: vi.fn(), updateTask: updateTaskMock,
-    saveChecklistEdit: vi.fn(), completeTask: vi.fn(), deleteTask: vi.fn(), restoreTask: vi.fn(),
+    tasks: [existing], loading: false, createTask: vi.fn(), updateTask: vi.fn(),
+    saveTaskEdit: saveMock, completeTask: vi.fn(), deleteTask: vi.fn(), restoreTask: vi.fn(),
   }),
 }));
 
@@ -50,8 +50,8 @@ describe("TaskManager due date shortcuts", () => {
     expect(due).toHaveValue("");
 
     fireEvent.submit(document.querySelector("form")!);
-    await vi.waitFor(() => expect(updateTaskMock).toHaveBeenCalled());
-    expect(updateTaskMock.mock.calls[0]![1]).toMatchObject({ due_date: null });
+    await vi.waitFor(() => expect(saveMock).toHaveBeenCalled());
+    expect(saveMock.mock.calls[0]![1]).toMatchObject({ due_date: null });
   });
 
   it.each([[14, "2026-05-15"], [15, "2026-05-18"], [16, "2026-05-18"], [17, "2026-05-18"]])(

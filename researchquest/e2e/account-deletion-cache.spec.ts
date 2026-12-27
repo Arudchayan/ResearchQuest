@@ -4,17 +4,18 @@ import ts from "typescript";
 
 const origin = "http://localhost:4188";
 const modulePath = "/idbCache.js";
-const source = ts.transpileModule(readFileSync("src/lib/idbCache.ts", "utf8"), {
+const compile = (name: string) => ts.transpileModule(readFileSync(`src/lib/${name}.ts`, "utf8"), {
   compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext },
 }).outputText;
+const modules = new Map([[modulePath, compile("idbCache")], ["/accountState", compile("accountState")]]);
 
 test("deleted account cannot be recached by a late tab or a reopened tab", async ({ context }) => {
   // Intercept the fixture origin entirely. This test has no backend or live account.
   await context.route(`${origin}/**`, async (route) => {
-    const module = new URL(route.request().url()).pathname === modulePath;
+    const module = modules.get(new URL(route.request().url()).pathname);
     await route.fulfill({
       contentType: module ? "application/javascript" : "text/html",
-      body: module ? source : "<!doctype html><title>Account cache fixture</title>",
+      body: module ?? "<!doctype html><title>Account cache fixture</title>",
     });
   });
   // Simulate a tab that misses the broadcast; shared IndexedDB must enforce deletion.

@@ -1,3 +1,4 @@
+import { onAccountChange } from "./accountState";
 /**
  * Read-through list cache (IndexedDB with in-memory fallback).
  *
@@ -563,3 +564,5 @@ export function clearAllStaleKeys(): void {
   if (staleSnapshot.length === 0) return;
   emitStaleChange([]);
 }
+
+onAccountChange(clearAllStaleKeys);

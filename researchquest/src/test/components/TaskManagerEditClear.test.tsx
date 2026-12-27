@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskManager } from "../../components/tasks/TaskManager";
 import { useAppStore } from "../../store/appStore";
@@ -10,11 +10,10 @@ const { checklistProbe } = vi.hoisted(() => ({ checklistProbe: vi.fn(async (_own
 vi.mock("../../lib/taskChecklistAvailability", () => ({ taskChecklistAvailable: checklistProbe }));
 vi.mock("../../lib/supabase", async () => ({ supabase: (await import("../mocks/supabase")).mockSupabaseClient, isDemoMode: false }));
 
-const { taskState, createTaskMock, updateTaskMock, saveChecklistMock } = vi.hoisted(() => ({
+const { taskState, createTaskMock, saveMock } = vi.hoisted(() => ({
   taskState: { tasks: [] as Task[] },
   createTaskMock: vi.fn(async (input: Partial<Task>) => ({ id: "created-1", ...input })),
-  updateTaskMock: vi.fn(async (_id: string, _updates: Partial<Task>) => true),
-  saveChecklistMock: vi.fn(async (_task: Task, _updates: Partial<Task>) => "conflict"),
+  saveMock: vi.fn(async (_task: Task, _updates: Partial<Task>) => "saved"),
 }));
 
 vi.mock("../../hooks/useTasks", () => ({
@@ -22,8 +21,8 @@ vi.mock("../../hooks/useTasks", () => ({
     tasks: taskState.tasks,
     loading: false,
     createTask: createTaskMock,
-    updateTask: updateTaskMock,
-    saveChecklistEdit: saveChecklistMock,
+    updateTask: vi.fn(),
+    saveTaskEdit: saveMock,
     completeTask: vi.fn(async () => true),
     deleteTask: vi.fn(async () => true),
     restoreTask: vi.fn(async () => null),
@@ -97,9 +96,9 @@ describe("TaskManager edit-clear", () => {
     });
     submitDialogForm();
 
-    expect(updateTaskMock).toHaveBeenCalledTimes(1);
-    expect(updateTaskMock).toHaveBeenCalledWith(
-      "task-1",
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(saveMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "task-1" }),
       expect.objectContaining({ description: null, due_date: null }),
     );
   });
@@ -113,8 +112,8 @@ describe("TaskManager edit-clear", () => {
     expect(await screen.findByLabelText("Due Date")).toHaveValue(shownDate);
     submitDialogForm();
 
-    expect(updateTaskMock).toHaveBeenCalledTimes(1);
-    expect(updateTaskMock.mock.calls[0]?.[1]).not.toHaveProperty("due_date");
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(saveMock.mock.calls[0]?.[1]).not.toHaveProperty("due_date");
   });
 
   it("sends a deliberately changed deadline", async () => {
@@ -123,7 +122,7 @@ describe("TaskManager edit-clear", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.change(await screen.findByLabelText("Due Date"), { target: { value: "2026-05-03" } });
     submitDialogForm();
-    expect(updateTaskMock).toHaveBeenCalledWith("task-1", expect.objectContaining({ due_date: "2026-05-03" }));
+    expect(saveMock).toHaveBeenCalledWith(expect.objectContaining({ id: "task-1" }), expect.objectContaining({ due_date: "2026-05-03" }));
   });
 
 const UUID_A = "11111111-1111-4111-8111-111111111111";
@@ -140,8 +139,8 @@ const UUID_B = "22222222-2222-4222-8222-222222222222";
 
     fireEvent.change(projectSelect, { target: { value: "" } });
     submitDialogForm();
-    expect(updateTaskMock).toHaveBeenCalledWith(
-      "task-1",
+    expect(saveMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "task-1" }),
       expect.objectContaining({ project_id: null }),
     );
     unmount();
@@ -155,8 +154,8 @@ const UUID_B = "22222222-2222-4222-8222-222222222222";
       target: { value: UUID_B },
     });
     submitDialogForm();
-    expect(updateTaskMock).toHaveBeenCalledWith(
-      "task-1",
+    expect(saveMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "task-1" }),
       expect.objectContaining({ project_id: UUID_B }),
     );
   });
@@ -176,13 +175,13 @@ const UUID_B = "22222222-2222-4222-8222-222222222222";
     expect(await screen.findByText("Invalid project ID.")).toBeInTheDocument();
     expect(select).toHaveAttribute("aria-invalid", "true");
     expect(select).toHaveAccessibleDescription("Invalid project ID.");
-    expect(updateTaskMock).not.toHaveBeenCalled();
+    expect(saveMock).not.toHaveBeenCalled();
 
     fireEvent.change(select, { target: { value: "" } });
     expect(select).not.toHaveAttribute("aria-invalid");
     submitDialogForm();
-    expect(updateTaskMock).toHaveBeenCalledWith(
-      "task-1",
+    expect(saveMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "task-1" }),
       expect.objectContaining({
         title: "Write report",
         description: "Draft v1",
@@ -220,26 +219,35 @@ const UUID_B = "22222222-2222-4222-8222-222222222222";
     expect(screen.queryByText("Subtasks", { selector: "legend" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New title" } });
     submitDialogForm();
-    expect(updateTaskMock).toHaveBeenCalledWith("task-1", expect.objectContaining({ title: "New title" }));
-    expect(updateTaskMock.mock.calls[0]?.[1]).not.toHaveProperty("subtasks");
-    expect(saveChecklistMock).not.toHaveBeenCalled();
+    expect(saveMock).toHaveBeenCalledWith(expect.objectContaining({ id: "task-1" }), expect.objectContaining({ title: "New title" }));
+    expect(saveMock.mock.calls[0]?.[1]).not.toHaveProperty("subtasks");
   });
 
-  it("keeps a stale checklist edit in the dialog instead of claiming it saved", async () => {
+  it("saves a checklist edit against the task as it was opened", async () => {
     const original = fakeTask({ due_date: "2026-05-01T15:30:00+00:00", subtasks: [{ id: "step", title: "Old", done: false }] });
     resetApp([original]);
     render(<TaskManager />);
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    const title = await screen.findByRole("textbox", { name: "Subtask 1 title" });
+    fireEvent.change(await screen.findByRole("textbox", { name: "Subtask 1 title" }), { target: { value: "My edit" } });
+    act(() => useAppStore.setState({ tasks: [{ ...original, subtasks: [{ id: "step", title: "Theirs", done: true }] }] }));
+    submitDialogForm();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(saveMock).toHaveBeenCalledWith(original, expect.objectContaining({
+      subtasks: [{ id: "step", title: "My edit", done: false }],
+    }));
+    expect(saveMock.mock.calls[0]?.[1]).not.toHaveProperty("due_date");
+  });
+
+  it("keeps the edit in the dialog when the task was deleted elsewhere", async () => {
+    resetApp([fakeTask()]);
+    saveMock.mockResolvedValueOnce("missing");
+    render(<TaskManager />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const title = await screen.findByLabelText("Title");
     fireEvent.change(title, { target: { value: "My unsaved edit" } });
     submitDialogForm();
-    expect(await screen.findByText(/Another tab changed or deleted/)).toBeInTheDocument();
+    expect(await screen.findByText(/was deleted on another tab or device/)).toBeInTheDocument();
     expect(title).toHaveValue("My unsaved edit");
-    expect(saveChecklistMock).toHaveBeenCalledWith(original, expect.objectContaining({
-      subtasks: [{ id: "step", title: "My unsaved edit", done: false }],
-    }));
-    expect(saveChecklistMock.mock.calls[0]?.[1]).not.toHaveProperty("due_date");
-    expect(updateTaskMock).not.toHaveBeenCalled();
   });
 
   it("hides the project filter when no project ids are in use", () => {

@@ -122,7 +122,7 @@ for (const theme of AXE_THEMES) {
 }
 
 test.describe("reduced motion", () => {
-  test.use({ reducedMotion: "reduce" });
+  test.use({ contextOptions: { reducedMotion: "reduce" } });
 
   test.beforeEach(async ({ context }) => {
     await enableDemoMode(context);

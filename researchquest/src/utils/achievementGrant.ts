@@ -2,6 +2,7 @@ import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import { useAppStore } from "../store/appStore";
 import { logger } from "./logger";
+import { onAccountChange } from "../lib/accountState";
 
 /**
  * Client side of the server-evaluated `grant_achievements` RPC. The client
@@ -80,6 +81,13 @@ export function onAchievementsGranted(
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
+
+onAccountChange(() => {
+  clearTimeout(pending?.timer);
+  pending?.resolve([]);
+  pending = null;
+  inFlight = null;
+});
 
 export function resetAchievementGrantForTests(): void {
   clearTimeout(pending?.timer);

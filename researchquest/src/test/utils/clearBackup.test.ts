@@ -36,7 +36,7 @@ beforeEach(() => {
     upsert: (records: { id: string }[], options: { ignoreDuplicates: boolean; count?: "exact" }) => {
       writes.push(table);
       const target = destination.get(table) ?? new Map();
-      if (table === "topic_quests" && !destination.get("topics")?.has("topic")) throw new Error("missing parent");
+      if (table === "topic_quests" && !destination.get("topics")?.size) throw new Error("missing parent");
       let affected = 0;
       for (const record of records) {
         if (options.ignoreDuplicates && target.has(record.id)) continue;
@@ -76,7 +76,10 @@ describe("backup before clear", () => {
       },
     });
     expect(writes).toEqual(["topics", "notes", "topic_quests"]);
-    expect(destination.get("topic_quests")?.get("quest")).toEqual({ ...quest, user_id: "destination" });
+    const [topicId] = destination.get("topics")!.keys();
+    expect([...destination.get("topic_quests")!.values()]).toEqual([
+      { ...quest, id: expect.any(String), topic_id: topicId, user_id: "destination" },
+    ]);
     expect(await importData(file, "destination")).toEqual({
       success: true, imported: 0, skipped: 4,
       tables: {

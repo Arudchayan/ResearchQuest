@@ -55,6 +55,7 @@ import { requestAddPaper } from "../../lib/paperShareTarget";
 import { highlightMatch } from "../../utils/highlight";
 import "./CommandPalette.css";
 import { displayAuthor } from "../../utils/authorName";
+import { onAccountChange } from "../../lib/accountState";
 
 type SearchEntryType = GlobalSearchRow["entity_type"];
 
@@ -137,6 +138,7 @@ const paletteFilter: typeof defaultFilter = (value, search, keywords) =>
 
 /** One palette create at a time, even across closing and reopening the palette. */
 let createInFlight = false;
+onAccountChange(() => { createInFlight = false; });
 const GLOBAL_SEARCH_DEBOUNCE_MS = 250;
 const navigationItems = [...planItems, ...libraryItems];
 const searchIcons = {

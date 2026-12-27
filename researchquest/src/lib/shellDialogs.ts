@@ -1,5 +1,5 @@
 /** Dialogs the shell owns, so any part of the app can open one without mounting its own copy. */
-export type ShellDialog = "profile" | "data" | "api" | "demo-exit";
+export type ShellDialog = "profile" | "data" | "api" | "demo-exit" | "sign-out";
 
 const EVENT = "rq-open-dialog";
 

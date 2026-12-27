@@ -1,9 +1,11 @@
 import { DEMO_USER_ID } from "../lib/demo";
+import { jsonbBytes } from "./jsonbBytes";
 
 // Older importers check appName, but ignore unknown fields and version bumps.
 // This distinct marker makes a project-bearing file fail closed in those builds.
 export const PROJECT_BACKUP_APP = "ResearchQuest Projects Backup";
 export const PROJECT_BACKUP_VERSION = "1.0";
+/** What the restore function takes in one call. */
 const PROJECT_RESTORE_ROWS = 5000;
 const PROJECT_RESTORE_BYTES = 5 * 1024 * 1024;
 type ProjectBackupRow = Record<string, unknown> & { id: string; user_id: string };
@@ -42,13 +44,6 @@ export function parseProjectBackupPair(
   const { researchProjects, researchMilestones } = value;
   if (!owner || !Array.isArray(researchProjects) || !Array.isArray(researchMilestones)) {
     throw new Error("The project backup must include both Projects and Milestones and a source account.");
-  }
-  const encoded = JSON.stringify([researchProjects, researchMilestones]);
-  // jsonb text adds space after structural delimiters. Counting them inside
-  // strings too slightly overestimates, so we refuse rather than import parts.
-  if (researchProjects.length + researchMilestones.length > PROJECT_RESTORE_ROWS
-    || new TextEncoder().encode(encoded).length + (encoded.match(/[:,]/g)?.length ?? 0) > PROJECT_RESTORE_BYTES) {
-    throw new Error("Projects and milestones exceed the restore limit. Nothing was imported.");
   }
   const ids = new Set<string>();
   const projectRows: ProjectBackupRow[] = [];
@@ -91,4 +86,42 @@ export function readProjectBackupFile(value: Record<string, unknown>): ResearchP
     throw new Error("This file adds project data without a supported project backup format.");
   }
   return null;
+}
+
+/**
+ * As few parts as the restore function's limits allow. A milestone travels with
+ * its project, which is named again (and skipped) if its milestones need more
+ * than one part.
+ */
+export function splitProjectPair({ sourceOwner, researchProjects, researchMilestones }: ResearchProjectBackupPair): ResearchProjectBackupPair[] {
+  const start = (): ResearchProjectBackupPair => ({ sourceOwner, researchProjects: [], researchMilestones: [] });
+  const parts = [start()];
+  let bytes = 0;
+  const milestonesOf = new Map<string | null, typeof researchMilestones>();
+  for (const milestone of researchMilestones) {
+    const siblings = milestonesOf.get(milestone.project_id) ?? [];
+    milestonesOf.set(milestone.project_id, siblings);
+    siblings.push(milestone);
+  }
+  for (const project of [...researchProjects, null]) {
+    for (const milestone of [null, ...(milestonesOf.get(project?.id ?? null) ?? [])]) {
+      const size = (row: object | null) => (row ? jsonbBytes(row) + 2 : 0);
+      let part = parts[parts.length - 1]!;
+      const rows = part.researchProjects.length + part.researchMilestones.length;
+      if (rows > 0 && (rows + 2 > PROJECT_RESTORE_ROWS || bytes + size(project) + size(milestone) + 4 > PROJECT_RESTORE_BYTES)) {
+        part = start();
+        parts.push(part);
+        bytes = 0;
+      }
+      if (project && !part.researchProjects.includes(project)) {
+        part.researchProjects.push(project);
+        bytes += size(project);
+      }
+      if (milestone) {
+        part.researchMilestones.push(milestone);
+        bytes += size(milestone);
+      }
+    }
+  }
+  return parts;
 }

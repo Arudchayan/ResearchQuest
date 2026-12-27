@@ -19,7 +19,7 @@ vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: vi.fn() } }));
 vi.mock("../../hooks/useTasks", () => ({
   useTasks: () => ({
     tasks: taskState.tasks, loading: false, updateTask,
-    createTask: vi.fn(), completeTask: vi.fn(), deleteTask: vi.fn(), restoreTask: vi.fn(), saveChecklistEdit: vi.fn(),
+    createTask: vi.fn(), completeTask: vi.fn(), deleteTask: vi.fn(), restoreTask: vi.fn(), saveTaskEdit: vi.fn(),
   }),
 }));
 

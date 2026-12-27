@@ -19,10 +19,10 @@
     "clean": "rimraf node_modules .pnpm-store && pnpm store prune",
     "test": "vitest",
     "test:ui": "vitest --ui",
-    "test:run": "vitest run --pool forks --maxWorkers=2 --silent",
+    "test:run": "vitest run --silent",
     "test:build": "vitest run --config vitest.build.config.ts",
     "test:coverage": "vitest run --coverage",
-    "test:coverage:threshold": "vitest run --coverage",
+    "test:faults": "node scripts/fault-check.mjs",
     "test:e2e": "playwright test",
     "test:e2e:axe": "playwright test e2e/axe-views.spec.ts e2e/axe-interactions.spec.ts",
     "test:e2e:matrix:preview": "playwright test -c playwright.matrix.config.ts",
@@ -46,6 +46,9 @@
     "check:openapi-drift": "deno run --no-lock --allow-read ../supabase/functions/api/check_openapi_drift.ts",
     "test:e2e:ui": "playwright test --ui",
     "test:first-run": "playwright test -c playwright.first-run.config.ts",
+    "typecheck": "tsc -b && tsc -p tsconfig.e2e.json",
+    "check:ratchets": "node scripts/check-ratchets.mjs",
+    "check": "pnpm run lint && pnpm run typecheck && pnpm run check:ratchets && pnpm run check:design-tokens && pnpm run test:run",
     "typecheck:strict": "tsc -p tsconfig.strict.json --noEmit"
   },
   "dependencies": {

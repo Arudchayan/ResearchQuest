@@ -375,3 +375,20 @@ Deno.test("fetch-paper: a DOI unknown to Crossref is read from DataCite", async 
     new Response("", { status: new URL(url).hostname === "api.crossref.org" ? 404 : 500 }));
   await assertError(await down.send({ doi }), 503, "PROVIDER_UNAVAILABLE");
 });
+
+Deno.test("fetch-paper: titles keep a less-than sign, reinstatement lifts a retraction", async () => {
+  const base = { DOI: "10.1234/a", title: ["<i>Testing</i> whether x<y holds"] };
+  const update = (type: string, year: number) =>
+    ({ DOI: `10.1234/${type}`, type, updated: { "date-parts": [[year]] } });
+  const restored = await lookup({
+    ...base,
+    "updated-by": [update("retraction", 2020), update("reinstatement", 2021)],
+    issued: { "date-parts": [[2019, 4]] },
+  });
+  strictEqual(restored.title, "Testing whether x<y holds");
+  strictEqual(restored.notices, undefined);
+  strictEqual(restored.publicationDate, 2019);
+  strictEqual(restored.publicationDateText, "2019-04");
+  const partial = await lookup({ ...base, "updated-by": [update("partial_retraction", 2020)] });
+  strictEqual(partial.notices[0].type, "partial-retraction");
+});

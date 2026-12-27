@@ -21,7 +21,7 @@ vi.mock("../../hooks/useTasks", async () => {
       loading: false,
       createTask: vi.fn(),
       updateTask: vi.fn(),
-      saveChecklistEdit: vi.fn(),
+      saveTaskEdit: vi.fn(),
       completeTask: (id: string) => write((all) => all.map((t) => t.id === id ? { ...t, completed: !t.completed } : t)),
       deleteTask: (id: string) => write((all) => all.filter((t) => t.id !== id)),
       restoreTask: vi.fn(),

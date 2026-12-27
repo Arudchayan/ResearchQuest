@@ -6,7 +6,7 @@
 export const DEMO_USER_ID = "demo-user-0001";
 
 export const DEMO_FIRST_RUN_TOPIC_ID = "topic-ai-agents";
-/** Entering the demo opens this topic: three papers, a note and an idea to look around in. */
+/** Entering the demo opens this topic: papers, notes and an idea with evidence on both sides. */
 export const DEMO_FIRST_RUN_PATH = `/topics/${DEMO_FIRST_RUN_TOPIC_ID}`;
 
 export const DEMO_TABLES_STORAGE_KEY = "rq_demo_tables_v1";

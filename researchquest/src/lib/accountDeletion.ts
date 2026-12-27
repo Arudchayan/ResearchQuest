@@ -2,7 +2,7 @@ import { parkedFocusTimerKey } from "../components/focus/focusUtils";
 import { demo, DEMO_FIRST_RUN_PATH } from "./demo";
 import { forgetDeletedAccountCache } from "./idbCache";
 import { supabase } from "./supabase";
-import { removeAllNoteDrafts } from "../utils/noteDraft";
+import { removeUnsavedText } from "./unsavedText";
 import { saveTaskView } from "../components/tasks/taskView";
 
 export const accountDeletionEnabled = import.meta.env.VITE_ENABLE_ACCOUNT_DELETION === "true";
@@ -52,7 +52,7 @@ export async function deleteOwnAccount(
   // meanwhile. Last, so an editor closing on sign-out cannot leave one behind.
   const results = await Promise.allSettled([purge, logout().finally(() => {
     saveTaskView(userId, null);
-    removeAllNoteDrafts(userId);
+    removeUnsavedText(userId);
     window.localStorage.removeItem(parkedFocusTimerKey(userId));
   })]);
   return { localCleanupFailed: results.some(({ status }) => status === "rejected") };

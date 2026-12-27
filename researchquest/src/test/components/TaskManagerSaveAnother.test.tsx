@@ -12,7 +12,7 @@ const { createTaskMock } = vi.hoisted(() => ({ createTaskMock: vi.fn() }));
 vi.mock("../../hooks/useTasks", () => ({
   useTasks: () => ({
     tasks: [], loading: false, createTask: createTaskMock, updateTask: vi.fn(),
-    saveChecklistEdit: vi.fn(), completeTask: vi.fn(), deleteTask: vi.fn(), restoreTask: vi.fn(),
+    saveTaskEdit: vi.fn(), completeTask: vi.fn(), deleteTask: vi.fn(), restoreTask: vi.fn(),
   }),
 }));
 

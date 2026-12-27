@@ -35,6 +35,7 @@ import { useNotes } from "../../hooks/useNotes";
 import { useTasks } from "../../hooks/useTasks";
 import { useIdeaTaskPromotion } from "../../hooks/useIdeaTaskPromotion";
 import { useIdeas } from "../../hooks/useIdeas";
+import { isHeldBack } from "../../lib/rowSaves";
 import { IDEA_STAGES } from "../ideas/ideaStages";
 import { IdeaEvidenceSection } from "../ideas/IdeaEvidenceSection";
 import { IdeaActivitySection } from "../ideas/IdeaActivitySection";
@@ -58,6 +59,8 @@ import {
   dropIdeaEdit,
   heldIdeaEdit,
   holdIdeaEdit,
+  ideaColumns,
+  ideaEditBase,
   ideaEditKey,
   mergeIdeaEdit,
   openIdeaEditor,
@@ -68,11 +71,7 @@ const DeepResearchPanel = lazy(() => import("../research/DeepResearchPanel"));
 
 interface IdeaDetailViewProps {
   idea: Idea;
-  onUpdate: (
-    ideaId: string,
-    updates: Partial<Idea>,
-    oldStage?: IdeaStage,
-  ) => Promise<boolean>;
+  onUpdate: ReturnType<typeof useIdeas>["updateIdea"];
   onDelete?: (ideaId: string) => Promise<boolean>;
 }
 
@@ -147,7 +146,7 @@ export function IdeaDetailView({
     // Edits left unsaved come back, also when a failed save rolls the row back.
     const held = heldIdeaEdit(editKey);
     const edit = held ? mergeIdeaEdit(held, stored) : stored;
-    if (held && !savingRef.current) holdIdeaEdit(editKey, { edit, base: stored });
+    if (held && !savingRef.current) holdIdeaEdit(editKey, { edit, base: ideaEditBase(held, edit, stored) });
     fill(edit);
     setIsEditing(Boolean(held));
     if (!held) setSaveError("");
@@ -197,17 +196,15 @@ export function IdeaDetailView({
     // While saving, the row already shows the new values.
     if (!isEditing || savingRef.current) return;
     if (Object.keys(changes()).length === 0) return dropIdeaEdit(editKey);
-    holdIdeaEdit(editKey, {
-      base: stored,
-      edit: {
-        title: editedTitle,
-        description: editedDescription,
-        stage: editedStage,
-        success: editedSuccess,
-        falsification: editedFalsification,
-        reviewDate: editedReviewDate,
-      },
-    });
+    const edit = {
+      title: editedTitle,
+      description: editedDescription,
+      stage: editedStage,
+      success: editedSuccess,
+      falsification: editedFalsification,
+      reviewDate: editedReviewDate,
+    };
+    holdIdeaEdit(editKey, { base: ideaEditBase(heldIdeaEdit(editKey), edit, stored), edit });
   });
 
   const handleSave = async (): Promise<boolean> => {
@@ -248,24 +245,27 @@ export function IdeaDetailView({
     setSaving(true);
     setSaveError("");
     savingRef.current = true;
-    const success = await onUpdate(idea.id, updates, idea.stage);
+    const base = ideaColumns(heldIdeaEdit(editKey)?.base ?? stored);
+    const success = await onUpdate(idea.id, updates, idea.stage, base);
     savingRef.current = false;
     setSaving(false);
 
-    if (success) {
+    // An edit that clashed or has to wait is kept, and the notice above the page says so.
+    const held = isHeldBack("ideas", idea.id);
+    if (success || held) {
       const stageChanged = updates.stage && updates.stage !== idea.stage;
       const hasContentUpdates = Object.keys(updates).some(
         (key) => key !== "stage",
       );
       dropIdeaEdit(editKey);
       setIsEditing(false);
-      if (hasContentUpdates || !stageChanged) {
+      if (!held && (hasContentUpdates || !stageChanged)) {
         toast.success("Idea updated successfully");
       }
     } else {
       setSaveError("Unable to save changes. Please try again.");
     }
-    return success;
+    return success || held;
   };
 
   const handleToggleArchive = async () => {
@@ -278,7 +278,7 @@ export function IdeaDetailView({
         { archived_at: archived ? null : new Date().toISOString() },
         idea.stage,
       );
-      if (ok) {
+      if (ok && !isHeldBack("ideas", idea.id)) {
         toast.success(
           archived
             ? `Idea restored to ${idea.stage}`

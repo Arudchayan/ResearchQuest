@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { usePaperLinkedNote } from "../../hooks/usePaperLinkedNote";
+import type { usePapers } from "../../hooks/usePapers";
 import type { CrossrefPaper, Paper, ReadingStatus } from "../../types/database";
 import { displayAuthors } from "../../utils/authorName";
 import { exportPapers } from "../../utils/paperExport";
@@ -25,7 +26,7 @@ import { usePaperRefresh } from "./usePaperRefresh";
 export interface PaperInspectorProps {
   paper: Paper;
   onClose: () => void;
-  onUpdate: (paperId: string, updates: Partial<Paper>) => Promise<boolean>;
+  onUpdate: ReturnType<typeof usePapers>["updatePaper"];
   onDelete: (paper: Paper) => Promise<void>;
   /** Looks a DOI up at the provider; offers "Refresh from DOI" when given. */
   onLookupDoi?: ((doi: string) => Promise<CrossrefPaper | null>) | undefined;

@@ -41,13 +41,24 @@ describe("demoSupabase", () => {
     expect(data?.[0].markdown_body).toBeDefined();
   });
 
+  it("says which registry it checked when a DOI is unknown", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 404 })));
+    const { data } = await demoSupabase.functions.invoke("fetch-paper", { body: { doi: "10.5281/zenodo.1" } });
+    vi.unstubAllGlobals();
+
+    expect((data as { error: { code: string; message: string } }).error).toEqual({
+      code: "NOT_IN_DEMO",
+      message: expect.stringContaining("checks no other registry"),
+    });
+  });
+
   it("counts papers with head queries", async () => {
     const { count, data } = await demoSupabase
       .from("papers")
       .select("id", { count: "exact", head: true })
       .eq("user_id", DEMO_USER_ID);
 
-    expect(count).toBe(13);
+    expect(count).toBe(14);
     expect(data).toHaveLength(0);
   });
 
@@ -60,8 +71,8 @@ describe("demoSupabase", () => {
       .maybeSingle();
 
     expect(data?.id).toBe("topic-ai-agents");
-    expect(data?.topic_notes?.[0]?.count).toBe(1);
-    expect(data?.topic_papers?.[0]?.count).toBe(3);
+    expect(data?.topic_notes?.[0]?.count).toBe(4);
+    expect(data?.topic_papers?.[0]?.count).toBe(4);
     expect(data?.topic_ideas?.[0]?.count).toBe(2);
   });
 
@@ -344,11 +355,11 @@ describe("demoSupabase", () => {
         body: { query: "transformer", rows: 1, ...body },
       })).data;
 
-    const first = await search({ fromYear: 2018, toYear: 2022 });
+    const first = await search({ fromYear: 2018, toYear: 2023 });
     expect(first?.data).toMatchObject([{ publicationDate: 2020 }]);
     expect(first?.nextOffset).toBe(1);
-    const second = await search({ fromYear: 2018, toYear: 2022, offset: 1 });
-    expect(second?.data).toMatchObject([{ publicationDate: 2022 }]);
+    const second = await search({ fromYear: 2018, toYear: 2023, offset: 1 });
+    expect(second?.data).toMatchObject([{ publicationDate: 2023 }]);
     expect(second?.nextOffset).toBeNull();
   });
 

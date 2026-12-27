@@ -14,7 +14,7 @@ const { taskState } = vi.hoisted(() => ({ taskState: { tasks: [] as Task[] } }))
 vi.mock("../../hooks/useTasks", () => ({
   useTasks: () => ({
     tasks: taskState.tasks, loading: false, updateTask: vi.fn(),
-    createTask: vi.fn(), completeTask: vi.fn(), deleteTask: vi.fn(), restoreTask: vi.fn(), saveChecklistEdit: vi.fn(),
+    createTask: vi.fn(), completeTask: vi.fn(), deleteTask: vi.fn(), restoreTask: vi.fn(), saveTaskEdit: vi.fn(),
   }),
 }));
 

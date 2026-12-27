@@ -22,6 +22,7 @@ import {
   DEMO_USERNAME,
   type Row as DemoRow,
 } from "./demoData";
+import { isUntouchedPreviousSeed } from "./demoSeedUpgrade";
 import { doisMatch, normalizeDoi } from "../utils/paperUtils";
 import { lookupDoiFromCrossref } from "../utils/doiLookup";
 import { PaperLookupError } from "../utils/paperLookupError";
@@ -136,6 +137,11 @@ function readPersistedTables(onlyIfChanged = false): Record<TableName, Row[]> | 
       lastDemoSnapshot = raw;
       // Leaving also removes the preserved original, so Exit demo must still ask.
       setStorageStatus({ modified: true, recovered: ["workspace"] });
+      return null;
+    }
+    // A visitor who changed nothing gets the current sample library.
+    if (isUntouchedPreviousSeed(record as Record<string, Row[]>)) {
+      localStorage.removeItem(DEMO_TABLES_STORAGE_KEY);
       return null;
     }
     // Validate each collection on its own so one bad table cannot discard the rest.
@@ -589,6 +595,13 @@ function parseOrGroups(filters: string): Array<
   });
 }
 
+/**
+ * The time of an update, always later than the last one: a save names the
+ * revision it was made against, so two updates must never share one.
+ */
+const nextRevision = (row: Row) =>
+  new Date(Math.max(Date.now(), (Date.parse(String(row.updated_at)) || 0) + 1)).toISOString();
+
 class DemoQuery {
   private tableName: TableName;
   private operation: "read" | "insert" | "upsert" | "update" | "delete" = "read";
@@ -889,7 +902,7 @@ class DemoQuery {
         const now = new Date().toISOString();
         if (existing) {
           // Columns left out of the payload keep their stored values.
-          const row: Row = { ...existing, ...JSON.parse(JSON.stringify(input)), updated_at: now };
+          const row: Row = { ...existing, ...JSON.parse(JSON.stringify(input)), updated_at: nextRevision(existing) };
           next[next.indexOf(existing)] = row;
           inserted.push(row);
           events.push({ eventType: "UPDATE", new: row, old: existing });
@@ -903,7 +916,7 @@ class DemoQuery {
           created_at: input.created_at ?? now,
           // Like the database: only the UPDATE trigger stamps updated_at, so an
           // inserted row (for example a backup restore) keeps the value it carries.
-          updated_at: existing ? now : typeof input.updated_at === "string" ? input.updated_at : now,
+          updated_at: typeof input.updated_at === "string" ? input.updated_at : now,
         };
         if (next.some((other) => other.id === row.id || (pair && other.user_id === row.user_id
           && other[pair[0]] === row[pair[0]] && other[pair[1]] === row[pair[1]]))) {
@@ -937,9 +950,7 @@ class DemoQuery {
       const events: Parameters<ChannelSubscription["callback"]>[0][] = [];
       for (const row of matching) {
         const previous = { ...row };
-        const last = typeof row.updated_at === "string" ? Date.parse(row.updated_at) : NaN;
-        const now = new Date((this.tableName === "tasks" || this.tableName === "ideas") && Number.isFinite(last)
-          ? Math.max(Date.now(), last + 1) : Date.now()).toISOString();
+        const now = nextRevision(row);
         Object.entries(this.updatePatch).forEach(([column, value]) => {
           if (value !== undefined) row[column] = value;
         });
@@ -1051,8 +1062,8 @@ const demoFunctions = {
     const body = (options?.body ?? {}) as Record<string, unknown>;
 
     if (functionName === "fetch-paper") {
-      // The demo's offline catalogue is its own arXiv records, so a lookup
-      // can never disagree with the library.
+      // Search and arXiv DOIs are answered from the library's own arXiv records,
+      // so they cannot disagree with it. Other DOIs are asked of Crossref.
       const catalogue = buildDemoTables()["papers"]!.flatMap((paper) => {
         const doi = String(paper["doi"]);
         if (!doi.startsWith("10.48550/")) return [];
@@ -1090,9 +1101,13 @@ const demoFunctions = {
           };
         }
         if (!paper) {
+          // Not NOT_FOUND: DataCite, which the deployed lookup also asks, was not.
           return {
             data: {
-              error: { code: "NOT_FOUND", message: "Paper not found" },
+              error: {
+                code: "NOT_IN_DEMO",
+                message: "Crossref has no record of this DOI, and the demo checks no other registry. Add the paper by hand.",
+              },
             },
             error: null,
           };
@@ -1146,7 +1161,7 @@ const demoFunctions = {
       const toYear = Number(body.toYear) || null;
       const offset = Number(body.offset) || 0;
       // Real records come from the demo library so that saving one keeps every
-      // author; excerpts and citation counts are not invented for them.
+      // author; abstracts and citation counts are not invented for them.
       const library = buildDemoTables()["papers"]!;
       const real = (sourceKey: string, id: string) => {
         const paper = library.find((row) => row["id"] === id)!;
@@ -1158,7 +1173,7 @@ const demoFunctions = {
           citationCount: null,
           authors: authors.slice(0, 3),
           allAuthors: authors,
-          abstract: "Simulated demo excerpt, not the authors' abstract.",
+          abstract: null,
           doi: String(paper["doi"]).toLowerCase(),
         };
       };
@@ -1614,7 +1629,7 @@ export const demoSupabase = {
             archived_at: has("archived_at") ? (details.archived_at || null) : (existing.archived_at ?? null),
             evidence_annotations: annotationsFor(has("evidence_annotations") ? details.evidence_annotations : existing.evidence_annotations),
             stage_history: stageHistory.slice(-100),
-            updated_at: new Date(Math.max(Date.now(), (Date.parse(String(existing.updated_at)) || 0) + 1)).toISOString(),
+            updated_at: nextRevision(existing),
           });
           emitTable("ideas", { eventType: "UPDATE", new: existing, old: previous });
           persistDemoTables();

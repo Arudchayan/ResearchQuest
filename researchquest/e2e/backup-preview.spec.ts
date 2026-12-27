@@ -85,7 +85,7 @@ test("backup restore adds only new records and preserves existing ones", async (
   })]);
 });
 
-test("Data and backup explains when the selected export exceeds the restore limit", async ({ page, context }) => {
+test("a workspace above 5 MiB downloads in full, and its file can be imported again", async ({ page, context }) => {
   await enableDemoMode(context);
   await gotoDemoView(page, "/");
   await chooseAccount(page, "Data and backup");
@@ -119,31 +119,16 @@ test("Data and backup explains when the selected export exceeds the restore limi
   await page.reload();
   await chooseAccount(page, "Data and backup");
   await dialog.getByRole("tab", { name: "Export Data" }).click();
-  await page.setViewportSize({ width: 1280, height: 540 });
-  const downloads: string[] = [];
-  page.on("download", file => downloads.push(file.suggestedFilename()));
-  const action = dialog.getByRole("button", { name: /Download Backup/ });
-  const profile = dialog.getByRole("checkbox", { name: /Profile and progress/ });
-  await profile.focus();
-  await page.keyboard.press("Tab");
-  await expect(action).toBeFocused();
-  await page.keyboard.press("Enter");
-  const warning = dialog.getByRole("alert");
-  await expect(warning).toContainText("5 MiB restore limit");
-  await expect(warning).toBeInViewport({ ratio: 1 });
-  await expect(action).toBeInViewport({ ratio: 1 });
-  await expect(action).toBeFocused();
-  expect(downloads).toEqual([]);
+  const large = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: /Download Backup/ }).click();
+  const path = await (await large).path();
+  const saved = await readFile(path);
+  expect(saved.byteLength).toBeGreaterThan(5 * 1024 * 1024);
+  expect(JSON.parse(saved.toString()).notes.filter((note: { markdown_body: string }) => note.markdown_body.startsWith(body))).toHaveLength(220);
+  await expect(dialog.getByRole("alert")).toBeEmpty();
 
-  await page.setViewportSize({ width: 390, height: 540 });
-  await expect(warning).toBeInViewport({ ratio: 1 });
-  await expect(action).toBeInViewport({ ratio: 1 });
-  await expect(action).toBeFocused();
-
-  await dialog.getByRole("checkbox", { name: /^Notes/ }).uncheck();
-  const retry = page.waitForEvent("download");
-  await action.click();
-  const partial = JSON.parse(await readFile(await (await retry).path(), "utf8"));
-  expect(partial.notes).toEqual([]);
-  await expect(warning).toBeEmpty();
+  await dialog.getByRole("tab", { name: "Import Data" }).click();
+  await dialog.getByLabel("Select a ResearchQuest JSON backup").setInputFiles(path);
+  await expect(dialog.getByText(/255 matching-ID records will be skipped/)).toBeVisible();
+  await expect(dialog.getByText(/too large/)).toHaveCount(0);
 });

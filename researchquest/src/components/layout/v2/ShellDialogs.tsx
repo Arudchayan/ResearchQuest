@@ -5,6 +5,7 @@ import { lazyWithReload } from "../../../lib/lazyWithReload";
 import { onOpenShellDialog, type ShellDialog } from "../../../lib/shellDialogs";
 import { isDemoMode } from "../../../lib/supabase";
 import { useAppStore } from "../../../store/appStore";
+import { SignOut } from "../../auth/SignOut";
 import { DemoExitDialog } from "../../demo/DemoWorkspaceNotices";
 import { DeferredDataManagementDialog as DataManagementDialog } from "../../settings/DeferredDataManagementDialog";
 import { apiAccessEnabled } from "./apiAccess";
@@ -62,6 +63,9 @@ export function ShellDialogs() {
         </Suspense>
       )}
       <DataManagementDialog open={showing === "data"} onClose={close} onCloseAutoFocus={restore} />
+      {userId && showing === "sign-out" && open?.userId === userId && (
+        <SignOut userId={userId} onStay={close} onCloseAutoFocus={restore} />
+      )}
       {isDemoMode && <DemoExitDialog open={showing === "demo-exit"} onClose={close} />}
     </>
   );

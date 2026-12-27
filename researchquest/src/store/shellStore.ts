@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { ThemePreference, UserProfile } from "../types/database";
 import { parseRoute, type AppView } from "../lib/router";
+import { onAccountChange } from "../lib/accountState";
 
 export type { AppView };
 
@@ -238,6 +239,12 @@ export const useShellStore = create<ShellSlice>()(
     },
   ),
 );
+
+// The theme belongs to the device, the view to the address, and a counter that
+// moved would ask for a new read.
+onAccountChange(() => useShellStore.setState(({ theme, effectiveTheme, currentView, dataSyncRetryCounters }) => ({
+  ...useShellStore.getInitialState(), theme, effectiveTheme, currentView, dataSyncRetryCounters,
+}), true));
 
 // Initialize theme on load
 if (typeof window !== "undefined") {

@@ -1,16 +1,20 @@
 import { Suspense, useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
+import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 
 import {
   ProfileStartupScreen,
   type ProfileStartupIssue,
 } from "./components/auth/ProfileStartupScreen";
+import { SignOut } from "./components/auth/SignOut";
+import { ViewBoundary } from "./components/ErrorBoundary";
 import { useFocusHydrateEpoch } from "./components/focus/focusSessionGuard";
 import { CommandPalette } from "./components/layout/CommandPalette";
 import { KeepAlivePanes } from "./components/layout/KeepAlivePanes";
 import { KeepAliveRecoveryContext } from "./components/layout/KeepAliveRecoveryContext";
 import { StaleBanner } from "./components/layout/StaleBanner";
+import { UnsavedNotice } from "./components/layout/UnsavedNotice";
 import { WorkspaceLoading } from "./components/layout/WorkspaceLoading";
 import { AppShell } from "./components/layout/v2/AppShell";
 import { Button } from "./components/ui/button";
@@ -18,11 +22,13 @@ import { TooltipProvider } from "./components/ui/tooltip";
 import { useDataSync } from "./hooks/useDataSync";
 import { useTopics } from "./hooks/useTopics";
 import { selectLibraryItem, type LibraryResource } from "./lib/libraryQueries";
+import { onAccountChange } from "./lib/accountState";
 import { useDocumentTitle } from "./lib/documentTitle";
 import { isDeletedAccount, isKnownDeletedAccount, trimListCache } from "./lib/idbCache";
 import { lazyWithReload } from "./lib/lazyWithReload";
 import { parseRoute, selectEntityForRoute, type AppView } from "./lib/router";
-import { signOutOfWorkspace } from "./lib/signOut";
+import { resumeKeptEdits } from "./lib/rowSaves";
+import { ROW_TABLES } from "./lib/rowTables";
 import { navigateToView, subscribeSoftNavigation } from "./lib/softNavigation";
 import { supabase } from "./lib/supabase";
 import { installViewPreloading, viewChunks } from "./lib/viewChunks";
@@ -53,6 +59,9 @@ const ShortcutsDialog = lazyWithReload(() =>
 );
 
 const AppToaster = lazyWithReload(() => import("./components/ui/AppToaster"));
+
+// Messages name records, and Undo would act on them.
+onAccountChange(() => toast.dismiss());
 
 function RouteLoadingFallback() {
   return (
@@ -109,15 +118,19 @@ function useProfile(userId: string) {
 /** Everything behind the sign-in screen. */
 export default function Workspace({ user }: { user: User }) {
   const { ready, issue, retry } = useProfile(user.id);
+  const [signingOut, setSigningOut] = useState(false);
   if (!ready) return <WorkspaceLoading />;
   if (issue) {
     return (
-      <ProfileStartupScreen
-        issue={issue}
-        userId={user.id}
-        onRetry={retry}
-        onSignOut={() => void signOutOfWorkspace(user.id)}
-      />
+      <>
+        <ProfileStartupScreen
+          issue={issue}
+          userId={user.id}
+          onRetry={retry}
+          onSignOut={() => setSigningOut(true)}
+        />
+        {signingOut && <SignOut userId={user.id} onStay={() => setSigningOut(false)} />}
+      </>
     );
   }
   return <WorkspaceViews key={user.id} userId={user.id} />;
@@ -251,17 +264,22 @@ function WorkspaceViews({ userId }: { userId: string }) {
         <AppShell
           recoveringRoute={Boolean(routeError)}
           busy={shown !== destination}
-          notice={!routeError && <StaleBanner currentView={currentView} />}
+          notice={(
+            <>
+              {!routeError && <StaleBanner currentView={currentView} />}
+              <UnsavedNotice currentView={currentView} />
+            </>
+          )}
         >
           <Suspense fallback={<RouteLoadingFallback />}>
             <KeepAliveRecoveryContext.Provider value={shown === "not-found"}>
               <KeepAlivePanes
                 currentView={shown}
-                notes={<NotesView />}
-                focus={<FocusWorkspace key={`${userId}:${focusHydrateEpoch}`} userId={userId} />}
+                notes={<ViewBoundary><NotesView /></ViewBoundary>}
+                focus={<ViewBoundary><FocusWorkspace key={`${userId}:${focusHydrateEpoch}`} userId={userId} /></ViewBoundary>}
               />
             </KeepAliveRecoveryContext.Provider>
-            {routeContent}
+            <ViewBoundary key={shown}>{routeContent}</ViewBoundary>
           </Suspense>
         </AppShell>
       </TooltipProvider>
@@ -280,6 +298,9 @@ function AppDataOwners({
 }) {
   useDataSync(userId);
   useTopics(userId, { owner: true });
+  useEffect(() => {
+    if (userId) resumeKeptEdits(userId, ROW_TABLES);
+  }, [userId]);
 
   const notesLoading = useLibraryStore((state) => state.notesLoading);
   const papersLoading = useLibraryStore((state) => state.papersLoading);

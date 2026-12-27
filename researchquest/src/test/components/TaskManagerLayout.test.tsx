@@ -12,7 +12,7 @@ vi.mock("../../hooks/useTasks", () => ({
     loading: false,
     createTask: vi.fn(),
     updateTask: vi.fn(),
-    saveChecklistEdit: vi.fn(),
+    saveTaskEdit: vi.fn(),
     completeTask: vi.fn(),
     deleteTask: vi.fn(),
     restoreTask: vi.fn(),
