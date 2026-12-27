@@ -76,10 +76,10 @@ test("palette quick export includes the same persisted owner goals", async ({ co
   const search = searchButton(page);
   await search.click();
   const input = page.getByRole("combobox", { name: "Command Menu" });
-  await input.fill("Quick Export All Data");
+  await input.fill("Quick export all data");
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("option", { name: "Quick Export All Data", exact: true }).click(),
+    page.getByRole("option", { name: "Quick export all data", exact: true }).click(),
   ]);
   const payload = JSON.parse(await readFile((await download.path())!, "utf8"));
   expect(payload.researchGoals).toMatchObject([{

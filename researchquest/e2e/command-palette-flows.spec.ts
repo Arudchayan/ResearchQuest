@@ -104,7 +104,7 @@ test("Add paper opens the composer by keyboard and saves nothing when dismissed"
 
   const input = await openPalette(page);
   await input.fill("add paper");
-  const command = page.getByRole("option", { name: "Add Paper…" });
+  const command = page.getByRole("option", { name: "Add paper…" });
   for (let step = 0; step < 10; step++) {
     if ((await command.getAttribute("aria-selected")) === "true") break;
     await input.press("ArrowDown");

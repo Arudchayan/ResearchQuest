@@ -361,7 +361,7 @@ describe("CommandPalette", () => {
     render(<CommandPalette />);
     await openPalette();
 
-    fireEvent.click(screen.getByText("New Note"));
+    fireEvent.click(screen.getByText("New note"));
 
     await waitFor(() => {
       expect(mocks.createNote).toHaveBeenCalled();
@@ -375,7 +375,7 @@ describe("CommandPalette", () => {
   it("creates real ideas and tasks via New Idea / New Task", async () => {
     render(<CommandPalette />);
     await openPalette();
-    fireEvent.click(screen.getByText("New Idea"));
+    fireEvent.click(screen.getByText("New idea"));
     await waitFor(() => {
       expect(mocks.createIdea).toHaveBeenCalledWith(
         expect.objectContaining({ title: "Untitled Idea" }),
@@ -384,7 +384,7 @@ describe("CommandPalette", () => {
     expect(window.location.pathname).toBe("/ideas/idea-new");
 
     await openPalette();
-    fireEvent.click(screen.getByText("New Task"));
+    fireEvent.click(screen.getByText("New task"));
     await waitFor(() => {
       expect(mocks.createTask).toHaveBeenCalledWith(
         expect.objectContaining({ title: "Untitled Task" }),
@@ -397,7 +397,7 @@ describe("CommandPalette", () => {
     render(<CommandPalette />);
     await openPalette();
 
-    expect(screen.getByText("Add Paper…")).toBeInTheDocument();
+    expect(screen.getByText("Add paper…")).toBeInTheDocument();
     expect(screen.getByText("Go to Topics to manage")).toBeInTheDocument();
     expect(screen.queryByText("New Paper")).not.toBeInTheDocument();
     expect(screen.queryByText("New Topic")).not.toBeInTheDocument();
@@ -474,7 +474,7 @@ describe("CommandPalette", () => {
     render(<CommandPalette />);
     await openPalette();
 
-    fireEvent.click(screen.getByText("Quick Export All Data"));
+    fireEvent.click(screen.getByText("Quick export all data"));
 
     await waitFor(() => {
       expect(mocks.exportData).toHaveBeenCalled();
@@ -487,7 +487,7 @@ describe("CommandPalette", () => {
     render(<CommandPalette />);
     await openPalette();
 
-    fireEvent.click(screen.getByText("Quick Export All Data"));
+    fireEvent.click(screen.getByText("Quick export all data"));
 
     await waitFor(() => {
       expect(mocks.toastError).toHaveBeenCalled();

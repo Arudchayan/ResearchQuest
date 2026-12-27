@@ -99,9 +99,11 @@
   color: var(--text-tertiary);
 }
 
+/* The field is as wide as the panel, so its lower edge shows focus, not a box in a box. */
 [cmdk-input]:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline: none;
+  border-bottom: 2px solid var(--focus);
+  padding-bottom: 15px;
 }
 
 [cmdk-item].command-palette-result {

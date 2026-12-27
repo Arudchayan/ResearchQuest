@@ -233,7 +233,7 @@ describe("Command palette flows", () => {
   it("asks the Papers view for its composer without creating a paper", async () => {
     render(<CommandPalette />);
     await openPalette();
-    fireEvent.click(option("Add Paper…"));
+    fireEvent.click(option("Add paper…"));
 
     const open = vi.fn();
     subscribeAddPaper(open)();

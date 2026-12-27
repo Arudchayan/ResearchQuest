@@ -267,8 +267,11 @@ function usePaletteSelection(entries: SearchEntry[], query: string) {
   const [inertTick, setInertTick] = useState(0);
   const selectedHitMissing = selectedValue.startsWith("entity:") &&
     !entries.some((entry) => searchEntryValue(entry) === selectedValue);
+  // A command whose name you are typing stays highlighted when results arrive
+  // later: otherwise Enter opens whichever came first.
+  const namesCommand = selectedValue.toLowerCase().startsWith(query.toLowerCase());
   // Keep deliberate choices unless an updated result set removed the selected hit.
-  const preferred = query && (!selectionMoved || selectedHitMissing)
+  const preferred = query && ((!selectionMoved && !namesCommand) || selectedHitMissing)
     ? entries[0]
     : undefined;
   // A vanished hit never turns into "Create note": fall back to a remaining
@@ -930,22 +933,22 @@ export function CommandPaletteIndex({
           <Command.Group heading="Actions">
             <Command.Item onSelect={() => handleCreateNote()}>
               <Plus />
-              <span>New Note</span>
+              <span>New note</span>
             </Command.Item>
 
             <Command.Item onSelect={handleAddPaper}>
               <BookOpen />
-              <span>Add Paper…</span>
+              <span>Add paper…</span>
             </Command.Item>
 
             <Command.Item onSelect={handleCreateIdea}>
               <Plus />
-              <span>New Idea</span>
+              <span>New idea</span>
             </Command.Item>
 
             <Command.Item onSelect={handleCreateTask}>
               <Plus />
-              <span>New Task</span>
+              <span>New task</span>
             </Command.Item>
 
             <Command.Item onSelect={() => handleNavigate("topics")}>
@@ -977,17 +980,17 @@ export function CommandPaletteIndex({
 
             <Command.Item onSelect={() => void handleExport()}>
               <Download />
-              <span>Quick Export All Data</span>
+              <span>Quick export all data</span>
             </Command.Item>
 
             <Command.Item onSelect={toggleTheme}>
               {effectiveTheme === "light" ? <Moon /> : <Sun />}
-              <span>Toggle Theme</span>
+              <span>Toggle theme</span>
             </Command.Item>
 
             <Command.Item onSelect={handleToggleZenMode}>
               <Maximize2 />
-              <span>Toggle Zen Mode</span>
+              <span>Toggle zen mode</span>
             </Command.Item>
 
             <Command.Item

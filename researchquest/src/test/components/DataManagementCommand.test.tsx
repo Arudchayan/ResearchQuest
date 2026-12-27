@@ -96,7 +96,7 @@ describe("CommandPalette Data & API Settings", () => {
     fireEvent.keyDown(document, { key: "k", metaKey: true });
 
     await waitFor(() => {
-      expect(screen.getByText("Quick Export All Data")).toBeInTheDocument();
+      expect(screen.getByText("Quick export all data")).toBeInTheDocument();
     });
   });
 
@@ -121,7 +121,7 @@ describe("CommandPalette Data & API Settings", () => {
     fireEvent.keyDown(document, { key: "k", metaKey: true });
 
     await waitFor(() => {
-      const item = screen.getByText("Quick Export All Data");
+      const item = screen.getByText("Quick export all data");
       fireEvent.click(item);
     });
 
