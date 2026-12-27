@@ -5,7 +5,7 @@
  */
 
 const ENGLISH =
-  /^(?:the|of|and|from|with|without|into|its|their|our|how|what|why|when|who|which|between|through|towards?|not|your?|this|that|learning)$/;
+  /^(?:the|of|and|from|with|without|into|its|their|our|how|what|why|when|who|which|between|through|towards?|not|your?|this|that)$/;
 /** Words that other languages have too ("for" is also Danish, "to" Polish), and endings that a few share. */
 const MAYBE_ENGLISH =
   /^(?:an?|are|as|by|for|is|on|or|to|[a-z]{2,}(?:ing|ship|ness|less|ful|ity|ies|[eo]ry|try|omy|[ao]?gy|phy|[ae]?ncy|acy|[nlrghst]ical)|[a-z]{3,}(?:[^h]ed|ly))$/;
@@ -22,7 +22,8 @@ function isEnglish(words: string[]): boolean {
   let score = 0;
   for (const word of words) {
     const lower = word.toLowerCase();
-    if (ENGLISH.test(lower)) score += 2;
+    // "Deep learning" is English, but the term is borrowed into titles in many languages.
+    if (ENGLISH.test(lower) || (lower === "learning" && words.length < 4)) score += 2;
     else if (FOREIGN.test(lower)) score -= 2;
     else if (MAYBE_ENGLISH.test(lower)) score += 1;
     // English spells few words with other letters, apart from names.
@@ -42,7 +43,9 @@ export function headline(title: string): string {
     const opens = !count++ || /[?!:]/.test(before);
     end = at + word.length;
     // "μ⁺", "x_i" and a "p" in mid-title are symbols, and "coli" in "E. coli" is a species.
-    const isWord = /^\p{Ll}[\p{L}\p{M}]/u.test(word) || (opens && /^\p{Ll}$/u.test(word));
+    // The letter in "x-ray" and "e-learning" is part of a word.
+    const isLetter = opens || (/^[ex]$/.test(word) && /^-\p{Ll}/u.test(title.slice(end)));
+    const isWord = /^\p{Ll}[\p{L}\p{M}]/u.test(word) || (isLetter && /^\p{Ll}$/u.test(word));
     const isSpecies = before === " " && /(?:^|[^\p{L}.])\p{Lu}\. $/u.test(title.slice(Math.max(0, at - 4), at));
     if (!isWord || isSpecies || word !== word.toLowerCase() || /^[α-ω]/.test(word)) return word;
     // "In-Group", but "State-of-the-Art".

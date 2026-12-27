@@ -13,6 +13,8 @@ describe("headline case", () => {
     ["Schrödinger operators with random potentials", "Schrödinger Operators with Random Potentials"],
     ["the first and the last of", "The First and the Last Of"],
     ["Deep learning", "Deep Learning"],
+    ["the x-ray structure of insulin", "The X-Ray Structure of Insulin"],
+    ["effects of e-learning on the x axis", "Effects of E-Learning on the x Axis"],
   ])("prints %s with capitals", (title, printed) => {
     expect(headline(title)).toBe(printed);
   });
@@ -26,6 +28,10 @@ describe("headline case", () => {
     "Leven of dood in de stad",
     "Основные понятия теории вероятностей",
     "Homo sapiens",
+    "L’e-learning nella scuola italiana",
+    "Analisis penggunaan learning management system pada mahasiswa",
+    "Penerapan machine learning untuk prediksi",
+    "Zastosowanie deep learning w medycynie",
     "Random graphs",
   ])("leaves %s as it was saved", (title) => {
     expect(headline(title)).toBe(title);
