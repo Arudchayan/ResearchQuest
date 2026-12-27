@@ -11,7 +11,7 @@ test("finds a note by a phrase inside its body and opens it from search", async 
     await route.continue();
   });
   await gotoDemoView(page, "/tasks");
-  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
   const search = searchButton(page);
   try {
     await search.click();

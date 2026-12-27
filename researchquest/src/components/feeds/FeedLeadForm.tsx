@@ -15,7 +15,7 @@ const TYPE_LABELS: Record<FeedItemType, string> = {
 };
 
 const FIELD_CLASS =
-  "w-full rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
+  "w-full rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
 
 const EMPTY_DRAFT: ManualLeadDraft = {
   title: "",
@@ -53,7 +53,7 @@ export function FeedLeadForm({
     <form
       aria-label="Add a lead manually"
       onSubmit={(event) => void handleSubmit(event)}
-      className="surface-card space-y-3 p-4 sm:p-5"
+      className="space-y-3 rounded-control border border-border-subtle p-4 sm:p-5"
     >
       <p className="text-caption text-text-secondary">
         Capture a lead yourself — no API key needed. It joins the inbox as

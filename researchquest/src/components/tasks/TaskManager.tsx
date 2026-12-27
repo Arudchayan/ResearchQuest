@@ -16,7 +16,7 @@ import { Button } from "../ui/button";
 import { logger } from "../../utils/logger";
 import { useAppStore } from "../../store/appStore";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
-import { PageHeader } from "../ui/PageHeader";
+import { ViewHeader } from "../ui/ViewHeader";
 import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
 import { RouteUnavailableBanner } from "../ui/RouteUnavailable";
 import type { TaskFilter } from "./taskTypes";
@@ -521,24 +521,24 @@ export function TaskManager() {
 
   return (
     <div
-      className="flex h-full min-h-0 flex-col bg-bg-base"
+      // On a phone the filters fill most of the screen, so they scroll away with the list.
+      className="flex h-full min-h-0 flex-col bg-bg-surface max-md:overflow-y-auto"
       onKeyDown={(event) => { if (selection && event.key === "Escape" && !event.defaultPrevented) setSelection(null); }}
     >
-      <PageHeader
-        className="bg-bg-surface"
-        title="Task Manager"
-        actions={
+      <ViewHeader
+        title="Tasks"
+        action={
           <>
             <TaskExportMenu shown={sortedTasks} all={allSortedTasks} />
             <Button type="button" onClick={(event) => openNewTask(event.currentTarget)}>
               <Plus aria-hidden="true" />
-              New Task
+              New task
             </Button>
           </>
         }
       />
 
-      <div className="border-b border-border-subtle bg-bg-surface p-4 sm:p-6">
+      <div className="gutter shrink-0 border-b border-border-subtle pb-4 pt-2">
         <TaskProgress tasks={tasks} visible={sortedTasks} filtered={filtered} />
 
         <TaskToolbar
@@ -569,7 +569,7 @@ export function TaskManager() {
       )}
       <SyncErrorNotice error={tasksSyncError} resource="tasks" className="mx-4 mt-4 shrink-0 sm:mx-6" />
       <RouteUnavailableBanner resource="tasks" hasSelection={openedTask !== undefined} className="mx-4 mt-4 sm:mx-6" />
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+      <div className="gutter py-4 md:min-h-0 md:flex-1 md:overflow-y-auto">
         <BulkEditBar
           listed={onScreen}
           selected={selected}
@@ -623,7 +623,7 @@ export function TaskManager() {
             handleAddTask();
           }
         }}
-        title={editingTask ? "Edit Task" : duplicateOf !== null ? "Duplicate Task" : "New Task"}
+        title={editingTask ? "Edit task" : duplicateOf !== null ? "Duplicate task" : "New task"}
         submitText={editingTask ? "Update" : "Create"}
         isLoading={isSubmitting}
         isSubmitDisabled={!form.title.trim() || isSubmitting || duplicateBlocked}

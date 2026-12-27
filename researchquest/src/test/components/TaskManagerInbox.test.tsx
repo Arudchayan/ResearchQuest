@@ -64,7 +64,7 @@ describe("TaskManager inbox", () => {
   it("captures a task without a category instead of defaulting to Research", async () => {
     setTasks([]);
     render(<TaskManager />);
-    fireEvent.click(screen.getAllByRole("button", { name: "New Task" })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: "New task" })[0]!);
     const category = (await screen.findByLabelText("Category")) as HTMLSelectElement;
     expect(category.value).toBe("");
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Quick thought" } });

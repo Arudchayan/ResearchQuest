@@ -18,11 +18,11 @@ for (const viewport of cases) {
     await page.setViewportSize(viewport);
     await enableDemoMode(context);
     await gotoDemoView(page, "/tasks");
-    const opener = page.getByRole("button", { name: "New Task", exact: true }).first();
+    const opener = page.getByRole("button", { name: "New task", exact: true }).first();
     await opener.click();
 
-    const dialog = page.getByRole("dialog", { name: "New Task" });
-    await expect(dialog.getByRole("heading", { name: "New Task" })).toBeInViewport();
+    const dialog = page.getByRole("dialog", { name: "New task" });
+    await expect(dialog.getByRole("heading", { name: "New task" })).toBeInViewport();
     await expect(dialog.getByRole("button", { name: "Close dialog" })).toBeInViewport();
     // A partly visible dialog would also pass toBeInViewport().
     await expect(dialog).toBeInViewport({ ratio: 1 });
@@ -68,9 +68,9 @@ test("New Task scrolls by wheel and stays reachable after the visible viewport s
   await page.setViewportSize({ width: 320, height: 568 });
   await enableDemoMode(context);
   await gotoDemoView(page, "/tasks");
-  await page.getByRole("button", { name: "New Task", exact: true }).first().click();
+  await page.getByRole("button", { name: "New task", exact: true }).first().click();
 
-  const dialog = page.getByRole("dialog", { name: "New Task" });
+  const dialog = page.getByRole("dialog", { name: "New task" });
   const close = dialog.getByRole("button", { name: "Close dialog" });
   const title = dialog.getByRole("textbox", { name: "Title", exact: true });
   await title.fill("Reachable demo task");
@@ -115,9 +115,9 @@ test.describe("New Task on a touch device", () => {
     await page.setViewportSize({ width: 320, height: 568 });
     await enableDemoMode(context);
     await gotoDemoView(page, "/tasks");
-    await page.getByRole("button", { name: "New Task", exact: true }).first().tap();
+    await page.getByRole("button", { name: "New task", exact: true }).first().tap();
 
-    const dialog = page.getByRole("dialog", { name: "New Task" });
+    const dialog = page.getByRole("dialog", { name: "New task" });
     const title = dialog.getByRole("textbox", { name: "Title", exact: true });
     await expect(dialog).toBeFocused();
     await expect(title).not.toBeFocused();

@@ -122,6 +122,6 @@ test("a demo dashboard never shows the reminder even at the threshold", async ({
     localStorage.setItem(k, JSON.stringify({ changesSinceBackup: 50, firstSeenAt }));
   }, { k: backupReminderKey(DEMO_USER_ID), firstSeenAt });
   await gotoDemoView(page, "/");
-  await expect(page.getByText("Ready to make some progress today?")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Good / })).toBeVisible();
   await expect(page.getByRole("region", { name: "Backup reminders" })).toHaveCount(0);
 });

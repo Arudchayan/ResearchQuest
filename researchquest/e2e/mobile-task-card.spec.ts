@@ -11,7 +11,7 @@ for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await enableDemoMode(context);
     await gotoDemoView(page, "/tasks");
-    await page.getByRole("button", { name: "New Task", exact: true }).first().tap();
+    await page.getByRole("button", { name: "New task", exact: true }).first().tap();
     await page.getByLabel("Title", { exact: true }).fill(title);
     await page.getByLabel("Description (Optional)", { exact: true }).fill(description);
     await page.locator("#task-priority").selectOption("high");

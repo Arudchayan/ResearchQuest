@@ -11,6 +11,7 @@ import {
   type FeedSourceDraftField,
 } from "../../utils/feedSourceDraft";
 import { FeedSourceRow } from "./FeedSourceRow";
+import { Button } from "../ui/button";
 
 function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
@@ -75,7 +76,7 @@ export function FeedSourcesPanel({
 
   return (
     <section
-      className="surface-card p-4 sm:p-5"
+      className="rounded-control border border-border-subtle p-4 sm:p-5"
       aria-label="Feed sources"
     >
       <div className="flex items-start justify-between gap-3">
@@ -91,14 +92,14 @@ export function FeedSourcesPanel({
             starts ingestion.
           </p>
         </div>
-        <button
+        <Button
           type="button"
           onClick={() => void refreshSources()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1.5 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+          variant="outline"
         >
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           Reload
-        </button>
+        </Button>
       </div>
 
       <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_9rem_1fr_auto]">
@@ -115,7 +116,7 @@ export function FeedSourcesPanel({
             placeholder="Source name (e.g. arXiv cs.CL)"
             aria-invalid={fieldErrors.name ? true : undefined}
             aria-describedby={fieldErrors.name ? "feed-source-name-error" : undefined}
-            className="w-full rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+            className="w-full rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
           />
           <FieldError id="feed-source-name-error" message={fieldErrors.name} />
         </div>
@@ -132,7 +133,7 @@ export function FeedSourcesPanel({
             }
             aria-invalid={fieldErrors.kind ? true : undefined}
             aria-describedby={fieldErrors.kind ? "feed-source-kind-error" : undefined}
-            className="w-full rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+            className="w-full rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
           >
             {FEED_SOURCE_KINDS.map((option) => (
               <option key={option} value={option}>
@@ -155,19 +156,18 @@ export function FeedSourcesPanel({
             placeholder="https://… (optional)"
             aria-invalid={fieldErrors.url ? true : undefined}
             aria-describedby={fieldErrors.url ? "feed-source-url-error" : undefined}
-            className="w-full rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+            className="w-full rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
           />
           <FieldError id="feed-source-url-error" message={fieldErrors.url} />
         </div>
-        <button
+        <Button
           type="button"
           onClick={() => void handleAdd()}
           disabled={adding || !name.trim()}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-text-primary px-3 py-2 text-small font-medium text-bg-base shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           Add
-        </button>
+        </Button>
       </div>
 
       <div className="mt-4">
@@ -176,15 +176,15 @@ export function FeedSourcesPanel({
             Loading sources…
           </p>
         ) : error ? (
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-border-subtle bg-bg-elevated p-3">
+          <div className="flex items-center justify-between gap-3 rounded-control border border-border-subtle bg-bg-elevated p-3">
             <p className="text-small text-text-secondary">{error}</p>
-            <button
+            <Button
               type="button"
               onClick={() => void refreshSources()}
-              className="rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+              variant="outline"
             >
               Retry
-            </button>
+            </Button>
           </div>
         ) : sources.length === 0 ? (
           <p className="text-small text-text-secondary" role="status">
@@ -192,7 +192,7 @@ export function FeedSourcesPanel({
             from.
           </p>
         ) : (
-          <ul className="divide-y divide-border-subtle rounded-lg border border-border-subtle">
+          <ul className="divide-y divide-border-subtle rounded-control border border-border-subtle">
             {sources.map((source) => (
               <FeedSourceRow
                 key={source.id}

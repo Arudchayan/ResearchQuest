@@ -147,7 +147,7 @@ describe("TopicsView", () => {
 
     render(<TopicsView />);
 
-    const addButton = screen.getByLabelText("New Topic");
+    const addButton = screen.getByLabelText("New topic");
     fireEvent.click(addButton);
 
     const input = screen.getByPlaceholderText("Topic name...");

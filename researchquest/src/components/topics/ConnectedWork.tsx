@@ -82,7 +82,7 @@ function PaperRoleSelect({
           aria-label={`Role of ${title} in this topic`}
           value={role ?? ""}
           onChange={(event) => onChange(isPaperRole(event.target.value) ? event.target.value : null)}
-          className={`rounded-control border border-border-subtle bg-bg-base px-2 py-1 text-caption text-text-primary ${BUTTON_FOCUS}`}
+          className={`rounded-control border border-border-subtle bg-bg-surface px-2 py-1 text-caption text-text-primary ${BUTTON_FOCUS}`}
         >
           <option value="">No role</option>
           {PAPER_ROLES.map((value) => (
@@ -173,7 +173,7 @@ function PaperMemo({
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             aria-label={`Rationale for ${title} in this topic`}
-            className={`w-full rounded-control border border-border-subtle bg-bg-base px-2 py-1 text-small text-text-primary ${BUTTON_FOCUS}`}
+            className={`w-full rounded-control border border-border-subtle bg-bg-surface px-2 py-1 text-small text-text-primary ${BUTTON_FOCUS}`}
           />
           <div className="flex gap-2">
             <Button type="button" size="sm" variant="outline" onClick={() => void save()}>
@@ -497,7 +497,7 @@ export function ConnectedWork({ state, recordedCounts, references, loading, onRe
   );
 
   return (
-    <div className="bg-bg-surface border border-border-subtle rounded-xl shadow-sm">
+    <div className="bg-bg-surface border border-border-subtle rounded-control">
       <div className="px-6 py-4 border-b border-border-subtle space-y-3">
         <div className="flex items-center justify-between">
           <div>
@@ -506,13 +506,9 @@ export function ConnectedWork({ state, recordedCounts, references, loading, onRe
               Jump back into the work linked to this topic.
             </p>
           </div>
-          <button
-            onClick={onRefresh}
-            disabled={loading}
-            className={`inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-small text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60 ${BUTTON_FOCUS}`}
-          >
+          <Button type="button" variant="ghost" size="sm" onClick={onRefresh} disabled={loading}>
             {loading ? "Refreshing…" : "Refresh"}
-          </button>
+          </Button>
         </div>
         <div className="relative">
           <Search

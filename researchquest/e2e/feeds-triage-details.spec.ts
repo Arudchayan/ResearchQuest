@@ -4,7 +4,7 @@ import { startWithEmptyInbox } from "./demoSeed";
 
 async function openFeeds(page: Page, titles: string[]) {
   await gotoDemoView(page, "/tasks");
-  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
   await page.evaluate(async ({ modulePath, titles }) => {
     const { demoSupabase } = await import(modulePath);
     const { error } = await demoSupabase.from("feed_items").insert(

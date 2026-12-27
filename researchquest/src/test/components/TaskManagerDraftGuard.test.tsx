@@ -59,7 +59,7 @@ describe("TaskManager draft guard", () => {
     const user = userEvent.setup();
     render(<TaskManager />);
     await user.click(screen.getByRole("button", { name: "Edit" }));
-    expect(await screen.findByRole("dialog", { name: "Edit Task" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Edit task" })).toBeInTheDocument();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(updateTaskMock).not.toHaveBeenCalled();
@@ -68,8 +68,8 @@ describe("TaskManager draft guard", () => {
   it("closes an untouched new-task composer without asking", async () => {
     const user = userEvent.setup();
     render(<TaskManager />);
-    await user.click(screen.getAllByRole("button", { name: "New Task" })[0]!);
-    expect(await screen.findByRole("dialog", { name: "New Task" })).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "New task" })[0]!);
+    expect(await screen.findByRole("dialog", { name: "New task" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -85,7 +85,7 @@ describe("TaskManager draft guard", () => {
     expect(await screen.findByRole("alertdialog", { name: "Discard changes?" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Keep editing" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(screen.getByRole("dialog", { name: "Edit Task" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Edit task" })).toBeInTheDocument();
     expect(screen.getByLabelText("Description (Optional)")).toHaveValue("Draft v1 plus edits");
     expect(updateTaskMock).not.toHaveBeenCalled();
   });
@@ -93,7 +93,7 @@ describe("TaskManager draft guard", () => {
   it("discards a dirty draft only after confirmation and writes nothing", async () => {
     const user = userEvent.setup();
     render(<TaskManager />);
-    await user.click(screen.getAllByRole("button", { name: "New Task" })[0]!);
+    await user.click(screen.getAllByRole("button", { name: "New task" })[0]!);
     fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Half-typed" } });
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     await user.click(await screen.findByRole("button", { name: "Discard changes" }));
@@ -103,7 +103,7 @@ describe("TaskManager draft guard", () => {
     expect(updateTaskMock).not.toHaveBeenCalled();
 
     // The composer reopens empty.
-    await user.click(screen.getAllByRole("button", { name: "New Task" })[0]!);
+    await user.click(screen.getAllByRole("button", { name: "New task" })[0]!);
     expect(await screen.findByLabelText("Title")).toHaveValue("");
   });
 });

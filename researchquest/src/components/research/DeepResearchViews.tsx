@@ -17,7 +17,7 @@ import { parseYearRange, type YearErrors } from "../../utils/deepResearchRun";
 const LINK_CLASS =
   "underline rounded focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
 const FIELD_CLASS =
-  "rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus disabled:opacity-60";
+  "rounded-control border border-border-subtle bg-bg-surface px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus disabled:opacity-60";
 
 function Title({ paper }: { paper: DeepResearchPaper }) {
   return paper.url ? (
@@ -137,7 +137,7 @@ export function ScreeningList({
       <select
         value={sort}
         onChange={(event) => setSort(event.target.value as ResearchSort)}
-        className="rounded-control border border-border-subtle bg-bg-base px-2 py-1 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
+        className="rounded-control border border-border-subtle bg-bg-surface px-2 py-1 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
       >
         <option value="relevance">Relevance</option>
         <option value="year">Publication year, newest first</option>

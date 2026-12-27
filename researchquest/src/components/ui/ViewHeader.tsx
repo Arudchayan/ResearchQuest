@@ -24,7 +24,7 @@ export function ViewHeader({ title, count, matches, countLabel = "", more, actio
   return (
     // Wraps, so that enlarged text moves the actions down instead of cutting the title.
     <header className={cn("gutter flex min-h-13 shrink-0 flex-wrap items-center gap-x-2 bg-bg-surface py-1", className)}>
-      <div className="flex min-w-0 flex-auto items-baseline gap-2">
+      <div className="flex min-w-0 flex-auto items-baseline gap-2 py-1.5">
         <h1 data-view-heading tabIndex={-1} className="truncate text-title font-semibold outline-none">
           {title}
         </h1>

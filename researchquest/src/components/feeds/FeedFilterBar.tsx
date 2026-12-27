@@ -31,7 +31,7 @@ const STATUS_LABELS: Record<FeedStatusFilter, string> = {
 };
 
 const controlClass =
-  "w-full min-w-0 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
+  "w-full min-w-0 rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
 
 function Field({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   return (
@@ -44,10 +44,10 @@ function Field({ label, className, children }: { label: string; className?: stri
 
 const chipClass = (pressed: boolean) =>
   cn(
-    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-small font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus",
+    "inline-flex items-center gap-1.5 control-size rounded-control border px-3 text-small font-medium focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus",
     pressed
-      ? "border-primary-500 bg-primary-500/10 text-text-primary"
-      : "border-border-subtle bg-bg-surface text-text-secondary hover:border-border-moderate hover:text-text-primary",
+      ? "border-primary-500 bg-primary-50 font-semibold text-primary-500"
+      : "border-border-moderate bg-bg-surface text-text-secondary hover:border-border-strong hover:text-text-primary",
   );
 
 /** Lifecycle buckets: each shows its count under the other filters and selects itself. */
@@ -119,7 +119,7 @@ export function FeedFilterBar({
     />
   );
   return (
-    <section className="surface-card space-y-3 p-3 sm:p-4" aria-label="Feed filters">
+    <section className="space-y-3" aria-label="Feed filters">
       <div className="flex flex-wrap justify-between gap-2">
         <FeedStatusBuckets status={status} counts={counts} onChange={(next) => onChange({ status: next })} />
         {triage && (

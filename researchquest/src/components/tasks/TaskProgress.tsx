@@ -28,7 +28,7 @@ export function TaskProgress({ tasks, visible, filtered }: {
             <span className="text-small text-text-secondary">
               Overall: {completedCount} of {totalCount} tasks completed
             </span>
-            <span className="font-mono text-small font-semibold tabular-nums text-primary-500">
+            <span className="text-small font-semibold tabular-nums text-primary-500">
               {progressPercentage}%
             </span>
           </div>

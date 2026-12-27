@@ -36,12 +36,12 @@ for (const [name, viewport] of [
     test("malformed workspace route preserves chrome, address and same document across recovery", async ({ page, context }) => {
       await enableDemoMode(context);
       await gotoDemoView(page, "/tasks");
-      await expect(main(page).getByRole("heading", { name: "Task Manager", exact: true })).toBeVisible();
+      await expect(main(page).getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
       await page.getByTestId("app-shell").evaluate(el => { el.setAttribute("data-recovery-fixture", "same-shell"); });
       await invalidLink(page);
       await expect(page).toHaveTitle(/Page not found \| ResearchQuest/);
       await expect(main(page)).toContainText(invalidPath);
-      await expect(main(page).getByRole("heading", { name: "Task Manager", exact: true })).toHaveCount(0);
+      await expect(main(page).getByRole("heading", { name: "Tasks", exact: true })).toHaveCount(0);
       await expect(page.getByTestId("right-panel")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Quick add" })).toHaveCount(0);
       await expect(page.locator('nav[aria-label="Primary"] [aria-current="page"]')).toHaveCount(0);
@@ -58,7 +58,7 @@ for (const [name, viewport] of [
       await expect(page).toHaveURL(/\/topics\/fixture\/extra$/);
       await expect(page.locator('nav[aria-label="Primary"] [aria-current="page"]')).toHaveCount(0);
       await page.goBack();
-      await expect(main(page).getByRole("heading", { name: "Task Manager", exact: true })).toBeVisible();
+      await expect(main(page).getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
       await page.goForward();
       await expect(recovery(page)).toBeVisible();
       await page.goForward();

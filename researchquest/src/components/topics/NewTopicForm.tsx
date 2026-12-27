@@ -6,7 +6,7 @@ import { TOPIC_KIND_LABELS, TOPIC_KINDS, type TopicKind } from "../../store/topi
 import type { TopicWithCounts } from "../../types/database";
 
 const field =
-  "min-h-11 rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm placeholder:text-text-tertiary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-60 md:min-h-0";
+  "min-h-11 rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-60 md:min-h-0";
 
 interface NewTopicFormProps {
   /** Closing the form keeps what was typed. */

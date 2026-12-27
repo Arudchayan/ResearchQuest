@@ -51,7 +51,7 @@ export function TaskFormFields({ values, onChange, fieldErrors, onClearError, pr
             onChange({ title: e.target.value });
             onClearError("title");
           }}
-          className="bg-bg-base text-small"
+          className="text-small"
           placeholder="What needs to be done?"
           autoFocus={autoFocusTitle}
           {...fieldErrorProps(fieldErrors, "title")}
@@ -74,7 +74,7 @@ export function TaskFormFields({ values, onChange, fieldErrors, onClearError, pr
             onChange({ description: e.target.value });
             onClearError("description");
           }}
-          className="min-h-20 w-full resize-y rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
+          className="min-h-20 w-full resize-y rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
           placeholder="Add more details..."
           {...fieldErrorProps(fieldErrors, "description")}
         />
@@ -96,7 +96,7 @@ export function TaskFormFields({ values, onChange, fieldErrors, onClearError, pr
             onChange={(e) =>
               onChange({ priority: e.target.value as TaskPriority })
             }
-            className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus capitalize md:min-h-0"
+            className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus capitalize md:min-h-0"
           >
             {PRIORITIES.map((p) => (
               <option key={p} value={p} className="capitalize">
@@ -120,7 +120,7 @@ export function TaskFormFields({ values, onChange, fieldErrors, onClearError, pr
             onChange={(e) =>
               onChange({ category: e.target.value as FormCategory })
             }
-            className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
+            className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
           >
             <option value={UNASSIGNED}>Unassigned</option>
             {CATEGORIES.map((c) => (
@@ -145,7 +145,7 @@ export function TaskFormFields({ values, onChange, fieldErrors, onClearError, pr
           type="date"
           value={values.dueDate}
           onChange={(e) => onChange({ dueDate: e.target.value })}
-          className="bg-bg-base text-small"
+          className="text-small"
         />
         <DueDatePresets value={values.dueDate} onChange={(dueDate) => onChange({ dueDate })} />
       </div>
@@ -165,7 +165,7 @@ export function TaskFormFields({ values, onChange, fieldErrors, onClearError, pr
             onChange({ projectId: e.target.value });
             onClearError("project");
           }}
-          className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
+          className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
           {...fieldErrorProps(fieldErrors, "project")}
         >
           <option value="">No project</option>

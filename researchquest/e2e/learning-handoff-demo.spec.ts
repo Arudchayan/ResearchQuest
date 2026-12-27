@@ -13,7 +13,7 @@ test("a demo visitor reaches an editable lesson task draft", async ({ page }) =>
   await demoEntry.click();
 
   await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "New Task" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New task" })).toBeVisible();
   await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Review cells");
   await expect(page.getByLabel("Description (Optional)")).toHaveValue(/Subject: Biology/);
   await expect(page.getByLabel("Description (Optional)")).toHaveValue(/Suggested investigation: Compare two DNA sequences/);
@@ -23,7 +23,7 @@ test("a demo visitor reaches an editable lesson task draft", async ({ page }) =>
 
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "New Task" }).first().click();
+  await page.getByRole("button", { name: "New task" }).first().click();
   await expect(page.getByRole("link", { name: "Back to lesson" })).toHaveCount(0);
 });
 
@@ -124,7 +124,7 @@ test("a reloaded unsubmitted handoff can be resumed and discarded for good", asy
   await expect(dialog.getByRole("link", { name: "Back to lesson" })).toHaveAttribute("href", lessonUrl);
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
   await expect(page.getByText("Unfinished Learning Atlas task")).toHaveCount(0);
 
 });
@@ -141,7 +141,7 @@ test("a second handoff for a queued lesson offers the first task before any dupl
   await expect(dialog.getByText(/Already queued: Review cells/)).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Create", exact: true })).toBeDisabled();
   await dialog.getByRole("button", { name: "Open existing task" }).click();
-  await expect(page.getByRole("heading", { name: "Edit Task" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Edit task" })).toBeVisible();
   await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Review cells");
   // The existing task opens pristine, so closing it asks nothing.
   await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -186,7 +186,7 @@ test("lesson tasks group by course with counts and a manual Study task stays out
     await page.getByRole("button", { name: "Create", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }
-  await page.getByRole("button", { name: "New Task" }).first().click();
+  await page.getByRole("button", { name: "New task" }).first().click();
   await page.getByLabel("Title", { exact: true }).fill("Manual study");
   await page.getByLabel("Category", { exact: true }).selectOption("Study");
   await page.getByRole("button", { name: "Create", exact: true }).click();

@@ -139,7 +139,7 @@ test("finishing early records active minutes and the receipt survives the next s
   await expect(dialog).toContainText("Records 18 min");
   await dialog.getByRole("button", { name: "Finish and record" }).click();
 
-  const receipt = page.getByText("18 MIN of 45 · No XP under 25 min");
+  const receipt = page.getByText("18 min of 45 · No XP under 25 min");
   await expect(receipt).toBeVisible();
   await expect(page.getByRole("button", { name: "Reset", exact: true })).toBeFocused();
   await page.getByRole("button", { name: /60 min/ }).click();

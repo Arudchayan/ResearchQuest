@@ -1,21 +1,8 @@
 # Files that still use styling DESIGN.md does not have. Migrate the view, then delete its line.
-src/components/dashboard/Dashboard.tsx
-src/components/dashboard/TodaySections.tsx
 src/components/editor/sub-components/EditorContent.tsx
 src/components/editor/sub-components/LinkDialog.tsx
 src/components/editor/sub-components/NoteLinkPicker.tsx
 src/components/editor/sub-components/NoteReadView.tsx
 src/components/entities/IdeaDetailView.tsx
-src/components/feeds/FeedItemCard.tsx
-src/components/feeds/FeedSourceRow.tsx
-src/components/feeds/FeedSourcesPanel.tsx
-src/components/feeds/FeedsView.tsx
-src/components/focus/FocusWorkspace.tsx
 src/components/notes/NoteComposer.tsx
 src/components/notes/NotesSidebar.tsx
-src/components/tasks/TaskCard.tsx
-src/components/topics/ConnectedWork.tsx
-src/components/topics/NewTopicForm.tsx
-src/components/topics/TopicDetailView.tsx
-src/components/topics/TopicQuests.tsx
-src/components/topics/TopicsView.tsx

@@ -35,7 +35,7 @@ function LoadingDataManagement({ onClose, onCloseAutoFocus, failed, retry }: Omi
   return (
     <Dialog.Root open onOpenChange={(nextOpen) => { if (!nextOpen) close(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-tooltip bg-overlay backdrop-blur-xs" />
+        <Dialog.Overlay className="fixed inset-0 z-tooltip bg-overlay" />
         <Dialog.Content
           onCloseAutoFocus={(event) => {
             // A resolved chunk replaces this shell with the real dialog,

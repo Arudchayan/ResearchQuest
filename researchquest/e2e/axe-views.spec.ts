@@ -23,8 +23,8 @@ const routeHeadings = {
   "/notes": "Notes",
   "/papers": "Papers",
   "/ideas": "Idea Board",
-  "/tasks": "Task Manager",
-  "/focus": "Focus Studio",
+  "/tasks": "Tasks",
+  "/focus": "Focus",
   "/feeds": "Feeds",
 } satisfies Record<typeof MAIN_VIEW_ROUTES[number], string>;
 

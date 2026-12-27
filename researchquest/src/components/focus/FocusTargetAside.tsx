@@ -99,7 +99,7 @@ export function FocusTargetAside({
             value={freeformDraft}
             onChange={(event) => onFreeformDraftChange(event.target.value)}
             placeholder="Or type what you are working on…"
-            className="min-h-11 min-w-0 flex-1 rounded-sm border border-border-moderate bg-bg-base px-3 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            className="min-h-11 min-w-0 flex-1 rounded-sm border border-border-moderate bg-bg-surface px-3 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
           />
           <Button type="submit" size="sm" disabled={!freeformDraft.trim()}>
             Use

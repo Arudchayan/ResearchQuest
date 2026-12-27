@@ -39,7 +39,7 @@ async function expectReturn(page: Page, dialog: Locator, opener: Locator, key = 
 }
 
 for (const [label, title, close] of [
-  ["New Task", "New Task", "Cancel"],
+  ["New task", "New task", "Cancel"],
 ] as const) {
   for (const dismiss of ["Escape", "button"] as const) {
     test(`${label} returns focus and next Tab after ${dismiss}`, async ({ page }) => {

@@ -99,8 +99,8 @@ export function TaskCard({
         task.completed
           ? "border-border-subtle bg-bg-elevated"
           : overdue
-            ? "border-destructive hover:border-destructive hover:shadow-sm"
-            : "hover:border-border-strong hover:shadow-sm"
+            ? "border-destructive hover:border-destructive"
+            : "hover:border-border-strong"
       } ${compact ? "p-3" : "p-4"} ${isCompleting ? "scale-95" : ""}`}
     >
       <div className={`grid grid-cols-[auto_minmax(0,1fr)] items-start sm:flex ${compact ? "gap-2" : "gap-3"}`}>
@@ -111,7 +111,7 @@ export function TaskCard({
           size="icon"
           onClick={handleToggle}
           data-task-action="toggle"
-          className={`col-start-1 row-start-2 mt-0.5 shrink-0 rounded-control transition-transform duration-fast ${
+          className={`col-start-1 row-start-1 -my-1.5 shrink-0 pointer-coarse:-my-3 rounded-control transition-transform duration-fast ${
             isCompleting ? "scale-125" : ""
           }`}
           aria-label={
@@ -137,7 +137,7 @@ export function TaskCard({
             className={`contents sm:flex sm:flex-wrap sm:items-start sm:justify-between sm:gap-2 ${compact ? "mb-1" : "mb-2"}`}
           >
             <Title
-              className={`col-span-full row-start-1 min-w-0 wrap-break-word sm:flex-1 text-small font-semibold ${
+              className={`col-start-2 row-start-1 min-w-0 wrap-break-word sm:flex-1 text-small font-semibold ${
                 task.completed
                   ? "text-text-secondary line-through"
                   : "text-text-primary"
@@ -146,7 +146,7 @@ export function TaskCard({
               {highlightMatch(task.title, highlightQuery)}
             </Title>
 
-            <div className="col-start-2 row-start-2 flex flex-wrap items-center gap-1 sm:shrink-0 sm:flex-nowrap">
+            <div className="col-span-full row-start-2 flex flex-wrap items-center gap-1 sm:shrink-0 sm:flex-nowrap">
               {onFocus && !task.completed && (
                 <Button
                   type="button"
@@ -157,7 +157,7 @@ export function TaskCard({
                     onFocus(task);
                   }}
                   className="text-small"
-                  title={`Open ${task.title} in Focus Studio`}
+                  title={`Open ${task.title} in Focus`}
                   aria-label={`Open in Focus: ${task.title}`}
                 >
                   <Target className="h-3.5 w-3.5" aria-hidden="true" />
@@ -269,7 +269,7 @@ export function TaskCard({
                     onChange={(e) => onAssignCategory(task, e.target.value as TaskCategory)}
                     data-task-action="category"
                     aria-label={`Assign category for ${task.title}`}
-                    className="min-h-11 rounded-control border border-border-moderate bg-bg-base px-2 py-1 text-small text-text-secondary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
+                    className="min-h-11 rounded-control border border-border-moderate bg-bg-surface px-2 py-1 text-small text-text-secondary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
                   >
                     <option value="" disabled>Assign…</option>
                     {CATEGORIES.map((c) => <option key={c}>{c}</option>)}

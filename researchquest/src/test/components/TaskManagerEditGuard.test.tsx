@@ -55,7 +55,7 @@ describe("task edit submission guard", () => {
     saveMock.mockImplementationOnce(() => new Promise<string>((resolve) => { finish = resolve; }));
     render(<TaskManager />);
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    await screen.findByRole("dialog", { name: "Edit Task" });
+    await screen.findByRole("dialog", { name: "Edit task" });
     const form = document.querySelector("form")!;
 
     fireEvent.submit(form);

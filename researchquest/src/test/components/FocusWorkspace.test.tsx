@@ -165,7 +165,7 @@ describe("FocusWorkspace", () => {
   it("fresh Focus is empty until a target is picked", () => {
     render(<FocusWorkspace userId={userId} />);
     expect(
-      screen.getByRole("heading", { name: "Focus Studio", level: 1 }),
+      screen.getByRole("heading", { name: "Focus", level: 1 }),
     ).toBeInTheDocument();
     expect(screen.getByText("Select a focus target")).toBeInTheDocument();
     expect(screen.getByText("25:00")).toBeInTheDocument();
@@ -1291,24 +1291,13 @@ describe("FocusWorkspace", () => {
     expect(supabaseUpsert).toHaveBeenCalledTimes(1);
   });
 
-  it("uses secondary text tokens for timer metadata on the gridded session chrome", () => {
-    render(<FocusWorkspace userId={userId} />);
-    const sessionLabel = screen.getByText(/SESSION 01 · 25 MIN · FOCUS/);
-    expect(sessionLabel).toHaveClass("text-text-secondary");
-    expect(sessionLabel).not.toHaveClass("text-text-tertiary");
-    const remainingRow = screen.getByText("Time remaining").parentElement;
-    expect(remainingRow).toHaveClass("text-text-secondary");
-    expect(remainingRow).not.toHaveClass("text-text-tertiary");
-    expect(screen.getByText(/0% complete/)).toBeInTheDocument();
-  });
-
-  it("shows a printed session label and increments the ordinal on each fresh start", async () => {
+  it("numbers the session and increments the ordinal on each fresh start", async () => {
     const { unmount, getByText } = render(<FocusWorkspace userId={userId} />);
-    expect(getByText(/SESSION 01 · 25 MIN · FOCUS/)).toBeInTheDocument();
+    expect(getByText(/Session 1 · 25 min/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("My Note"));
     fireEvent.click(screen.getByText("Start focus"));
-    expect(getByText(/SESSION 01 · 25 MIN · NOTE/)).toBeInTheDocument();
+    expect(getByText(/Session 1 · 25 min/)).toBeInTheDocument();
 
     // Pausing and continuing does not count as a new session.
     await act(async () => {
@@ -1317,7 +1306,7 @@ describe("FocusWorkspace", () => {
     fireEvent.click(screen.getByText("Pause"));
     expect(getByText("Continue")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Continue"));
-    expect(getByText(/SESSION 01 · 25 MIN · NOTE/)).toBeInTheDocument();
+    expect(getByText(/Session 1 · 25 min/)).toBeInTheDocument();
 
     await act(async () => {
       vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
@@ -1330,7 +1319,7 @@ describe("FocusWorkspace", () => {
 
     // A fresh start after completion is a new session.
     fireEvent.click(screen.getByText("Start focus"));
-    expect(getByText(/SESSION 02 · 25 MIN · NOTE/)).toBeInTheDocument();
+    expect(getByText(/Session 2 · 25 min/)).toBeInTheDocument();
 
     const storedAfterRestart = JSON.parse(
       window.localStorage.getItem(FOCUS_TIMER_STORAGE_KEY)!,
@@ -1340,7 +1329,7 @@ describe("FocusWorkspace", () => {
     // The ordinal persists across remounts.
     unmount();
     const next = render(<FocusWorkspace userId={userId} />);
-    expect(next.getByText(/SESSION 02 · 25 MIN · NOTE/)).toBeInTheDocument();
+    expect(next.getByText(/Session 2 · 25 min/)).toBeInTheDocument();
   });
 
   const credited = (xpEarned: number) => ({
@@ -1367,7 +1356,7 @@ describe("FocusWorkspace", () => {
       vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
     });
 
-    expect(screen.getByText(`25 MIN · ${label}`)).toBeInTheDocument();
+    expect(screen.getByText(`25 min · ${label}`)).toBeInTheDocument();
     expect(screen.queryByText(/\+50 XP/)).toBeNull();
   });
 
@@ -1384,10 +1373,10 @@ describe("FocusWorkspace", () => {
       await useFocusTimerStore.persist.rehydrate();
     });
     render(<FocusWorkspace userId={userId} />);
-    expect(screen.getByText("25 MIN · +50 XP")).toBeInTheDocument();
+    expect(screen.getByText("25 min · +50 XP")).toBeInTheDocument();
   });
 
-  it("renders the completion colophon with the actually awarded (boosted) XP", async () => {
+  it("shows the receipt with the actually awarded (boosted) XP", async () => {
     vi.mocked(awardXP).mockResolvedValueOnce({
       xpEarned: 75,
       level: 5,
@@ -1404,8 +1393,8 @@ describe("FocusWorkspace", () => {
       vi.advanceTimersByTime(25 * 60 * 1000 + 1000);
     });
 
-    expect(screen.getByText("Colophon")).toBeInTheDocument();
-    expect(screen.getByText(/25 MIN · \+75 XP/)).toBeInTheDocument();
+    expect(screen.getByText("Finished")).toBeInTheDocument();
+    expect(screen.getByText(/25 min · \+75 XP/)).toBeInTheDocument();
   });
 
   it("formats a date-only Focus due line without a UTC midnight time", () => {
@@ -1876,7 +1865,7 @@ describe("FocusWorkspace", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: /60 min/ }));
-    expect(screen.getByText(/25 MIN · XP not confirmed/)).toBeInTheDocument();
+    expect(screen.getByText(/25 min · XP not confirmed/)).toBeInTheDocument();
     expect(screen.getByText(/Next run: 60 min. The finished 25-minute run/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
     expect(useFocusTimerStore.getState()).toMatchObject({ status: "running", sessionLength: 60 * 60 });
@@ -1907,7 +1896,7 @@ describe("FocusWorkspace", () => {
     );
     expect(awardXP).not.toHaveBeenCalled();
     expect(playTimerCompleteSound).not.toHaveBeenCalled();
-    expect(screen.getByText(/18 MIN of 45/)).toBeInTheDocument();
+    expect(screen.getByText(/18 min of 45/)).toBeInTheDocument();
     expect(useFocusTimerStore.getState().completeRun(true)).toBeNull();
     await run(30);
     expect(supabaseUpsert).toHaveBeenCalledTimes(1);

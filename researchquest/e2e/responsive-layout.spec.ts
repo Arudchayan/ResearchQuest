@@ -94,7 +94,7 @@ test.describe("responsive reflow", () => {
     await page.setViewportSize({ width: 640, height: 900 });
     await gotoDemoView(page, "/tasks");
     await expect(
-      page.getByRole("heading", { name: "Task Manager" }),
+      page.getByRole("heading", { name: "Tasks", exact: true }),
     ).toBeVisible({ timeout: 15_000 });
 
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(640);

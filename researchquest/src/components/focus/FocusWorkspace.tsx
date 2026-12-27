@@ -50,7 +50,7 @@ import { Button } from "../ui/button";
 import { Card, CardContent, CardHeader } from "../ui/card";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Input } from "../ui/input";
-import { PageHeader } from "../ui/PageHeader";
+import { ViewHeader } from "../ui/ViewHeader";
 import {
   type FocusEntityType,
   type SelectedTarget,
@@ -896,21 +896,10 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   ];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
-      {/* Bridge guide pinned above the page content (renders once per view,
-          owned here instead of an App-level wrapper). */}
-      <PageHeader
-        className="-mx-4 sm:-mx-6 lg:-mx-8"
-        title={
-          <span className="inline-flex flex-wrap items-center gap-3">
-            <Target className="h-6 w-6 text-primary-500" aria-hidden="true" />
-            Focus Studio
-          </span>
-        }
-        description="Choose a target, set a timer, and mark the task done when you finish."
-      />
+    <div className="pb-8">
+      <ViewHeader title="Focus" />
 
-      <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="gutter grid min-w-0 max-w-6xl gap-6 pt-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-6">
           <Card className="min-w-0">
             <CardHeader className="space-y-0 border-b border-border-subtle p-4 sm:p-6">
@@ -952,15 +941,13 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
 
             <CardContent className="space-y-6 px-4 py-4 sm:p-6">
               <div className="flex flex-col items-center gap-4 sm:gap-6">
-                <div className="w-full rounded-control border border-border-subtle bg-bg-elevated bg-[repeating-linear-gradient(to_right,var(--border-subtle)_0_1px,transparent_1px_8px),repeating-linear-gradient(to_bottom,var(--border-subtle)_0_1px,transparent_1px_8px)] px-4 py-4 text-center sm:px-8 sm:py-8">
+                <div className="w-full rounded-control bg-bg-elevated px-4 py-4 text-center sm:px-8 sm:py-8">
                   <div className="text-timer font-semibold tabular-nums text-text-primary">
                     {subdued ? `${Math.ceil(effectiveTimeLeft / 60)} min` : formatTime(effectiveTimeLeft)}
                   </div>
 
-                  <p className="mt-4 font-mono text-caption tabular-nums tracking-[0.14em] text-text-secondary">
-                    SESSION {String(sessionOrdinal).padStart(2, "0")} ·{" "}
-                    {durationMinutes} MIN ·{" "}
-                    {selectedTarget ? selectedTarget.type.toUpperCase() : "FOCUS"}
+                  <p className="mt-4 text-caption tabular-nums text-text-secondary">
+                    Session {sessionOrdinal} · {durationMinutes} min
                   </p>
                   {dailyGoalMin !== null && (
                     <p className="mt-1 text-caption text-text-secondary">
@@ -971,7 +958,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                   <div className="mt-4 w-full space-y-2 sm:mt-6">
                     <div className="flex items-center justify-between gap-4 text-caption text-text-secondary">
                       <span>Time remaining</span>
-                      <span className="font-mono tabular-nums">
+                      <span className="tabular-nums">
                         {!subdued
                           ? `${Math.round(progress * 100)}% complete`
                           : storeDeadlineMs !== null
@@ -980,7 +967,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                       </span>
                     </div>
                     <div
-                      className="h-3 w-full overflow-hidden rounded-full border border-border-subtle bg-bg-elevated"
+                      className="h-2 w-full overflow-hidden rounded-full bg-border-subtle"
                       role="progressbar"
                       aria-valuemin={0}
                       aria-valuemax={100}
@@ -1146,7 +1133,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                       aria-pressed={chosenLength === preset.value}
                       className="h-auto min-h-11 justify-start"
                     >
-                      <span className="font-mono tabular-nums">
+                      <span className="tabular-nums">
                         {preset.minutes} min
                       </span>
                       <span>{preset.label}</span>
@@ -1199,7 +1186,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                           ? "custom-duration-hint custom-duration-error"
                           : "custom-duration-hint"
                       }
-                      className="mt-1 font-mono tabular-nums"
+                      className="mt-1 tabular-nums"
                     />
                     {unappliedMinutes !== null && !isLive && (
                       <p role="status" className="mt-1 text-caption text-text-secondary">
@@ -1300,7 +1287,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                           useFocusTimerStore.setState({ dailyGoalMin: minutes > 0 ? minutes : null });
                         }}
                         placeholder="none"
-                        className="w-24 font-mono tabular-nums"
+                        className="w-24 tabular-nums"
                       />
                     </label>
                   </div>
@@ -1320,11 +1307,11 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
               )}
               {hasCompletedSession && (
                 <div className="flex w-full flex-wrap items-center justify-between gap-4 border-t-2 border-success pt-3">
-                  <span className="text-caption font-semibold uppercase tracking-[0.14em] text-success">
-                    Colophon
+                  <span className="text-caption font-semibold text-success">
+                    Finished
                   </span>
-                  <span className="font-mono text-caption font-semibold tabular-nums text-success">
-                    {Math.floor(receiptSec / 60)} MIN
+                  <span className="text-caption font-semibold tabular-nums text-success">
+                    {Math.floor(receiptSec / 60)} min
                     {receiptSec < sessionLength && ` of ${durationMinutes}`} ·{" "}
                     {receiptXpLabel(Math.floor(receiptSec / 60), runXp)}
                   </span>
@@ -1365,7 +1352,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                   <p className="text-small font-semibold text-text-secondary">
                     Focus target
                   </p>
-                  <h2 className="mt-2 wrap-break-word font-serif text-subtitle font-semibold leading-tight text-text-primary">
+                  <h2 className="mt-1 wrap-break-word text-row font-semibold text-text-primary">
                     {resolveFocusTitle(
                       selectedTarget,
                       selectedItem as Note | Paper | Task | null,

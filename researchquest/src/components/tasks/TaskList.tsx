@@ -112,7 +112,7 @@ export function TaskList({ tasks, sections, total, onShowMore, extra, extraHidde
             )}
             <Button type="button" variant={onClearFilters ? "outline" : "default"} onClick={(event) => onNewTask(event.currentTarget)}>
               <Plus aria-hidden="true" />
-              New Task
+              New task
             </Button>
           </>
         }
@@ -123,8 +123,8 @@ export function TaskList({ tasks, sections, total, onShowMore, extra, extraHidde
       <div className="space-y-6" data-task-list>
         {sections.map(({ label, count, tasks: rows }) => label ? (
           <section key={label} aria-label={label} className="space-y-3">
-            <h2 className="font-serif text-body-lg font-semibold text-text-primary">
-              {label} <span className="font-mono text-small font-normal text-text-tertiary">({count})</span>
+            <h2 className="text-body-lg font-semibold text-text-primary">
+              {label} <span className="tabular-nums text-small font-normal text-text-tertiary">({count})</span>
             </h2>
             {rows.map((task) => card(task, "h3"))}
           </section>

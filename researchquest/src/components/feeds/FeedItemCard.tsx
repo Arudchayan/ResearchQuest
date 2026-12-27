@@ -20,6 +20,7 @@ import { isValidUrl } from "../../utils/security";
 import { feedLeadDomId } from "../../hooks/useFeedPlace";
 import { isSnoozed } from "../../lib/feedFilters";
 import { DISMISS_REASONS, feedIntakeLabel } from "../../lib/feedTriage";
+import { Button } from "../ui/button";
 
 const TYPE_LABELS: Record<FeedItemType, string> = {
   paper: "Paper",
@@ -254,16 +255,16 @@ function FeedArchiveButton({
 }) {
   if (!onArchive || item.status === "archived" || item.status === "promoted") return null;
   return (
-    <button
+    <Button
       type="button"
       onClick={() => void onArchive(item.id)}
       disabled={disabled}
-      className="inline-flex items-center gap-1 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+      variant="outline"
       aria-label={`Archive ${item.title}`}
     >
       <Archive className="h-3.5 w-3.5" aria-hidden="true" />
       Archive
-    </button>
+    </Button>
   );
 }
 
@@ -278,16 +279,16 @@ function FeedRestoreButton({
 }) {
   if (!onRestore || item.status !== "archived") return null;
   return (
-    <button
+    <Button
       type="button"
       onClick={() => void onRestore(item.id)}
       disabled={disabled}
-      className="inline-flex items-center gap-1 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+      variant="outline"
       aria-label={`Restore ${item.title} to New`}
     >
       <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
       Restore to New
-    </button>
+    </Button>
   );
 }
 
@@ -379,8 +380,8 @@ export function FeedItemCard({
       tabIndex={-1}
       aria-labelledby={titleId}
       className={cn(
-        "surface-card p-4 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus",
-        compact && "p-3",
+        "border-b border-border-subtle py-4 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus",
+        compact && "py-3",
         className,
       )}
     >
@@ -388,12 +389,12 @@ export function FeedItemCard({
         <div className="min-w-0 flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`status-chip inline-flex items-center gap-1 ${TYPE_CHIP_STYLES[item.type]}`}
+              className={`inline-flex items-center gap-1 rounded-control px-1.5 text-caption font-semibold ${TYPE_CHIP_STYLES[item.type]}`}
             >
               <FeedTypeIcon type={item.type} />
               {TYPE_LABELS[item.type]}
             </span>
-            <span className={`status-chip inline-flex items-center gap-1 ${STATUS_CHIP_STYLES[item.status] ?? STATUS_CHIP_STYLES.new}`}>
+            <span className={`inline-flex items-center gap-1 rounded-control px-1.5 text-caption font-semibold capitalize ${STATUS_CHIP_STYLES[item.status] ?? STATUS_CHIP_STYLES.new}`}>
               {item.status}
             </span>
             {dateLabel && (
@@ -410,7 +411,7 @@ export function FeedItemCard({
             id={titleId}
             className={cn(
               "font-serif font-semibold text-text-primary",
-              compact ? "line-clamp-2 text-small" : "text-lg leading-snug",
+              compact ? "line-clamp-2 text-small" : "text-row",
             )}
           >
             {item.title}
@@ -429,7 +430,7 @@ export function FeedItemCard({
 
         <div
           className={cn(
-            "mt-3 flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3",
+            "mt-3 flex flex-wrap items-center gap-2",
             compact && "gap-1.5",
           )}
       >
@@ -438,32 +439,32 @@ export function FeedItemCard({
         <FeedRestoreButton item={item} disabled={isBusy} onRestore={onRestore} />
 
         {onMarkTriaged && item.status === "new" && (
-          <button
+          <Button
             type="button"
             onClick={() => void onMarkTriaged(item.id)}
             disabled={isBusy}
-            className="inline-flex items-center gap-1 rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+            variant="outline"
             aria-label={`Triage: ${item.title}`}
           >
             <Check className="h-3.5 w-3.5" aria-hidden="true" />
             Triage
-          </button>
+          </Button>
         )}
 
         {!isArchived && !isPromoted && onPromote && (
           <div className="flex flex-wrap items-center gap-1.5">
             {promoteTargets.map((target) => (
-              <button
+              <Button
                 key={target}
                 type="button"
                 onClick={() => void onPromote(item.id, target)}
                 disabled={isBusy}
-                className="inline-flex items-center gap-1 rounded-lg bg-text-primary px-2.5 py-1 text-caption font-medium text-bg-base shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                variant="outline"
                 aria-label={`Promote ${TARGET_LABELS[target]}: ${item.title}`}
               >
                 <PromoteIcon target={target} />
                 {compact ? TARGET_LABELS[target] : `Promote ${TARGET_LABELS[target]}`}
-              </button>
+              </Button>
             ))}
           </div>
         )}

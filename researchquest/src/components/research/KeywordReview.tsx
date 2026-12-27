@@ -108,7 +108,7 @@ function KeywordChoices({ ideaId, keywords }: Props) {
                   aria-label={`Which topic for ${name}`}
                   value={picked[key] ?? found[0]!.id}
                   onChange={(event) => setPicked({ ...picked, [key]: event.target.value })}
-                  className="rounded-control border border-border-subtle bg-bg-base px-2 py-1 text-caption text-text-primary"
+                  className="rounded-control border border-border-subtle bg-bg-surface px-2 py-1 text-caption text-text-primary"
                 >
                   {found.map((topic) => (
                     <option key={topic.id} value={topic.id}>

@@ -52,15 +52,15 @@ test.describe("tasks CRUD", () => {
 
     await gotoDemoView(page, "/tasks");
     await expect(
-      page.getByRole("heading", { name: "Task Manager" }),
+      page.getByRole("heading", { name: "Tasks", exact: true }),
     ).toBeVisible({ timeout: 15_000 });
 
     // Create. NOTE: the demo realtime echo can render the created row twice
     // (filed bug — useEntityCrud prepend + tasks INSERT merge without
     // dedupe), so row assertions below use .first() and deletion removes
     // every copy.
-    await page.getByRole("button", { name: "New Task" }).first().click();
-    const createDialog = page.getByRole("dialog", { name: "New Task", exact: true });
+    await page.getByRole("button", { name: "New task" }).first().click();
+    const createDialog = page.getByRole("dialog", { name: "New task", exact: true });
     await expect(createDialog).toBeVisible();
     await createDialog.locator("#task-title").fill(title);
     await createDialog.getByRole("button", { name: "Create" }).click();
@@ -73,7 +73,7 @@ test.describe("tasks CRUD", () => {
 
     // Edit.
     await page.getByRole("button", { name: "Edit" }).first().click();
-    const editDialog = page.getByRole("dialog", { name: "Edit Task", exact: true });
+    const editDialog = page.getByRole("dialog", { name: "Edit task", exact: true });
     await expect(editDialog).toBeVisible();
     await editDialog.locator("#task-title").fill(edited);
     await editDialog.getByRole("button", { name: "Update" }).click();

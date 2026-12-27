@@ -35,7 +35,7 @@ async function openCopy() {
   render(<TaskManager />);
   await user.click(screen.getByRole("button", { name: "More actions: Weekly review" }));
   await user.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
-  await screen.findByRole("dialog", { name: "Duplicate Task" });
+  await screen.findByRole("dialog", { name: "Duplicate task" });
   return user;
 }
 

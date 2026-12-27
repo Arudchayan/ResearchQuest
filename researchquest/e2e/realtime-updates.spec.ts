@@ -14,7 +14,7 @@ test.describe("realtime live updates", () => {
     const title = `E2E Live Task ${Date.now()}`;
     await gotoDemoView(page, "/tasks");
 
-    await page.getByRole("button", { name: "New Task" }).first().click();
+    await page.getByRole("button", { name: "New task" }).first().click();
     await page.locator("#task-title").fill(title);
     await page.getByRole("button", { name: "Create" }).click();
 

@@ -112,7 +112,7 @@ for (const width of [390, 1280]) {
       await route.continue();
     });
     await gotoDemoView(page, "/tasks");
-    await expect(page.getByRole("heading", { name: "Task Manager", exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Tasks", exact: true }).first()).toBeVisible();
     const opener = width === 390 ? searchButton(page) : accountButton(page);
     const open = async () => {
       if (width === 1280) await chooseAccount(page, "Data and backup", { keyboard: true });
@@ -191,6 +191,6 @@ test("a missing Data Management chunk shows a local error, not a workspace reloa
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(opener).toBeFocused();
-  await expect(page.getByRole("heading", { name: "Task Manager", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/tasks$/);
 });
