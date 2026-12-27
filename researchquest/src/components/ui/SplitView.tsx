@@ -8,10 +8,12 @@ import { IconButton } from "./IconButton";
 import { HeadingLevel } from "./Section";
 
 /**
- * Room for a list of 600px and a record of 400px. A 1280px window has it next
- * to the sidebar, and loses it again while the context panel is open.
+ * Room for a list of 600px and a record of 400px, in rem so that both keep it
+ * when text is enlarged. A 1280px window has it next to the sidebar, and loses
+ * it again while the context panel is open.
  */
-const BESIDE_WIDTH = 1000;
+const BESIDE_WIDTH = 62.5;
+const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 
 const BesideContext = React.createContext(false);
 
@@ -28,7 +30,7 @@ export function SplitView({ children, inspector }: { children: React.ReactNode; 
     if (!element) return;
     const measure = () => {
       // Zero while a kept-alive view is hidden; it comes back at the size it left.
-      if (element.offsetWidth > 0) setBeside(element.offsetWidth >= BESIDE_WIDTH);
+      if (element.offsetWidth > 0) setBeside(element.offsetWidth >= BESIDE_WIDTH * rem());
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -121,14 +123,14 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
       aria-labelledby={typeof title === "string" ? undefined : `inspector-${recordKey}`}
       className={cn("flex min-w-0 flex-col bg-bg-surface", beside ? "w-100 shrink-0 border-l border-border-subtle" : "absolute inset-0")}
     >
-      <div className="gutter flex min-h-13 shrink-0 items-center gap-1 py-1">
+      <div className={cn("gutter flex min-h-13 shrink-0 items-center gap-1 py-1", !beside && "flex-wrap")}>
         {!beside && (
-          <Button type="button" variant="ghost" onClick={() => closeRef.current()} className="-ml-3 mr-auto">
+          <Button type="button" variant="ghost" onClick={() => closeRef.current()} className="-ml-[min(0.75rem,3vw)] mr-auto">
             <ArrowLeft aria-hidden="true" />
             <span className="max-sm:sr-only">Back to {listName}</span>
           </Button>
         )}
-        <div className={cn("flex min-w-0 items-center", beside ? "-ml-3 mr-auto" : "-mr-3 ml-auto")}>{actions}</div>
+        <div className={cn("flex min-w-0 flex-wrap items-center gap-1", beside ? "-ml-3 mr-auto" : "-mr-[min(0.75rem,3vw)] ml-auto")}>{actions}</div>
         {beside && (
           <IconButton label="Close" onClick={() => closeRef.current()} className="-mr-2">
             <X aria-hidden="true" />

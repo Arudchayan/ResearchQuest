@@ -19,8 +19,9 @@ export interface ViewHeaderProps {
 
 export function ViewHeader({ title, count, countLabel, more, action, className }: ViewHeaderProps) {
   return (
-    <header className={cn("gutter flex min-h-13 shrink-0 items-center gap-2 bg-bg-surface py-1", className)}>
-      <div className="flex min-w-0 flex-1 items-baseline gap-2">
+    // Wraps, so that enlarged text moves the actions down instead of cutting the title.
+    <header className={cn("gutter flex min-h-13 shrink-0 flex-wrap items-center gap-x-2 bg-bg-surface py-1", className)}>
+      <div className="flex min-w-0 flex-auto items-baseline gap-2">
         <h1 data-view-heading tabIndex={-1} className="truncate text-title font-semibold outline-none">
           {title}
         </h1>
