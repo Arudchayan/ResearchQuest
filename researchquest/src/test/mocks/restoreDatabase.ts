@@ -1,8 +1,10 @@
 import type { RestorePlan } from "../../utils/restoreWorkspace";
-import { RESTORE_CALL_BYTES } from "../../utils/restoreWorkspace";
 import { jsonbBytes } from "../../utils/jsonbBytes";
 
 type Row = Record<string, unknown> & { id: string; user_id: string };
+
+/** The limit in the migration, not the size the app chooses to send. */
+export const SERVER_LIMIT = 20 * 1024 * 1024;
 
 const PARENTS: Record<string, [string, string][]> = {
   topic_quests: [["topic_id", "topics"]],
@@ -28,7 +30,7 @@ export function createRestoreDatabase() {
       const reply = database.intercept?.(plan, calls.length);
       if (reply) return reply;
       const failed = (code: string, message: string) => ({ data: null, error: { code, message } });
-      if (jsonbBytes(plan) > RESTORE_CALL_BYTES) return failed("22023", "Workspace backup exceeds the restore limit");
+      if (jsonbBytes(plan) > SERVER_LIMIT) return failed("22023", "Workspace backup exceeds the restore limit");
       const next = Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, new Map(rows)]));
       const counts: Record<string, { imported: number; skipped: number }> = {};
       for (const [table, rows] of Object.entries(plan) as [string, Row[]][]) {
