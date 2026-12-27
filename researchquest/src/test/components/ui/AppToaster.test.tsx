@@ -15,7 +15,7 @@ afterEach(async () => {
 
 async function deleted() {
   const undo = vi.fn();
-  render(<><button>Next row</button><AppToaster theme="light" /></>);
+  render(<><button>Next row</button><AppToaster /></>);
   screen.getByRole("button", { name: "Next row" }).focus();
   act(() => { toast.success("Paper deleted", { duration: 6000, action: { label: "Undo", onClick: undo } }); });
   await wait(100);
@@ -44,6 +44,17 @@ it("goes back to where you were on Escape, and only then runs out", async () => 
 });
 
 it("leaves the shortcut to the page while there is no message", () => {
-  render(<AppToaster theme="light" />);
+  render(<AppToaster />);
   expect(fireEvent.keyDown(document.body, { altKey: true, code: "KeyT", key: "†" })).toBe(true);
+});
+
+it("tells the page how much room a message needs, for as long as it is there", async () => {
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(44);
+  await deleted();
+  const strip = () => document.documentElement.style.getPropertyValue("--toast-strip");
+  expect(strip()).toBe("60px");
+  act(() => { toast.dismiss(); });
+  await wait(1000);
+  expect(strip()).toBe("");
+  vi.restoreAllMocks();
 });

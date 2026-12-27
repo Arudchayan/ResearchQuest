@@ -142,14 +142,25 @@
   }
 }
 
-/* Toasts sit above the mobile tab bar, which is hidden from 1024px up. */
+/*
+  Toasts sit above the mobile tab bar, which is hidden from 1024px up. While one
+  shows there, AppToaster sets --toast-strip to the height it needs: the shell
+  leaves that much free, and a dialog keeps clear of --toast-reach.
+*/
 html {
   --toast-bottom: calc(env(safe-area-inset-bottom) + 4.5rem);
+  --toast-reach: 0px;
+}
+html[style*='--toast-strip'] {
+  --toast-reach: calc(var(--toast-bottom) + var(--toast-strip));
 }
 
 @media (min-width: 1024px) {
   html {
     --toast-bottom: 1rem;
+  }
+  html[style*='--toast-strip'] {
+    --toast-reach: 0px;
   }
 }
 

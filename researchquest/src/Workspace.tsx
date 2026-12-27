@@ -141,11 +141,10 @@ function WorkspaceViews({ userId }: { userId: string }) {
   const [routePathname, setRoutePathname] = useState(() => window.location.pathname);
   // Entity arrays are left to AppDataOwners, so a change to a list does not
   // re-render the shell and the open view.
-  const { currentView, setCurrentView, effectiveTheme } = useAppStore(
+  const { currentView, setCurrentView } = useAppStore(
     useShallow((state) => ({
       currentView: state.currentView,
       setCurrentView: state.setCurrentView,
-      effectiveTheme: state.effectiveTheme,
     })),
   );
   const focusHydrateEpoch = useFocusHydrateEpoch();
@@ -259,7 +258,7 @@ function WorkspaceViews({ userId }: { userId: string }) {
         </Suspense>
 
         <Suspense fallback={null}>
-          <AppToaster theme={effectiveTheme} />
+          <AppToaster />
         </Suspense>
 
         <AppDataOwners userId={userId} currentView={currentView} pathname={routePathname} />

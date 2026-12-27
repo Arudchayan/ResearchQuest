@@ -27,7 +27,6 @@ import {
   parseReadingPosition,
   withoutLaterColumns,
 } from "../utils/paperFields";
-import { readingStatusText } from "../utils/readingStatus";
 import { isMissingColumn } from "../store/topicKindStore";
 import { logger } from "../utils/logger";
 import { useAppStore } from "../store/appStore";
@@ -557,11 +556,8 @@ export function usePapers(userId: string | undefined) {
         if (created) toast.success("Paper added", { id: createdToastId(paper.id), description: "A reading task is due in 7 days." });
       });
     },
-    afterUpdateSuccess: (uid, payload, _before, options) => {
-      if (payload.status) {
-        if (!options?.silent) toast.success(`Paper marked as “${readingStatusText(payload.status)}”`);
-        awardXPQuietly(uid, XP_REWARDS.UPDATE_PAPER_STATUS, "update_paper_status");
-      }
+    afterUpdateSuccess: (uid, payload) => {
+      if (payload.status) awardXPQuietly(uid, XP_REWARDS.UPDATE_PAPER_STATUS, "update_paper_status");
     },
     xpCreate: { reward: XP_REWARDS.CREATE_PAPER, action: "create_paper" },
   });

@@ -95,7 +95,7 @@ for (const theme of AXE_THEMES) {
         await quickAdd.focus();
         await page.keyboard.press("Enter");
         const addSheet = page.getByRole("dialog", { name: "Quick add" });
-        await expect(addSheet.getByRole("button", { name: "New Note" })).toBeFocused();
+        await expect(addSheet.getByRole("button", { name: "Add paper" })).toBeFocused();
         await assertFocusContained(page, '[role="dialog"]', 5);
         await page.keyboard.press("Escape");
         await expect(quickAdd).toBeFocused();

@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 
 import { installHistoryScroll } from "../../../lib/historyScroll";
 import { isDemoMode } from "../../../lib/supabase";
+import { cn } from "../../../lib/utils";
 import { useAppStore } from "../../../store/appStore";
 import { DemoBar, DemoStorageNotice } from "../../demo/DemoWorkspaceNotices";
 import { Button } from "../../ui/button";
@@ -104,6 +105,8 @@ export function AppShell({ children, notice, recoveringRoute = false, busy = fal
             </aside>
           )}
         </div>
+        {/* Room for a message, which would otherwise lie on whatever is at the bottom of the view. */}
+        <div aria-hidden="true" className={cn("shrink-0 bg-bg-base lg:hidden", zen ? "h-(--toast-reach)" : "h-(--toast-strip,0px)")} />
         {!zen && <MobileTabBar recoveringRoute={recoveringRoute} />}
       </div>
       <ShellDialogs />
