@@ -20,7 +20,12 @@ const BesideContext = React.createContext(false);
  * room for both. The list stays mounted, so its search, scroll position and
  * focus survive.
  */
-export function SplitView({ children, inspector }: { children: React.ReactNode; inspector?: React.ReactNode }) {
+export function SplitView({ children, inspector, page }: {
+  children: React.ReactNode;
+  inspector?: React.ReactNode;
+  /** The open record is a page to write on: it takes the room, and the list keeps 360px. */
+  page?: boolean | undefined;
+}) {
   const ref = React.useRef<HTMLDivElement>(null);
   const [beside, setBeside] = React.useState(false);
   React.useLayoutEffect(() => {
@@ -38,7 +43,7 @@ export function SplitView({ children, inspector }: { children: React.ReactNode; 
 
   return (
     <div ref={ref} className="relative flex h-full min-h-0 bg-bg-surface">
-      <div className={cn("flex min-w-0 flex-1 flex-col", inspector && !beside && "invisible")}>{children}</div>
+      <div className={cn("flex min-w-0 flex-col", page && inspector && beside ? "w-90 shrink-0 border-r border-border-subtle" : "flex-1", inspector && !beside && "invisible")}>{children}</div>
       <BesideContext.Provider value={beside}>{inspector}</BesideContext.Provider>
     </div>
   );
@@ -71,18 +76,21 @@ export interface InspectorProps {
   children?: React.ReactNode;
 }
 
-/** One open record. Closing it, by Escape, a button or Back, returns focus to its row. */
-export function Inspector({ recordKey, title, serif = true, subtitle, listName, actions, meta, onClose, children }: InspectorProps) {
+/**
+ * What an open record does, whatever it looks like: Escape and `close` return
+ * focus to its row, and `focusTitle` runs when it opens.
+ */
+export function useRecordPane(recordKey: string, onClose: () => void, focusTitle: (beside: boolean) => void) {
   const beside = React.useContext(BesideContext);
   const besideRef = React.useRef(beside);
   besideRef.current = beside;
   const ref = React.useRef<HTMLElement>(null);
-  const titleRef = React.useRef<HTMLHeadingElement>(null);
+  const focusRef = React.useRef(focusTitle);
+  focusRef.current = focusTitle;
 
   React.useEffect(() => {
     ref.current?.querySelector("[data-scroll-pane]")?.scrollTo?.(0, 0);
-    // Beside the list a mouse click leaves focus on the row, so j and k go on working.
-    if (!besideRef.current || usingKeyboard()) titleRef.current?.focus({ preventScroll: true });
+    focusRef.current(besideRef.current);
   }, [recordKey]);
 
   // However the record closes, focus that was in it goes back to its row.
@@ -103,16 +111,29 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
     const onKeyDown = (event: KeyboardEvent) => {
       // A menu, dialog or field that used this Escape has already claimed it.
       if (event.key !== "Escape" || event.defaultPrevented || ref.current?.closest("[hidden],[inert]")) return;
-      event.preventDefault();
       const target = event.target;
+      // The text editor keeps Escape: it is how Tab leaves it.
+      if (target instanceof HTMLElement && target.closest(".cm-editor")) return;
+      event.preventDefault();
       const typing = target instanceof HTMLElement && ref.current?.contains(target) && target.matches("textarea,[contenteditable='true'],input:not([type=checkbox],[type=radio])");
       // Leaving a field must not throw away what was typed in it.
-      if (typing) titleRef.current?.focus({ preventScroll: true });
+      if (typing) ref.current?.querySelector<HTMLElement>("[data-view-heading]")?.focus({ preventScroll: true });
       else closeRef.current();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  return { ref, beside, close: () => closeRef.current() };
+}
+
+/** One open record. Closing it, by Escape, a button or Back, returns focus to its row. */
+export function Inspector({ recordKey, title, serif = true, subtitle, listName, actions, meta, onClose, children }: InspectorProps) {
+  const titleRef = React.useRef<HTMLHeadingElement>(null);
+  const { ref, beside, close } = useRecordPane(recordKey, onClose, (besideList) => {
+    // Beside the list a mouse click leaves focus on the row, so j and k go on working.
+    if (!besideList || usingKeyboard()) titleRef.current?.focus({ preventScroll: true });
+  });
 
   return (
     <section
@@ -123,14 +144,14 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
     >
       <div className="gutter flex min-h-13 shrink-0 items-center gap-1 py-1">
         {!beside && (
-          <Button type="button" variant="ghost" onClick={() => closeRef.current()} className="-ml-3 mr-auto">
+          <Button type="button" variant="ghost" onClick={close} className="-ml-3 mr-auto">
             <ArrowLeft aria-hidden="true" />
             <span className="max-sm:sr-only">Back to {listName}</span>
           </Button>
         )}
         <div className={cn("flex min-w-0 items-center", beside ? "-ml-3 mr-auto" : "-mr-3 ml-auto")}>{actions}</div>
         {beside && (
-          <IconButton label="Close" onClick={() => closeRef.current()} className="-mr-2">
+          <IconButton label="Close" onClick={close} className="-mr-2">
             <X aria-hidden="true" />
           </IconButton>
         )}
