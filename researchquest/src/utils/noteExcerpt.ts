@@ -26,6 +26,9 @@ function prose(markdown: string): string[] {
   return lines;
 }
 
+/** Ends before a capital or the end of the line, so "et al. (2020)" and "e.g. this" go on. */
+const SENTENCE = /^.*?(?<!\b(?:al|cf|vs|Fig|Dr))[.?!](?=\s+\p{Lu}|\s*$)/u;
+
 /**
  * The first sentence of a note, or, while searching, the passage that matched
  * so that the row shows why it is there. Only the start of a long note is read
@@ -42,5 +45,5 @@ export function noteExcerpt(markdown: string, query = ""): string {
     }
   }
   const text = prose(markdown.slice(0, 2000))[0] ?? "";
-  return /^.*?[.?!](?=\s|$)/.exec(text)?.[0] ?? text;
+  return SENTENCE.exec(text)?.[0] ?? text;
 }

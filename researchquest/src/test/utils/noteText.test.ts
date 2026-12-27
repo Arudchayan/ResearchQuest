@@ -9,6 +9,10 @@ describe("noteExcerpt", () => {
     expect(noteExcerpt("# Title\n\n```\ncode\n```\n- [x] See [the paper](https://x.test) on `BERT`. More.")).toBe("See the paper on BERT.");
   });
 
+  it("does not end a sentence inside a citation", () => {
+    expect(noteExcerpt("Lewis et al. (2020). Parametric memory.")).toBe("Lewis et al. (2020).");
+  });
+
   it("shows the passage a search matched", () => {
     expect(noteExcerpt("First line.\n\nLater we found the kernel trick.", "kernel")).toContain("kernel trick");
   });

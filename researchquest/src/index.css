@@ -454,7 +454,8 @@ html {
 
 /* A note is a page: the text sits on the pane, aligned with its title. */
 .note-editor .cm-editor { background: transparent; }
-.note-editor .cm-editor.cm-focused { outline: 2px solid var(--focus); outline-offset: -2px; }
+/* The caret marks the place; the edge marks the pane, in forced colours too. */
+.note-editor .cm-editor.cm-focused { outline: 2px solid transparent; outline-offset: -2px; box-shadow: inset 2px 0 0 var(--focus); }
 .note-editor .cm-content { padding: 0.5rem 0; }
 .note-editor .cm-line { padding-inline: 1.5rem; }
 .note-editor .cm-scroller { font-family: var(--font-mono); line-height: 1.6; }

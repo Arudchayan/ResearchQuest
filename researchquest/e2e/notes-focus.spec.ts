@@ -41,6 +41,7 @@ test.describe("on a touch screen", () => {
     await page.getByRole("button", { name: `Open note: ${noteTitle}` }).tap();
     await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue(noteTitle);
     await expect(page.getByRole("textbox", { name: "Note editor" })).not.toBeFocused();
+    await expect(page.getByRole("textbox", { name: "Note title" })).not.toBeFocused();
   });
 });
 

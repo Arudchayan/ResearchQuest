@@ -26,8 +26,10 @@ interface NotePageProps extends NoteActions {
 /** The open note: a page to write on. */
 export function NotePage({ note, cursorInText, onClose, copyNotice, onDismissCopyNotice, onOpenOriginal, onResumeDraft, ...actions }: NotePageProps) {
   const { ref, beside, close } = useRecordPane(note.id, onClose, (besideList) => {
-    if (cursorInText || (besideList && !usingKeyboard())) return;
-    ref.current?.querySelector<HTMLElement>("[data-view-heading]")?.focus({ preventScroll: true });
+    const keyboard = usingKeyboard();
+    if (cursorInText || (besideList && !keyboard)) return;
+    // A tap must not focus a field: that would raise the on-screen keyboard over the note.
+    ref.current?.querySelector<HTMLElement>(keyboard ? "[data-view-heading]" : '[aria-label="Back to notes"]')?.focus({ preventScroll: true });
   });
   const offline = useOfflineCopy("note", note);
   const copy = copyNotice?.copyId === note.id ? copyNotice : null;
