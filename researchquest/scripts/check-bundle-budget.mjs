@@ -1,71 +1,65 @@
 #!/usr/bin/env node
 /**
- * Bundle-size budget gate (PR9 item 14).
+ * Bundle budgets, in gzipped bytes of the production build.
  *
- * Sums gzipped bytes of `dist/assets/*.js` after `pnpm run build` and fails
- * when the total exceeds BUDGET_BYTES.
+ * - entry: what the sign-in screen downloads, which is the entry script and
+ *   everything it imports statically. Measured 154,611.
+ * - total: every script the app can load. Measured 767,972.
  *
- * Baseline (measured, not claimed): 661,651 gz bytes on base 997625b3.
- * Budget: 770,000 gz bytes (~16% headroom over measured).
- * NOTE: the README "~80KB gzipped for main app" line describes the initial
- * route chunk (CodeMirror excluded, on-demand); this gate instead tracks the
- * whole-JS total to catch regressions anywhere. Leave the README as is.
+ * Lower a number when the build gets smaller. Raising one needs a measured reason.
  *
- * Run: `pnpm run build && pnpm run check:bundle-budget` (from researchquest/)
- * Exit 0 under budget, 1 over budget (or when dist is missing).
+ * Run: `pnpm run build && pnpm run check:bundle-budget`
+ * Exits 1 when a budget is exceeded or there is no build to measure.
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const assetsDir = path.resolve(here, "..", "dist", "assets");
+const BUDGET = { entry: 158_000, total: 770_000 };
 
-// Measured 661,651 gz bytes total JS; budget = measured + ~16% headroom.
-const BUDGET_BYTES = 770_000;
+const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
+const fail = (reason) => {
+  console.error(`bundle-budget gate FAILED: ${reason}`);
+  process.exit(1);
+};
+const kb = (bytes) => `${(bytes / 1024).toFixed(1)} KB gz`;
 
-let distStat;
+let html;
+let scripts;
 try {
-  distStat = statSync(assetsDir);
+  html = readFileSync(path.join(dist, "index.html"), "utf8");
+  scripts = new Map(readdirSync(path.join(dist, "assets"))
+    .filter((file) => file.endsWith(".js"))
+    .map((file) => {
+      const code = readFileSync(path.join(dist, "assets", file));
+      return [file, { code: code.toString("utf8"), size: gzipSync(code).length }];
+    }));
 } catch {
-  distStat = null;
-}
-if (!distStat?.isDirectory()) {
-  console.error(
-    `bundle-budget gate FAILED: ${assetsDir} missing — run "pnpm run build" first.`,
-  );
-  process.exit(1);
+  fail(`${dist} is missing or incomplete. Run "pnpm run build" first.`);
 }
 
-const files = readdirSync(assetsDir).filter((f) => f.endsWith(".js"));
-if (files.length === 0) {
-  console.error("bundle-budget gate FAILED: no .js bundles in dist/assets.");
-  process.exit(1);
+/** A script and all it imports statically. */
+function closure(file, found = new Set()) {
+  if (!scripts.has(file) || found.has(file)) return found;
+  found.add(file);
+  for (const [, next] of scripts.get(file).code.matchAll(/(?:\bfrom|\bimport)\s*["']\.\/([^"']+\.js)["']/g)) closure(next, found);
+  return found;
 }
 
-let total = 0;
-const rows = files.map((f) => {
-  const raw = readFileSync(path.join(assetsDir, f));
-  const gz = gzipSync(raw).length;
-  total += gz;
-  return { f, raw: raw.length, gz };
-});
-rows.sort((a, b) => b.gz - a.gz);
-for (const { f, gz } of rows.slice(0, 5)) {
-  console.log(`  top chunk: ${f} ${(gz / 1024).toFixed(1)} KB gz`);
-}
-console.log(
-  `bundle total: ${files.length} JS files, ${(total / 1024).toFixed(1)} KB gz (${total} B) ` +
-    `(budget ${(BUDGET_BYTES / 1024).toFixed(1)} KB gz)`,
-);
+const entryFile = html.match(/<script type="module"[^>]*\ssrc="\/assets\/([^"]+)"/)?.[1];
+if (!entryFile) fail("index.html names no entry script.");
 
-if (total > BUDGET_BYTES) {
-  console.error(
-    `bundle-budget gate FAILED: ${total} gz bytes exceeds budget ${BUDGET_BYTES}. ` +
-      "Split chunks, lazy-load, or raise the budget with a measured justification.",
-  );
-  process.exit(1);
+const size = (files) => [...files].reduce((sum, file) => sum + scripts.get(file).size, 0);
+const measured = { entry: size(closure(entryFile)), total: size(scripts.keys()) };
+
+for (const [file, { size: bytes }] of [...scripts].sort(([, a], [, b]) => b.size - a.size).slice(0, 5)) {
+  console.log(`  top chunk: ${file} ${kb(bytes)}`);
+}
+for (const [name, limit] of Object.entries(BUDGET)) {
+  console.log(`bundle ${name}: ${kb(measured[name])} (${measured[name]} B of ${limit} B)`);
 }
 
-console.log("bundle-budget gate OK: under budget.");
+const over = Object.keys(BUDGET).filter((name) => measured[name] > BUDGET[name]);
+if (over.length > 0) fail(`${over.join(" and ")} over budget. Load it on demand or take something out.`);
+console.log(`bundle-budget gate OK: ${scripts.size} scripts within both budgets.`);

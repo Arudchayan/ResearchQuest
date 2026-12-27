@@ -3,12 +3,15 @@ import path from "path"
 import react from "@vitejs/plugin-react"
 import { defineConfig, loadEnv } from "vite"
 import { contentSecurityPolicy } from "./scripts/content-security-policy"
+import { sharedChunks } from "./scripts/shared-chunks"
 import sourceIdentifierPlugin from 'vite-plugin-source-identifier'
 
 const repoRoot = path.resolve(__dirname, "..")
 const fontPackages = ["stix-two-text", "source-sans-3"].map((family) =>
   realpathSync(path.resolve(__dirname, "node_modules", "@fontsource-variable", family)),
 )
+
+let shared: ReturnType<typeof sharedChunks> | undefined
 
 export default defineConfig(({ mode, command }) => {
   // ENV PLUMBING — intentionally non-standard; keep all three pieces together.
@@ -111,14 +114,13 @@ export default defineConfig(({ mode, command }) => {
       },
       rollupOptions: {
         output: {
-          // By package rather than by entry: an entry list also claims whatever
-          // it imports first, which once put React in the editor's chunk and
-          // the editor in front of the sign-in screen.
-          manualChunks(id) {
+          onlyExplicitManualChunks: true,
+          manualChunks(id, graph) {
             if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "react-vendor";
             if (/node_modules\/@supabase\//.test(id)) return "supabase";
             if (/node_modules\/(@codemirror|@lezer|@uiw|crelt|style-mod|w3c-keyname)\//.test(id)) return "cm-core";
-            return undefined;
+            shared ??= sharedChunks(path.resolve(__dirname, "src"), graph);
+            return shared.get(id);
           },
         },
       },
