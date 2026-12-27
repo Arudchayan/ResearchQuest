@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { usePaperLinkedNote } from "../../hooks/usePaperLinkedNote";
 import type { usePapers } from "../../hooks/usePapers";
@@ -13,13 +13,13 @@ import { OfflineMenuItems, offlineNote, useOfflineCopy } from "../offline/Offlin
 import { TopicReturn } from "../topics/TopicReturn";
 import { TopicSelector } from "../topics/TopicSelector";
 import { Button } from "../ui/button";
-import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Inspector, MetaList } from "../ui/SplitView";
 import { Select } from "../ui/input";
 import { MenuItem, MenuSeparator, MenuSub, MoreMenu } from "../ui/Menu";
 import { Section } from "../ui/Section";
 import { CitationDialog } from "./CitationDialog";
 import { PaperEditForm } from "./PaperEditForm";
+import { keptPaperEdit } from "./paperEdit";
 import { ReadingPosition } from "./ReadingPosition";
 import { usePaperRefresh } from "./usePaperRefresh";
 
@@ -27,7 +27,7 @@ export interface PaperInspectorProps {
   paper: Paper;
   onClose: () => void;
   onUpdate: ReturnType<typeof usePapers>["updatePaper"];
-  onDelete: (paper: Paper) => Promise<void>;
+  onDelete: (paper: Paper) => Promise<unknown>;
   /** Looks a DOI up at the provider; offers "Refresh from DOI" when given. */
   onLookupDoi?: ((doi: string) => Promise<CrossrefPaper | null>) | undefined;
 }
@@ -133,101 +133,60 @@ function PaperActions({ paper, onEdit, editRef, onDelete, onLookupDoi, onUpdate,
 /** The open paper: what it is, what you have made of it, and its abstract. */
 export function PaperInspector({ paper, onClose, onUpdate, onDelete, onLookupDoi }: PaperInspectorProps) {
   const [editing, setEditing] = useState<string | null>(null);
-  const [dirty, setDirty] = useState(false);
-  const [confirming, setConfirming] = useState<"delete" | "discard" | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [checked, setChecked] = useState<string | null>(null);
+  // An edit the session ended on is picked up where it was left.
+  if (checked !== paper.id) {
+    setChecked(paper.id);
+    setEditing(keptPaperEdit(paper.user_id, paper.id) ? paper.id : null);
+  }
   const offline = useOfflineCopy("paper", paper);
   const editRef = useRef<HTMLButtonElement>(null);
-  // An edit belongs to the paper it was started on.
   const isEditing = editing === paper.id;
 
-  const stopEditing = useCallback(() => setEditing(null), []);
   const wasEditing = useRef(false);
   useEffect(() => {
     if (wasEditing.current && !isEditing) editRef.current?.focus({ preventScroll: true });
     wasEditing.current = isEditing;
   }, [isEditing]);
 
-  const remove = async () => {
-    setDeleting(true);
-    try {
-      await onDelete(paper);
-    } finally {
-      setDeleting(false);
-      setConfirming(null);
-    }
-  };
-
   return (
-    <>
-      <Inspector
-        recordKey={paper.id}
-        title={isEditing ? "Edit paper" : paper.title || "Untitled"}
-        serif={!isEditing}
-        subtitle={!isEditing && displayAuthors(paper.authors)}
-        listName="papers"
-        onClose={() => {
-          if (isEditing && dirty) {
-            setConfirming("discard");
-            return false;
-          }
-          setEditing(null);
-          return onClose();
-        }}
-        actions={!isEditing && (
-          <PaperActions
-            paper={paper}
-            editRef={editRef}
-            onEdit={() => setEditing(paper.id)}
-            onDelete={() => setConfirming("delete")}
-            onLookupDoi={onLookupDoi}
-            onUpdate={onUpdate}
-            offline={offline}
-          />
-        )}
-        meta={!isEditing && (
-          <>
-            <TopicReturn view="papers" itemId={paper.id} />
-            <PaperFacts paper={paper} onUpdate={onUpdate} offline={offlineNote(offline)} />
-          </>
-        )}
-      >
-        {isEditing ? (
-          <PaperEditForm key={paper.id} paper={paper} onUpdate={onUpdate} onDirtyChange={setDirty} onDone={stopEditing} />
-        ) : (
-          <>
-            {/* PLACE: "Your notes" and "Used as evidence in" go here, each as a <Section>, before the abstract. */}
-            {paper.abstract && (
-              <Section title="Abstract">
-                <p className="max-w-[68ch] whitespace-pre-wrap font-serif text-reading">{paper.abstract}</p>
-              </Section>
-            )}
-          </>
-        )}
-      </Inspector>
-
-      <ConfirmDialog
-        isOpen={confirming === "delete"}
-        onClose={() => setConfirming(null)}
-        onConfirm={() => void remove()}
-        title="Delete paper"
-        message={`Delete “${paper.title}”? You can undo this for a few seconds.`}
-        confirmText="Delete"
-        isLoading={deleting}
-      />
-      <ConfirmDialog
-        isOpen={confirming === "discard"}
-        onClose={() => setConfirming(null)}
-        onConfirm={() => {
-          setConfirming(null);
-          setEditing(null);
-          onClose();
-        }}
-        title="Discard your changes?"
-        message="Your edits to this paper have not been saved."
-        confirmText="Discard"
-        cancelText="Keep editing"
-      />
-    </>
+    <Inspector
+      recordKey={paper.id}
+      title={isEditing ? "Edit paper" : paper.title || "Untitled"}
+      serif={!isEditing}
+      subtitle={!isEditing && displayAuthors(paper.authors)}
+      listName="papers"
+      onClose={onClose}
+      actions={!isEditing && (
+        <PaperActions
+          paper={paper}
+          editRef={editRef}
+          onEdit={() => setEditing(paper.id)}
+          onDelete={() => void onDelete(paper)}
+          onLookupDoi={onLookupDoi}
+          onUpdate={onUpdate}
+          offline={offline}
+        />
+      )}
+      meta={!isEditing && (
+        <>
+          <TopicReturn view="papers" itemId={paper.id} />
+          <PaperFacts paper={paper} onUpdate={onUpdate} offline={offlineNote(offline)} />
+        </>
+      )}
+    >
+      {isEditing ? (
+        <PaperEditForm key={paper.id} paper={paper} onUpdate={onUpdate} onDone={() => setEditing(null)} />
+      ) : (
+        <>
+          {/* PLACE: "Your notes" and "Used as evidence in" go here, each as a <Section>, before the abstract. */}
+          {paper.abstract && (
+            <Section title="Abstract">
+              <p className="max-w-[68ch] whitespace-pre-wrap font-serif text-reading">{paper.abstract}</p>
+            </Section>
+          )}
+        </>
+      )}
+    </Inspector>
   );
 }

@@ -13,6 +13,7 @@ import { useFocusHydrateEpoch } from "./components/focus/focusSessionGuard";
 import { CommandPalette } from "./components/layout/CommandPalette";
 import { KeepAlivePanes } from "./components/layout/KeepAlivePanes";
 import { KeepAliveRecoveryContext } from "./components/layout/KeepAliveRecoveryContext";
+import { LeaveDialog } from "./components/layout/LeaveDialog";
 import { StaleBanner } from "./components/layout/StaleBanner";
 import { UnsavedNotice } from "./components/layout/UnsavedNotice";
 import { WorkspaceLoading } from "./components/layout/WorkspaceLoading";
@@ -252,6 +253,7 @@ function WorkspaceViews({ userId }: { userId: string }) {
   return (
       <TooltipProvider delayDuration={300}>
         <CommandPalette />
+        <LeaveDialog />
         <Suspense fallback={null}>
           <ShortcutsDialog />
         </Suspense>

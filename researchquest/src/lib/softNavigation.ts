@@ -10,6 +10,7 @@
  * double-notify.
  */
 
+import { askBeforeLeaving, unsavedForms } from "./openForms";
 import { parseRoute, type AppView } from "./router";
 import { useShellStore } from "../store/shellStore";
 
@@ -56,18 +57,93 @@ function notify(path: string): void {
   listeners.forEach((listener) => listener(path));
 }
 
-/** Update the URL via history and notify React without unloading the document. */
-export function softNavigate(path: string): void {
-  if (typeof window === "undefined") return;
+/** How far along this tab's history an entry is, so that Back can be told from Forward. */
+const POSITION = "rqPosition";
+const positionOf = (state: unknown): number => (state as Record<string, number> | null)?.[POSITION] ?? 0;
+let here = { position: 0, pathname: "/" };
+const settle = () => {
+  here = { position: positionOf(window.history.state), pathname: window.location.pathname };
+};
 
-  const current = currentLocationPath();
-  if (path === current) {
+/** Navigations asked for while the browser is still on its way back. */
+let waiting: (() => void)[] | null = null;
+
+/** Go back to the entry before this one. Navigations that follow wait for it. */
+export function goBack(): void {
+  waiting ??= [];
+  window.history.back();
+}
+
+export interface SoftNavigateOptions {
+  /** Change this history entry instead of adding one. */
+  replace?: boolean;
+  /** Notes to keep with the history entry. */
+  state?: Record<string, unknown>;
+}
+
+/**
+ * Update the URL via history and notify React without unloading the document.
+ * Asks first when that would take a form with unsaved text off the page.
+ */
+export function softNavigate(path: string, { replace = false, state }: SoftNavigateOptions = {}): void {
+  if (typeof window === "undefined") return;
+  if (waiting) {
+    waiting.push(() => softNavigate(path, { replace, ...(state && { state }) }));
+    return;
+  }
+
+  if (path === currentLocationPath()) {
     applyViewFromPath(path);
     return;
   }
-  window.history.pushState(null, "", path);
-  applyViewFromPath(path);
-  notify(path);
+  const go = () => {
+    const { history } = window;
+    if (replace) history.replaceState({ ...history.state, ...state }, "", path);
+    else history.pushState({ ...state, [POSITION]: positionOf(history.state) + 1 }, "", path);
+    settle();
+    applyViewFromPath(path);
+    notify(path);
+  };
+  if (new URL(path, window.location.origin).pathname === window.location.pathname) go();
+  else askBeforeLeaving(go);
+}
+
+/**
+ * Asks before Back or Forward takes a form with unsaved text away. The browser
+ * has already moved by the time it says so, so it is sent back while the
+ * question is open. Install this before anything else listens to popstate.
+ */
+export function installBackGuard(): () => void {
+  settle();
+  let returning = false;
+  let allowed = false;
+  const onPopState = (event: PopStateEvent) => {
+    if (returning) {
+      returning = false;
+      event.stopImmediatePropagation();
+      return;
+    }
+    const steps = positionOf(window.history.state) - here.position;
+    const leaves = window.location.pathname !== here.pathname;
+    if (allowed || !leaves || steps === 0 || unsavedForms().every(({ autosaves }) => autosaves)) {
+      allowed = false;
+      settle();
+      const queued = waiting;
+      waiting = null;
+      // After every other listener has seen where we are.
+      if (queued?.length) queueMicrotask(() => queued.forEach((navigate) => navigate()));
+      return;
+    }
+    event.stopImmediatePropagation();
+    returning = true;
+    window.history.go(-steps);
+    askBeforeLeaving(() => {
+      allowed = true;
+      window.history.go(steps);
+    });
+  };
+  window.addEventListener("popstate", onPopState, true);
+  return () => window.removeEventListener("popstate", onPopState, true);
 }
 
 /**

@@ -7,7 +7,7 @@ import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { navigateToView } from "../../lib/softNavigation";
 import { isHeldBack } from "../../lib/rowSaves";
-import { useUnsavedForm } from "../../lib/unsavedText";
+import { useUnsavedForm } from "../../lib/openForms";
 import { pathFromTopic, topicPlaces } from "../../lib/paperTopicOrigin";
 import { useTopics } from "../../hooks/useTopics";
 import { useTopicConnectedWork } from "../../hooks/useTopicConnectedWork";
@@ -216,6 +216,7 @@ export function TopicDetailView({
 
   useEffect(() => { setBriefScope(null); setAddKind(null); setMatrixOpen(null); }, [scope]);
 
+  /** False while the edit is still only in the form. */
   const handleSave = async () => {
     // Send only the fields this draft changed so another session's edit to the
     // other field is not reverted.
@@ -227,18 +228,17 @@ export function TopicDetailView({
       setIsEditing(false);
       setRemote({});
       setDraftKind(null);
-      return;
+      return true;
     }
-    const success = await onUpdate(topic.id, updates);
     // An edit that clashed is kept, and the notice above the page says so.
-    if (success || isHeldBack("topics", topic.id)) {
-      setIsEditing(false);
-      setRemote({});
-      setDraftKind(null);
-      // The stored value is trimmed; keep the draft in step with it.
-      setName((draft) => (updates.name !== undefined ? draft.trim() : draft));
-      setDescription((draft) => (updates.description !== undefined ? draft.trim() : draft));
-    }
+    if (!(await onUpdate(topic.id, updates)) && !isHeldBack("topics", topic.id)) return false;
+    setIsEditing(false);
+    setRemote({});
+    setDraftKind(null);
+    // The stored value is trimmed; keep the draft in step with it.
+    setName((draft) => (updates.name !== undefined ? draft.trim() : draft));
+    setDescription((draft) => (updates.description !== undefined ? draft.trim() : draft));
+    return true;
   };
 
   const isDirty = name !== base.name || description !== base.description || Boolean(draftKind && draftKind !== savedKind);

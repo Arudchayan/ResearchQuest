@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type
 import { useShallow } from "zustand/react/shallow";
 
 import { usePapers } from "../../hooks/usePapers";
+import { useRecordRoute } from "../../hooks/useRecordRoute";
 import { useUndoDelete } from "../../hooks/useUndoDelete";
 import { subscribeAddPaper, takePaperShare, type PaperShareDraft } from "../../lib/paperShareTarget";
-import { clearPaperTopicOrigin } from "../../lib/paperTopicOrigin";
 import { focusRecord } from "../../lib/recordFocus";
 import { useAppStore } from "../../store/appStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
@@ -146,10 +146,7 @@ export function PapersView() {
     { entityLabel: "Paper" },
   );
 
-  const open = useCallback((paper: Paper | null) => {
-    clearPaperTopicOrigin();
-    setSelected(paper);
-  }, [setSelected]);
+  const { open, close } = useRecordRoute("papers", selected, setSelected);
 
   // `null` while selection mode is off. Held by id, so a paper stays picked
   // however the list is searched, filtered, sorted or virtualised.
@@ -182,7 +179,7 @@ export function PapersView() {
       <MenuItem
         disabled={papers.length === 0}
         onSelect={() => {
-          if (selected) open(null);
+          if (selected) close();
           setPicked(new Set());
           if (shown[0]) focusRecord(shown[0].id);
         }}
@@ -210,7 +207,7 @@ export function PapersView() {
       inspector={selected && (
         <PaperInspector
           paper={selected}
-          onClose={() => open(null)}
+          onClose={close}
           onUpdate={crud.updatePaper}
           onDelete={handleDeleteWithUndo}
           onLookupDoi={crud.searchPaperByDOI}

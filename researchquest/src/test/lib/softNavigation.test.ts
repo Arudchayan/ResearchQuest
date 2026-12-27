@@ -148,7 +148,7 @@ describe("softNavigate + link interception", () => {
 
     softNavigate("/ideas");
 
-    expect(pushSpy).toHaveBeenCalledWith(null, "", "/ideas");
+    expect(pushSpy).toHaveBeenCalledWith(expect.anything(), "", "/ideas");
     expect(listener).toHaveBeenCalledWith("/ideas");
     unsubscribe();
     pushSpy.mockRestore();
@@ -166,7 +166,7 @@ describe("softNavigate + link interception", () => {
       new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }),
     );
 
-    expect(pushSpy).toHaveBeenCalledWith(null, "", "/tasks");
+    expect(pushSpy).toHaveBeenCalledWith(expect.anything(), "", "/tasks");
     expect(listener).toHaveBeenCalledWith("/tasks");
 
     unsubscribe();

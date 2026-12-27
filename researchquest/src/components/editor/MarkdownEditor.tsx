@@ -29,7 +29,7 @@ import { ConflictNotice, DraftNotice } from "./sub-components/EditorNotices";
 import { EditorFooter } from "./sub-components/EditorFooter";
 import { LinkDialog } from "./sub-components/LinkDialog";
 import EditorContent from "./sub-components/EditorContent";
-import { useUnsavedForm } from "../../lib/unsavedText";
+import { useUnsavedForm } from "../../lib/openForms";
 import { LinkedPapers } from "./sub-components/LinkedPapers";
 import { jumpToLine } from "./sub-components/SectionLinks";
 import { NoteReadView } from "./sub-components/NoteReadView";
@@ -97,7 +97,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   const isWaiting = useIsNoteWaiting(selectedNote?.id);
   const displayedSaveState: DisplaySaveState = clash ? "conflict" : isOverLimit ? "too-long" : isWaiting ? "waiting" : saveState === "error" ? "error" : isDirty ? "pending" : saveState;
 
-  useUnsavedForm(isDirty && !clash ? { label: "note", save: async () => saveNoteRef.current(), autosaves: true } : null);
+  useUnsavedForm(isDirty && !clash ? { label: "note", save: async () => { await saveNoteRef.current(); return true; }, autosaves: true } : null);
 
   // Auto-save on a note-id key, not selectedNote object identity. Skips clean
   // drafts; the unmount flush below covers in-app note switches (the view

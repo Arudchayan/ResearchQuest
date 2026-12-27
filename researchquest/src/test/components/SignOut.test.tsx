@@ -3,9 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SignOut } from "../../components/auth/SignOut";
 import { holdIdeaEdit, ideaEditKey } from "../../components/ideas/ideaEditGuard";
+import { draftOf, keepPaperEdit } from "../../components/papers/paperEdit";
 import { forgetAccount } from "../../lib/accountState";
-import { useUnsavedForm } from "../../lib/unsavedText";
+import { useUnsavedForm } from "../../lib/openForms";
 import { useAppStore } from "../../store/appStore";
+import type { Paper } from "../../types/database";
 import { writeComposeDraft, writeNoteDraft } from "../../utils/noteDraft";
 import { storedKeys } from "../../utils/storageKeys";
 import { createDatabase, installDatabase, OFFLINE, type Database } from "../mocks/database";
@@ -112,11 +114,35 @@ describe("signing out", () => {
     expect(signOut).not.toHaveBeenCalled();
   });
 
+  it("stores a paper edit the last session ended on", async () => {
+    const paper = row("p", { title: "Old title", authors: [], status: "To Read" }) as unknown as Paper;
+    database.tables.papers = [{ ...paper }];
+    keepPaperEdit({ opened: paper, draft: { ...draftOf(paper), title: "New title" } });
+    leave();
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("paper “Old title”");
+    await press("Save and sign out");
+    await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+    expect(database.row("papers", "p")!.title).toBe("New title");
+    expect(storedKeys("rq:paper-edit:")).toEqual([]);
+  });
+
+  it("does not take a form for unsaved that stored its text but has yet to close", async () => {
+    function Open() {
+      useUnsavedForm({ label: "paper “X”", save: async () => true });
+      return null;
+    }
+    render(<Open />);
+    leave();
+    await screen.findByRole("alertdialog");
+    await press("Save and sign out");
+    await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+  });
+
   it("saves an autosaving editor without asking, and asks about an open form", async () => {
     const autosave = vi.fn();
     const saveForm = vi.fn();
     function Open() {
-      useUnsavedForm(autosave.mock.calls.length ? null : { label: "note", save: async () => { autosave(); }, autosaves: true });
+      useUnsavedForm(autosave.mock.calls.length ? null : { label: "note", save: async () => { autosave(); return true; }, autosaves: true });
       useUnsavedForm({ label: "paper “X”", save: saveForm });
       return null;
     }

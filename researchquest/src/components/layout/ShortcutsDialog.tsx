@@ -4,6 +4,7 @@ import { X, Keyboard } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useAppStore } from "../../store/appStore";
 import type { AppView } from "../../lib/router";
+import { askBeforeLeaving } from "../../lib/openForms";
 import { navigateToView } from "../../lib/softNavigation";
 
 interface ShortcutItem {
@@ -98,20 +99,15 @@ export function ShortcutsDialog() {
         if (destination) {
           e.preventDefault();
 
-          const {
-            setSelectedNote,
-            setSelectedPaper,
-            setSelectedIdea,
-            setSelectedTopic,
-          } = useAppStore.getState();
+          askBeforeLeaving(() => {
+            const { setSelectedNote, setSelectedIdea, setSelectedTopic } = useAppStore.getState();
+            // Clear selections when switching main views
+            if (destination.view !== "notes") setSelectedNote(null);
+            if (destination.view !== "ideas") setSelectedIdea(null);
+            if (destination.view !== "topics") setSelectedTopic(null);
 
-          // Clear selections when switching main views
-          if (destination.view !== "notes") setSelectedNote(null);
-          if (destination.view !== "papers") setSelectedPaper(null);
-          if (destination.view !== "ideas") setSelectedIdea(null);
-          if (destination.view !== "topics") setSelectedTopic(null);
-
-          navigateToView(destination.view, destination.url);
+            navigateToView(destination.view, destination.url);
+          });
           return;
         }
       }

@@ -6,7 +6,7 @@ import { AuthScreen } from "./components/auth/AuthScreen";
 import { SupabaseConfigErrorScreen } from "./components/auth/SupabaseConfigErrorScreen";
 import { bindFocusAccount } from "./components/focus/focusUtils";
 import { WorkspaceLoading } from "./components/layout/WorkspaceLoading";
-import { forgetAccount } from "./lib/accountState";
+import { forgetAccount, leaveAccount } from "./lib/accountState";
 import { hasStoredSession, isSameAuthIdentity } from "./lib/authBootstrap";
 import { DEFAULT_DOCUMENT_TITLE } from "./lib/documentTitle";
 import { lazyWithReload } from "./lib/lazyWithReload";
@@ -56,6 +56,7 @@ export default function App() {
       if (current?.id !== next?.id) {
         // The old workspace closes first, so its editors put unsaved text away
         // under their own account, and nothing of it is left to show the next.
+        leaveAccount();
         flushSync(() => setUser(null));
         forgetAccount();
         // Whoever returns finds the page they left; someone else starts afresh.

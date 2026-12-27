@@ -42,6 +42,7 @@ import {
 import type { Paper } from "../../types/database";
 import { DOI_PATTERN, normalizeDoi } from "../../utils/paperUtils";
 import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
+import { askBeforeLeaving } from "../../lib/openForms";
 import { navigateToView } from "../../lib/softNavigation";
 import type { AppView } from "../../lib/router";
 import { libraryItems, planItems } from "./v2/navigation";
@@ -502,10 +503,10 @@ export function CommandPaletteIndex({
       task: [setSelectedTask, "tasks"],
       topic: [setSelectedTopic, "topics"],
     }[type] as [(entity: never) => void, AppView];
-    select(item as never);
-    if (navigateToView(view, `/${view}/${item.id}`) && userId) {
-      recordRecentResult(userId, `${type}:${item.id}`);
-    }
+    askBeforeLeaving(() => {
+      select(item as never);
+      if (navigateToView(view, `/${view}/${item.id}`) && userId) recordRecentResult(userId, `${type}:${item.id}`);
+    });
   };
 
   // Honest "New X" actions: create the entity for real, then deep-link to it.

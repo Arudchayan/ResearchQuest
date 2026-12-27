@@ -3,75 +3,32 @@ import { toast } from "sonner";
 
 import type { usePapers } from "../../hooks/usePapers";
 import { isHeldBack } from "../../lib/rowSaves";
-import { useUnsavedForm } from "../../lib/unsavedText";
-import { useAppStore } from "../../store/appStore";
+import { useUnsavedForm } from "../../lib/openForms";
 import type { Paper } from "../../types/database";
-import { accessLinksText, cleanLocator, parseAccessLinks } from "../../utils/paperFields";
-import { checkPaperIdentifierEdit } from "../../utils/paperIdentifierEdit";
-import { parseManualAuthors } from "../../utils/paperUtils";
 import { Button } from "../ui/button";
 import { Field } from "../ui/Field";
 import { Input, Textarea } from "../ui/input";
-
-const draftOf = (paper: Paper) => ({
-  title: paper.title,
-  authors: paper.authors.join("; "),
-  doi: paper.doi ?? "",
-  url: paper.source_url ?? "",
-  volume: paper.volume ?? "",
-  issue: paper.issue ?? "",
-  pages: paper.pages ?? "",
-  links: accessLinksText(paper.access_links),
-  abstract: paper.abstract ?? "",
-});
-type Draft = ReturnType<typeof draftOf>;
-
-/** The fields that were edited, checked, as an update; or what is wrong with them. */
-function toUpdates(paper: Paper, saved: Draft, draft: Draft) {
-  const changed = (field: keyof Draft) => draft[field] !== saved[field];
-  const identifiers = checkPaperIdentifierEdit(
-    { id: paper.id, doi: saved.doi, source_url: saved.url },
-    draft.doi,
-    draft.url,
-    useAppStore.getState().papers,
-  );
-  const links = parseAccessLinks(draft.links);
-  const errors: Partial<Record<"doi" | "url" | "links", string | undefined>> = { ...identifiers.errors, links: links.error };
-  const updates: Partial<Paper> = {
-    ...(changed("title") && { title: draft.title }),
-    ...(changed("authors") && { authors: parseManualAuthors(draft.authors) }),
-    ...(changed("abstract") && { abstract: draft.abstract || null }),
-    ...(changed("volume") && { volume: cleanLocator(draft.volume) ?? null }),
-    ...(changed("issue") && { issue: cleanLocator(draft.issue) ?? null }),
-    ...(changed("pages") && { pages: cleanLocator(draft.pages) ?? null }),
-    ...(changed("links") && { access_links: links.links }),
-    ...identifiers.updates,
-  };
-  return { updates, errors };
-}
+import { draftOf, dropPaperEdit, keepPaperEdit, keptPaperEdit, paperUpdates, type PaperDraft } from "./paperEdit";
 
 /**
  * Edits a copy of the paper taken when the form opens. Only the fields someone
  * changed are sent, so a change made elsewhere meanwhile is never put back.
  */
-export function PaperEditForm({ paper, onUpdate, onDirtyChange, onDone }: {
+export function PaperEditForm({ paper, onUpdate, onDone }: {
   paper: Paper;
   onUpdate: ReturnType<typeof usePapers>["updatePaper"];
-  onDirtyChange: (dirty: boolean) => void;
   onDone: () => void;
 }) {
-  // The row as it was opened, so a save can tell what changed elsewhere since.
-  const [opened] = useState(paper);
+  const [kept] = useState(() => keptPaperEdit(paper.user_id, paper.id));
+  const [opened] = useState(kept?.opened ?? paper);
   const [saved] = useState(() => draftOf(opened));
-  const [draft, setDraft] = useState(saved);
-  const [errors, setErrors] = useState<ReturnType<typeof toUpdates>["errors"]>({});
+  const [draft, setDraft] = useState(kept?.draft ?? saved);
+  const [errors, setErrors] = useState<ReturnType<typeof paperUpdates>["errors"]>({});
   const [saving, setSaving] = useState(false);
+  // From here on the form holds it.
+  useEffect(() => dropPaperEdit(paper.user_id, paper.id), [paper.user_id, paper.id]);
 
-  const dirty = (Object.keys(saved) as (keyof Draft)[]).some((field) => draft[field] !== saved[field]);
-  useEffect(() => {
-    onDirtyChange(dirty);
-    return () => onDirtyChange(false);
-  }, [dirty, onDirtyChange]);
+  const dirty = (Object.keys(saved) as (keyof PaperDraft)[]).some((field) => draft[field] !== saved[field]);
 
   // A late answer must not close a form that was cancelled and opened again.
   const open = useRef(true);
@@ -80,7 +37,7 @@ export function PaperEditForm({ paper, onUpdate, onDirtyChange, onDone }: {
     return () => { open.current = false; };
   }, []);
 
-  const bind = (field: keyof Draft) => ({
+  const bind = (field: keyof PaperDraft) => ({
     value: draft[field],
     onChange: (event: { target: { value: string } }) => {
       setDraft((current) => ({ ...current, [field]: event.target.value }));
@@ -88,26 +45,28 @@ export function PaperEditForm({ paper, onUpdate, onDirtyChange, onDone }: {
     },
   });
 
+  /** False while the edit is still only in the form. */
   const save = async () => {
-    const result = toUpdates(paper, saved, draft);
+    const result = paperUpdates({ opened, draft });
     setErrors(result.errors);
-    if (Object.values(result.errors).some(Boolean)) return;
-    if (Object.keys(result.updates).length === 0) return onDone();
-    setSaving(true);
-    const ok = await onUpdate(paper.id, result.updates, {}, opened);
-    if (!open.current) return;
-    setSaving(false);
-    // An edit that clashed or has to wait is kept, and the notice above the page says so.
-    const held = isHeldBack("papers", paper.id);
-    if (!ok && !held) return;
-    if (!held) toast.success("Paper saved");
-    onDone();
+    if (Object.values(result.errors).some(Boolean)) return false;
+    if (Object.keys(result.updates).length > 0) {
+      setSaving(true);
+      const ok = await onUpdate(paper.id, result.updates, {}, opened);
+      // An edit that clashed or has to wait is kept, and the notice above the page says so.
+      const held = isHeldBack("papers", paper.id);
+      if (open.current) setSaving(false);
+      if (!ok && !held) return false;
+      if (!held) toast.success("Paper saved");
+    }
+    if (open.current) onDone();
+    return true;
   };
-  useUnsavedForm(dirty ? { label: `paper “${paper.title}”`, save } : null);
+  useUnsavedForm(dirty ? { label: `paper “${paper.title}”`, save, putAway: () => keepPaperEdit({ opened, draft }) } : null);
 
   return (
     <form aria-label="Edit paper" onSubmit={(event) => { event.preventDefault(); void save(); }} className="mt-4 flex flex-col gap-4">
-      <Field label="Title">
+      <Field label="Title" error={errors.title}>
         <Textarea {...bind("title")} rows={2} maxLength={255} required autoFocus onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} />
       </Field>
       <Field label="Authors" hint="Separate names with semicolons.">

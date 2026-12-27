@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PaperInspector } from "../../components/papers/PaperInspector";
 import type { Paper } from "../../types/database";
@@ -22,31 +22,14 @@ const mockPaper: Paper = {
   citation_count: 0,
 };
 
-describe("deleting a paper from the inspector", () => {
-  const open = async () => {
-    const user = userEvent.setup();
-    const onDelete = vi.fn().mockResolvedValue(undefined);
-    render(<PaperInspector paper={mockPaper} onClose={vi.fn()} onUpdate={vi.fn()} onDelete={onDelete} />);
-    // Not beside Edit, where it could be pressed by mistake.
-    expect(screen.queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "More" }));
-    await user.click(screen.getByRole("menuitem", { name: "Delete paper" }));
-    return { user, onDelete, dialog: screen.getByRole("alertdialog", { name: "Delete paper" }) };
-  };
-
-  it("asks first, then deletes", async () => {
-    const { user, onDelete, dialog } = await open();
-    expect(dialog).toHaveTextContent("Test Paper");
-    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
-    await user.click(screen.getByRole("button", { name: "Delete" }));
-    expect(onDelete).toHaveBeenCalledExactlyOnceWith(mockPaper);
-  });
-
-  it("changes nothing on cancel", async () => {
-    const { user, onDelete } = await open();
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(onDelete).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "More" })).toHaveFocus();
-  });
+it("deletes from the menu without asking, because it can be undone", async () => {
+  const user = userEvent.setup();
+  const onDelete = vi.fn().mockResolvedValue(undefined);
+  render(<PaperInspector paper={mockPaper} onClose={vi.fn()} onUpdate={vi.fn()} onDelete={onDelete} />);
+  // Not beside Edit, where it could be pressed by mistake.
+  expect(screen.queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("menuitem", { name: "Delete paper" }));
+  expect(onDelete).toHaveBeenCalledExactlyOnceWith(mockPaper);
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
 });

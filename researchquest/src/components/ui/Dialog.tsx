@@ -3,10 +3,27 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { askBeforeLeaving, FormScope } from "@/lib/openForms";
 import { cn } from "@/lib/utils";
 
-/** Radix's root and trigger, re-exported so a dialog needs one import. */
-export const Dialog = DialogPrimitive.Root;
+/**
+ * Escape, the close button and a click outside ask first when a form inside
+ * holds unsaved text (`useUnsavedForm`). Setting `open` to false does not.
+ */
+export function Dialog({ onOpenChange, children, ...props }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Root>) {
+  const scope = React.useId();
+  return (
+    <DialogPrimitive.Root
+      {...props}
+      onOpenChange={(open) => {
+        if (open) onOpenChange?.(true);
+        else askBeforeLeaving(() => onOpenChange?.(false), scope);
+      }}
+    >
+      <FormScope.Provider value={scope}>{children}</FormScope.Provider>
+    </DialogPrimitive.Root>
+  );
+}
 export const DialogTrigger = DialogPrimitive.Trigger;
 
 const WIDTH = { sm: "max-w-md", md: "max-w-xl", lg: "max-w-3xl" } as const;
@@ -22,10 +39,14 @@ export interface DialogContentProps
   busy?: boolean | undefined;
 }
 
+const FIELD = ":is(input:not([type=hidden],[type=checkbox],[type=radio]),textarea,select):not(:disabled)";
+const CONTROL = ":is(button,input,a[href],[tabindex]):not(:disabled,[tabindex='-1'])";
+
 /**
  * The window every modal uses: a title, a close button, a scrolling body.
  * End the body with <DialogActions>. It stays inside the visual viewport, so a
- * phone keyboard never covers the actions, and hands focus back to whatever
+ * phone keyboard never covers the actions. It opens with focus on its first
+ * field, or its first control when it has none, and hands focus back to whatever
  * opened it. If that is gone by then, prevent `onCloseAutoFocus` and call
  * focusRecord().
  */
@@ -38,6 +59,7 @@ export const DialogContent = React.forwardRef<
   React.useImperativeHandle(forwarded, () => node as HTMLDivElement, [node]);
 
   const opener = React.useRef<Element | null>(null);
+  const body = React.useRef<HTMLDivElement>(null);
 
   // A phone keyboard shrinks the visual viewport without changing dvh.
   React.useEffect(() => {
@@ -72,6 +94,12 @@ export const DialogContent = React.forwardRef<
         onOpenAutoFocus={(event) => {
           opener.current = document.activeElement;
           onOpenAutoFocus?.(event);
+          if (event.defaultPrevented) return;
+          // The close button comes first in the window, and is the last thing anyone opened it for.
+          const first = body.current?.querySelector<HTMLElement>(FIELD) ?? body.current?.querySelector<HTMLElement>(CONTROL);
+          if (!first) return;
+          event.preventDefault();
+          first.focus({ preventScroll: true });
         }}
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event);
@@ -96,7 +124,7 @@ export const DialogContent = React.forwardRef<
             </Button>
           </DialogPrimitive.Close>
         </div>
-        <div className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-6 pt-3">{children}</div>
+        <div ref={body} className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-6 pt-3">{children}</div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );

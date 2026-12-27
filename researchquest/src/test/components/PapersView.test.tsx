@@ -4,10 +4,13 @@ import userEvent from "@testing-library/user-event";
 
 import { PapersView } from "../../components/papers/PapersView";
 import type { PaperTopicLinks } from "../../hooks/usePaperTopicLinks";
+import { LeaveDialog } from "../../components/layout/LeaveDialog";
+import { forgetAccount, leaveAccount } from "../../lib/accountState";
 import { useAppStore } from "../../store/appStore";
 import { useShellStore } from "../../store/shellStore";
 import { useTopicsStore } from "../../store/topicsStore";
 import type { Paper, TopicWithCounts } from "../../types/database";
+import { storedKeys } from "../../utils/storageKeys";
 
 const { crud, links, download, message } = vi.hoisted(() => ({
   crud: {
@@ -226,6 +229,12 @@ it("exports exactly the papers the menu says it will", async () => {
 });
 
 describe("an open paper", () => {
+  const openFirst = (paper = library[0]!) => {
+    window.history.replaceState(null, "", `/papers/${paper.id}`);
+    useAppStore.setState({ selectedPaper: paper });
+    return render(<PapersView />);
+  };
+
   it("is marked in the list and gives focus back to its row on Escape", async () => {
     const user = userEvent.setup();
     render(<PapersView />);
@@ -242,8 +251,7 @@ describe("an open paper", () => {
 
   it("changes status with one message, from the hook that saved it", async () => {
     crud.updatePaper.mockResolvedValue(true);
-    useAppStore.setState({ selectedPaper: library[0]! });
-    render(<PapersView />);
+    openFirst();
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Reading status" }), "Read");
     expect(crud.updatePaper).toHaveBeenCalledExactlyOnceWith("1", { status: "Read" });
     expect(message.success).not.toHaveBeenCalled();
@@ -251,15 +259,35 @@ describe("an open paper", () => {
 
   it("asks before an unsaved edit is thrown away", async () => {
     const user = userEvent.setup();
-    useAppStore.setState({ selectedPaper: library[0]! });
-    render(<PapersView />);
+    render(<LeaveDialog />);
+    openFirst();
     await user.click(screen.getByRole("button", { name: "Edit paper" }));
     await user.type(screen.getByRole("textbox", { name: "Title" }), " revised");
     // The first Escape leaves the field, the second would leave the paper.
     await user.keyboard("{Escape}{Escape}");
-    const question = await screen.findByRole("alertdialog", { name: "Discard your changes?" });
+    const question = await screen.findByRole("alertdialog", { name: "Save your changes?" });
     await user.click(within(question).getByRole("button", { name: "Keep editing" }));
     expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Graph alpha revised");
     expect(useAppStore.getState().selectedPaper).not.toBeNull();
+  });
+
+  it("comes back with the edit it was open with when the session ended by itself", async () => {
+    const user = userEvent.setup();
+    crud.updatePaper.mockResolvedValue(true);
+    const { unmount } = openFirst();
+    await user.click(screen.getByRole("button", { name: "Edit paper" }));
+    await user.type(screen.getByRole("textbox", { name: "Title" }), " revised");
+    // As App does when nobody is signed in any more.
+    leaveAccount();
+    unmount();
+    forgetAccount();
+    useAppStore.setState({ papers: library });
+
+    openFirst({ ...library[0]!, abstract: "Added elsewhere" });
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Graph alpha revised");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    // Against the row it was typed over, so what changed elsewhere is noticed.
+    expect(crud.updatePaper).toHaveBeenCalledExactlyOnceWith("1", { title: "Graph alpha revised" }, {}, library[0]);
+    expect(storedKeys("rq:paper-edit:")).toEqual([]);
   });
 });

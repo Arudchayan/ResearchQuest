@@ -66,12 +66,12 @@ export interface InspectorProps {
   actions?: React.ReactNode;
   /** A MetaList. */
   meta?: React.ReactNode;
-  /** Return false to stay open, for example to ask about unsaved changes first. */
-  onClose: () => void | false;
+  /** `close` from useRecordRoute, which asks about unsaved text first. */
+  onClose: () => void;
   children?: React.ReactNode;
 }
 
-/** One open record. Escape or Close returns focus to its row. */
+/** One open record. Closing it, by Escape, a button or Back, returns focus to its row. */
 export function Inspector({ recordKey, title, serif = true, subtitle, listName, actions, meta, onClose, children }: InspectorProps) {
   const beside = React.useContext(BesideContext);
   const besideRef = React.useRef(beside);
@@ -85,12 +85,20 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
     if (!besideRef.current || usingKeyboard()) titleRef.current?.focus({ preventScroll: true });
   }, [recordKey]);
 
-  const closeRef = React.useRef(() => {});
-  closeRef.current = () => {
-    const active = document.activeElement;
-    const held = !active || active === document.body || Boolean(ref.current?.contains(active));
-    if (onClose() !== false && held) focusRecord(recordKey);
-  };
+  // However the record closes, focus that was in it goes back to its row.
+  const keyRef = React.useRef(recordKey);
+  keyRef.current = recordKey;
+  React.useLayoutEffect(() => {
+    const section = ref.current;
+    return () => {
+      if (!section?.contains(document.activeElement)) return;
+      const key = keyRef.current;
+      window.requestAnimationFrame(() => { if (!section.isConnected) focusRecord(key); });
+    };
+  }, []);
+
+  const closeRef = React.useRef(onClose);
+  closeRef.current = onClose;
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // A menu, dialog or field that used this Escape has already claimed it.
