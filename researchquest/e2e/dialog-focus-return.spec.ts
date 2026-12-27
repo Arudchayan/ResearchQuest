@@ -56,14 +56,14 @@ for (const [label, title, close] of [
   }
 }
 
-for (const command of ["Data Management", "Keyboard Shortcuts"]) {
+for (const command of ["Data Management", "Keyboard shortcuts"]) {
   test(`closing ${command} opened from Search returns to the original Search button`, async ({ page }) => {
     const opener = searchButton(page);
     await rememberNextTab(page, opener);
     await page.keyboard.press("Enter");
     const input = page.getByRole("combobox", { name: "Command Menu" });
     await input.fill(command);
-    await expect(page.getByRole("option", { name: command === "Data Management" ? /^Data Management\.{3}$/ : /^Keyboard Shortcuts$/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("option", { name: command === "Data Management" ? /^Data Management\.{3}$/ : /^Keyboard shortcuts$/ })).toHaveAttribute("aria-selected", "true");
     await input.press("Enter");
     const dialog = page.getByRole("dialog", { name: command, exact: true });
     await expect(dialog).toBeVisible();
@@ -75,7 +75,7 @@ for (const command of ["Data Management", "Keyboard Shortcuts"]) {
 }
 
 for (const [item, title, close] of [
-  ["Keyboard shortcuts", /^Keyboard Shortcuts$/, "Close dialog"],
+  ["Keyboard shortcuts", /^Keyboard shortcuts$/, "Close dialog"],
   ["Profile", /profile/i, "Close dialog"],
   ["Data and backup", "Data Management", "Close data management"],
 ] as const) {
@@ -98,7 +98,7 @@ test("question-mark shortcut returns to the actual focused link", async ({ page 
   const opener = page.getByRole("link", { name: "Today", exact: true });
   await rememberNextTab(page, opener);
   await page.keyboard.press("Shift+?");
-  const dialog = page.getByRole("dialog", { name: "Keyboard Shortcuts" });
+  const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await expect(dialog).toBeVisible();
   await waitForDialogFocus(dialog);
   await page.keyboard.press("Escape");
@@ -196,7 +196,7 @@ test("Escape dismisses Keyboard Shortcuts before the underlying profile", async 
   const profileClose = profile.getByRole("button", { name: "Close dialog" });
   await profileClose.focus();
   await page.keyboard.press("Shift+?");
-  const shortcuts = page.getByRole("dialog", { name: "Keyboard Shortcuts" });
+  const shortcuts = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await expect(shortcuts).toBeVisible();
   await waitForDialogFocus(shortcuts);
 
