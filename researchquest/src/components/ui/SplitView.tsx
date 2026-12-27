@@ -115,9 +115,10 @@ export function useRecordPane(recordKey: string, onClose: () => void, focusTitle
       // The text editor keeps Escape: it is how Tab leaves it.
       if (target instanceof HTMLElement && target.closest(".cm-editor")) return;
       event.preventDefault();
-      const typing = target instanceof HTMLElement && ref.current?.contains(target) && target.matches("textarea,[contenteditable='true'],input:not([type=checkbox],[type=radio])");
+      const heading = ref.current?.querySelector<HTMLElement>("[data-view-heading]");
+      const typing = target !== heading && target instanceof HTMLElement && ref.current?.contains(target) && target.matches("textarea,[contenteditable='true'],input:not([type=checkbox],[type=radio])");
       // Leaving a field must not throw away what was typed in it.
-      if (typing) ref.current?.querySelector<HTMLElement>("[data-view-heading]")?.focus({ preventScroll: true });
+      if (typing) heading?.focus({ preventScroll: true });
       else closeRef.current();
     };
     document.addEventListener("keydown", onKeyDown);

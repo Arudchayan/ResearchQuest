@@ -1,4 +1,4 @@
-import { AlignLeft, Clock, Sparkles } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { NOTE_BODY_MAX_LENGTH } from "../../../hooks/useNotes";
 
@@ -6,6 +6,8 @@ interface EditorFooterProps {
   wordCount: number;
   readingTime: string;
   characterCount: number;
+  /** Topics and linked records, closed until asked for. */
+  children?: ReactNode;
 }
 
 /** Warn once the body is within 10% of the stored-note cap. */
@@ -19,29 +21,20 @@ function sizeNotice(characterCount: number): string | null {
   return null;
 }
 
-export function EditorFooter({ wordCount, readingTime, characterCount }: EditorFooterProps) {
+export function EditorFooter({ wordCount, readingTime, characterCount, children }: EditorFooterProps) {
   const notice = sizeNotice(characterCount);
   return (
-    <div className="flex items-center justify-between border-t border-border-subtle bg-bg-surface px-6 py-3 text-caption text-text-tertiary">
-      <div className="flex items-center gap-4">
-        <div className="flex items-center gap-1.5 rounded-lg border border-border-subtle bg-bg-elevated/70 px-2.5 py-1.5" title="Word count">
-          <AlignLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{wordCount} words</span>
-        </div>
-        <div className="flex items-center gap-1.5 rounded-lg border border-border-subtle bg-bg-elevated/70 px-2.5 py-1.5" title="Estimated reading time">
-          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{readingTime}</span>
-        </div>
-      </div>
-
+    <div className="shrink-0 border-t border-border-subtle text-small">
       {notice && (
-        <div role="status" aria-live="polite" data-testid="note-size-notice" className={`px-3 text-center ${characterCount > NOTE_BODY_MAX_LENGTH ? "font-medium text-destructive" : "text-text-secondary"}`}>{notice}</div>
+        <p role="status" data-testid="note-size-notice" className={`gutter py-1 ${characterCount > NOTE_BODY_MAX_LENGTH ? "text-destructive" : "text-text-secondary"}`}>{notice}</p>
       )}
-
-      <div className="flex items-center gap-2 hidden sm:flex">
-        <Sparkles className="h-3.5 w-3.5 text-primary-500" aria-hidden="true" />
-        <span>Markdown supported. Use Ctrl/Cmd shortcuts.</span>
-      </div>
+      <details>
+        <summary className="gutter control-size flex cursor-pointer flex-wrap items-center gap-x-3 text-text-secondary hover:text-text-primary">
+          <span className="font-semibold">Details</span>
+          <span className="text-caption">{wordCount.toLocaleString()} {wordCount === 1 ? "word" : "words"}, {readingTime}</span>
+        </summary>
+        <div className="gutter flex max-h-[35dvh] flex-col gap-3 overflow-y-auto pb-3">{children}</div>
+      </details>
     </div>
   );
 }

@@ -447,3 +447,13 @@ html {
 @media (pointer: coarse) {
   .cm-editor .cm-panel.cm-search :is(.cm-textfield, .cm-button, [name="close"]) { min-height: 2.75rem; }
 }
+
+/* A note is a page: the text sits on the pane, aligned with its title. */
+.note-editor .cm-editor { background: transparent; }
+.note-editor .cm-editor.cm-focused { outline: 2px solid var(--focus); outline-offset: -2px; }
+.note-editor .cm-content { padding: 0.5rem 0; }
+.note-editor .cm-line { padding-inline: 1.5rem; }
+.note-editor .cm-scroller { font-family: var(--font-mono); line-height: 1.6; }
+@media (width < 48rem) {
+  .note-editor .cm-line { padding-inline: 1rem; }
+}

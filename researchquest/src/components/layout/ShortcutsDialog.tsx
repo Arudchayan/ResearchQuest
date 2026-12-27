@@ -57,6 +57,9 @@ const SHORTCUTS: ShortcutSection[] = [
       { keys: [META_KEY, "Shift", "E"], description: "Edit View" },
       { keys: [META_KEY, "Shift", "S"], description: "Split View" },
       { keys: [META_KEY, "Shift", "P"], description: "Preview View" },
+      { keys: [META_KEY, "Shift", "R"], description: "Insert Citation" },
+      { keys: ["Tab"], description: "Indent" },
+      { keys: ["Esc", "Tab"], description: "Leave the note's text" },
     ],
   },
   {

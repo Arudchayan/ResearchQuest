@@ -1,10 +1,12 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { getPaperTopicOrigin } from "../lib/paperTopicOrigin";
+import { compareNewestLibraryRows } from "../lib/libraryContinuation";
 import { navigateToView } from "../lib/softNavigation";
 import { useAppStore } from "../store/appStore";
 import type { Paper } from "../types/database";
 import { logger } from "../utils/logger";
+import { isArchivedNote } from "../utils/noteArchive";
 import { useNotes } from "./useNotes";
 import { useTopics } from "./useTopics";
 
@@ -14,6 +16,17 @@ export function usePaperLinkedNote(paper: Paper) {
   const { getTopicIdsForEntity, attachTopicToEntity } = useTopics(userId, {
     owner: false,
   });
+
+  // The note already written about this paper: the one to go back to.
+  const existing = useAppStore((state) => (state.notes ?? [])
+    .filter((note) => !isArchivedNote(note) && note.linked_entity_ids?.includes(paper.id))
+    .sort(compareNewestLibraryRows)[0]);
+  const openLinkedNote = () => {
+    if (!existing) return;
+    useAppStore.getState().setSelectedNote(existing);
+    useAppStore.getState().setSelectedPaper(null);
+    navigateToView("notes", `/notes/${existing.id}`);
+  };
 
   const inFlight = useRef(false);
   const [isCreatingLinkedNote, setIsCreatingLinkedNote] = useState(false);
@@ -55,5 +68,5 @@ export function usePaperLinkedNote(paper: Paper) {
     }
   };
 
-  return { createPaperLinkedNote, isCreatingLinkedNote };
+  return { createPaperLinkedNote, isCreatingLinkedNote, openLinkedNote: existing ? openLinkedNote : null };
 }

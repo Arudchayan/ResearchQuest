@@ -1,28 +1,10 @@
-import {
-  Bold,
-  Italic,
-  Heading,
-  Code,
-  List,
-  Link2,
-  Quote,
-  Copy,
-  ClipboardList,
-  Download,
-  Printer,
-  Maximize2,
-  Minimize2,
-  Columns,
-  Eye,
-  Pencil,
-  MoreHorizontal,
-  Search,
-  SquareCode,
-  ChevronRight,
-  TableOfContents,
-} from "lucide-react";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { ArrowLeft, X } from "lucide-react";
+
+import { CITATION_STYLES, type CitationStyle } from "../../../utils/citation";
+import { Button } from "../../ui/button";
+import { IconButton } from "../../ui/IconButton";
+import { Menu, MenuItem, MenuSeparator, MenuSub, MoreMenu } from "../../ui/Menu";
 import type { ViewMode } from "../hooks/useMarkdownEditor";
 
 type FormattingOption = "bold" | "italic" | "code" | "list" | "heading";
@@ -44,6 +26,13 @@ interface EditorToolbarProps {
   previewRef: RefObject<HTMLDivElement | null>;
   onJump: (line: number) => void;
   onRead?: (opener: HTMLButtonElement) => void;
+  onAddReferences?: (style: CitationStyle) => void;
+  /** Present on the notes page: the way back to the list. */
+  onClose?: (() => void) | undefined;
+  /** The list stays visible next to the note. */
+  beside?: boolean | undefined;
+  /** What can be done to the note itself, at the end of More. */
+  menu?: ReactNode;
 }
 
 /** Fence info strings the preview's highlighter knows; "" leaves it to the reader. */
@@ -53,341 +42,129 @@ const CODE_LANGUAGES = [
   ["java", "Java"], ["go", "Go"], ["rust", "Rust"],
 ] as const;
 
-const ICON_BUTTON = "rounded-control p-2 text-text-secondary min-h-11 min-w-11 transition-colors md:min-h-0 md:min-w-0 hover:bg-bg-surface hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2";
-const MENU_SURFACE = "z-dropdown rounded-surface border border-border-subtle bg-bg-surface p-1 shadow-md animate-in fade-in-0 zoom-in-95";
-const MENU_ITEM = "flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated";
+const FORMATS = [
+  ["bold", "Bold", "Ctrl/⌘+B"], ["italic", "Italic", "Ctrl/⌘+I"], ["heading", "Heading", "Ctrl/⌘+Shift+H"],
+  ["list", "Bulleted list", "Ctrl/⌘+Shift+L"], ["code", "Inline code", "Ctrl/⌘+Shift+C"],
+] as const;
 
-/**
- * Menu content whose items can hand focus to the editor: an action passed to
- * `later` runs after the menu has closed, in place of refocusing the trigger.
- */
-function ActionMenuContent({ className, children }: { readonly className: string; readonly children: (later: (action: () => void) => () => void) => ReactNode }) {
-  const pending = useRef<(() => void) | null>(null);
-  return (
-    <DropdownMenu.Portal>
-      <DropdownMenu.Content
-        className={`${MENU_SURFACE} ${className}`}
-        align="end"
-        sideOffset={5}
-        onCloseAutoFocus={(event) => {
-          const action = pending.current;
-          if (!action) return;
-          pending.current = null;
-          event.preventDefault();
-          action();
-        }}
-      >
-        {children((action) => () => { pending.current = action; })}
-      </DropdownMenu.Content>
-    </DropdownMenu.Portal>
-  );
-}
-
-function CodeLanguageItems({ onPick }: { readonly onPick: (language: string) => void }) {
-  return CODE_LANGUAGES.map(([language, label]) => (
-    <DropdownMenu.Item key={label} className={MENU_ITEM} onSelect={() => onPick(language)}>{label}</DropdownMenu.Item>
-  ));
-}
-
-const CODE_MENU_SIZE = "max-h-(--radix-dropdown-menu-content-available-height) min-w-[160px] overflow-y-auto";
-
-function CodeBlockMenu({ insertCodeBlock }: { readonly insertCodeBlock: (language: string) => void }) {
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <button type="button" className={ICON_BUTTON} aria-label="Insert code block" title="Insert code block">
-          <SquareCode className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </DropdownMenu.Trigger>
-      <ActionMenuContent className={CODE_MENU_SIZE}>
-        {(later) => <CodeLanguageItems onPick={(language) => later(() => insertCodeBlock(language))()} />}
-      </ActionMenuContent>
-    </DropdownMenu.Root>
-  );
-}
+/** For commands that move focus into the editor: after the menu has let go of it. */
+const later = (action: () => void) => () => { window.setTimeout(action, 0); };
 
 /** Mounted only while the menu is open, so it reads the preview as it is now. */
-function OutlineItems({ previewRef, pick }: { readonly previewRef: EditorToolbarProps["previewRef"]; readonly pick: (line: number) => () => void }) {
+function OutlineItems({ previewRef, onJump }: Pick<EditorToolbarProps, "previewRef" | "onJump">) {
   const headings = Array.from(previewRef.current?.querySelectorAll<HTMLElement>(":is(h1,h2,h3,h4,h5,h6)[data-line]") ?? []);
-  if (headings.length === 0) return <DropdownMenu.Item disabled className={MENU_ITEM}>No headings in this note</DropdownMenu.Item>;
+  if (headings.length === 0) return <MenuItem disabled onSelect={() => {}}>No headings in this note</MenuItem>;
   return headings.map((heading) => (
-    <DropdownMenu.Item
-      key={heading.id}
-      className={MENU_ITEM}
-      style={{ paddingLeft: `${Number(heading.tagName[1]) * 0.75}rem` }}
-      onSelect={pick(Number(heading.dataset["line"]))}
-    >
-      {heading.getAttribute("aria-label")}
-    </DropdownMenu.Item>
+    <MenuItem key={heading.id} onSelect={later(() => onJump(Number(heading.dataset["line"])))}>
+      <span style={{ paddingLeft: `${(Number(heading.tagName[1]) - 1) * 0.75}rem` }}>{heading.getAttribute("aria-label")}</span>
+    </MenuItem>
   ));
 }
 
-/** The preview's headings, so code that merely looks like one is never listed. */
-function OutlineMenu({ previewRef, onJump }: Pick<EditorToolbarProps, "previewRef" | "onJump">) {
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <button type="button" className={ICON_BUTTON} aria-label="Outline" title="Outline">
-          <TableOfContents className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </DropdownMenu.Trigger>
-      <ActionMenuContent className={`${CODE_MENU_SIZE} max-w-[min(20rem,90vw)]`}>
-        {(later) => <OutlineItems previewRef={previewRef} pick={(line) => later(() => onJump(line))} />}
-      </ActionMenuContent>
-    </DropdownMenu.Root>
-  );
-}
-
-const VIEW_OPTIONS: {
-  id: ViewMode;
-  label: string;
-  icon: typeof Pencil;
-  description: string;
-  shortcut: string;
-}[] = [
-  { id: "edit", label: "Edit", icon: Pencil, description: "Focus on writing", shortcut: "Shift+Ctrl/Cmd+E" },
-  { id: "split", label: "Split", icon: Columns, description: "Side-by-side", shortcut: "Shift+Ctrl/Cmd+S" },
-  { id: "preview", label: "Preview", icon: Eye, description: "Full width preview", shortcut: "Shift+Ctrl/Cmd+P" },
+const VIEW_OPTIONS: { id: ViewMode; label: string; shortcut: string }[] = [
+  { id: "edit", label: "Edit", shortcut: "Ctrl/⌘+Shift+E" },
+  { id: "split", label: "Split", shortcut: "Ctrl/⌘+Shift+S" },
+  { id: "preview", label: "Preview", shortcut: "Ctrl/⌘+Shift+P" },
 ];
 
-function handleLayoutKeyDown(
-  event: KeyboardEvent<HTMLButtonElement>,
-  index: number,
-  setViewMode: (mode: ViewMode) => void,
-) {
-  const step =
-    event.key === "ArrowRight" || event.key === "ArrowDown"
-      ? 1
-      : event.key === "ArrowLeft" || event.key === "ArrowUp"
-        ? -1
-        : 0;
-  if (step === 0) return;
-  event.preventDefault();
-  const next = VIEW_OPTIONS[(index + step + VIEW_OPTIONS.length) % VIEW_OPTIONS.length];
-  if (!next) return;
-  setViewMode(next.id);
-  const radios = event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="radio"]');
-  radios?.[(index + step + VIEW_OPTIONS.length) % VIEW_OPTIONS.length]?.focus();
-}
-
-export function EditorToolbar({
-  applyFormatting,
-  handleCopyMarkdown,
-  handleCopyRichText,
-  openLinkDialog,
-  setCitationPickerOpen,
-  handleExport,
-  handlePrint,
-  handleFind,
-  insertCodeBlock,
-  isZenMode,
-  toggleZenMode,
-  viewMode,
-  setViewMode,
-  previewRef,
-  onJump,
-  onRead,
-}: EditorToolbarProps) {
+function LayoutChoice({ viewMode, setViewMode }: Pick<EditorToolbarProps, "viewMode" | "setViewMode">) {
+  const group = useRef<HTMLDivElement>(null);
+  const onKeyDown = (event: KeyboardEvent, index: number) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const next = (index + step + VIEW_OPTIONS.length) % VIEW_OPTIONS.length;
+    setViewMode(VIEW_OPTIONS[next]!.id);
+    group.current?.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus();
+  };
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle bg-bg-elevated px-4 py-3 sm:px-6">
-      <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
-        <ToolbarButton onClick={() => applyFormatting("bold")} icon={Bold} label="Bold" shortcut="Ctrl/Cmd+B" />
-        <ToolbarButton onClick={() => applyFormatting("italic")} icon={Italic} label="Italic" shortcut="Ctrl/Cmd+I" />
-        <ToolbarButton onClick={() => applyFormatting("heading")} icon={Heading} label="Toggle Heading" shortcut="Ctrl/Cmd+Shift+H" />
-        <ToolbarButton onClick={() => applyFormatting("code")} icon={Code} label="Inline code" shortcut="Ctrl/Cmd+Shift+C" />
-        <ToolbarButton onClick={() => applyFormatting("list")} icon={List} label="Bulleted list" shortcut="Ctrl/Cmd+Shift+L" />
-
-        <div className="hidden md:flex md:items-center md:gap-1">
-          <Divider />
-          <ToolbarButton onClick={handleCopyMarkdown} icon={Copy} label="Copy Markdown" />
-          <ToolbarButton onClick={handleCopyRichText} icon={ClipboardList} label="Copy Rich Text" />
-          <Divider />
-          <ToolbarButton onClick={openLinkDialog} icon={Link2} label="Insert link" shortcut="Ctrl/Cmd+Shift+K" />
-          <ToolbarButton onClick={() => setCitationPickerOpen(true)} icon={Quote} label="Insert Citation" shortcut="Ctrl/Cmd+Shift+R" />
-          <CodeBlockMenu insertCodeBlock={insertCodeBlock} />
-          <Divider />
-          <ToolbarButton onClick={handleFind} icon={Search} label="Find and replace" shortcut="Ctrl/Cmd+F" />
-          <Divider />
-          <ToolbarButton onClick={handleExport} icon={Download} label="Export to Markdown" />
-          <ToolbarButton onClick={handlePrint} icon={Printer} label="Print Note" />
-          <Divider />
-          <ToolbarButton
-            onClick={toggleZenMode}
-            icon={isZenMode ? Minimize2 : Maximize2}
-            label={isZenMode ? "Exit Zen Mode" : "Enter Zen Mode"}
-            shortcut="Ctrl/Cmd+Shift+F"
-            active={isZenMode}
-          />
-        </div>
-
-        <div className="md:hidden">
-          <MoreMenu
-            openLinkDialog={openLinkDialog}
-            handleCopyMarkdown={handleCopyMarkdown}
-            handleCopyRichText={handleCopyRichText}
-            setCitationPickerOpen={setCitationPickerOpen}
-            handleExport={handleExport}
-            handlePrint={handlePrint}
-            handleFind={handleFind}
-            insertCodeBlock={insertCodeBlock}
-            isZenMode={isZenMode}
-            toggleZenMode={toggleZenMode}
-          />
-        </div>
-      </div>
-
-      <div className="flex items-center gap-2">
-        {onRead && <button type="button" className={`${ICON_BUTTON} flex items-center gap-1 text-small`} onClick={event => onRead(event.currentTarget)}><Eye className="h-4 w-4" aria-hidden="true" />Read note</button>}
-        <OutlineMenu previewRef={previewRef} onJump={onJump} />
-        <span className="text-caption text-text-tertiary hidden xl:inline">Layout</span>
-        <div className="inline-flex rounded-md border border-border-subtle overflow-hidden" role="radiogroup" aria-label="Editor layout">
-          {VIEW_OPTIONS.map(({ id, label, icon: Icon, shortcut }, index) => (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={viewMode === id}
-              aria-label={label}
-              tabIndex={viewMode === id ? 0 : -1}
-              onKeyDown={(event) => handleLayoutKeyDown(event, index, setViewMode)}
-              onClick={() => setViewMode(id)}
-              className={`flex min-h-11 items-center gap-2 px-3 py-2 text-small transition-colors md:min-h-0 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 ${
-                viewMode === id ? "bg-primary-500 text-bg-base" : "text-text-secondary hover:bg-bg-surface hover:text-text-primary"
-              }`}
-              title={`${label} (${shortcut})`}
-            >
-              <Icon className="w-4 h-4" />
-              <span className="hidden sm:inline">{label}</span>
-            </button>
-          ))}
-        </div>
-      </div>
+    <div ref={group} role="radiogroup" aria-label="Editor layout" className="inline-flex shrink-0 rounded-control border border-border-moderate p-px">
+      {VIEW_OPTIONS.map(({ id, label, shortcut }, index) => (
+        <button
+          key={id}
+          type="button"
+          role="radio"
+          aria-checked={viewMode === id}
+          tabIndex={viewMode === id ? 0 : -1}
+          title={`${label} (${shortcut})`}
+          onClick={() => setViewMode(id)}
+          onKeyDown={(event) => onKeyDown(event, index)}
+          className="min-h-7 rounded-sm px-2 text-small text-text-secondary hover:text-text-primary aria-checked:bg-primary-50 aria-checked:font-semibold aria-checked:text-text-primary pointer-coarse:min-h-10.5 forced-colors:aria-checked:bg-[Highlight] forced-colors:aria-checked:text-[HighlightText] forced-colors:forced-color-adjust-none"
+        >
+          {label}
+        </button>
+      ))}
     </div>
   );
 }
 
-interface MoreMenuProps {
-  openLinkDialog: () => void;
-  handleCopyMarkdown: () => void;
-  handleCopyRichText: () => void;
-  setCitationPickerOpen: (open: boolean) => void;
-  handleExport: () => void;
-  handlePrint: () => void;
-  handleFind: () => void;
-  insertCodeBlock: (language: string) => void;
-  isZenMode: boolean;
-  toggleZenMode: () => void;
-}
-
-function MoreMenu({
-  openLinkDialog,
-  handleCopyMarkdown,
-  handleCopyRichText,
-  setCitationPickerOpen,
-  handleExport,
-  handlePrint,
-  handleFind,
-  insertCodeBlock,
-  isZenMode,
-  toggleZenMode,
-}: MoreMenuProps) {
-  // The languages replace the menu's items: a side submenu does not fit a phone.
-  const [pickingLanguage, setPickingLanguage] = useState(false);
+/** The one row above a note: back, writing commands, layout, and everything else under More. */
+export function EditorToolbar(props: EditorToolbarProps) {
+  const { applyFormatting, setCitationPickerOpen, insertCodeBlock, onRead, onAddReferences, onClose, beside, menu } = props;
+  const cite = later(() => setCitationPickerOpen(true));
   return (
-    <DropdownMenu.Root onOpenChange={() => setPickingLanguage(false)}>
-      <DropdownMenu.Trigger asChild>
-        <button
-          type="button"
-          className="rounded-control p-2 text-text-secondary min-h-11 min-w-11 transition-colors hover:bg-bg-surface hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-          aria-label="More actions"
-          title="More actions"
-        >
-          <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </DropdownMenu.Trigger>
-      <ActionMenuContent className={pickingLanguage ? CODE_MENU_SIZE : "min-w-[220px]"}>
-        {(later) => pickingLanguage ? (
-          <>
-            <DropdownMenu.Label className="px-3 py-2 text-caption text-text-tertiary">Code block language</DropdownMenu.Label>
-            <CodeLanguageItems onPick={(language) => later(() => insertCodeBlock(language))()} />
-          </>
-        ) : (
-          <>
-            <MoreMenuItem icon={Link2} label="Insert link" shortcut="Ctrl/Cmd+Shift+K" onSelect={later(openLinkDialog)} />
-            <MoreMenuItem icon={Copy} label="Copy Markdown" onSelect={handleCopyMarkdown} />
-            <MoreMenuItem icon={ClipboardList} label="Copy Rich Text" onSelect={handleCopyRichText} />
-            <MoreMenuItem icon={Quote} label="Insert Citation" shortcut="Ctrl/Cmd+Shift+R" onSelect={later(() => setCitationPickerOpen(true))} />
-            <DropdownMenu.Item
-              className={MENU_ITEM}
-              onSelect={(event) => {
-                event.preventDefault();
-                setPickingLanguage(true);
-              }}
-            >
-              <SquareCode className="h-4 w-4" aria-hidden="true" />
-              <span className="flex-1">Insert code block</span>
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </DropdownMenu.Item>
-            <MoreMenuItem icon={Search} label="Find and replace" shortcut="Ctrl/Cmd+F" onSelect={later(handleFind)} />
-            <MoreMenuItem icon={Download} label="Export to Markdown" onSelect={handleExport} />
-            <MoreMenuItem icon={Printer} label="Print Note" onSelect={handlePrint} />
-            <MoreMenuItem
-              icon={isZenMode ? Minimize2 : Maximize2}
-              label={isZenMode ? "Exit Zen Mode" : "Enter Zen Mode"}
-              shortcut="Ctrl/Cmd+Shift+F"
-              active={isZenMode}
-              onSelect={toggleZenMode}
-            />
-          </>
+    <div className="gutter @container shrink-0">
+      <div className="flex min-h-13 flex-wrap items-center gap-1 py-1">
+        {onClose && !beside && (
+          <IconButton label="Back to notes" onClick={onClose} className="-ml-2">
+            <ArrowLeft aria-hidden="true" />
+          </IconButton>
         )}
-      </ActionMenuContent>
-    </DropdownMenu.Root>
+        <div className="-ml-3 mr-auto flex items-center first:ml-0">
+          <Menu align="start" trigger={<Button type="button" variant="ghost">Format</Button>}>
+            {FORMATS.map(([format, name, shortcut]) => (
+              <MenuItem key={format} shortcut={shortcut} onSelect={later(() => applyFormatting(format))}>{name}</MenuItem>
+            ))}
+          </Menu>
+          <Button
+            type="button"
+            variant="ghost"
+            className="@max-md:hidden"
+            title="Insert citation (Ctrl/⌘+Shift+R)"
+            aria-keyshortcuts="Control+Shift+R Meta+Shift+R"
+            onClick={() => setCitationPickerOpen(true)}
+          >
+            Cite
+          </Button>
+        </div>
+        <LayoutChoice viewMode={props.viewMode} setViewMode={props.setViewMode} />
+        <MoreMenu>
+          <MenuItem shortcut="Ctrl/⌘+Shift+R" onSelect={cite}>Insert citation</MenuItem>
+          <MenuItem shortcut="Ctrl/⌘+Shift+K" onSelect={later(props.openLinkDialog)}>Insert link</MenuItem>
+          <MenuSub label="Insert code block">
+            {CODE_LANGUAGES.map(([language, label]) => (
+              <MenuItem key={label} onSelect={later(() => insertCodeBlock(language))}>{label}</MenuItem>
+            ))}
+          </MenuSub>
+          {onAddReferences && (
+            <MenuSub label="Add reference list">
+              {(Object.keys(CITATION_STYLES) as CitationStyle[]).map((style) => (
+                <MenuItem key={style} onSelect={later(() => onAddReferences(style))}>{CITATION_STYLES[style]}</MenuItem>
+              ))}
+            </MenuSub>
+          )}
+          <MenuItem shortcut="Ctrl/⌘+F" onSelect={later(props.handleFind)}>Find and replace</MenuItem>
+          <MenuSeparator />
+          <MenuSub label="Outline">
+            <OutlineItems previewRef={props.previewRef} onJump={props.onJump} />
+          </MenuSub>
+          {/* MenuItem has put focus back on the More button, which is where the reader returns it. */}
+          {onRead && <MenuItem onSelect={() => onRead(document.activeElement as HTMLButtonElement)}>Read note</MenuItem>}
+          <MenuItem shortcut="Ctrl/⌘+Shift+F" onSelect={props.toggleZenMode}>{props.isZenMode ? "Leave focus mode" : "Focus mode"}</MenuItem>
+          <MenuSub label="Copy or export">
+            <MenuItem onSelect={props.handleCopyMarkdown}>Copy Markdown</MenuItem>
+            <MenuItem onSelect={props.handleCopyRichText}>Copy rich text</MenuItem>
+            <MenuItem onSelect={props.handleExport}>Export to Markdown</MenuItem>
+            <MenuItem onSelect={props.handlePrint}>Print note</MenuItem>
+          </MenuSub>
+          {menu}
+        </MoreMenu>
+        {onClose && beside && (
+          <IconButton label="Close" onClick={onClose} className="-mr-2">
+            <X aria-hidden="true" />
+          </IconButton>
+        )}
+      </div>
+    </div>
   );
-}
-
-interface MoreMenuItemProps {
-  readonly icon: typeof Bold;
-  readonly label: string;
-  readonly shortcut?: string;
-  readonly active?: boolean;
-  readonly onSelect: () => void;
-}
-
-function MoreMenuItem({ icon: Icon, label, shortcut, active, onSelect }: MoreMenuItemProps) {
-  return (
-    <DropdownMenu.Item
-      onSelect={onSelect}
-      className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus:bg-bg-elevated ${active ? "bg-primary-50 text-text-primary" : ""}`}
-    >
-      <Icon className="h-4 w-4" aria-hidden="true" />
-      <span className="flex-1">{label}</span>
-      {shortcut && <span className="text-caption text-text-tertiary">{shortcut}</span>}
-    </DropdownMenu.Item>
-  );
-}
-
-interface ToolbarButtonProps {
-  readonly onClick: () => void;
-  readonly icon: typeof Bold;
-  readonly label: string;
-  readonly shortcut?: string;
-  readonly active?: boolean;
-}
-
-function ToolbarButton({ onClick, icon: Icon, label, shortcut, active }: ToolbarButtonProps) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`rounded-control p-2 text-text-secondary min-h-11 min-w-11 transition-colors md:min-h-0 md:min-w-0 hover:bg-bg-surface hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 ${active ? "bg-primary-50 text-text-primary" : ""}`}
-      aria-label={shortcut ? `${label} (${shortcut})` : label}
-      title={shortcut ? `${label} (${shortcut})` : label}
-    >
-      <Icon className="h-4 w-4" />
-    </button>
-  );
-}
-
-function Divider() {
-  return <div className="w-px h-6 bg-border-subtle mx-1" aria-hidden="true" />;
 }

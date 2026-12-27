@@ -102,14 +102,17 @@ function PaperActions({ paper, onEdit, editRef, onDelete, onLookupDoi, onUpdate,
   offline: ReturnType<typeof useOfflineCopy>;
 }) {
   const [citing, setCiting] = useState(false);
-  const { createPaperLinkedNote, isCreatingLinkedNote } = usePaperLinkedNote(paper);
+  const { createPaperLinkedNote, isCreatingLinkedNote, openLinkedNote } = usePaperLinkedNote(paper);
   const refresh = usePaperRefresh({ paper, lookupDoi: onLookupDoi, onUpdate });
   return (
     <>
       <Button type="button" variant="ghost" aria-label="Cite paper" onClick={() => setCiting(true)}>Cite</Button>
-      <Button type="button" variant="ghost" aria-label="Create linked note" disabled={isCreatingLinkedNote} onClick={() => void createPaperLinkedNote()}>Note</Button>
+      {openLinkedNote
+        ? <Button type="button" variant="ghost" aria-label="Note on this paper" onClick={openLinkedNote}>Note</Button>
+        : <Button type="button" variant="ghost" aria-label="Create linked note" disabled={isCreatingLinkedNote} onClick={() => void createPaperLinkedNote()}>Note</Button>}
       <Button ref={editRef} type="button" variant="ghost" aria-label="Edit paper" onClick={onEdit}>Edit</Button>
       <MoreMenu>
+        {openLinkedNote && <MenuItem disabled={isCreatingLinkedNote} onSelect={() => void createPaperLinkedNote()}>Create another note</MenuItem>}
         {refresh && (
           <MenuItem disabled={refresh.loading} onSelect={refresh.start}>{refresh.loading ? "Looking up…" : "Refresh from DOI"}</MenuItem>
         )}

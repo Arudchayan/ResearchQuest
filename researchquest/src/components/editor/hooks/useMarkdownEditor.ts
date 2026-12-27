@@ -13,6 +13,19 @@ export type SaveState = "saving" | "saved" | "error";
 /** Header status: a SaveState, or local edits no write has acknowledged yet. */
 export type DisplaySaveState = SaveState | "pending" | "waiting" | "too-long" | "conflict";
 
+/** The layout last chosen on this device. A link to a section needs the preview. */
+const VIEW_MODE_KEY = "researchquest-note-layout";
+function initialViewMode(): ViewMode {
+  if (window.location.hash) return "split";
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem(VIEW_MODE_KEY);
+  } catch {
+    // Storage is unavailable.
+  }
+  return stored === "split" || stored === "preview" ? stored : "edit";
+}
+
 export function useMarkdownEditor() {
   const { selectedNote, effectiveTheme, user, isZenMode, toggleZenMode } = useAppStore(
     useShallow((state) => ({
@@ -32,7 +45,14 @@ export function useMarkdownEditor() {
   const [debouncedContent, setDebouncedContent] = useState(
     selectedNote?.markdown_body || "",
   );
-  const [viewMode, setViewMode] = useState<ViewMode>("split");
+  const [viewMode, setViewMode] = useState<ViewMode>(initialViewMode);
+  useEffect(() => {
+    try {
+      localStorage.setItem(VIEW_MODE_KEY, viewMode);
+    } catch {
+      // Without storage the choice lasts as long as the note is open.
+    }
+  }, [viewMode]);
   const [saveState, setSaveState] = useState<SaveState>("saved");
 
   const selectedNoteId = selectedNote?.id;
