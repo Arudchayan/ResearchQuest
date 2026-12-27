@@ -69,7 +69,7 @@ Both themes come from these. Never write `dark:` for a colour, a hex value or a 
 
 | Record | Margin | Title | Second line | Trailing |
 | --- | --- | --- | --- | --- |
-| Paper | Citation, "Yao 2022" | Serif | Authors | Reading status, page |
+| Paper | Citation, "Yao 2022", from `surname(parseAuthorName(…))`: "van der Berg 2023", "World Health Organization 2023" | Serif | Authors | Reading status, page |
 | Note | Last edited, "2 days ago" | Sans | First sentence, Markdown stripped | — |
 | Idea | Stage | Sans | Description | Evidence, "3 for, 1 against" |
 | Topic | Linked items, "12" | Sans | Counts by type | — |

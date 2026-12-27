@@ -8,7 +8,7 @@ const cases = [
     path: "/ideas",
     search: "Search ideas",
     trigger: "Export",
-    query: "A topic-aware research companion",
+    query: "Retrieval grounding reduces unsupported statements but does not remove them",
     property: "title",
   },
   {

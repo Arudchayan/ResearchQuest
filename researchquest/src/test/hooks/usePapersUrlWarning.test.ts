@@ -3,7 +3,7 @@ import { renderHook, act } from "@testing-library/react";
 import {
   usePapers,
   DOI_PATTERN,
-  sanitizeDoiInput,
+  normalizeDoi,
   PAPER_SOURCE_URL_WARNING_SINGLE,
   PAPER_SOURCE_URL_WARNING_EDIT,
 } from "../../hooks/usePapers";
@@ -85,7 +85,7 @@ function buildPapersMock({
   return { capturedInserts, capturedUpdates };
 }
 
-describe("DOI_PATTERN + sanitizeDoiInput", () => {
+describe("DOI_PATTERN and normalizeDoi", () => {
   it("accepts canonical DOIs", () => {
     expect(DOI_PATTERN.test("10.1038/nature12373")).toBe(true);
     expect(DOI_PATTERN.test("10.1234/abc")).toBe(true);
@@ -98,13 +98,13 @@ describe("DOI_PATTERN + sanitizeDoiInput", () => {
   });
 
   it("strips trailing pasted punctuation before matching", () => {
-    expect(sanitizeDoiInput("10.1234/abc.")).toBe("10.1234/abc");
-    expect(sanitizeDoiInput("10.1234/abc),")).toBe("10.1234/abc");
-    expect(DOI_PATTERN.test(sanitizeDoiInput("10.1234/abc."))).toBe(true);
+    expect(normalizeDoi("10.1234/abc.")).toBe("10.1234/abc");
+    expect(normalizeDoi("10.1234/abc),")).toBe("10.1234/abc");
+    expect(DOI_PATTERN.test(normalizeDoi("10.1234/abc."))).toBe(true);
   });
 
   it("normalizes resolver prefixes and casing", () => {
-    expect(sanitizeDoiInput("https://doi.org/10.1234/ABC")).toBe(
+    expect(normalizeDoi("https://doi.org/10.1234/ABC")).toBe(
       "10.1234/abc",
     );
   });

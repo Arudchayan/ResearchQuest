@@ -1,19 +1,21 @@
 import { useState } from "react";
 
-import type { Paper } from "../../types/database";
+import type { Paper, PaperNotice } from "../../types/database";
 import type { PaperRefreshChange } from "../../utils/paperRefresh";
 import { Button } from "../ui/button";
 import { Dialog, DialogActions, DialogContent } from "../ui/Dialog";
 import { Checkbox } from "../ui/input";
+import { PaperNotices } from "./PaperNotices";
 
 /**
  * A saved paper beside a fresh DOI lookup, field by field. Blank fields start
  * ticked; replacing a value is opt-in, so nothing curated is overwritten
  * unless the researcher asks for it.
  */
-export function PaperRefreshDialog({ paper, changes, onClose, onApply }: {
+export function PaperRefreshDialog({ paper, changes, notices, onClose, onApply }: {
   paper: Paper;
   changes: PaperRefreshChange[];
+  notices?: PaperNotice[] | undefined;
   onClose: () => void;
   /** Resolves to true when the review is done with. */
   onApply: (patch: Partial<Paper>) => Promise<boolean>;
@@ -49,6 +51,7 @@ export function PaperRefreshDialog({ paper, changes, onClose, onApply }: {
           ? `“${paper.title}” already matches the published record.`
           : "Tick the fields to update. Anything you leave unticked stays as it is."}
       >
+        <PaperNotices notices={notices} />
         <ul>
           {changes.map((change) => (
             <li key={change.field} className="border-b border-border-subtle py-2">

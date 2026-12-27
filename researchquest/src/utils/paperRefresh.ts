@@ -13,6 +13,9 @@ export type PaperRefreshField =
   | "publication_date"
   | "venue"
   | "publisher"
+  | "volume"
+  | "issue"
+  | "pages"
   | "work_type"
   | "source_url";
 
@@ -88,6 +91,15 @@ function sourceUrlCandidate(paper: Paper, incoming: CrossrefPaper): Candidate[] 
   ];
 }
 
+const LOCATORS = [["volume", "Volume"], ["issue", "Issue"], ["pages", "Pages"]] as const;
+
+function locatorCandidates(paper: Paper, incoming: CrossrefPaper): Candidate[] {
+  return LOCATORS.map(([field, label]) => {
+    const next = incoming[field]?.trim() ?? "";
+    return { field, label, current: paper[field] ?? "", incoming: next, patch: { [field]: next } };
+  });
+}
+
 function textCandidate(
   field: PaperRefreshField,
   label: string,
@@ -123,6 +135,7 @@ export function buildPaperRefreshChanges(
     ...yearCandidate(paper, incoming),
     ...textCandidate("venue", "Venue", paper.venue ?? "", venue, { venue }),
     ...textCandidate("publisher", "Publisher", paper.publisher ?? "", publisher, { publisher }),
+    ...locatorCandidates(paper, incoming),
     ...workTypeCandidate(paper, incoming),
     ...sourceUrlCandidate(paper, incoming),
   ];

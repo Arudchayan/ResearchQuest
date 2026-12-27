@@ -170,9 +170,7 @@ interface FocusWorkspaceProps {
 export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
   const { notes, loading: notesLoading } = useNotes(userId);
   const { papers, loading: papersLoading } = usePapers(userId);
-  const { tasks, loading: tasksLoading, completeTask, markTaskDone } = useTasks(userId, {
-    owner: false,
-  });
+  const { tasks, loading: tasksLoading, completeTask, markTaskDone } = useTasks(userId);
   const syncErrors = useShellStore((state) => state.dataSyncErrors);
   const todayPlan = useTodayPlanStore(
     useShallow(({ dayKey, orderedIds, displayOrder }) => ({ dayKey, orderedIds, displayOrder })),

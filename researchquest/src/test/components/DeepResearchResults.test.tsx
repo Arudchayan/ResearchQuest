@@ -187,7 +187,7 @@ describe("Deep research results", () => {
         captured_from: "deep-research",
       },
     ]);
-    expect(mocks.updateIdea).toHaveBeenCalledWith("idea-1", { linked_paper_ids: ["p-old", "p-new"] }, "Seed");
+    expect(mocks.updateIdea).toHaveBeenCalledWith("idea-1", { evidence_change: { kind: "paper", link: ["p-old", "p-new"] } }, "Seed");
   });
 
   it("exports the parameters and source ids, leaving the description out unless asked", async () => {

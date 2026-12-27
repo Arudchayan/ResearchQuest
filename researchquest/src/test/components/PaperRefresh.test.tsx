@@ -65,6 +65,29 @@ describe("refreshing a paper from its DOI", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("says a paper was retracted, even when nothing else changed", async () => {
+    lookup.mockResolvedValue({
+      ...provider,
+      title: paper.title,
+      containerTitle: "",
+      notices: [{ type: "retraction", about: "this-work", doi: "10.1000/notice" }],
+    });
+    render(<RefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />);
+    await userEvent.click(screen.getByRole("button", { name: "Refresh from DOI" }));
+    const dialog = await screen.findByRole("dialog", { name: "Refresh from DOI" });
+    expect(within(dialog).getByRole("list", { name: "Publication notices" })).toHaveTextContent("Retracted.");
+    expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Read the notice" })).toHaveAttribute("href", "https://doi.org/10.1000/notice");
+  });
+
+  it("fills in the volume, issue and pages it was saved without", async () => {
+    lookup.mockResolvedValue({ ...provider, volume: "35", issue: "2", pages: "1-14" });
+    render(<RefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />);
+    await userEvent.click(screen.getByRole("button", { name: "Refresh from DOI" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Apply selected" }));
+    expect(onUpdate).toHaveBeenCalledWith("p1", expect.objectContaining({ volume: "35", issue: "2", pages: "1-14" }));
+  });
+
   it("replaces an existing value only when its box is ticked", async () => {
     render(<RefreshButton paper={paper} lookupDoi={lookup} onUpdate={onUpdate} />);
     await userEvent.click(screen.getByRole("button", { name: "Refresh from DOI" }));

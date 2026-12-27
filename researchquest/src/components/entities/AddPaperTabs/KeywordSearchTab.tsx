@@ -8,6 +8,7 @@ import { Input, Select } from "../../ui/input";
 import { Label } from "../../ui/label";
 import { ClearableInput } from "./ClearableInput";
 import { displayAuthors } from "../../../utils/authorName";
+import { PaperNotices } from "../../papers/PaperNotices";
 
 interface KeywordSearchTabProps {
   searchQuery: string;
@@ -139,6 +140,9 @@ export function KeywordSearchTab({
               >
                 <span className="line-clamp-2 font-serif text-row font-semibold">{result.title}</span>
                 <span className="block truncate text-caption text-text-secondary">{displayAuthors(result.authors)}</span>
+                {result.notices?.some((notice) => notice.type === "retraction" && notice.about === "this-work") && (
+                  <span className="block text-caption font-semibold text-destructive">Retracted</span>
+                )}
               </button>
             ))}
             {hasMore ? (
@@ -159,6 +163,9 @@ export function KeywordSearchTab({
             <article>
               <h3 className="font-serif text-record font-semibold">{selectedResult.title}</h3>
               <p className="mt-1 text-text-secondary">{displayAuthors(selectedResult.authors)}</p>
+              <div className="mt-3 empty:hidden">
+                <PaperNotices notices={selectedResult.notices} />
+              </div>
               {selectedResult.sourceUrl && isValidUrl(selectedResult.sourceUrl) && (
                 <a href={selectedResult.sourceUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-primary-500 underline-offset-2 hover:underline">
                   View original source

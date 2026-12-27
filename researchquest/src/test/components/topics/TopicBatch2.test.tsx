@@ -22,7 +22,7 @@ vi.mock("../../../lib/supabase", () => {
     let patch: unknown;
     let columns = "";
     const query: Record<string, unknown> = {};
-    for (const name of ["eq", "is", "in", "order", "range", "insert", "single"]) {
+    for (const name of ["eq", "gt", "is", "in", "order", "limit", "range", "insert", "single"]) {
       query[name] = (...args: unknown[]) => {
         filters.push([name, ...args]);
         return query;

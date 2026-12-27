@@ -63,7 +63,7 @@ test("an overdue task can move to tomorrow and back", async ({ page }) => {
   await page.reload();
   // The first write persisted the seeded tasks, which are now overdue.
 
-  const move = today.getByRole("button", { name: /^Move Update portfolio research narrative to tomorrow, .*12/ });
+  const move = today.getByRole("button", { name: /^Move Read RAG paper and capture three takeaways to tomorrow, .*12/ });
   await move.click();
   await expect(move).toHaveCount(0);
   await page.getByRole("button", { name: "Undo", exact: true }).click();

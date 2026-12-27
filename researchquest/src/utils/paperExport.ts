@@ -1,8 +1,9 @@
 import { toast } from "sonner";
 
 import type { Paper } from "../types/database";
-import type { CitationStyle } from "./citation";
-import { convertPapersToBibTeX, convertPapersToCSV, convertPapersToJSON, convertPapersToMarkdown, downloadFile } from "./export";
+import { convertPapersToBibTeX } from "./bibtexWriter";
+import { CITATION_STYLES, type CitationStyle } from "./citation";
+import { convertPapersToCSV, convertPapersToJSON, convertPapersToMarkdown, downloadFile } from "./export";
 import { convertPapersToReferences, convertPapersToRIS } from "./paperBibliography";
 import { logger } from "./logger";
 
@@ -31,7 +32,7 @@ export function exportPapers(papers: Paper[], format: PaperExportFormat, filenam
   const { name, extension, type, convert } = FORMATS[format];
   try {
     downloadFile(convert(papers, style), `${filename}-${new Date().toISOString().slice(0, 10)}.${extension}`, type);
-    toast.success(`Exported ${papers.length === 1 ? "1 paper" : `${papers.length} papers`} as ${format === "references" ? `${style.toUpperCase()} ` : ""}${name}`);
+    toast.success(`Exported ${papers.length === 1 ? "1 paper" : `${papers.length} papers`} as ${format === "references" ? `${CITATION_STYLES[style]} ` : ""}${name}`);
   } catch (error) {
     logger.error("Paper export failed", error);
     toast.error("The papers could not be exported");

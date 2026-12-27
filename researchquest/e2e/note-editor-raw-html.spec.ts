@@ -27,8 +27,8 @@ const body = [
   "- first",
 ].join("\n");
 
-// The bundle ships without JavaScript and CSS parsers (see vite.config.ts), so
-// raw HTML carrying either must still edit, colour its tags and save.
+// The bundle ships without an HTML parser (see vite.config.ts), because notes
+// never render raw HTML. It must still edit and save as plain text.
 test("a note with raw script and style stays editable and saves", async ({ context, page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -48,7 +48,7 @@ test("a note with raw script and style stays editable and saves", async ({ conte
   const line = (text: string) => editor.locator(".cm-line").filter({ hasText: text });
   await expect(line("second")).toHaveText("- second");
   await expect(line("# Heading").locator("span").first()).toBeVisible();
-  await expect(line("<em>tag</em>").locator("span").first()).toBeVisible();
+  await expect(line("<em>tag</em>").locator("span")).toHaveCount(0);
   await expect(line("const scriptText").locator("span")).toHaveCount(0);
   await expect(line(".styleText").locator("span")).toHaveCount(0);
 

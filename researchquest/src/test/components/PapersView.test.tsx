@@ -79,6 +79,17 @@ describe("the paper list", () => {
     expect(screen.getByRole("button", { name: "Open paper: Graph alpha" })).toHaveAccessibleDescription("Yao 2022 Shunyu Yao To read");
   });
 
+  it.each([
+    ["{Anthropic Research}", "Anthropic Research 2023"],
+    ["World Health Organization", "World Health Organization 2023"],
+    ["Ludwig van der Berg", "van der Berg 2023"],
+    ["García Márquez, Gabriel", "García Márquez 2023"],
+  ])("cites %s as %s", (author, citation) => {
+    useAppStore.setState({ papers: [paper("1", "Graph alpha", { authors: [author], publication_date: "2023" })] });
+    render(<PapersView />);
+    expect(screen.getByRole("button", { name: "Open paper: Graph alpha" })).toHaveAccessibleDescription(expect.stringMatching(new RegExp(`^${citation} `)));
+  });
+
   it("says the library is loading, and what to do when it is empty", async () => {
     useAppStore.setState({ papers: [], papersLoading: true });
     render(<PapersView />);

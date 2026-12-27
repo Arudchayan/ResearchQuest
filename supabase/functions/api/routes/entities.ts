@@ -62,7 +62,12 @@ interface EntityConfig {
   resource: EntityResource;
   table: string;
   scopeResource: string;
-  select: string;
+  /**
+   * What the API returns. Queries read whole rows and publish these, so a
+   * column whose migration is not applied yet is left out instead of failing
+   * the request.
+   */
+  columns: string[];
   orderColumn: string;
 }
 
@@ -83,47 +88,67 @@ const ENTITY_CONFIGS: Record<EntityResource, EntityConfig> = {
     resource: "notes",
     table: "notes",
     scopeResource: "notes",
-    select:
-      "id, user_id, title, markdown_body, tags, linked_entity_ids, created_at, updated_at",
+    columns: [
+      "id", "user_id", "title", "markdown_body", "tags", "linked_entity_ids",
+      "archived_at", "created_at", "updated_at",
+    ],
     orderColumn: "updated_at",
   },
   papers: {
     resource: "papers",
     table: "papers",
     scopeResource: "papers",
-    select:
-      "id, user_id, title, authors, doi, source_url, status, topic_ids, abstract, publication_date, created_at, updated_at",
+    columns: [
+      "id", "user_id", "title", "authors", "doi", "source_url", "status",
+      "topic_ids", "abstract", "publication_date", "venue", "publisher",
+      "work_type", "volume", "issue", "pages", "citation_key",
+      "reading_position", "captured_from", "access_links", "created_at",
+      "updated_at",
+    ],
     orderColumn: "updated_at",
   },
   ideas: {
     resource: "ideas",
     table: "ideas",
     scopeResource: "ideas",
-    select:
-      "id, user_id, title, description, stage, linked_note_ids, linked_paper_ids, created_at, updated_at",
+    columns: [
+      "id", "user_id", "title", "description", "stage", "linked_note_ids",
+      "linked_paper_ids", "success_criteria", "falsification_criteria",
+      "evidence_annotations", "stage_history", "next_review_date",
+      "archived_at", "priority_impact", "priority_effort",
+      "priority_confidence", "pin_order", "created_at", "updated_at",
+    ],
     orderColumn: "updated_at",
   },
   topics: {
     resource: "topics",
     table: "topics",
     scopeResource: "topics",
-    select: "id, user_id, name, description, created_at, updated_at",
+    columns: [
+      "id", "user_id", "name", "description", "kind", "created_at",
+      "updated_at",
+    ],
     orderColumn: "updated_at",
   },
   tasks: {
     resource: "tasks",
     table: "tasks",
     scopeResource: "tasks",
-    select:
-      "id, user_id, title, description, completed, subtasks, priority, category, project_id, due_date, created_at, updated_at",
+    columns: [
+      "id", "user_id", "title", "description", "completed", "subtasks",
+      "priority", "category", "project_id", "source_idea_id", "due_date",
+      "created_at", "updated_at",
+    ],
     orderColumn: "due_date",
   },
   goals: {
     resource: "goals",
     table: "research_goals",
     scopeResource: "goals",
-    select:
-      "id, user_id, title, description, target_date, progress, target_value, status, created_at, updated_at",
+    columns: [
+      "id", "user_id", "title", "description", "target_date", "progress",
+      "progress_source", "target_value", "status", "created_at", "updated_at",
+    ],
     orderColumn: "updated_at",
   },
 };
@@ -143,6 +168,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function rowOrNull(value: unknown): Record<string, unknown> | null {
   return value ? (value as Record<string, unknown>) : null;
+}
+
+/** The published part of a stored row. */
+function publicRow(
+  resource: EntityResource,
+  row: object,
+): Record<string, unknown> {
+  const { columns } = configFor(resource);
+  return Object.fromEntries(
+    Object.entries(row).filter(([column]) => columns.includes(column)),
+  );
 }
 
 function isStringArray(value: unknown): value is string[] {
@@ -628,7 +664,6 @@ async function listByCursor(
   ctx: AuthContext,
   route: EntityRouteMatch,
   corsHeaders: Record<string, string>,
-  projection: string,
   cursor: string,
   limit: number,
 ): Promise<Response> {
@@ -647,7 +682,7 @@ async function listByCursor(
   const config = configFor(route.resource);
   let query = ctx.supabaseAdmin
     .from(config.table)
-    .select(projection)
+    .select("*")
     .eq("user_id", ctx.userId);
   if (position) query = query.or(afterCursorFilter(position));
   // One extra row shows whether another page exists.
@@ -668,7 +703,7 @@ async function listByCursor(
   const page = rows.slice(0, limit);
   return jsonResponse(
     {
-      data: page,
+      data: page.map((row) => publicRow(route.resource, row)),
       next_cursor: rows.length > limit
         ? encodeCursor(route.resource, page[page.length - 1])
         : null,
@@ -683,7 +718,6 @@ async function handleList(
   req: Request,
   route: EntityRouteMatch,
   corsHeaders: Record<string, string>,
-  projection: string,
 ): Promise<Response> {
   const config = configFor(route.resource);
   const url = new URL(req.url);
@@ -705,7 +739,6 @@ async function handleList(
       ctx,
       route,
       corsHeaders,
-      projection,
       cursor,
       limit,
     );
@@ -715,15 +748,14 @@ async function handleList(
     ? Math.max(Math.trunc(requestedOffset), 0)
     : 0;
 
-  const query = ctx.supabaseAdmin
+  const { data, error } = await ctx.supabaseAdmin
     .from(config.table)
-    .select(projection)
+    .select("*")
     .eq("user_id", ctx.userId)
-    .order(config.orderColumn, { ascending: false, nullsFirst: false });
-  if (route.resource === "notes" || route.resource === "papers" || route.resource === "ideas") {
-    query.order("id", { ascending: true });
-  }
-  const { data, error } = await query.range(offset, offset + limit - 1);
+    .order(config.orderColumn, { ascending: false, nullsFirst: false })
+    // Rows that share a value keep one order, so pages do not repeat or miss any.
+    .order("id", { ascending: true })
+    .range(offset, offset + limit - 1);
 
   if (error) {
     return internalError(
@@ -734,14 +766,17 @@ async function handleList(
     );
   }
 
-  return jsonResponse({ data: data ?? [] }, 200, corsHeaders);
+  return jsonResponse(
+    { data: (data ?? []).map((row) => publicRow(route.resource, row)) },
+    200,
+    corsHeaders,
+  );
 }
 
 async function handleGet(
   ctx: AuthContext,
   route: EntityRouteMatch,
   corsHeaders: Record<string, string>,
-  projection: string,
 ): Promise<Response> {
   if (!route.id || !isValidUuid(route.id)) {
     return invalidIdResponse(corsHeaders);
@@ -750,7 +785,7 @@ async function handleGet(
 
   const { data, error } = await ctx.supabaseAdmin
     .from(config.table)
-    .select(projection)
+    .select("*")
     .eq("id", route.id)
     .eq("user_id", ctx.userId)
     .maybeSingle();
@@ -772,8 +807,8 @@ async function handleGet(
     );
   }
 
-  const row = data as unknown as Record<string, unknown>;
-  return jsonResponse({ data }, 200, {
+  const row = publicRow(route.resource, data);
+  return jsonResponse({ data: row }, 200, {
     ...corsHeaders,
     ...revisionHeaders(row),
   });
@@ -813,8 +848,9 @@ async function saveIdeaWithLinks(
       p_title: payload.title,
       p_description: payload.description ?? null,
       p_stage: payload.stage ?? "Seed",
-      p_linked_note_ids: payload.linked_note_ids ?? [],
-      p_linked_paper_ids: payload.linked_paper_ids ?? [],
+      // Null keeps an existing idea's stored links.
+      p_linked_note_ids: payload.linked_note_ids ?? (ideaId ? null : []),
+      p_linked_paper_ids: payload.linked_paper_ids ?? (ideaId ? null : []),
     },
   );
 
@@ -935,14 +971,13 @@ async function createEntity(
   ctx: AuthContext,
   resource: EntityResource,
   payload: Record<string, unknown>,
-  projection: string,
 ): Promise<{ data: Record<string, unknown> | null; error: unknown | null }> {
   const config = configFor(resource);
 
   if (resource === "ideas") {
     const rpcResult = await saveIdeaWithLinks(ctx, payload, null);
     if (!rpcResult.error && rpcResult.data) {
-      return { data: rpcResult.data as Record<string, unknown>, error: null };
+      return { data: publicRow(resource, rpcResult.data), error: null };
     }
     // PR20-84: fail closed for JWT callers — the RPC is authoritative (link
     // ownership checks); silently falling back to a direct insert would bypass
@@ -970,10 +1005,10 @@ async function createEntity(
   const { data, error } = await ctx.supabaseAdmin
     .from(config.table)
     .insert(payload)
-    .select(projection)
+    .select("*")
     .single();
 
-  const row = rowOrNull(data);
+  const row = data ? publicRow(resource, data) : null;
   if (!error && row && resource === "papers") {
     await createReadingTaskForPaper(ctx, row);
   }
@@ -1025,7 +1060,6 @@ async function handleKeyedCreate(
   req: Request,
   route: EntityRouteMatch,
   corsHeaders: Record<string, string>,
-  projection: string,
   key: string,
   body: unknown,
   items: unknown[] | null,
@@ -1090,7 +1124,7 @@ async function handleKeyedCreate(
   if (!outcome) {
     const created = await createOnce(ctx, request, {
       table: configFor(resource).table,
-      columns: projection.split(",").map((column) => column.trim()),
+      columns: configFor(resource).columns,
       rows,
       errors,
       batch,
@@ -1156,7 +1190,6 @@ async function handleCreate(
   req: Request,
   route: EntityRouteMatch,
   corsHeaders: Record<string, string>,
-  projection: string,
 ): Promise<Response> {
   const key = readIdempotencyKey(req, corsHeaders);
   if (key instanceof Response) return key;
@@ -1168,7 +1201,6 @@ async function handleCreate(
       req,
       route,
       corsHeaders,
-      projection,
       key,
       body,
       null,
@@ -1194,7 +1226,6 @@ async function handleCreate(
     ctx,
     route.resource,
     validation.payload,
-    projection,
   );
   if (error || !data) {
     return internalError(
@@ -1231,19 +1262,15 @@ async function updateIdea(
     notFound?: boolean;
   }
 > {
-  const current = await selectOwnedRow(
-    ctx,
-    "ideas",
-    id,
-    ENTITY_CONFIGS.ideas.select,
-  );
+  const current = await selectOwnedRow(ctx, "ideas", id, "*");
   if (current.error) return { data: null, error: current.error };
   if (!current.data) return { data: null, error: null, notFound: true };
 
-  const merged = { ...current.data, ...patch, user_id: ctx.userId };
+  const { linked_note_ids: _notes, linked_paper_ids: _papers, ...stored } = current.data;
+  const merged = { ...stored, ...patch, user_id: ctx.userId };
   const rpcResult = await saveIdeaWithLinks(ctx, merged, id, revision);
   if (!rpcResult.error && rpcResult.data) {
-    return { data: rpcResult.data as Record<string, unknown>, error: null };
+    return { data: publicRow("ideas", rpcResult.data), error: null };
   }
   if (revision && (rpcResult.error as { code?: string })?.code === "PT412") {
     return { data: null, error: null, notFound: true };
@@ -1278,11 +1305,9 @@ async function updateIdea(
     .eq("id", id)
     .eq("user_id", ctx.userId);
   if (revision) update = update.eq("updated_at", revision);
-  const { data, error } = await update
-    .select(ENTITY_CONFIGS.ideas.select)
-    .maybeSingle();
+  const { data, error } = await update.select("*").maybeSingle();
 
-  const row = rowOrNull(data);
+  const row = data ? publicRow("ideas", data) : null;
   return { data: row, error: error ?? null, notFound: !row };
 }
 
@@ -1291,7 +1316,6 @@ async function handleUpdate(
   req: Request,
   route: EntityRouteMatch,
   corsHeaders: Record<string, string>,
-  projection: string,
 ): Promise<Response> {
   if (!route.id || !isValidUuid(route.id)) {
     return invalidIdResponse(corsHeaders);
@@ -1341,9 +1365,9 @@ async function handleUpdate(
     // both match.
     if (revision) update = update.eq("updated_at", revision);
     const result = await update
-      .select(projection)
+      .select("*")
       .maybeSingle();
-    data = rowOrNull(result.data);
+    data = result.data ? publicRow(route.resource, result.data) : null;
     error = result.error ?? null;
     notFound = !result.data;
   }
@@ -1448,7 +1472,6 @@ async function handleBatchCreate(
   req: Request,
   route: EntityRouteMatch,
   corsHeaders: Record<string, string>,
-  projection: string,
 ): Promise<Response> {
   const key = readIdempotencyKey(req, corsHeaders);
   if (key instanceof Response) return key;
@@ -1465,7 +1488,6 @@ async function handleBatchCreate(
       req,
       route,
       corsHeaders,
-      projection,
       key,
       body,
       batch.items,
@@ -1487,7 +1509,7 @@ async function handleBatchCreate(
       continue;
     }
 
-    const created = await createEntity(ctx, route.resource, validation.payload, projection);
+    const created = await createEntity(ctx, route.resource, validation.payload);
     if (created.error || !created.data) {
       errors.push({ index, error: postgrestMessage(created.error) });
       continue;
@@ -1640,40 +1662,19 @@ export async function handleEntityRoute(
   );
   if (denied) return denied;
 
-  let projection = configFor(route.resource).select;
-  if (route.resource === "tasks" && route.action !== "delete") {
-    // Check before writes: never try an insert or update twice. GET with a
-    // zero-row limit preserves PostgREST's error code without reading task data.
-    const { error } = await ctx.supabaseAdmin.from("tasks")
-      .select("source_idea_id").eq("user_id", ctx.userId).limit(0);
-    if (!error) {
-      projection += ", source_idea_id";
-    } else if (
-      !(error.code === "42703" || error.code === "PGRST204") ||
-      !/\bsource_idea_id\b/.test(error.message)
-    ) {
-      return internalError(
-        "tasks projection probe",
-        error,
-        "Could not read task schema",
-        corsHeaders,
-      );
-    }
-  }
-
   switch (route.action) {
     case "list":
-      return await handleList(ctx, req, route, corsHeaders, projection);
+      return await handleList(ctx, req, route, corsHeaders);
     case "get":
-      return await handleGet(ctx, route, corsHeaders, projection);
+      return await handleGet(ctx, route, corsHeaders);
     case "create":
-      return await handleCreate(ctx, req, route, corsHeaders, projection);
+      return await handleCreate(ctx, req, route, corsHeaders);
     case "update":
-      return await handleUpdate(ctx, req, route, corsHeaders, projection);
+      return await handleUpdate(ctx, req, route, corsHeaders);
     case "delete":
       return await handleDelete(ctx, req, route, corsHeaders);
     case "batchCreate":
-      return await handleBatchCreate(ctx, req, route, corsHeaders, projection);
+      return await handleBatchCreate(ctx, req, route, corsHeaders);
     case "attach":
     case "detach":
       return await handleTopicAttachDetach(ctx, req, route, corsHeaders);

@@ -74,7 +74,7 @@ export default function EditorContent({
   };
   const extensions = useMemo(
     () => [
-      markdown(),
+      markdown({ completeHTMLTags: false }),
       // Registered up front: the panel would otherwise be appended on first
       // use, and lost on the next render's reconfigure.
       // At the top, clear of the phone's bottom navigation.

@@ -15,7 +15,7 @@ import {
   findLibraryPaperByDoi,
   PAPER_DOI_ALREADY_IN_LIBRARY,
 } from "../../utils/paperUtils";
-import { parseArxivUrl, type ArxivLink } from "../../utils/arxiv";
+import { resolveIdentifier, type Identifier } from "../../utils/identifier";
 import { yearFilterError } from "../../utils/paperYearFilter";
 import { DOISearchTab } from "./AddPaperTabs/DOISearchTab";
 import { KeywordSearchTab } from "./AddPaperTabs/KeywordSearchTab";
@@ -99,7 +99,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
   // DOI State
   const [doiInput, setDoiInput] = useState(shareDraft?.doi ?? "");
   // Set when the last lookup came from an arXiv link rather than a DOI.
-  const [arxivLink, setArxivLink] = useState<ArxivLink | null>(null);
+  const [arxivLink, setArxivLink] = useState<Identifier | null>(null);
 
   // Search State
   const [searchQuery, setSearchQuery] = useState("");
@@ -171,8 +171,8 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
   const handleDOISearchAction = async (doi: string) => {
     setHasSearchedDOI(true);
     setDuplicatePaper(null);
-    const link = parseArxivUrl(doi);
-    setArxivLink(link);
+    const link = resolveIdentifier(doi);
+    setArxivLink(link?.arxivUrl ? link : null);
     await performDOISearch(link?.doi ?? doi);
   };
 
@@ -196,7 +196,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
 
   const handleAddDoiResult = async () => {
     if (!doiResult) return;
-    await addFound(arxivLink ? { ...doiResult, sourceUrl: arxivLink.url } : doiResult, doiResult.doi ?? doiInput, () => {
+    await addFound(arxivLink?.arxivUrl ? { ...doiResult, sourceUrl: arxivLink.arxivUrl } : doiResult, doiResult.doi ?? doiInput, () => {
       setDoiInput("");
       setDoiResult(null);
     });
@@ -316,7 +316,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
               loading={searchLoading}
               isAdding={isAdding}
               doiResult={doiResult}
-              arxivVersion={arxivLink?.version}
+              arxivVersion={arxivLink?.arxivVersion}
               isValidUrl={isValidUrl}
             />
           </TabPanel>

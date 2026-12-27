@@ -181,7 +181,7 @@ test("Cite paper returns focus to its opener", async ({ page }) => {
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Cite paper" });
   await expect(dialog).toBeVisible();
-await waitForDialogFocus(dialog);
+  await waitForDialogFocus(dialog);
   await dialog.getByRole("button", { name: "Close dialog" }).press("Enter");
   await expectReturn(page, dialog, opener);
 });

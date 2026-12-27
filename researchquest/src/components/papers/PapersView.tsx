@@ -9,7 +9,7 @@ import { focusRecord } from "../../lib/recordFocus";
 import { useAppStore } from "../../store/appStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
 import type { Paper } from "../../types/database";
-import { displayAuthors, parseAuthorName } from "../../utils/authorName";
+import { displayAuthors, parseAuthorName, surname } from "../../utils/authorName";
 import type { CitationStyle } from "../../utils/citation";
 import { highlightMatch } from "../../utils/highlight";
 import { exportPapers, type PaperExportFormat } from "../../utils/paperExport";
@@ -41,7 +41,7 @@ function CitationMargin({ paper }: { paper: Paper }) {
   if (!author && !year) return "No author";
   return (
     <span className="flex min-w-0 gap-1 @md:justify-end">
-      {author && <span className="truncate">{parseAuthorName(author).family}</span>}{" "}
+      {author && <span className="truncate">{surname(parseAuthorName(author))}</span>}{" "}
       {year && <span>{year}</span>}
     </span>
   );

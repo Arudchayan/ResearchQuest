@@ -4,7 +4,7 @@ import { useAppStore } from "../../store/appStore";
 import { pathForView } from "../../lib/softNavigation";
 import type {
   Idea,
-  IdeaEvidenceAnnotation,
+  IdeaEvidenceChange,
   IdeaEvidenceStance,
   IdeaStage,
   Note,
@@ -221,33 +221,21 @@ export function IdeaEvidenceSection({ idea, onUpdate }: Props) {
   const availableNotes = notes.filter((note) => !linkedNotes.has(note.id));
   const availablePapers = papers.filter((paper) => !linkedPapers.has(paper.id));
 
-  const save = async (updates: Partial<Idea>) => {
+  const save = async (change: IdeaEvidenceChange) => {
     setBusy(true);
     try {
-      return await onUpdate(idea.id, updates, idea.stage);
+      return await onUpdate(idea.id, { evidence_change: change }, idea.stage);
     } finally {
       setBusy(false);
     }
   };
 
   const link = (kind: "note" | "paper", id: string) => {
-    if (!id) return;
-    void save(
-      kind === "note"
-        ? { linked_note_ids: [...(idea.linked_note_ids ?? []), id] }
-        : { linked_paper_ids: [...(idea.linked_paper_ids ?? []), id] },
-    );
+    if (id) void save({ kind, link: [id] });
   };
 
   const unlink = (ref: IdeaEvidenceRef) => {
-    const { [ref.id]: _removed, ...remainingAnnotations } = idea.evidence_annotations ?? {};
-    void _removed;
-    void save({
-      ...(ref.kind === "note"
-        ? { linked_note_ids: (idea.linked_note_ids ?? []).filter((id) => id !== ref.id) }
-        : { linked_paper_ids: (idea.linked_paper_ids ?? []).filter((id) => id !== ref.id) }),
-      ...(idea.evidence_annotations ? { evidence_annotations: remainingAnnotations } : {}),
-    });
+    void save({ unlink: ref.id });
     if (editingId === ref.id) setEditingId(null);
   };
 
@@ -259,14 +247,11 @@ export function IdeaEvidenceSection({ idea, onUpdate }: Props) {
 
   const saveAnnotation = async (ref: IdeaEvidenceRef) => {
     const rationale = rationaleDraft.trim();
-    const next: IdeaEvidenceAnnotation = {
+    const annotation = {
       ...(stanceDraft ? { stance: stanceDraft } : {}),
       ...(rationale ? { rationale } : {}),
     };
-    const annotations = { ...(idea.evidence_annotations ?? {}) };
-    if (next.stance || next.rationale) annotations[ref.id] = next;
-    else delete annotations[ref.id];
-    if (await save({ evidence_annotations: annotations })) setEditingId(null);
+    if (await save({ annotate: ref.id, annotation })) setEditingId(null);
   };
 
   return (

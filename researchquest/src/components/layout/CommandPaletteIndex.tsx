@@ -38,7 +38,7 @@ import {
   serverSearch,
   type GlobalSearchRow,
   type GlobalSearchScope,
-} from "../../lib/apiGateway";
+} from "../../lib/libraryQueries";
 import type { Paper } from "../../types/database";
 import { DOI_PATTERN, normalizeDoi } from "../../utils/paperUtils";
 import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
@@ -432,7 +432,7 @@ export function CommandPaletteIndex({
   const { notes, createNote } = useNotes(user?.id);
   const { papers } = usePapers(user?.id);
   const { ideas, createIdea } = useIdeas(user?.id);
-  const { tasks, createTask } = useTasks(user?.id, { owner: false });
+  const { tasks, createTask } = useTasks(user?.id);
 
   const trimmedQuery = query.trim();
   const parsedQuery = useMemo(() => parseSearchQuery(trimmedQuery), [trimmedQuery]);

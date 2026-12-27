@@ -16,9 +16,8 @@ import { AppShell } from "./components/layout/v2/AppShell";
 import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { useDataSync } from "./hooks/useDataSync";
-import { useTasks } from "./hooks/useTasks";
 import { useTopics } from "./hooks/useTopics";
-import { selectLibraryItem, type LibraryResource } from "./lib/apiGateway";
+import { selectLibraryItem, type LibraryResource } from "./lib/libraryQueries";
 import { useDocumentTitle } from "./lib/documentTitle";
 import { isDeletedAccount, isKnownDeletedAccount, trimListCache } from "./lib/idbCache";
 import { lazyWithReload } from "./lib/lazyWithReload";
@@ -35,6 +34,7 @@ import { useShellStore } from "./store/shellStore";
 import { useTasksStore } from "./store/tasksStore";
 import { useTopicsStore } from "./store/topicsStore";
 import { sortByUpdatedAt } from "./utils/sort";
+import { sortTasksByDueDate } from "./utils/taskOrder";
 
 const Dashboard = lazyWithReload(() => viewChunks.dashboard().then((m) => ({ default: m.Dashboard })));
 const TaskManager = lazyWithReload(() => viewChunks.tasks().then((m) => ({ default: m.TaskManager })));
@@ -280,7 +280,6 @@ function AppDataOwners({
 }) {
   useDataSync(userId);
   useTopics(userId, { owner: true });
-  useTasks(userId, { owner: true });
 
   const notesLoading = useLibraryStore((state) => state.notesLoading);
   const papersLoading = useLibraryStore((state) => state.papersLoading);
@@ -290,8 +289,8 @@ function AppDataOwners({
   // A failed copied-link read surfaces as the collection's sync error; Retry
   // or a later successful refresh clears it, which re-runs the lookup.
   // Tasks can stop loading on an empty saved copy, so their first server read re-runs it too.
-  const librarySyncState = useShellStore(({ dataSyncErrors: errors, dataSyncRetryCounters: retries, dataSyncStatus }) =>
-    `${!dataSyncStatus.tasks?.checkedAt}:${!errors.notes}:${retries.notes}:${!errors.papers}:${retries.papers}:${!errors.ideas}:${retries.ideas}`);
+  const librarySyncState = useShellStore(({ dataSyncErrors: errors, dataSyncRetryCounters: retries }) =>
+    `${!errors.tasks}:${retries.tasks}:${!errors.notes}:${retries.notes}:${!errors.papers}:${retries.papers}:${!errors.ideas}:${retries.ideas}`);
 
   const coldLinkRead = useRef<{
     key: string;
@@ -391,6 +390,10 @@ function AppDataOwners({
     ) : route.view === "ideas" ? resolveOlder(
       "ideas", state.ideasLoading, () => libraryStore().ideas,
       () => libraryStore().selectedIdea, state.setIdeas, state.setSelectedIdea,
+    ) : route.view === "tasks" ? resolveOlder(
+      "tasks", state.tasksLoading, () => useTasksStore.getState().tasks,
+      () => useTasksStore.getState().selectedTask,
+      (tasks) => state.setTasks(sortTasksByDueDate(tasks)), state.setSelectedTask,
     ) : false;
     if (handled) return () => { cancelled = true; };
 

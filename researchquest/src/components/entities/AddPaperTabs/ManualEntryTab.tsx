@@ -42,7 +42,7 @@ export function ManualEntryTab({ entry, onOpenExisting }: { entry: ManualEntry; 
       </Field>
       <Field
         label="Authors"
-        hint={room(draft.authors.length, 255) ?? "Separate authors with semicolons. Write “Family, Given” for a multiword surname and {braces} around an organization."}
+        hint={room(draft.authors.length, 255) ?? "Separate authors with semicolons. Write “Family, Given” when the surname comes first or has several words, and {braces} around an organization."}
       >
         <Input {...field("authors", 255)} placeholder="Doe, John; Smith, Jane" />
       </Field>

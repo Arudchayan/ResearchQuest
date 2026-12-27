@@ -1051,48 +1051,29 @@ const demoFunctions = {
     const body = (options?.body ?? {}) as Record<string, unknown>;
 
     if (functionName === "fetch-paper") {
-      const mockPapers = [
-        {
-          doi: "10.48550/arXiv.2005.11401",
-          title: "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
-          authors: ["Patrick Lewis", "Ethan Perez", "Aleksandra Piktus"],
-          abstract:
-            "Large pre-trained language models struggle to store and access knowledge. RAG combines parametric and non-parametric memory.",
-          publicationDate: 2020,
-          sourceUrl: "https://arxiv.org/abs/2005.11401",
+      // The demo's offline catalogue is its own arXiv records, so a lookup
+      // can never disagree with the library.
+      const catalogue = buildDemoTables()["papers"]!.flatMap((paper) => {
+        const doi = String(paper["doi"]);
+        if (!doi.startsWith("10.48550/")) return [];
+        const date = String(paper["publication_date"]);
+        return [{
+          doi,
+          title: String(paper["title"]),
+          authors: paper["authors"] as string[],
+          abstract: "",
+          publicationDate: Number(date.slice(0, 4)),
+          publicationDateText: date,
+          sourceUrl: String(paper["source_url"]),
           containerTitle: "arXiv",
           publisher: "arXiv",
           type: "preprint",
-        },
-        {
-          doi: "10.48550/arXiv.1706.03762",
-          title: "Attention Is All You Need",
-          authors: ["Ashish Vaswani", "Noam Shazeer", "Niki Parmar"],
-          abstract:
-            "The Transformer architecture replaces recurrence with attention mechanisms.",
-          publicationDate: 2017,
-          sourceUrl: "https://arxiv.org/abs/1706.03762",
-          containerTitle: "arXiv",
-          publisher: "arXiv",
-          type: "preprint",
-        },
-        {
-          doi: "10.48550/arXiv.2210.03629",
-          title: "ReAct: Synergizing Reasoning and Acting in Language Models",
-          authors: ["Shunyu Yao", "Jeffrey Zhao", "Dian Yu"],
-          abstract:
-            "Interleaving reasoning traces and actions enables grounded decision making.",
-          publicationDate: 2022,
-          sourceUrl: "https://arxiv.org/abs/2210.03629",
-          containerTitle: "arXiv",
-          publisher: "arXiv",
-          type: "preprint",
-        },
-      ];
+        }];
+      });
       const doi =
         typeof body.doi === "string" ? normalizeDoi(body.doi) : "";
       if (doi) {
-        const match = mockPapers.find((paper) => doisMatch(paper.doi, doi));
+        const match = catalogue.find((paper) => doisMatch(paper.doi, doi));
         if (match) {
           return { data: { data: match, error: null }, error: null };
         }
@@ -1119,11 +1100,11 @@ const demoFunctions = {
         return { data: { data: paper, error: null }, error: null };
       }
       if (!body.query) {
-        return { data: { data: mockPapers[0], error: null }, error: null };
+        return { data: { data: catalogue[0], error: null }, error: null };
       }
       const from = Number(body.fromYear) || 0;
       const to = Number(body.toYear) || 9999;
-      const eligible = mockPapers.filter(
+      const eligible = catalogue.filter(
         ({ publicationDate }) => publicationDate >= from && publicationDate <= to,
       );
       const offset = Number(body.offset) || 0;
@@ -1153,7 +1134,6 @@ const demoFunctions = {
                 {
                   text: `Demo synthesis of ${sourceIds.length} selected source(s) on "${query}" (simulated, not real findings).`,
                   sourceIds,
-                  supported: true,
                 },
               ],
               suggestedKeywords: ["retrieval-augmented generation", "attention mechanism"],
@@ -1165,34 +1145,41 @@ const demoFunctions = {
       const fromYear = Number(body.fromYear) || null;
       const toYear = Number(body.toYear) || null;
       const offset = Number(body.offset) || 0;
-      // Two pages, the second repeating one work, so paging behaves as it does live.
-      const demoSources = (
-        [
-          [
-            "demo-rag", "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks", 2020, 12000, "Patrick Lewis",
-            "RAG combines parametric and non-parametric memory for knowledge-intensive tasks.", "10.48550/arxiv.2005.11401",
-          ],
-          [
-            "demo-attention", "Attention Is All You Need", 2017, 150000, "Ashish Vaswani",
-            "The Transformer architecture relies entirely on attention mechanisms.", "10.48550/arxiv.1706.03762",
-          ],
-          ["demo-missing", "Demo record with missing metadata", null, null, null, null, null],
-          ["demo-dense", "Demo record: dense passage retrieval", 2021, 40, "Demo Author", null, "10.5555/demo.dense"],
-          ["demo-reproducibility", "Demo record: reproducibility checklist", 2019, 12, "Demo Author", null, null],
-        ] as const
-      ).map(([sourceKey, title, year, citationCount, author, abstract, doi], i) => ({
-        id: `S${i + 1}`,
+      // Real records come from the demo library so that saving one keeps every
+      // author; excerpts and citation counts are not invented for them.
+      const library = buildDemoTables()["papers"]!;
+      const real = (sourceKey: string, id: string) => {
+        const paper = library.find((row) => row["id"] === id)!;
+        const authors = paper["authors"] as string[];
+        return {
+          sourceKey,
+          title: String(paper["title"]),
+          year: Number(String(paper["publication_date"]).slice(0, 4)),
+          citationCount: null,
+          authors: authors.slice(0, 3),
+          allAuthors: authors,
+          abstract: "Simulated demo excerpt, not the authors' abstract.",
+          doi: String(paper["doi"]).toLowerCase(),
+        };
+      };
+      const invented = (sourceKey: string, title: string, year: number | null, citationCount: number | null, doi: string | null) => ({
         sourceKey,
         title,
         year,
         citationCount,
-        authors: author ? [author] : [],
-        abstract,
+        authors: year ? ["Demo Author"] : [],
+        abstract: null,
         doi,
-        url: null,
-        usedForSynthesis: i < 2,
-      }));
-      const page = (offset ? [demoSources[1], ...demoSources.slice(3)] : demoSources.slice(0, 3)).filter(
+      });
+      // Two pages, the second repeating one work, so paging behaves as it does live.
+      const demoSources = [
+        real("demo-rag", "paper-0001"),
+        real("demo-attention", "paper-0004"),
+        invented("demo-missing", "Demo record with missing metadata", null, null, null),
+        invented("demo-dense", "Demo record: dense passage retrieval", 2021, 40, "10.5555/demo.dense"),
+        invented("demo-reproducibility", "Demo record: reproducibility checklist", 2019, 12, null),
+      ].map((source, i) => ({ ...source, id: `S${i + 1}`, url: null, usedForSynthesis: i < 2 }));
+      const page = (offset ? [demoSources[1]!, ...demoSources.slice(3)] : demoSources.slice(0, 3)).filter(
         ({ year }) =>
           (!fromYear || (year !== null && year >= fromYear)) && (!toYear || (year !== null && year <= toYear)),
       );
@@ -1205,17 +1192,14 @@ const demoFunctions = {
             offset,
             nextOffset: offset ? null : 3,
             reasoningSteps: [
-              "Parsed the query into key concepts and scope.",
-              "Searched the seeded literature for high-signal sources.",
-              "Cross-referenced papers, notes, and ideas for coverage.",
-              "Summarized evidence and flagged gaps.",
+              "Demo search: nothing was sent to a literature provider.",
             ],
-            summary: `Demo deep research on "${query}". The workspace suggests focusing on retrieval, attention, and reproducibility to close the largest evidence gaps.`,
+            summary: `Demo deep research on "${query}" (simulated, not real findings).`,
             suggestedKeywords: [
               "retrieval-augmented generation",
               "attention mechanism",
               "reproducible research",
-              "human-AI collaboration",
+              "citation verification",
             ],
             timestamp: demoTimestamp,
             outcome: "results",
@@ -1226,18 +1210,10 @@ const demoFunctions = {
               retrievalProvider: "demo",
               retrievedAt: demoTimestamp,
             },
-            claims: [
-              {
-                text: "Retrieval-augmented methods pair parametric and non-parametric memory.",
-                sourceIds: ["S1"],
-                supported: true,
-              },
-              {
-                text: "Attention-based architectures underpin most current approaches.",
-                sourceIds: ["S2"],
-                supported: true,
-              },
-            ],
+            claims: [1, 2].map((n) => ({
+              text: `Demo statement ${n} about "${query}" (simulated, not real findings).`,
+              sourceIds: [`S${n}`],
+            })),
             papers: page,
           },
         },
@@ -1588,8 +1564,10 @@ export const demoSupabase = {
         const trimmed = typeof value === "string" ? value.trim() : "";
         return trimmed ? trimmed : null;
       };
-      const noteIds = (args.p_linked_note_ids ?? []) as string[];
-      const paperIds = (args.p_linked_paper_ids ?? []) as string[];
+      // Like the live function: null keeps an existing idea's stored links.
+      const stored = ideas.find((idea) => idea["id"] === args["p_idea_id"]);
+      const noteIds = (args["p_linked_note_ids"] ?? stored?.["linked_note_ids"] ?? []) as string[];
+      const paperIds = (args["p_linked_paper_ids"] ?? stored?.["linked_paper_ids"] ?? []) as string[];
       const annotationsFor = (raw: unknown): Row => {
         const linked = new Set([...noteIds, ...paperIds]);
         const next: Row = {};
@@ -1626,8 +1604,8 @@ export const demoSupabase = {
             title: args.p_title,
             description: args.p_description ?? null,
             stage: args.p_stage,
-            linked_note_ids: args.p_linked_note_ids ?? [],
-            linked_paper_ids: args.p_linked_paper_ids ?? [],
+            linked_note_ids: noteIds,
+            linked_paper_ids: paperIds,
             success_criteria: has("success_criteria") ? text(details.success_criteria) : (existing.success_criteria ?? null),
             falsification_criteria: has("falsification_criteria")
               ? text(details.falsification_criteria)
@@ -1671,7 +1649,12 @@ export const demoSupabase = {
       persistDemoTables();
       return Promise.resolve({ data: created, error: null });
     }
-    return Promise.resolve({ data: null, error: null });
+    // As PostgREST answers for a function it does not have. An empty success
+    // here would hide a feature the demo cannot do.
+    return Promise.resolve({
+      data: null,
+      error: { code: "PGRST202", message: `Could not find the function public.${functionName} in the schema cache` },
+    });
   },
 };
 

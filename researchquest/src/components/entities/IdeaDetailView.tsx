@@ -113,7 +113,7 @@ export function IdeaDetailView({
 
   const userId = useAppStore((state) => state.user?.id);
   const { createNote } = useNotes(userId);
-  const { createTask } = useTasks(userId, { owner: false });
+  const { createTask } = useTasks(userId);
   const { updateIdea, appendResearch } = useIdeas(userId);
   const promotion = useIdeaTaskPromotion(createTask, updateIdea);
 

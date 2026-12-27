@@ -1,16 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { formatCrossrefWork } from "../../utils/doiLookup";
-import {
-  buildPaperPayload,
-  buildPaperPayloadFromBibTeX,
-} from "../../utils/paperUtils";
-import {
-  generateAPA,
-  generateBibTeX,
-  generateChicago,
-  generateHarvard,
-  generateMLA,
-} from "../../utils/citation";
+import { buildPaperPayload } from "../../utils/paperUtils";
+import { generateBibTeX } from "../../utils/bibtexWriter";
+import { citationText } from "../../utils/citation";
 import {
   convertPapersToCSV,
   convertPapersToJSON,
@@ -68,27 +60,21 @@ describe("venue and publisher from paper lookups", () => {
   it("carries journal, booktitle and publisher from BibTeX", () => {
     const [article] = parseBibTeX(
       "@article{a, title={T}, journal={Journal of Examples}, publisher={Example Press}, year={2020}}",
-    );
-    expect(buildPaperPayloadFromBibTeX(article!)).toMatchObject({
+    ).entries;
+    expect(article!.draft).toMatchObject({
       venue: "Journal of Examples",
       publisher: "Example Press",
     });
     const [conf] = parseBibTeX(
       "@inproceedings{b, title={T}, booktitle={Proc. Example}, year={2020}}",
-    );
-    expect(buildPaperPayloadFromBibTeX(conf!).venue).toBe("Proc. Example");
+    ).entries;
+    expect(conf!.draft.venue).toBe("Proc. Example");
   });
 
   it("reaches every citation style and the structured exports", () => {
     const paper = toPaper(buildPaperPayload(proceedings));
-    for (const text of [
-      generateAPA(paper),
-      generateMLA(paper),
-      generateChicago(paper),
-      generateHarvard(paper),
-    ]) {
-      expect(text).toContain("Proceedings of the Example Symposium.");
-      expect(text).toContain("Symposium Society.");
+    for (const style of ["apa", "mla", "chicago", "harvard"] as const) {
+      expect(citationText(paper, style)).toContain("Proceedings of the Example Symposium");
     }
     const bib = generateBibTeX(paper);
     expect(bib).toContain("Proceedings of the Example Symposium");
@@ -101,7 +87,7 @@ describe("venue and publisher from paper lookups", () => {
 
   it("leaves citations unchanged when no venue is stored", () => {
     const paper = toPaper({ title: "Plain", authors: ["Ada Lovelace"], publication_date: "2020-01-01" });
-    expect(generateAPA(paper)).toBe("Lovelace, A. (2020). Plain.");
+    expect(citationText(paper, "apa")).toBe("Lovelace, A. (2020). Plain.");
   });
 });
 
@@ -149,16 +135,14 @@ describe("paper work types in bibliography output", () => {
   });
 
   it("maps BibTeX entry types when importing", () => {
-    const [entry] = parseBibTeX("@inproceedings{k, title={T}, booktitle={Proc.}}");
-    expect(buildPaperPayloadFromBibTeX(entry!).work_type).toBe("proceedings-article");
+    const [entry] = parseBibTeX("@inproceedings{k, title={T}, booktitle={Proc.}}").entries;
+    expect(entry!.draft.work_type).toBe("proceedings-article");
   });
 
   it("round-trips through the BibTeX parser", () => {
     const paper = lookup("proceedings-article", "Proc. Example");
-    const [parsed] = parseBibTeX(generateBibTeX(paper));
-    expect(parsed?.type).toBe("inproceedings");
-    expect(buildPaperPayloadFromBibTeX(parsed!).work_type).toBe("proceedings-article");
-    expect(buildPaperPayloadFromBibTeX(parsed!).venue).toBe("Proc. Example");
+    const [parsed] = parseBibTeX(generateBibTeX(paper)).entries;
+    expect(parsed!.draft).toMatchObject({ work_type: "proceedings-article", venue: "Proc. Example" });
   });
 });
 

@@ -6,11 +6,11 @@ import { DEMO_USER_ID } from "../../lib/demo";
 import { readOwnedRows } from "../../utils/backupRows";
 import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
 import type { BackupHealth } from "../../utils/backupHealth";
-import type { Idea, Note, Paper } from "../../types/database";
+import type { LibraryResource } from "../../lib/libraryQueries";
+import type { Idea, Note, Paper, Task } from "../../types/database";
 import { countLabel, ENTITY_KEYS, type Selection } from "./backupEntities";
 
 export type ExportSelection = Selection & { user: boolean };
-type PagedKey = "notes" | "papers" | "ideas";
 
 const STEP_LABELS = {
   reading: "Reading your records and connections…",
@@ -51,7 +51,7 @@ function describeFile({ records, connections, quests, projects, milestones }: Ba
  * The export tab's state. It lives in the dialog, not the tab panel, so a
  * running export survives switching tabs and cannot be started twice.
  */
-export function useBackupExport(partialTables: readonly PagedKey[], onDownloaded: () => (owner: string, health: BackupHealth) => void) {
+export function useBackupExport(partialTables: readonly LibraryResource[], onDownloaded: () => (owner: string, health: BackupHealth) => void) {
   const [selection, setSelection] = useState<ExportSelection>(EVERYTHING);
   const [step, setStep] = useState<keyof typeof STEP_LABELS | null>(null);
   const [message, setMessage] = useState("");
@@ -74,19 +74,20 @@ export function useBackupExport(partialTables: readonly PagedKey[], onDownloaded
       // With every record type selected, a signed-in export reads one coherent
       // server snapshot in exportData, with or without the profile.
       // For a selected-only export, #1614 still loads the older rows of included tables.
-      const selectedRows = async <T extends { id: string; user_id: string }>(key: PagedKey, loaded: T[]) => {
+      const selectedRows = async <T extends { id: string; user_id: string }>(key: LibraryResource, loaded: T[]) => {
         if (!selection[key]) return [];
         return (!completeWorkspace || user.id === DEMO_USER_ID) && partialTables.includes(key) ? readOwnedRows<T>(key, user.id) : loaded;
       };
-      const [fullNotes, fullPapers, fullIdeas] = await Promise.all([
+      const [fullNotes, fullPapers, fullIdeas, fullTasks] = await Promise.all([
         selectedRows<Note>("notes", notes), selectedRows<Paper>("papers", papers), selectedRows<Idea>("ideas", ideas),
+        selectedRows<Task>("tasks", tasks),
       ]);
       const report = onDownloaded();
       const result = await exportData({
         userId: user.id, completeWorkspace, includeResearchGoals: selection.researchGoals,
         included: Object.fromEntries(ENTITY_KEYS.map((key) => [key, selection[key]])),
         user: selection.user ? user : null, omitProfile: !selection.user, notes: fullNotes, papers: fullPapers, ideas: fullIdeas,
-        tasks: selection.tasks ? tasks : [],
+        tasks: fullTasks,
         topics: selection.topics ? Object.values(topics).map(({ id, user_id, name, description, kind, created_at, updated_at }) => ({ id, user_id, name, ...(description === undefined ? {} : { description }), ...(kind ? { kind } : {}), created_at, updated_at })) : [],
         onStep: () => setStep("writing"),
       });

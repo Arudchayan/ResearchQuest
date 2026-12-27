@@ -1,4 +1,5 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useEditorActions } from "../../components/editor/hooks/useEditorActions";
 import { MarkdownEditor } from "../../components/editor/MarkdownEditor";
@@ -6,6 +7,7 @@ import { useAppStore } from "../../store/appStore";
 import { useBacklinks } from "../../hooks/useBacklinks";
 import type { Note, Paper } from "../../types/database";
 
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 vi.mock("../../utils/gamification", () => ({
   awardXP: vi.fn().mockResolvedValue(undefined),
   XP_REWARDS: { UPDATE_NOTE: 0 },
@@ -29,6 +31,15 @@ vi.mock("../../components/editor/sub-components/EditorContent", () => ({
       onChange={(event) => setContent(event.target.value)}
     />
   ),
+}));
+
+/** The links the server holds, which can be newer than the open note's. */
+const stored = vi.hoisted(() => ({ links: [] as string[], failing: false }));
+vi.mock("../../lib/libraryQueries", async (original) => ({
+  ...(await original<object>()),
+  selectLibraryItem: vi.fn(async () => stored.failing
+    ? { data: null, error: { message: "offline" } }
+    : { data: { id: "note-cite", linked_entity_ids: stored.links }, error: null }),
 }));
 
 window.HTMLElement.prototype.scrollIntoView = vi.fn();
@@ -61,6 +72,8 @@ const libraryPaper: Paper = {
 };
 
 function resetStore() {
+  stored.links = ["idea-keep"];
+  stored.failing = false;
   useAppStore.setState({
     selectedNote: { ...savedNote, linked_entity_ids: ["idea-keep"] },
     notes: [{ ...savedNote, linked_entity_ids: ["idea-keep"] }],
@@ -99,6 +112,27 @@ describe("MarkdownEditor citation linking", () => {
         "paper-cite-target",
       ]);
     });
+  });
+
+  it("keeps links added on another device while this note was open", async () => {
+    stored.links = ["idea-keep", "added-elsewhere"];
+    render(<MarkdownEditor />);
+    await citeLibraryPaper();
+    await waitFor(() => expect(useAppStore.getState().notes[0]?.linked_entity_ids)
+      .toEqual(["idea-keep", "added-elsewhere", "paper-cite-target"]));
+
+    stored.links = [...stored.links, "paper-cite-target", "added-later"];
+    fireEvent.click(await screen.findByRole("button", { name: "Remove link to Attention Is All You Need" }));
+    await waitFor(() => expect(useAppStore.getState().notes[0]?.linked_entity_ids)
+      .toEqual(["idea-keep", "added-elsewhere", "added-later"]));
+  });
+
+  it("changes no links when the stored ones cannot be read", async () => {
+    stored.failing = true;
+    render(<MarkdownEditor />);
+    await citeLibraryPaper();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("The paper link was not added. Try again."));
+    expect(useAppStore.getState().notes[0]?.linked_entity_ids).toEqual(["idea-keep"]);
   });
 
   it("does not duplicate a paper that is already linked", async () => {

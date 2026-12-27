@@ -112,6 +112,14 @@ describe("PaperInspector Actions", () => {
     expect(patch.title).toBe(isClear ? undefined : "Renamed");
   });
 
+  it("claims no reading progress until a place is recorded, whatever the status", () => {
+    const { rerender } = render(<PaperInspector paper={{ ...mockPaper, status: "Reading" }} onUpdate={mockOnUpdate} onDelete={mockOnDelete} onClose={vi.fn()} />);
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+    rerender(<PaperInspector paper={{ ...mockPaper, status: "Reading", reading_position: "14 of 32" }} onUpdate={mockOnUpdate} onDelete={mockOnDelete} onClose={vi.fn()} />);
+    expect(screen.getByRole("textbox", { name: "Reading position" })).toHaveValue("14 of 32");
+    expect(screen.getByText("44%")).toBeInTheDocument();
+  });
+
   it("should render the Create Linked Note button", () => {
     render(
       <TooltipProvider delayDuration={0}>

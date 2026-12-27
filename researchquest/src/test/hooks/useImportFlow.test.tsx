@@ -81,10 +81,13 @@ describe("preflight", () => {
         @article{a, title={One}, doi={10.1234/x}}
         @article{b, title={One again}, doi={10.1234/X}}
         @article{c, title={Bad DOI}, doi={nonsense}}
-      `),
+        @article{d, title={${"Long ".repeat(60)}}}
+      `).entries,
       [],
     );
-    expect(rows.map((row) => row.status)).toEqual(["new", "repeat", "incomplete"]);
+    // A DOI that is none does not keep the rest of the entry out.
+    expect(rows.map((row) => row.status)).toEqual(["new", "repeat", "new", "incomplete"]);
+    expect(rows[2]!.entry.notes).toEqual(["“nonsense” is not a DOI and is left out."]);
   });
 });
 
@@ -193,18 +196,20 @@ describe("RIS", () => {
   ].join("\r\n");
 
   it("maps records onto the shared entry shape", () => {
-    expect(parseRIS(`\uFEFF${RIS}`)).toEqual([
+    expect(parseRIS(`\uFEFF${RIS}`).entries).toEqual([
       {
         id: "record-1",
-        risKey: "",
-        type: "article",
-        title: "Über die Gründe",
-        authors: ["Jürgen Müller", "Jane Doe"],
-        year: "2021",
-        journal: "Fixture Journal",
-        abstract: "First line continued here",
+        draft: {
+          title: "Über die Gründe",
+          authors: ["Jürgen Müller", "Jane Doe"],
+          publication_date: "2021-03-05",
+          venue: "Fixture Journal",
+          abstract: "First line continued here",
+          work_type: "journal-article",
+          captured_from: "ris",
+        },
       },
-      expect.objectContaining({ id: "record-2", title: "Known work", doi: "10.1234/OLD" }),
+      { id: "record-2", draft: expect.objectContaining({ title: "Known work", doi: "10.1234/old" }) },
     ]);
   });
 

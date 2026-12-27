@@ -1,10 +1,10 @@
 import { useState } from "react";
-import type { BibTeXWarnings } from "../../../utils/bibtexParser";
 import type { ImportRow, ImportStatus } from "../../../utils/importPreflight";
 import type { PaperRowResult } from "../../../hooks/usePapers";
 import type { ImportStats } from "../../../hooks/useBibTeXImport";
 import { cn } from "../../../lib/utils";
 import { displayAuthors } from "../../../utils/authorName";
+import { PaperNotices } from "../../papers/PaperNotices";
 import { Button } from "../../ui/button";
 import { Checkbox, Textarea } from "../../ui/input";
 import { Label } from "../../ui/label";
@@ -53,7 +53,8 @@ interface BibTeXImportTabProps {
   toggleEntrySelection: (id: string) => void;
   importProgress: { current: number; total: number } | null;
   importStats?: ImportStats | null;
-  parseWarnings?: BibTeXWarnings | null;
+  /** What concerns the file as a whole. */
+  parseWarnings?: string[];
 }
 
 export function BibTeXImportTab({
@@ -75,6 +76,7 @@ export function BibTeXImportTab({
   const selected = rows.filter(
     ({ entry, status }) => selectedEntryIds.has(entry.id) && status !== "incomplete",
   );
+  const noted = rows.filter(({ entry }) => entry.notes).length;
   const retrying =
     selected.length > 0 &&
     selected.every(({ entry }) => results?.get(entry.id)?.outcome === "failed");
@@ -154,28 +156,11 @@ export function BibTeXImportTab({
         </p>
       )}
 
-      {parseWarnings &&
-        (parseWarnings.duplicateKeys.length > 0 || parseWarnings.stringYears.length > 0) && (
-          <div
-            role="status"
-            className="rounded-control bg-bg-elevated p-3 text-small"
-          >
-            {parseWarnings.duplicateKeys.length > 0 && (
-              <p>
-                {parseWarnings.duplicateKeys.length} duplicate entry key(s) renamed (
-                {parseWarnings.duplicateKeys.slice(0, 3).join(", ")}
-                {parseWarnings.duplicateKeys.length > 3 ? ", …" : ""}) — review before
-                importing.
-              </p>
-            )}
-            {parseWarnings.stringYears.length > 0 && (
-              <p>
-                {parseWarnings.stringYears.length} @string-defined year(s) could not be
-                resolved and were left out.
-              </p>
-            )}
-          </div>
-        )}
+      {!!parseWarnings?.length && (
+        <div role="status" className="rounded-control bg-bg-elevated p-3 text-small">
+          {parseWarnings.map((warning) => <p key={warning}>{warning}</p>)}
+        </div>
+      )}
 
       {importStats && (
         <div className="rounded-control bg-bg-elevated p-3 text-small flex flex-wrap items-center justify-between gap-3">
@@ -202,10 +187,17 @@ export function BibTeXImportTab({
           <div className="text-small text-text-secondary">
             <p>{summarize(rows)}</p>
             <p>{selected.length} papers selected</p>
+            {noted > 0 && (
+              <p>
+                {noted} {noted === 1 ? "entry has" : "entries have"} details to check, or that are not
+                imported. They are listed below and in the receipt.
+              </p>
+            )}
           </div>
           <div className="max-h-96 divide-y divide-border-subtle overflow-y-auto border-y border-border-subtle">
-            {rows.map(({ entry, status, problem, match }) => {
-              const hasTitle = Boolean(entry.title?.trim());
+            {rows.map(({ entry, draft, status, problem, match }) => {
+              const hasTitle = Boolean(draft.title.trim());
+              const notesId = `bibtex-notes-${entry.id}`;
               const outcome = results?.get(entry.id)?.outcome;
               const label = outcome
                 ? ROW_RESULT_LABELS[outcome]
@@ -223,21 +215,30 @@ export function BibTeXImportTab({
                     checked={selectedEntryIds.has(entry.id)}
                     onChange={() => toggleEntrySelection(entry.id)}
                     disabled={locked}
+                    aria-describedby={entry.notes && notesId}
                   />
-                  <label htmlFor={`bibtex-entry-${entry.id}`} className="min-w-0 flex-1 cursor-pointer py-1">
-                    <p className="truncate font-semibold">{hasTitle ? entry.title : "Untitled"}</p>
-                    <p className="truncate text-caption text-text-secondary">{displayAuthors(entry.authors ?? [])}</p>
-                    <p className="text-caption text-text-secondary">
-                      <span
-                        className={cn("font-semibold", (outcome === "failed" || status === "incomplete") && "text-destructive")}
-                      >
-                        {label}
-                      </span>
-                      {!outcome && problem && hasTitle && !entry.problem && `: ${problem}`}
-                      {!outcome && status === "possible" && match &&
-                        ` of ${matchSummary(match)}. Tick to import it anyway.`}
-                    </p>
-                  </label>
+                  <div className="min-w-0 flex-1 space-y-1 py-1">
+                    <label htmlFor={`bibtex-entry-${entry.id}`} className="block cursor-pointer">
+                      <p className="truncate font-semibold">{hasTitle ? draft.title : "Untitled"}</p>
+                      <p className="truncate text-caption text-text-secondary">{displayAuthors(draft.authors)}</p>
+                      <p className="text-caption text-text-secondary">
+                        <span
+                          className={cn("font-semibold", (outcome === "failed" || status === "incomplete") && "text-destructive")}
+                        >
+                          {label}
+                        </span>
+                        {!outcome && problem && hasTitle && !entry.problem && `: ${problem}`}
+                        {!outcome && status === "possible" && match &&
+                          ` of ${matchSummary(match)}. Tick to import it anyway.`}
+                      </p>
+                    </label>
+                    {entry.notes && (
+                      <ul id={notesId} className="wrap-break-word text-caption text-text-secondary">
+                        {entry.notes.map((note) => <li key={note}>{note}</li>)}
+                      </ul>
+                    )}
+                    <PaperNotices notices={entry.notices} />
+                  </div>
                 </div>
               );
             })}

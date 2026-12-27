@@ -1,5 +1,6 @@
 import type { CrossrefPaper } from "../../../types/database";
 import { displayAuthors } from "../../../utils/authorName";
+import { PaperNotices } from "../../papers/PaperNotices";
 import { Button } from "../../ui/button";
 import { Label } from "../../ui/label";
 import { ClearableInput } from "./ClearableInput";
@@ -47,6 +48,9 @@ export function DOISearchTab({ doiInput, setDoiInput, onSearch, onAdd, loading, 
         <article>
           <h3 className="font-serif text-record font-semibold">{doiResult.title}</h3>
           <p className="mt-1 text-text-secondary">{formatAuthorsLine(doiResult.authors)}</p>
+          <div role="status" className="mt-3 empty:hidden">
+            <PaperNotices notices={doiResult.notices} />
+          </div>
           {arxivVersion && (
             <p className="mt-2 text-small text-text-secondary">
               You linked version {arxivVersion}. These details are for the work as a whole and

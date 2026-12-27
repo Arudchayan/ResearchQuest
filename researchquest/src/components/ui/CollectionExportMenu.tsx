@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
 
-import type { CitationStyle } from "../../utils/citation";
+import { CITATION_STYLES, type CitationStyle } from "../../utils/citation";
 import type { PaperExportFormat } from "../../utils/paperExport";
 import { Button } from "./button";
 import { IconButton } from "./IconButton";
@@ -19,8 +19,6 @@ const formats = {
   csv: "CSV (.csv)",
   json: "JSON (.json)",
 };
-
-const styles = { apa: "APA", mla: "MLA", chicago: "Chicago", harvard: "Harvard" };
 
 export type PaperExportScope = "all" | "filtered" | "selected";
 
@@ -111,13 +109,13 @@ export function ExportMenuItems(props: ExportMenuItemsProps) {
       {library?.partial && <MenuLabel>Older papers that are not loaded yet are left out.</MenuLabel>}
       {paperFormats.map((format) => (
         <MenuItem key={format} onSelect={() => props.onExport(format, scope, style)}>
-          {formats[format]}{format === "references" && `, ${styles[style]}`}
+          {formats[format]}{format === "references" && `, ${CITATION_STYLES[style]}`}
         </MenuItem>
       ))}
       <MenuSeparator />
       <MenuLabel>Reference style</MenuLabel>
       <MenuRadioGroup label="Reference style" value={style} onChange={setStyle}
-        options={Object.entries(styles).map(([value, label]) => ({ value: value as CitationStyle, label }))} />
+        options={Object.entries(CITATION_STYLES).map(([value, label]) => ({ value: value as CitationStyle, label }))} />
     </>
   );
 }

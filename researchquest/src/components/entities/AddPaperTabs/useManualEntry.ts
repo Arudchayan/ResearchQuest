@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { DOI_PATTERN, sanitizeDoiInput } from "../../../hooks/usePapers";
+import { DOI_PATTERN, normalizeDoi } from "../../../hooks/usePapers";
 import { useAppStore } from "../../../store/appStore";
 import type { Paper, PaperDraft } from "../../../types/database";
 import { findLikelyDuplicate, parseManualAuthors } from "../../../utils/paperUtils";
@@ -17,7 +17,7 @@ function check(draft: typeof EMPTY, authors: string[]): Errors | null {
   const year = Number(draft.year);
   if (!draft.title) return { title: "Title is required" };
   if (authors.length > MAX_AUTHORS) return { submit: `Too many authors (max ${MAX_AUTHORS}).` };
-  if (draft.doi && !DOI_PATTERN.test(sanitizeDoiInput(draft.doi))) return { doi: "Invalid DOI format. Expected e.g. 10.1038/nature12373." };
+  if (draft.doi && !DOI_PATTERN.test(normalizeDoi(draft.doi))) return { doi: "Invalid DOI format. Expected e.g. 10.1038/nature12373." };
   if (draft.url && !isValidUrl(draft.url)) return { url: "Invalid URL protocol. Only http:, https:, and mailto: URLs are allowed." };
   if (draft.year && (!/^\d{4}$/.test(draft.year) || year < 1000 || year > new Date().getFullYear() + 1))
     return { year: "Enter a four-digit publication year, e.g. 2019." };
@@ -54,7 +54,7 @@ export function useManualEntry({ initial, onAdd, onAdded }: {
       title: typed.title,
       authors,
       captured_from: "manual",
-      ...(typed.doi && { doi: sanitizeDoiInput(typed.doi) }),
+      ...(typed.doi && { doi: normalizeDoi(typed.doi) }),
       ...(typed.url && { source_url: typed.url }),
       ...(typed.year && { publication_date: typed.year }),
       ...(typed.venue && { venue: typed.venue }),

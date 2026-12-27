@@ -11,6 +11,7 @@ interface Preview {
   of: string;
   paper: Paper;
   changes: PaperRefreshChange[];
+  notices: CrossrefPaper["notices"];
 }
 
 function sameField(a: Paper[PaperRefreshField], b: Paper[PaperRefreshField]): boolean {
@@ -62,7 +63,7 @@ export function usePaperRefresh({ paper, lookupDoi, onUpdate }: {
         toast.error("No record was found for this DOI");
         return;
       }
-      show({ of: identity, paper: now.current.paper, changes: buildPaperRefreshChanges(now.current.paper, incoming) });
+      show({ of: identity, paper: now.current.paper, changes: buildPaperRefreshChanges(now.current.paper, incoming), notices: incoming.notices });
     } catch (error) {
       if (now.current?.identity === identity) toast.error(messageOf(error, "The DOI could not be looked up"));
     } finally {
@@ -98,6 +99,7 @@ export function usePaperRefresh({ paper, lookupDoi, onUpdate }: {
       <PaperRefreshDialog
         paper={preview.paper}
         changes={preview.changes}
+        notices={preview.notices}
         onClose={() => { if (active.current === preview) show(null); }}
         onApply={apply}
       />

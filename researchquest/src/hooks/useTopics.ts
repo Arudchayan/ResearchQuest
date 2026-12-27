@@ -5,7 +5,9 @@ import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import { useAppStore } from "../store/appStore";
 import { hasSnapshot } from "../store/shellStore";
-import { abortable, RowContractError, withDeadline } from "../lib/boundedRead";
+import { RowContractError } from "../lib/boundedRead";
+import { readWholeList } from "../lib/libraryQueries";
+import { sortByUpdatedAt } from "../utils/sort";
 import { describeReadFailure } from "../lib/readFailure";
 import { awardXP, XP_REWARDS } from "../utils/gamification";
 import { todayKey } from "../utils/time";
@@ -269,14 +271,11 @@ export function useTopics(
       setLoading(firstLoad);
       setTopicsLoading(firstLoad);
       useAppStore.getState().beginDataSync("topics");
-      let data: unknown;
+      let data: TopicRow[] = [];
       let fetchError: unknown;
       try {
-        ({ data, error: fetchError } = await withDeadline((signal) => abortable(supabase
-          .from("topics")
-          .select(TOPIC_SELECT)
-          .eq("user_id", userId)
-          .order("updated_at", { ascending: false }), signal)));
+        data = await readWholeList<TopicRow>(() =>
+          supabase.from("topics").select(TOPIC_SELECT, { count: "exact" }).eq("user_id", userId));
       } catch (thrown) {
         fetchError = thrown;
       }
@@ -289,8 +288,8 @@ export function useTopics(
         return;
       }
 
-      const rows = Array.isArray(data) ? data.filter(isTopicRow) : [];
-      if (!fetchError && data != null && (!Array.isArray(data) || rows.length !== data.length)) {
+      const rows = sortByUpdatedAt(data.filter(isTopicRow));
+      if (!fetchError && rows.length !== data.length) {
         fetchError = new RowContractError(rows);
         rows.forEach((row) => upsertTopic(mapTopicRow(row)));
       }
