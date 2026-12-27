@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { removeKeptEdits } from "./rowSaves";
+import { removeKeptEdits } from "./keptEdits";
+import { setSignedOut } from "./signedOut";
 import { removeAllNoteDrafts } from "../utils/noteDraft";
 import { storedKeys } from "../utils/storageKeys";
 
@@ -8,8 +9,9 @@ export const todayDraftKey = (userId: string) => `researchquest-today-draft:${en
 export const learningDraftKey = (userId: string) => `rq_learning_handoff_draft_${userId}`;
 export const ideaEditPrefix = (userId: string) => `rq:idea-edit:${userId}:`;
 
-/** Remove all of it. Throws if storage does. */
+/** Remove all of it, for good: nothing still open may write it back. Throws if storage does. */
 export function removeUnsavedText(userId: string): void {
+  setSignedOut(userId, true);
   removeAllNoteDrafts(userId);
   removeKeptEdits(userId);
   storedKeys(ideaEditPrefix(userId)).forEach((key) => localStorage.removeItem(key));

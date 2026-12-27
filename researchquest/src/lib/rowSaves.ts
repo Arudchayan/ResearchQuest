@@ -10,30 +10,15 @@
  * - An edit the server could not be asked to store is kept, also across a
  *   reload, and sent again when the connection returns.
  */
-import { supabase } from "./supabase";
-import { mergeFields, type Fields } from "./rowMerge";
+import {
+  forget, forgetKeptHere, isShared, keep, keptIds, latest, onKeptElsewhere, readKept, unkeptCount, withRecordLock,
+  type Edit,
+} from "./keptEdits";
+import { mergeFields, sameField, type Fields } from "./rowMerge";
+import { readRow, writeRow, type AnyRow, type RowError, type SendRow, type StoredRow } from "./rowRequests";
 import { beginSave, endSave, forgetSaves } from "./rowRevisions";
-import { extractFunctionErrorMessage } from "../utils/errors";
 import { logger } from "../utils/logger";
 import { onAccountChange } from "./accountState";
-import { storedKeys } from "../utils/storageKeys";
-
-export interface StoredRow {
-  id: string;
-  user_id: string;
-  updated_at: string;
-}
-
-export interface RowError {
-  message?: string;
-  code?: string;
-}
-
-interface Reply {
-  data: unknown;
-  error: RowError | null;
-  status?: number;
-}
 
 /** What the save path needs to know about one kind of record. */
 export interface RowTable<T extends StoredRow> {
@@ -54,9 +39,10 @@ export interface RowTable<T extends StoredRow> {
   keepsPlace?: (fields: Fields) => boolean;
   /** A reason not to write, checked with the server first. */
   refuse?: (id: string, fields: Fields, userId: string, stored: T) => Promise<RowError | null>;
-  /** Wraps the request, for databases that lack some columns. */
-  write?: (id: string, fields: Fields, send: (fields: Fields) => PromiseLike<Reply>) => PromiseLike<Reply>;
+  write?: SendRow;
 }
+
+export type { Edit, RowError, StoredRow };
 
 /** An edit that was not written and is kept until the user settles it. */
 export interface Clash<T> {
@@ -93,24 +79,10 @@ export type SaveOutcome<T> =
   /** Kept on this device until the server can be reached. */
   | { status: "waiting"; settled: Promise<SettledSave<T>> };
 
-/** One edit, in the form that also survives a reload. */
-export interface Edit {
-  key: string;
-  userId: string;
-  table: string;
-  id: string;
-  changes: Fields;
-  /** The copies of those fields the user can have been looking at. */
-  known: Fields[];
-  at: string;
-}
-
 interface Job {
   edit: Edit;
   /** The view that made the edit was told it has to wait, or is gone. */
   late: boolean;
-  /** Sent without an answer, so the database may hold it already. */
-  sent: boolean;
   first: Promise<SaveOutcome<AnyRow>>;
   settled: Promise<SettledSave<AnyRow>>;
   report: (outcome: SaveOutcome<AnyRow>) => void;
@@ -118,8 +90,6 @@ interface Job {
 }
 
 /** Records of five kinds share one ledger; `saveRow` restores the caller's type. */
-type AnyRow = StoredRow & Fields;
-
 interface Entry {
   table: RowTable<AnyRow>;
   id: string;
@@ -170,6 +140,8 @@ export function saveState(table: string, id: string | undefined): SaveState {
 
 /** Edits kept until the server can be reached. */
 export const waitingSaves = () => waitingCount;
+/** Of the edits held here, those that closing this tab would lose. */
+export const unkeptSaves = unkeptCount;
 /** Edits waiting for the user to pick a version; the same array until it changes. */
 export const unsettledClashes = () => openClashes;
 /** Edits not confirmed as stored, or waiting for the user to pick a version. */
@@ -180,56 +152,12 @@ export const openClash = (table: string, id: string | undefined): Clash<AnyRow> 
 export const isHeldBack = (table: string, id: string) =>
   saveState(table, id) === "waiting" || clashes.has(entryKey(table, id));
 
-// ---------------------------------------------------------------------------
-// The copy that survives a reload
-
-const keptPrefix = (userId: string) => `rq:unsaved-edit:${userId}:`;
-
-/** Edits only this tab holds, because storage is full or unavailable. */
-const unkept = new Set<string>();
-
-function keep(edit: Edit) {
-  try {
-    localStorage.setItem(`${keptPrefix(edit.userId)}${edit.key}`, JSON.stringify(edit));
-    unkept.delete(edit.key);
-  } catch {
-    unkept.add(edit.key);
-  }
-}
-
-function forget(edit: Edit) {
-  unkept.delete(edit.key);
-  try {
-    localStorage.removeItem(`${keptPrefix(edit.userId)}${edit.key}`);
-  } catch {
-    // Nothing was kept.
-  }
-}
-
-const keptKeys = (userId: string) => storedKeys(keptPrefix(userId));
-
 /** Edits of this account that are not stored, from this tab or an earlier visit. */
 export function unsettledCount(userId: string): number {
-  const keys = new Set(keptKeys(userId).map((key) => key.slice(keptPrefix(userId).length)));
+  const keys = new Set(keptIds(userId));
   for (const { jobs } of entries.values()) for (const { edit } of jobs) keys.add(edit.key);
   for (const { edit } of clashes.values()) keys.add(edit.key);
   return keys.size;
-}
-
-/** Throws if storage does, so a caller promising removal can tell. */
-export function removeKeptEdits(userId: string): void {
-  keptKeys(userId).forEach((key) => localStorage.removeItem(key));
-}
-
-function readKept(userId: string): Edit[] {
-  return keptKeys(userId).flatMap((key) => {
-    try {
-      const edit = JSON.parse(localStorage.getItem(key) ?? "null") as Edit | null;
-      return edit?.userId === userId && edit.table && edit.id && edit.changes && Array.isArray(edit.known) ? [edit] : [];
-    } catch {
-      return [];
-    }
-  }).sort((a, b) => (a.at < b.at ? -1 : 1));
 }
 
 // ---------------------------------------------------------------------------
@@ -270,51 +198,7 @@ export function showUnsettledEdits(): void {
 // ---------------------------------------------------------------------------
 // The write
 
-/** The request got no answer about the record itself, so asking again is right. */
-const isTransient = ({ error, status }: Reply) =>
-  error !== null && status !== undefined && (status === 0 || status === 401 || status === 408 || status === 429 || status >= 500);
-
-const ask = (request: PromiseLike<Reply>): Promise<Reply> =>
-  Promise.resolve(request).catch((reason: unknown) => ({
-    data: null, status: 0, error: { message: extractFunctionErrorMessage(reason, "The request did not complete") },
-  }));
-
-/** An expired session reads as "no rows", which must not pass for a deletion. */
-async function isSignedIn(userId: string): Promise<boolean> {
-  const session = await Promise.resolve(supabase.auth.getSession()).catch(() => null);
-  return session?.data.session?.user.id === userId;
-}
-
 type Attempt = SettledSave<AnyRow> | "waiting";
-type StoredReply = { row: StoredRow & Fields } | { stop: Attempt };
-
-/** A reply that ends this attempt, or null when its data can be used. */
-function stopFor(reply: Reply): Attempt | null {
-  if (isTransient(reply)) return "waiting";
-  return reply.error ? { status: "failed", error: reply.error } : null;
-}
-
-async function readStored(entry: Entry, userId: string): Promise<StoredReply> {
-  const reply = await ask(supabase.from(entry.table.name).select("*")
-    .eq("id", entry.id).eq("user_id", userId).maybeSingle());
-  const stop = stopFor(reply);
-  if (stop) return { stop };
-  if (!reply.data) return { stop: (await isSignedIn(userId)) ? { status: "missing" } : "waiting" };
-  return { row: reply.data as StoredRow & Fields };
-}
-
-function writeAt(entry: Entry, userId: string, values: Fields, revision: string | null): Promise<Reply> {
-  const { table, id } = entry;
-  const send = (fields: Fields): PromiseLike<Reply> => {
-    const update = supabase.from(table.name).update(fields).eq("id", id).eq("user_id", userId);
-    return (revision === null ? update.is("updated_at", null) : update.eq("updated_at", revision))
-      // The whole row: a new revision shown over an older copy would let the
-      // next save pass its check and undo whatever that copy had missed.
-      .select();
-  };
-  return ask(table.write ? table.write(id, values, send) : send(values));
-}
-
 type Plan = { fields: Fields; values: Fields } | { stop: Attempt };
 
 /** What has to be written to `target` to make the edit, if anything can be. */
@@ -325,17 +209,36 @@ function planWrite(entry: Entry, edit: Edit, target: AnyRow): Plan {
   return Object.keys(values).length > 0 ? { fields, values } : { stop: { status: "saved", row: target } };
 }
 
+/** What to send of this job: the version shared by all tabs, marked as sent. Null when it is settled. */
+function takeEdit(job: Job): Edit | null {
+  const edit = latest(job.edit);
+  if (!edit) return null;
+  job.edit = edit.sent ? edit : { ...edit, sent: true };
+  if (!edit.sent && isShared(edit)) keep(job.edit);
+  return job.edit;
+}
+
+/** Another tab stored this edit or gave it up, so show what there is now. */
+async function settledElsewhere(entry: Entry, { edit }: Job): Promise<Attempt> {
+  const stored = await readRow(entry.table.name, entry.id, edit.userId);
+  if ("stop" in stored) return stored.stop === "waiting" ? "waiting" : { status: "cancelled" };
+  entry.server = stored.row;
+  const { fields, conflicts } = mergeFields(edit.changes, edit.known, stored.row);
+  return conflicts.length > 0 || Object.keys(fields).length > 0 ? { status: "cancelled" } : { status: "saved", row: stored.row };
+}
+
 async function attempt(entry: Entry, job: Job): Promise<Attempt> {
   const { table, id, server } = entry;
-  const { edit } = job;
-  const { userId } = edit;
+  const { userId } = job.edit;
   const started = account;
-  let target = server && table.covers?.(edit.changes, server) !== false ? server : null;
+  let target = server && table.covers?.(job.edit.changes, server) !== false ? server : null;
   let refused: string | null | undefined;
   for (let tries = 0; tries < ATTEMPTS; tries += 1) {
     if (navigator.onLine === false) return "waiting";
+    const edit = takeEdit(job);
+    if (!edit) return settledElsewhere(entry, job);
     if (!target) {
-      const stored = await readStored(entry, userId);
+      const stored = await readRow(table.name, id, userId);
       if ("stop" in stored) return stored.stop;
       target = stored.row;
       // The revision matched and still nothing was written: a refusal, not a race.
@@ -346,12 +249,9 @@ async function attempt(entry: Entry, job: Job): Promise<Attempt> {
     const refusal = table.refuse ? await table.refuse(id, plan.fields, userId, target) : null;
     if (refusal) return { status: "failed", error: refusal };
     if (started !== account) return { status: "cancelled" };
-    const reply = await writeAt(entry, userId, plan.values, target.updated_at);
-    const stop = stopFor(reply);
-    job.sent ||= stop === "waiting";
-    if (stop) return stop;
-    const [row] = (reply.data ?? []) as Fields[];
-    if (row) return { status: "saved", row: { ...target, ...plan.values, ...row } };
+    const written = await writeRow(table, id, userId, plan.values, target.updated_at);
+    if ("stop" in written) return written.stop;
+    if (written.row) return { status: "saved", row: { ...target, ...plan.values, ...written.row } };
     refused = target.updated_at;
     target = null;
   }
@@ -377,8 +277,11 @@ function clashOf(
   const clash = {
     table: table.name, id, label: table.label, reason, theirs, mine, edit: merged, discard,
     fields: [...new Set([...(earlier?.fields ?? []), ...fields])],
-    keepMine: () => {
+    keepMine: async (): Promise<SaveOutcome<AnyRow>> => {
+      // The question was answered in another tab.
+      const open = clashes.get(key) === clash && latest(merged);
       discard();
+      if (!open) return { status: "cancelled" };
       // Whatever comes of it, the only copy of this text is the one kept here.
       return startSave(table, { id, userId: edit.userId, changes: mine, base: theirs ?? undefined }, true);
     },
@@ -418,36 +321,57 @@ function settle(entry: Entry, job: Job, outcome: SettledSave<AnyRow>) {
   job.settle(outcome);
 }
 
+/** Send the first job. False when the queue has to stop. */
+async function sendNext(entry: Entry, job: Job): Promise<boolean> {
+  const started = account;
+  const outcome = await attempt(entry, job).catch((reason: unknown): Attempt => {
+    logger.error("Saving failed unexpectedly", reason);
+    return { status: "failed", error: { message: "Something went wrong while saving" } };
+  });
+  if (started !== account) return false;
+  // Cancelled while the request was out.
+  if (!entry.jobs.includes(job)) return true;
+  if (outcome === "waiting") {
+    entry.running = false;
+    hold(entry);
+    return false;
+  }
+  const newest = latest(job.edit);
+  if (newest && newest !== job.edit) {
+    // Another tab added to the edit while it was being sent, so that goes next.
+    job.edit = newest;
+    if (outcome.status === "saved") entry.server = outcome.row;
+    render(entry);
+    return true;
+  }
+  // Given up in another tab: nobody is to be asked about it here.
+  settle(entry, job, newest || outcome.status === "saved" ? outcome : { status: "cancelled" });
+  entry.waiting = false;
+  announce();
+  return true;
+}
+
 async function run(entry: Entry): Promise<void> {
   if (entry.running) return;
   entry.running = true;
-  const started = account;
-  while (entry.jobs.length > 0) {
+  let more = true;
+  while (more && entry.jobs.length > 0) {
     const job = entry.jobs[0]!;
-    const outcome = await attempt(entry, job).catch((reason: unknown): Attempt => {
-      logger.error("Saving failed unexpectedly", reason);
-      return { status: "failed", error: { message: "Something went wrong while saving" } };
-    });
-    if (started !== account) return;
-    // Cancelled while the request was out.
-    if (!entry.jobs.includes(job)) continue;
-    if (outcome === "waiting") {
-      entry.running = false;
-      hold(entry);
-      return;
-    }
-    settle(entry, job, outcome);
-    entry.waiting = false;
-    announce();
+    more = await withRecordLock(job.edit, () => sendNext(entry, job));
   }
-  entry.running = false;
+  if (more) entry.running = false;
 }
+
+/** Only the first time: from then on another tab may have changed or removed the kept copy. */
+const share = ({ edit }: Job) => {
+  if (!isShared(edit)) keep(edit);
+};
 
 /** Keep every edit of this record and tell its callers it is not stored yet. */
 function hold(entry: Entry) {
   entry.waiting = true;
   for (const job of entry.jobs) {
-    keep(job.edit);
+    share(job);
     job.late = true;
     job.report({ status: "waiting", settled: job.settled });
   }
@@ -488,19 +412,25 @@ export async function retrySaves(): Promise<void> {
 function absorb(entry: Entry, edit: Edit): Job | null {
   const job = entry.jobs[entry.jobs.length - 1];
   if (!job || (entry.running && entry.jobs.length === 1)) return null;
-  const { changes, known } = job.edit;
-  if (entry.table.recordsEach?.(changes) || Object.keys(changes).some((key) => !(key in edit.changes))) return null;
+  const held = latest(job.edit);
+  if (!held) return null;
+  const { changes, known } = held;
+  // Only over the text it was typed on: another tab or view may have made the waiting one.
+  const follows = Object.keys(changes).every((key) =>
+    key in edit.changes && edit.known.some((copy) => sameField(key, copy[key], changes[key])));
+  if (!follows || entry.table.recordsEach?.(changes)) return null;
+  const { sent, ...rest } = held;
   job.edit = {
-    ...job.edit,
+    ...rest,
     at: edit.at,
     changes: edit.changes,
     // The earlier edit still says what its fields were changed from.
     known: [
       ...(known.length > 0 ? known.map((copy, index) => ({ ...(edit.known[index] ?? edit.known[0]), ...copy })) : edit.known),
-      ...(job.sent ? [changes] : []),
+      ...(sent ? [changes] : []),
     ],
   };
-  job.sent = false;
+  if (isShared(held)) keep(job.edit);
   return job;
 }
 
@@ -515,13 +445,14 @@ function enqueue(table: RowTable<AnyRow>, edit: Edit, late = false): Job {
     entries.set(key, entry);
     beginSave(edit.id);
   }
-  let job = absorb(entry, edit);
+  // An edit from before has its own kept copy, so it is not folded into another.
+  let job = late ? null : absorb(entry, edit);
   if (!job) {
     let report!: Job["report"];
     let finish!: Job["settle"];
     const first = new Promise<SaveOutcome<AnyRow>>((resolve) => { report = resolve; });
     const settled = new Promise<SettledSave<AnyRow>>((resolve) => { finish = resolve; });
-    job = { edit, late, sent: false, settled, first, report, settle: (outcome) => { finish(outcome); report(outcome); } };
+    job = { edit, late, settled, first, report, settle: (outcome) => { finish(outcome); report(outcome); } };
     entry.jobs.push(job);
   }
   render(entry);
@@ -552,7 +483,10 @@ function startSave<T extends StoredRow>(
   table: RowTable<T>, { id, userId, changes, base }: RowEdit<T>, late: boolean,
 ): Promise<SaveOutcome<T>> {
   const shown = table.read(id);
-  const names = Object.keys(changes).filter((key) => changes[key as keyof T] !== undefined);
+  const names = (Object.keys(changes) as (keyof T & string)[]).filter((key) => changes[key] !== undefined &&
+    // A form sends every field. One left alone in it follows what is shown by now.
+    !(shown && base && key in base && sameField(key, changes[key], base[key]) && !sameField(key, changes[key], shown[key])));
+  if (shown && names.length === 0) return Promise.resolve({ status: "saved", row: shown });
   const known = shown || base ? [pick({ ...shown, ...base }, names)] : [];
   // An unsettled edit may still fail, so what is stored was in view as well.
   const server = entries.get(entryKey(table.name, id))?.server;
@@ -568,14 +502,40 @@ export function isFieldPending(table: string, id: string, field: string): boolea
   return Boolean(entries.get(entryKey(table, id))?.jobs.some(({ edit }) => field in edit.changes));
 }
 
-/** Send edits this account left unsaved on this device. */
-export function resumeKeptEdits(userId: string, tables: readonly RowTable<StoredRow>[]): void {
+/** Whose kept edits this tab shows and sends; nobody's until its records are loaded. */
+let following: { userId: string; tables: readonly RowTable<StoredRow>[] } | null = null;
+
+function follow(edits: Edit[]) {
   const active = new Set([...entries.values()].flatMap(({ jobs }) => jobs.map(({ edit }) => edit.key)));
   for (const clash of clashes.values()) active.add(clash.edit.key);
-  for (const edit of readKept(userId)) {
-    const table = tables.find(({ name }) => name === edit.table);
+  for (const edit of edits) {
+    const table = following?.tables.find(({ name }) => name === edit.table);
     if (table && !active.has(edit.key)) resendEdits(table, [edit]);
   }
+}
+
+/** Send edits this account left unsaved on this device, and those other tabs keep from now on. */
+export function resumeKeptEdits(userId: string, tables: readonly RowTable<StoredRow>[]): void {
+  following = { userId, tables };
+  follow(readKept(userId));
+}
+
+function changedElsewhere(key: string, edit: Edit | null) {
+  for (const entry of entries.values()) {
+    const job = entry.jobs.find((other) => other.edit.key === key);
+    if (!job) continue;
+    // A job being sent looks again when its reply is in.
+    if (entry.running) return;
+    const newest = latest(job.edit);
+    if (newest) {
+      job.edit = newest;
+      render(entry);
+    } else void run(entry);
+    return;
+  }
+  const clash = [...clashes.values()].find((open) => open.edit.key === key);
+  if (clash && !edit) clash.discard();
+  else if (!clash && edit && edit.userId === following?.userId) follow(readKept(edit.userId));
 }
 
 /** The record was deleted here. Returns the edits it never got, for an undo. */
@@ -603,7 +563,7 @@ export function resendEdits<T extends StoredRow>(table: RowTable<T>, edits: read
   for (const edit of edits) enqueue(table as unknown as RowTable<AnyRow>, edit, true);
 }
 
-const keepUnsettled = () => entries.forEach(({ jobs }) => jobs.forEach(({ edit }) => keep(edit)));
+const keepUnsettled = () => entries.forEach(({ jobs }) => jobs.forEach(share));
 
 /**
  * Another account, or nobody, is signed in now. Unsettled edits stay stored
@@ -615,7 +575,8 @@ export function resetSaves(): void {
   const open = [...entries.values()].flatMap(({ jobs }) => jobs);
   entries.clear();
   clashes.clear();
-  unkept.clear();
+  forgetKeptHere();
+  following = null;
   forgetSaves();
   clearTimeout(retryTimer);
   retryTimer = undefined;
@@ -635,8 +596,9 @@ if (typeof window !== "undefined") {
     if (document.visibilityState === "visible") reconnect();
   });
   window.addEventListener("beforeunload", (event) => {
-    if (unkept.size > 0) event.preventDefault();
+    if (unkeptCount() > 0) event.preventDefault();
   });
+  onKeptElsewhere(changedElsewhere);
   // A request cut off by closing the tab may not have arrived.
   window.addEventListener("pagehide", keepUnsettled);
 }

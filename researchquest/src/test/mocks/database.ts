@@ -77,9 +77,13 @@ export function createDatabase(initial: Record<string, object[]> = {}) {
       }
       if (kind === "insert" || kind === "upsert") {
         return [values].flat().flatMap((value) => {
-          const next = { id: crypto.randomUUID(), created_at: revision(), ...(structuredClone(value) as object), updated_at: revision() } as Row;
-          const existing = rows().find((row) => row.id === next.id);
-          if (existing) return kind === "upsert" && !ignoreDuplicates ? [Object.assign(existing, next)] : [];
+          const given = structuredClone(value) as Partial<Row>;
+          const existing = rows().find((row) => row.id === given.id);
+          if (existing) {
+            return kind === "upsert" && !ignoreDuplicates ? [Object.assign(existing, given, { updated_at: revision() })] : [];
+          }
+          // The trigger covers updates only, so a new row keeps a time it was given.
+          const next = { id: crypto.randomUUID(), created_at: revision(), ...given, updated_at: given.updated_at ?? revision() } as Row;
           rows().push(next);
           return [next];
         });

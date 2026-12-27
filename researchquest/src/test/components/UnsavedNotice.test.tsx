@@ -55,6 +55,17 @@ describe("unsaved changes notice", () => {
     expect(database.row("tasks", "t")!.title).toBe("Mine");
   });
 
+  it("asks to keep the tab open when the browser could not store a change", async () => {
+    const full = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    render(<UnsavedNotice currentView="tasks" />);
+    setOnline(false);
+    await save(TASKS, "t", { title: "Mine" });
+    full.mockRestore();
+    expect(screen.getByText("You're offline. 1 change is only in this tab, because browser storage is full or blocked. Keep the tab open until you reconnect.")).toBeInTheDocument();
+    setOnline(true);
+    await waitFor(() => expect(screen.getByRole("status")).toBeEmptyDOMElement());
+  });
+
   it("shows both versions of a clash and stores the one the user picks", async () => {
     const user = userEvent.setup();
     render(<UnsavedNotice currentView="tasks" />);
