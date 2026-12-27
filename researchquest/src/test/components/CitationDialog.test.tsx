@@ -45,10 +45,7 @@ describe("CitationDialog", () => {
     );
 
     expect(screen.getByRole("dialog", { name: "Cite paper" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "BibTeX" })).toHaveAttribute(
-      "data-state",
-      "active",
-    );
+    expect(screen.getByRole('tab', { name: 'BibTeX' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText(/@article{One2023Test/)).toBeInTheDocument();
   });
 
@@ -66,7 +63,7 @@ describe("CitationDialog", () => {
     const apaTab = screen.getByRole("tab", { name: "APA" });
     await user.click(apaTab);
 
-    expect(apaTab).toHaveAttribute("data-state", "active");
+    expect(apaTab).toHaveAttribute('aria-selected', 'true');
     expect(
       screen.getByText(/One, A. & Two, A. \(2023\). Test Paper./),
     ).toBeInTheDocument();
@@ -75,7 +72,7 @@ describe("CitationDialog", () => {
     const mlaTab = screen.getByRole("tab", { name: "MLA" });
     await user.click(mlaTab);
 
-    expect(mlaTab).toHaveAttribute("data-state", "active");
+    expect(mlaTab).toHaveAttribute('aria-selected', 'true');
     expect(
       screen.getByText(/One, Author, and Author Two "Test Paper." 2023./),
     ).toBeInTheDocument();

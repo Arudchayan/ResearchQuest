@@ -2,34 +2,18 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ManualEntryTab } from "../../components/entities/AddPaperTabs/ManualEntryTab";
+import type { ManualEntry } from "../../components/entities/AddPaperTabs/useManualEntry";
 import { AddPaperView } from "../../components/entities/AddPaperView";
 import { useAppStore } from "../../store/appStore";
 import { TooltipProvider } from "../../components/ui/tooltip";
 
-function renderTab(errors: any = {}, values: { manualTitle?: string } = {}) {
+const draft = { title: "", authors: "", doi: "", url: "", type: "", year: "", venue: "", abstract: "" };
+
+function renderTab(entry: Partial<ManualEntry> = {}) {
   return render(
     <ManualEntryTab
-      manualTitle=""
-      setManualTitle={vi.fn()}
-      manualAuthors=""
-      setManualAuthors={vi.fn()}
-      manualDoi=""
-      setManualDoi={vi.fn()}
-      manualUrl=""
-      setManualUrl={vi.fn()}
-      manualYear=""
-      setManualYear={vi.fn()}
-      manualVenue=""
-      setManualVenue={vi.fn()}
-      manualType=""
-      setManualType={vi.fn()}
-      manualAbstract=""
-      setManualAbstract={vi.fn()}
-      onAdd={vi.fn()}
-      loading={false}
-      errors={errors}
-      {...values}
-      clearFieldError={vi.fn()}
+      entry={{ draft, set: vi.fn(), errors: {}, clearErrors: vi.fn(), saving: false, match: null, submit: vi.fn(), ...entry }}
+      onOpenExisting={vi.fn()}
     />,
   );
 }
@@ -84,21 +68,19 @@ describe("ManualEntryTab presentational", () => {
   });
 
   it("says how much room is left only when a field is nearly full", () => {
-    const { unmount } = renderTab({}, { manualTitle: "x".repeat(200) });
+    const { unmount } = renderTab({ draft: { ...draft, title: "x".repeat(200) } });
     expect(screen.queryByText(/characters/)).not.toBeInTheDocument();
     unmount();
-    renderTab({}, { manualTitle: "x".repeat(240) });
+    renderTab({ draft: { ...draft, title: "x".repeat(240) } });
     expect(screen.getByLabelText(/^title/i)).toHaveAccessibleDescription("240 of 255 characters");
   });
 
   it("marks invalid fields with aria-invalid and describedby errors", () => {
-    renderTab({ title: "Title is required", doi: "Bad DOI", year: "Bad year" });
+    renderTab({ errors: { title: "Title is required", doi: "Bad DOI", year: "Bad year" } });
     const title = screen.getByLabelText(/^title/i);
     expect(title).toHaveAttribute("aria-invalid", "true");
-    expect(title.getAttribute("aria-describedby")).toContain(
-      "manual-title-error",
-    );
-    expect(screen.getByText("Title is required")).toBeInTheDocument();
+    expect(title).toHaveAccessibleDescription("Title is required");
+    expect(title).toHaveFocus();
     expect(screen.getByText("Bad DOI")).toBeInTheDocument();
     expect(screen.getByLabelText("Publication year")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByText("Bad year")).toBeInTheDocument();

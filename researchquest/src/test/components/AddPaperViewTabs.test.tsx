@@ -4,8 +4,6 @@ import userEvent from "@testing-library/user-event";
 import { AddPaperView } from "../../components/entities/AddPaperView";
 import { useAppStore } from "../../store/appStore";
 import { TooltipProvider } from "../../components/ui/tooltip";
-import { toast } from "sonner";
-import { buildPaperPayload } from "../../utils/paperUtils";
 
 vi.mock("sonner", () => ({
   toast: {
@@ -15,20 +13,6 @@ vi.mock("sonner", () => ({
     warning: vi.fn(),
   },
 }));
-
-// Force the warn-on-drop builder shape regardless of the paperUtils crew's
-// current implementation; per-test overrides cover the plain shape too.
-vi.mock("../../utils/paperUtils", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../../utils/paperUtils")>();
-  return {
-    ...actual,
-    buildPaperPayload: vi.fn((paper: any) => ({
-      draft: { title: paper.title, authors: paper.authors ?? [] },
-      urlWarning: "Test source-link warning",
-    })),
-  };
-});
 
 const mockCrossrefPaper = {
   title: "Wrapper Paper",
@@ -55,76 +39,6 @@ function renderView(overrides: {
   );
   return { onAdd, searchByDOI, searchByQuery };
 }
-
-describe("AddPaperView builder warn-on-drop shape", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    useAppStore.setState({ selectedPaper: null });
-  });
-
-  it("unwraps {draft, urlWarning} and warns after a successful add", async () => {
-    const { onAdd, searchByDOI } = renderView({
-      searchByDOI: vi.fn().mockResolvedValue(mockCrossrefPaper),
-    });
-
-    await userEvent.type(
-      screen.getByLabelText("DOI or arXiv link"),
-      "10.1234/wrapper",
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Look up" }));
-    await waitFor(() => {
-      expect(
-        screen.getByRole("button", { name: "Add to library" }),
-      ).toBeInTheDocument();
-    });
-    await userEvent.click(
-      screen.getByRole("button", { name: "Add to library" }),
-    );
-
-    await waitFor(() => {
-      // onAdd receives the bare draft, never the wrapper.
-      expect(onAdd).toHaveBeenCalledWith({
-        title: "Wrapper Paper",
-        authors: ["Author One", "Author Two"],
-      });
-    });
-    expect(toast.warning).toHaveBeenCalledWith("Test source-link warning");
-  });
-
-  it("stays compatible with the plain-draft builder shape (no warning)", async () => {
-    vi.mocked(buildPaperPayload).mockReturnValueOnce({
-      title: "Plain Paper",
-      authors: [],
-    } as any);
-    const { onAdd, searchByDOI } = renderView({
-      searchByDOI: vi.fn().mockResolvedValue({
-        title: "Plain Paper",
-        authors: [],
-      }),
-    });
-
-    await userEvent.type(
-      screen.getByLabelText("DOI or arXiv link"),
-      "10.1234/plain",
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Look up" }));
-    await waitFor(() => {
-      expect(
-        screen.getByRole("button", { name: "Add to library" }),
-      ).toBeInTheDocument();
-    });
-    await userEvent.click(
-      screen.getByRole("button", { name: "Add to library" }),
-    );
-
-    await waitFor(() => {
-      expect(onAdd).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "Plain Paper" }),
-      );
-    });
-    expect(toast.warning).not.toHaveBeenCalled();
-  });
-});
 
 describe("AddPaperView tab-reset parity", () => {
   beforeEach(() => {

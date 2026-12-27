@@ -53,7 +53,7 @@ export function DOISearchTab({ doiInput, setDoiInput, onSearch, onAdd, loading, 
               may differ in that version; the saved link keeps {arxivVersion}.
             </p>
           )}
-          <p className="mt-3 line-clamp-6 font-serif text-reading">
+          <p className="mt-3 reading line-clamp-6">
             {doiResult.abstract || <span className="font-sans text-small text-text-secondary">This record has no abstract.</span>}
           </p>
           <div className="mt-4 flex justify-end">

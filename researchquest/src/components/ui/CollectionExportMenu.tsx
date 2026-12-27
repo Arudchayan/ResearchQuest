@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CalendarDays, Download, FileJson, FileText, Table } from "lucide-react";
+import { Download } from "lucide-react";
 
 import type { CitationStyle } from "../../utils/citation";
 import type { PaperExportFormat } from "../../utils/paperExport";
@@ -11,13 +11,13 @@ const standardFormats = ["markdown", "csv", "json"] as const;
 const paperFormats = ["markdown", "bibtex", "ris", "references", "csv", "json"] as const;
 type StandardFormat = (typeof standardFormats)[number];
 
-const entries = {
-  markdown: { label: "Markdown (.md)", icon: <FileText aria-hidden="true" /> },
-  bibtex: { label: "BibTeX (.bib)", icon: <FileText aria-hidden="true" /> },
-  ris: { label: "RIS (.ris)", icon: <FileText aria-hidden="true" /> },
-  references: { label: "References (.md)", icon: <FileText aria-hidden="true" /> },
-  csv: { label: "CSV (.csv)", icon: <Table aria-hidden="true" /> },
-  json: { label: "JSON (.json)", icon: <FileJson aria-hidden="true" /> },
+const formats = {
+  markdown: "Markdown (.md)",
+  bibtex: "BibTeX (.bib)",
+  ris: "RIS (.ris)",
+  references: "References (.md)",
+  csv: "CSV (.csv)",
+  json: "JSON (.json)",
 };
 
 const styles = { apa: "APA", mla: "MLA", chicago: "Chicago", harvard: "Harvard" };
@@ -77,12 +77,12 @@ export function ExportMenuItems(props: ExportMenuItemsProps) {
           </>
         )}
         {standardFormats.map((format) => (
-          <MenuItem key={format} icon={entries[format].icon} onSelect={() => props.onExport(format, Number(chosen))}>
-            {entries[format].label}
+          <MenuItem key={format} onSelect={() => props.onExport(format, Number(chosen))}>
+            {formats[format]}
           </MenuItem>
         ))}
         {props.onCalendar && (
-          <MenuItem icon={<CalendarDays aria-hidden="true" />} onSelect={() => props.onCalendar?.(Number(chosen))}>
+          <MenuItem onSelect={() => props.onCalendar?.(Number(chosen))}>
             Calendar (.ics)
           </MenuItem>
         )}
@@ -110,8 +110,8 @@ export function ExportMenuItems(props: ExportMenuItemsProps) {
       )}
       {library?.partial && <MenuLabel>Older papers that are not loaded yet are left out.</MenuLabel>}
       {paperFormats.map((format) => (
-        <MenuItem key={format} icon={entries[format].icon} onSelect={() => props.onExport(format, scope, style)}>
-          {entries[format].label}{format === "references" && `, ${styles[style]}`}
+        <MenuItem key={format} onSelect={() => props.onExport(format, scope, style)}>
+          {formats[format]}{format === "references" && `, ${styles[style]}`}
         </MenuItem>
       ))}
       <MenuSeparator />

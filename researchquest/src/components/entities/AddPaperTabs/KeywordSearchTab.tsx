@@ -164,7 +164,7 @@ export function KeywordSearchTab({
                   View original source
                 </a>
               )}
-              <p className="mt-3 line-clamp-6 font-serif text-reading">{selectedResult.abstract}</p>
+              <p className="mt-3 reading line-clamp-6">{selectedResult.abstract}</p>
               <div className="mt-4 flex justify-end">
                 <Button type="button" onClick={() => void onAdd()} disabled={loading || isAdding}>
                   {isAdding ? "Adding…" : "Add to library"}

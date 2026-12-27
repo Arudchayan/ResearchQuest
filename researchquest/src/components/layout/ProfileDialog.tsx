@@ -1,5 +1,4 @@
-import * as Tabs from "@radix-ui/react-tabs";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { isDemoMode } from "../../lib/supabase";
@@ -9,6 +8,7 @@ import { requestAchievementGrant } from "../../utils/achievementGrant";
 import { getLevelTitle, getXPForLevel, XP_REWARDS } from "../../utils/gamification";
 import { ActivityHeatmap } from "../dashboard/ActivityHeatmap";
 import { Dialog, DialogContent } from "../ui/Dialog";
+import { TabList, TabPanel } from "../ui/Tabs";
 import { Progress } from "../ui/Progress";
 import { Section } from "../ui/Section";
 import { ProfileAchievements } from "./ProfileAchievements";
@@ -53,6 +53,7 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
     boostLeft: state.boostCountdown,
   })));
   const userId = user?.id;
+  const [section, setSection] = useState<"overview" | "achievements">("overview");
 
   // Opening the profile asks the server to grant any badge already earned
   // (e.g. from activity before badges existed). Demo badges are local only.
@@ -68,7 +69,6 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
     restDays > 0 && plural(restDays, "rest day"),
     boost && `${boost.label ?? "Focus boost"}${boostLeft ? `, ${boostLeft} left` : ""}`,
   ].filter(Boolean);
-  const tab = "control-size rounded-control border border-transparent px-3 font-semibold text-text-secondary hover:bg-bg-elevated data-[state=active]:border-primary-500 data-[state=active]:bg-primary-50 data-[state=active]:text-text-primary";
 
   return (
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
@@ -78,12 +78,16 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
         size="lg"
         onCloseAutoFocus={onCloseAutoFocus}
       >
-        <Tabs.Root defaultValue="overview" key={userId}>
-          <Tabs.List aria-label="Profile sections" className="mb-4 flex flex-wrap gap-1">
-            <Tabs.Trigger className={tab} value="overview">Overview</Tabs.Trigger>
-            {user && <Tabs.Trigger className={tab} value="achievements">Achievements</Tabs.Trigger>}
-          </Tabs.List>
-          <Tabs.Content value="overview">
+        <TabList
+          group="profile"
+          label="Profile sections"
+          value={section}
+          onChange={setSection}
+          tabs={[{ value: "overview", label: "Overview" }, ...(user ? [{ value: "achievements" as const, label: "Achievements" }] : [])]}
+          className="mb-4"
+        />
+        {section === "overview" ? (
+          <TabPanel group="profile" value="overview">
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-3">
               <Stat term="Level">{level}, {getLevelTitle(level)}</Stat>
               <Stat term="Streak">{plural(user?.current_streak || 0, "day")}, longest {user?.longest_streak || 0}</Stat>
@@ -108,13 +112,12 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
                 ))}
               </dl>
             </Section>
-          </Tabs.Content>
-          {user && (
-            <Tabs.Content value="achievements">
-              {open && <ProfileAchievements owner={user.id} />}
-            </Tabs.Content>
-          )}
-        </Tabs.Root>
+          </TabPanel>
+        ) : user && (
+          <TabPanel group="profile" value="achievements">
+            <ProfileAchievements owner={user.id} />
+          </TabPanel>
+        )}
       </DialogContent>
     </Dialog>
   );

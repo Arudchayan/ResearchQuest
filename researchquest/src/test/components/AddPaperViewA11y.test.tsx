@@ -82,7 +82,7 @@ describe('AddPaperView Accessibility', () => {
     })
   })
 
-  it('should use aria-hidden asterisk for required manual entry title', async () => {
+  it('says that the title is required, and what is wrong when it is missing', async () => {
     render(
       <TooltipProvider delayDuration={0}>
         <AddPaperView
@@ -93,15 +93,11 @@ describe('AddPaperView Accessibility', () => {
       </TooltipProvider>
     )
 
-    const manualTab = screen.getByText('By hand')
-    await userEvent.click(manualTab)
-
-    // Check that the asterisk is hidden from screen readers
-    const asterisk = screen.getByText('*')
-    expect(asterisk).toHaveAttribute('aria-hidden', 'true')
-
-    // Check that the input is marked as required
-    const titleInput = screen.getByLabelText(/title/i)
-    expect(titleInput).toBeRequired()
+    await userEvent.click(screen.getByRole('tab', { name: 'By hand' }))
+    const title = screen.getByRole('textbox', { name: 'Title' })
+    expect(title).toBeRequired()
+    await userEvent.click(screen.getByRole('button', { name: 'Add paper' }))
+    expect(title).toHaveFocus()
+    expect(title).toHaveAccessibleDescription('Title is required')
   })
 })
