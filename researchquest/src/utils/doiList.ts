@@ -1,5 +1,5 @@
 /** Turn a pasted list of DOIs into import entries, one per identifier. */
-import type { CrossrefPaper, Paper, PaperDraft } from "../types/database";
+import type { CrossrefPaper, Paper, PaperDraft, PaperNotice } from "../types/database";
 import { DOI_PATTERN, normalizeDoi, resolveIdentifier } from "./identifier";
 import { buildPaperPayload, findLibraryPaperByDoi } from "./paperUtils";
 import type { ImportEntry } from "./referenceImport";
@@ -26,7 +26,7 @@ export async function lookupDoiList(
   search: (doi: string) => Promise<CrossrefPaper | null>,
   onProgress?: (done: number, total: number) => void,
 ): Promise<ImportEntry[]> {
-  const found = new Map<string, { draft?: PaperDraft; problem?: string }>();
+  const found = new Map<string, { draft?: PaperDraft; problem?: string; notices?: PaperNotice[] | undefined }>();
   const queue: string[] = [];
   for (const doi of new Set(tokens.map(normalizeDoi))) {
     const saved = DOI_PATTERN.test(doi) ? findLibraryPaperByDoi(library, doi) : undefined;
@@ -51,7 +51,7 @@ export async function lookupDoiList(
         found.set(
           doi,
           paper
-            ? { draft: buildPaperPayload(paper) }
+            ? { draft: buildPaperPayload(paper), notices: paper.notices }
             : { problem: "No record found for this DOI" },
         );
       } catch (error) {
@@ -68,7 +68,7 @@ export async function lookupDoiList(
   await Promise.all(Array.from({ length: CONCURRENCY }, work));
 
   return tokens.map((token, index) => {
-    const { draft, problem } = found.get(normalizeDoi(token))!;
+    const { draft, problem, notices } = found.get(normalizeDoi(token))!;
     // As in the single lookup, a pasted arXiv link stays the source link.
     const arxivUrl = resolveIdentifier(token)?.arxivUrl;
     return {
@@ -76,6 +76,7 @@ export async function lookupDoiList(
       originalId: token,
       draft: draft ? { ...draft, ...(arxivUrl && { source_url: arxivUrl }) } : { title: token, authors: [] },
       ...(problem && { problem }),
+      ...(notices && { notices }),
     };
   });
 }

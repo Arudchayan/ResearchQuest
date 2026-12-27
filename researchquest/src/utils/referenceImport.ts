@@ -3,7 +3,7 @@
  * from the fields of a file to the draft of a paper. Anything a file says that
  * the draft cannot hold becomes a note, shown before import and in the receipt.
  */
-import type { PaperDraft } from "../types/database";
+import type { PaperDraft, PaperNotice } from "../types/database";
 import { MORE_AUTHORS } from "./authorName";
 import { resolveIdentifier } from "./identifier";
 import { cleanCitationKey, cleanLocator, paragraphs } from "./paperFields";
@@ -21,6 +21,8 @@ export interface ImportEntry {
   problem?: string;
   /** What the row loses, or what to check, when it is added. */
   notes?: string[];
+  /** Retractions and corrections a lookup found. */
+  notices?: PaperNotice[];
 }
 
 export interface ParsedReferences {

@@ -12,9 +12,13 @@ test("renaming preserves the abstract and clearing persists after reopening and 
   const edit = paper.getByRole("button", { name: "Edit paper" });
   const save = paper.getByRole("button", { name: "Save changes" });
   const abstract = paper.getByPlaceholder("Enter or paste the paper's abstract...");
+  // The demo seeds no abstracts, so record one first.
+  const original = "An abstract the reader pasted in.";
   await edit.click();
-  const original = await abstract.inputValue();
-  expect(original.length).toBeGreaterThan(0);
+  await abstract.fill(original);
+  await save.click();
+  await edit.click();
+  await expect(abstract).toHaveValue(original);
   await paper.getByRole("textbox", { name: "Paper title" }).fill("Renamed paper");
   await save.click();
   await expect(paper.getByRole("heading", { name: "Renamed paper" })).toBeVisible();

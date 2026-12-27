@@ -4,6 +4,7 @@ import {
   fixture,
   testRequestBoundary,
 } from "../_shared/edge-paper-test-fixtures.ts";
+import fullRecord from "./fixtures/crossref-full.json" with { type: "json" };
 import { handleFetchPaper } from "./handler.ts";
 
 const paper = {
@@ -296,6 +297,7 @@ Deno.test("fetch-paper: an arXiv DOI is read from DataCite in the Crossref shape
     containerTitle: "arXiv",
     publisher: "arXiv",
     type: "preprint",
+    registry: "datacite",
   });
 });
 
@@ -310,4 +312,58 @@ Deno.test("fetch-paper: a DataCite miss, mismatch and outage stay distinct", asy
   await assertError(await down.send(request), 503, "PROVIDER_UNAVAILABLE");
   const unreadable = fixture(handleFetchPaper, () => Response.json({ data: {} }));
   await assertError(await unreadable.send(request), 502, "PROVIDER_INVALID_RESPONSE");
+});
+
+async function lookup(work: Record<string, unknown>) {
+  const f = fixture(handleFetchPaper, () => Response.json({ message: work }));
+  return (await (await f.send({ doi: work.DOI })).json()).data;
+}
+
+Deno.test("fetch-paper: maps every bibliographic detail as plain text", async () => {
+  // The same record checks the app's demo-mode mapping, which has to agree.
+  const data = await lookup(fullRecord.work);
+  for (const [field, value] of Object.entries(fullRecord.expected)) {
+    deepStrictEqual(data[field], value, field);
+  }
+});
+
+Deno.test("fetch-paper: retraction notices are told apart from the notice record", async () => {
+  const base = { DOI: "10.1234/a", title: ["T"] };
+  const own = await lookup({ ...base, "update-to": [{ DOI: "10.1234/A", type: "retraction" }] });
+  deepStrictEqual(own.notices, [{ type: "retraction", about: "this-work", doi: "10.1234/A" }]);
+  const notice = await lookup({ ...base, "update-to": [{ DOI: "10.1234/b", type: "retraction" }] });
+  deepStrictEqual(notice.notices, [{ type: "retraction", about: "other-work", doi: "10.1234/b" }]);
+  const titled = await lookup({ ...base, title: ["RETRACTED: T"] });
+  deepStrictEqual(titled.notices, [{ type: "retraction", about: "this-work", doi: "" }]);
+  const withdrawn = await lookup({ ...base, "updated-by": [{ DOI: "10.1234/w", type: "withdrawal" }] });
+  strictEqual(withdrawn.notices[0].type, "retraction");
+  const concern = await lookup({ ...base, "updated-by": [{ DOI: "10.1234/c", type: "expression_of_concern" }] });
+  strictEqual(concern.notices[0].type, "expression-of-concern");
+  strictEqual((await lookup(base)).notices, undefined);
+});
+
+Deno.test("fetch-paper: a DOI unknown to Crossref is read from DataCite", async () => {
+  const doi = "10.5281/zenodo.123";
+  const attributes = {
+    doi,
+    titles: [{ title: "A synthetic dataset" }, { title: "Version two", titleType: "Subtitle" }],
+    creators: [{ givenName: "Ada", familyName: "Fixture" }],
+    publicationYear: 2023,
+    publisher: "Zenodo",
+    types: { resourceTypeGeneral: "Dataset" },
+  };
+  const f = fixture(handleFetchPaper, (url) =>
+    new URL(url).hostname === "api.crossref.org"
+      ? new Response("", { status: 404 })
+      : Response.json({ data: { attributes } }));
+  const data = (await (await f.send({ doi })).json()).data;
+  deepStrictEqual(f.calls.map((call) => call.origin), ["https://api.crossref.org", "https://api.datacite.org"]);
+  strictEqual(data.title, "A synthetic dataset: Version two");
+  strictEqual(data.publisher, "Zenodo");
+  strictEqual(data.type, "dataset");
+  strictEqual(data.registry, "datacite");
+
+  const down = fixture(handleFetchPaper, (url) =>
+    new Response("", { status: new URL(url).hostname === "api.crossref.org" ? 404 : 500 }));
+  await assertError(await down.send({ doi }), 503, "PROVIDER_UNAVAILABLE");
 });

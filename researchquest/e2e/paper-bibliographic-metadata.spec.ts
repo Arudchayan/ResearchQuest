@@ -126,6 +126,8 @@ test("a DOI refresh applies the accepted venue and keeps the locally corrected t
   const details = page.getByRole("dialog", { name: "Paper Details" });
   await details.getByRole("button", { name: "Edit paper" }).click();
   await details.getByRole("textbox", { name: "Paper title" }).fill("RAG (my corrected title)");
+  // A blank venue is a fill-in, which the refresh pre-selects; a replacement is not.
+  await details.getByLabel("Venue").fill("");
   await details.getByRole("button", { name: "Save changes" }).click();
   await expect(details.getByRole("heading", { name: "RAG (my corrected title)" })).toBeVisible();
 
@@ -152,18 +154,18 @@ test("a 2015-2022 year filter is inclusive and undated papers have their own pat
 
   const cards = page.getByRole("button", { name: /^Open paper:/ });
   const total = await cards.count();
-  expect(total).toBe(8);
+  expect(total).toBe(14);
 
   await page.getByLabel("From year").fill("2015");
   await page.getByLabel("To year").fill("2022");
-  // Demo years 2015, 2017, 2020 and 2022 fall inside; 2010, 2013, 2023 and the undated one do not.
-  await expect(cards).toHaveCount(4);
+  // 2015, 2017, 2019, 2020, three from 2021 and 2022 fall inside; 2013, 2023, 2024 and the undated one do not.
+  await expect(cards).toHaveCount(8);
   await expect(page.getByText(/\s2015$/)).toHaveCount(1);
   await expect(page.getByText(/\s2022$/)).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Open paper: Undated manuscript" })).toHaveCount(0);
 
   await page.getByLabel("Undated papers").selectOption("include");
-  await expect(cards).toHaveCount(5);
+  await expect(cards).toHaveCount(9);
   await page.getByLabel("Undated papers").selectOption("only");
   await expect(cards).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Open paper: Undated manuscript" })).toBeVisible();

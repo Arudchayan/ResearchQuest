@@ -134,7 +134,9 @@ export function storedAuthorName(author: {
   name?: string;
 }): string {
   const tidy = (part = "") => part.trim();
-  const [given, family, suffix] = [tidy(author.given), tidy(author.family), tidy(author.suffix)];
+  const [given, family] = [tidy(author.given), tidy(author.family)];
+  // Crossref also puts degrees here.
+  const suffix = SUFFIX.test(tidy(author.suffix)) ? tidy(author.suffix) : "";
   // An organization arrives as `name`; a lone multiword family is one name too.
   const whole = family ? (given ? "" : family) : tidy(author.name);
   const listed = (...parts: string[]) => parts.filter(Boolean).join(", ");

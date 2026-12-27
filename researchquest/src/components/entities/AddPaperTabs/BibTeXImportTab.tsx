@@ -4,6 +4,7 @@ import type { ImportRow, ImportStatus } from "../../../utils/importPreflight";
 import type { PaperRowResult } from "../../../hooks/usePapers";
 import type { ImportStats } from "../../../hooks/useBibTeXImport";
 import { displayAuthors } from "../../../utils/authorName";
+import { PaperNotices } from "../../papers/PaperNotices";
 
 const STATUS_LABELS: Record<ImportStatus, string> = {
   new: "New",
@@ -266,6 +267,7 @@ export function BibTeXImportTab({
                         ))}
                       </ul>
                     )}
+                    <PaperNotices notices={entry.notices} />
                   </div>
                 </div>
               );

@@ -32,7 +32,7 @@ it("shows hand-counted demo reading states and 125 focus minutes in the latest w
   vi.mocked(readFocusHistory).mockResolvedValue(demo.focus_sessions as unknown as FocusInsightRow[]);
   render(<InsightsView owner={DEMO_USER_ID} />);
   const papers = table("Paper reading status");
-  expect(papers.getByRole("row", { name: /^Read 2$/ })).toBeVisible();
+  expect(papers.getByRole("row", { name: /^Read 7$/ })).toBeVisible();
   await screen.findByRole("heading", { name: "Focus time" });
   expect(table("Focus time").getAllByRole("row").at(-1)).toHaveTextContent("125");
   fireEvent.change(screen.getByLabelText("Weekly date range"), { target: { value: "4" } });

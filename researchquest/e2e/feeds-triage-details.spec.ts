@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { startWithEmptyInbox } from "./demoSeed";
 
 async function openFeeds(page: Page, titles: string[]) {
   await gotoDemoView(page, "/tasks");
@@ -23,6 +24,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 740 
   test(`Feeds pins, snoozes and dismisses with a reason at ${viewport.width}px`, async ({ page, context }) => {
     await page.setViewportSize(viewport);
     await enableDemoMode(context);
+    await startWithEmptyInbox(context);
     await openFeeds(page, ["Pinned lead", "Later lead", "Dismissed lead"]);
     const inbox = page.getByRole("region", { name: "Feed items", exact: true });
     const card = (title: string) => inbox.getByRole("article", { name: title });
