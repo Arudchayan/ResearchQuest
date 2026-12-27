@@ -32,7 +32,7 @@ describe("AuthScreen Password Toggle", () => {
     render(<AuthScreen />);
 
     // Find password input
-    const passwordInput = screen.getByPlaceholderText(/••••••••/i);
+    const passwordInput = screen.getByLabelText("Password");
     expect(passwordInput).toHaveAttribute("type", "password");
 
     // Find toggle button (initially "Show password")

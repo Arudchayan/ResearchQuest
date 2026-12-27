@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { DEMO_USER_ID } from "../../lib/demoData";
+import { DEMO_USER_ID } from "../../lib/demo";
 import {
   demoSupabase, clearPersistedDemoTables, readDemoProjectBackupPair,
   reloadDemoTablesFromStorage, resetDemoTablesToSeed, restoreDemoProjectBackupPair,

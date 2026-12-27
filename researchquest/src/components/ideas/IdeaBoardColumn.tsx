@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { ArrowRight, Lightbulb, ListTodo, Trash2 } from "lucide-react";
+import { ArrowRight, ListTodo, Trash2 } from "lucide-react";
 import { IdeaMoveHandle, IdeaPinButton } from "./IdeaCardControls";
 import type { Idea } from "../../types/database";
 import { cn } from "../../lib/utils";
@@ -139,7 +139,6 @@ export function IdeaBoardColumn({
 
             {stageIdeas.length === 0 && !hasSyncError && (
               <EmptyState
-                icon={<Lightbulb aria-hidden="true" className="h-6 w-6" />}
                 title={searchQuery ? "No matches found" : "No ideas yet"}
                 description={
                   searchQuery ? "Try a broader search." : stage.description
@@ -201,7 +200,7 @@ export function IdeaBoardCard({
       }}
       onDragEnd={() => setDraggingIdeaId(null)}
       className={cn(
-        "group p-4 transition duration-fast hover:border-border-strong hover:shadow-hover",
+        "group p-4 transition duration-fast hover:border-border-strong",
         isMoving && "ring-2 ring-focus",
       )}
     >

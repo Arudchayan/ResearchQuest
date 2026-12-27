@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
-import { CheckCircle2, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Button } from "../ui/button";
 import { EmptyState } from "../ui/EmptyState";
 import type { Task } from "../../types/database";
@@ -95,7 +95,6 @@ export function TaskList({ tasks, sections, total, onShowMore, extra, extraHidde
     if (total === 0) return hasSyncError ? null : (
       <EmptyState
         className="min-h-64 py-16"
-        icon={<CheckCircle2 className="h-6 w-6" />}
         title={
           <span tabIndex={-1} data-empty-heading className="outline-focus">
             {query ? "No matches found" : "No tasks match your filters"}

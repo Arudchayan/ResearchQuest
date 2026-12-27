@@ -1,10 +1,13 @@
 import { useState } from "react";
-import { Upload, AlertCircle, Loader, Plus } from "lucide-react";
 import type { ImportRow, ImportStatus } from "../../../utils/importPreflight";
 import type { PaperRowResult } from "../../../hooks/usePapers";
 import type { ImportStats } from "../../../hooks/useBibTeXImport";
+import { cn } from "../../../lib/utils";
 import { displayAuthors } from "../../../utils/authorName";
 import { PaperNotices } from "../../papers/PaperNotices";
+import { Button } from "../../ui/button";
+import { Checkbox, Textarea } from "../../ui/input";
+import { Label } from "../../ui/label";
 
 const STATUS_LABELS: Record<ImportStatus, string> = {
   new: "New",
@@ -106,16 +109,12 @@ export function BibTeXImportTab({
   return (
     <div className="space-y-6">
       <div>
-        <label htmlFor="bibtex-file-upload" className="block text-sm font-medium mb-3">Upload BibTeX or RIS File (.bib, .ris)</label>
+        <Label htmlFor="bibtex-file-upload">BibTeX or RIS file</Label>
         <div
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
-          className={`border-2 border-dashed rounded-lg p-6 text-center relative transition-colors ${
-            isDragging
-              ? "border-primary-500 bg-primary-50 dark:bg-primary-900/10"
-              : "border-border-subtle hover:bg-bg-base"
-          }`}
+          className={cn("relative mt-1 rounded-control border border-dashed border-border-moderate p-6 text-center text-text-secondary has-focus-visible:outline-2 has-focus-visible:outline-focus", isDragging ? "border-primary-500 bg-primary-50" : "hover:bg-bg-elevated")}
         >
           <input
             id="bibtex-file-upload"
@@ -126,12 +125,7 @@ export function BibTeXImportTab({
             aria-describedby={error ? "bibtex-error" : undefined}
             className="absolute inset-0 opacity-0 cursor-pointer"
           />
-          <div className="flex flex-col items-center gap-2 text-text-secondary pointer-events-none">
-            <Upload className={`w-8 h-8 ${isDragging ? "text-primary-600" : "text-primary-500"}`} />
-            <p className="font-medium">
-              {isDragging ? "Drop your file here" : "Click to upload or drag and drop"}
-            </p>
-          </div>
+          <p className="pointer-events-none">{isDragging ? "Drop the file here" : "Choose a .bib or .ris file, or drop one here"}</p>
         </div>
       </div>
 
@@ -142,50 +136,34 @@ export function BibTeXImportTab({
             onLookupDois(doiList);
           }}
         >
-          <label htmlFor="doi-list" className="block text-sm font-medium mb-2">
-            Or paste DOIs, one per line
-          </label>
-          <textarea
+          <Label htmlFor="doi-list">Or paste DOIs, one per line</Label>
+          <Textarea
             id="doi-list"
             value={doiList}
             onChange={(event) => setDoiList(event.target.value)}
             rows={3}
-            className="w-full px-3 py-2 border rounded-lg bg-bg-base"
+            className="mt-1"
           />
-          <button
-            type="submit"
-            disabled={loading || !doiList.trim()}
-            className="mt-2 px-4 py-2 border border-border-moderate rounded-lg text-sm font-medium hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:opacity-70 disabled:cursor-not-allowed"
-          >
+          <Button type="submit" variant="outline" disabled={loading || !doiList.trim()} className="mt-2">
             Look up DOIs
-          </button>
+          </Button>
         </form>
       )}
 
       {error && (
-        <div
-          id="bibtex-error"
-          role="alert"
-          className="p-4 bg-destructive-bg border border-destructive/20 text-destructive rounded-lg flex items-center gap-2"
-        >
-          <AlertCircle className="w-5 h-5" />
+        <p id="bibtex-error" role="alert" className="rounded-control bg-destructive-bg p-3 text-small text-destructive">
           {error}
-        </div>
+        </p>
       )}
 
       {!!parseWarnings?.length && (
-        <div
-          role="status"
-          className="p-4 bg-bg-elevated border border-border-subtle rounded-lg text-sm"
-        >
-          {parseWarnings.map((warning) => (
-            <p key={warning}>{warning}</p>
-          ))}
+        <div role="status" className="rounded-control bg-bg-elevated p-3 text-small">
+          {parseWarnings.map((warning) => <p key={warning}>{warning}</p>)}
         </div>
       )}
 
       {importStats && (
-        <div className="p-4 bg-bg-elevated border border-border-subtle rounded-lg text-sm flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-control bg-bg-elevated p-3 text-small flex flex-wrap items-center justify-between gap-3">
           <p role="status">
             Imported {importStats.success} of{" "}
             {importStats.success + importStats.failed + (importStats.skipped ?? 0)} entries
@@ -197,30 +175,26 @@ export function BibTeXImportTab({
                 : " successfully."}
           </p>
           {onDownloadReceipt && (
-            <button
-              type="button"
-              onClick={onDownloadReceipt}
-              className="font-medium text-primary-500 hover:text-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-            >
+            <Button type="button" variant="outline" size="sm" onClick={onDownloadReceipt}>
               Download receipt
-            </button>
+            </Button>
           )}
         </div>
       )}
 
       {rows.length > 0 && (
         <div className="space-y-4">
-          <p className="text-sm text-text-secondary">{summarize(rows)}</p>
-          <p className="text-sm text-text-secondary">
-            {selected.length} papers selected
-          </p>
-          {noted > 0 && (
-            <p className="text-sm text-text-secondary">
-              {noted} {noted === 1 ? "entry has" : "entries have"} details to check or that are not
-              imported. They are listed below and in the receipt.
-            </p>
-          )}
-          <div className="max-h-[400px] overflow-y-auto border rounded-lg divide-y">
+          <div className="text-small text-text-secondary">
+            <p>{summarize(rows)}</p>
+            <p>{selected.length} {selected.length === 1 ? "paper" : "papers"} selected</p>
+            {noted > 0 && (
+              <p>
+                {noted} {noted === 1 ? "entry has" : "entries have"} details to check, or that are not
+                imported. They are listed below and in the receipt.
+              </p>
+            )}
+          </div>
+          <div className="max-h-96 divide-y divide-border-subtle overflow-y-auto border-y border-border-subtle">
             {rows.map(({ entry, draft, status, problem, match }) => {
               const hasTitle = Boolean(draft.title.trim());
               const notesId = `bibtex-notes-${entry.id}`;
@@ -235,23 +209,21 @@ export function BibTeXImportTab({
                 ? outcome !== "failed"
                 : status !== "new" && status !== "possible";
               return (
-                <div key={entry.id} className="p-3 flex items-start gap-3 hover:bg-bg-base">
-                  <input
+                <div key={entry.id} className="flex items-start gap-1 py-1 hover:bg-bg-elevated">
+                  <Checkbox
                     id={`bibtex-entry-${entry.id}`}
-                    type="checkbox"
                     checked={selectedEntryIds.has(entry.id)}
                     onChange={() => toggleEntrySelection(entry.id)}
                     disabled={locked}
                     aria-describedby={entry.notes && notesId}
-                    className="mt-1 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                   />
-                  <div className="flex-1 min-w-0">
+                  <div className="min-w-0 flex-1 space-y-1 py-1">
                     <label htmlFor={`bibtex-entry-${entry.id}`} className="block cursor-pointer">
-                      <p className="font-medium truncate">{hasTitle ? draft.title : "Untitled"}</p>
-                      <p className="text-sm text-text-secondary truncate">{displayAuthors(draft.authors)}</p>
-                      <p className="text-xs text-text-secondary">
+                      <p className="truncate font-semibold">{hasTitle ? draft.title : "Untitled"}</p>
+                      <p className="truncate text-caption text-text-secondary">{displayAuthors(draft.authors)}</p>
+                      <p className="text-caption text-text-secondary">
                         <span
-                          className={`font-medium ${outcome === "failed" || status === "incomplete" ? "text-destructive" : ""}`}
+                          className={cn("font-semibold", (outcome === "failed" || status === "incomplete") && "text-destructive")}
                         >
                           {label}
                         </span>
@@ -261,10 +233,8 @@ export function BibTeXImportTab({
                       </p>
                     </label>
                     {entry.notes && (
-                      <ul id={notesId} className="mt-1 text-xs text-text-secondary break-words">
-                        {entry.notes.map((note) => (
-                          <li key={note}>{note}</li>
-                        ))}
+                      <ul id={notesId} className="wrap-break-word text-caption text-text-secondary">
+                        {entry.notes.map((note) => <li key={note}>{note}</li>)}
                       </ul>
                     )}
                     <PaperNotices notices={entry.notices} />
@@ -273,15 +243,11 @@ export function BibTeXImportTab({
               );
             })}
           </div>
-          <button
-            type="button"
-            onClick={onImport}
-            disabled={loading || selected.length === 0}
-            className="w-full py-2 bg-primary-500 text-white rounded-lg flex justify-center items-center gap-2 hover:bg-primary-600 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2 disabled:opacity-70 disabled:cursor-not-allowed"
-          >
-            {loading ? <Loader className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-            {retrying ? "Retry failed" : "Import Selected"} ({selected.length})
-          </button>
+          <div className="flex justify-end">
+            <Button type="button" onClick={() => void onImport()} disabled={loading || selected.length === 0}>
+              {retrying ? "Retry failed" : "Import selected"} ({selected.length})
+            </Button>
+          </div>
         </div>
       )}
     </div>

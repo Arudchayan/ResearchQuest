@@ -6,14 +6,12 @@ export type EmptyStateProps = Omit<
   ComponentPropsWithoutRef<"div">,
   "children" | "title"
 > & {
-  readonly icon?: ReactNode;
   readonly title: ReactNode;
   readonly description: ReactNode;
   readonly action?: ReactNode;
 };
 
 export function EmptyState({
-  icon,
   title,
   description,
   action,
@@ -26,26 +24,18 @@ export function EmptyState({
       role="status"
       aria-live="polite"
       className={cn(
-        "flex flex-col items-center justify-center gap-4 p-6 text-center",
+        "mx-auto flex max-w-md flex-col items-start gap-4 px-6 py-12",
         className,
       )}
     >
-      {icon !== undefined ? (
-        <div
-          aria-hidden="true"
-          className="flex h-12 w-12 items-center justify-center rounded-control bg-bg-elevated text-text-tertiary"
-        >
-          {icon}
-        </div>
-      ) : null}
-      <div className="flex flex-col gap-2">
-        <h2 className="font-serif text-body-lg font-semibold text-text-primary">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-title font-semibold">
           {title}
         </h2>
-        <p className="text-body text-text-secondary">{description}</p>
+        <p className="text-text-secondary">{description}</p>
       </div>
       {action !== undefined ? (
-        <div className="flex flex-wrap items-center justify-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {action}
         </div>
       ) : null}

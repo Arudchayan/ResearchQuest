@@ -4,6 +4,7 @@ import { X, Keyboard } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useAppStore } from "../../store/appStore";
 import type { AppView } from "../../lib/router";
+import { askBeforeLeaving } from "../../lib/openForms";
 import { navigateToView } from "../../lib/softNavigation";
 
 interface ShortcutItem {
@@ -78,6 +79,7 @@ const SHORTCUTS: ShortcutSection[] = [
       { keys: ["Tab"], description: "Navigate Focus" },
       { keys: ["Enter"], description: "Select Item" },
       { keys: ["Esc"], description: "Close Dialogs" },
+      { keys: ["Alt", "T"], description: "Go to the latest message, for example to undo" },
     ],
   },
 ];
@@ -97,20 +99,15 @@ export function ShortcutsDialog() {
         if (destination) {
           e.preventDefault();
 
-          const {
-            setSelectedNote,
-            setSelectedPaper,
-            setSelectedIdea,
-            setSelectedTopic,
-          } = useAppStore.getState();
+          askBeforeLeaving(() => {
+            const { setSelectedNote, setSelectedIdea, setSelectedTopic } = useAppStore.getState();
+            // Clear selections when switching main views
+            if (destination.view !== "notes") setSelectedNote(null);
+            if (destination.view !== "ideas") setSelectedIdea(null);
+            if (destination.view !== "topics") setSelectedTopic(null);
 
-          // Clear selections when switching main views
-          if (destination.view !== "notes") setSelectedNote(null);
-          if (destination.view !== "papers") setSelectedPaper(null);
-          if (destination.view !== "ideas") setSelectedIdea(null);
-          if (destination.view !== "topics") setSelectedTopic(null);
-
-          navigateToView(destination.view, destination.url);
+            navigateToView(destination.view, destination.url);
+          });
           return;
         }
       }
@@ -167,7 +164,7 @@ export function ShortcutsDialog() {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 animate-fade-in" />
+        <Dialog.Overlay className="fixed inset-0 bg-overlay backdrop-blur-xs z-50 animate-fade-in" />
         <Dialog.Content
           className="fixed left-[50%] top-[50%] z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-xl translate-x-[-50%] translate-y-[-50%] flex-col overflow-hidden rounded-surface border border-border-subtle bg-bg-surface p-0 shadow-lg focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus animate-slide-in"
           aria-describedby={undefined}

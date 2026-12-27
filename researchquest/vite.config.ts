@@ -3,13 +3,15 @@ import path from "path"
 import react from "@vitejs/plugin-react"
 import { defineConfig, loadEnv } from "vite"
 import { contentSecurityPolicy } from "./scripts/content-security-policy"
+import { sharedChunks } from "./scripts/shared-chunks"
 import sourceIdentifierPlugin from 'vite-plugin-source-identifier'
 
 const repoRoot = path.resolve(__dirname, "..")
-const fontsourceAllowlist = ["inter", "playfair-display", "jetbrains-mono"].map(
-  (family) =>
-    realpathSync(path.resolve(__dirname, "node_modules", "@fontsource", family)),
+const fontPackages = ["stix-two-text", "source-sans-3"].map((family) =>
+  realpathSync(path.resolve(__dirname, "node_modules", "@fontsource-variable", family)),
 )
+
+let shared: ReturnType<typeof sharedChunks> | undefined
 
 export default defineConfig(({ mode, command }) => {
   // ENV PLUMBING — intentionally non-standard; keep all three pieces together.
@@ -98,7 +100,7 @@ export default defineConfig(({ mode, command }) => {
       strictPort: false,
       host: true,
       fs: {
-        allow: [__dirname, ...fontsourceAllowlist],
+        allow: [__dirname, ...fontPackages],
       },
     },
     esbuild: { legalComments: "eof" },
@@ -114,15 +116,13 @@ export default defineConfig(({ mode, command }) => {
       },
       rollupOptions: {
         output: {
-          // Coalesce small shared chunks after deferring Data Management.
-          // This lowers total gzip overhead while the cold entry and
-          // on-demand backup/profile bodies remain smaller and split.
-          experimentalMinChunkSize: 48_000,
-          manualChunks: {
-            'react-vendor': ['react', 'react-dom'],
-            'supabase': ['@supabase/supabase-js'],
-            'ui': ['lucide-react', './src/components/ui/FormDialog.tsx', './src/hooks/useUndoDelete.ts'],
-            'cm-core': ['@codemirror/view', '@codemirror/state', '@uiw/react-codemirror', '@uiw/codemirror-theme-github', '@codemirror/lang-markdown', '@codemirror/search'],
+          onlyExplicitManualChunks: true,
+          manualChunks(id, graph) {
+            if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "react-vendor";
+            if (/node_modules\/@supabase\//.test(id)) return "supabase";
+            if (/node_modules\/(@codemirror|@lezer|@uiw|crelt|style-mod|w3c-keyname)\//.test(id)) return "cm-core";
+            shared ??= sharedChunks(path.resolve(__dirname, "src"), graph);
+            return shared.get(id);
           },
         },
       },

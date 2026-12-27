@@ -92,10 +92,8 @@ export interface ShellSlice {
   setXpToday: (xp: number) => void;
 
   // UI state
-  isMobileSidebarOpen: boolean;
   isRightSidebarOpen: boolean;
   isZenMode: boolean;
-  setIsMobileSidebarOpen: (open: boolean) => void;
   setIsRightSidebarOpen: (open: boolean) => void;
   setZenMode: (zen: boolean) => void;
   toggleZenMode: () => void;
@@ -221,11 +219,8 @@ export const useShellStore = create<ShellSlice>()(
       setXpToday: (xpToday) => set({ xpToday }),
 
       // UI state
-      isMobileSidebarOpen: false,
       isRightSidebarOpen: false,
       isZenMode: false,
-      setIsMobileSidebarOpen: (isMobileSidebarOpen) =>
-        set({ isMobileSidebarOpen }),
       setIsRightSidebarOpen: (isRightSidebarOpen) =>
         set({ isRightSidebarOpen }),
       setZenMode: (isZenMode) => set({ isZenMode }),

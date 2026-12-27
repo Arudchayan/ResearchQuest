@@ -52,7 +52,6 @@ export default function FeedTriageDialog({
       description={item.title}
       submitText={archiving ? "Archive with reason" : "Save"}
       isLoading={saving}
-      fitVisibleViewport
     >
       <label className={labelClass}>
         My note

@@ -5,8 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Alpha research workspace for papers, notes, ideas, tasks, and focus sessions." />
-  <meta name="theme-color" content="#FDFDFB" />
-  <meta name="theme-color" content="#080808" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#EFF2F1" />
+  <meta name="theme-color" content="#101514" media="(prefers-color-scheme: dark)" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icon-180.png" />
@@ -20,10 +20,10 @@
   <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="ResearchQuest: Papers, notes, and ideas in one workspace." />
+  <meta property="og:image:alt" content="ResearchQuest: Test your ideas against what you have read." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:image" content="https://research-quest-wine.vercel.app/og-image.png" />
-  <meta name="twitter:image:alt" content="ResearchQuest: Papers, notes, and ideas in one workspace." />
+  <meta name="twitter:image:alt" content="ResearchQuest: Test your ideas against what you have read." />
   <meta name="twitter:title" content="ResearchQuest — Research workspace" />
   <meta name="twitter:description" content="Alpha research workspace for papers, notes, ideas, tasks, and focus sessions." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -31,90 +31,26 @@
   <title>ResearchQuest — Research workspace</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data:; connect-src 'self' https: wss:;">
   <style>
+    /* The door before React mounts. Same measurements and colours as AuthScreen, so nothing moves when it takes over. */
     #rq-static-gate {
-      box-sizing: border-box;
-      min-height: 100vh;
-      margin: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 1.5rem;
-      background: #FDFDFB;
-      color: #111111;
-      font-family: "Playfair Display", Georgia, "Times New Roman", serif;
+      --page: #EFF2F1; --text: #18211F; --soft: #46524F; --action: #0E5566; --on-action: #EFF2F1;
+      box-sizing: border-box; min-height: 100vh; min-height: 100dvh; margin: 0; padding: 12vh 1.5rem 2rem;
+      background: var(--page); color: var(--text);
+      font: 15px/20px "Source Sans 3 Variable", "Interface Fallback", system-ui, sans-serif;
     }
-    #rq-static-gate * { box-sizing: border-box; }
-    #rq-static-gate .rq-card {
-      width: 100%;
-      max-width: 28rem;
-      padding: 2rem;
-      background: #F7F7F4;
-      border: 1px solid #8C8C84;
-      border-radius: 0.375rem;
-      position: relative;
-      overflow: hidden;
-      box-shadow: 0 12px 24px rgba(0, 0, 0, 0.04);
+    @media (prefers-color-scheme: dark) {
+      #rq-static-gate { --page: #101514; --text: #E6ECEA; --soft: #B0BBB8; --action: #8CC3CF; --on-action: #101514; }
     }
-    #rq-static-gate .rq-card::before {
-      content: "";
-      position: absolute;
-      top: 0; left: 0; right: 0;
-      height: 4px;
-      background: #1C1C1A;
+    #rq-static-gate[hidden] { display: none; }
+    #rq-static-gate div { max-width: 22rem; margin: 0 auto; }
+    #rq-static-gate svg { display: block; width: 40px; height: 40px; }
+    #rq-static-gate h1 { margin: 16px 0 0; font: 600 23px/28px "STIX Two Text Variable", "Reading Fallback", Georgia, serif; }
+    #rq-static-gate p { margin: 4px 0 0; color: var(--soft); }
+    #rq-static-gate a {
+      display: flex; align-items: center; justify-content: center; min-height: 44px; margin: 24px 0 0;
+      border-radius: 4px; background: var(--action); color: var(--on-action); font-weight: 600; text-decoration: none;
     }
-    #rq-static-gate .rq-mark {
-      width: 4rem;
-      height: 4rem;
-      margin: 0 auto 1rem;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border: 1px solid #8C8C84;
-      border-radius: 0.375rem;
-      background: #FFFFFF;
-      font-weight: 700;
-      font-size: 1.5rem;
-    }
-    #rq-static-gate h1 {
-      margin: 0;
-      text-align: center;
-      font-size: 1.75rem;
-      font-weight: 700;
-    }
-    #rq-static-gate .rq-eyebrow {
-      margin: 0.5rem 0 0;
-      text-align: center;
-      font-family: system-ui, sans-serif;
-      font-size: 0.75rem;
-      letter-spacing: 0.2em;
-      text-transform: uppercase;
-      color: #4A4A46;
-    }
-    #rq-static-gate .rq-line {
-      margin: 0.75rem 0 0;
-      text-align: center;
-      font-family: system-ui, sans-serif;
-      font-size: 0.875rem;
-      color: #4A4A46;
-    }
-    #rq-static-gate .rq-demo {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 100%;
-      margin-top: 1.75rem;
-      padding: 0.5rem 1rem;
-      border: 0;
-      border-radius: 0.125rem;
-      background: #000000;
-      color: #ffffff;
-      font-family: system-ui, sans-serif;
-      font-size: 0.95rem;
-      font-weight: 500;
-      text-decoration: none;
-      cursor: pointer;
-    }
-    #rq-static-gate .rq-demo:hover { opacity: 0.9; }
+    #rq-static-gate a:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
   </style>
 </head>
 
@@ -124,17 +60,12 @@
     React replaces #root on boot; the capture script still arms demo mode.
   -->
   <div id="root">
-    <main id="rq-static-gate" aria-label="Scholar Access">
-      <div class="rq-card">
-        <div class="rq-mark" aria-hidden="true">RQ</div>
+    <main id="rq-static-gate">
+      <div>
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#0E5566"/><path d="M12.5 6v20" stroke="#8CC3CF" stroke-width="1.5"/><path d="M16.5 10h9.5M16.5 16h9.5M16.5 22h6" stroke="#fff" stroke-width="2.6"/><path d="M5.5 16h4" stroke="#FFE27A" stroke-width="4"/></svg>
         <h1>ResearchQuest</h1>
-        <p class="rq-eyebrow">Scholar Access</p>
-        <p class="rq-line">Four sample topics. Papers, notes, and Focus Studio to explore.</p>
-        <a
-          class="rq-demo"
-          data-rq-demo-entry
-          href="/topics/topic-ai-agents"
-        >Use demo workspace</a>
+        <p>Test your ideas against what you have read.</p>
+        <a data-rq-demo-entry href="/topics/topic-ai-agents">Use demo workspace</a>
       </div>
     </main>
   </div>

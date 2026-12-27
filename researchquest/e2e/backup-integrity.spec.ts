@@ -1,11 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { chooseAccount } from "./shell";
 
 test("a research-only backup reports its contents and an edited copy fails the offline check", async ({ context, page }) => {
   await enableDemoMode(context);
   await gotoDemoView(page, "/tasks");
-  await page.getByRole("button", { name: "Data & Backup" }).click();
+  await chooseAccount(page, "Data and backup");
   const dialog = page.getByRole("dialog", { name: "Data Management" });
   await expect(dialog.getByText(/selected research records · \d+ topic connections?$/)).toBeVisible();
   const summary = await dialog.getByText(/selected research records ·/).innerText();

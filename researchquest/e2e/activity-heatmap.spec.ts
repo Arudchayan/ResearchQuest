@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { accountButton, chooseAccount } from "./shell";
 
 test.use({ hasTouch: true });
 
@@ -58,11 +59,7 @@ for (const width of [360, 1280]) {
     const dashboardImage = testInfo.outputPath(`dashboard-${width}.png`);
     await dashboard.screenshot({ path: dashboardImage });
     await testInfo.attach(`dashboard-${width}.png`, { path: dashboardImage, contentType: "image/png" });
-    const profileButton = page.getByRole("button", { name: "User profile", exact: true }).first();
-    if (!(await profileButton.isVisible())) {
-      await page.getByRole("button", { name: "Open sidebar" }).click();
-    }
-    await profileButton.click();
+    await chooseAccount(page, "Profile");
     const profile = page.getByRole("dialog", { name: "Researcher profile", exact: true });
     const profileGrid = profile.getByRole("region", { name: "Research activity", exact: true });
     await expectGrid(profileGrid);
@@ -71,13 +68,8 @@ for (const width of [360, 1280]) {
     await testInfo.attach(`profile-${width}.png`, { path: profileImage, contentType: "image/png" });
     await page.keyboard.press("Escape");
     await expect(profile).toBeHidden();
-    if (width < 1024) {
-      await page.getByRole("button", { name: "Open sidebar" }).click();
-      await profileButton.click();
-    } else {
-      await expect(profileButton).toBeFocused();
-      await page.keyboard.press("Enter");
-    }
+    await expect(accountButton(page)).toBeFocused();
+    await chooseAccount(page, "Profile", { keyboard: true });
     await expect(profile).toBeVisible();
   });
 }

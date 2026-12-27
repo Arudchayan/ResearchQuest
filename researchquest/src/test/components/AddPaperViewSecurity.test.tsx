@@ -6,8 +6,8 @@ import { useAppStore } from "../../store/appStore";
 import { TooltipProvider } from "../../components/ui/tooltip";
 
 const TAB_NAMES = {
-  import: /import bibtex/i,
-  manual: /manual entry/i,
+  import: "Import file",
+  manual: "By hand",
 } as const;
 
 describe("AddPaperView Security", () => {
@@ -70,7 +70,7 @@ describe("AddPaperView Security", () => {
     const manualTab = screen.getByRole("tab", { name: TAB_NAMES.manual });
     await userEvent.click(manualTab);
 
-    const titleInput = screen.getByPlaceholderText(/enter paper title/i);
+    const titleInput = screen.getByLabelText(/^title/i);
     await userEvent.type(titleInput, "Malicious Paper");
 
     const urlInput = screen.getByPlaceholderText(/https:\/\/example\.com\/paper/i);
@@ -100,7 +100,7 @@ describe("AddPaperView Security", () => {
     const importTab = screen.getByRole("tab", { name: TAB_NAMES.import });
     await userEvent.click(importTab);
 
-    const fileInput = screen.getByLabelText(/upload bibtex or ris file/i);
+    const fileInput = screen.getByLabelText("BibTeX or RIS file");
 
     // Create a mock large file
     const largeFile = new File(["a"], "large.bib", { type: "text/plain" });

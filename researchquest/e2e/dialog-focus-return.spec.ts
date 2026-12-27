@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { accountButton, chooseAccount, searchButton } from "./shell";
+import { inspector } from "./inspector";
 
 test.beforeEach(async ({ context, page }) => {
   await context.addInitScript(() => {
@@ -15,9 +17,9 @@ test.beforeEach(async ({ context, page }) => {
   await expect(page.locator("html")).toHaveAttribute("data-shortcuts-listener-ready", "true", { timeout: 20_000 });
 });
 
-async function rememberNextTab(page: Page, opener: Locator) {
+async function rememberNextTab(page: Page, opener: Locator, key = "Tab") {
   await opener.focus();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(key);
   await page.evaluate(() => document.activeElement?.setAttribute("data-904-next-tab", ""));
   await opener.focus();
 }
@@ -29,18 +31,14 @@ async function waitForDialogFocus(dialog: Locator) {
   }));
 }
 
-async function expectReturn(page: Page, dialog: Locator, opener: Locator) {
+async function expectReturn(page: Page, dialog: Locator, opener: Locator, key = "Tab") {
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(key);
   await expect(page.locator("[data-904-next-tab]")).toBeFocused();
 }
 
 for (const [label, title, close] of [
-  ["Keyboard Shortcuts", /^Keyboard Shortcuts$/, "Close dialog"],
-  ["Learn about XP and Levels", /XP|Level/i, "Close XP explanation"],
-  ["User profile", /profile/i, "Close profile"],
-  ["Data & Backup", "Data Management", "Close data management"],
   ["New Task", "New Task", "Cancel"],
 ] as const) {
   for (const dismiss of ["Escape", "button"] as const) {
@@ -60,7 +58,7 @@ for (const [label, title, close] of [
 
 for (const command of ["Data Management", "Keyboard Shortcuts"]) {
   test(`closing ${command} opened from Search returns to the original Search button`, async ({ page }) => {
-    const opener = page.getByRole("button", { name: "Search or type a command" });
+    const opener = searchButton(page);
     await rememberNextTab(page, opener);
     await page.keyboard.press("Enter");
     const input = page.getByRole("combobox", { name: "Command Menu" });
@@ -69,11 +67,31 @@ for (const command of ["Data Management", "Keyboard Shortcuts"]) {
     await input.press("Enter");
     const dialog = page.getByRole("dialog", { name: command, exact: true });
     await expect(dialog).toBeVisible();
-  await waitForDialogFocus(dialog);
+    await waitForDialogFocus(dialog);
     await expect(input).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expectReturn(page, dialog, opener);
   });
+}
+
+for (const [item, title, close] of [
+  ["Keyboard shortcuts", /^Keyboard Shortcuts$/, "Close dialog"],
+  ["Profile", /profile/i, "Close dialog"],
+  ["Data and backup", "Data Management", "Close data management"],
+] as const) {
+  for (const dismiss of ["Escape", "button"] as const) {
+    test(`${item} returns to the account menu and next Tab after ${dismiss}`, async ({ page }) => {
+      const opener = accountButton(page);
+      await rememberNextTab(page, opener);
+      await chooseAccount(page, item, { keyboard: true });
+      const dialog = page.getByRole("dialog", { name: title });
+      await expect(dialog).toBeVisible();
+      await waitForDialogFocus(dialog);
+      if (dismiss === "Escape") await page.keyboard.press("Escape");
+      else await dialog.getByRole("button", { name: close, exact: true }).press("Enter");
+      await expectReturn(page, dialog, opener);
+    });
+  }
 }
 
 test("question-mark shortcut returns to the actual focused link", async ({ page }) => {
@@ -92,53 +110,51 @@ test.use({ trace: "retain-on-failure" });
 test.describe("nested Cite Paper Escape", () => {
   test.use({ viewport: { width: 1363, height: 936 } });
 
-  for (const index of [0, 1]) {
-    test(`first Escape closes only Cite Paper and restores opener ${index + 1}`, async ({ page }) => {
-      test.setTimeout(120_000);
-      for (let attempt = 0; attempt < 16; attempt++) {
-        const pointer = attempt % 2 === 0;
-        const fast = attempt % 4 < 2;
-        await test.step(`attempt ${attempt + 1}: ${pointer ? "pointer" : "keyboard"}, ${fast ? "fast" : "focused"}`, async () => {
-          await gotoDemoView(page, "/papers/paper-0007");
-          const details = page.getByRole("dialog", { name: "Paper Details", exact: true });
+  test("first Escape closes only Cite paper and restores its opener", async ({ page }) => {
+    test.setTimeout(120_000);
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const pointer = attempt % 2 === 0;
+      const fast = attempt % 4 < 2;
+      await test.step(`attempt ${attempt + 1}: ${pointer ? "pointer" : "keyboard"}, ${fast ? "fast" : "focused"}`, async () => {
+        await gotoDemoView(page, "/papers/paper-0007");
+        const details = inspector(page);
+        await expect(details).toBeVisible();
+        const opener = details.getByRole("button", { name: "Cite paper", exact: true });
+        await rememberNextTab(page, opener);
+        if (pointer) await opener.click();
+        else await page.keyboard.press("Enter");
+        const cite = page.getByRole("dialog", { name: "Cite paper", exact: true });
+        if (!fast) {
+          await expect(cite).toBeVisible();
+          await waitForDialogFocus(cite);
+        } else {
+          // Confirm the layer has mounted, without intentionally waiting for autofocus.
+          await expect(cite).toBeAttached();
+        }
+        await page.keyboard.press("Escape");
+        try {
+          await expect(cite).toBeHidden();
           await expect(details).toBeVisible();
-          const opener = details.getByRole("button", { name: /cite|citation/i }).nth(index);
-          await rememberNextTab(page, opener);
-          if (pointer) await opener.click();
-          else await page.keyboard.press("Enter");
-          const cite = page.getByRole("dialog", { name: "Cite Paper", exact: true });
-          if (!fast) {
-            await expect(cite).toBeVisible();
-            await waitForDialogFocus(cite);
-          } else {
-            // Confirm the layer has mounted, without intentionally waiting for autofocus.
-            await expect(cite).toBeAttached();
-          }
-          await page.keyboard.press("Escape");
-          try {
-            await expect(cite).toBeHidden();
-            await expect(details).toBeVisible();
-            await expect(opener).toBeFocused();
-            await page.keyboard.press("Tab");
-            await expect(page.locator("[data-904-next-tab]")).toBeFocused();
-          } catch (error) {
-            const state = await page.evaluate(() => ({
-              path: location.pathname,
-              focus: document.activeElement?.getAttribute("aria-label")
-                ?? document.activeElement?.textContent?.trim().slice(0, 80),
-              dialogs: Array.from(document.querySelectorAll('[role="dialog"]'), el => ({
-                title: document.getElementById(el.getAttribute("aria-labelledby") ?? "")?.textContent,
-                state: el.getAttribute("data-state"),
-              })),
-              tooltips: document.querySelectorAll('[role="tooltip"]').length,
-            }));
-            console.error("904 first Escape failure", JSON.stringify({ opener: index + 1, attempt: attempt + 1, pointer, fast, ...state }));
-            throw error;
-          }
-        });
-      }
-    });
-  }
+          await expect(opener).toBeFocused();
+          await page.keyboard.press("Tab");
+          await expect(page.locator("[data-904-next-tab]")).toBeFocused();
+        } catch (error) {
+          const state = await page.evaluate(() => ({
+            path: location.pathname,
+            focus: document.activeElement?.getAttribute("aria-label")
+              ?? document.activeElement?.textContent?.trim().slice(0, 80),
+            dialogs: Array.from(document.querySelectorAll('[role="dialog"]'), el => ({
+              title: document.getElementById(el.getAttribute("aria-labelledby") ?? "")?.textContent,
+              state: el.getAttribute("data-state"),
+            })),
+            tooltips: document.querySelectorAll('[role="tooltip"]').length,
+          }));
+          console.error("904 first Escape failure", JSON.stringify({ attempt: attempt + 1, pointer, fast, ...state }));
+          throw error;
+        }
+      });
+    }
+  });
 });
 
 test("mobile Library Escape returns to Library and preserves the preceding Tab stop", async ({ page }) => {
@@ -158,29 +174,26 @@ test("mobile Library Escape returns to Library and preserves the preceding Tab s
   await expect(page.locator("[data-904-previous-tab]")).toBeFocused();
 });
 
-for (const index of [0, 1]) {
-  test(`Cite Paper returns focus to opener ${index + 1}`, async ({ page }) => {
-    await gotoDemoView(page, "/papers/paper-0007");
-    // Scoped to the drawer: a paper card behind it has "citations" in its title.
-    const opener = page.getByRole("dialog", { name: "Paper Details" }).getByRole("button", { name: /cite|citation/i }).nth(index);
-    await rememberNextTab(page, opener);
-    await page.keyboard.press("Enter");
-    const dialog = page.getByRole("dialog", { name: "Cite Paper" });
-    await expect(dialog).toBeVisible();
+test("Cite paper returns focus to its opener", async ({ page }) => {
+  await gotoDemoView(page, "/papers/paper-0007");
+  const opener = page.getByRole("button", { name: "Cite paper", exact: true });
+  await rememberNextTab(page, opener);
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Cite paper" });
+  await expect(dialog).toBeVisible();
   await waitForDialogFocus(dialog);
-    await dialog.getByRole("button", { name: "Close dialog" }).press("Enter");
-    await expectReturn(page, dialog, opener);
-  });
-}
+  await dialog.getByRole("button", { name: "Close dialog" }).press("Enter");
+  await expectReturn(page, dialog, opener);
+});
 
 test("Escape dismisses Keyboard Shortcuts before the underlying profile", async ({ page }) => {
-  const opener = page.getByRole("button", { name: "User profile", exact: true }).first();
-  await opener.press("Enter");
+  const opener = accountButton(page);
+  await chooseAccount(page, "Profile", { keyboard: true });
   const profile = page.getByRole("dialog", { name: /profile/i });
   await expect(profile).toBeVisible();
   await waitForDialogFocus(profile);
 
-  const profileClose = profile.getByRole("button", { name: "Close profile" });
+  const profileClose = profile.getByRole("button", { name: "Close dialog" });
   await profileClose.focus();
   await page.keyboard.press("Shift+?");
   const shortcuts = page.getByRole("dialog", { name: "Keyboard Shortcuts" });
@@ -196,16 +209,17 @@ test("Escape dismisses Keyboard Shortcuts before the underlying profile", async 
   await expect(opener).toBeFocused();
 });
 
-for (const dismiss of ["Escape", "Close details", "Back to papers"] as const) {
-  test(`Paper Details restores the card and next Tab after ${dismiss}`, async ({ page }) => {
+for (const dismiss of ["Escape", "Close", "Back to papers"] as const) {
+  test(`An open paper returns focus to its row and tab order after ${dismiss}`, async ({ page }) => {
     await page.setViewportSize(dismiss === "Back to papers"
       ? { width: 390, height: 844 }
       : { width: 1363, height: 936 });
     await gotoDemoView(page, "/papers");
     const opener = page.getByRole("button", { name: /^Open paper: ReAct:/ });
-    const dialog = page.getByRole("dialog", { name: "Paper Details", exact: true });
+    const dialog = inspector(page);
     await expect(opener).toBeVisible();
-    await rememberNextTab(page, opener);
+    // The list is one tab stop and the last on the page, so its neighbour is behind it.
+    await rememberNextTab(page, opener, "Shift+Tab");
     await opener.press("Enter");
     await expect(dialog).toBeVisible();
     await waitForDialogFocus(dialog);
@@ -219,6 +233,6 @@ for (const dismiss of ["Escape", "Close details", "Back to papers"] as const) {
     }
     if (dismiss === "Escape") await page.keyboard.press("Escape");
     else await dialog.getByRole("button", { name: dismiss, exact: true }).press("Enter");
-    await expectReturn(page, dialog, opener);
+    await expectReturn(page, dialog, opener, "Shift+Tab");
   });
 }

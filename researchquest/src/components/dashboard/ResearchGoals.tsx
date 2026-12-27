@@ -161,7 +161,7 @@ export default function ResearchGoals({ owner }: { owner: string }) {
       <FormDialog isOpen={editor !== null} onClose={() => setEditor(null)}
         title={editor?.id ? "Edit research goal" : "Add research goal"}
         description="Track a manual target or link it to research activity."
-        submitText="Save goal" isLoading={goals.busy} fitVisibleViewport
+        submitText="Save goal" isLoading={goals.busy}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           (opener.current?.isConnected ? opener.current : addButton.current)?.focus({ preventScroll: true });

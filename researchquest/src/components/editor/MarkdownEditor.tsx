@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { useAppStore } from "../../store/appStore";
 import { CitationPicker } from "./CitationPicker";
 import { TopicReturn } from "../topics/TopicReturn";
+import { Section } from "../ui/Section";
 import { TopicSelector } from "../topics/TopicSelector";
 import { NOTE_BODY_MAX_LENGTH } from "../../hooks/useNotes";
 import { persistedNoteTitle } from "../../utils/text";
@@ -28,7 +29,7 @@ import { ConflictNotice, DraftNotice } from "./sub-components/EditorNotices";
 import { EditorFooter } from "./sub-components/EditorFooter";
 import { LinkDialog } from "./sub-components/LinkDialog";
 import EditorContent from "./sub-components/EditorContent";
-import { useUnsavedForm } from "../../lib/unsavedText";
+import { useUnsavedForm } from "../../lib/openForms";
 import { LinkedPapers } from "./sub-components/LinkedPapers";
 import { jumpToLine } from "./sub-components/SectionLinks";
 import { NoteReadView } from "./sub-components/NoteReadView";
@@ -96,7 +97,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   const isWaiting = useIsNoteWaiting(selectedNote?.id);
   const displayedSaveState: DisplaySaveState = clash ? "conflict" : isOverLimit ? "too-long" : isWaiting ? "waiting" : saveState === "error" ? "error" : isDirty ? "pending" : saveState;
 
-  useUnsavedForm(isDirty && !clash ? { label: "note", save: async () => saveNoteRef.current(), autosaves: true } : null);
+  useUnsavedForm(isDirty && !clash ? { label: "note", save: async () => { await saveNoteRef.current(); return true; }, autosaves: true } : null);
 
   // Auto-save on a note-id key, not selectedNote object identity. Skips clean
   // drafts; the unmount flush below covers in-app note switches (the view
@@ -204,7 +205,9 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
       />
 
        <div className="border-b border-border-subtle bg-bg-surface px-4 py-3 sm:px-6 sm:py-4">
-        <TopicSelector entityId={selectedNote.id} entityType="note" />
+        <Section title="Topics">
+          <TopicSelector entityId={selectedNote.id} entityType="note" />
+        </Section>
         <LinkedPapers ids={selectedNote.linked_entity_ids} onRemove={(id) => void removePaperLink(id)} />
       </div>
 

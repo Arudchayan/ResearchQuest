@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { parseDateInput, todayKey } from "../utils/time";
 import { useAppStore } from "../store/appStore";
 import { completionActionDay, useTodayPlanStore } from "../store/todayPlanStore";
-import { useEntityCrud, awardXPAndNotify, type AppStoreState } from "./useEntityCrud";
+import { useEntityCrud, awardXPQuietly, type AppStoreState } from "./useEntityCrud";
 import { validTaskSubtasks } from "../utils/taskSubtasks";
 import { sortTasksByDueDate } from "../utils/taskOrder";
 import { TASKS } from "../lib/rowTables";
@@ -131,7 +131,7 @@ export function useTasks(userId: string | undefined) {
       if (payload.completed && !snapshot?.completed) {
         // The id lets a view replace this toast (Today adds Undo to it).
         toast.success("Task completed! 🎉", { id: completionToastId(snapshot?.id) });
-        awardXPAndNotify(uid, XP_REWARDS.COMPLETE_TASK, "complete_task");
+        awardXPQuietly(uid, XP_REWARDS.COMPLETE_TASK, "complete_task");
       }
     },
     onError: (op, _err, setError) => {

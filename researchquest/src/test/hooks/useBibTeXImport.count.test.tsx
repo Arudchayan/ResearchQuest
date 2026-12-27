@@ -23,7 +23,6 @@ vi.mock("../../utils/gamification", () => ({
     streak: 1,
     achievementsEarned: [],
   }),
-  notifyGamificationResult: vi.fn(),
   XP_REWARDS: {
     CREATE_PAPER: 10,
     UPDATE_PAPER_STATUS: 5,

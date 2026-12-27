@@ -2,33 +2,18 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ManualEntryTab } from "../../components/entities/AddPaperTabs/ManualEntryTab";
+import type { ManualEntry } from "../../components/entities/AddPaperTabs/useManualEntry";
 import { AddPaperView } from "../../components/entities/AddPaperView";
 import { useAppStore } from "../../store/appStore";
 import { TooltipProvider } from "../../components/ui/tooltip";
 
-function renderTab(errors: any = {}) {
+const draft = { title: "", authors: "", doi: "", url: "", type: "", year: "", venue: "", abstract: "" };
+
+function renderTab(entry: Partial<ManualEntry> = {}) {
   return render(
     <ManualEntryTab
-      manualTitle=""
-      setManualTitle={vi.fn()}
-      manualAuthors=""
-      setManualAuthors={vi.fn()}
-      manualDoi=""
-      setManualDoi={vi.fn()}
-      manualUrl=""
-      setManualUrl={vi.fn()}
-      manualYear=""
-      setManualYear={vi.fn()}
-      manualVenue=""
-      setManualVenue={vi.fn()}
-      manualType=""
-      setManualType={vi.fn()}
-      manualAbstract=""
-      setManualAbstract={vi.fn()}
-      onAdd={vi.fn()}
-      loading={false}
-      errors={errors}
-      clearFieldError={vi.fn()}
+      entry={{ draft, set: vi.fn(), errors: {}, clearErrors: vi.fn(), saving: false, match: null, submit: vi.fn(), ...entry }}
+      onOpenExisting={vi.fn()}
     />,
   );
 }
@@ -54,17 +39,17 @@ function renderView(overrides: {
 }
 
 async function goManual() {
-  await userEvent.click(screen.getByRole("tab", { name: "Manual Entry" }));
+  await userEvent.click(screen.getByRole("tab", { name: "By hand" }));
 }
 
 async function fillTitle(title: string) {
-  await userEvent.type(screen.getByPlaceholderText(/enter paper title/i), title);
+  await userEvent.type(screen.getByLabelText(/^title/i), title);
 }
 
 describe("ManualEntryTab presentational", () => {
   it("enforces UI character bounds on every field", () => {
     renderTab();
-    expect(screen.getByPlaceholderText(/enter paper title/i)).toHaveAttribute(
+    expect(screen.getByLabelText(/^title/i)).toHaveAttribute(
       "maxLength",
       "255",
     );
@@ -72,7 +57,7 @@ describe("ManualEntryTab presentational", () => {
       screen.getByPlaceholderText(/Doe, John; Smith, Jane/i),
     ).toHaveAttribute("maxLength", "255");
     expect(
-      screen.getByPlaceholderText(/10\.1038\/nature12373/i),
+      screen.getByLabelText(/^doi/i),
     ).toHaveAttribute("maxLength", "500");
     expect(
       screen.getByPlaceholderText(/https:\/\/example\.com\/paper/i),
@@ -82,23 +67,20 @@ describe("ManualEntryTab presentational", () => {
     expect(screen.getByLabelText("Abstract")).toHaveAttribute("maxLength", "5000");
   });
 
-  it("renders aria-live character counters", () => {
-    renderTab();
-    const counters = screen.getAllByText(/^\d+\/(255|500)$/);
-    expect(counters.length).toBeGreaterThanOrEqual(4);
-    for (const counter of counters) {
-      expect(counter).toHaveAttribute("aria-live", "polite");
-    }
+  it("says how much room is left only when a field is nearly full", () => {
+    const { unmount } = renderTab({ draft: { ...draft, title: "x".repeat(200) } });
+    expect(screen.queryByText(/characters/)).not.toBeInTheDocument();
+    unmount();
+    renderTab({ draft: { ...draft, title: "x".repeat(240) } });
+    expect(screen.getByLabelText(/^title/i)).toHaveAccessibleDescription("240 of 255 characters");
   });
 
   it("marks invalid fields with aria-invalid and describedby errors", () => {
-    renderTab({ title: "Title is required", doi: "Bad DOI", year: "Bad year" });
-    const title = screen.getByPlaceholderText(/enter paper title/i);
+    renderTab({ errors: { title: "Title is required", doi: "Bad DOI", year: "Bad year" } });
+    const title = screen.getByLabelText(/^title/i);
     expect(title).toHaveAttribute("aria-invalid", "true");
-    expect(title.getAttribute("aria-describedby")).toContain(
-      "manual-title-error",
-    );
-    expect(screen.getByText("Title is required")).toBeInTheDocument();
+    expect(title).toHaveAccessibleDescription("Title is required");
+    expect(title).toHaveFocus();
     expect(screen.getByText("Bad DOI")).toBeInTheDocument();
     expect(screen.getByLabelText("Publication year")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByText("Bad year")).toBeInTheDocument();
@@ -116,7 +98,7 @@ describe("Manual entry validation (AddPaperView)", () => {
     await goManual();
     await fillTitle("Junk DOI Paper");
     await userEvent.type(
-      screen.getByPlaceholderText(/10\.1038\/nature12373/i),
+      screen.getByLabelText(/^doi/i),
       "not-a-doi",
     );
     await userEvent.click(screen.getByRole("button", { name: /add paper/i }));
@@ -136,7 +118,7 @@ describe("Manual entry validation (AddPaperView)", () => {
     await goManual();
     await fillTitle("Trailing Punct Paper");
     await userEvent.type(
-      screen.getByPlaceholderText(/10\.1038\/nature12373/i),
+      screen.getByLabelText(/^doi/i),
       "10.1234/abc.",
     );
     await userEvent.click(screen.getByRole("button", { name: /add paper/i }));
@@ -228,7 +210,7 @@ describe("Manual entry validation (AddPaperView)", () => {
       expect(screen.getByText("Title is required")).toBeInTheDocument();
     });
     await userEvent.type(
-      screen.getByPlaceholderText(/enter paper title/i),
+      screen.getByLabelText(/^title/i),
       "Now titled",
     );
     await waitFor(() => {

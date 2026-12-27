@@ -43,7 +43,7 @@ describe("RightSidebar Upcoming focus", () => {
     document.body.appendChild(main);
     render(<TooltipProvider><RightSidebar /></TooltipProvider>);
 
-    fireEvent.click(screen.getByRole("button", { name: "Open task: Draft methods section" }));
+    fireEvent.click(screen.getByRole("button", { name: /Open task: Draft methods section/ }));
 
     expect(window.location.pathname).toBe("/tasks/task-due");
     expect(useAppStore.getState().currentView).toBe("tasks");
@@ -55,6 +55,6 @@ describe("RightSidebar Upcoming focus", () => {
   it("keeps the empty guidance when nothing is due", () => {
     useAppStore.setState({ tasks: [] as never });
     render(<TooltipProvider><RightSidebar /></TooltipProvider>);
-    expect(screen.getByText(/No deadlines on the horizon/)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing due in the next seven days/)).toBeInTheDocument();
   });
 });

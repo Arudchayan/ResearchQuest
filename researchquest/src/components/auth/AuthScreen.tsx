@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Eye, EyeOff, FlaskConical } from "lucide-react";
-import { DEMO_DATA_BADGE_LABEL, demoEntryPath } from "../../lib/demoEntry";
+import { Eye, EyeOff } from "lucide-react";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import { Mark } from "../ui/Mark";
+import { demoEntryPath } from "../../lib/demoEntry";
 import { enableDemoModeAndReload, supabase } from "../../lib/supabase";
 import { recoveryReturnLabel } from "../../lib/recoveryReturn";
 import {
@@ -155,81 +159,48 @@ export function AuthScreen() {
   const demoPath = demoEntryPath(new URL(window.location.href));
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-bg-base transition-colors">
-      <div className="w-full max-w-md p-8 bg-bg-elevated border border-border-subtle rounded-md shadow-lg relative overflow-hidden">
-        <div className="absolute top-0 left-0 right-0 h-1 bg-primary-500" />
+    <main className="h-screen-dynamic overflow-y-auto bg-bg-base px-6 pb-8 pt-[12vh]">
+      <div className="mx-auto max-w-[22rem]">
+        <Mark className="size-10" />
+        <h1 className="mt-4 font-serif text-record font-semibold">ResearchQuest</h1>
+        <p className="mt-1 text-text-secondary">Test your ideas against what you have read.</p>
 
-        <header className="text-center mb-8">
-          <div className="w-16 h-16 bg-bg-surface border border-border-subtle rounded-md mx-auto mb-4 flex items-center justify-center text-text-primary font-serif font-bold text-2xl shadow-sm">
-            RQ
-          </div>
-          <h1 className="font-serif text-title font-bold text-text-primary">
-            ResearchQuest
-          </h1>
-          <p className="text-small text-text-secondary mt-2 tracking-widest uppercase">
-            Scholar Access
-          </p>
-          <p className="text-small text-text-secondary mt-3">
-            Four sample topics. Papers, notes, and Focus Studio to explore.
-          </p>
-          <p className="text-caption text-text-tertiary mt-2">
-            Demo workspace is sample data on this device. Sign in only if you
-            already have a live ResearchQuest account.
-          </p>
-        </header>
+        {/*
+          Real link + data-rq-demo-entry: first click works even if React
+          handlers are late. The capture script in public/demo-entry.js arms
+          demo mode, then the browser navigates to the sample topic.
+        */}
+        <Button asChild className="mt-6 min-h-11 w-full text-body">
+          <a
+            href={demoPath}
+            data-rq-demo-entry
+            onClick={(event) => {
+              event.preventDefault();
+              enableDemoModeAndReload(demoPath);
+            }}
+            aria-disabled={isBusy || undefined}
+          >
+            Use demo workspace
+          </a>
+        </Button>
+        <p className="mt-2 text-caption text-text-secondary">
+          Sample papers, notes and ideas, kept on this device. No account needed.
+        </p>
 
-        <form onSubmit={handleAuth} className="space-y-4" noValidate>
-          <div className="space-y-3">
-            {/*
-              Real link + data-rq-demo-entry: first click works even if React
-              handlers are late — index.html capture script arms demo mode,
-              then the browser navigates to the seeded topic.
-            */}
-            <a
-              href={demoPath}
-              data-rq-demo-entry
-              onClick={(event) => {
-                event.preventDefault();
-                enableDemoModeAndReload(demoPath);
-              }}
-              aria-disabled={isBusy || undefined}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-black text-white rounded-sm hover:opacity-90 transition-opacity font-medium"
-            >
-              <FlaskConical className="w-4 h-4" aria-hidden="true" />
-              Use demo workspace
-            </a>
-            <p className="mt-2 text-center text-caption text-text-tertiary">
-              {/* Intent: badges label the demo entry option and render pre-auth by design. */}
-              <span className="mr-1.5 rounded-full border border-border-moderate bg-bg-elevated px-2 py-0.5 font-medium text-text-secondary">
-                {DEMO_DATA_BADGE_LABEL}
-              </span>
-              Seeded samples on this device — no account needed.
-            </p>
-
-            <div className="flex items-center gap-3 text-small text-text-tertiary font-serif italic py-2">
-              <span
-                className="h-px flex-1 bg-border-subtle"
-                aria-hidden="true"
-              />
-              <span>or use email</span>
-              <span
-                className="h-px flex-1 bg-border-subtle"
-                aria-hidden="true"
-              />
-            </div>
-          </div>
-
+        <form
+          onSubmit={handleAuth}
+          aria-labelledby="sign-in-heading"
+          className="mt-8 space-y-4 border-t border-border-subtle pt-6"
+          noValidate
+        >
+          <h2 id="sign-in-heading" className="font-semibold">Sign in to your account</h2>
           <div>
-            <label
-              htmlFor="auth-email"
-              className="block text-small font-medium text-text-primary mb-1.5 uppercase tracking-wide"
-            >
-              Email
-            </label>
-            <input
+            <Label htmlFor="auth-email" className="mb-1 block">Email</Label>
+            <Input
               ref={emailRef}
               id="auth-email"
               type="email"
+              autoComplete="username"
               value={email}
               onChange={handleEmailChange}
               onBlur={handleEmailBlur}
@@ -238,32 +209,22 @@ export function AuthScreen() {
               disabled={isBusy}
               aria-describedby={emailError ? emailErrorId : undefined}
               aria-invalid={emailError ? true : undefined}
-              className="w-full px-4 py-2 bg-bg-base border border-border-moderate rounded-sm text-text-primary focus:outline-hidden focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-shadow disabled:opacity-50"
-              placeholder="scholar@university.edu"
             />
             {emailError && (
-              <p
-                id={emailErrorId}
-                role="alert"
-                className="mt-1 text-caption text-warning"
-              >
+              <p id={emailErrorId} role="alert" className="mt-1 text-caption text-destructive">
                 {emailError}
               </p>
             )}
           </div>
 
           <div>
-            <label
-              htmlFor="auth-password"
-              className="block text-small font-medium text-text-primary mb-1.5 uppercase tracking-wide"
-            >
-              Password
-            </label>
+            <Label htmlFor="auth-password" className="mb-1 block">Password</Label>
             <div className="relative">
-              <input
+              <Input
                 ref={passwordRef}
                 id="auth-password"
                 type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
                 value={password}
                 onChange={handlePasswordChange}
                 required
@@ -271,53 +232,23 @@ export function AuthScreen() {
                 disabled={isBusy}
                 aria-describedby={passwordError ? passwordErrorId : undefined}
                 aria-invalid={passwordError ? true : undefined}
-                className="w-full px-4 py-2 bg-bg-base border border-border-moderate rounded-sm text-text-primary focus:outline-hidden focus:ring-1 focus:ring-primary-500 focus:border-primary-500 transition-shadow pr-10 disabled:opacity-50"
-                placeholder={"\u2022".repeat(8)}
+                className="pr-11"
               />
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="icon"
                 onClick={() => setShowPassword(!showPassword)}
                 disabled={isBusy}
-                className="absolute right-3 top-1/2 -translate-y-1/2 min-h-6 min-w-6 flex items-center justify-center text-text-tertiary hover:text-text-primary transition-colors disabled:opacity-50"
+                className="absolute right-0 top-1/2 -translate-y-1/2"
+                type="button"
                 aria-label={showPassword ? "Hide password" : "Show password"}
               >
-                {showPassword ? (
-                  <EyeOff aria-hidden="true" className="w-5 h-5" />
-                ) : (
-                  <Eye aria-hidden="true" className="w-5 h-5" />
-                )}
-              </button>
+                {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+              </Button>
             </div>
             {passwordError && (
-              <p
-                id={passwordErrorId}
-                role="alert"
-                className="mt-1 text-caption text-warning"
-              >
+              <p id={passwordErrorId} role="alert" className="mt-1 text-caption text-destructive">
                 {passwordError}
-              </p>
-            )}
-            <a
-              href="https://lp.arudchayan.com/login/?mode=recover"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-describedby={
-                returnLabel
-                  ? "shared-account-recovery recovery-return"
-                  : "shared-account-recovery"
-              }
-              className="mt-2 inline-block text-caption text-text-secondary hover:text-text-primary underline decoration-border-strong underline-offset-2 font-medium"
-            >
-              Recover access
-            </a>
-            <p id="shared-account-recovery" className="mt-1 text-caption text-text-tertiary">
-              Reset your password on Learning Atlas, then return here. Your email
-              and password work on both sites.
-            </p>
-            {returnLabel && (
-              <p id="recovery-return" className="mt-1 text-caption text-text-tertiary">
-                Recovery opens in a new tab. Keep this tab open, then sign in
-                here to continue to {returnLabel}.
               </p>
             )}
           </div>
@@ -327,47 +258,53 @@ export function AuthScreen() {
               role="alert"
               aria-live="polite"
               id={messageId}
-              className={`p-3 rounded-sm text-small font-medium border ${
+              className={`rounded-control px-3 py-2 text-small ${
                 message.type === "error"
-                  ? "bg-warning-bg text-warning border-warning"
-                  : "bg-success-bg text-success border-success"
+                  ? "bg-destructive-bg text-destructive"
+                  : "bg-success-bg text-success"
               }`}
             >
               {message.text}
               {errorKind === "offline" && (
-                <button
-                  type="submit"
-                  disabled={isBusy}
-                  className="mt-2 block underline underline-offset-2 font-medium disabled:opacity-50"
-                >
+                <Button type="submit" variant="link" disabled={isBusy} className="flex text-inherit">
                   Retry connection
-                </button>
+                </Button>
               )}
               {isWaiting && (
-                <span className="mt-1 block font-normal">
-                  You can try again in {waitSeconds}s.
-                </span>
+                <span className="mt-1 block">You can try again in {waitSeconds}s.</span>
               )}
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={isBusy || isWaiting}
-            className="w-full px-4 py-2 border border-border-moderate bg-transparent text-text-secondary rounded-sm hover:bg-bg-elevated hover:text-text-primary transition-colors font-medium disabled:opacity-50 flex items-center justify-center gap-2"
-          >
-            {loading ? (
-              <>
-                <span
-                  className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin"
-                  aria-hidden="true"
-                />
-                {"Signing in\u2026"}
-              </>
-            ) : (
-              "Sign In"
+          <Button type="submit" variant="outline" disabled={isBusy || isWaiting} className="w-full">
+            {loading ? "Signing in\u2026" : "Sign in"}
+          </Button>
+
+          <div className="text-caption text-text-secondary">
+            <a
+              href="https://lp.arudchayan.com/login/?mode=recover"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-describedby={
+                returnLabel
+                  ? "shared-account-recovery recovery-return"
+                  : "shared-account-recovery"
+              }
+              className="inline-block py-1 font-semibold text-primary-500 underline underline-offset-2 hover:text-primary-600"
+            >
+              Recover access
+            </a>
+            <p id="shared-account-recovery">
+              Reset your password on Learning Atlas, then return here. Your email
+              and password work on both sites.
+            </p>
+            {returnLabel && (
+              <p id="recovery-return" className="mt-1">
+                Recovery opens in a new tab. Keep this tab open, then sign in
+                here to continue to {returnLabel}.
+              </p>
             )}
-          </button>
+          </div>
         </form>
       </div>
     </main>

@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, CalendarClock, CheckCheck } from "lucide-react";
+import { ArchiveRestore, CalendarClock, CheckCheck } from "lucide-react";
 import type { Idea } from "../../types/database";
 import { highlightMatch } from "../../utils/highlight";
 import { Badge } from "../ui/Badge";
@@ -69,7 +69,6 @@ export function IdeaArchivedList({
       </p>
       {ideas.length === 0 ? (
         <EmptyState
-          icon={<Archive />}
           title={searchQuery ? "No archived matches" : "No archived ideas"}
           description={
             searchQuery

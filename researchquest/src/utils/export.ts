@@ -4,13 +4,12 @@ import { summarizeBackup } from "./backupHealth";
 import { backupDigest } from "./backupIntegrity";
 import { beginBackup, recordBackupDownload } from "../store/backupStore";
 import { readCompleteBackupSnapshot, readBackupGoals, readOwnedRows, readUnverifiedWorkspaceBackup } from "./backupRows";
-import { DEMO_USER_ID } from "../lib/demoData";
+import { demo, DEMO_USER_ID } from "../lib/demo";
 import { taskSubtasks } from "./taskSubtasks";
 import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest, ResearchGoal } from "../types/database";
 import { displayAuthors } from "./authorName";
 import { PAPER_WORK_TYPE_LABELS, normalizePaperWorkType } from "./paperWorkType";
 import { isDemoMode } from "../lib/supabase";
-import { readDemoProjectBackupPair } from "../lib/demoSupabase";
 import { logger } from "./logger";
 import { deriveTitleFromMarkdown } from "./text";
 import { formatDueDate } from "./time";
@@ -176,7 +175,7 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
   const topicIds = new Set(input.topics.map(({ id }) => id));
   const unverified = includeResearchGoals && researchGoals === null;
   const demoPair = completeWorkspace && !omitProfile && userId === DEMO_USER_ID && isDemoMode
-    ? readDemoProjectBackupPair() : null;
+    ? demo().readDemoProjectBackupPair() : null;
   const health = await downloadBackup({
     ...entityPayload,
     ...(demoPair ? { researchProjects: demoPair.researchProjects, researchMilestones: demoPair.researchMilestones } : {}),

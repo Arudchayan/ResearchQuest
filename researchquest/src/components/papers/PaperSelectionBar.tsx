@@ -1,11 +1,15 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { CollectionExportMenu, type PaperExportFormat, type PaperExportScope } from "../ui/CollectionExportMenu";
-import { Button } from "../ui/button";
+
 import type { PaperUpdateOptions } from "../../hooks/usePapers";
-import type { CitationStyle } from "../../utils/citation";
 import type { Paper, ReadingStatus } from "../../types/database";
+import type { CitationStyle } from "../../utils/citation";
 import { logger } from "../../utils/logger";
+import type { PaperExportFormat } from "../../utils/paperExport";
+import { READING_STATUSES, readingStatusText } from "../../utils/readingStatus";
+import { Button } from "../ui/button";
+import { CollectionExportMenu, type PaperExportScope } from "../ui/CollectionExportMenu";
+import { Select } from "../ui/input";
 
 interface PaperSelectionBarProps {
   /** Every picked paper, including any the search or filters hide. */
@@ -23,16 +27,13 @@ interface Report {
   results: { id: string; title: string; outcome: Outcome }[];
 }
 
+const OUTCOME = { changed: "Changed", unchanged: "Already set", failed: "Failed" } satisfies Record<Outcome, string>;
+
 /** Writes in flight at once, so a large selection is not one burst. */
 const BATCH = 5;
 
-export function PaperSelectionBar({
-  selected,
-  shown,
-  onSelectionChange,
-  onExport,
-  onUpdate,
-}: PaperSelectionBarProps) {
+/** What can be done to the picked papers. The last row of the list's column, so nothing is covered. */
+export function PaperSelectionBar({ selected, shown, onSelectionChange, onExport, onUpdate }: PaperSelectionBarProps) {
   const [status, setStatus] = useState<ReadingStatus | "">("");
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
@@ -40,9 +41,6 @@ export function PaperSelectionBar({
   const shownIds = new Set(shown.map((paper) => paper.id));
   const selectedIds = new Set(selected.map((paper) => paper.id));
   const hidden = selected.filter((paper) => !shownIds.has(paper.id)).length;
-  const failed = report?.results.filter((result) => result.outcome === "failed") ?? [];
-  const tally = (outcome: Outcome) =>
-    report?.results.filter((result) => result.outcome === outcome).length ?? 0;
 
   const change = async (to: ReadingStatus, targets: Paper[]) => {
     setBusy(true);
@@ -76,38 +74,20 @@ export function PaperSelectionBar({
 
     const changed = results.filter((result) => result.outcome === "changed").length;
     const lost = results.filter((result) => result.outcome === "failed").length;
-    if (lost) toast.error(`${lost} of ${targets.length} could not be marked as ${to}`);
-    else toast.success(`${changed} ${changed === 1 ? "paper" : "papers"} marked as ${to}`);
+    const name = `“${readingStatusText(to)}”`;
+    if (lost) toast.error(`${lost} of ${targets.length} could not be marked as ${name}`);
+    else toast.success(`${changed} ${changed === 1 ? "paper" : "papers"} marked as ${name}`);
   };
-
-  const apply = () => {
-    if (!status) return;
-    setReport(null);
-    void change(status, selected);
-  };
-
-  const retry = () => {
-    const ids = new Set(failed.map((result) => result.id));
-    void change(report!.status, selected.filter((paper) => ids.has(paper.id)));
-  };
-  // Only what is still picked (and still in the library) can be submitted.
-  const retryable = failed.filter((result) => selectedIds.has(result.id)).length;
 
   return (
-    <div
-      role="region"
-      aria-label="Selected papers"
-      // Below `lg` the whole page scrolls, so the actions stay at the thumb instead.
-      className="shrink-0 border-b border-border-subtle bg-bg-surface px-3 py-2 sm:px-6 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[calc(3rem+1px+env(safe-area-inset-bottom))] max-lg:z-40 max-lg:max-h-[50vh] max-lg:overflow-y-auto max-lg:border-t max-lg:shadow-lg"
-    >
+    <div role="region" aria-label="Selected papers" className="gutter shrink-0 border-t border-border-moderate bg-bg-elevated py-2">
       <div className="flex flex-wrap items-center gap-2">
-        <p role="status" className="mr-auto text-small font-semibold text-text-primary">
-          {selected.length} selected{hidden > 0 && ` (${hidden} hidden by search or filters)`}
+        <p role="status" className="mr-auto font-semibold">
+          {selected.length} selected{hidden > 0 && <span className="font-normal text-text-secondary"> ({hidden} hidden by search or filters)</span>}
         </p>
         <Button
           type="button"
           variant="ghost"
-          size="sm"
           disabled={busy || shown.every((paper) => selectedIds.has(paper.id))}
           onClick={() => onSelectionChange(new Set([...selectedIds, ...shownIds]))}
         >
@@ -116,7 +96,6 @@ export function PaperSelectionBar({
         <Button
           type="button"
           variant="ghost"
-          size="sm"
           disabled={busy || selected.length === 0}
           onClick={() => {
             setReport(null);
@@ -125,56 +104,71 @@ export function PaperSelectionBar({
         >
           Clear selection
         </Button>
-        <div className="flex items-center gap-2">
-          <select
-            aria-label="New reading status"
-            value={status}
-            onChange={(event) => setStatus(event.target.value as ReadingStatus | "")}
-            className="min-h-11 cursor-pointer max-sm:w-28 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus md:min-h-0"
-          >
-            <option value="">Set status…</option>
-            <option value="To Read">To Read</option>
-            <option value="Reading">Reading</option>
-            <option value="Read">Read</option>
-          </select>
-          <Button type="button" variant="outline" disabled={busy || !status || selected.length === 0} onClick={apply}>
-            {busy ? "Applying…" : "Apply"}
-          </Button>
-        </div>
+        <Select aria-label="New reading status" value={status} onChange={(event) => setStatus(event.target.value as ReadingStatus | "")} className="w-32">
+          <option value="">Set status</option>
+          {READING_STATUSES.map((value) => <option key={value} value={value}>{readingStatusText(value)}</option>)}
+        </Select>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy || !status || selected.length === 0}
+          onClick={() => {
+            if (!status) return;
+            setReport(null);
+            void change(status, selected);
+          }}
+        >
+          {busy ? "Applying…" : "Apply"}
+        </Button>
         <CollectionExportMenu papers={{ selectedCount: selected.length }} onExport={onExport} />
       </div>
-
       {report && (
-        <div className="mt-2 border-t border-border-subtle pt-2 text-small">
-          <div className="flex flex-wrap items-center gap-2">
-            <p role="status" className="mr-auto text-text-primary">
-              {report.status}: {tally("changed")} changed, {tally("unchanged")} already set, {failed.length} failed
-            </p>
-            {failed.length > 0 && (
-              <Button type="button" size="sm" disabled={busy || retryable === 0} onClick={retry}>
-                Retry {retryable} failed
-              </Button>
-            )}
-            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setReport(null)}>
-              Dismiss results
-            </Button>
-          </div>
-          <ul
-            aria-label="Status change results"
-            tabIndex={0}
-            className="max-h-24 overflow-y-auto rounded-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
-          >
-            {[...failed, ...report.results.filter((result) => result.outcome !== "failed")].map((result) => (
-              <li key={result.id} className="flex gap-2 py-0.5">
-                <span className={result.outcome === "failed" ? "shrink-0 font-semibold text-destructive" : "shrink-0 text-text-secondary"}>
-                  {result.outcome === "failed" ? "Failed" : result.outcome === "changed" ? "Changed" : "Already set"}
-                </span>
-                <span className="min-w-0 truncate text-text-primary">{result.title}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <StatusReport
+          report={report}
+          busy={busy}
+          // Only what is still picked, and still in the library, can be submitted.
+          onRetry={(ids) => void change(report.status, selected.filter((paper) => ids.has(paper.id)))}
+          retryable={selectedIds}
+          onDismiss={() => setReport(null)}
+        />
       )}
+    </div>
+  );
+}
+
+function StatusReport({ report, busy, retryable, onRetry, onDismiss }: {
+  report: Report;
+  busy: boolean;
+  retryable: ReadonlySet<string>;
+  onRetry: (ids: ReadonlySet<string>) => void;
+  onDismiss: () => void;
+}) {
+  const having = (outcome: Outcome) => report.results.filter((result) => result.outcome === outcome);
+  const failed = having("failed");
+  const again = failed.filter((result) => retryable.has(result.id));
+  return (
+    <div className="mt-2 border-t border-border-subtle pt-2 text-small">
+      <div className="flex flex-wrap items-center gap-2">
+        <p role="status" className="mr-auto">
+          {readingStatusText(report.status)}: {having("changed").length} changed, {having("unchanged").length} already set, {failed.length} failed
+        </p>
+        {failed.length > 0 && (
+          <Button type="button" size="sm" disabled={busy || again.length === 0} onClick={() => onRetry(new Set(again.map((result) => result.id)))}>
+            Retry {again.length} failed
+          </Button>
+        )}
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onDismiss}>Dismiss results</Button>
+      </div>
+      <ul aria-label="Status change results" tabIndex={0} className="max-h-24 overflow-y-auto">
+        {[...failed, ...report.results.filter((result) => result.outcome !== "failed")].map((result) => (
+          <li key={result.id} className="flex gap-2 py-0.5">
+            <span className={result.outcome === "failed" ? "shrink-0 font-semibold text-destructive" : "shrink-0 text-text-secondary"}>
+              {OUTCOME[result.outcome]}
+            </span>
+            <span className="min-w-0 truncate">{result.title}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

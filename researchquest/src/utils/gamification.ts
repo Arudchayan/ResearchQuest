@@ -1,6 +1,5 @@
 import { logger } from "./logger";
 import { supabase } from "../lib/supabase";
-import { toast } from "sonner";
 import { useAppStore } from "../store/appStore";
 import { useGamificationStore } from "../store/gamificationStore";
 import { todayKey } from "./time";
@@ -13,7 +12,7 @@ export const XP_REWARDS = {
   CREATE_NOTE: 10,
   // UPDATE_NOTE is 0 by design: note saves are high-frequency, so crediting
   // them farms XP. The award_xp RPC hard-codes 0 for update_note; this
-  // constant only mirrors the server policy so toasts stay honest.
+  // constant only mirrors the server policy so the timer can state it.
   UPDATE_NOTE: 0,
   CREATE_PAPER: 15,
   UPDATE_PAPER_STATUS: 10,
@@ -257,35 +256,6 @@ async function tryAwardAchievementRpc(
   } catch (error) {
     logger.error("award_achievement_xp RPC failed", error);
     return null;
-  }
-}
-
-/**
- * Fire sonner celebrations for a completed awardXP.
- * `skipXpToast` opts out of the "+N XP" toast when the caller already
- * announces the XP itself (e.g. FocusWorkspace's completion toast).
- */
-export function notifyGamificationResult(
-  result: GamificationResult | null | undefined,
-  options?: { skipXpToast?: boolean },
-): void {
-  if (!result || typeof result !== "object") return;
-
-  if (result.xpEarned > 0 && !options?.skipXpToast) {
-    toast.success(`+${result.xpEarned} XP`);
-  }
-
-  if (result.leveledUp) {
-    toast.success(`Level up! You're now Level ${result.level}`);
-  }
-
-  const achievements = Array.isArray(result.achievementsEarned)
-    ? result.achievementsEarned
-    : [];
-  for (const achievement of achievements) {
-    toast.success(
-      `Achievement unlocked: ${achievement.title} (+${achievement.xp} XP)`,
-    );
   }
 }
 

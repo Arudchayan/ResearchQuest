@@ -61,8 +61,8 @@ describe("task edit submission guard", () => {
     fireEvent.submit(form);
     fireEvent.submit(form);
     expect(saveMock).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText("Processing...")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Processing/ })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Working…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Working…" })).toBeDisabled();
 
     finish("failed");
     expect(await screen.findByText("Task was not saved. Check the fields and try again.")).toBeInTheDocument();

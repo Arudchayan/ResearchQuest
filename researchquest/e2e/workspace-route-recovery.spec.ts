@@ -22,14 +22,8 @@ async function invalidLink(page: Page) {
 }
 
 async function chooseFromSidebar(page: Page, name: string, mobile: boolean) {
-  const sidebar = async () => {
-    if (mobile) {
-      await page.getByRole("button", { name: "Open sidebar" }).click();
-      return page.getByRole("dialog", { name: "Main navigation" });
-    }
-    return page.getByRole("complementary", { name: "Sidebar" });
-  };
-  const nav = await sidebar();
+  if (mobile) await page.getByRole("button", { name: "Library", exact: true }).click();
+  const nav = mobile ? page.getByRole("dialog", { name: "Library" }) : page.getByRole("complementary", { name: "Sidebar" });
   await nav.getByRole("link", { name, exact: true }).click();
 }
 
@@ -91,7 +85,7 @@ for (const [name, viewport] of [
       await expect(confirm).toHaveCount(0);
       await expect(recovery(page)).toBeVisible();
       await expect.poll(() => page.evaluate(() => document.body.style.pointerEvents)).not.toBe("none");
-      await expect(page.getByRole("button", { name: "Go Home" })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Go to Today" })).toBeEnabled();
       await page.goForward();
       await expect(page).toHaveURL(/\/notes$/);
       await expect(confirm).toHaveCount(0);
@@ -137,7 +131,8 @@ for (const [name, viewport] of [
       await page.goBack();
       await expect(page).toHaveURL(/\/notes$/);
       await expect(marker).toHaveCount(1);
-      expect(await marker.evaluate(el => Boolean(el.closest("[hidden][inert]")))).toBeFalsy();
+      // The address changes first; the view follows once it is ready to show.
+      await expect.poll(() => marker.evaluate(el => Boolean(el.closest("[hidden][inert]")))).toBe(false);
       await expect(recovery(page)).toHaveCount(0);
     });
   });
@@ -145,7 +140,7 @@ for (const [name, viewport] of [
 
 test("an unauthenticated malformed route does not expose workspace chrome", async ({ page }) => {
   await page.goto(invalidPath, { waitUntil: "domcontentloaded" });
-  await expect(page.getByText(/Scholar Access/i).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Use demo workspace" })).toBeVisible();
   await expect(page.getByTestId("app-shell")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Page Not Found" })).toHaveCount(0);
 });

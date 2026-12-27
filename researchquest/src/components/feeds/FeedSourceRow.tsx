@@ -198,7 +198,7 @@ export function FeedSourceRow({
         >
           <span
             className={cn(
-              "absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all",
+              "absolute top-0.5 h-5 w-5 rounded-full bg-bg-surface transition-all",
               source.enabled ? "left-5.5" : "left-0.5",
             )}
           />

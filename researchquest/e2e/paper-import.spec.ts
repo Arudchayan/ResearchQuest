@@ -21,21 +21,21 @@ test("previews a RIS file, imports the new work and offers a receipt", async ({
 }) => {
   await enableDemoMode(context);
   await gotoDemoView(page, "/papers");
-  await page.getByRole("button", { name: "Add Paper", exact: true }).first().click();
-  const dialog = page.getByRole("dialog", { name: "Add New Paper" });
+  await page.getByRole("button", { name: "Add paper", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Add paper" });
 
   // Both URL forms give the same record, which the demo library already holds.
   for (const form of ["abs", "pdf"]) {
     await dialog.getByLabel(/arXiv link/).fill(`https://arxiv.org/${form}/2005.11401v2`);
-    await dialog.getByRole("button", { name: "Search", exact: true }).click();
+    await dialog.getByRole("button", { name: "Look up" }).click();
     await expect(dialog.getByRole("heading", { name: /^Retrieval-Augmented/ })).toBeVisible();
     await expect(dialog.getByText(/You linked version v2/)).toBeVisible();
   }
-  await dialog.getByRole("button", { name: "Add Paper to Library" }).click();
+  await dialog.getByRole("button", { name: "Add to library" }).click();
   await expect(dialog.getByRole("button", { name: "Open existing paper" })).toBeVisible();
 
-  await dialog.getByRole("tab", { name: "Import BibTeX / RIS" }).click();
-  await dialog.getByLabel(/Upload BibTeX or RIS File/).setInputFiles({
+  await dialog.getByRole("tab", { name: "Import file" }).click();
+  await dialog.getByLabel("BibTeX or RIS file").setInputFiles({
     name: "library.ris",
     mimeType: "",
     buffer: Buffer.from(RIS),

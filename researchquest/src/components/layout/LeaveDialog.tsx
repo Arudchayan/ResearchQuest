@@ -1,0 +1,39 @@
+import { useState, useSyncExternalStore } from "react";
+
+import { answerLeaving, leaveQuestion, subscribeLeaving } from "../../lib/openForms";
+import { Button } from "../ui/button";
+import { Dialog, DialogActions, DialogContent } from "../ui/Dialog";
+
+/** Asked once, for whatever would take unsaved text away: another row, a link, Back, or closing a dialog. */
+export function LeaveDialog() {
+  const question = useSyncExternalStore(subscribeLeaving, leaveQuestion);
+  const [saving, setSaving] = useState(false);
+  if (!question) return null;
+
+  const save = async () => {
+    setSaving(true);
+    let stored = true;
+    for (const form of question.forms) stored = (await form.save()) && stored;
+    setSaving(false);
+    // What could not be saved stays open, with its own message beside it.
+    answerLeaving(stored);
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open && !saving) answerLeaving(false); }}>
+      <DialogContent
+        role="alertdialog"
+        stacked
+        busy={saving}
+        title="Save your changes?"
+        description={`Not saved yet: ${question.forms.map(({ label }) => label).join(", ")}.`}
+      >
+        <DialogActions>
+          <Button type="button" variant="ghost" disabled={saving} className="-ml-3 mr-auto" onClick={() => answerLeaving(true)}>Discard</Button>
+          <Button type="button" variant="outline" disabled={saving} onClick={() => answerLeaving(false)}>Keep editing</Button>
+          <Button type="button" autoFocus disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</Button>
+        </DialogActions>
+      </DialogContent>
+    </Dialog>
+  );
+}

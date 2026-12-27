@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { chooseMore, inspector } from "./inspector";
 
 const BIB = `@article{alpha2020, title={Locator fixture study}, author={Doe, Jane}, year={2020},
   journal={Journal of Fixtures}, volume={12}, number={3}, pages={45--67}, doi={10.1234/fixture}}`;
@@ -15,11 +16,11 @@ for (const [name, width] of [["desktop", 1280], ["phone", 390]] as const) {
       }),
     );
     await gotoDemoView(page, "/papers");
-    const addPaper = page.getByRole("button", { name: "Add Paper", exact: true }).first();
-    const dialog = page.getByRole("dialog", { name: "Add New Paper" });
+    const addPaper = page.getByRole("button", { name: "Add paper", exact: true }).first();
+    const dialog = page.getByRole("dialog", { name: "Add paper" });
     await addPaper.click();
-    await dialog.getByRole("tab", { name: "Import BibTeX / RIS" }).click();
-    await dialog.getByLabel(/Upload BibTeX or RIS File/).setInputFiles({
+    await dialog.getByRole("tab", { name: "Import file" }).click();
+    await dialog.getByLabel("BibTeX or RIS file").setInputFiles({
       name: "one.bib",
       mimeType: "",
       buffer: Buffer.from(BIB),
@@ -40,26 +41,25 @@ for (const [name, width] of [["desktop", 1280], ["phone", 390]] as const) {
 
     const open = () => page.getByRole("button", { name: /Locator fixture study/ }).first().click();
     await open();
-    const details = page.getByRole("dialog", { name: "Paper Details" });
+    const details = inspector(page);
     await expect(details.getByText("vol. 12, no. 3, pp. 45-67")).toBeVisible();
     await expect(details.getByText(/from a BibTeX file/)).toBeVisible();
 
-    const status = details.getByLabel("Change reading status");
+    const status = details.getByLabel("Reading status");
     await status.selectOption("Reading");
-    const position = details.getByLabel("Position");
+    const position = details.getByLabel("Reading position");
     await position.fill("14/32");
     await position.press("Enter");
     await expect(position).toHaveValue("14 of 32");
-    await expect(details.getByText("Page 14 of 32 · 44% read")).toBeVisible();
-    await status.selectOption("To Read");
+    await expect(details.getByText("44%", { exact: true })).toBeVisible();
+    await status.selectOption("To read");
     await expect(position).toHaveValue("14 of 32");
 
     await details.getByRole("button", { name: "Edit paper" }).click();
-    await details.getByText("Publication details and links").press("Enter");
-    await details.getByLabel(/Access links/).fill("Repository https://example.org/repo\nbroken");
+    await details.getByLabel("Other links").fill("Repository https://example.org/repo\nbroken");
     await details.getByRole("button", { name: "Save changes" }).click();
     await expect(details.getByRole("alert")).toContainText("http(s) address");
-    await details.getByLabel(/Access links/).fill("Repository https://example.org/repo");
+    await details.getByLabel("Other links").fill("Repository https://example.org/repo");
     await details.getByRole("button", { name: "Save changes" }).click();
     await expect(details.getByRole("link", { name: "Repository" })).toBeVisible();
 
@@ -75,10 +75,9 @@ for (const [name, width] of [["desktop", 1280], ["phone", 390]] as const) {
     ).toBe(true);
     await page.screenshot({ path: `test-results/paper-details-${name}.png` });
 
-    await details.getByRole("button", { name: "Export paper" }).click();
     const [download] = await Promise.all([
       page.waitForEvent("download"),
-      page.getByRole("menuitem", { name: "BibTeX" }).click(),
+      chooseMore(details, "Export paper", "BibTeX"),
     ]);
     const bib = await readFile(await download.path(), "utf8");
     expect(bib).toContain("@article{alpha2020,");

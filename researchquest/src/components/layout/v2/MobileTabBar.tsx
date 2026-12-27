@@ -1,33 +1,37 @@
-import { useDialogFocusReturn } from "../../../hooks/useDialogFocusReturn";
 import { Fragment, useEffect, useState } from "react";
 import type { MouseEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { BookOpen, Check, FileText, Lightbulb, Plus, SquareCheck, X } from "lucide-react";
+import { BookOpen, FileText, Lightbulb, Plus, SquareCheck, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
+import { useDialogFocusReturn } from "../../../hooks/useDialogFocusReturn";
 import { useNotes } from "../../../hooks/useNotes";
 import { composePath } from "../../../lib/composeIntent";
+import { requestAddPaper } from "../../../lib/paperShareTarget";
 import type { AppView } from "../../../lib/router";
 import { navigateToView, pathForView } from "../../../lib/softNavigation";
 import { cn } from "../../../lib/utils";
 import { useAppStore } from "../../../store/appStore";
+import { Button } from "../../ui/button";
 import { libraryItems, planItems } from "./navigation";
+import { useNavCounts } from "./useNavCounts";
 
 const composerPaths = { ideas: "/ideas", tasks: "/tasks" } as const;
 
 const createItems = [
-  { id: "notes", label: "New Note", icon: FileText },
-  { id: "ideas", label: "New Idea", icon: Lightbulb },
-  { id: "tasks", label: "New Task", icon: SquareCheck },
+  { id: "papers", label: "Add paper", icon: BookOpen },
+  { id: "notes", label: "New note", icon: FileText },
+  { id: "ideas", label: "New idea", icon: Lightbulb },
+  { id: "tasks", label: "New task", icon: SquareCheck },
 ] as const;
 
 type CreateView = (typeof createItems)[number]["id"];
 type Sheet = "add" | "library";
 
-const tabClass =
-  "flex min-h-11 flex-col items-center justify-center gap-1 rounded-sm text-caption font-medium transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2";
+const tabClass = "relative flex min-h-13 flex-col items-center justify-center gap-0.5 text-caption -outline-offset-2";
+// A border, not a fill, so the current tab survives high-contrast modes.
+const activeTab = "font-semibold text-primary-500 before:absolute before:inset-x-3 before:top-0 before:border-t-2 before:border-primary-500";
 const sheetItemClass =
-  "flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2 text-small font-medium text-text-secondary hover:bg-bg-base hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:-outline-offset-2";
-const activeClass = "bg-primary-50 text-primary-500";
+  "relative flex min-h-11 w-full items-center gap-3 overflow-hidden rounded-control px-3 text-left -outline-offset-2 hover:bg-bg-elevated aria-disabled:opacity-50";
 
 export function MobileTabBar({ recoveringRoute = false }: { recoveringRoute?: boolean }) {
   const [sheet, setSheet] = useState<Sheet | null>(null);
@@ -38,13 +42,11 @@ export function MobileTabBar({ recoveringRoute = false }: { recoveringRoute?: bo
   const [creating, setCreating] = useState<CreateView | null>(null);
   const [createFailed, setCreateFailed] = useState(false);
   const sheetFocus = useDialogFocusReturn();
-  const { currentView, isMobileSidebarOpen, setIsMobileSidebarOpen, userId } =
-    useAppStore(useShallow((state) => ({
-      currentView: state.currentView,
-      isMobileSidebarOpen: state.isMobileSidebarOpen,
-      setIsMobileSidebarOpen: state.setIsMobileSidebarOpen,
-      userId: state.user?.id,
-    })));
+  const { currentView, userId } = useAppStore(useShallow((state) => ({
+    currentView: state.currentView,
+    userId: state.user?.id,
+  })));
+  const counts = useNavCounts();
   const { createNote } = useNotes(userId);
 
   useEffect(() => {
@@ -66,13 +68,19 @@ export function MobileTabBar({ recoveringRoute = false }: { recoveringRoute?: bo
   const followLink = (event: MouseEvent<HTMLAnchorElement>, view: AppView) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    setIsMobileSidebarOpen(false);
     setSheet(null);
     navigateToView(view);
   };
 
   const create = async (view: CreateView) => {
     if (creating) return;
+    if (view === "papers") {
+      sheetFocus.remember(null);
+      setSheet(null);
+      navigateToView("papers");
+      requestAddPaper();
+      return;
+    }
     if (view === "ideas" || view === "tasks") {
       // Open the view's own composer so the user can name or cancel the item.
       sheetFocus.remember(null);
@@ -106,45 +114,45 @@ export function MobileTabBar({ recoveringRoute = false }: { recoveringRoute?: bo
     <Dialog.Root open={activeSheet !== null} onOpenChange={(open) => {
       if (!open && !creating) setSheet(null);
     }}>
-      <nav
-        aria-label="Primary"
-        className="fixed inset-x-0 bottom-0 z-30 min-h-12 border-t border-border-subtle bg-bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
-        inert={isMobileSidebarOpen || undefined}
-      >
-        <div className={cn("grid min-h-12 items-center px-2", recoveringRoute ? "grid-cols-4" : "grid-cols-5")}>
-          {planItems.map((tab) => (
-            <Fragment key={tab.id}>
-              <a
-                href={pathForView(tab.id)}
-                onClick={(event) => followLink(event, tab.id)}
-                className={cn(tabClass, !recoveringRoute && currentView === tab.id ? activeClass : "text-text-secondary hover:bg-bg-elevated")}
-                aria-current={!recoveringRoute && currentView === tab.id ? "page" : undefined}
-              >
-                <tab.icon className="h-5 w-5" aria-hidden="true" />
-                {tab.id === "focus" ? "Focus" : tab.label}
-              </a>
-              {tab.id === "tasks" && !recoveringRoute && (
-                <button
-                  type="button"
-                  onClick={(event) => openSheet("add", event)}
-                  aria-label="Quick add"
-                  aria-haspopup="dialog"
-                  aria-expanded={sheet === "add"}
-                  className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-primary-500 text-bg-base shadow-md focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+      <nav aria-label="Primary" className="shrink-0 border-t border-border-subtle bg-bg-base pb-[env(safe-area-inset-bottom)] lg:hidden">
+        <div className={cn("grid items-center", recoveringRoute ? "grid-cols-4" : "grid-cols-5")}>
+          {planItems.map((tab) => {
+            const current = !recoveringRoute && currentView === tab.id;
+            return (
+              <Fragment key={tab.id}>
+                <a
+                  href={pathForView(tab.id)}
+                  onClick={(event) => followLink(event, tab.id)}
+                  className={cn(tabClass, current ? activeTab : "text-text-secondary")}
+                  aria-current={current ? "page" : undefined}
                 >
-                  <Plus className="h-5 w-5" aria-hidden="true" />
-                </button>
-              )}
-            </Fragment>
-          ))}
+                  <tab.icon className="size-5" aria-hidden="true" />
+                  {tab.label}
+                </a>
+                {tab.id === "tasks" && !recoveringRoute && (
+                  <Button
+                    type="button"
+                    size="icon"
+                    onClick={(event) => openSheet("add", event)}
+                    aria-label="Quick add"
+                    aria-haspopup="dialog"
+                    aria-expanded={sheet === "add"}
+                    className="mx-auto rounded-full"
+                  >
+                    <Plus aria-hidden="true" />
+                  </Button>
+                )}
+              </Fragment>
+            );
+          })}
           <button
             type="button"
             onClick={(event) => openSheet("library", event)}
             aria-haspopup="dialog"
             aria-expanded={activeSheet === "library"}
-            className={cn(tabClass, libraryActive ? activeClass : "text-text-secondary hover:bg-bg-elevated")}
+            className={cn(tabClass, libraryActive ? activeTab : "text-text-secondary")}
           >
-            <BookOpen className="h-5 w-5" aria-hidden="true" />
+            <BookOpen className="size-5" aria-hidden="true" />
             Library
           </button>
         </div>
@@ -152,49 +160,63 @@ export function MobileTabBar({ recoveringRoute = false }: { recoveringRoute?: bo
 
       {activeSheet && (
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay lg:hidden" />
+          <Dialog.Overlay className="fixed inset-0 z-overlay bg-overlay animate-fade-in lg:hidden" />
           <Dialog.Content
             aria-modal="true"
             aria-describedby={undefined}
+            onOpenAutoFocus={(event) => {
+              // The first choice, not the close button that precedes it.
+              event.preventDefault();
+              (event.currentTarget as HTMLElement).querySelector<HTMLElement>("[data-sheet-item]")?.focus();
+            }}
             onCloseAutoFocus={sheetFocus.restore}
-            className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[calc(100dvh-1rem)] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-xl border-x border-t border-border-subtle bg-bg-elevated p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-lg lg:hidden"
+            className="fixed inset-x-0 bottom-0 z-modal mx-auto max-h-[calc(100dvh-1rem)] w-full max-w-md animate-slide-in overflow-y-auto overscroll-contain rounded-t-surface bg-bg-surface p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-lg lg:hidden"
           >
-            <Dialog.Title className="pr-12 font-serif text-lg font-bold text-text-primary">{title}</Dialog.Title>
-            <div className="mt-4 space-y-1">
-              {activeSheet === "add" ? createItems.map((item) => (
-                <button
-                  key={item.id}
+            <div className="mb-2 flex items-center justify-between">
+              <Dialog.Title className="px-3 text-title font-semibold">{title}</Dialog.Title>
+              <Dialog.Close asChild>
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={activeSheet === "add" ? "Close quick add" : "Close library"}
                   aria-disabled={creating !== null || undefined}
-                  onClick={() => void create(item.id)}
-                  className={cn(sheetItemClass, "aria-disabled:opacity-60")}
                 >
-                  <item.icon className="h-4 w-4 text-primary-500" aria-hidden="true" />
-                  {item.label}
-                </button>
-              )) : libraryItems.map((item) => (
+                  <X aria-hidden="true" />
+                </Button>
+              </Dialog.Close>
+            </div>
+            {activeSheet === "add" ? createItems.map((item) => (
+              <button
+                key={item.id}
+                data-sheet-item=""
+                type="button"
+                aria-disabled={creating !== null || undefined}
+                onClick={() => void create(item.id)}
+                className={sheetItemClass}
+              >
+                <item.icon className="size-5 text-text-secondary" aria-hidden="true" />
+                {item.label}
+              </button>
+            )) : libraryItems.map((item) => {
+              const current = !recoveringRoute && currentView === item.id;
+              return (
                 <a
                   key={item.id}
+                  data-sheet-item=""
                   href={pathForView(item.id)}
                   onClick={(event) => followLink(event, item.id)}
-                  aria-current={!recoveringRoute && currentView === item.id ? "page" : undefined}
-                  className={cn(sheetItemClass, !recoveringRoute && currentView === item.id && activeClass)}
+                  aria-current={current ? "page" : undefined}
+                  className={cn(sheetItemClass, current && "current-fill font-semibold")}
                 >
-                  <item.icon className="h-4 w-4 text-primary-500" aria-hidden="true" />
-                  {item.label}
-                  {!recoveringRoute && currentView === item.id && <Check className="ml-auto h-4 w-4" aria-hidden="true" />}
+                  <item.icon className="size-5 text-text-secondary" aria-hidden="true" />
+                  <span className="flex-1">{item.label}</span>
+                  {counts[item.id] && <span aria-hidden="true" className="text-text-secondary">{counts[item.id]?.text}</span>}
                 </a>
-              ))}
-            </div>
+              );
+            })}
             {creating && <p role="status" className="px-3 pt-2 text-small text-text-secondary">Creating…</p>}
             {createFailed && <p role="alert" className="px-3 pt-2 text-small text-destructive">Couldn’t create the item. Try again.</p>}
-            <Dialog.Close
-              aria-label={activeSheet === "add" ? "Close quick add" : "Close library"}
-              aria-disabled={creating !== null || undefined}
-              className="absolute right-4 top-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-control text-text-secondary hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </Dialog.Close>
           </Dialog.Content>
         </Dialog.Portal>
       )}

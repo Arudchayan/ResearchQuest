@@ -1,22 +1,23 @@
 import { useState } from "react";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { CalendarDays, Check, Download, FileJson, FileText, Table } from "lucide-react";
-import { Button } from "./button";
-import { cn } from "../../lib/utils";
+import { Download } from "lucide-react";
+
 import { CITATION_STYLES, type CitationStyle } from "../../utils/citation";
+import type { PaperExportFormat } from "../../utils/paperExport";
+import { Button } from "./button";
+import { IconButton } from "./IconButton";
+import { Menu, MenuItem, MenuLabel, MenuRadioGroup, MenuSeparator } from "./Menu";
 
 const standardFormats = ["markdown", "csv", "json"] as const;
 const paperFormats = ["markdown", "bibtex", "ris", "references", "csv", "json"] as const;
 type StandardFormat = (typeof standardFormats)[number];
-export type PaperExportFormat = (typeof paperFormats)[number];
 
-const entries = {
-  markdown: { label: "Markdown (.md)", Icon: FileText },
-  bibtex: { label: "BibTeX (.bib)", Icon: FileText },
-  ris: { label: "RIS (.ris)", Icon: FileText },
-  references: { label: "References (.md)", Icon: FileText },
-  csv: { label: "CSV (.csv)", Icon: Table },
-  json: { label: "JSON (.json)", Icon: FileJson },
+const formats = {
+  markdown: "Markdown (.md)",
+  bibtex: "BibTeX (.bib)",
+  ris: "RIS (.ris)",
+  references: "References (.md)",
+  csv: "CSV (.csv)",
+  json: "JSON (.json)",
 };
 
 export type PaperExportScope = "all" | "filtered" | "selected";
@@ -35,9 +36,8 @@ export interface PaperSelectionPreview {
   selectedCount: number;
 }
 
-type Props =
+export type ExportMenuItemsProps =
   | {
-      iconLabel?: string;
       papers?: never;
       /** Row sets to choose between, described with their counts. The first is preselected. */
       scopes?: string[];
@@ -46,155 +46,95 @@ type Props =
       onExport: (format: StandardFormat, scope: number) => void;
     }
   | {
-      iconLabel?: never;
       scopes?: never;
       onCalendar?: never;
       papers: PaperExportPreview | PaperSelectionPreview;
       onExport: (format: PaperExportFormat, scope: PaperExportScope, style: CitationStyle) => void;
     };
 
-const ITEM = "flex cursor-pointer items-center gap-2 rounded-control px-3 py-2 text-small outline-hidden hover:bg-bg-elevated";
-const note = "px-3 py-1.5 text-xs text-text-secondary";
 const count = (n: number) => `${n} ${n === 1 ? "paper" : "papers"}`;
 
-/** Which rows to export. Choosing one keeps the menu open for the format. */
-function ScopeChoice({ label, value, onChange, options }: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: (readonly [value: string, text: string])[];
-}) {
+/**
+ * What to export and how, as menu items. Put them in a view's More menu:
+ * <MenuSub label="Export"><ExportMenuItems … /></MenuSub>. They mount with the
+ * menu, so every opening starts from what is on screen.
+ */
+export function ExportMenuItems(props: ExportMenuItemsProps) {
+  const { papers, scopes } = props;
+  const [chosen, setChosen] = useState("0");
+  const [everything, setEverything] = useState(false);
+  const [style, setStyle] = useState<CitationStyle>("apa");
+  if (!papers) {
+    return (
+      <>
+        {scopes && (
+          <>
+            <MenuRadioGroup label="Rows to export" value={chosen} onChange={setChosen}
+              options={scopes.map((label, index) => ({ value: String(index), label }))} />
+            <MenuSeparator />
+          </>
+        )}
+        {standardFormats.map((format) => (
+          <MenuItem key={format} onSelect={() => props.onExport(format, Number(chosen))}>
+            {formats[format]}
+          </MenuItem>
+        ))}
+        {props.onCalendar && (
+          <MenuItem onSelect={() => props.onCalendar?.(Number(chosen))}>
+            Calendar (.ics)
+          </MenuItem>
+        )}
+      </>
+    );
+  }
+
+  const library = "filters" in papers ? papers : null;
+  const scope: PaperExportScope = !library ? "selected" : library.filters.length > 0 && !everything ? "filtered" : "all";
+  const all = library && `${library.partial ? "All loaded papers" : "Full library"}: ${count(library.totalCount)}`;
   return (
     <>
-      <DropdownMenu.RadioGroup aria-label={label} value={value} onValueChange={onChange}>
-        {options.map(([option, text]) => (
-          <DropdownMenu.RadioItem
-            key={option}
-            value={option}
-            onSelect={(event) => event.preventDefault()}
-            className="relative cursor-pointer rounded-control py-2 pl-9 pr-3 text-small text-text-primary outline-hidden focus:bg-bg-elevated"
-          >
-            <DropdownMenu.ItemIndicator className="absolute left-3 top-2.5">
-              <Check className="h-4 w-4" aria-hidden="true" />
-            </DropdownMenu.ItemIndicator>
-            {text}
-          </DropdownMenu.RadioItem>
-        ))}
-      </DropdownMenu.RadioGroup>
-      <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
+      {library && library.filters.length > 0 ? (
+        <>
+          <MenuLabel>Filtered by {library.filters.join(", ")}</MenuLabel>
+          <MenuRadioGroup label="Papers to export" value={scope} onChange={(next) => setEverything(next === "all")}
+            options={[
+              { value: "filtered", label: `Current results: ${count(library.filteredCount)}` },
+              { value: "all", label: all },
+            ]} />
+          <MenuSeparator />
+        </>
+      ) : (
+        <MenuLabel>{all ?? `Selected: ${count((papers as PaperSelectionPreview).selectedCount)}`}</MenuLabel>
+      )}
+      {library?.partial && <MenuLabel>Older papers that are not loaded yet are left out.</MenuLabel>}
+      {paperFormats.map((format) => (
+        <MenuItem key={format} onSelect={() => props.onExport(format, scope, style)}>
+          {formats[format]}{format === "references" && `, ${CITATION_STYLES[style]}`}
+        </MenuItem>
+      ))}
+      <MenuSeparator />
+      <MenuLabel>Reference style</MenuLabel>
+      <MenuRadioGroup label="Reference style" value={style} onChange={setStyle}
+        options={Object.entries(CITATION_STYLES).map(([value, label]) => ({ value: value as CitationStyle, label }))} />
     </>
   );
 }
 
-export function CollectionExportMenu(props: Props) {
-  const { iconLabel, papers, scopes } = props;
-  const [chosen, setChosen] = useState("");
-  const [style, setStyle] = useState<CitationStyle>("apa");
-  const selection = papers && "selectedCount" in papers ? papers : null;
-  const library = papers && "filters" in papers ? papers : null;
-  const scope: PaperExportScope = selection
-    ? "selected"
-    : library?.filters.length && chosen !== "all" ? "filtered" : "all";
-  const everything = library?.partial ? "All loaded papers" : "Full library";
-  const triggerLabel = selection ? "Export selected" : "Export";
+/** The same items behind their own button, for a bar that has no More menu. */
+export function CollectionExportMenu({ iconLabel, ...props }: ExportMenuItemsProps & { iconLabel?: string }) {
+  const selection = props.papers && "selectedCount" in props.papers ? props.papers : null;
   return (
-    // Every opening starts from what is on screen.
-    <DropdownMenu.Root onOpenChange={(open) => { if (open) setChosen(""); }}>
-      <DropdownMenu.Trigger asChild>
-        <Button type="button" variant="outline" size={iconLabel ? "icon" : undefined}
-          disabled={selection?.selectedCount === 0}
-          title={iconLabel} aria-label={iconLabel}>
-          <Download className={iconLabel ? "h-5 w-5" : undefined} aria-hidden="true" />
-          {!iconLabel && triggerLabel}
+    <Menu
+      align={iconLabel ? "start" : "end"}
+      trigger={iconLabel ? (
+        <IconButton label={iconLabel}><Download aria-hidden="true" /></IconButton>
+      ) : (
+        <Button type="button" variant="outline" disabled={selection?.selectedCount === 0}>
+          {selection ? "Export selected" : "Export"}
         </Button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          className={cn("z-dropdown rounded-surface border border-border-subtle bg-bg-surface p-1 shadow-md animate-in fade-in-0 zoom-in-95",
-            papers ? "max-h-(--radix-dropdown-menu-content-available-height) w-[280px] overflow-y-auto" : scopes ? "w-[280px]" : "min-w-44")}
-          align={iconLabel ? "start" : "end"}
-          sideOffset={5}
-        >
-          {selection && (
-            <DropdownMenu.Label className={note}>
-              Selected: {count(selection.selectedCount)}
-            </DropdownMenu.Label>
-          )}
-          {library && (library.filters.length > 0 ? (
-            <>
-              <DropdownMenu.Label className={note}>
-                Filtered by {library.filters.join(" · ")}
-              </DropdownMenu.Label>
-              <ScopeChoice
-                label="Papers to export"
-                value={scope}
-                onChange={setChosen}
-                options={[
-                  ["filtered", `Current results: ${count(library.filteredCount)}`],
-                  ["all", `${everything}: ${count(library.totalCount)}`],
-                ]}
-              />
-            </>
-          ) : (
-            <DropdownMenu.Label className={note}>
-              {everything}: {count(library.totalCount)}
-            </DropdownMenu.Label>
-          ))}
-          {library?.partial && (
-            <DropdownMenu.Label className={note}>
-              Older papers that are not loaded yet are left out.
-            </DropdownMenu.Label>
-          )}
-          {papers && (
-            <>
-              <DropdownMenu.Label className={note}>Reference style</DropdownMenu.Label>
-              <ScopeChoice
-                label="Reference style"
-                value={style}
-                onChange={(value) => setStyle(value as CitationStyle)}
-                options={Object.entries(CITATION_STYLES)}
-              />
-            </>
-          )}
-          {scopes && (
-            <ScopeChoice
-              label="Rows to export"
-              value={chosen || "0"}
-              onChange={setChosen}
-              options={scopes.map((text, index) => [String(index), text] as const)}
-            />
-          )}
-          {(papers ? paperFormats : standardFormats).map((format) => {
-            const { label, Icon } = entries[format];
-            return (
-              <DropdownMenu.Item
-                key={format}
-                onSelect={() => {
-                  if (props.papers) props.onExport(format, scope, style);
-                  else if (format !== "bibtex" && format !== "ris" && format !== "references") props.onExport(format, Number(chosen));
-                }}
-                className={cn(
-                  ITEM,
-                  papers ? "text-text-primary" : "text-text-secondary transition-colors hover:text-text-primary",
-                  iconLabel ? "focus-visible:bg-bg-elevated" : "focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus",
-                )}
-              >
-                <Icon className="h-4 w-4" aria-hidden="true" />
-                {label}{format === "references" && `, ${CITATION_STYLES[style]}`}{papers && ` — ${scope} papers`}
-              </DropdownMenu.Item>
-            );
-          })}
-          {props.onCalendar && (
-            <DropdownMenu.Item
-              onSelect={() => props.onCalendar?.(Number(chosen))}
-              className={cn(ITEM, "text-text-secondary transition-colors hover:text-text-primary focus:bg-bg-elevated focus-visible:ring-2 focus-visible:ring-focus")}
-            >
-              <CalendarDays className="h-4 w-4" aria-hidden="true" />
-              Calendar (.ics)
-            </DropdownMenu.Item>
-          )}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+      )}
+    >
+      <ExportMenuItems {...props} />
+    </Menu>
   );
 }

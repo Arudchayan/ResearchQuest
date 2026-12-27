@@ -89,53 +89,8 @@ vi.mock("sonner", () => ({
   },
 }));
 
-vi.mock("lucide-react", () => {
-  const iconStub = () => null;
-  const icons = [
-    "GripVertical",
-    "Pin",
-    "ArrowUp",
-    "ArrowDown",
-    "Plus",
-    "Trash2",
-    "Lightbulb",
-    "X",
-    "Search",
-    "Download",
-    "FileText",
-    "Table",
-    "FileJson",
-    "ArrowUpDown",
-    "ArrowLeft",
-    "ArrowRight",
-    "ListTodo",
-    "Calendar",
-    "TrendingUp",
-    "Edit2",
-    "Save",
-    "Trash",
-    "Loader",
-    "PenLine",
-    "AlertTriangle",
-    "Database",
-    "Archive",
-    "ArchiveRestore",
-    "CalendarClock",
-    "BookOpen",
-    "Link2",
-    "Link2Off",
-    "Pencil",
-    "CheckCircle2",
-  ];
-  return Object.fromEntries(icons.map((name) => [name, iconStub]));
-});
-
 vi.mock("../../components/topics/TopicSelector", () => ({
   TopicSelector: () => <div data-testid="topic-selector" />,
-}));
-
-vi.mock("../../components/layout/OnboardingGuide", () => ({
-  OnboardingGuide: () => <div data-testid="onboarding-guide" />,
 }));
 
 const seedIdea: Idea = {

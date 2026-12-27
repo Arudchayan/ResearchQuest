@@ -4,7 +4,7 @@ import { enableDemoMode, gotoDemoView, seededTopicDetailHeading } from "./a11y";
 /**
  * Item 97 — authenticated CRUD end to end.
  *
- * "Authenticated" here means the demo workspace session (the Scholar Access
+ * "Authenticated" here means the demo workspace session (the sign-in
  * gate's `Use demo workspace` entry): a real signed-in session against the
  * in-memory Supabase-compatible client, exercising UI → hooks → client →
  * store → UI with zero production writes. Each test gets a fresh seeded
@@ -211,15 +211,15 @@ test.describe("papers CRUD", () => {
     const title = `E2E Paper ${Date.now()}`;
 
     await gotoDemoView(page, "/papers");
-    await page.getByRole("button", { name: "Add Paper" }).first().click();
-    const dialog = page.getByRole("dialog", { name: "Add New Paper" });
+    await page.getByRole("button", { name: "Add paper", exact: true }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Add paper" });
     await expect(dialog).toBeVisible({ timeout: 15_000 });
 
     // Manual entry needs no network (DOI/search tabs hit Crossref).
-    await dialog.getByRole("tab", { name: "Manual Entry" }).click();
+    await dialog.getByRole("tab", { name: "By hand" }).click();
     await dialog.locator("#manual-title").fill(title);
     await dialog.locator("#manual-authors").fill("E2E Author");
-    await dialog.getByRole("button", { name: "Add Paper" }).click();
+    await dialog.getByRole("button", { name: "Add paper", exact: true }).click();
 
     // Successful create closes the dialog; the library lists the new paper.
     await expect(dialog).toBeHidden({ timeout: 15_000 });

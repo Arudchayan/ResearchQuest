@@ -81,7 +81,7 @@ export function FeedSourcesPanel({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="inline-flex items-center gap-2 text-small font-semibold text-text-primary">
-            <PlugZap className="h-4 w-4 text-accent-strong" aria-hidden="true" />
+            <PlugZap className="h-4 w-4 text-primary-500" aria-hidden="true" />
             Sources
           </h2>
           <p className="mt-1 text-caption text-text-secondary">

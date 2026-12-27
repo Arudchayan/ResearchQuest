@@ -27,7 +27,7 @@ vi.mock("../../lib/supabase", () => ({
     }),
   },
 }));
-import { awardXP, notifyGamificationResult } from "../../utils/gamification";
+import { awardXP } from "../../utils/gamification";
 import { toast } from "sonner";
 import {
   playTimerCompleteSound,
@@ -102,7 +102,6 @@ vi.mock("../../utils/gamification", () => ({
       ? Math.floor(durationMinutes) * 2
       : 0,
   awardXP: vi.fn().mockResolvedValue(null),
-  notifyGamificationResult: vi.fn(),
 }));
 vi.mock("sonner", () => ({
   toast: {
@@ -276,16 +275,13 @@ describe("FocusWorkspace", () => {
       durationMinutes: 25,
     })); // 25 min * 2 XP/min = 50 XP
 
-    // Expect toast to be shown; the "+N XP" toast is notifyGamificationResult's
-    expect(toast.success).toHaveBeenCalledWith(
+    // One message; the XP is shown in Profile.
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith(
       "Focus session complete!",
       expect.objectContaining({
         description: expect.stringContaining("25 minutes"),
       }),
     );
-
-    // notifyGamificationResult is the single XP announcement (no skipXpToast)
-    expect(notifyGamificationResult).toHaveBeenCalledWith(null);
   });
 
   it("triggers sound and notification when timer completes", async () => {

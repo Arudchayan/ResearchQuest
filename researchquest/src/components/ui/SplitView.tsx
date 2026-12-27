@@ -1,0 +1,174 @@
+import * as React from "react";
+import { ArrowLeft, X } from "lucide-react";
+
+import { cn } from "@/lib/utils";
+import { focusRecord, usingKeyboard } from "@/lib/recordFocus";
+import { Button } from "./button";
+import { IconButton } from "./IconButton";
+import { HeadingLevel } from "./Section";
+
+/**
+ * Room for a list of 600px and a record of 400px. A 1280px window has it next
+ * to the sidebar, and loses it again while the context panel is open.
+ */
+const BESIDE_WIDTH = 1000;
+
+const BesideContext = React.createContext(false);
+
+/**
+ * A list with the open record beside it, or instead of it where there is no
+ * room for both. The list stays mounted, so its search, scroll position and
+ * focus survive.
+ */
+export function SplitView({ children, inspector }: { children: React.ReactNode; inspector?: React.ReactNode }) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const [beside, setBeside] = React.useState(false);
+  React.useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => {
+      // Zero while a kept-alive view is hidden; it comes back at the size it left.
+      if (element.offsetWidth > 0) setBeside(element.offsetWidth >= BESIDE_WIDTH);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={ref} className="relative flex h-full min-h-0 bg-bg-surface">
+      <div className={cn("flex min-w-0 flex-1 flex-col", inspector && !beside && "invisible")}>{children}</div>
+      <BesideContext.Provider value={beside}>{inspector}</BesideContext.Provider>
+    </div>
+  );
+}
+
+/** The part of a view that scrolls. A view has one; lists inside it measure themselves against it. */
+export const ScrollPane = React.forwardRef<HTMLDivElement, React.ComponentPropsWithoutRef<"div">>(
+  ({ className, ...props }, ref) => (
+    <div ref={ref} data-scroll-pane="" className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", className)} {...props} />
+  ),
+);
+ScrollPane.displayName = "ScrollPane";
+
+export interface InspectorProps {
+  /** Identifies the open record. Focus and scroll start over when it changes. */
+  recordKey: string;
+  title: React.ReactNode;
+  /** Defaults to true for papers and notes: titles you read. Pass false for ideas, tasks and topics. */
+  serif?: boolean | undefined;
+  /** One line under the title: the authors. */
+  subtitle?: React.ReactNode;
+  /** The list this returns to, for the Back button: "papers". */
+  listName: string;
+  /** Up to three text buttons and one MoreMenu. Anything destructive goes in the menu. */
+  actions?: React.ReactNode;
+  /** A MetaList. */
+  meta?: React.ReactNode;
+  /** `close` from useRecordRoute, which asks about unsaved text first. */
+  onClose: () => void;
+  children?: React.ReactNode;
+}
+
+/** One open record. Closing it, by Escape, a button or Back, returns focus to its row. */
+export function Inspector({ recordKey, title, serif = true, subtitle, listName, actions, meta, onClose, children }: InspectorProps) {
+  const beside = React.useContext(BesideContext);
+  const besideRef = React.useRef(beside);
+  besideRef.current = beside;
+  const ref = React.useRef<HTMLElement>(null);
+  const titleRef = React.useRef<HTMLHeadingElement>(null);
+
+  React.useEffect(() => {
+    ref.current?.querySelector("[data-scroll-pane]")?.scrollTo?.(0, 0);
+    // Beside the list a mouse click leaves focus on the row, so j and k go on working.
+    if (!besideRef.current || usingKeyboard()) titleRef.current?.focus({ preventScroll: true });
+  }, [recordKey]);
+
+  // However the record closes, focus that was in it goes back to its row.
+  const keyRef = React.useRef(recordKey);
+  keyRef.current = recordKey;
+  React.useLayoutEffect(() => {
+    const section = ref.current;
+    return () => {
+      if (!section?.contains(document.activeElement)) return;
+      const key = keyRef.current;
+      window.requestAnimationFrame(() => { if (!section.isConnected) focusRecord(key); });
+    };
+  }, []);
+
+  const closeRef = React.useRef(onClose);
+  closeRef.current = onClose;
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      // A menu, dialog or field that used this Escape has already claimed it.
+      if (event.key !== "Escape" || event.defaultPrevented || ref.current?.closest("[hidden],[inert]")) return;
+      event.preventDefault();
+      const target = event.target;
+      const typing = target instanceof HTMLElement && ref.current?.contains(target) && target.matches("textarea,[contenteditable='true'],input:not([type=checkbox],[type=radio])");
+      // Leaving a field must not throw away what was typed in it.
+      if (typing) titleRef.current?.focus({ preventScroll: true });
+      else closeRef.current();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  return (
+    <section
+      ref={ref}
+      aria-label={typeof title === "string" ? title : undefined}
+      aria-labelledby={typeof title === "string" ? undefined : `inspector-${recordKey}`}
+      className={cn("flex min-w-0 flex-col bg-bg-surface", beside ? "w-100 shrink-0 border-l border-border-subtle" : "absolute inset-0")}
+    >
+      <div className="gutter flex min-h-13 shrink-0 items-center gap-1 py-1">
+        {!beside && (
+          <Button type="button" variant="ghost" onClick={() => closeRef.current()} className="-ml-3 mr-auto">
+            <ArrowLeft aria-hidden="true" />
+            <span className="max-sm:sr-only">Back to {listName}</span>
+          </Button>
+        )}
+        <div className={cn("flex min-w-0 items-center", beside ? "-ml-3 mr-auto" : "-mr-3 ml-auto")}>{actions}</div>
+        {beside && (
+          <IconButton label="Close" onClick={() => closeRef.current()} className="-mr-2">
+            <X aria-hidden="true" />
+          </IconButton>
+        )}
+      </div>
+      <div data-scroll-pane="" data-inspector="" className="gutter min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8">
+        <div className={cn(!beside && "mx-auto max-w-3xl")}>
+          <h1
+            ref={titleRef}
+            // One element at every width: swapping h1 for h2 would drop the focus it holds.
+            aria-level={beside ? 2 : undefined}
+            id={`inspector-${recordKey}`}
+            tabIndex={-1}
+            data-view-heading=""
+            className={cn("wrap-break-word font-semibold outline-hidden", serif ? "font-serif text-record" : "text-title")}
+          >
+            {title}
+          </h1>
+          {subtitle && <p className="mt-1.5 text-text-secondary">{subtitle}</p>}
+          {meta}
+          <HeadingLevel.Provider value={beside ? 3 : 2}>{children}</HeadingLevel.Provider>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Facts about the open record. Entries with no value are left out. */
+export function MetaList({ items }: { items: readonly (readonly [term: string, value: React.ReactNode])[] }) {
+  const known = items.filter(([, value]) => value !== null && value !== undefined && value !== "" && value !== false);
+  if (known.length === 0) return null;
+  return (
+    <dl className="my-4 grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-4 gap-y-1.5 border-y border-border-subtle py-3 text-small">
+      {known.map(([term, value]) => (
+        <React.Fragment key={term}>
+          <dt className="text-right text-text-secondary">{term}</dt>
+          <dd className="min-w-0 wrap-break-word">{value}</dd>
+        </React.Fragment>
+      ))}
+    </dl>
+  );
+}

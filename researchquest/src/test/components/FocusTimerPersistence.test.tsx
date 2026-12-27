@@ -67,7 +67,6 @@ vi.mock("../../utils/gamification", () => ({
       ? Math.floor(durationMinutes) * 2
       : 0,
   awardXP: vi.fn().mockResolvedValue(null),
-  notifyGamificationResult: vi.fn(),
 }));
 vi.mock("sonner", () => ({
   toast: {

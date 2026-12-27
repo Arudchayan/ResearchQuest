@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useNotes } from "../../hooks/useNotes";
 import { useTasks } from "../../hooks/useTasks";
+import { unsavedForms } from "../../lib/openForms";
 import { isHeldBack, resumeKeptEdits, retrySaves, saveRow, unsettledCount } from "../../lib/rowSaves";
-import { IDEAS, NOTES, ROW_TABLES } from "../../lib/rowTables";
+import { IDEAS, NOTES, PAPERS, ROW_TABLES } from "../../lib/rowTables";
 import { signOutOfWorkspace } from "../../lib/signOut";
-import { todayDraftKey, unsavedForms } from "../../lib/unsavedText";
+import { todayDraftKey } from "../../lib/unsavedText";
 import { clearComposeDraft, clearNoteDraft, readComposeDraft, readNoteDrafts } from "../../utils/noteDraft";
 import { persistedNoteTitle } from "../../utils/text";
+import { dropPaperEdit, keptPaperEdits, paperUpdates } from "../papers/paperEdit";
 import { dropIdeaEdit, ideaColumns, ideaEditKey, unsavedIdeaEdits } from "../ideas/ideaEditGuard";
 import { loadLearningDraft, saveLearningDraft } from "../tasks/learningHandoff";
 import { Button } from "../ui/button";
@@ -59,6 +61,16 @@ function useUnsaved(userId: string) {
           if (status === "saved" || isHeldBack("ideas", ideaId)) dropIdeaEdit(ideaEditKey(userId, ideaId));
         },
       })),
+      ...keptPaperEdits(userId).map((edit) => ({
+        label: named("paper", edit.opened.title),
+        save: async () => {
+          const { id } = edit.opened;
+          const { updates, errors } = paperUpdates(edit);
+          if (Object.values(errors).some(Boolean)) return;
+          const { status } = await saveRow(PAPERS, { id, userId, changes: updates, base: edit.opened });
+          if (status === "saved" || isHeldBack("papers", id)) dropPaperEdit(userId, id);
+        },
+      })),
       ...(today?.trim() ? [{
         label: named("new task", today),
         save: async () => { if (await createTask({ title: today })) localStorage.removeItem(todayDraftKey(userId)); },
@@ -91,8 +103,10 @@ export function SignOut({ userId, onStay, onCloseAutoFocus }: {
 
   const saveThenLeave = async (items: Unsaved[], failed: boolean) => {
     setBusy(true);
-    for (const { save } of items) await save();
-    const left = findUnsaved();
+    // A form that stored its text closes a moment later, and still counts as open here.
+    const stored = new Set<string>();
+    for (const { label, save } of items) if ((await save()) === true) stored.add(label);
+    const left = findUnsaved().filter(({ label }) => !stored.has(label));
     if (left.length === 0) return signOutOfWorkspace(userId);
     setBusy(false);
     setAsking({ labels: left.map(({ label }) => label), failed });

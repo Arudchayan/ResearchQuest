@@ -23,7 +23,7 @@ export function EditorHeader({ title, setTitle, saveState, onSaveNow, onBackToLi
         onFocus={() => setIsTitleFocused(true)}
         onBlur={() => setIsTitleFocused(false)}
         maxLength={255}
-        className="min-w-0 flex-1 border-none bg-transparent font-serif text-subtitle font-semibold text-text-primary outline-hidden placeholder:text-text-tertiary sm:text-title"
+        className="min-w-0 flex-1 border-none bg-transparent font-serif text-subtitle font-semibold text-text-primary placeholder:text-text-tertiary sm:text-title"
         placeholder="Enter title..."
         aria-label="Note title"
       />

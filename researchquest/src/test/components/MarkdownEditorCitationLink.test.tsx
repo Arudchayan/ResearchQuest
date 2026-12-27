@@ -11,7 +11,6 @@ import type { Note, Paper } from "../../types/database";
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 vi.mock("../../utils/gamification", () => ({
   awardXP: vi.fn().mockResolvedValue(undefined),
-  notifyGamificationResult: vi.fn(),
   XP_REWARDS: { UPDATE_NOTE: 0 },
 }));
 

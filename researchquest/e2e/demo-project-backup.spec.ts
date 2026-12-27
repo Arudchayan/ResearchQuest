@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./demoNetwork";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { chooseAccount } from "./shell";
 
 test("a demo backup restores a new project and its completed milestone after Reset demo", async ({ context, page }) => {
   await enableDemoMode(context);
@@ -16,9 +17,8 @@ test("a demo backup restores a new project and its completed milestone after Res
   await milestone.check();
   await expect(page.getByText("1 of 1 milestones complete")).toBeVisible();
 
-  const backupButton = page.getByRole("button", { name: "Data & Backup" });
   const dialog = page.getByRole("dialog", { name: "Data Management" });
-  await backupButton.click();
+  await chooseAccount(page, "Data and backup");
   const [download] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: /^Download Backup/ }).click()]);
   const file = await readFile((await download.path())!);
   const payload = JSON.parse(file.toString());
@@ -35,7 +35,7 @@ test("a demo backup restores a new project and its completed milestone after Res
   await disclosure.click();
   await expect(page.getByRole("option", { name: "Backup project" })).toHaveCount(0);
 
-  await backupButton.click();
+  await chooseAccount(page, "Data and backup");
   await dialog.getByRole("tab", { name: "Import Data" }).click();
   await dialog.getByLabel("Select a ResearchQuest JSON backup").setInputFiles({ name: "demo-data.json", mimeType: "application/json", buffer: file });
   await expect(dialog.getByRole("checkbox", { name: "Projects and Milestones (2 projects, 3 milestones)" })).toBeChecked();

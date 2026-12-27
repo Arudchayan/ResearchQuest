@@ -34,7 +34,6 @@ import {
   awardXP,
   FOCUS_MIN_SESSION_MINUTES,
   FOCUS_XP_DAILY_CAP,
-  notifyGamificationResult,
   xpForFocusSession,
 } from "../../utils/gamification";
 import {
@@ -369,10 +368,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
           // One award per run, even if two documents both complete it.
           idempotencyKey: `focus:${userId}:${runId}`,
         })
-          .then((result) => {
-            setRunXp(runId, result?.xpEarned ?? null);
-            notifyGamificationResult(result);
-          })
+          .then((result) => setRunXp(runId, result?.xpEarned ?? null))
           .catch((err) => {
             setRunXp(runId, null);
             logger.error("Failed to award XP", err);
@@ -957,7 +953,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
             <CardContent className="space-y-6 px-4 py-4 sm:p-6">
               <div className="flex flex-col items-center gap-4 sm:gap-6">
                 <div className="w-full rounded-control border border-border-subtle bg-bg-elevated bg-[repeating-linear-gradient(to_right,var(--border-subtle)_0_1px,transparent_1px_8px),repeating-linear-gradient(to_bottom,var(--border-subtle)_0_1px,transparent_1px_8px)] px-4 py-4 text-center sm:px-8 sm:py-8">
-                  <div className="font-mono text-hero font-bold leading-none tabular-nums text-text-primary">
+                  <div className="text-[3.5rem] font-semibold leading-none tabular-nums text-text-primary">
                     {subdued ? `${Math.ceil(effectiveTimeLeft / 60)} min` : formatTime(effectiveTimeLeft)}
                   </div>
 

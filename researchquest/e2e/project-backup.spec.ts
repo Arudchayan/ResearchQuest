@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { buildDemoTables, DEMO_USER_ID } from "../src/lib/demoData";
+import { DEMO_USER_ID } from "../src/lib/demo";
+import { buildDemoTables } from "../src/lib/demoData";
 import { backupReminderKey } from "../src/store/backupStore";
 import { PROJECT_BACKUP_APP } from "../src/utils/projectBackup";
 

@@ -21,7 +21,7 @@ const routeHeadings = {
   "/topics": "Topics",
   "/topics/topic-ai-agents": "AI Agents for Research",
   "/notes": "Notes",
-  "/papers": "Research Library",
+  "/papers": "Papers",
   "/ideas": "Idea Board",
   "/tasks": "Task Manager",
   "/focus": "Focus Studio",

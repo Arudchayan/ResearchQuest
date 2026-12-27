@@ -122,7 +122,6 @@ export function useNotes(userId: string | undefined) {
     xpUpdate: {
       reward: XP_REWARDS.UPDATE_NOTE,
       action: "update_note",
-      skipXpToast: true,
     },
     afterUpdateSuccess: (uid) => {
       void writeListCache(

@@ -2,12 +2,12 @@ import { ConfirmDialog, useConfirmDialog } from "../ui/ConfirmDialog";
 import { logger } from "../../utils/logger";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { isDemoMode, supabase } from "../../lib/supabase";
+import { supabase } from "../../lib/supabase";
 import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { navigateToView } from "../../lib/softNavigation";
 import { isHeldBack } from "../../lib/rowSaves";
-import { useUnsavedForm } from "../../lib/unsavedText";
+import { useUnsavedForm } from "../../lib/openForms";
 import { pathFromTopic, topicPlaces } from "../../lib/paperTopicOrigin";
 import { useTopics } from "../../hooks/useTopics";
 import { useTopicConnectedWork } from "../../hooks/useTopicConnectedWork";
@@ -56,11 +56,6 @@ import {
 } from "../../store/topicKindStore";
 import { AddExistingDialog } from "./AddExistingDialog";
 import { ClaimEvidenceMatrix } from "./ClaimEvidenceMatrix";
-import { OnboardingGuide } from "../layout/OnboardingGuide";
-import {
-  DEMO_FIRST_RUN_TOPIC_ID,
-  markDemoWorkspaceEntered,
-} from "../../lib/demoData";
 
 interface TopicDetailViewProps {
   topic: TopicWithCounts;
@@ -221,10 +216,7 @@ export function TopicDetailView({
 
   useEffect(() => { setBriefScope(null); setAddKind(null); setMatrixOpen(null); }, [scope]);
 
-  /** Keep the first-run guidance with the starter sample. */
-  const isFirstRunTopic =
-    isDemoMode && topic.id === DEMO_FIRST_RUN_TOPIC_ID;
-
+  /** False while the edit is still only in the form. */
   const handleSave = async () => {
     // Send only the fields this draft changed so another session's edit to the
     // other field is not reverted.
@@ -236,18 +228,17 @@ export function TopicDetailView({
       setIsEditing(false);
       setRemote({});
       setDraftKind(null);
-      return;
+      return true;
     }
-    const success = await onUpdate(topic.id, updates);
     // An edit that clashed is kept, and the notice above the page says so.
-    if (success || isHeldBack("topics", topic.id)) {
-      setIsEditing(false);
-      setRemote({});
-      setDraftKind(null);
-      // The stored value is trimmed; keep the draft in step with it.
-      setName((draft) => (updates.name !== undefined ? draft.trim() : draft));
-      setDescription((draft) => (updates.description !== undefined ? draft.trim() : draft));
-    }
+    if (!(await onUpdate(topic.id, updates)) && !isHeldBack("topics", topic.id)) return false;
+    setIsEditing(false);
+    setRemote({});
+    setDraftKind(null);
+    // The stored value is trimmed; keep the draft in step with it.
+    setName((draft) => (updates.name !== undefined ? draft.trim() : draft));
+    setDescription((draft) => (updates.description !== undefined ? draft.trim() : draft));
+    return true;
   };
 
   const isDirty = name !== base.name || description !== base.description || Boolean(draftKind && draftKind !== savedKind);
@@ -419,33 +410,6 @@ export function TopicDetailView({
         hasError={failedLoad(notesState) || failedLoad(papersState)}
       />
       <div ref={root} className="p-4 sm:p-6 max-w-5xl mx-auto space-y-6">
-      {isFirstRunTopic && (
-        <section
-          aria-label="Getting started with the demo"
-          className="rounded-xl border border-border-subtle bg-bg-surface p-4 shadow-sm sm:p-6"
-        >
-          <p className="mt-1 text-body text-text-secondary">
-            Four sample topics — you’re on AI Agents (four papers, notes and claims).
-            Focus Studio starts empty. Explore freely — nothing here affects
-            real data.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                markDemoWorkspaceEntered();
-                navigateToView("dashboard");
-              }}
-              className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-3 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-            >
-              Go to full workspace
-            </button>
-          </div>
-          <div className="mt-4">
-            <OnboardingGuide storageKey="rq_demo_onboarding_complete" />
-          </div>
-        </section>
-      )}
       <div className="bg-bg-surface border border-border-subtle rounded-xl shadow-sm p-4 sm:p-6 space-y-4">
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
           <div className="flex-1 space-y-2">

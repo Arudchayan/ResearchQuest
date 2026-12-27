@@ -68,10 +68,15 @@ const statusOf = (title: string) => useAppStore.getState().papers.find((p) => p.
 const box = (title: string) => screen.getByRole("checkbox", { name: `Select paper: ${title}` });
 const bar = () => screen.findByRole("region", { name: "Selected papers" });
 
+const select = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("menuitem", { name: "Select papers" }));
+};
+
 async function startSelecting() {
   const user = userEvent.setup();
   render(<PapersView />);
-  await user.click(screen.getByRole("button", { name: "Select" }));
+  await select(user);
   return user;
 }
 
@@ -99,21 +104,21 @@ describe("Paper library selection mode", () => {
     fireEvent.change(screen.getByLabelText("Search papers"), { target: { value: "Charlie" } });
     const actions = await bar();
     await waitFor(() => expect(actions).toHaveTextContent("3 selected (2 hidden by search or filters)"));
-    // The header's whole-library export gives way to the selection's.
-    expect(screen.queryByRole("button", { name: "Export" })).not.toBeInTheDocument();
+    // The header's whole-library actions give way to the selection's.
+    expect(screen.queryByRole("button", { name: "More" })).not.toBeInTheDocument();
 
     await user.click(within(actions).getByRole("button", { name: "Export selected" }));
     await user.click(screen.getByRole("menuitem", { name: /^JSON/ }));
     const { downloadFile } = await import("../../utils/export");
     const [content, filename] = vi.mocked(downloadFile).mock.calls[0]!;
     expect((JSON.parse(content as string) as Paper[]).map((p) => p.title)).toEqual(["Echo", "Charlie", "Alpha"]);
-    expect(filename).toMatch(/^research-library-selected-/);
+    expect(filename).toMatch(/^papers-selected-/);
 
     box("Charlie").focus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Select" })).toHaveFocus();
-    await user.click(screen.getByRole("button", { name: "Select" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Open paper: Charlie" })).toHaveFocus());
+    await select(user);
     expect(await bar()).toHaveTextContent("0 selected");
   });
 
@@ -133,7 +138,7 @@ describe("Paper library selection mode", () => {
     expect(awardXP).toHaveBeenCalledTimes(4);
     // One summary, not a toast per paper.
     expect(toast.success).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith("1 of 5 could not be marked as Reading");
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("1 of 5 could not be marked as “Reading”");
 
     writes.length = 0;
     refuse.clear();

@@ -9,7 +9,6 @@ const inserted: Record<string, unknown>[] = [];
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 vi.mock("../../utils/gamification", () => ({
   awardXP: vi.fn().mockResolvedValue(null),
-  notifyGamificationResult: vi.fn(),
   XP_REWARDS: {},
 }));
 // A database that has none of the later paper columns.

@@ -2,6 +2,7 @@ import { AlertTriangle, RefreshCw, Home } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { isChunkLoadFailure } from "@/lib/lazyWithReload";
+import { cn } from "@/lib/utils";
 
 interface ErrorFallbackProps {
   error: Error;
@@ -159,28 +160,15 @@ export function InlineError({
   className = "",
 }: InlineErrorProps) {
   return (
-    <div
-        className={`p-4 rounded-surface bg-destructive-bg border border-destructive ${className}`}
-    >
-      <div className="flex items-start gap-3">
-        <AlertTriangle className="w-5 h-5 text-destructive shrink-0 mt-0.5" aria-hidden="true" />
-        <div className="min-w-0 flex-1">
-          <p role="alert" className="mb-2 wrap-break-word text-small text-destructive">
-            {message}
-          </p>
-          {onRetry && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={onRetry}
-              className="px-2 text-destructive hover:bg-destructive-bg hover:text-destructive-hover underline"
-            >
-              {retryLabel}
-            </Button>
-          )}
-        </div>
-      </div>
+    <div className={cn("flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 rounded-control bg-destructive-bg py-1 pl-3 pr-1 text-small", className)}>
+      <p role="alert" className="min-w-0 flex-[1_1_16rem] wrap-break-word py-1 text-destructive">
+        {message}
+      </p>
+      {onRetry && (
+        <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
+          {retryLabel}
+        </Button>
+      )}
     </div>
   );
 }

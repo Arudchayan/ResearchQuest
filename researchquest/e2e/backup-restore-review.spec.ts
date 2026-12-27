@@ -1,13 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { chooseAccount } from "./shell";
 
 for (const [name, size] of [["desktop", { width: 1280, height: 800 }], ["phone", { width: 390, height: 740 }]] as const) {
   test(`full export can be compared, restored and reconciled by keyboard (${name})`, async ({ page, context }) => {
     await enableDemoMode(context);
     await gotoDemoView(page, "/");
-    await page.getByRole("button", { name: "Go to full workspace" }).click();
-    await page.getByRole("button", { name: "Data & Backup" }).click();
+    await chooseAccount(page, "Data and backup");
     await page.setViewportSize(size);
     const dialog = page.getByRole("dialog", { name: "Data Management" });
     const download = async (button: string | RegExp) => {
@@ -54,7 +54,7 @@ for (const [name, size] of [["desktop", { width: 1280, height: 800 }], ["phone",
 
     await dialog.getByRole("button", { name: "Done" }).press("Enter");
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.getByRole("button", { name: "Data & Backup" }).click();
+    await chooseAccount(page, "Data and backup");
     await dialog.getByRole("tab", { name: "Export Data" }).click();
     const after = JSON.parse(await download(/Download Backup/));
     expect(after.notes.find((row: { id: string }) => row.id === note.id).title).toBe(title);

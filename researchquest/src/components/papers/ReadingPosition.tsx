@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Paper } from "../../types/database";
-import { parseReadingPosition } from "../../utils/paperFields";
+import { parseReadingPosition, positionPercent } from "../../utils/paperFields";
+import { Input } from "../ui/input";
 
 /** Where the reader is, saved on leaving the field. Never changes the status. */
 export function ReadingPosition({
@@ -25,32 +26,32 @@ export function ReadingPosition({
     }
   };
 
+  const percent = saved.includes(" of ") ? positionPercent(saved) : null;
   return (
     <form
-      className="flex flex-wrap items-center gap-2 text-small text-text-secondary"
+      className="flex min-w-0 flex-wrap items-center gap-2 text-text-secondary"
       onSubmit={(event) => {
         event.preventDefault();
         void commit();
       }}
     >
-      <label htmlFor="paper-position">Position</label>
-      <input
-        id="paper-position"
-        type="text"
+      <Input
+        aria-label="Reading position"
         value={draft ?? saved}
         maxLength={24}
-        placeholder="14 of 32 or 45%"
+        placeholder="Page"
         aria-invalid={invalid}
         aria-describedby={invalid ? "paper-position-error" : undefined}
-        className="w-36 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
+        className="w-24"
         onChange={(event) => {
           setDraft(event.target.value);
           setInvalid(false);
         }}
         onBlur={() => void commit()}
       />
+      {percent !== null && draft === null && <span>{percent}%</span>}
       {invalid && (
-        <span id="paper-position-error" role="alert" className="text-destructive">
+        <span id="paper-position-error" role="alert" className="basis-full text-destructive">
           Enter a page, such as 14 of 32, or a percentage.
         </span>
       )}

@@ -3,7 +3,6 @@ import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test("a topic is created with its objective, and a near-duplicate is offered without blocking", async ({ context, page }) => {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
   await gotoDemoView(page, "/topics");
 
   const create = async (name: string, objective: string, submit: string) => {

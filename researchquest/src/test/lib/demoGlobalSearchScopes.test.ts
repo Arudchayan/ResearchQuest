@@ -3,12 +3,8 @@
  * The demo RPC mirrors the SQL in 1796913710_global_search_scopes_weights_matched_field.sql.
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-  DEMO_TABLES_STORAGE_KEY,
-  demoSupabase,
-  reloadDemoTablesFromStorage,
-  resetDemoTablesToSeed,
-} from "../../lib/demoSupabase";
+import { DEMO_TABLES_STORAGE_KEY } from "../../lib/demo";
+import { demoSupabase, reloadDemoTablesFromStorage, resetDemoTablesToSeed } from "../../lib/demoSupabase";
 import { DEMO_USER_ID, buildDemoTables } from "../../lib/demoData";
 
 type Row = Record<string, unknown>;

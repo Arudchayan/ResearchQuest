@@ -4,7 +4,7 @@ import {
   recordBackupChange, recordBackupDownload, setBackupReminderDismissed, shouldRemind,
   snoozeBackupReminder, useBackupStore,
 } from "../../store/backupStore";
-import { DEMO_USER_ID } from "../../lib/demoData";
+import { DEMO_USER_ID } from "../../lib/demo";
 
 const now = Date.parse("2026-12-10T12:00:00Z");
 const iso = (n: number) => new Date(n).toISOString();

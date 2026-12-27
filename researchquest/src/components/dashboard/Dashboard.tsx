@@ -129,7 +129,6 @@ function DashboardSection({
           <ListSkeleton count={3} itemType={itemType[resource]} />
         ) : !error && (
           <EmptyState
-            icon={<Icon className="h-5 w-5" />}
             title={empty.title}
             description={empty.description}
             className="rounded-surface border border-dashed border-border-strong bg-bg-elevated"
@@ -614,9 +613,9 @@ export function Dashboard() {
                 <p className="text-small text-text-secondary">Keep it up to earn bonus XP.</p>
               </div>
             </Card>
-            <Card className="p-5 transition-colors hover:border-purple">
+            <Card className="p-5 transition-colors hover:border-border-strong">
               <div>
-                <div className="mb-2 flex items-center gap-2 font-semibold text-purple">
+                <div className="mb-2 flex items-center gap-2 font-semibold text-text-primary">
                   <Target className="h-4 w-4" aria-hidden="true" />
                   <span className="text-caption uppercase tracking-widest">Today&apos;s focus</span>
                 </div>

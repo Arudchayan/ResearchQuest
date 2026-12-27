@@ -1,9 +1,12 @@
-import { useRef, useId } from "react";
-import { Loader, Search, X, BookOpen, Plus, ExternalLink } from "lucide-react";
+import { useId } from "react";
+
 import type { CrossrefPaper } from "../../../types/database";
-import { Tooltip, TooltipTrigger, TooltipContent } from "../../ui/tooltip";
 import { Button } from "../../ui/button";
-import { Input } from "../../ui/input";
+import { cn } from "../../../lib/utils";
+import { Field } from "../../ui/Field";
+import { Input, Select } from "../../ui/input";
+import { Label } from "../../ui/label";
+import { ClearableInput } from "./ClearableInput";
 import { displayAuthors } from "../../../utils/authorName";
 import { PaperNotices } from "../../papers/PaperNotices";
 
@@ -58,7 +61,6 @@ export function KeywordSearchTab({
   yearError,
   isValidUrl,
 }: KeywordSearchTabProps) {
-  const searchInputRef = useRef<HTMLInputElement>(null);
   const idPrefix = useId();
 
   return (
@@ -72,124 +74,81 @@ export function KeywordSearchTab({
           }
         }}
       >
-        <label htmlFor="view-search-input" className="block text-sm font-medium text-text-primary mb-3">
-          Search by Keywords or Title
-        </label>
-        <div className="flex flex-col gap-3 lg:flex-row">
-          <div className="relative flex-1">
-            <input
-              ref={searchInputRef}
-              id="view-search-input"
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="e.g., CRISPR gene editing"
-              className="w-full px-4 py-3 bg-bg-base border border-border-subtle rounded-lg focus:ring-2 focus:ring-primary-500"
-            />
-            {searchQuery && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={() => { setSearchQuery(""); searchInputRef.current?.focus(); }}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-text-tertiary"
-                    aria-label="Clear search"
-                  >
-                    <X className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p>Clear search</p>
-                </TooltipContent>
-              </Tooltip>
-            )}
+        <div>
+          <Label htmlFor="view-search-input">Title or keywords</Label>
+          <div className="mt-1 flex gap-2">
+            <ClearableInput id="view-search-input" value={searchQuery} onChange={setSearchQuery} placeholder="CRISPR gene editing" />
+            <Button type="submit" disabled={loading || !searchQuery.trim() || !!yearError}>Search</Button>
           </div>
-          <button
-            type="submit"
-            disabled={loading || !searchQuery.trim() || !!yearError}
-            title={!searchQuery.trim() ? "Enter keywords to enable Search." : undefined}
-            className="px-6 py-3 bg-primary-500 text-white rounded-lg flex items-center gap-2 hover:bg-primary-600 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2 disabled:opacity-70 disabled:cursor-not-allowed"
-          >
-            {loading ? <Loader className="w-5 h-5 animate-spin" /> : <Search className="w-5 h-5" />}
-            Search
-          </button>
         </div>
-        {!searchQuery.trim() && (
-          <p aria-live="polite" className="mt-2 text-sm text-text-secondary">
-            Enter keywords to enable Search.
-          </p>
-        )}
-        <div className="grid gap-3 sm:grid-cols-3">
-           <div>
-             <label htmlFor={`limit-${idPrefix}`} className="block text-sm font-medium mb-1 text-text-secondary">Result Limit</label>
-             <select id={`limit-${idPrefix}`} value={resultLimit} onChange={(e) => setResultLimit(e.target.value)} className="w-full bg-bg-base border border-border-subtle rounded-lg px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary-500">
-               <option value="10">10 Results</option>
-               <option value="25">25 Results</option>
-               <option value="50">50 Results</option>
-             </select>
-           </div>
-           <div>
-             <label htmlFor={`field-${idPrefix}`} className="block text-sm font-medium mb-1 text-text-secondary">Sort By</label>
-             <select id={`field-${idPrefix}`} value={sortField} onChange={(e) => setSortField(e.target.value)} className="w-full bg-bg-base border border-border-subtle rounded-lg px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary-500">
-               <option value="score">Relevance</option>
-               <option value="published">Date</option>
-             </select>
-           </div>
-           <div>
-             <label htmlFor={`order-${idPrefix}`} className="block text-sm font-medium mb-1 text-text-secondary">Sort Order</label>
-             <select id={`order-${idPrefix}`} value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} className="w-full bg-bg-base border border-border-subtle rounded-lg px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary-500">
-               <option value="desc">Descending</option>
-               <option value="asc">Ascending</option>
-             </select>
-           </div>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <Field label="Results">
+            <Select value={resultLimit} onChange={(event) => setResultLimit(event.target.value)}>
+              {["10", "25", "50"].map((limit) => <option key={limit} value={limit}>{limit}</option>)}
+            </Select>
+          </Field>
+          <Field label="Sort by">
+            <Select value={sortField} onChange={(event) => setSortField(event.target.value)}>
+              <option value="score">Relevance</option>
+              <option value="published">Date</option>
+            </Select>
+          </Field>
+          <Field label="Order">
+            <Select value={sortOrder} onChange={(event) => setSortOrder(event.target.value)}>
+              <option value="desc">Descending</option>
+              <option value="asc">Ascending</option>
+            </Select>
+          </Field>
           {([
-            ["from", "Published from (year)", fromYear, setFromYear],
-            ["to", "Published to (year)", toYear, setToYear],
-          ] as const).map(([name, label, value, onChange]) => (
-            <label key={name} className="block text-sm font-medium text-text-secondary">
-              {label}
+            ["From year", fromYear, setFromYear],
+            ["To year", toYear, setToYear],
+          ] as const).map(([label, value, onChange]) => (
+            <div key={label} className="flex min-w-0 flex-col gap-1">
+              <Label htmlFor={`${label}-${idPrefix}`}>{label}</Label>
               <Input
+                id={`${label}-${idPrefix}`}
                 inputMode="numeric"
                 maxLength={4}
                 value={value}
-                onChange={(e) => onChange(e.target.value)}
+                onChange={(event) => onChange(event.target.value)}
                 aria-invalid={!!yearError}
                 aria-describedby={yearError ? `years-${idPrefix}` : undefined}
-                className="mt-1 bg-bg-base"
               />
-            </label>
+            </div>
           ))}
         </div>
         {yearError && (
-          <p id={`years-${idPrefix}`} role="alert" className="text-sm text-destructive">
+          <p id={`years-${idPrefix}`} role="alert" className="text-small text-destructive">
             {yearError}
           </p>
         )}
       </form>
 
       {searchResults.length > 0 && (
-        <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
-          <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
-            {searchResults.map((result, idx) => (
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="max-h-[26rem] overflow-y-auto border-y border-border-subtle">
+            {searchResults.map((result, index) => (
               <button
-                key={result.doi || idx}
+                key={result.doi || index}
+                type="button"
                 onClick={() => setSelectedResult(result)}
                 aria-pressed={selectedResult === result}
-                className={`w-full text-left p-4 border rounded-xl transition-all hover:bg-bg-elevated/50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2 ${selectedResult === result ? "border-primary-500 ring-1 ring-primary-500 bg-bg-elevated/50" : "border-border-subtle"}`}
+                className={cn(
+                  "block w-full border-b border-border-subtle px-3 py-2 text-left -outline-offset-2 hover:bg-bg-elevated",
+                  selectedResult === result && "current-fill hover:bg-primary-50",
+                )}
               >
-                <h4 className="font-semibold text-text-primary line-clamp-2">{result.title}</h4>
-                <p className="text-sm text-text-secondary truncate">{displayAuthors(result.authors)}</p>
-                {result.notices?.some((n) => n.type === "retraction" && n.about === "this-work") && (
-                  <p className="text-sm font-semibold text-destructive">Retracted</p>
+                <span className="line-clamp-2 font-serif text-row font-semibold">{result.title}</span>
+                <span className="block truncate text-caption text-text-secondary">{displayAuthors(result.authors)}</span>
+                {result.notices?.some((notice) => notice.type === "retraction" && notice.about === "this-work") && (
+                  <span className="block text-caption font-semibold text-destructive">Retracted</span>
                 )}
               </button>
             ))}
             {hasMore ? (
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 className="w-full"
                 aria-disabled={loading}
                 onClick={() => { if (!loading) void onLoadMore(); }}
@@ -200,51 +159,28 @@ export function KeywordSearchTab({
               <p className="py-2 text-center text-small text-text-secondary">End of results</p>
             )}
           </div>
-          <div className="bg-bg-base border border-border-subtle rounded-xl p-5 shadow-sm">
-            {selectedResult ? (
-              <div className="space-y-4">
-                <h3 className="text-xl font-semibold">{selectedResult.title}</h3>
-                <p className="text-sm text-text-secondary">{displayAuthors(selectedResult.authors)}</p>
+          {selectedResult ? (
+            <article>
+              <h3 className="font-serif text-record font-semibold">{selectedResult.title}</h3>
+              <p className="mt-1 text-text-secondary">{displayAuthors(selectedResult.authors)}</p>
+              <div className="mt-3 empty:hidden">
                 <PaperNotices notices={selectedResult.notices} />
-                <p className="text-sm text-text-tertiary line-clamp-4">{selectedResult.abstract}</p>
-                {selectedResult.sourceUrl && isValidUrl(selectedResult.sourceUrl) && (
-                  <a
-                    href={selectedResult.sourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-sm font-medium text-primary-600 hover:underline"
-                  >
-                    View original source
-                    <ExternalLink className="w-4 h-4" aria-hidden="true" />
-                  </a>
-                )}
-                <button
-                  onClick={onAdd}
-                  disabled={loading || isAdding}
-                  className="w-full py-2.5 bg-primary-500 text-white rounded-lg font-semibold flex justify-center items-center gap-2 hover:bg-primary-600 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2 disabled:opacity-70 disabled:cursor-not-allowed"
-                  aria-live="polite"
-                  aria-atomic="true"
-                >
-                  {isAdding ? (
-                    <>
-                      <Loader className="w-4 h-4 animate-spin" aria-hidden="true" />
-                      Adding...
-                    </>
-                  ) : (
-                    <>
-                      <Plus className="w-4 h-4" aria-hidden="true" />
-                      Add to library
-                    </>
-                  )}
-                </button>
               </div>
-            ) : (
-              <div className="h-full flex flex-col items-center justify-center text-center text-text-secondary">
-                <BookOpen className="w-10 h-10 mb-4 text-text-tertiary" />
-                <p>Select a paper to see details.</p>
+              {selectedResult.sourceUrl && isValidUrl(selectedResult.sourceUrl) && (
+                <a href={selectedResult.sourceUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-primary-500 underline-offset-2 hover:underline">
+                  View original source
+                </a>
+              )}
+              <p className="mt-3 reading line-clamp-6">{selectedResult.abstract}</p>
+              <div className="mt-4 flex justify-end">
+                <Button type="button" onClick={() => void onAdd()} disabled={loading || isAdding}>
+                  {isAdding ? "Adding…" : "Add to library"}
+                </Button>
               </div>
-            )}
-          </div>
+            </article>
+          ) : (
+            <p className="text-text-secondary">Choose a result to see its details.</p>
+          )}
         </div>
       )}
     </div>
