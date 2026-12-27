@@ -143,8 +143,7 @@ describe("demo consistency", () => {
           .map((a) => a.rationale)),
     ];
     expect(prose.filter((line) => figure.test(line))).toEqual(fixture.statements.map((s) => s.text));
-    for (const statement of fixture.statements) {
-      if (statement.checked_against) expect(statement.checked_against).toMatch(/^https:\/\//);
-    }
+    const sources = fixture.statements.flatMap((statement) => statement.checked_against ?? []);
+    expect(sources.filter((source) => !source.startsWith("https://"))).toEqual([]);
   });
 });
