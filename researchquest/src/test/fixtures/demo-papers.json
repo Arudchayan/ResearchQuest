@@ -247,6 +247,19 @@
       "pages": "3784-3803",
       "work_type": "proceedings-article",
       "checked_against": "https://aclanthology.org/2021.findings-emnlp.320"
+    },
+    "10.18653/v1/2021.eacl-main.74": {
+      "title": "Leveraging Passage Retrieval with Generative Models for Open Domain Question Answering",
+      "authors": [
+        "Gautier Izacard",
+        "Edouard Grave"
+      ],
+      "doi": "10.18653/v1/2021.eacl-main.74",
+      "publication_date": "2021-04",
+      "venue": "Proceedings of the 16th Conference of the European Chapter of the Association for Computational Linguistics: Main Volume",
+      "pages": "874-880",
+      "work_type": "proceedings-article",
+      "checked_against": "https://aclanthology.org/2021.eacl-main.74/"
     }
   },
   "leads": {
@@ -300,6 +313,14 @@
       "text": "- Liu et al. (2024): having access is not using it. Performance drops when the relevant passage sits in the middle of a long input."
     },
     {
+      "text": "- Izacard and Grave (2021): answers got more accurate as the generator read more retrieved passages.",
+      "checked_against": "https://aclanthology.org/2021.eacl-main.74/"
+    },
+    {
+      "text": "- Liu et al. (2024): from 20 to 50 documents added only about 1.5% for GPT-3.5-Turbo and 1% for Claude-1.3.",
+      "checked_against": "https://arxiv.org/abs/2307.03172"
+    },
+    {
       "text": "- Yao et al. (2023): an agent can fetch evidence step by step instead of loading everything at once."
     },
     {
@@ -350,6 +371,10 @@
     {
       "text": "About a quarter of citations did not support the sentence they followed.",
       "checked_against": "https://arxiv.org/abs/2304.09848"
+    },
+    {
+      "text": "Going from 20 to 50 documents added only about 1.5% for GPT-3.5-Turbo and 1% for Claude-1.3, and a relevant document in the middle hurt accuracy.",
+      "checked_against": "https://arxiv.org/abs/2307.03172"
     }
   ]
 }

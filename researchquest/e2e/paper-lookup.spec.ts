@@ -33,7 +33,7 @@ test("DOI lookup tells outage, no match and unreadable answers apart, and can be
   };
 
   for (const [doi, message] of [
-    ["10.5555/missing", "Paper not found."],
+    ["10.5555/missing", "the demo checks no other registry"],
     ["10.5555/limited", "Crossref is unavailable right now."],
     ["10.5555/garbled", "Crossref returned a response that could not be read."],
   ] as const) {

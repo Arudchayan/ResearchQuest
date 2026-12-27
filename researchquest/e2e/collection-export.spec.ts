@@ -7,7 +7,7 @@ const cases = [
     path: "/ideas",
     search: "Search ideas",
     trigger: "Export",
-    query: "Retrieval cut hallucination in dialogue, and unsupported sentences remain",
+    query: "Retrieval makes a model invent less",
     property: "title",
     excluded: "A citation in an AI answer is not evidence that the source says it",
   },

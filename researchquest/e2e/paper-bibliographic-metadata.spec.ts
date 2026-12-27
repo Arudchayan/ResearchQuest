@@ -155,18 +155,18 @@ test("a 2015-2022 year filter is inclusive and undated papers have their own pat
 
   const cards = page.getByRole("button", { name: /^Open paper:/ });
   const total = await cards.count();
-  expect(total).toBe(14);
+  expect(total).toBe(15);
 
   await page.getByLabel("From year").fill("2015");
   await page.getByLabel("To year").fill("2022");
-  // 2015, 2017, 2019, 2020 and three from 2021 fall inside; 2013, 2023, 2024 and the undated one do not.
-  await expect(cards).toHaveCount(7);
+  // 2015, 2017, 2019, 2020 and four from 2021 fall inside; 2013, 2023, 2024 and the undated one do not.
+  await expect(cards).toHaveCount(8);
   await expect(page.getByText(/\s2015$/)).toHaveCount(1);
-  await expect(page.getByText(/\s2021$/)).toHaveCount(3);
+  await expect(page.getByText(/\s2021$/)).toHaveCount(4);
   await expect(page.getByRole("button", { name: "Open paper: Undated manuscript" })).toHaveCount(0);
 
   await page.getByLabel("Undated papers").selectOption("include");
-  await expect(cards).toHaveCount(8);
+  await expect(cards).toHaveCount(9);
   await page.getByLabel("Undated papers").selectOption("only");
   await expect(cards).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Open paper: Undated manuscript" })).toBeVisible();

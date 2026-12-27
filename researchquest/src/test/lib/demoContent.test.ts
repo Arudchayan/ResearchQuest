@@ -118,6 +118,12 @@ describe("demo consistency", () => {
         }
       }
     }
+    // A finding cannot be quoted from a paper nobody has opened.
+    for (const idea of rows("ideas")) {
+      for (const id of Object.keys((idea.evidence_annotations ?? {}) as object).filter((id) => papers.has(id))) {
+        expect([idea.id, id, papers.get(id)!.status]).not.toEqual([idea.id, id, "To Read"]);
+      }
+    }
     const filed = (table: string, column: string) => new Set(rows(table).map((link) => link[column]));
     for (const idea of rows("ideas")) {
       expect(filed("topic_ideas", "idea_id")).toContain(idea.id);
@@ -125,6 +131,15 @@ describe("demo consistency", () => {
         expect(filed("topic_papers", "paper_id")).toContain(id);
       }
     }
+  });
+
+  it("opens on a claim with a supporting and a challenging paper", () => {
+    const [first] = rows("topic_ideas").filter((link) => link.topic_id === "topic-ai-agents");
+    const hero = rows("ideas").find((idea) => idea.id === first!.idea_id)!;
+    const evidence = Object.entries(hero.evidence_annotations as Record<string, { stance: string }>);
+    expect(evidence.map(([, a]) => a.stance).sort()).toEqual(["challenges", "supports"]);
+    const filed = rows("topic_papers").filter((l) => l.topic_id === "topic-ai-agents").map((l) => l.paper_id);
+    for (const [paperId] of evidence) expect(filed).toContain(paperId);
   });
 
   it("claims no more support than it holds", () => {

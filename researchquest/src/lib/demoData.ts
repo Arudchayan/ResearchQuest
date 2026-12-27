@@ -145,8 +145,8 @@ const SEED_PAPERS: SeedPaper[] = [
     volume: "12",
     pages: "157-173",
     work_type: "journal-article",
-    status: "To Read",
-    topic_ids: ["topic-memory"],
+    status: "Read",
+    topic_ids: ["topic-ai-agents", "topic-memory"],
     added: 18,
     updated: 1,
   },
@@ -225,7 +225,7 @@ const SEED_PAPERS: SeedPaper[] = [
     venue: "International Conference on Learning Representations (ICLR 2023)",
     work_type: "proceedings-article",
     status: "Reading",
-    topic_ids: ["topic-ai-agents"],
+    topic_ids: ["topic-memory"],
     reading_position: "55%",
     added: 14,
     updated: 0,
@@ -274,7 +274,7 @@ const SEED_PAPERS: SeedPaper[] = [
     venue: "Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing",
     pages: "6465-6488",
     work_type: "proceedings-article",
-    status: "To Read",
+    status: "Read",
     topic_ids: ["topic-hci"],
     added: 6,
     updated: 6,
@@ -320,10 +320,24 @@ const SEED_PAPERS: SeedPaper[] = [
     venue: "Findings of the Association for Computational Linguistics: EMNLP 2021",
     pages: "3784-3803",
     work_type: "proceedings-article",
-    status: "To Read",
+    status: "Read",
     topic_ids: ["topic-memory"],
     added: 4,
     updated: 4,
+  },
+  {
+    id: "paper-0014",
+    title: "Leveraging Passage Retrieval with Generative Models for Open Domain Question Answering",
+    authors: ["Gautier Izacard", "Edouard Grave"],
+    doi: "10.18653/v1/2021.eacl-main.74",
+    publication_date: "2021-04",
+    venue: "Proceedings of the 16th Conference of the European Chapter of the Association for Computational Linguistics: Main Volume",
+    pages: "874-880",
+    work_type: "proceedings-article",
+    status: "Read",
+    topic_ids: ["topic-ai-agents"],
+    added: 15,
+    updated: 5,
   },
 ];
 
@@ -437,9 +451,11 @@ export function buildDemoTables(): TableMap {
       "- [ ] Confirmatory and exploratory results reported separately",
     ]),
     note("note-0004", "Attention mechanisms literature map", ["attention", "long-context"],
-      ["paper-0004", "paper-0002", "paper-0007", "idea-0003"], 13, 4, [
+      ["paper-0004", "paper-0002", "paper-0014", "paper-0007", "idea-0003"], 13, 4, [
         "- Vaswani et al. (2017): self-attention replaces recurrence, so any position can attend to any other.",
         "- Liu et al. (2024): having access is not using it. Performance drops when the relevant passage sits in the middle of a long input.",
+        "- Izacard and Grave (2021): answers got more accurate as the generator read more retrieved passages.",
+        "- Liu et al. (2024): from 20 to 50 documents added only about 1.5% for GPT-3.5-Turbo and 1% for Claude-1.3.",
         "- Yao et al. (2023): an agent can fetch evidence step by step instead of loading everything at once.",
         "",
         "Gap: none of these tells me how to order 30 abstracts for a synthesis prompt.",
@@ -505,10 +521,10 @@ export function buildDemoTables(): TableMap {
     ({ from, to, at: iso(daysAgo, 16), reason });
 
   const ideas: Row[] = [
-    idea("idea-0001", 26, 0, {
-      title: "Retrieval cut hallucination in dialogue, and unsupported sentences remain",
+    idea("idea-0001", 26, 1, {
+      title: "Retrieval makes a model invent less",
       description:
-        "Shown for knowledge-grounded dialogue only. Whether retrieval does the same for literature synthesis is open, and no single sentence is safe to reuse unchecked.",
+        "One comparison so far, in knowledge-grounded dialogue. Unsupported sentences remain, so none is safe to reuse unchecked.",
       stage: "Developing",
       linked_note_ids: ["note-0001"],
       linked_paper_ids: ["paper-0013", "paper-0009"],
@@ -522,8 +538,8 @@ export function buildDemoTables(): TableMap {
           rationale: "Second half only: engines that search still produce unsupported sentences. It compares nothing with and without retrieval.",
         },
       },
-      success_criteria: "At least two independent evaluations show fewer unsupported statements with retrieval than without.",
-      falsification_criteria: "A controlled comparison on literature synthesis shows no reduction with retrieval.",
+      success_criteria: "Independent comparisons in at least two tasks show fewer invented statements with retrieval than without.",
+      falsification_criteria: "A controlled comparison with and without retrieval finds no fewer invented statements.",
       stage_history: [
         reached("Seed", "Developing", 3, "One comparison, in dialogue, found less hallucination with retrieval."),
       ],
@@ -555,24 +571,29 @@ export function buildDemoTables(): TableMap {
       stage_history: [reached("Seed", "Developing", 5, "Two evaluations measure the gap directly.")],
       next_review_date: dueIn(7),
     }),
-    idea("idea-0003", 19, 2, {
-      title: "Where a source sits in a long prompt changes whether a model uses it",
+    idea("idea-0003", 12, 0, {
+      title: "Retrieving more passages makes an answer more accurate",
       description:
-        "If this holds for synthesis, the order of pasted abstracts is a variable I have to control or report.",
-      stage: "Seed",
+        "Decides whether I should paste more abstracts into a synthesis prompt, or fewer and better ones.",
+      stage: "Developing",
       linked_note_ids: ["note-0004"],
-      linked_paper_ids: ["paper-0002", "paper-0004"],
+      linked_paper_ids: ["paper-0014", "paper-0002"],
       evidence_annotations: {
-        "paper-0002": {
+        "paper-0014": {
           stance: "supports",
-          rationale: "Performance falls when the relevant document is in the middle of the context.",
+          rationale: "A generator reading the retrieved passages together answered more accurately as their number grew.",
+        },
+        "paper-0002": {
+          stance: "challenges",
+          rationale: "Going from 20 to 50 documents added only about 1.5% for GPT-3.5-Turbo and 1% for Claude-1.3, and a relevant document in the middle hurt accuracy.",
         },
       },
-      success_criteria: "Shuffling source order changes which works a synthesis cites in my own runs.",
-      falsification_criteria: "Twenty shuffled runs cite the same works at the same rate.",
+      success_criteria: "On a fixed question set, going from 5 to 20 to 50 passages raises accuracy at each step by more than run-to-run variation.",
+      falsification_criteria: "Either step adds no more than run-to-run variation, or lowers accuracy.",
+      stage_history: [reached("Seed", "Developing", 6, "One study supports it and another limits it.")],
       next_review_date: dueIn(10),
     }),
-    idea("idea-0004", 32, 0, {
+    idea("idea-0004", 32, 1, {
       title: "Judging first, before seeing the AI's answer, may reduce overreliance",
       description:
         "Cognitive forcing designs, taken together, reduced overreliance in a decision task. Whether judging first does so alone, or for literature checking, is untested.",
@@ -854,6 +875,7 @@ export function buildDemoTables(): TableMap {
     [DEMO_FIRST_RUN_TOPIC_ID, DEMO_FIRST_RUN_NOTE_ID],
     [DEMO_FIRST_RUN_TOPIC_ID, "note-0001"],
     [DEMO_FIRST_RUN_TOPIC_ID, "note-0002"],
+    [DEMO_FIRST_RUN_TOPIC_ID, "note-0004"],
     ["topic-memory", "note-0004"],
     ["topic-hci", "note-0005"],
     ["topic-hci", "note-0007"],
@@ -864,11 +886,13 @@ export function buildDemoTables(): TableMap {
 
   const topicPapers = topicLinks("topic_papers", [
     [DEMO_FIRST_RUN_TOPIC_ID, "paper-0001"],
+    [DEMO_FIRST_RUN_TOPIC_ID, "paper-0002"],
+    [DEMO_FIRST_RUN_TOPIC_ID, "paper-0014"],
     [DEMO_FIRST_RUN_TOPIC_ID, "paper-0004"],
-    [DEMO_FIRST_RUN_TOPIC_ID, "paper-0007"],
     ["topic-memory", "paper-0002"],
     ["topic-memory", "paper-0013"],
     ["topic-memory", "paper-0004"],
+    ["topic-memory", "paper-0007"],
     ["topic-hci", "paper-0005"],
     ["topic-hci", "paper-0009"],
     ["topic-hci", "paper-0010"],
@@ -880,9 +904,9 @@ export function buildDemoTables(): TableMap {
   ]);
 
   const topicIdeas = topicLinks("topic_ideas", [
-    ["topic-ai-agents", "idea-0001"],
-    ["topic-ai-agents", "idea-0002"],
     ["topic-ai-agents", "idea-0003"],
+    ["topic-ai-agents", "idea-0002"],
+    ["topic-memory", "idea-0001"],
     ["topic-memory", "idea-0003"],
     ["topic-hci", "idea-0004"],
     ["topic-hci", "idea-0006"],

@@ -5,8 +5,8 @@ test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
 });
 
-const COMPANION = "Retrieval cut hallucination in dialogue, and unsupported sentences remain";
-const ATTENTION = "Where a source sits in a long prompt changes whether a model uses it";
+const COMPANION = "Retrieval makes a model invent less";
+const ATTENTION = "Retrieving more passages makes an answer more accurate";
 const card = (page: Page, title: string) =>
   page.getByRole("button", { name: `Open idea: ${title}`, exact: true });
 const details = (page: Page) => page.getByRole("dialog", { name: "Idea Details" });

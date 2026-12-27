@@ -1064,8 +1064,8 @@ const demoFunctions = {
     const body = (options?.body ?? {}) as Record<string, unknown>;
 
     if (functionName === "fetch-paper") {
-      // The demo's offline catalogue is its own arXiv records, so a lookup
-      // can never disagree with the library.
+      // Search and arXiv DOIs are answered from the library's own arXiv records,
+      // so they cannot disagree with it. Other DOIs are asked of Crossref.
       const catalogue = buildDemoTables()["papers"]!.flatMap((paper) => {
         const doi = String(paper["doi"]);
         if (!doi.startsWith("10.48550/")) return [];
@@ -1103,9 +1103,13 @@ const demoFunctions = {
           };
         }
         if (!paper) {
+          // Not NOT_FOUND: DataCite, which the deployed lookup also asks, was not.
           return {
             data: {
-              error: { code: "NOT_FOUND", message: "Paper not found" },
+              error: {
+                code: "NOT_IN_DEMO",
+                message: "Crossref has no record of this DOI, and the demo checks no other registry. Add the paper by hand.",
+              },
             },
             error: null,
           };
