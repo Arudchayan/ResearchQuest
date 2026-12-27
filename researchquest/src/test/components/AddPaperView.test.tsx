@@ -993,7 +993,7 @@ describe("AddPaperView Component", () => {
         expect(screen.getByText("Test Author")).toBeInTheDocument();
       });
 
-      expect(screen.getByText(/1 papers selected/i)).toBeInTheDocument();
+      expect(screen.getByText("1 paper selected")).toBeInTheDocument();
     });
 
     it("should import selected papers", async () => {

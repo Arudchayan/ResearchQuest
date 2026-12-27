@@ -186,7 +186,7 @@ export function BibTeXImportTab({
         <div className="space-y-4">
           <div className="text-small text-text-secondary">
             <p>{summarize(rows)}</p>
-            <p>{selected.length} papers selected</p>
+            <p>{selected.length} {selected.length === 1 ? "paper" : "papers"} selected</p>
             {noted > 0 && (
               <p>
                 {noted} {noted === 1 ? "entry has" : "entries have"} details to check, or that are not

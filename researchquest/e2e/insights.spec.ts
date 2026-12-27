@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { AXE_THEMES, enableDemoMode, expectAxeTheme, expectNoAxeViolations, gotoDemoView } from "./a11y";
+import { chooseAccount } from "./shell";
 
 for (const theme of AXE_THEMES) {
   test.describe(`Insights · ${theme}`, () => {
@@ -8,8 +9,7 @@ for (const theme of AXE_THEMES) {
     test("opens through navigation and shows the demo counts in accessible tables", async ({ page, context }, testInfo) => {
       await enableDemoMode(context);
       await gotoDemoView(page, "/tasks");
-      if (theme === "dark") await page.getByRole("button", { name: "Library", exact: true }).click();
-      await page.getByRole("link", { name: "Insights", exact: true }).click();
+      await chooseAccount(page, "Insights");
       await expect(page).toHaveURL(/\/insights$/);
       await expect(page).toHaveTitle("Insights | ResearchQuest");
       await expectAxeTheme(page, theme);

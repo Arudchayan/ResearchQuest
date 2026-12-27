@@ -21,9 +21,11 @@ test("workspace search scopes narrow by type, task state and paper year", async 
     paperRow("scope-paper-out", "Old zqscope paper", "2015-03-01"),
     paperRow("scope-paper-none", "Undated zqscope paper", null),
   );
+  // Equal matches go newest first, and only twenty are listed.
+  const recent = new Date().toISOString();
   tables.tasks.unshift(
-    { ...task, id: "scope-task-open", title: "zqscope open task", completed: false },
-    { ...task, id: "scope-task-done", title: "zqscope done task", completed: true },
+    { ...task, id: "scope-task-open", title: "zqscope open task", completed: false, updated_at: recent },
+    { ...task, id: "scope-task-done", title: "zqscope done task", completed: true, updated_at: recent },
   );
   await enableDemoMode(context);
   await context.addInitScript((seed) => localStorage.setItem("rq_demo_tables_v1", seed), JSON.stringify(tables));

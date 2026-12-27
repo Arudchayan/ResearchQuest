@@ -154,6 +154,8 @@ test("Feeds returns to the same lead after opening its saved result from the sec
   await page.getByRole("dialog").getByRole("button", { name: "Link existing Paper" }).click();
   await inbox.getByRole("link", { name: `Open saved Paper for ${oldest}` }).click();
   await expect(page).toHaveURL(/\/papers\//);
+  // Until the paper is on screen the inbox is still there, and going back leaves nothing to restore.
+  await expect(inbox).toBeHidden();
   await page.goBack();
   await expect(inbox.getByRole("article", { name: oldest })).toBeFocused();
   await expect(inbox.getByRole("article", { name: oldest })).toBeInViewport();
