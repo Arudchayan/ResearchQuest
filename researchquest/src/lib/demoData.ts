@@ -524,7 +524,7 @@ export function buildDemoTables(): TableMap {
     idea("idea-0001", 26, 1, {
       title: "Retrieval makes a model invent less",
       description:
-        "One comparison so far, in knowledge-grounded dialogue. Unsupported sentences remain, so none is safe to reuse unchecked.",
+        "One comparison so far, in knowledge-grounded dialogue. The audit of search engines tests nothing without retrieval, so I have not judged it.",
       stage: "Developing",
       linked_note_ids: ["note-0001"],
       linked_paper_ids: ["paper-0013", "paper-0009"],
@@ -532,10 +532,6 @@ export function buildDemoTables(): TableMap {
         "paper-0013": {
           stance: "supports",
           rationale: "Human judges found less hallucination in dialogue once retrieval was added.",
-        },
-        "paper-0009": {
-          stance: "supports",
-          rationale: "Second half only: engines that search still produce unsupported sentences. It compares nothing with and without retrieval.",
         },
       },
       success_criteria: "Independent comparisons in at least two tasks show fewer invented statements with retrieval than without.",

@@ -365,10 +365,6 @@
       "checked_against": "https://www.prisma-statement.org/s/PRISMA_2020_expanded_checklist-rp3l.pdf"
     },
     {
-      "text": "Second half only: engines that search still produce unsupported sentences. It compares nothing with and without retrieval.",
-      "checked_against": "https://arxiv.org/abs/2304.09848"
-    },
-    {
       "text": "About a quarter of citations did not support the sentence they followed.",
       "checked_against": "https://arxiv.org/abs/2304.09848"
     },
