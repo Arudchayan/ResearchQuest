@@ -16,8 +16,8 @@ describe("demo-mode Crossref mapping", () => {
     for (const { author, stored } of authorNames) {
       expect(storedAuthorName(author)).toBe(stored);
       const read = parseAuthorName(stored);
-      const { given = "", family = author.name ?? "" } = author;
-      if (family) expect([surname(read), read.given]).toEqual([family, given]);
+      const { family, given = "", name = "" } = author;
+      expect([surname(read), read.given]).toEqual(family ? [family, given] : [given || name, ""]);
     }
   });
 
