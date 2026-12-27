@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { isDemoMode } from "../../lib/supabase";
@@ -44,6 +44,24 @@ function Stat({ term, children }: { term: string; children: React.ReactNode }) {
   );
 }
 
+/** Holds the open tab inside the dialog, so that every opening starts from the overview. */
+function Sections({ achievements, children }: { achievements: ReactNode; children: ReactNode }) {
+  const [section, setSection] = useState<"overview" | "achievements">("overview");
+  return (
+    <>
+      <TabList
+        group="profile"
+        label="Profile sections"
+        value={section}
+        onChange={setSection}
+        tabs={[{ value: "overview", label: "Overview" }, ...(achievements ? [{ value: "achievements" as const, label: "Achievements" }] : [])]}
+        className="mb-4"
+      />
+      <TabPanel group="profile" value={section}>{section === "overview" ? children : achievements}</TabPanel>
+    </>
+  );
+}
+
 export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialogProps) {
   const user = useAppStore((state) => state.user);
   const { freezeTokens, restDays, boost, boostLeft } = useGamificationStore(useShallow((state) => ({
@@ -53,7 +71,6 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
     boostLeft: state.boostCountdown,
   })));
   const userId = user?.id;
-  const [section, setSection] = useState<"overview" | "achievements">("overview");
 
   // Opening the profile asks the server to grant any badge already earned
   // (e.g. from activity before badges existed). Demo badges are local only.
@@ -78,46 +95,32 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
         size="lg"
         onCloseAutoFocus={onCloseAutoFocus}
       >
-        <TabList
-          group="profile"
-          label="Profile sections"
-          value={section}
-          onChange={setSection}
-          tabs={[{ value: "overview", label: "Overview" }, ...(user ? [{ value: "achievements" as const, label: "Achievements" }] : [])]}
-          className="mb-4"
-        />
-        {section === "overview" ? (
-          <TabPanel group="profile" value="overview">
-            <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-3">
-              <Stat term="Level">{level}, {getLevelTitle(level)}</Stat>
-              <Stat term="Streak">{plural(user?.current_streak || 0, "day")}, longest {user?.longest_streak || 0}</Stat>
-              <Stat term="Total">{totalXP.toLocaleString()} XP</Stat>
-              {saved.length > 0 && <Stat term="Saved up">{saved.join(" · ")}</Stat>}
+        <Sections achievements={user && <ProfileAchievements owner={user.id} />}>
+          <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-3">
+            <Stat term="Level">{level}, {getLevelTitle(level)}</Stat>
+            <Stat term="Streak">{plural(user?.current_streak || 0, "day")}, longest {user?.longest_streak || 0}</Stat>
+            <Stat term="Total">{totalXP.toLocaleString()} XP</Stat>
+            {saved.length > 0 && <Stat term="Saved up">{saved.join(" · ")}</Stat>}
+          </dl>
+          <div className="mt-4">
+            <Progress label="Level Progress" value={xpInLevel} max={XP_PER_LEVEL} />
+            <p className="mt-1 text-caption text-text-secondary">
+              {xpInLevel} of {XP_PER_LEVEL} XP. Level {level + 1}, {getLevelTitle(level + 1)}, starts at {getXPForLevel(level).toLocaleString()} XP.
+            </p>
+          </div>
+          {user && open && <ProfileDailyAllowance owner={user.id} totalXp={totalXP} />}
+          {user && <div className="mt-6"><ActivityHeatmap owner={user.id} profile /></div>}
+          <Section title="What earns XP" level={3} className="mt-6">
+            <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+              {EARNING.map(([action, xp]) => (
+                <div key={action} className="flex justify-between gap-2">
+                  <dt className="text-text-secondary">{action}</dt>
+                  <dd className="shrink-0">{xp} XP</dd>
+                </div>
+              ))}
             </dl>
-            <div className="mt-4">
-              <Progress label="Level Progress" value={xpInLevel} max={XP_PER_LEVEL} />
-              <p className="mt-1 text-caption text-text-secondary">
-                {xpInLevel} of {XP_PER_LEVEL} XP. Level {level + 1}, {getLevelTitle(level + 1)}, starts at {getXPForLevel(level).toLocaleString()} XP.
-              </p>
-            </div>
-            {user && open && <ProfileDailyAllowance owner={user.id} totalXp={totalXP} />}
-            {user && <div className="mt-6"><ActivityHeatmap owner={user.id} profile /></div>}
-            <Section title="What earns XP" level={3} className="mt-6">
-              <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
-                {EARNING.map(([action, xp]) => (
-                  <div key={action} className="flex justify-between gap-2">
-                    <dt className="text-text-secondary">{action}</dt>
-                    <dd className="shrink-0">{xp} XP</dd>
-                  </div>
-                ))}
-              </dl>
-            </Section>
-          </TabPanel>
-        ) : user && (
-          <TabPanel group="profile" value="achievements">
-            <ProfileAchievements owner={user.id} />
-          </TabPanel>
-        )}
+          </Section>
+        </Sections>
       </DialogContent>
     </Dialog>
   );

@@ -159,7 +159,7 @@ export function buildDemoTables(): TableMap {
       id: "paper-0005",
       user_id: DEMO_USER_ID,
       title: "A Theory of Collective Mind: How Humans Coordinate with AI",
-      authors: ["Anthropic Research"],
+      authors: ["{Anthropic Research}"],
       doi: "10.48550/arXiv.2305.14552",
       source_url: "https://arxiv.org/abs/2305.14552",
       status: "To Read",

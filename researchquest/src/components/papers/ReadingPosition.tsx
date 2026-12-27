@@ -39,7 +39,7 @@ export function ReadingPosition({
         aria-label="Reading position"
         value={draft ?? saved}
         maxLength={24}
-        placeholder="14 of 32"
+        placeholder="Page"
         aria-invalid={invalid}
         aria-describedby={invalid ? "paper-position-error" : undefined}
         className="w-24"
