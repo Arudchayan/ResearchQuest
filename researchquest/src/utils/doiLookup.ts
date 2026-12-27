@@ -52,7 +52,7 @@ const NAMED_ENTITIES: Record<string, string> = {
 
 /** Only markup publishers are known to deposit; "x<y" in a title is text. */
 const TITLE_MARKUP =
-  /<!--[\s\S]*?-->|<\/?(?:(?:mml|jats):[\w-]+|i|b|em|strong|sub|sup|sc|scp|u|tt|p|br|italic|bold|span|font|inf|math|m[ions]|mrow|mtext|msub|msup|mfrac)(?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*\/?>/gi;
+  /<!--[\s\S]*?-->|<\/?(?:(?:mml|jats):[\w-]+|i|b|em|strong|sub|sup|sc|scp|ovl|u|tt|p|br|italic|bold|span|font|inf|math|m[ions]|mrow|mtext|msub|msup|mfrac)(?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*\/?>/gi;
 
 /** A title or abstract as plain text: publishers deposit markup and entities. */
 function cleanText(raw: unknown, markup: RegExp = TITLE_MARKUP): string {

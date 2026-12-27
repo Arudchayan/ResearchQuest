@@ -162,6 +162,9 @@ export function paperMeta(paper: DeepResearchPaper, maxAuthors: number): string[
 export function evidenceBasis(papers: DeepResearchPaper[]): string {
   const count = (status: DeepResearchPaper["abstractStatus"]) =>
     papers.filter((p) => (p.abstractStatus ?? (p.abstract ? "full" : "missing")) === status).length;
+  if (count("missing") === papers.length) {
+    return `titles and source details only: none of the ${papers.length} source(s) had an abstract, and no full text was read.`;
+  }
   return (
     `abstracts only, no full texts. Of ${papers.length} source(s): ` +
     `${count("full")} complete abstract(s), ${count("partial")} cut off at 300 characters, ` +

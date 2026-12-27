@@ -39,6 +39,11 @@ describe("demo-mode Crossref mapping edge cases", () => {
       .toBe("In vivo tests where a<b and n>2");
   });
 
+  it("strips every face tag Crossref documents from a title", () => {
+    const tags = ["b", "i", "u", "ovl", "sup", "sub", "scp", "tt", "em", "strong", "sc"];
+    expect(map({ title: [tags.map((tag) => `<${tag}>a</${tag}>`).join("")] }).title).toBe("a".repeat(tags.length));
+  });
+
   it("drops a retraction that was later reinstated, and names a partial one", () => {
     const update = (type: string, year: number) => ({ type, DOI: `10.5555/${type}`, updated: { "date-parts": [[year]] } });
     expect(map({ "updated-by": [update("retraction", 2020), update("reinstatement", 2021)] }).notices).toBeUndefined();
