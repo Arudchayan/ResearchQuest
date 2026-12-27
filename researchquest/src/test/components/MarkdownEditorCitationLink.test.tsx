@@ -85,7 +85,7 @@ function resetStore() {
 
 async function citeLibraryPaper() {
   fireEvent.click(
-    screen.getByRole("button", { name: /Insert Citation \(Ctrl/i }),
+    screen.getByRole("button", { name: "Cite" }),
   );
   // The note's linked-papers list names the paper too; pick it in the picker.
   fireEvent.click(await within(await screen.findByRole("dialog")).findByText("Attention Is All You Need"));

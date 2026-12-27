@@ -12,15 +12,15 @@ import { useTopics } from "./useTopics";
 
 export function usePaperLinkedNote(paper: Paper) {
   const userId = useAppStore.getState().user?.id;
-  const { createNote } = useNotes(userId);
+  const { createNote, notes } = useNotes(userId);
   const { getTopicIdsForEntity, attachTopicToEntity } = useTopics(userId, {
     owner: false,
   });
 
   // The note already written about this paper: the one to go back to.
-  const existing = useAppStore((state) => (state.notes ?? [])
+  const existing = (notes ?? [])
     .filter((note) => !isArchivedNote(note) && note.linked_entity_ids?.includes(paper.id))
-    .sort(compareNewestLibraryRows)[0]);
+    .sort(compareNewestLibraryRows)[0];
   const openLinkedNote = () => {
     if (!existing) return;
     useAppStore.getState().setSelectedNote(existing);
