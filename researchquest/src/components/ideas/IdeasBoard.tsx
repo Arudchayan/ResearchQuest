@@ -8,6 +8,7 @@ import { subscribeSoftNavigation } from "../../lib/softNavigation";
 import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { IdeaBoardLayout } from "./IdeaBoardLayout";
+import { IdeaComparison } from "./IdeaComparison";
 import { IdeaBulkBar, IdeaPinnedShortlist } from "./IdeaBoardExtras";
 import { useTopicsStore } from "../../store/topicsStore";
 import { useLibraryPagingStore } from "../../store/libraryPagingStore";
@@ -147,6 +148,8 @@ export function IdeasBoard() {
           title="Idea Board"
           description="Track the evolution of your research concepts"
           actions={
+            <>
+            <IdeaComparison key={userId ?? "anonymous"} owner={userId} selectedIds={actions.selectedIds} ideas={ideas} enabled={view === "board" && !actions.bulkBusy && !selectedIdea} />
             <IdeaBoardHeaderActions
               exportScopes={[
                 `Current results: ${countIdeas(exportSets[0])}`,
@@ -158,6 +161,7 @@ export function IdeasBoard() {
                 setIsCreateDialogOpen(true);
               }}
             />
+            </>
           }
         />
         <IdeaBoardViewTabs

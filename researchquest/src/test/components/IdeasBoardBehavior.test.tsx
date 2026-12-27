@@ -14,7 +14,8 @@ import {
   type IdeaSortOption,
 } from "../../components/ideas/ideaBoardData";
 import { IdeasBoard } from "../../components/ideas/IdeasBoard";
-import type { Idea } from "../../types/database";
+import type { Idea, Note, Paper } from "../../types/database";
+import { comparisonPair, comparisonEvidence } from "../../components/ideas/ideaComparisonData";
 
 const mocks = vi.hoisted(() => ({
   useAppStore: vi.fn(),
@@ -89,6 +90,8 @@ const ideas = [newestCreation, unmatched, newestUpdate];
 
 type TestStore = {
   ideas: Idea[];
+  notes: Note[];
+  papers: Paper[];
   selectedIdea: Idea | null;
   setSelectedIdea: (idea: Idea | null) => void;
   user: { id: string };
@@ -100,6 +103,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   store = {
     ideas,
+    notes: [],
+    papers: [],
     selectedIdea: null,
     setSelectedIdea: vi.fn((idea: Idea | null) => {
       store.selectedIdea = idea;
@@ -401,5 +406,71 @@ describe("IdeasBoard interactions", () => {
       screen.queryByRole("dialog", { name: "Idea Details" }),
     ).not.toBeInTheDocument();
     await waitFor(() => expect(opener).toHaveFocus());
+  });
+});
+
+
+describe("two-idea comparison", () => {
+  const paper: Paper = { id: "shared-paper", user_id: "user", title: "Shared source", authors: [], status: "Read", created_at: "2026-01-01", updated_at: "2026-01-01" };
+  const foreignPaper = { ...paper, id: "foreign-paper", user_id: "other", title: "Private other-owner source" };
+  const first: Idea = { ...newestUpdate, description: "First hypothesis", linked_paper_ids: [paper.id, foreignPaper.id],
+    evidence_annotations: { [paper.id]: { stance: "supports", rationale: "Supports first" } }, success_criteria: "Replicate the first result" };
+  const second: Idea = { ...newestCreation, stage: "Supported", description: "Second hypothesis", linked_paper_ids: [paper.id],
+    evidence_annotations: { [paper.id]: { stance: "challenges", rationale: "Conflicts with second" } }, falsification_criteria: "Find a counterexample" };
+  it("rejects incomplete, excessive, missing, archived and cross-owner pairs", () => {
+    const rows = [first, second, unmatched];
+    for (const ids of [[], [first.id], [first.id, second.id, unmatched.id], [first.id, "missing"]]) {
+      expect(comparisonPair("user", new Set(ids), rows)).toBeNull();
+    }
+    expect(comparisonPair("other", new Set([first.id, second.id]), rows)).toBeNull();
+    expect(comparisonPair("user", new Set([first.id, second.id]), [first, { ...second, archived_at: "2026-01-01" }])).toBeNull();
+    expect(comparisonPair("user", new Set([first.id, second.id]), rows)).toEqual([first, second]);
+  });
+  it("keeps evidence annotations per hypothesis and never resolves another owner's source", () => {
+    expect(comparisonEvidence(first, "user", [], [paper, foreignPaper])).toEqual([
+      { key: "paper:shared-paper", label: "Shared source", kind: "paper", stance: "Supports", rationale: "Supports first" },
+      { key: "paper:foreign-paper", label: "Unavailable paper", kind: "paper", stance: "Unclassified", rationale: undefined },
+    ]);
+    expect(comparisonEvidence(second, "user", [], [paper, foreignPaper])).toMatchObject([{ label: "Shared source", stance: "Challenges" }]);
+    expect(comparisonEvidence(first, "other", [], [paper, foreignPaper])).toEqual([]);
+  });
+  it("compares exactly two ideas without changing the board scope or writing records", async () => {
+    const user = userEvent.setup();
+    store.ideas = [first, second, unmatched];
+    store.papers = [paper, foreignPaper];
+    render(<IdeasBoard />);
+    await user.click(screen.getByRole("button", { name: "Board", exact: true }));
+    const search = screen.getByRole("textbox", { name: "Search ideas" });
+    await user.clear(search);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Filter by topic" }), "");
+    const compare = screen.getByRole("button", { name: "Compare selected ideas" });
+    const select = (idea: Idea) => screen.getByRole("checkbox", { name: `Select ${idea.title} for bulk move` });
+    expect(compare).toBeDisabled();
+    await user.click(select(first));
+    expect(compare).toBeDisabled();
+    await user.click(select(second));
+    expect(compare).toBeEnabled();
+    await user.click(select(unmatched));
+    expect(compare).toBeDisabled();
+    await user.click(select(unmatched));
+    await user.type(search, "hypothesis");
+    await user.click(compare);
+    const dialog = screen.getByRole("dialog", { name: "Compare ideas" });
+    const a = within(dialog).getByRole("region", { name: first.title });
+    const b = within(dialog).getByRole("region", { name: second.title });
+    expect(a).toHaveTextContent("Seed");
+    expect(a).toHaveTextContent("Shared source");
+    expect(a).toHaveTextContent("Supports first");
+    expect(a).toHaveTextContent("Replicate the first result");
+    expect(b).toHaveTextContent("Supported");
+    expect(b).toHaveTextContent("Conflicts with second");
+    expect(b).toHaveTextContent("Find a counterexample");
+    expect(dialog).not.toHaveTextContent(foreignPaper.title);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(compare).toHaveFocus());
+    expect(search).toHaveValue("hypothesis");
+    expect(select(first)).toBeChecked();
+    expect(select(second)).toBeChecked();
+    expect(mocks.updateIdea).not.toHaveBeenCalled();
   });
 });
