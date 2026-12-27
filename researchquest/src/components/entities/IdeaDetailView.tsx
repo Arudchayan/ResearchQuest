@@ -40,7 +40,6 @@ import { IdeaEvidenceSection } from "../ideas/IdeaEvidenceSection";
 import { IdeaActivitySection } from "../ideas/IdeaActivitySection";
 import { IdeaStageReviewDialog } from "../ideas/IdeaStageReviewDialog";
 import {
-  IDEA_CRITERIA_MAX_LENGTH,
   formatReviewDate,
   isIdeaArchived,
   stageNeedsReadinessReview,
@@ -50,7 +49,7 @@ import { navigateToView, pathForView } from "../../lib/softNavigation";
 import { logger } from "../../utils/logger";
 import { IdeaDescription } from "../ideas/IdeaDescription";
 import { IdeaFieldLimit } from "../ideas/IdeaFieldLimit";
-import { IDEA_DESCRIPTION_MAX_LENGTH, IDEA_TITLE_MAX_LENGTH } from "../../lib/ideaLimits";
+import { IDEA_CRITERIA_MAX_LENGTH, IDEA_DESCRIPTION_MAX_LENGTH, IDEA_TITLE_MAX_LENGTH } from "../../lib/ideaLimits";
 import { downloadIdeasExport, type IdeaExportFormat } from "../ideas/ideaBoardData";
 import { PinOffline } from "../offline/OfflinePins";
 import { readResearchProvenance } from "../../utils/deepResearch";

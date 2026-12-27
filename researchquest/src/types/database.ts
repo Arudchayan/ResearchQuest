@@ -133,10 +133,18 @@ export interface Note {
 
 export type IdeaEvidenceStance = "supports" | "challenges";
 
-/** Why one linked note or paper bears on an idea. Missing = unclassified. */
+/** What an idea can cite as evidence. */
+export type SourceKind = "note" | "paper";
+
+/** Why one linked note or paper bears on an idea. No stance = not yet judged. */
 export interface IdeaEvidenceAnnotation {
-  stance?: IdeaEvidenceStance;
-  rationale?: string;
+  stance?: IdeaEvidenceStance | undefined;
+  /** The reason, in the user's words. */
+  rationale?: string | undefined;
+  /** The place in the source as the user wrote it: "p. 4", "section 3". */
+  locator?: string | undefined;
+  /** A passage quoted from the source. */
+  quote?: string | undefined;
 }
 
 /** One recorded stage transition (oldest first in `Idea.stage_history`). */
@@ -152,8 +160,11 @@ export interface IdeaStageEvent {
  * result, so a stale or incomplete copy cannot undo other evidence.
  */
 export type IdeaEvidenceChange =
-  | { kind: "note" | "paper"; link: string[] }
+  | { kind: SourceKind; link: string[] }
+  /** Link one source and record what it shows, in place of any earlier judgement. */
+  | { kind: SourceKind; use: string; annotation: IdeaEvidenceAnnotation }
   | { unlink: string }
+  /** Judge a source that must still be linked. */
   | { annotate: string; annotation: IdeaEvidenceAnnotation };
 
 export interface Idea {
@@ -168,7 +179,7 @@ export interface Idea {
   // cached before they existed; nullable columns persist cleared fields as null.
   success_criteria?: string | null;
   falsification_criteria?: string | null;
-  /** Stance and rationale per linked note/paper id. */
+  /** What is recorded about each linked note or paper, by its id. */
   evidence_annotations?: Record<string, IdeaEvidenceAnnotation> | null;
   stage_history?: IdeaStageEvent[] | null;
   /** Local calendar date (YYYY-MM-DD) the idea should next be reviewed. */
@@ -183,7 +194,7 @@ export interface Idea {
   pin_order?: number | null;
   /** Write-only reason stored with a stage change; never persisted on the row. */
   stage_change_reason?: string;
-  /** Write-only change to the linked evidence, applied to the stored row. */
+  /** Write-only change to the linked evidence, applied to the stored row or to a new idea. */
   evidence_change?: IdeaEvidenceChange;
   created_at: string;
   updated_at: string;

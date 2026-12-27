@@ -1,13 +1,9 @@
 import type {
   Idea,
-  IdeaEvidenceAnnotation,
   IdeaStage,
   IdeaStageEvent,
 } from "../../types/database";
 import { IDEA_STAGES } from "./ideaStages";
-
-export const IDEA_CRITERIA_MAX_LENGTH = 2000;
-export const IDEA_RATIONALE_MAX_LENGTH = 500;
 
 /** Stages that the app describes as evidence-backed. */
 const REVIEWED_TARGET_STAGES: readonly IdeaStage[] = ["Supported", "Mature"];
@@ -25,54 +21,6 @@ export function stageNeedsReadinessReview(
 
 export function isIdeaArchived(idea: Pick<Idea, "archived_at">): boolean {
   return Boolean(idea.archived_at);
-}
-
-export type EvidenceKind = "note" | "paper";
-
-export interface IdeaEvidenceRef {
-  kind: EvidenceKind;
-  id: string;
-  annotation: IdeaEvidenceAnnotation;
-}
-
-/** Linked notes then papers, each paired with its (possibly empty) annotation. */
-export function listIdeaEvidence(
-  idea: Pick<Idea, "linked_note_ids" | "linked_paper_ids" | "evidence_annotations">,
-): IdeaEvidenceRef[] {
-  const annotations = idea.evidence_annotations ?? {};
-  const refs: IdeaEvidenceRef[] = [];
-  for (const id of idea.linked_note_ids ?? []) {
-    refs.push({ kind: "note", id, annotation: annotations[id] ?? {} });
-  }
-  for (const id of idea.linked_paper_ids ?? []) {
-    refs.push({ kind: "paper", id, annotation: annotations[id] ?? {} });
-  }
-  return refs;
-}
-
-export interface IdeaEvidenceSummary {
-  total: number;
-  notes: number;
-  papers: number;
-  supporting: number;
-  challenging: number;
-  unclassified: number;
-}
-
-export function summarizeIdeaEvidence(
-  idea: Pick<Idea, "linked_note_ids" | "linked_paper_ids" | "evidence_annotations">,
-): IdeaEvidenceSummary {
-  const refs = listIdeaEvidence(idea);
-  const supporting = refs.filter((r) => r.annotation.stance === "supports").length;
-  const challenging = refs.filter((r) => r.annotation.stance === "challenges").length;
-  return {
-    total: refs.length,
-    notes: refs.filter((r) => r.kind === "note").length,
-    papers: refs.filter((r) => r.kind === "paper").length,
-    supporting,
-    challenging,
-    unclassified: refs.length - supporting - challenging,
-  };
 }
 
 /** Stage events, oldest first, ignoring malformed stored entries. */

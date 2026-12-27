@@ -11,15 +11,13 @@ import {
   type AppStoreState,
 } from "./useEntityCrud";
 import { recordBackupChange } from "../store/backupStore";
-import { applyEvidenceChange } from "../lib/ideaEvidence";
+import { annotationProblem, applyEvidenceChange, lostEvidence } from "../lib/ideaEvidence";
 import { EVIDENCE_NOT_LINKED, IDEAS } from "../lib/rowTables";
 import { sortByUpdatedAt } from "../utils/sort";
 import type { Idea, IdeaStage } from "../types/database";
-import { IDEA_DESCRIPTION_MAX_LENGTH, IDEA_TITLE_MAX_LENGTH } from "../lib/ideaLimits";
+import { IDEA_CRITERIA_MAX_LENGTH, IDEA_DESCRIPTION_MAX_LENGTH, IDEA_TITLE_MAX_LENGTH } from "../lib/ideaLimits";
 
 const IDEA_TRANSACTION_RPC = "save_idea_with_links" as const;
-const IDEA_CRITERIA_MAX_LENGTH = 2000;
-const IDEA_RATIONALE_MAX_LENGTH = 500;
 const REVIEW_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Columns written through `p_details`; absent keys keep the stored value. */
@@ -96,6 +94,12 @@ export function useIdeas(userId: string | undefined) {
         return null;
       }
 
+      const problem = ideaEditProblem({ evidence_annotations: ideaData.evidence_annotations ?? {} });
+      if (problem) {
+        fail(problem);
+        return null;
+      }
+
       const details = buildDetailsPayload(ideaData);
       return {
         p_user_id: uid,
@@ -159,6 +163,15 @@ export function useIdeas(userId: string | undefined) {
     xpCreate: { reward: XP_REWARDS.CREATE_IDEA, action: "create_idea" },
   });
 
+  const createIdea = async ({ evidence_change: change, ...fields }: Partial<Idea>): Promise<Idea | null> => {
+    const wanted: Partial<Idea> = { ...fields, ...(change ? applyEvidenceChange(fields, change) : {}) };
+    const created = await crud.create(wanted);
+    const lost = created && lostEvidence(created, wanted);
+    if (!lost) return created;
+    await crud.save(created.id, { evidence_annotations: lost }, undefined, created);
+    return IDEAS.read(created.id) ?? created;
+  };
+
   const appendResearch = async (id: string, researchText: string) => {
     if (!userId || useAppStore.getState().user?.id !== userId) {
       throw new Error("Sign in to save research insights.");
@@ -202,7 +215,7 @@ export function useIdeas(userId: string | undefined) {
     ideas: crud.items,
     loading: crud.loading,
     error: crud.error,
-    createIdea: crud.create,
+    createIdea,
     updateIdea: crud.update,
     deleteIdea: crud.deleteWithSnapshot,
     appendResearch,
@@ -244,9 +257,9 @@ function ideaEditProblem(edit: Partial<Idea>): string | null {
   for (const [field, label, limit] of IDEA_TEXT_LIMITS) {
     if ((edit[field]?.length ?? 0) > limit) return `${label} exceeds ${limit} characters`;
   }
-  const annotations = Object.values(edit.evidence_annotations ?? {});
-  if (annotations.some(({ rationale }) => (rationale?.length ?? 0) > IDEA_RATIONALE_MAX_LENGTH)) {
-    return `Evidence rationale exceeds ${IDEA_RATIONALE_MAX_LENGTH} characters`;
+  for (const annotation of Object.values(edit.evidence_annotations ?? {})) {
+    const problem = annotationProblem(annotation);
+    if (problem) return problem;
   }
   if (edit.next_review_date && !REVIEW_DATE_PATTERN.test(edit.next_review_date)) {
     return "Review date must be a valid date";

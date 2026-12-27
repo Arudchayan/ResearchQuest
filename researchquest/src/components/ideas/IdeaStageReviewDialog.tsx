@@ -3,7 +3,8 @@ import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { Idea, IdeaStage } from "../../types/database";
 import { Button } from "../ui/button";
-import { IDEA_RATIONALE_MAX_LENGTH, summarizeIdeaEvidence } from "./ideaResearch";
+import { evidenceBySide, evidenceOf } from "../../lib/ideaEvidence";
+import { EVIDENCE_LIMITS } from "../../lib/ideaLimits";
 
 export interface PendingStageMove {
   idea: Idea;
@@ -36,9 +37,11 @@ export function IdeaStageReviewDialog({ move, busy = false, onCancel, onConfirm 
 
   if (!move) return null;
   const { idea, nextStage } = move;
-  const summary = summarizeIdeaEvidence(idea);
-  const missing = summary.total === 0;
-  const noSupport = !missing && summary.supporting === 0;
+  const sources = evidenceOf(idea);
+  const { supports, challenges, unjudged } = evidenceBySide(idea);
+  const noteCount = sources.filter(({ kind }) => kind === "note").length;
+  const missing = sources.length === 0;
+  const noSupport = !missing && supports.length === 0;
 
   return (
     <Dialog.Root
@@ -79,10 +82,10 @@ export function IdeaStageReviewDialog({ move, busy = false, onCancel, onConfirm 
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
                 <div>
                   <p>
-                    {`Evidence linked: ${plural(summary.notes, "note")}, ${plural(summary.papers, "paper")}.`}
+                    {`Evidence linked: ${plural(noteCount, "note")}, ${plural(sources.length - noteCount, "paper")}.`}
                   </p>
                   <p className="text-text-secondary">
-                    {`${summary.supporting} supporting, ${summary.challenging} challenging, ${summary.unclassified} unclassified.`}
+                    {`${supports.length} supporting, ${challenges.length} challenging, ${unjudged.length} unclassified.`}
                   </p>
                   {noSupport && (
                     <p className="mt-1 text-warning">
@@ -103,7 +106,7 @@ export function IdeaStageReviewDialog({ move, busy = false, onCancel, onConfirm 
                 id="idea-stage-review-reason"
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
-                maxLength={IDEA_RATIONALE_MAX_LENGTH}
+                maxLength={EVIDENCE_LIMITS.rationale}
                 rows={3}
                 className="w-full resize-none rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary outline-hidden focus:ring-2 focus:ring-focus"
                 placeholder="Saved with this stage change in the idea's history"

@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   buildReviewQueue,
-  listIdeaEvidence,
   localDateISO,
   readStageHistory,
   stageNeedsReadinessReview,
-  summarizeIdeaEvidence,
 } from "../../../components/ideas/ideaResearch";
 import type { Idea } from "../../../types/database";
 
@@ -26,35 +24,6 @@ describe("stageNeedsReadinessReview", () => {
     expect(stageNeedsReadinessReview("Seed", "Developing")).toBe(false);
     expect(stageNeedsReadinessReview("Supported", "Developing")).toBe(false);
     expect(stageNeedsReadinessReview("Mature", "Supported")).toBe(false);
-  });
-});
-
-describe("evidence summary", () => {
-  it("counts stances and keeps legacy links readable as unclassified", () => {
-    const legacy = idea({ linked_note_ids: ["n1"], linked_paper_ids: ["p1"] });
-    expect(listIdeaEvidence(legacy).map((ref) => ref.annotation)).toEqual([{}, {}]);
-    expect(summarizeIdeaEvidence(legacy)).toMatchObject({ total: 2, unclassified: 2 });
-
-    const classified = idea({
-      linked_note_ids: ["n1", "n2"],
-      linked_paper_ids: ["p1"],
-      evidence_annotations: {
-        n1: { stance: "supports", rationale: "Replicates" },
-        p1: { stance: "challenges" },
-      },
-    });
-    expect(summarizeIdeaEvidence(classified)).toEqual({
-      total: 3,
-      notes: 2,
-      papers: 1,
-      supporting: 1,
-      challenging: 1,
-      unclassified: 1,
-    });
-  });
-
-  it("is empty for an idea with no links", () => {
-    expect(summarizeIdeaEvidence(idea())).toMatchObject({ total: 0, supporting: 0 });
   });
 });
 

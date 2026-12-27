@@ -11,11 +11,8 @@ import type {
 } from "../../types/database";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/button";
-import {
-  IDEA_RATIONALE_MAX_LENGTH,
-  listIdeaEvidence,
-  type IdeaEvidenceRef,
-} from "./ideaResearch";
+import { evidenceOf, type Evidence } from "../../lib/ideaEvidence";
+import { EVIDENCE_LIMITS } from "../../lib/ideaLimits";
 
 interface Props {
   idea: Idea;
@@ -44,7 +41,7 @@ const selectClass =
   "w-full rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus";
 
 interface RowProps {
-  ref_: IdeaEvidenceRef;
+  ref_: Evidence;
   resolved: { title: string; href: string } | null;
   editing: boolean;
   busy: boolean;
@@ -75,7 +72,7 @@ function EvidenceRow({
   const kindLabel = ref.kind === "note" ? "Note" : "Paper";
   const label = resolved?.title ?? `Unavailable ${ref.kind}`;
   const Icon = resolved ? (ref.kind === "note" ? FileText : BookOpen) : Link2Off;
-  const { stance, rationale } = ref.annotation;
+  const { stance, rationale } = ref;
   return (
     <li className="rounded-control border border-border-subtle bg-bg-base p-3">
       <div className="flex items-start gap-2">
@@ -163,7 +160,7 @@ function EvidenceRow({
               type="text"
               className={`mt-1 ${selectClass}`}
               value={rationaleDraft}
-              maxLength={IDEA_RATIONALE_MAX_LENGTH}
+              maxLength={EVIDENCE_LIMITS.rationale}
               onChange={(event) => setRationaleDraft(event.target.value)}
               placeholder="Why does this support or challenge the idea?"
             />
@@ -202,7 +199,7 @@ export function IdeaEvidenceSection({ idea, onUpdate }: Props) {
   const resolve = useMemo(() => {
     const noteById = new Map(notes.map((note) => [note.id, note]));
     const paperById = new Map(papers.map((paper) => [paper.id, paper]));
-    return (ref: IdeaEvidenceRef) => {
+    return (ref: Evidence) => {
       if (ref.kind === "note") {
         const note = noteById.get(ref.id);
         if (!note) return null;
@@ -215,7 +212,7 @@ export function IdeaEvidenceSection({ idea, onUpdate }: Props) {
     };
   }, [notes, papers]);
 
-  const refs = listIdeaEvidence(idea);
+  const refs = evidenceOf(idea);
   const linkedNotes = new Set(idea.linked_note_ids ?? []);
   const linkedPapers = new Set(idea.linked_paper_ids ?? []);
   const availableNotes = notes.filter((note) => !linkedNotes.has(note.id));
@@ -234,22 +231,24 @@ export function IdeaEvidenceSection({ idea, onUpdate }: Props) {
     if (id) void save({ kind, link: [id] });
   };
 
-  const unlink = (ref: IdeaEvidenceRef) => {
+  const unlink = (ref: Evidence) => {
     void save({ unlink: ref.id });
     if (editingId === ref.id) setEditingId(null);
   };
 
-  const startEditing = (ref: IdeaEvidenceRef) => {
+  const startEditing = (ref: Evidence) => {
     setEditingId(ref.id);
-    setStanceDraft(ref.annotation.stance ?? "");
-    setRationaleDraft(ref.annotation.rationale ?? "");
+    setStanceDraft(ref.stance ?? "");
+    setRationaleDraft(ref.rationale ?? "");
   };
 
-  const saveAnnotation = async (ref: IdeaEvidenceRef) => {
-    const rationale = rationaleDraft.trim();
+  const saveAnnotation = async (ref: Evidence) => {
     const annotation = {
-      ...(stanceDraft ? { stance: stanceDraft } : {}),
-      ...(rationale ? { rationale } : {}),
+      stance: stanceDraft || undefined,
+      rationale: rationaleDraft.trim() || undefined,
+      // Not shown here, so saving must not drop them.
+      locator: ref.locator,
+      quote: ref.quote,
     };
     if (await save({ annotate: ref.id, annotation })) setEditingId(null);
   };
