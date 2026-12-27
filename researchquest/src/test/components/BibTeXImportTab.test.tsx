@@ -1,8 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BibTeXImportTab } from "../../components/entities/AddPaperTabs/BibTeXImportTab";
 import type { BibTeXEntry } from "../../utils/bibtexParser";
+import { useAppStore } from "../../store/appStore";
 import { classifyImportRows } from "../../utils/importPreflight";
 
 const entries: BibTeXEntry[] = [
@@ -60,6 +61,30 @@ describe("BibTeXImportTab", () => {
     const note = screen.getByRole("status");
     expect(note.textContent).toMatch(/duplicate entry key\(s\) renamed/);
     expect(note.textContent).toMatch(/dup/);
+  });
+
+  it("blocks replacement file, DOI lookup and row selection during an import", async () => {
+    const upload = vi.fn(), lookup = vi.fn(), toggle = vi.fn();
+    renderTab({ loading: true, onFileSelect: upload, onLookupDois: lookup, toggleEntrySelection: toggle });
+    expect(screen.getByLabelText(/Upload BibTeX/)).toBeDisabled();
+    await userEvent.type(screen.getByLabelText(/Or paste DOIs/), "10.1234/a");
+    expect(screen.getByRole("button", { name: "Look up DOIs" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: /Titled Paper/ })).toBeDisabled();
+    expect(upload).not.toHaveBeenCalled();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
+  it("clears the pasted DOI text on even a batched account ABA", async () => {
+    useAppStore.setState({ user: { id: "a" } as never });
+    renderTab({ onLookupDois: vi.fn() });
+    const input = screen.getByLabelText(/Or paste DOIs/);
+    await userEvent.type(input, "10.1234/a");
+    act(() => {
+      useAppStore.setState({ user: { id: "b" } as never });
+      useAppStore.setState({ user: { id: "a" } as never });
+    });
+    expect(input).toHaveValue("");
   });
 
   it("renders no warnings note when warning lists are empty", () => {
