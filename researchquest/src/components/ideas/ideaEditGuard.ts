@@ -1,5 +1,6 @@
 import type { Idea, IdeaStage } from "../../types/database";
 import { onAccountChange } from "../../lib/accountState";
+import { storeText } from "../../lib/signedOut";
 import { ideaEditPrefix } from "../../lib/unsavedText";
 import { storedKeys } from "../../utils/storageKeys";
 
@@ -104,7 +105,7 @@ export function unsavedIdeaEdits(userId: string): [ideaId: string, edit: HeldIde
 onAccountChange(() => {
   for (const [key, edit] of held) {
     try {
-      localStorage.setItem(key, JSON.stringify(edit));
+      storeText(key.split(":")[2] ?? "", key, JSON.stringify(edit));
     } catch {
       continue; // Still held in this tab, under its own account.
     }

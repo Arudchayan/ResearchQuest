@@ -22,6 +22,7 @@ import { Card } from "../ui/card";
 import { ListSkeleton } from "../ui/Skeleton";
 import { OnboardingGuide } from "../layout/OnboardingGuide";
 import { todayDraftKey } from "../../lib/unsavedText";
+import { storeText } from "../../lib/signedOut";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
 import { CarryReview, CompletedToday, NeedsAttention } from "./TodaySections";
 
@@ -40,7 +41,7 @@ function writeTodayDraft(userId: string | undefined, value: string, expected?: s
     if (userId) {
       const key = todayDraftKey(userId);
       if (expected !== undefined && (localStorage.getItem(key) ?? "") !== expected) return;
-      if (value) localStorage.setItem(key, value);
+      if (value) storeText(userId, key, value);
       else localStorage.removeItem(key);
     }
   } catch {

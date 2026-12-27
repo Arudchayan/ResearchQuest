@@ -37,6 +37,7 @@ import { sortByUpdatedAt } from "./utils/sort";
 import { forgetAccount, onAccountChange } from "./lib/accountState";
 import { resumeKeptEdits } from "./lib/rowSaves";
 import { ROW_TABLES } from "./lib/rowTables";
+import { setSignedOut } from "./lib/signedOut";
 import { sortTasksByDueDate } from "./utils/taskOrder";
 import { useDocumentTitle } from "./lib/documentTitle";
 import { AuthScreen } from "./components/auth/AuthScreen";
@@ -211,6 +212,7 @@ function App() {
         }
         lastAccount = nextUser?.id ?? lastAccount;
       }
+      if (nextUser) setSignedOut(nextUser.id, false);
       setUser(nextUser);
       setUserId(nextUser?.id);
       if (current?.id === nextUser?.id) return; // same account, e.g. email change

@@ -1,4 +1,5 @@
 import { trustedAtlasLessonUrl } from "./savedLessonLink";
+import { storeText } from "../../lib/signedOut";
 import { learningDraftKey } from "../../lib/unsavedText";
 
 export interface LearningTaskDraft {
@@ -71,7 +72,7 @@ export function loadLearningDraft(userId: string): LearningTaskDraft | null {
 /** Store, or with null remove, the workspace draft; blocked storage keeps the in-memory draft only. */
 export function saveLearningDraft(userId: string, draft: LearningTaskDraft | null): void {
   try {
-    if (draft) localStorage.setItem(learningDraftKey(userId), JSON.stringify(draft));
+    if (draft) storeText(userId, learningDraftKey(userId), JSON.stringify(draft));
     else localStorage.removeItem(learningDraftKey(userId));
   } catch {
     // Storage may be full or blocked.
