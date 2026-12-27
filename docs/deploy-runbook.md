@@ -92,6 +92,12 @@ applied, only the opt-in feature in the last column fails (closed, with a
 | `1796913700_save_idea_if_current.sql` | `If-Match` on `PATCH /ideas/:id` with a user session |
 | `1796913701_api_idempotent_create.sql` | `Idempotency-Key` on entity creates |
 
+Apply `1796915200_idea_evidence_place_quote.sql` before the web release that
+records the place and quotation of evidence. The app also works without it, but
+until then every save through `save_idea_with_links` removes both from the idea
+it saves. An older version of the app does that, and so does `PATCH /ideas/:id`
+with a user session.
+
 ## Check the deployed API contract
 
 CI proves that the checkout's OpenAPI fixture matches its generator. It cannot

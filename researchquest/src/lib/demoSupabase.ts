@@ -1596,10 +1596,15 @@ export const demoSupabase = {
         for (const [id, value] of Object.entries((raw ?? {}) as Row)) {
           if (!linked.has(id) || !value || typeof value !== "object") continue;
           const entry = value as Row;
-          const stance =
-            entry.stance === "supports" || entry.stance === "challenges" ? entry.stance : undefined;
-          const rationale = text(entry.rationale)?.slice(0, 500) ?? undefined;
-          if (stance || rationale) next[id] = { ...(stance ? { stance } : {}), ...(rationale ? { rationale } : {}) };
+          const stance = entry.stance === "supports" || entry.stance === "challenges" ? entry.stance : null;
+          const kept = {
+            stance,
+            rationale: text(entry.rationale)?.slice(0, 500),
+            locator: text(entry.locator)?.slice(0, 100),
+            quote: text(entry.quote)?.slice(0, 2000),
+          };
+          const said = Object.entries(kept).filter(([, item]) => item);
+          if (said.length > 0) next[id] = Object.fromEntries(said);
         }
         return next;
       };
