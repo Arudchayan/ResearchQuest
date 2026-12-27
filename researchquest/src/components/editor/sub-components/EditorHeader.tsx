@@ -6,6 +6,8 @@ interface EditorHeaderProps {
   setTitle: (title: string) => void;
   saveState: DisplaySaveState;
   onSaveNow: () => void;
+  /** Next to the list, whose own title is the page's first heading. */
+  beside: boolean;
 }
 
 const STATUS: Record<DisplaySaveState, { text: string; tone: string; alert?: boolean }> = {
@@ -19,10 +21,12 @@ const STATUS: Record<DisplaySaveState, { text: string; tone: string; alert?: boo
 };
 
 /** The note's title, and whether what you see is stored. */
-export function EditorHeader({ title, setTitle, saveState, onSaveNow }: EditorHeaderProps) {
+export function EditorHeader({ title, setTitle, saveState, onSaveNow, beside }: EditorHeaderProps) {
   const { text, tone, alert } = STATUS[saveState];
   return (
     <div className="gutter flex shrink-0 flex-wrap items-center gap-x-3">
+      {/* The title is a field, so the page needs a heading of its own. */}
+      <h1 className="sr-only" aria-level={beside ? 2 : undefined}>{title || "Untitled"}</h1>
       <input
         type="text"
         value={title}

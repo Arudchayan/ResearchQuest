@@ -112,7 +112,7 @@ export function EditorToolbar(props: EditorToolbarProps) {
             <ArrowLeft aria-hidden="true" />
           </IconButton>
         )}
-        <div className="-ml-3 mr-auto flex items-center first:ml-0">
+        <div className="mr-auto flex items-center">
           <Menu align="start" trigger={<Button type="button" variant="ghost">Format</Button>}>
             {FORMATS.map(([format, name, shortcut]) => (
               <MenuItem key={format} shortcut={shortcut} onSelect={later(() => applyFormatting(format))}>{name}</MenuItem>

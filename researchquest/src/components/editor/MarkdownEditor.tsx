@@ -225,7 +225,7 @@ export function MarkdownEditor({ onClose, beside, cursorInText, offline, menu, n
           title, dirty: isDirty, opener,
         }) } : {})}
       />
-      <EditorHeader title={title} setTitle={setTitle} saveState={displayedSaveState} onSaveNow={handleSaveNow} />
+      <EditorHeader title={title} setTitle={setTitle} saveState={displayedSaveState} onSaveNow={handleSaveNow} beside={beside === true} />
       <TopicReturn view="notes" itemId={selectedNote.id} />
       {notices}
       {pendingDraft && <DraftNotice savedAt={pendingDraft.savedAt} onRestore={restoreDraft} onDiscard={discardDraft} />}
