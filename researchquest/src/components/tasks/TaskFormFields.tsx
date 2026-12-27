@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { DueDatePresets } from "./DueDatePresets";
@@ -5,7 +6,7 @@ import { CATEGORIES, PRIORITIES, UNASSIGNED } from "./taskTypes";
 import type { FormCategory, TaskPriority } from "./taskTypes";
 import type { TaskFieldErrors, TaskFieldName } from "./taskFormValidation";
 import type { TaskFormValues } from "./taskForm";
-import { projectLabel } from "./taskProjects";
+import { projectLabel, projectOptionLabels } from "./taskProjects";
 import type { ProjectChoice } from "./taskProjects";
 
 function FieldError({ id, message }: { id: string; message?: string }) {
@@ -33,6 +34,7 @@ interface TaskFormFieldsProps {
 }
 
 export function TaskFormFields({ values, onChange, fieldErrors, onClearError, projects, projectNames, autoFocusTitle }: TaskFormFieldsProps) {
+  const optionLabels = useMemo(() => projectOptionLabels(projectNames), [projectNames]);
   return (
     <>
       {/* Title */}
@@ -170,11 +172,11 @@ export function TaskFormFields({ values, onChange, fieldErrors, onClearError, pr
         >
           <option value="">No project</option>
           {values.projectId && !projectNames.has(values.projectId) && (
-            <option value={values.projectId}>{projectLabel(projectNames, values.projectId)}</option>
+            <option value={values.projectId}>{projectLabel(optionLabels, values.projectId)}</option>
           )}
           {projects.map((project) => (
             <option key={project.id} value={project.id}>
-              {projectLabel(projectNames, project.id)}
+              {projectLabel(optionLabels, project.id)}
             </option>
           ))}
         </select>
