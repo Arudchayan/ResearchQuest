@@ -55,12 +55,14 @@ export function useNoteCompose({ userId, confirm, createNote, setSelectedNote, s
     return confirm({ title: "Discard draft", message, variant: "warning", confirmText });
   }, [confirm, current]);
 
-  const openCompose = useCallback(async (next: NoteComposeDraft) => {
+  const openCompose = useCallback(async (next: NoteComposeDraft, isCurrent?: () => boolean) => {
+    if (isCurrent && !isCurrent()) return;
     const asked = askDiscard(
       "The note you are writing has not been created. Starting another one discards it.",
       "Replace draft",
     );
     if (asked && !(await asked)) return;
+    if (isCurrent && !isCurrent()) return;
     setCompose(next);
     setSelectedNote(null);
     navigateToView("notes", "/notes");
