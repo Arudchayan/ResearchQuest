@@ -5,6 +5,8 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "../../ui/tooltip";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { displayAuthors } from "../../../utils/authorName";
+import { keywordPaperKey, MAX_KEYWORD_BATCH, uniqueKeywordPapers } from "./keywordBatch";
+import type { KeywordSearchBatch } from "./useKeywordSearchBatch";
 
 interface KeywordSearchTabProps {
   searchQuery: string;
@@ -30,6 +32,7 @@ interface KeywordSearchTabProps {
   setToYear: (val: string) => void;
   yearError: string | null;
   isValidUrl: (url: string) => boolean;
+  batch?: KeywordSearchBatch;
 }
 
 export function KeywordSearchTab({
@@ -56,9 +59,18 @@ export function KeywordSearchTab({
   setToYear,
   yearError,
   isValidUrl,
+  batch,
 }: KeywordSearchTabProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const idPrefix = useId();
+  const batchSession = batch?.session;
+  const batchBusy = !!batchSession?.busy;
+  const selectedCount = batchSession?.selected.size ?? 0;
+  const visibleResults = batchSession ? uniqueKeywordPapers(searchResults) : searchResults;
+  const receipts = [...(batchSession?.report.values() ?? [])];
+  const retryOnly = selectedCount > 0 && [...(batchSession?.selected.keys() ?? [])]
+    .every(key => batchSession?.report.get(key)?.result.outcome === "failed");
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
 
   return (
     <div className="space-y-6">
@@ -168,10 +180,39 @@ export function KeywordSearchTab({
         )}
       </form>
 
+      {batch && searchResults.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" variant="outline" disabled={loading || isAdding || batch.pending}
+            aria-pressed={!!batchSession}
+            onClick={batchSession ? batch.retire : batch.start}>
+            {batchSession ? "Exit multi-select" : "Select multiple papers"}
+          </Button>
+          {batchSession && <p role="status" className="text-small text-text-secondary">
+            {selectedCount} selected (up to {MAX_KEYWORD_BATCH})
+          </p>}
+        </div>
+      )}
       {searchResults.length > 0 && (
         <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
           <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
-            {searchResults.map((result, idx) => (
+            {visibleResults.map((result, idx) => batchSession && batch ? (
+              <div key={keywordPaperKey(result)} className="rounded-xl border border-border-subtle p-3">
+                <button type="button" aria-pressed={selectedResult === result}
+                  className="w-full text-left focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
+                  onClick={() => setSelectedResult(result)}>
+                  <h4 className="font-semibold text-text-primary line-clamp-2">{result.title}</h4>
+                  <p className="text-sm text-text-secondary truncate">{displayAuthors(result.authors)}</p>
+                </button>
+                <label className="mt-2 flex min-h-10 items-center gap-2 text-small">
+                  <input type="checkbox" aria-label={`Select ${result.title}`}
+                    checked={batchSession.selected.has(keywordPaperKey(result))}
+                    disabled={batchBusy || !!batch.statusFor(result) ||
+                      (selectedCount >= MAX_KEYWORD_BATCH && !batchSession.selected.has(keywordPaperKey(result)))}
+                    onChange={() => batch.toggle(result)} />
+                  <span>{batch.statusFor(result) ?? "Select for batch"}</span>
+                </label>
+              </div>
+            ) : (
               <button
                 key={result.doi || idx}
                 onClick={() => setSelectedResult(result)}
@@ -187,8 +228,8 @@ export function KeywordSearchTab({
                 type="button"
                 variant="outline"
                 className="w-full"
-                aria-disabled={loading}
-                onClick={() => { if (!loading) void onLoadMore(); }}
+                aria-disabled={loading || batchBusy}
+                onClick={() => { if (!loading && !batchBusy) void onLoadMore(); }}
               >
                 Load more results
               </Button>
@@ -213,7 +254,7 @@ export function KeywordSearchTab({
                     <ExternalLink className="w-4 h-4" aria-hidden="true" />
                   </a>
                 )}
-                <button
+                {!batchSession && <button
                   onClick={onAdd}
                   disabled={loading || isAdding}
                   className="w-full py-2.5 bg-primary-500 text-white rounded-lg font-semibold flex justify-center items-center gap-2 hover:bg-primary-600 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2 disabled:opacity-70 disabled:cursor-not-allowed"
@@ -231,7 +272,7 @@ export function KeywordSearchTab({
                       Add to library
                     </>
                   )}
-                </button>
+                </button>}
               </div>
             ) : (
               <div className="h-full flex flex-col items-center justify-center text-center text-text-secondary">
@@ -241,6 +282,56 @@ export function KeywordSearchTab({
             )}
           </div>
         </div>
+      )}
+      {batch && batchSession && (
+        <section aria-labelledby={`${idPrefix}-batch-review`}
+          className="space-y-3 rounded-xl border border-border-subtle bg-bg-base p-4">
+          <h3 id={`${idPrefix}-batch-review`} ref={reviewHeading} tabIndex={-1} className="font-semibold">Review selected papers</h3>
+          {selectedCount === 0 ? <p className="text-small text-text-secondary">Choose papers from the search results.</p> : (
+            <ul className="max-h-64 space-y-1 overflow-auto">
+              {[...batchSession.selected.values()].map(({ paper }) => (
+                <li key={keywordPaperKey(paper)} className="flex flex-wrap items-center justify-between gap-2 text-small">
+                  <span className="min-w-0 break-words">{paper.title}</span>
+                  <Button type="button" variant="ghost" size="sm" disabled={batchBusy}
+                    aria-label={`Remove ${paper.title} from selection`}
+                    onClick={() => { reviewHeading.current?.focus(); batch.toggle(paper); }}>Remove</Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {batch.createReadingTasks && <p className="text-small text-text-secondary">
+            Your reading-task preference also creates one task per new paper.
+          </p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" disabled={selectedCount === 0 || loading || batchBusy || batch.pending}
+              onClick={() => void batch.confirm()}>
+              {batchBusy ? "Saving papers…" : retryOnly ? `Retry failed papers (${selectedCount})` : `Save selected papers (${selectedCount})`}
+            </Button>
+            <Button type="button" variant="outline" disabled={batchBusy || batch.pending}
+              onClick={batch.retire}>Cancel selection</Button>
+          </div>
+          {batchBusy && <p role="status" className="text-small text-text-secondary">
+            Saving the reviewed papers. Leaving this view will not undo a submitted save.
+          </p>}
+          {receipts.length > 0 && (
+            <div className="space-y-2" role="status" aria-live="polite">
+              <p className="text-small font-medium">
+                {receipts.filter(row => row.result.outcome === "imported").length} saved,{" "}
+                {receipts.filter(row => row.result.outcome === "existing").length} already in library,{" "}
+                {receipts.filter(row => row.result.outcome === "invalid").length} invalid,{" "}
+                {receipts.filter(row => row.result.outcome === "failed").length} failed.
+              </p>
+              <ul className="max-h-48 overflow-auto text-small text-text-secondary">
+                {receipts.map(({ paper, result }) => (
+                  <li key={keywordPaperKey(paper)}>{paper.title}: {
+                    result.outcome === "imported" ? "Saved" : result.outcome === "existing" ? "Already in library" :
+                      result.outcome === "invalid" ? "Invalid record" : "Failed"
+                  }</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
       )}
     </div>
   );

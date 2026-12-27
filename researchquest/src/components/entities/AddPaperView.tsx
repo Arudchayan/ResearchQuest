@@ -1,5 +1,5 @@
 import type { PaperShareDraft } from "../../lib/paperShareTarget";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { BookOpen, CheckCircle2, Info, LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 import { useAppStore } from "../../store/appStore";
@@ -28,6 +28,7 @@ import { parseArxivUrl, type ArxivLink } from "../../utils/arxiv";
 import { yearFilterError } from "../../utils/paperYearFilter";
 import { DOISearchTab } from "./AddPaperTabs/DOISearchTab";
 import { KeywordSearchTab } from "./AddPaperTabs/KeywordSearchTab";
+import { useKeywordSearchBatch } from "./AddPaperTabs/useKeywordSearchBatch";
 import { ManualEntryTab, type ManualEntryErrors } from "./AddPaperTabs/ManualEntryTab";
 import { BibTeXImportTab } from "./AddPaperTabs/BibTeXImportTab";
 
@@ -130,6 +131,27 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
     handleImport,
   } = useBibTeXImport(onAdd, onAddBatch);
 
+  // A batch belongs to one submitted search, not to text typed afterwards.
+  const batch = useKeywordSearchBatch(onAddBatch);
+  const retireBatch = batch.retire;
+  const searchGeneration = useRef(0);
+  const [batchReady, setBatchReady] = useState(false);
+  const invalidateBatch = useCallback(() => {
+    searchGeneration.current++;
+    retireBatch();
+    setBatchReady(false);
+  }, [retireBatch]);
+  useEffect(() => {
+    if (!onAddBatch) return;
+    return useAppStore.subscribe((next, previous) => {
+      if (next.user?.id === previous.user?.id && next.currentView === previous.currentView) return;
+      invalidateBatch();
+      cancelSearch();
+      setSearchResults([]);
+      setSelectedResult(null);
+    });
+  }, [onAddBatch, invalidateBatch, cancelSearch, setSearchResults, setSelectedResult]);
+
   // DOI State
   const [doiInput, setDoiInput] = useState(shareDraft?.doi ?? "");
   // Set when the last lookup came from an arXiv link rather than a DOI.
@@ -176,6 +198,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
   // Clear results + errors + stats on tab switch; parsed entries/selection
   // stay owned by the BibTeX hook and text inputs are kept.
   const resetTabState = useCallback(() => {
+    invalidateBatch();
     cancelSearch();
     setSearchError("");
     setImportError("");
@@ -188,6 +211,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
     setImportBannerVisible(false);
     setDuplicatePaper(null);
   }, [
+    invalidateBatch,
     cancelSearch,
     setSearchError,
     setImportError,
@@ -262,6 +286,8 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
 
   const handleQuerySearchAction = async (query: string) => {
     if (yearError) return;
+    invalidateBatch();
+    const generation = searchGeneration.current;
     setHasSearchedQuery(true);
     await performQuerySearch(query, {
       rows: parseInt(resultLimit),
@@ -270,10 +296,12 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
       ...(fromYear.trim() && { fromYear: Number(fromYear) }),
       ...(toYear.trim() && { toYear: Number(toYear) }),
     });
+    if (searchGeneration.current === generation) setBatchReady(true);
   };
 
   // The typed DOI or query stays put; focus returns to it for the next try.
   const handleCancelSearch = () => {
+    invalidateBatch();
     cancelSearch();
     if (activeTab === "doi") setHasSearchedDOI(false);
     else setHasSearchedQuery(false);
@@ -555,7 +583,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
           <div role="tabpanel" id="tabpanel-search" aria-labelledby="tab-search">
             <KeywordSearchTab
               searchQuery={searchQuery}
-              setSearchQuery={setSearchQuery}
+              setSearchQuery={(value) => { invalidateBatch(); setSearchQuery(value); }}
               onSearch={handleQuerySearchAction}
               onAdd={handleAddSelectedResult}
               loading={searchLoading}
@@ -566,17 +594,18 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
               hasMore={hasMore}
               onLoadMore={loadMore}
               resultLimit={resultLimit}
-              setResultLimit={setResultLimit}
+              setResultLimit={(value) => { invalidateBatch(); setResultLimit(value); }}
               sortField={sortField}
-              setSortField={setSortField}
+              setSortField={(value) => { invalidateBatch(); setSortField(value); }}
               sortOrder={sortOrder}
-              setSortOrder={setSortOrder}
+              setSortOrder={(value) => { invalidateBatch(); setSortOrder(value); }}
               fromYear={fromYear}
-              setFromYear={setFromYear}
+              setFromYear={(value) => { invalidateBatch(); setFromYear(value); }}
               toYear={toYear}
-              setToYear={setToYear}
+              setToYear={(value) => { invalidateBatch(); setToYear(value); }}
               yearError={yearError}
               isValidUrl={isValidUrl}
+              batch={batchReady && batch.enabled ? batch : undefined}
             />
           </div>
         )}
