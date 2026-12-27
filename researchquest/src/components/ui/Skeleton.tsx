@@ -22,8 +22,7 @@ export function Skeleton({ className, ...props }: SkeletonProps) {
 }
 
 /**
- * Shared chrome for the four entity-card skeletons; each variant differs
- * only in bar widths.
+ * One card in a loading list; the kinds differ only in bar widths.
  */
 interface EntityCardSkeletonProps {
   titleWidth: string;
@@ -99,23 +98,7 @@ const CARD_SKELETON_CONFIG = {
   },
 } as const;
 
-export type CardSkeletonType = keyof typeof CARD_SKELETON_CONFIG;
-
-export const NoteCardSkeleton = () => (
-  <EntityCardSkeleton {...CARD_SKELETON_CONFIG.note} />
-);
-
-export const PaperCardSkeleton = () => (
-  <EntityCardSkeleton {...CARD_SKELETON_CONFIG.paper} />
-);
-
-export const IdeaCardSkeleton = () => (
-  <EntityCardSkeleton {...CARD_SKELETON_CONFIG.idea} />
-);
-
-export const TaskCardSkeleton = () => (
-  <EntityCardSkeleton {...CARD_SKELETON_CONFIG.task} />
-);
+type CardSkeletonType = keyof typeof CARD_SKELETON_CONFIG;
 
 /**
  * Skeleton for list containers (shows multiple item skeletons)

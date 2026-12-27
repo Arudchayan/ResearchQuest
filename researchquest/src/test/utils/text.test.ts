@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
   countWords,
-  estimateReadingTime,
   displayNoteTitle,
   persistedNoteTitle,
   PLACEHOLDER_NOTE_TITLE,
@@ -39,22 +38,6 @@ describe("text utils", () => {
       expect(countWords("# Heading")).toBe(2);
       expect(countWords("**bold** text")).toBe(2);
       expect(countWords("- list item")).toBe(3);
-    });
-  });
-
-  describe("estimateReadingTime", () => {
-    it("returns 0 min read for empty content", () => {
-      expect(estimateReadingTime("")).toBe("0 min read");
-    });
-
-    it("returns 1 min read for small content", () => {
-      expect(estimateReadingTime("word ".repeat(100))).toBe("1 min read"); // 100 words
-      expect(estimateReadingTime("word ".repeat(200))).toBe("1 min read"); // 200 words
-    });
-
-    it("returns > 1 min read for large content", () => {
-      expect(estimateReadingTime("word ".repeat(201))).toBe("2 min read");
-      expect(estimateReadingTime("word ".repeat(401))).toBe("3 min read");
     });
   });
 

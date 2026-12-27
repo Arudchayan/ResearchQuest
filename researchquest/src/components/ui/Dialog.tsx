@@ -24,7 +24,6 @@ export function Dialog({ onOpenChange, children, ...props }: React.ComponentProp
     </DialogPrimitive.Root>
   );
 }
-export const DialogTrigger = DialogPrimitive.Trigger;
 
 const WIDTH = { sm: "max-w-md", md: "max-w-xl", lg: "max-w-3xl" } as const;
 
