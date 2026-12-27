@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
-import { noteMenu, notePage } from "./inspector";
 
 test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
