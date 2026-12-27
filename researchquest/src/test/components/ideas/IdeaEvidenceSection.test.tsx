@@ -70,12 +70,12 @@ describe("IdeaEvidenceSection", () => {
     );
     expect(onUpdate).toHaveBeenLastCalledWith(
       "idea-1",
-      { linked_note_ids: ["n-live", "n-deleted", "n-other"] },
+      { evidence_change: { kind: "note", link: ["n-other"] } },
       "Developing",
     );
 
     await user.click(screen.getByRole("button", { name: "Remove Key paper from idea" }));
-    expect(onUpdate).toHaveBeenLastCalledWith("idea-1", { linked_paper_ids: [] }, "Developing");
+    expect(onUpdate).toHaveBeenLastCalledWith("idea-1", { evidence_change: { unlink: "p-live" } }, "Developing");
   });
 
   it("saves a stance and rationale, and clears the entry when both are emptied", async () => {
@@ -89,7 +89,7 @@ describe("IdeaEvidenceSection", () => {
     await user.click(screen.getByRole("button", { name: "Save evidence details" }));
     expect(onUpdate).toHaveBeenLastCalledWith(
       "idea-1",
-      { evidence_annotations: { "p-live": { stance: "challenges", rationale: "Fails to replicate" } } },
+      { evidence_change: { annotate: "p-live", annotation: { stance: "challenges", rationale: "Fails to replicate" } } },
       "Developing",
     );
 
@@ -107,7 +107,7 @@ describe("IdeaEvidenceSection", () => {
     await user.clear(screen.getByLabelText("Rationale for Key paper"));
     await user.click(screen.getByRole("button", { name: "Save evidence details" }));
     await waitFor(() =>
-      expect(onUpdate).toHaveBeenLastCalledWith("idea-1", { evidence_annotations: {} }, "Developing"),
+      expect(onUpdate).toHaveBeenLastCalledWith("idea-1", { evidence_change: { annotate: "p-live", annotation: {} } }, "Developing"),
     );
   });
 });

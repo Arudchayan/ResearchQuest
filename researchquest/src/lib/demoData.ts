@@ -71,7 +71,14 @@ function iso(daysAgo: number, hour = 9, minute = 0): string {
   const date = new Date();
   date.setDate(date.getDate() - daysAgo);
   date.setHours(hour, minute, 0, 0);
-  return date.toISOString();
+  if (daysAgo !== 0) return date.toISOString();
+  // A seeded revision must never be in the future: the reader's edit would
+  // then look older than the copy it replaced. Before noon, today's times are
+  // squeezed into the hours already passed, which keeps their order.
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const elapsed = Math.min(1, (Date.now() - midnight) / (date.setHours(12, 0, 0, 0) - midnight));
+  date.setHours(hour, minute, 0, 0);
+  return new Date(midnight + (date.getTime() - midnight) * elapsed).toISOString();
 }
 
 function dateOnly(daysAgo: number): string {

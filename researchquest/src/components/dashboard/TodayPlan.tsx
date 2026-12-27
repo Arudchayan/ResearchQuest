@@ -56,7 +56,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
   const tasksSyncError = useShellStore((state) => state.dataSyncErrors?.tasks ?? null);
   const tasks = useTasksStore((state) => state.tasks);
   const setSelectedTask = useTasksStore((state) => state.setSelectedTask);
-  const { createTask, completeTask, updateTask } = useTasks(userId, { owner: false });
+  const { createTask, completeTask, updateTask } = useTasks(userId);
   const { dayKey, orderedIds, displayOrder, completedIds, carry, pin, unpin, dismissCarry, setDisplayOrder, setPendingFocusTaskId } = useTodayPlanStore(
     useShallow((state) => ({
       carry: state.carry,

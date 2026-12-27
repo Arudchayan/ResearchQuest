@@ -1,9 +1,9 @@
 import { useCallback } from "react";
 import { toast } from "sonner";
-import { selectLibraryRows } from "../lib/apiGateway";
+import { selectLibraryItem } from "../lib/libraryQueries";
 import { cacheKeyForList, writeListCache } from "../lib/idbCache";
+import { appendUniqueId } from "../utils/collections";
 import { XP_REWARDS } from "../utils/gamification";
-import { preferNewerByUpdatedAt } from "../utils/collections";
 import { useEntityCrud, type AppStoreState } from "./useEntityCrud";
 import { useAppStore } from "../store/appStore";
 import type { Note } from "../types/database";
@@ -54,16 +54,7 @@ export function useNotes(userId: string | undefined) {
       setError(message);
       toast.error(message, toastOptions);
     },
-    onSnapshotMissing: async (setError) => {
-      if (!userId) return;
-      const { data, error } = await selectLibraryRows("notes", userId);
-      if (error) {
-        setError(error.message);
-      } else {
-        const state = useAppStore.getState();
-        state.setNotes(preferNewerByUpdatedAt(data ?? [], state.notes));
-      }
-    },
+    onSnapshotMissing: () => useAppStore.getState().retryDataSync("notes"),
     prepareCreate: (noteData, uid, fail) => {
       if (noteData.markdown_body === undefined) {
         fail("Note content is required");
@@ -144,6 +135,24 @@ export function useNotes(userId: string | undefined) {
     [update],
   );
 
+  // The open note keeps the reader's draft, so its links can be older than the
+  // stored ones. Start from those, or linking one paper would drop others.
+  const setPaperLinked = useCallback(
+    async (noteId: string, paperId: string, linked: boolean) => {
+      if (!userId) return false;
+      const { data, error } = await selectLibraryItem<Note>("notes", userId, noteId);
+      if (error || !data) {
+        toast.error(`The paper link was not ${linked ? "added" : "removed"}. Try again.`);
+        return false;
+      }
+      const ids = data.linked_entity_ids ?? [];
+      return update(noteId, {
+        linked_entity_ids: linked ? appendUniqueId(ids, paperId).next : ids.filter((id) => id !== paperId),
+      });
+    },
+    [update, userId],
+  );
+
   return {
     notes: crud.items,
     loading: crud.loading,
@@ -154,5 +163,6 @@ export function useNotes(userId: string | undefined) {
     restoreNote: crud.restore,
     archiveNote,
     unarchiveNote,
+    setPaperLinked,
   };
 }
