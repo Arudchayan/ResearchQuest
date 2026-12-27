@@ -316,13 +316,14 @@ export async function importBackup(
       papers: data.papers.map((p) => ({ ...p, user_id: userId })),
       ideas: data.ideas.map((i) => ({ ...i, user_id: userId })),
       tasks,
-      research_goals: (data.researchGoals ?? []).map((goal) => ({ ...toOwnedBackupGoal(goal, userId), id: goal.id.toLowerCase() })),
       topic_quests: (data.topicQuests ?? []).map(({ id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at }) => ({
         id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at, user_id: userId,
       })),
       topic_notes: eligible.topicNotes.map((r) => ({ ...r, user_id: userId })),
       topic_papers: eligible.topicPapers.map((r) => ({ ...r, user_id: userId })),
       topic_ideas: eligible.topicIdeas.map((r) => ({ ...r, user_id: userId })),
+      // Last, because nothing refers to them: an older database can refuse them.
+      research_goals: (data.researchGoals ?? []).map((goal) => ({ ...toOwnedBackupGoal(goal, userId), id: goal.id.toLowerCase() })),
     };
 
     const stored = await restoreWorkspace(plan, (part) => {
@@ -340,6 +341,11 @@ export async function importBackup(
         await upsertOnId(table, plan[table]);
       }
 
+      for (const table of ["topic_quests", "topic_notes", "topic_papers", "topic_ideas"] as const) {
+        const written = await upsertOnId(table, plan[table]);
+        if (table !== "topic_quests") connections += written.imported;
+      }
+
       if (data.researchGoals?.length) {
         const goals = await restoreBackupGoals(data.researchGoals, userId);
         imported += goals.imported;
@@ -347,11 +353,6 @@ export async function importBackup(
         notRestored += goals.notRestored;
         tables.research_goals = { added: goals.imported, alreadyPresent: goals.skipped, ...(goals.notRestored ? { notRestored: goals.notRestored } : {}) };
         document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
-      }
-
-      for (const table of ["topic_quests", "topic_notes", "topic_papers", "topic_ideas"] as const) {
-        const written = await upsertOnId(table, plan[table]);
-        if (table !== "topic_quests") connections += written.imported;
       }
     }
 
