@@ -7,7 +7,6 @@ src/components/feeds/FeedSourceRow.tsx
 src/components/feeds/FeedSourcesPanel.tsx
 src/components/feeds/FeedsView.tsx
 src/components/focus/FocusWorkspace.tsx
-src/components/layout/ShortcutsDialog.tsx
 src/components/tasks/TaskCard.tsx
 src/components/topics/ConnectedWork.tsx
 src/components/topics/NewTopicForm.tsx

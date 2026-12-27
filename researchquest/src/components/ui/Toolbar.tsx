@@ -92,7 +92,7 @@ export function Toolbar({ noun, search, filters, active = [], onClearFilters, so
     <div role="group" aria-label={`Find ${noun}`} className="gutter shrink-0 border-b border-border-subtle bg-bg-surface pb-2.5">
       <div className="flex flex-wrap items-center gap-2">
         {search && <SearchField label={`Search ${noun}`} {...search} // Ends where the title column of the rows below ends.
-          className="max-w-190 flex-[1_1_12.5rem] md:flex-[1_1_15rem]" />}
+          className="max-w-192 flex-[1_1_12.5rem] md:flex-[1_1_15rem]" />}
         {filters && (
           <Dialog.Root modal={false} open={open} onOpenChange={setOpen}>
             <div className="relative">

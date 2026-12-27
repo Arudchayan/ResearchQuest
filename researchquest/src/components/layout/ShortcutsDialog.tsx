@@ -1,21 +1,12 @@
+import { Fragment, useEffect, useState } from "react";
+
 import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
-import * as Dialog from "@radix-ui/react-dialog";
-import { X, Keyboard } from "lucide-react";
-import { useState, useEffect } from "react";
-import { useAppStore } from "../../store/appStore";
-import type { AppView } from "../../lib/router";
 import { askBeforeLeaving } from "../../lib/openForms";
+import type { AppView } from "../../lib/router";
 import { navigateToView } from "../../lib/softNavigation";
-
-interface ShortcutItem {
-  keys: string[];
-  description: string;
-}
-
-interface ShortcutSection {
-  title: string;
-  shortcuts: ShortcutItem[];
-}
+import { useAppStore } from "../../store/appStore";
+import { Dialog, DialogContent } from "../ui/Dialog";
+import { isMac } from "./v2/platform";
 
 const NAVIGATION_SHORTCUTS: Record<string, { view: AppView; url: string }> = {
   "1": { view: "dashboard", url: "/" },
@@ -28,64 +19,46 @@ const NAVIGATION_SHORTCUTS: Record<string, { view: AppView; url: string }> = {
   "8": { view: "feeds", url: "/feeds" },
 };
 
-const isMac =
-  typeof window !== "undefined" && typeof window.navigator !== "undefined"
-    ? /Mac|iPod|iPhone|iPad/.test(window.navigator.platform)
-    : false;
+const MOD = isMac ? "⌘" : "Ctrl";
 
-const META_KEY = isMac ? "Cmd" : "Ctrl";
-const META_SYMBOL = isMac ? "⌘" : "Ctrl";
+/** What a key does, and the keys: pressed together, or one or the other. */
+type Shortcut = [does: string, keys: string[], join?: "or"];
 
-const SHORTCUTS: ShortcutSection[] = [
-  {
-    title: "General",
-    shortcuts: [
-      { keys: [META_KEY, "K"], description: "Open Command Palette (works in editors)" },
-      { keys: ["?"], description: "Show Keyboard Shortcuts" },
-      { keys: ["/"], description: "Open Command Palette (Search)" },
-      { keys: [META_KEY, "."], description: "Toggle Context Panel" },
-    ],
-  },
-  {
-    title: "Editor",
-    shortcuts: [
-      { keys: [META_KEY, "B"], description: "Bold" },
-      { keys: [META_KEY, "I"], description: "Italic" },
-      { keys: [META_KEY, "Shift", "C"], description: "Inline Code" },
-      { keys: [META_KEY, "Shift", "L"], description: "Bulleted List" },
-      { keys: [META_KEY, "Shift", "K"], description: "Insert Link" },
-      { keys: [META_KEY, "Shift", "E"], description: "Edit View" },
-      { keys: [META_KEY, "Shift", "S"], description: "Split View" },
-      { keys: [META_KEY, "Shift", "P"], description: "Preview View" },
-      { keys: [META_KEY, "Shift", "R"], description: "Insert Citation" },
-      { keys: ["Tab"], description: "Indent" },
-      { keys: ["Esc", "Tab"], description: "Leave the note's text" },
-    ],
-  },
-  {
-    title: "Global Navigation",
-    shortcuts: [
-      { keys: [META_KEY, "Alt", "1"], description: "Go to Today" },
-      { keys: [META_KEY, "Alt", "2"], description: "Go to Notes" },
-      { keys: [META_KEY, "Alt", "3"], description: "Go to Papers" },
-      { keys: [META_KEY, "Alt", "4"], description: "Go to Ideas" },
-      { keys: [META_KEY, "Alt", "5"], description: "Go to Tasks" },
-      { keys: [META_KEY, "Alt", "6"], description: "Go to Focus" },
-      { keys: [META_KEY, "Alt", "7"], description: "Go to Topics" },
-      { keys: [META_KEY, "Alt", "8"], description: "Go to Feeds" },
-    ],
-  },
-  {
-    title: "Interface",
-    shortcuts: [
-      { keys: [META_KEY, "Shift", "F"], description: "Toggle Zen Mode" },
-      { keys: ["Tab"], description: "Navigate Focus" },
-      { keys: ["Enter"], description: "Select Item" },
-      { keys: ["Esc"], description: "Close Dialogs" },
-      { keys: ["Alt", "T"], description: "Go to the latest message, for example to undo" },
-    ],
-  },
+const SECTIONS: readonly (readonly [title: string, shortcuts: readonly Shortcut[]])[] = [
+  ["In a list", [
+    ["Next row", ["↓", "J"], "or"],
+    ["Previous row", ["↑", "K"], "or"],
+    ["First or last row", ["Home", "End"], "or"],
+    ["Open the row; once more to go into it", ["Enter"]],
+    ["Pick the row while selecting", ["Space"]],
+    ["Close the record and go back to its row", ["Esc"]],
+  ]],
+  ["Anywhere", [
+    ["Search or jump to", [MOD, "K"]],
+    ["Search, outside a text field", ["/"]],
+    ["Keyboard shortcuts", ["?"]],
+    ["Show or hide the context panel", [MOD, "."]],
+    ["Zen mode", [MOD, "Shift", "F"]],
+    ["Go to the latest message, for example to undo", ["Alt", "T"]],
+  ]],
+  ["Go to", (["Today", "Notes", "Papers", "Ideas", "Tasks", "Focus", "Topics", "Feeds"] as const)
+    .map((view, index): Shortcut => [view, [MOD, "Alt", String(index + 1)]])],
+  ["In the editor", [
+    ["Bold", [MOD, "B"]],
+    ["Italic", [MOD, "I"]],
+    ["Inline code", [MOD, "Shift", "C"]],
+    ["Bulleted list", [MOD, "Shift", "L"]],
+    ["Insert link", [MOD, "Shift", "K"]],
+    ["Edit, split or preview", [MOD, "Shift", "E, S or P"]],
+    ["Insert citation", [MOD, "Shift", "R"]],
+    ["Indent", ["Tab"]],
+    ["Leave the note's text", ["Esc", "Tab"]],
+  ]],
 ];
+
+const Key = ({ children }: { children: string }) => (
+  <kbd className="min-w-6 rounded-control border border-border-moderate px-1.5 text-center font-sans text-caption text-text-secondary">{children}</kbd>
+);
 
 export function ShortcutsDialog() {
   const { remember, restore } = useDialogFocusReturn();
@@ -95,7 +68,6 @@ export function ShortcutsDialog() {
     const handleKeyDown = (e: KeyboardEvent) => {
       const isMod = e.metaKey || e.ctrlKey;
 
-      // Global Navigation (Mod+Alt+1-6)
       if (isMod && e.altKey) {
         const destination = NAVIGATION_SHORTCUTS[e.key];
 
@@ -127,21 +99,6 @@ export function ShortcutsDialog() {
 
       if (isEditableElement) return;
 
-      if (isMod && (e.key === "e" || e.key === "E") && !e.shiftKey && !e.altKey) {
-        const { currentView } = useAppStore.getState();
-        const exportCapable =
-          currentView === "notes" ||
-          currentView === "papers" ||
-          currentView === "ideas" ||
-          currentView === "tasks" ||
-          currentView === "topics";
-        if (exportCapable) {
-          e.preventDefault();
-          document.dispatchEvent(new CustomEvent("export-current-view"));
-          return;
-        }
-      }
-
       if (e.key === "?" && e.shiftKey) {
         e.preventDefault();
         if (!open) remember();
@@ -165,74 +122,31 @@ export function ShortcutsDialog() {
   }, [open, remember]);
 
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-overlay backdrop-blur-xs z-50 animate-fade-in" />
-        <Dialog.Content
-          className="fixed left-[50%] top-[50%] z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-xl translate-x-[-50%] translate-y-[-50%] flex-col overflow-hidden rounded-surface border border-border-subtle bg-bg-surface p-0 shadow-lg focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus animate-slide-in"
-          aria-describedby={undefined}
-          onCloseAutoFocus={restore}
-        >
-          <div className="flex items-center justify-between p-4 border-b border-border-subtle bg-bg-elevated/50">
-            <div className="flex items-center gap-2">
-              <Keyboard className="w-5 h-5 text-primary-500" />
-              <Dialog.Title className="text-lg font-semibold text-text-primary">
-                Keyboard Shortcuts
-              </Dialog.Title>
-            </div>
-            <Dialog.Close
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-              aria-label="Close dialog"
-            >
-              <X className="w-5 h-5 text-text-tertiary" aria-hidden="true" />
-            </Dialog.Close>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-6 space-y-8">
-            {SHORTCUTS.map((section) => (
-              <div key={section.title} className="space-y-4">
-                <h3 className="text-sm font-semibold text-text-secondary uppercase tracking-wider">
-                  {section.title}
-                </h3>
-                <div className="grid gap-3">
-                  {section.shortcuts.map((shortcut, index) => (
-                    <div
-                      key={index}
-                      className="flex items-center justify-between group"
-                    >
-                      <span className="text-sm text-text-primary group-hover:text-primary-600 transition-colors">
-                        {shortcut.description}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        {shortcut.keys.map((key, kIndex) => (
-                          <kbd
-                            key={kIndex}
-                            className="inline-flex items-center justify-center h-6 min-w-[24px] px-1.5 text-[11px] font-bold text-text-secondary bg-bg-elevated border border-border-subtle rounded shadow-sm font-mono"
-                          >
-                            {key === META_KEY ? (
-                              <span className="text-xs">{META_SYMBOL}</span>
-                            ) : (
-                              key
-                            )}
-                          </kbd>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="p-4 border-t border-border-subtle bg-bg-elevated/30 text-center">
-            <p className="text-xs text-text-tertiary">
-              Tip: Press{" "}
-              <kbd className="font-mono font-bold text-text-secondary">?</kbd>{" "}
-              anywhere to open this dialog.
-            </p>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent title="Keyboard shortcuts" size="lg" stacked onCloseAutoFocus={restore}>
+        <div className="gap-x-10 sm:columns-2">
+          {SECTIONS.map(([title, shortcuts]) => (
+            <section key={title} className="mb-6 break-inside-avoid">
+              <h3 className="mb-1 font-semibold">{title}</h3>
+              <dl>
+                {shortcuts.map(([does, keys, join]) => (
+                  <div key={does} className="flex items-center justify-between gap-4 border-b border-border-subtle py-1.5 text-small">
+                    <dt>{does}</dt>
+                    <dd className="flex shrink-0 items-center gap-1">
+                      {keys.map((key, index) => (
+                        <Fragment key={key}>
+                          {index > 0 && <span className={join ? "text-caption text-text-secondary" : "sr-only"}>{join ?? "plus"}</span>}
+                          <Key>{key}</Key>
+                        </Fragment>
+                      ))}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
