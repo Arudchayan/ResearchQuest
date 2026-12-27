@@ -126,15 +126,16 @@ test("a DOI refresh applies the accepted venue and keeps the locally corrected t
   const details = page.getByRole("dialog", { name: "Paper Details" });
   await details.getByRole("button", { name: "Edit paper" }).click();
   await details.getByRole("textbox", { name: "Paper title" }).fill("RAG (my corrected title)");
-  // A blank venue is a fill-in, which the refresh pre-selects; a replacement is not.
-  await details.getByLabel("Venue").fill("");
   await details.getByRole("button", { name: "Save changes" }).click();
   await expect(details.getByRole("heading", { name: "RAG (my corrected title)" })).toBeVisible();
 
   await details.getByRole("button", { name: "Refresh from DOI" }).click();
   const refresh = page.getByRole("dialog", { name: "Refresh from DOI" });
   await expect(refresh.getByRole("checkbox", { name: /Title/ })).not.toBeChecked();
-  await expect(refresh.getByRole("checkbox", { name: /Venue/ })).toBeChecked();
+  // Replacing a recorded venue is opt-in, unlike filling a blank one.
+  const venue = refresh.getByRole("checkbox", { name: /Venue/ });
+  await expect(venue).not.toBeChecked();
+  await venue.check();
   await refresh.getByRole("button", { name: "Apply selected" }).click();
   await expect(refresh).toBeHidden();
 

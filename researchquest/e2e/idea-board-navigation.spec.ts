@@ -58,7 +58,7 @@ for (const [name, viewport] of [
 
     test("Back from a note restores the search, sort and idea", async ({ page }) => {
       await gotoDemoView(page, "/ideas");
-      await page.getByRole("textbox", { name: "Search ideas" }).fill("research");
+      await page.getByRole("textbox", { name: "Search ideas" }).fill("retrieval");
       await page.getByLabel("Sort ideas").selectOption("title_desc");
       await card(page, COMPANION).click();
       await details(page).getByRole("button", { name: "Create linked note" }).click();
@@ -67,7 +67,7 @@ for (const [name, viewport] of [
       await page.goBack();
       await expect(details(page).getByRole("heading", { name: COMPANION })).toBeVisible();
       await page.keyboard.press("Escape");
-      await expect(page.getByRole("textbox", { name: "Search ideas" })).toHaveValue("research");
+      await expect(page.getByRole("textbox", { name: "Search ideas" })).toHaveValue("retrieval");
       await expect(page.getByLabel("Sort ideas")).toHaveValue("title_desc");
       await expect(card(page, COMPANION)).toBeInViewport();
     });
