@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { displayAuthor, displayAuthors, parseAuthorName, storedAuthorName, surname } from "../../utils/authorName";
+import { displayAuthor, displayAuthors, parseAuthorName, storedAuthorName, surname, shortAuthors } from "../../utils/authorName";
 
 describe("author names", () => {
   it.each([
@@ -58,5 +58,20 @@ describe("author names", () => {
         expect({ given, family, read: [read.given, surname(read)] }).toEqual({ given, family, read: [given, family] });
       }
     }
+  });
+});
+
+describe("a long author list", () => {
+  const people = (count: number) => Array.from({ length: count }, (_, i) => `Given Name${i + 1}`);
+
+  it("names the first three and counts the rest", () => {
+    expect(shortAuthors(people(60))).toBe("Given Name1, Given Name2, Given Name3 and 57 more");
+    expect(shortAuthors(people(5))).toBe("Given Name1, Given Name2, Given Name3 and 2 more");
+  });
+
+  it("shows a short one whole, and never counts what the source left out", () => {
+    expect(shortAuthors(people(4))).toBe("Given Name1, Given Name2, Given Name3, Given Name4");
+    expect(shortAuthors([...people(2), "others"])).toBe("Given Name1, Given Name2, et al.");
+    expect(shortAuthors([...people(9), "others"])).toBe("Given Name1, Given Name2, Given Name3, et al.");
   });
 });

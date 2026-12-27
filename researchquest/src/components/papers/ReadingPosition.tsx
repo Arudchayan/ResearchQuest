@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+import { useUnsavedForm } from "../../lib/openForms";
 import type { Paper } from "../../types/database";
 import { parseReadingPosition, positionPercent } from "../../utils/paperFields";
 import { Input } from "../ui/input";
@@ -16,15 +18,25 @@ export function ReadingPosition({
   const [draft, setDraft] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
 
+  const sent = useRef<string | null>(null);
   const commit = async () => {
-    if (draft === null) return;
+    if (draft === null) return true;
     const position = parseReadingPosition(draft);
     setInvalid(position === undefined);
-    if (position === undefined) return;
-    if ((position ?? "") === saved || (await onUpdate(paper.id, { reading_position: position }))) {
-      setDraft(null);
-    }
+    if (position === undefined) return false;
+    // Closing the paper blurs the field and then removes it, which is one save, not two.
+    if (sent.current === draft) return true;
+    sent.current = draft;
+    const stored = (position ?? "") === saved || (await onUpdate(paper.id, { reading_position: position }));
+    if (stored) setDraft(null);
+    else sent.current = null;
+    return stored;
   };
+  useUnsavedForm(draft === null ? null : { label: `page of “${paper.title}”`, save: commit, autosaves: true });
+  // The browser's Back takes the field away without a blur.
+  const latest = useRef(commit);
+  latest.current = commit;
+  useEffect(() => () => void latest.current(), []);
 
   const percent = saved.includes(" of ") ? positionPercent(saved) : null;
   return (
@@ -44,6 +56,7 @@ export function ReadingPosition({
         aria-describedby={invalid ? "paper-position-error" : undefined}
         className="w-24"
         onChange={(event) => {
+          sent.current = null;
           setDraft(event.target.value);
           setInvalid(false);
         }}

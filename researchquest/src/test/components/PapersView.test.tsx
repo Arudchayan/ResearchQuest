@@ -93,6 +93,13 @@ describe("the paper list", () => {
     expect(screen.getByRole("button", { name: "Open paper: Graph alpha" })).toHaveAccessibleDescription(expect.stringMatching(new RegExp(`^${citation} `)));
   });
 
+  it("says once that a paper has no author, and keeps its title in line with the others", () => {
+    useAppStore.setState({ papers: [paper("5", "Anonymous"), paper("6", "Dated", { publication_date: "1999" })] });
+    render(<PapersView />);
+    expect(screen.getByRole("button", { name: "Open paper: Anonymous" })).toHaveAccessibleDescription("No author To read");
+    expect(screen.getByRole("button", { name: "Open paper: Dated" })).toHaveAccessibleDescription("1999 No author To read");
+  });
+
   it("says the library is loading, and what to do when it is empty", async () => {
     useAppStore.setState({ papers: [], papersLoading: true });
     render(<PapersView />);
@@ -251,12 +258,38 @@ describe("an open paper", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Open paper: Graph beta" })).toHaveFocus());
   });
 
-  it("changes status with one message, from the hook that saved it", async () => {
+  it("changes status without a message, because the field shows it", async () => {
     crud.updatePaper.mockResolvedValue(true);
     openFirst();
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Reading status" }), "Read");
     expect(crud.updatePaper).toHaveBeenCalledExactlyOnceWith("1", { status: "Read" });
     expect(message.success).not.toHaveBeenCalled();
+  });
+
+  it("lists every author on request", async () => {
+    const user = userEvent.setup();
+    openFirst({ ...library[0]!, authors: Array.from({ length: 60 }, (_, i) => `Given Name${i + 1}`) });
+    const record = screen.getByRole("region", { name: "Graph alpha" });
+    expect(record).toHaveTextContent("Given Name3 and 57 more");
+    await user.click(within(record).getByRole("button", { name: "Show all authors" }));
+    expect(record).toHaveTextContent("Given Name60");
+  });
+
+  it("saves the page once, however the paper is left", async () => {
+    const user = userEvent.setup();
+    crud.updatePaper.mockResolvedValue(true);
+    const { unmount } = openFirst(library[1]!);
+    const page = screen.getByRole("textbox", { name: "Reading position" });
+    await user.clear(page);
+    await user.type(page, "20 of 32");
+    unmount();
+    expect(crud.updatePaper).toHaveBeenCalledExactlyOnceWith("2", { reading_position: "20 of 32" });
+
+    crud.updatePaper.mockClear();
+    openFirst(library[1]!);
+    await user.type(screen.getByRole("textbox", { name: "Reading position" }), "1");
+    await user.click(screen.getByRole("button", { name: /^(Close|Back)/ }));
+    await waitFor(() => expect(crud.updatePaper).toHaveBeenCalledOnce());
   });
 
   it("asks before an unsaved edit is thrown away", async () => {

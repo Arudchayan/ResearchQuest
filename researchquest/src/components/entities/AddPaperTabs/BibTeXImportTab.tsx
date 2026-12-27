@@ -3,7 +3,7 @@ import type { ImportRow, ImportStatus } from "../../../utils/importPreflight";
 import type { PaperRowResult } from "../../../hooks/usePapers";
 import type { ImportStats } from "../../../hooks/useBibTeXImport";
 import { cn } from "../../../lib/utils";
-import { displayAuthors } from "../../../utils/authorName";
+import { displayAuthors, shortAuthors } from "../../../utils/authorName";
 import { PaperNotices } from "../../papers/PaperNotices";
 import { Button } from "../../ui/button";
 import { Checkbox, Textarea } from "../../ui/input";
@@ -220,7 +220,7 @@ export function BibTeXImportTab({
                   <div className="min-w-0 flex-1 space-y-1 py-1">
                     <label htmlFor={`bibtex-entry-${entry.id}`} className="block cursor-pointer">
                       <p className="truncate font-semibold">{hasTitle ? draft.title : "Untitled"}</p>
-                      <p className="truncate text-caption text-text-secondary">{displayAuthors(draft.authors)}</p>
+                      <p className="truncate text-caption text-text-secondary">{shortAuthors(draft.authors)}</p>
                       <p className="text-caption text-text-secondary">
                         <span
                           className={cn("font-semibold", (outcome === "failed" || status === "incomplete") && "text-destructive")}

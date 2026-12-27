@@ -12,9 +12,9 @@ const VIRTUAL_FROM = 80;
 
 /** The column of facts before the titles, one width for the whole list so that every title lines up. */
 const COLUMNS = {
-  default: "@md:grid-cols-[6rem_minmax(0,40rem)_1fr]",
-  wide: "@md:grid-cols-[7rem_minmax(0,40rem)_1fr]",
-  none: "@md:grid-cols-[minmax(0,47rem)_1fr]",
+  default: "@md:grid-cols-[6rem_minmax(0,40rem)_minmax(max-content,1fr)]",
+  wide: "@md:grid-cols-[7rem_minmax(0,40rem)_minmax(max-content,1fr)]",
+  none: "@md:grid-cols-[minmax(0,47rem)_minmax(max-content,1fr)]",
 } as const;
 export type RowMargins = keyof typeof COLUMNS;
 
@@ -271,7 +271,7 @@ export const Row = React.memo(function Row({
         </div>
       </div>
       {(trailing || actions || menu) && (
-        <div className={cn("flex h-5.5 min-w-0 items-center justify-between gap-2 @max-md:col-start-2 @max-md:row-start-1", margin && "@max-md:h-4.5")}>
+        <div className={cn("flex h-5.5 items-center justify-between gap-2 @max-md:col-start-2 @max-md:row-start-1", margin && "@max-md:h-4.5")}>
           {trailing && <div id={`${id}t`} className="max-w-48 truncate text-caption text-text-secondary">{trailing}</div>}
           {(actions || (menu && !picking)) && (
             <RowContext.Provider value={{ tabIndex, label, margins }}>

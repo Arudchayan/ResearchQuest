@@ -919,7 +919,7 @@ describe("AddPaperView Component", () => {
       });
     });
 
-    it('should show "et al." for papers with many authors', async () => {
+    it('should count the authors a long list leaves out', async () => {
       const manyAuthorsPaper = {
         ...mockCrossrefPaper,
         authors: ["A1", "A2", "A3", "A4", "A5", "A6", "A7"],
@@ -941,7 +941,7 @@ describe("AddPaperView Component", () => {
       await userEvent.click(searchButton);
 
       await waitFor(() => {
-        expect(screen.getByText(/et al\./)).toBeInTheDocument();
+        expect(screen.getByText("A1, A2, A3 and 4 more")).toBeInTheDocument();
       });
     });
   });

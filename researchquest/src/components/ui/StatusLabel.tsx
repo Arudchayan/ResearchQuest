@@ -6,6 +6,8 @@ import { readingStatusText } from "@/utils/readingStatus";
 
 const TONES = {
   plain: "text-text-secondary",
+  /** Finished, and nothing left to do about it. */
+  quiet: "text-text-tertiary",
   active: "font-semibold text-primary-500",
   success: "font-semibold text-success",
   warning: "font-semibold text-warning",
@@ -31,7 +33,7 @@ export function StatusLabel({ tone = "plain", detail, children, className }: {
   );
 }
 
-const READING = { "To Read": "plain", Reading: "active", Read: "success" } satisfies Record<ReadingStatus, StatusTone>;
+const READING = { "To Read": "plain", Reading: "active", Read: "quiet" } satisfies Record<ReadingStatus, StatusTone>;
 
 export function ReadingStatusLabel({ status, detail }: { status: ReadingStatus; detail?: ReactNode }) {
   return <StatusLabel tone={READING[status]} detail={detail}>{readingStatusText(status)}</StatusLabel>;

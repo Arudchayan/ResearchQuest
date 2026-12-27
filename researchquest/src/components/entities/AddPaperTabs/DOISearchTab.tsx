@@ -1,14 +1,9 @@
 import type { CrossrefPaper } from "../../../types/database";
-import { displayAuthors } from "../../../utils/authorName";
+import { shortAuthors } from "../../../utils/authorName";
 import { PaperNotices } from "../../papers/PaperNotices";
 import { Button } from "../../ui/button";
 import { Label } from "../../ui/label";
 import { ClearableInput } from "./ClearableInput";
-
-function formatAuthorsLine(authors: string[]) {
-  if (authors.length <= 6) return displayAuthors(authors);
-  return `${displayAuthors(authors.slice(0, 6))}, et al.`;
-}
 
 interface DOISearchTabProps {
   doiInput: string;
@@ -47,7 +42,7 @@ export function DOISearchTab({ doiInput, setDoiInput, onSearch, onAdd, loading, 
       {doiResult && (
         <article>
           <h3 className="font-serif text-record font-semibold">{doiResult.title}</h3>
-          <p className="mt-1 text-text-secondary">{formatAuthorsLine(doiResult.authors)}</p>
+          <p className="mt-1 text-text-secondary">{shortAuthors(doiResult.authors)}</p>
           <div role="status" className="mt-3 empty:hidden">
             <PaperNotices notices={doiResult.notices} />
           </div>

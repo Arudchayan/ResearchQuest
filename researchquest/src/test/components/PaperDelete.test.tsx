@@ -28,7 +28,7 @@ it("deletes from the menu without asking, because it can be undone", async () =>
   render(<PaperInspector paper={mockPaper} onClose={vi.fn()} onUpdate={vi.fn()} onDelete={onDelete} />);
   // Not beside Edit, where it could be pressed by mistake.
   expect(screen.queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: "More actions: Test Paper" }));
   await user.click(screen.getByRole("menuitem", { name: "Delete paper" }));
   expect(onDelete).toHaveBeenCalledExactlyOnceWith(mockPaper);
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
