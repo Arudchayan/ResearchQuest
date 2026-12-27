@@ -61,7 +61,7 @@ Both themes come from these. Never write `dark:` for a colour, a hex value or a 
 ```
 
 - A view fills its pane and has **one** `ScrollPane`. Never give a list its own height or `overflow`: virtual lists measure the nearest ScrollPane.
-- The inspector is 400px beside the list when the pane has room for both, otherwise it replaces the list. SplitView keeps the list mounted, so search, scroll and focus survive.
+- The inspector is 400px beside the list when the pane has room for both, otherwise it replaces the list. SplitView keeps the list mounted, so search, scroll and focus survive. `focus="record"` gives a record that is worked in, such as an idea, the room and narrows the list. `instead` always replaces the list, for a board.
 - A page without a list (Today, Focus, Insights) uses ViewHeader and `Section`s in a ScrollPane.
 - Style for the space a component has, not the window: `@md:` and `@max-md:` container variants inside rows and panes (`max-@md:` does not exist and generates nothing).
 

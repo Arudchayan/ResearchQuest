@@ -15,22 +15,34 @@ import { HeadingLevel } from "./Section";
 const BESIDE_WIDTH = 62.5;
 const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 
-const BesideContext = React.createContext(false);
+/** What gets the room while a record is open beside the list. */
+type Focus = "list" | "record";
+const BesideContext = React.createContext<Focus | null>(null);
+
+export interface SplitViewProps {
+  children: React.ReactNode;
+  inspector?: React.ReactNode;
+  /** "record" for one that is worked in, such as an idea: the list narrows to its titles. */
+  focus?: Focus | undefined;
+  /** For a layout that cannot narrow, such as a board: the record takes its place at every width. */
+  instead?: boolean | undefined;
+}
 
 /**
  * A list with the open record beside it, or instead of it where there is no
  * room for both. The list stays mounted, so its search, scroll position and
  * focus survive.
  */
-export function SplitView({ children, inspector }: { children: React.ReactNode; inspector?: React.ReactNode }) {
+export function SplitView({ children, inspector, focus = "list", instead = false }: SplitViewProps) {
   const ref = React.useRef<HTMLDivElement>(null);
-  const [beside, setBeside] = React.useState(false);
+  const [hasRoom, setHasRoom] = React.useState(false);
+  const beside = hasRoom && !instead;
   React.useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
     const measure = () => {
       // Zero while a kept-alive view is hidden; it comes back at the size it left.
-      if (element.offsetWidth > 0) setBeside(element.offsetWidth >= BESIDE_WIDTH * rem());
+      if (element.offsetWidth > 0) setHasRoom(element.offsetWidth >= BESIDE_WIDTH * rem());
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -38,10 +50,24 @@ export function SplitView({ children, inspector }: { children: React.ReactNode; 
     return () => observer.disconnect();
   }, []);
 
+  const narrow = Boolean(inspector) && beside && focus === "record";
+  // A narrower list is a taller one: keep the open record's row where it can be seen.
+  React.useLayoutEffect(() => {
+    ref.current?.querySelector("[data-row-key]:has([aria-current=true])")?.scrollIntoView?.({ block: "nearest" });
+  }, [narrow]);
+
   return (
     <div ref={ref} className="relative flex h-full min-h-0 bg-bg-surface">
-      <div className={cn("flex min-w-0 flex-1 flex-col", inspector && !beside && "invisible")}>{children}</div>
-      <BesideContext.Provider value={beside}>{inspector}</BesideContext.Provider>
+      <div
+        className={cn(
+          "flex min-w-0 flex-col",
+          narrow ? "w-[clamp(24rem,36%,34rem)] shrink-0" : "flex-1",
+          inspector && !beside && "invisible",
+        )}
+      >
+        {children}
+      </div>
+      <BesideContext.Provider value={beside ? focus : null}>{inspector}</BesideContext.Provider>
     </div>
   );
 }
@@ -75,7 +101,8 @@ export interface InspectorProps {
 
 /** One open record. Closing it, by Escape, a button or Back, returns focus to its row. */
 export function Inspector({ recordKey, title, serif = true, subtitle, listName, actions, meta, onClose, children }: InspectorProps) {
-  const beside = React.useContext(BesideContext);
+  const focus = React.useContext(BesideContext);
+  const beside = focus !== null;
   const besideRef = React.useRef(beside);
   besideRef.current = beside;
   const ref = React.useRef<HTMLElement>(null);
@@ -121,7 +148,7 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
       ref={ref}
       aria-label={typeof title === "string" ? title : undefined}
       aria-labelledby={typeof title === "string" ? undefined : `inspector-${recordKey}`}
-      className={cn("flex min-w-0 flex-col bg-bg-surface", beside ? "w-100 shrink-0 border-l border-border-subtle" : "absolute inset-0")}
+      className={cn("flex min-w-0 flex-col bg-bg-surface", beside ? cn("border-l border-border-subtle", focus === "record" ? "flex-1" : "w-100 shrink-0") : "absolute inset-0")}
     >
       <div className={cn("gutter flex min-h-13 shrink-0 items-center gap-1 py-1", !beside && "flex-wrap")}>
         {!beside && (
@@ -138,7 +165,7 @@ export function Inspector({ recordKey, title, serif = true, subtitle, listName, 
         )}
       </div>
       <div data-scroll-pane="" data-inspector="" className="gutter min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8">
-        <div className={cn(!beside && "mx-auto max-w-3xl")}>
+        <div className={beside ? "max-w-4xl" : "mx-auto max-w-3xl"}>
           <h1
             ref={titleRef}
             // One element at every width: swapping h1 for h2 would drop the focus it holds.

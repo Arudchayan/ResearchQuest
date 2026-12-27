@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Button } from "@/components/ui/button";
 import { MenuItem, MoreMenu } from "@/components/ui/Menu";
 import { Row, RowList } from "@/components/ui/RowList";
-import { Inspector, MetaList, ScrollPane, SplitView } from "@/components/ui/SplitView";
+import { Inspector, MetaList, ScrollPane, SplitView, type SplitViewProps } from "@/components/ui/SplitView";
 import { ViewHeader } from "@/components/ui/ViewHeader";
 
 /** Gives the split view room for the record beside the list, or not. */
@@ -14,10 +14,11 @@ function wide(matches: boolean) {
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(matches ? 1064 : 768);
 }
 
-function Library() {
+function Library(room: Pick<SplitViewProps, "focus" | "instead">) {
   const [open, setOpen] = useState<string | null>(null);
   return (
     <SplitView
+      {...room}
       inspector={open && (
         <Inspector
           recordKey={open}
@@ -53,6 +54,28 @@ describe("SplitView and Inspector", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Two" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("region", { name: "Two" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Two" })).toHaveFocus());
+  });
+
+  it("gives a record that is worked in the room, and narrows the list", async () => {
+    wide(true);
+    const user = userEvent.setup();
+    render(<Library focus="record" />);
+    const list = screen.getByRole("list", { name: "Papers" }).closest("[data-scroll-pane]")!.parentElement;
+    expect(list).toHaveClass("flex-1");
+    await user.click(screen.getByRole("button", { name: "Two" }));
+    expect(list).not.toHaveClass("flex-1");
+    expect(screen.getByRole("region", { name: "Two" })).toHaveClass("flex-1");
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
+  it("puts the record in the place of a layout that cannot narrow, however wide the window", async () => {
+    wide(true);
+    const user = userEvent.setup();
+    render(<Library instead />);
+    await user.click(screen.getByRole("button", { name: "Two" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Two" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Back to papers" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Two" })).toHaveFocus());
   });
 
