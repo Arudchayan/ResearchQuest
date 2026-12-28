@@ -137,6 +137,7 @@ describe("MarkdownEditor print and rich-text copy", () => {
     const { useAppStore } = await import("../../store/appStore");
     const mockState = {
       selectedNote: mockNote,
+      ideas: [],
       setSelectedNote: vi.fn(),
       effectiveTheme: "light",
       topics: [],

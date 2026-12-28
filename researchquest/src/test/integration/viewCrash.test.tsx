@@ -63,6 +63,9 @@ it("keeps navigation and the other views when one crashes, and can try it again"
 
 it("holds a crash of a view that stays mounted", async () => {
   broken.notes = true;
+  // Away from the view that crashed first, so that the next message is about Notes.
+  await open("Papers");
+  await screen.findByText("Paper list");
   await open("Notes");
   expect(await screen.findByText("This view stopped working", undefined, { timeout: 10_000 })).toBeVisible();
   await open("Papers");
