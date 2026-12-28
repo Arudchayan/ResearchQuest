@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/Dialog";
 import { IconButton } from "@/components/ui/IconButton";
 import { Select, Textarea } from "@/components/ui/input";
-import { Menu, MenuItem, MenuRadioGroup, MenuSub } from "@/components/ui/Menu";
+import { Menu, MenuItem, MenuRadioGroup, MenuSub, MoreMenu } from "@/components/ui/Menu";
 import { Progress } from "@/components/ui/Progress";
 import { Section } from "@/components/ui/Section";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
@@ -178,4 +178,17 @@ describe("small controls", () => {
     await user.type(screen.getByLabelText("Abstract"), "Line");
     expect(screen.getByLabelText("Abstract")).toHaveValue("Line");
   });
+});
+
+it("opens a second level in place where a phone has no room beside the first", async () => {
+  const chosen = vi.fn();
+  const user = userEvent.setup();
+  render(<MoreMenu><MenuSub label="Export"><MenuItem onSelect={chosen}>BibTeX</MenuItem></MenuSub></MoreMenu>);
+  await user.click(screen.getByRole("button", { name: "More" }));
+  const second = screen.getByRole("menuitem", { name: "Export" });
+  expect(second).toHaveAttribute("aria-expanded", "false");
+  await user.click(second);
+  expect(screen.getAllByRole("menu")).toHaveLength(1);
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(chosen).toHaveBeenCalledOnce();
 });

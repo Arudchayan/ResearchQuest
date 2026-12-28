@@ -81,6 +81,8 @@ test("a topic drafts two claims and three traceable edges without saving workspa
   await expect(matrix.getByText("Disputes · Moderate confidence · Figure 2")).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("rq_demo_tables_v1"))).toBe(stored);
   await page.getByRole("button", { name: "Back to topics" }).click();
+  // The draft is only on screen, so leaving asks.
+  await page.getByRole("alertdialog", { name: "Save your changes?" }).getByRole("button", { name: "Discard" }).click();
   await page.getByRole("button", { name: "Open topic: Memory & Attention" }).click();
   await page.getByText("Claim-to-evidence draft", { exact: true }).press("Enter");
   await expect(matrix.getByRole("textbox", { name: "Claim", exact: true })).toBeVisible();

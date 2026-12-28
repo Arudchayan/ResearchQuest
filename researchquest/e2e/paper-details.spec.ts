@@ -64,7 +64,7 @@ for (const [name, width] of [["desktop", 1280], ["phone", 390]] as const) {
     await expect(details.getByRole("link", { name: "Repository" })).toBeVisible();
 
     await page.reload();
-    if (!(await details.isVisible())) await open();
+    // The address holds the open paper.
     await expect(position).toHaveValue("14 of 32");
     await expect(details.getByRole("link", { name: "Repository" })).toHaveAttribute(
       "href",

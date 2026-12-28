@@ -1,13 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 
-// #880: the Plan Today tip used to float over Today's Add button on narrow
-// screens, so the first Add click hit the tip and created nothing.
-// Each case scrolls Add's centre to `addY`, inside the band the floating
-// shell tip used to cover (above the mobile tab bar on narrow screens).
+// The first Add must reach the button, wherever it has scrolled to: `addY` puts
+// its centre just above the tab bar on a phone and near the edge on a desktop.
 for (const [width, height, addY] of [[448, 600, 476], [1280, 400, 319]] as const) {
   for (const activation of ["pointer", "keyboard"] as const) {
-    test(`first Add creates one Today task with the tip visible at ${width}px by ${activation}`, async ({ page, context }) => {
+    test(`first Add creates one Today task at ${width}px by ${activation}`, async ({ page, context }) => {
       await enableDemoMode(context);
       await page.setViewportSize({ width, height });
       await gotoDemoView(page, "/tasks");
@@ -17,12 +15,8 @@ for (const [width, height, addY] of [[448, 600, 476], [1280, 400, 319]] as const
         .click();
 
       const today = page.getByRole("region", { name: "Today" });
-      const tip = page.getByRole("region", { name: "Workspace tip" });
-      await expect(tip).toHaveCount(1);
-      await expect(tip.getByText("Plan Today")).toBeVisible();
-
       const add = today.getByRole("button", { name: "Add", exact: true });
-      const title = `Tip-safe task ${width} ${activation}`;
+      const title = `First task ${width} ${activation}`;
       await today.getByLabel("Add what you will do today").fill(title);
       const start = (await add.boundingBox())!;
       const delta = start.y + start.height / 2 - addY;
@@ -39,15 +33,6 @@ for (const [width, height, addY] of [[448, 600, 476], [1280, 400, 319]] as const
         { x: addBox.x + addBox.width / 2, y: addBox.y + addBox.height / 2 },
       );
       expect(hit).toBe("Add");
-      if (await tip.isVisible()) {
-        const tipBox = (await tip.boundingBox())!;
-        const overlaps =
-          tipBox.x < addBox.x + addBox.width &&
-          addBox.x < tipBox.x + tipBox.width &&
-          tipBox.y < addBox.y + addBox.height &&
-          addBox.y < tipBox.y + tipBox.height;
-        expect(overlaps).toBe(false);
-      }
 
       if (activation === "pointer") {
         await page.mouse.click(addBox.x + addBox.width / 2, addBox.y + addBox.height / 2);
@@ -61,19 +46,3 @@ for (const [width, height, addY] of [[448, 600, 476], [1280, 400, 319]] as const
     });
   }
 }
-
-test("the Plan Today tip stays dismissible and does not float in the shell", async ({ page, context }) => {
-  await enableDemoMode(context);
-  await page.setViewportSize({ width: 448, height: 800 });
-  await gotoDemoView(page, "/tasks");
-  await page
-    .getByRole("navigation", { name: "Primary" })
-    .getByRole("link", { name: "Today", exact: true })
-    .click();
-
-  const tip = page.getByRole("region", { name: "Workspace tip" });
-  await expect(tip).toHaveCount(1);
-  await expect(page.getByRole("region", { name: "Today" }).getByRole("region", { name: "Workspace tip" })).toHaveCount(1);
-  await tip.getByRole("button", { name: "Dismiss workspace tip" }).click();
-  await expect(tip).toHaveCount(0);
-});

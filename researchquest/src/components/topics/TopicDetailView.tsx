@@ -178,7 +178,7 @@ export function TopicDetailView({
   }, [topic.id]);
   const { loadMore } = connected;
   useEffect(() => {
-    if (!place) return;
+    if (!place) return undefined;
     let waiting = questsLoading;
     for (const kind of CONNECTED_KINDS) {
       const category = connected.state[kind];
@@ -189,7 +189,7 @@ export function TopicDetailView({
         void loadMore(kind);
       }
     }
-    if (waiting) return;
+    if (waiting) return undefined;
     const content = root.current;
     const panel = content?.parentElement;
     if (panel) {
@@ -197,6 +197,7 @@ export function TopicDetailView({
       if (panel.scrollTop < place.top - 1) return scrollWhenTallEnough(content, place.top, () => setPlace(undefined));
     }
     setPlace(undefined);
+    return undefined;
   }, [connected.state, loadMore, place, questsLoading]);
 
   const rememberPlace = useCallback(() => {

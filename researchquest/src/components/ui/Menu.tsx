@@ -150,8 +150,30 @@ export function MenuCheckbox({ children, checked, onChange, shortcut }: { childr
 
 /** A second level. One is enough: never nest further. */
 export function MenuSub({ label, icon, children }: { label: string; icon?: React.ReactNode; children: React.ReactNode }) {
-  // A phone has no room beside the first level, so the second one covers it.
+  // A phone has no room beside the first level, so there the second opens in place:
+  // laid over the first, it closes as soon as a mouse leaves what opened it.
   const beside = useMediaQuery("(min-width: 768px)");
+  const [open, setOpen] = React.useState(false);
+  if (!beside) return (
+    <>
+      <DropdownMenu.Item
+        className={item}
+        aria-expanded={open}
+        onSelect={(event) => {
+          event.preventDefault();
+          setOpen(!open);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowRight" || event.key === "ArrowLeft") setOpen(event.key === "ArrowRight");
+        }}
+      >
+        {icon}
+        <span className="flex-1">{label}</span>
+        <ChevronRight aria-hidden="true" className={open ? "rotate-90" : undefined} />
+      </DropdownMenu.Item>
+      {open && <DropdownMenu.Group aria-label={label} className="pl-4">{children}</DropdownMenu.Group>}
+    </>
+  );
   return (
     <DropdownMenu.Sub>
       <DropdownMenu.SubTrigger className={cn(item, "data-[state=open]:bg-primary-50")}>
@@ -160,7 +182,7 @@ export function MenuSub({ label, icon, children }: { label: string; icon?: React
         <ChevronRight aria-hidden="true" />
       </DropdownMenu.SubTrigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.SubContent sideOffset={beside ? 0 : -160} collisionPadding={8} className={surface}>{children}</DropdownMenu.SubContent>
+        <DropdownMenu.SubContent collisionPadding={8} className={surface}>{children}</DropdownMenu.SubContent>
       </DropdownMenu.Portal>
     </DropdownMenu.Sub>
   );

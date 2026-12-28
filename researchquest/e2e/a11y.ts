@@ -65,9 +65,7 @@ export async function gotoDemoView(
  * name as a list-row heading, so a bare getByRole('heading') is ambiguous.
  */
 export function seededTopicDetailHeading(page: Page) {
-  return page.locator("#main-content h2.text-2xl", {
-    hasText: /^AI Agents for Research$/,
-  });
+  return page.locator("#main-content h2[data-view-heading]", { hasText: /^AI Agents for Research$/ });
 }
 
 export interface AxeScanOptions {
