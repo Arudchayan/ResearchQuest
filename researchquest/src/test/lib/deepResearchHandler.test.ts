@@ -35,6 +35,7 @@ function run(
       }),
       {
         authenticate: async () => `user-${Math.random()}`,
+        sharedLimits: async () => null,
         fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
           const url = new URL(String(input));
           calls.push(url);
@@ -269,6 +270,7 @@ describe("deep-research unknown citation counts", () => {
       }),
       {
         authenticate: async () => `user-${Math.random()}`,
+        sharedLimits: async () => null,
         fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
           const url = new URL(String(input));
           calls.push(url.hostname);

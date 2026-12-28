@@ -22,6 +22,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+/** Roles, auth schema, default privileges: what a Supabase project already has. */
+export const PLATFORM_FILE = path.join(here, "scratch-platform.sql");
+/** Table shapes for replaying only the later migrations. */
 export const BOOTSTRAP_FILE = path.join(here, "scratch-bootstrap.sql");
 export const REPO_ROOT = path.resolve(here, "..", "..", "..");
 export const TABLES_DIR = path.join(REPO_ROOT, "supabase", "tables");
@@ -68,7 +71,10 @@ export const PG_AVAILABLE = findPgBin() !== null;
  */
 
 /**
- * @param {{ bootstrap?: boolean }} [opts]
+ * @param {{ bootstrap?: "tables" | "platform"; settings?: string[] }} [opts]
+ *   bootstrap: "platform" stops after what Supabase itself provides, as in a new
+ *   project; the default adds the table shapes for a windowed replay.
+ *   settings: extra server settings, for example "wal_level=logical".
  * @returns {Scratch}
  */
 export function startScratch(opts = {}) {
@@ -103,7 +109,10 @@ export function startScratch(opts = {}) {
     pgCtl,
     [
       "-D", dataDir, "-l", path.join(root, "pg.log"),
-      "-o", `-k ${sockDir} -c listen_addresses='' -c unix_socket_directories=${sockDir}`,
+      "-o", [
+        `-k ${sockDir} -c listen_addresses='' -c unix_socket_directories=${sockDir}`,
+        ...(opts.settings ?? []).map((setting) => `-c ${setting}`),
+      ].join(" "),
       "start", "-w",
     ],
     { stdio: "ignore" },
@@ -146,7 +155,8 @@ export function startScratch(opts = {}) {
     },
   };
   try {
-    if (opts.bootstrap !== false) scratch.applyFile(BOOTSTRAP_FILE);
+    scratch.applyFile(PLATFORM_FILE);
+    if (opts.bootstrap !== "platform") scratch.applyFile(BOOTSTRAP_FILE);
   } catch (error) {
     scratch.stop();
     throw error;

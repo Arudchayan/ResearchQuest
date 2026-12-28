@@ -1,5 +1,5 @@
 import { errorResponse, jsonResponse, parseBearerToken } from "../api/_shared/http.ts";
-import { checkRateLimit, rateLimitHeaders } from "../api/_shared/rateLimit.ts";
+import { consumeRateLimit, type SharedLimits, throttledHeaders } from "../_shared/rateLimit.ts";
 
 type Identity = { id: string; email?: string };
 
@@ -10,6 +10,7 @@ export interface DeleteAccountDependencies {
   reauthenticate(email: string, password: string): Promise<string | null>;
   deleteUser(id: string): Promise<boolean>;
   audit(outcome: "deleted" | "failed"): void;
+  sharedLimits: SharedLimits;
 }
 
 export function createDeleteAccountHandler(deps: DeleteAccountDependencies) {
@@ -36,10 +37,10 @@ export function createDeleteAccountHandler(deps: DeleteAccountDependencies) {
       if (!user?.email) {
         return errorResponse("UNAUTHORIZED", "An active password account is required.", 401, headers);
       }
-      const limit = checkRateLimit(`delete-account:${user.id}`, 3, 60_000);
+      const limit = await consumeRateLimit(deps.sharedLimits, `delete-account:${user.id}`, 3, 60_000);
       if (!limit.allowed) {
         return errorResponse("RATE_LIMITED", "Wait before trying again.", 429, {
-          ...headers, ...rateLimitHeaders(limit), "Retry-After": "60",
+          ...headers, ...throttledHeaders(limit),
         });
       }
 

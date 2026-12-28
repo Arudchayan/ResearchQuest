@@ -300,6 +300,19 @@ describe("deep research on an open idea", () => {
     expect(appendResearch).not.toHaveBeenCalled();
   });
 
+  it("says when AI summaries are available again after the daily limit", async () => {
+    invoke.mockResolvedValueOnce(searchResponse()).mockResolvedValueOnce({
+      data: null,
+      error: { context: Response.json({ error: { code: "DAILY_LIMIT_REACHED" } }, { status: 429 }) },
+    });
+    renderIdea("Original");
+    await startSearch();
+    await userEvent.click(await screen.findByRole("button", { name: /^Synthesize/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "You have used today's AI summaries. Your selection is kept. Try again tomorrow.",
+    );
+  });
+
   it("announces a running search and ignores a response that arrives after Cancel", async () => {
     let respond!: (value: unknown) => void;
     invoke.mockReturnValue(new Promise((resolve) => { respond = resolve; }));

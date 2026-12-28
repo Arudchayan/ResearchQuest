@@ -7,7 +7,7 @@ import {
   assert,
   assertEquals,
   assertExists,
-} from "https://deno.land/std@0.224.0/assert/mod.ts";
+} from "jsr:@std/assert@1.0.19";
 import { getOpenApiDocument } from "../_shared/openapi.ts";
 
 const HTTP_METHODS = new Set([

@@ -41,7 +41,7 @@ Out of scope:
 
 - Never put `SUPABASE_SERVICE_ROLE_KEY` in Vite/`VITE_*` env vars — anon key only in the client.
 - Do **not** restore Admin API user-creation in `supabase/functions/create-admin-user`. Production is a 410 Gone stub with `verify_jwt = true`; keep that stub deployed so a catch-all deploy cannot revive the old endpoint. Create users from the Supabase Dashboard or CLI.
-- Apply all migrations under `supabase/migrations/` before exposing a project; early permissive policies are superseded by later hardening migrations.
+- Set up a new project's database with `pnpm run db:bootstrap` (see `docs/schema-operations.md`) before exposing it. Do not replay `supabase/migrations/` from the first file: the original tables were created by hand, and several files were superseded and never applied. An existing project takes only the migrations it does not have yet.
 - Rotate keys if this repository’s history ever contained a live project URL or anon JWT.
 - Treat every `VITE_*` value as public: Vite embeds it in the browser bundle. Never use this namespace for account passwords or privileged secrets.
 - After rewriting Git history to remove a secret, rotate or revoke the original credential and run the full-history secret scan successfully before publishing a repository.

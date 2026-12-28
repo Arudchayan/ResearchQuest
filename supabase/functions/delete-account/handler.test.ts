@@ -1,12 +1,12 @@
 import { strict as assert } from "node:assert";
 import { createDeleteAccountHandler, type DeleteAccountDependencies } from "./handler.ts";
-import { _resetRateLimitBuckets } from "../api/_shared/rateLimit.ts";
+import { _resetRateLimits } from "../_shared/rateLimit.ts";
 
 const user = { id: "account-a", email: "fixture@example.invalid" };
 const valid = { confirmation: "DELETE", password: "synthetic-only" };
 
 function fixture(override: Partial<DeleteAccountDependencies> = {}) {
-  _resetRateLimitBuckets();
+  _resetRateLimits();
   const deleted: string[] = [];
   const audited: string[] = [];
   const verified: string[] = [];
@@ -20,6 +20,7 @@ function fixture(override: Partial<DeleteAccountDependencies> = {}) {
     },
     deleteUser: (id) => { deleted.push(id); return Promise.resolve(true); },
     audit: (outcome) => { audited.push(outcome); },
+    sharedLimits: () => Promise.resolve(null),
     ...override,
   });
   return {

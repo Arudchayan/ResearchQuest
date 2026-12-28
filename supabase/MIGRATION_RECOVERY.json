@@ -40,7 +40,7 @@
     },
     "1796912603_track_idea_task_promotions.sql": {
       "decision": "forward-only",
-      "recovery": "Adds provenance columns and constraints on ideas and tasks. Drop them in a new forward migration once no client sends them."
+      "recovery": "Adds provenance columns and constraints on ideas and tasks. Drop them in a new forward migration once no client sends them. ideas_id_user_id_key is the replica identity of ideas after 1796915302: run ALTER TABLE public.ideas REPLICA IDENTITY DEFAULT before dropping it, or every update and delete on ideas fails."
     },
     "1796912604_read_backup_snapshot_with_projects.sql": {
       "decision": "forward-only",
@@ -121,6 +121,38 @@
     "1796915200_idea_evidence_place_quote.sql": {
       "decision": "reversible",
       "rollback": "docs/sql/rollback-idea-evidence-place-quote.sql"
+    },
+    "1796915300_realtime_delete_owner_notes.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-realtime-delete-owner.sql"
+    },
+    "1796915301_realtime_delete_owner_papers.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-realtime-delete-owner.sql"
+    },
+    "1796915302_realtime_delete_owner_ideas.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-realtime-delete-owner.sql"
+    },
+    "1796915303_realtime_delete_owner_tasks.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-realtime-delete-owner.sql"
+    },
+    "1796915304_realtime_delete_owner_feed_items.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-realtime-delete-owner.sql"
+    },
+    "1796915400_shared_request_limits.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-shared-request-limits.sql"
+    },
+    "1796915500_clear_without_table_locks.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-clear-without-table-locks.sql"
+    },
+    "1796915600_pin_definer_search_path.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-pin-definer-search-path.sql"
     }
   }
 }

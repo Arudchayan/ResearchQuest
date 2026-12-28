@@ -88,6 +88,11 @@ export function parseLiveDump(text) {
  * `version` stamps (numeric); files never applied live are left out, files not
  * in the map yet (new since the map was last updated) come last in repo order.
  *
+ * Some live rows carry the file's own prefix instead of an apply time. They say
+ * nothing about when the file ran, so the file keeps its place after the file
+ * before it: sorting `1764300000` against `20260427071626` would put it ahead of
+ * the base schema it needs.
+ *
  * @param {string[]} files migration filenames
  * @param {MapRow[]} rows
  * @param {{ from?: number }} [opts] only replay versions >= from
@@ -99,11 +104,17 @@ export function buildOrders(files, rows, opts = {}) {
   const mapped = [];
   const unmapped = [];
   const superseded = [];
+  let previousStamp = 0;
   for (const file of inRange) {
     const row = byFile.get(file);
     if (!row) unmapped.push(file);
     else if (!row.applied) superseded.push(file);
-    else mapped.push({ file, stamp: Number(row.liveVersions[0]) });
+    else {
+      const recorded = Number(row.liveVersions[0]);
+      const stamp = recorded === fileVersion(file) ? previousStamp : recorded;
+      mapped.push({ file, stamp });
+      previousStamp = stamp;
+    }
   }
   mapped.sort((a, b) => a.stamp - b.stamp || (a.file < b.file ? -1 : 1));
   return {
