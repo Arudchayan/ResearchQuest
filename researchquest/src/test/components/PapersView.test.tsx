@@ -361,19 +361,19 @@ describe("a paper added by hand", () => {
     await user.type(screen.getByRole("textbox", { name: "DOI or arXiv link" }), "10.1000/typed{Enter}");
     await user.click(await screen.findByRole("button", { name: "Add to library" }));
   };
-  const question = async () => expect(await screen.findByRole("alertdialog")).toHaveTextContent("Not saved yet: new paper “Typed by hand”.");
+  const asked = "Not saved yet: new paper “Typed by hand”.";
   const keepEditing = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(screen.getByRole("button", { name: "Keep editing" }));
     await user.click(await screen.findByRole("tab", { name: "By hand" }));
-    expect(screen.getByRole("textbox", { name: /^Title/ })).toHaveValue("Typed by hand");
-    expect(useAppStore.getState().selectedPaper).toBeNull();
+    return screen.getByRole("textbox", { name: /^Title/ });
   };
 
   it("stays when another is added in its place and the user keeps editing", async () => {
     const user = userEvent.setup();
     await leaveTyped(user);
-    await question();
-    await keepEditing(user);
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(asked);
+    expect(await keepEditing(user)).toHaveValue("Typed by hand");
+    expect(useAppStore.getState().selectedPaper).toBeNull();
   });
 
   it("stays when another is found in the library and the user keeps editing", async () => {
@@ -381,14 +381,15 @@ describe("a paper added by hand", () => {
     const user = userEvent.setup();
     await leaveTyped(user);
     await user.click(await screen.findByRole("button", { name: "Open existing paper" }));
-    await question();
-    await keepEditing(user);
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(asked);
+    expect(await keepEditing(user)).toHaveValue("Typed by hand");
+    expect(useAppStore.getState().selectedPaper).toBeNull();
   });
 
   it("makes room for the one that was added once the user gives it up", async () => {
     const user = userEvent.setup();
     await leaveTyped(user);
-    await question();
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(asked);
     await user.click(screen.getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(useAppStore.getState().selectedPaper?.id).toBe("9"));
     expect(screen.queryByRole("dialog")).toBeNull();
