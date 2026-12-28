@@ -72,7 +72,7 @@ for (const [name, viewport] of [
       await gotoDemoView(page, invalidPath);
       await expect(recovery(page)).toBeVisible();
       await chooseFromSidebar(page, "Notes", name === "phone");
-      await page.getByRole("button", { name: "Create new note", exact: true }).click();
+      await page.getByRole("button", { name: "New note", exact: true }).first().click();
       const draft = page.getByRole("form", { name: "New note draft" });
       const title = draft.getByLabel("Title", { exact: true });
       await title.fill("Synthetic unsaved draft");

@@ -3,7 +3,7 @@ import { enableDemoMode, gotoDemoView } from "./a11y";
 import { inspector } from "./inspector";
 
 async function selectPaper(page: Page) {
-  await page.getByRole("button", { name: /Insert Citation/ }).click();
+  await page.getByRole("button", { name: "Cite", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "Insert Citation" });
   await picker.getByRole("button", { name: "Capture evidence clip" }).click();
   await picker.getByRole("option", { name: /Retrieval-Augmented Generation/ }).click();
