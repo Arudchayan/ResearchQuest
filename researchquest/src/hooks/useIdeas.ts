@@ -71,30 +71,11 @@ export function useIdeas(userId: string | undefined) {
       return { data: data ?? null, error: error ?? (data ? null : missingRowError("Idea")) };
     },
     prepareCreate: (ideaData, uid, fail) => {
-      // Validate required fields
-      if (!ideaData.title || !ideaData.title.trim()) {
-        fail("Idea title is required");
-        return null;
-      }
-
       // Explicit Title/Description fields are saved as entered (trimmed only);
       // nothing here splits a title on delimiters.
-      const normalizedTitle = ideaData.title.trim();
-      const description = ideaData.description?.trim() || "";
-
-      if (normalizedTitle.length > IDEA_TITLE_MAX_LENGTH) {
-        fail(`Idea title exceeds ${IDEA_TITLE_MAX_LENGTH} characters`);
-        return null;
-      }
-
-      if (description.length > IDEA_DESCRIPTION_MAX_LENGTH) {
-        fail(
-          `Idea description exceeds ${IDEA_DESCRIPTION_MAX_LENGTH} characters`,
-        );
-        return null;
-      }
-
-      const problem = ideaEditProblem({ evidence_annotations: ideaData.evidence_annotations ?? {} });
+      const title = ideaData.title?.trim() ?? "";
+      const description = ideaData.description?.trim() ?? "";
+      const problem = ideaEditProblem({ title, description, evidence_annotations: ideaData.evidence_annotations ?? {} });
       if (problem) {
         fail(problem);
         return null;
@@ -104,7 +85,7 @@ export function useIdeas(userId: string | undefined) {
       return {
         p_user_id: uid,
         p_idea_id: null,
-        p_title: normalizedTitle,
+        p_title: title,
         p_description: description || null,
         p_stage: ideaData.stage || "Seed",
         p_linked_note_ids:

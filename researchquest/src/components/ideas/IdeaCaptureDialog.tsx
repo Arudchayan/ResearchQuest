@@ -6,7 +6,7 @@ import { Field } from "../ui/Field";
 import { FormDialog } from "../ui/FormDialog";
 import { Select, Textarea } from "../ui/input";
 import { ideaTextProblem } from "./ideaEdit";
-import { IDEA_STAGES } from "./ideaStages";
+import { StageOptions } from "./StageOptions";
 
 const EMPTY = { title: "", description: "", stage: "Seed" as IdeaStage };
 
@@ -63,7 +63,7 @@ export function IdeaCaptureDialog({ isOpen, onClose, onCreate, onCreated, onClos
       </Field>
       <Field label="Stage">
         <Select value={idea.stage} onChange={(event) => setIdea({ ...idea, stage: event.target.value as IdeaStage })} className="w-40">
-          {IDEA_STAGES.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
+          <StageOptions />
         </Select>
       </Field>
     </FormDialog>

@@ -29,7 +29,7 @@ import { IdeaPriorityRatings } from "./IdeaPriorityRatings";
 import { keptIdeaEdit, type IdeaTextField } from "./ideaEdit";
 import { exportIdeas, IDEA_EXPORT_FORMATS } from "../../utils/ideaExport";
 import { isIdeaArchived } from "./ideaResearch";
-import { IDEA_STAGES } from "./ideaStages";
+import { StageOptions } from "./StageOptions";
 import { LongText } from "./LongText";
 import { ReviewDate } from "./ReviewDate";
 import { useStageMove } from "./useStageMove";
@@ -52,7 +52,7 @@ function IdeaFacts({ idea, onUpdate, onMove, offline }: {
         ["Stage", (
           <div className="-mt-1 mb-1">
             <Select aria-label="Stage" value={idea.stage} onChange={(event) => onMove(event.target.value as IdeaStage)} className="w-40">
-              {IDEA_STAGES.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
+              <StageOptions />
             </Select>
           </div>
         )],

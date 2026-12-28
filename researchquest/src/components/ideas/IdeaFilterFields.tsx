@@ -4,7 +4,7 @@ import { SegmentedControl } from "../ui/SegmentedControl";
 import { FilterField } from "../ui/Toolbar";
 import { EVIDENCE_FILTERS, type IdeaFilters } from "./ideaFilters";
 import type { IdeaLayout } from "./ideaPlace";
-import { IDEA_STAGES } from "./ideaStages";
+import { StageOptions } from "./StageOptions";
 
 export const LayoutChoice = ({ value, onChange }: { value: IdeaLayout; onChange: (next: IdeaLayout) => void }) => (
   <SegmentedControl label="Layout" value={value} onChange={onChange} options={[{ value: "list", label: "List" }, { value: "board", label: "Board" }]} />
@@ -26,7 +26,7 @@ export function IdeaFilterFields({ value, onChange, topics }: {
       <FilterField label="Stage">
         <Select aria-label="Stage" {...bind("stage")}>
           <option value="all">Any stage</option>
-          {IDEA_STAGES.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
+          <StageOptions />
         </Select>
       </FilterField>
       <FilterField label="Topic">
