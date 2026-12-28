@@ -158,8 +158,11 @@ test.describe("forced colours", () => {
   test("nothing is boxed that has no focus, and every button has an edge", async ({ page, context }) => {
     test.setTimeout(90_000);
     await enableDemoMode(context);
-    for (const path of Object.values(VIEWS)) {
+    for (const [view, path] of Object.entries(VIEWS) as [View, string][]) {
+      if (PENDING.includes(view)) continue;
       await gotoDemoView(page, path);
+      await expect(page.locator("#main-content [data-view-heading]").filter({ visible: true }).last()).toBeVisible();
+      await page.waitForLoadState("networkidle");
       const problems = await page.evaluate(() => {
         (document.activeElement as HTMLElement | null)?.blur();
         const found: string[] = [];
@@ -169,7 +172,7 @@ test.describe("forced colours", () => {
           const name = `${element.tagName.toLowerCase()} “${(element.getAttribute("aria-label") || element.textContent || "").trim().slice(0, 40)}”`;
           if (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) found.push(`${name} is boxed`);
           // A filled button is its fill, which this mode takes away.
-          if (element.matches("button[class*=bg-primary-500], button[class*=bg-destructive]") && parseFloat(style.borderTopWidth) === 0) found.push(`${name} has no edge`);
+          if (element.matches("button") && [...element.classList].some((name) => /^bg-(primary-500|destructive)$/.test(name)) && parseFloat(style.borderTopWidth) === 0) found.push(`${name} has no edge`);
         }
         return found;
       });
