@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { keepIdeaEdit, keptIdeaEdit } from "../../../components/ideas/ideaEdit";
 import { IdeaInspector } from "../../../components/ideas/IdeaInspector";
-import { forgetAccount } from "../../../lib/accountState";
+import { forgetAccount, leaveAccount } from "../../../lib/accountState";
 import { buildDemoTables, DEMO_USER_ID } from "../../../lib/demoData";
 import { demoSupabase, resetDemoTablesToSeed } from "../../../lib/demoSupabase";
 import { answerLeaving, askBeforeLeaving, leaveQuestion } from "../../../lib/unsavedText";
@@ -134,6 +134,36 @@ describe("the evidence of an open idea", () => {
     await waitFor(() => expect(openClash("ideas", ID)?.reason).toBe("changed"));
     const { data } = await demoSupabase.from("ideas").select("*").eq("id", ID).single();
     expect((data as unknown as Idea).linked_paper_ids).toEqual(["paper-0014"]);
+  });
+});
+
+describe("an edit of the idea's own words", () => {
+  const description = () => screen.getByRole("textbox", { name: "Description" });
+
+  it("holds the tab open while it is not saved, and not a moment longer", async () => {
+    /** True when the browser would ask first. */
+    const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const { user } = show();
+    await user.click(screen.getByRole("button", { name: "Edit idea" }));
+    expect(asks()).toBe(false);
+    await user.type(description(), " More.");
+    expect(asks()).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument());
+    expect(asks()).toBe(false);
+  });
+
+  it("is there again after a session that ended by itself", async () => {
+    const first = show();
+    await first.user.click(screen.getByRole("button", { name: "Edit idea" }));
+    await first.user.type(description(), " Typed last.");
+    act(() => leaveAccount());
+    first.unmount();
+
+    const { user } = show();
+    const edit = screen.queryByRole("button", { name: "Edit idea" });
+    if (edit) await user.click(edit);
+    expect((description() as HTMLTextAreaElement).value).toMatch(/ Typed last\.$/);
   });
 });
 
