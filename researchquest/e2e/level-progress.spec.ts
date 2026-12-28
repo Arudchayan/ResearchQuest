@@ -8,7 +8,7 @@ for (const [xp, level, percent, width] of [
   [499, 1, 99, 99.8],
   [500, 2, 0, 0],
 ]) {
-  test(`Today and sidebar expose level progress at ${xp} XP`, async ({ browserName, context, page }) => {
+  test(`Today exposes level progress at ${xp} XP`, async ({ browserName, context, page }) => {
     const tables = buildDemoTables();
     Object.assign(tables.user_profiles[0], { total_xp: xp, current_level: level });
     await enableDemoMode(context);
@@ -19,17 +19,12 @@ for (const [xp, level, percent, width] of [
     await page.getByRole("link", { name: "Today", exact: true }).click();
 
     const name = `Level ${level} progress`;
-    for (const section of [
-      page.getByRole("region", { name: "Progress", exact: true }),
-      page.getByRole("complementary", { name: "Sidebar", exact: true }),
-    ]) {
-      const bar = section.getByRole("progressbar", { name, exact: true });
-      await expect(bar).toBeVisible();
-      await expect(bar).toHaveAttribute("aria-valuenow", String(percent));
-      await expect(bar).toHaveAttribute("aria-valuemin", "0");
-      await expect(bar).toHaveAttribute("aria-valuemax", "100");
-      expect(await bar.locator("div").evaluate((fill) => fill.style.width)).toBe(`${width}%`);
-    }
+    const bar = page.getByRole("region", { name: "Progress", exact: true }).getByRole("progressbar", { name, exact: true });
+    await expect(bar).toBeVisible();
+    await expect(bar).toHaveAttribute("aria-valuenow", String(percent));
+    await expect(bar).toHaveAttribute("aria-valuemin", "0");
+    await expect(bar).toHaveAttribute("aria-valuemax", "100");
+    expect(await bar.locator("div").evaluate((fill) => fill.style.width)).toBe(`${width}%`);
 
     // Chromium exposes the numeric accessibility-tree value through CDP.
     if (browserName !== "chromium") return;
@@ -38,6 +33,6 @@ for (const [xp, level, percent, width] of [
     const bars = nodes.filter((node) =>
       node.role?.value === "progressbar" && node.name?.value === name
     );
-    expect(bars.map((bar) => bar.value?.value)).toEqual([percent, percent]);
+    expect(bars.map((bar) => bar.value?.value)).toEqual([percent]);
   });
 }

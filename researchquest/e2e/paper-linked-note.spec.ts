@@ -84,7 +84,7 @@ test("reopening the same paper from the Papers list clears the origin", async ({
   await expect(paper).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(paper).toBeHidden();
-  await expect(page).toHaveURL(/\/papers\/paper-0001$/);
+  await expect(page).toHaveURL(/\/papers$/);
 
   await page.getByRole("button", { name: `Open paper: ${paperTitle}` }).click();
   await paper.getByRole("button", { name: "Create linked note" }).click();

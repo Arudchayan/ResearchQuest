@@ -62,7 +62,7 @@ test("an existing note can be attached from an empty topic and survives a reload
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByText("No notes linked yet.")).toBeVisible();
   // Attaching must not drop the selected topic.
-  const topicHeading = page.locator("#main-content h2.text-2xl", { hasText: /^Fresh topic$/ });
+  const topicHeading = page.locator("#main-content h2[data-view-heading]", { hasText: /^Fresh topic$/ });
   await expect(topicHeading).toBeVisible();
 
   await page.getByRole("button", { name: "Add existing notes" }).click();
