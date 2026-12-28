@@ -50,7 +50,7 @@ export function StaleBanner({ currentView }: { currentView: AppView }) {
     <div
       role="status"
       aria-live="polite"
-      className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-1.5 text-center text-xs text-amber-700 dark:text-amber-300"
+      className="border-b border-border-subtle bg-warning-bg px-4 py-1.5 text-center text-caption text-text-primary"
     >
       {`${state}Showing cached data that may be out of date: ${names}.`}
     </div>

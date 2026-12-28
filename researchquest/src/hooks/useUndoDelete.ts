@@ -1,6 +1,8 @@
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { beforeRemoval, focusRecord } from "../lib/recordFocus";
+
 const UNDO_WINDOW_MS = 6000;
 
 /**
@@ -56,26 +58,31 @@ export function useUndoDelete<T extends { id: string }>(
       setIsDeleting(true);
 
       const restore = restoreFnRef.current;
+      const settleFocus = beforeRemoval(item.id);
       try {
         const success = await deleteFnRef.current(item);
         if (success && item) {
+          settleFocus();
           const expiresAt = Date.now() + undoWindowMs;
           let consumed = false;
           let retryExpiresAt: number | undefined;
           let actionVersion = 0;
           const toastId = `undo-${entityLabel}-${item.id}-${expiresAt}`;
-          const show = (label: string, title: string, description: string, deadline = expiresAt, id = toastId) => {
+          const show = (label: string, title: string, description?: string, deadline = expiresAt, id = toastId) => {
             const version = ++actionVersion;
+            // The window is however long the message stays: it waits while someone is on it.
+            let expired = false;
             toast.success(title, {
               id,
               description,
+              onAutoClose: () => { expired = true; },
               duration: Math.max(deadline - Date.now(), retryFromFailure ? 1 : 1000),
               action: {
                 label,
                 onClick: async (event) => {
-                  // Sonner otherwise starts closing before the restore reply.
-                  if (retryFromFailure) event.preventDefault();
-                  if (consumed || version !== actionVersion || Date.now() >= deadline) return;
+                  // Sonner otherwise closes the message at once, and takes "Retry Undo" with it.
+                  event.preventDefault();
+                  if (consumed || version !== actionVersion || expired) return;
                   consumed = true;
                   let restored: unknown;
                   try {
@@ -85,13 +92,13 @@ export function useUndoDelete<T extends { id: string }>(
                   }
                   if (restored === null || restored === false) {
                     consumed = false;
-                    // A compound restore gets one new window from the first
-                    // failed response, not another extension on every retry.
-                    if (retryFromFailure) retryExpiresAt ??= Date.now() + undoWindowMs;
-                    const retryDeadline = retryExpiresAt ?? expiresAt;
+                    // One new window from the first failed response, not
+                    // another extension on every retry.
+                    retryExpiresAt ??= Date.now() + undoWindowMs;
+                    const retryDeadline = retryExpiresAt;
                     if (Date.now() < retryDeadline) {
-                      // A late reply can arrive while the first toast is already exiting.
-                      const retryId = retryFromFailure ? `${toastId}-retry` : id;
+                      // Its own message: the first one may have timed out and be on its way off screen.
+                      const retryId = `${toastId}-retry`;
                       if (retryId !== id) toast.dismiss(id);
                       show(
                         "Retry Undo",
@@ -104,15 +111,12 @@ export function useUndoDelete<T extends { id: string }>(
                     return;
                   }
                   toast.dismiss(id);
+                  focusRecord(item.id);
                 },
               },
             });
           };
-          show(
-            "Undo",
-            `${entityLabel} deleted`,
-            `Undo within ${undoWindowMs / 1000} seconds to restore it.`,
-          );
+          show("Undo", `${entityLabel} deleted`);
         }
       } finally {
         isDeletingRef.current = false;

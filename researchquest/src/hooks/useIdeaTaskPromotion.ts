@@ -1,19 +1,22 @@
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { IDEA_STAGES } from "../components/ideas/ideaStages";
 import { navigateToView } from "../lib/softNavigation";
 import { isDemoMode, supabase } from "../lib/supabase";
+import { askBeforeLeaving } from "../lib/unsavedText";
 import { useAppStore } from "../store/appStore";
 import type { Idea, IdeaStage, Task } from "../types/database";
+import { createdToastId } from "./useEntityCrud";
 
 type CreateTask = (fields: Partial<Task>) => Promise<Task | null>;
 type UpdateIdea = (id: string, updates: Partial<Idea>, oldStage: IdeaStage) => Promise<boolean>;
 
 function openTask(task: Task) {
-  const store = useAppStore.getState();
-  store.setSelectedTask(task);
-  store.setSelectedIdea(null);
-  navigateToView("tasks", `/tasks/${task.id}`);
+  askBeforeLeaving(() => {
+    const store = useAppStore.getState();
+    store.setSelectedTask(task);
+    store.setSelectedIdea(null);
+    navigateToView("tasks", `/tasks/${task.id}`);
+  });
 }
 
 export function useIdeaTaskPromotion(createTask: CreateTask, updateIdea: UpdateIdea) {
@@ -70,9 +73,10 @@ export function useIdeaTaskPromotion(createTask: CreateTask, updateIdea: UpdateI
         return;
       }
 
-      const currentIndex = IDEA_STAGES.findIndex(({ id }) => id === idea.stage);
-      const nextStage = IDEA_STAGES[currentIndex + 1]?.id;
-      if (nextStage) await updateIdea(idea.id, { stage: nextStage }, idea.stage);
+      // Replaces the message about the new task, which has no way to it.
+      toast.success("Task added", { id: createdToastId(created.id), action: { label: "Open task", onClick: () => openTask(created) } });
+      // A seed that is worked on is developing. Later stages claim evidence, which a task is not.
+      if (idea.stage === "Seed") await updateIdea(idea.id, { stage: "Developing" }, idea.stage);
     } finally {
       inFlight.current = false;
       setPendingIdeaId(null);

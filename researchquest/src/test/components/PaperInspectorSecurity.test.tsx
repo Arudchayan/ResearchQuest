@@ -1,0 +1,34 @@
+import { describe, it, expect, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { PaperInspector } from "../../components/papers/PaperInspector";
+import { TooltipProvider } from "../../components/ui/tooltip";
+import type { Paper } from "../../types/database";
+
+// Mock dependencies
+vi.mock("../../components/topics/TopicSelector", () => ({
+  TopicSelector: () => <div data-testid="topic-selector">Topics</div>,
+}));
+
+describe("PaperInspector Security", () => {
+  const mockPaper: Paper = {
+    id: "1",
+    user_id: "user1",
+    title: "Test Paper",
+    authors: ["Author A"],
+    publication_date: "2023-01-01",
+    status: "To Read",
+    created_at: "2023-01-01T00:00:00Z",
+    updated_at: "2023-01-01T00:00:00Z",
+    source_url: "javascript:alert(1)", // Malicious URL
+    doi: "10.1234/5678",
+    abstract: "Abstract...",
+    topic_ids: [],
+  };
+
+  const mockOnUpdate = vi.fn();
+
+  it("never links to an unsafe source address", () => {
+    render(<TooltipProvider delayDuration={0}><PaperInspector paper={mockPaper} onUpdate={mockOnUpdate} /></TooltipProvider>);
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["https://doi.org/10.1234/5678"]);
+  });
+});

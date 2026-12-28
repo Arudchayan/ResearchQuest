@@ -10,6 +10,14 @@
     if (location.pathname === PATH) {
       armDemo();
     }
+    // Someone already signed in, or in the demo, is not at the door: do not
+    // flash it at them on every reload.
+    var gate = document.getElementById("rq-static-gate");
+    var inside = localStorage.getItem(KEY) === "1";
+    for (var i = 0; !inside && i < localStorage.length; i += 1) {
+      inside = /^sb-.+-auth-token$/.test(localStorage.key(i) || "");
+    }
+    if (inside && gate) gate.hidden = true;
     // The static first-run link is clickable before React mounts. Keep a
     // valid lesson task handoff through that early demo entry as well.
     if (location.pathname === "/tasks") {

@@ -15,7 +15,6 @@ vi.mock("sonner", () => ({
 vi.mock("../../utils/gamification", async (original) => ({
   ...(await original<object>()),
   awardXP: vi.fn().mockResolvedValue(null),
-  notifyGamificationResult: vi.fn(),
 }));
 
 type Row = { id: string; user_id: string; title: string; updated_at: string };

@@ -86,7 +86,7 @@ describe("TaskManager edit-clear", () => {
     render(<TaskManager />);
 
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    expect(await screen.findByText("Edit Task")).toBeInTheDocument();
+    expect(await screen.findByText("Edit task")).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Description (Optional)"), {
       target: { value: "" },

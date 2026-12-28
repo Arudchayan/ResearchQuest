@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
 import { backupDigest } from "../src/utils/backupIntegrity";
+import { chooseAccount } from "./shell";
 
 for (const width of [390, 1280]) {
   test(`large backup worker stays cancellable and a later file wins (${width}px)`, async ({ page, context }) => {
@@ -26,9 +27,7 @@ for (const width of [390, 1280]) {
       };
     });
     await gotoDemoView(page, "/");
-    await page.getByRole("button", { name: "Go to full workspace" }).click();
-    if (width === 390) await page.getByRole("button", { name: "Open sidebar" }).click();
-    await page.getByRole("button", { name: "Data & Backup" }).click();
+    await chooseAccount(page, "Data and backup");
     const dialog = page.getByRole("dialog", { name: "Data Management" });
     await dialog.getByRole("tab", { name: "Import Data" }).click();
     const fileInput = dialog.getByLabel("Select a ResearchQuest JSON backup");

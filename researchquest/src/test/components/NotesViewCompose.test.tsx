@@ -4,6 +4,7 @@ import { TooltipProvider } from "../../components/ui/tooltip";
 import { NotesView } from "../../components/notes/NotesView";
 import { useNoteCompose } from "../../components/notes/useNoteCompose";
 import type { Note } from "../../types/database";
+import { chooseFromMenu } from "../mocks/menu";
 
 const { createNote, setSelectedNote, navigateToView } = vi.hoisted(() => ({
   createNote: vi.fn(),
@@ -24,10 +25,13 @@ vi.mock("../../hooks/useNotes", () => ({
   NOTE_TITLE_MAX_LENGTH: 255,
   useNotes: () => ({ notes: [], createNote, deleteNote: vi.fn(), restoreNote: vi.fn(), loading: false }),
 }));
-vi.mock("../../lib/softNavigation", () => ({ navigateToView, subscribeSoftNavigation: () => () => {} }));
+vi.mock("../../lib/softNavigation", async (original) => ({
+  ...(await original<typeof import("../../lib/softNavigation")>()),
+  navigateToView,
+}));
 vi.mock("../../store/appStore", () => {
   const state = { notes: [], selectedNote: null, setSelectedNote, user: { id: "u1" }, notesLoading: false };
-  const useAppStore = () => state;
+  const useAppStore = (select?: (value: typeof state) => unknown) => (select ? select(state) : state);
   // @ts-expect-error - mock injection
   useAppStore.getState = () => state;
   return { useAppStore };
@@ -54,7 +58,7 @@ describe("NotesView blank compose (#1138)", () => {
 
   it("opens an unsaved draft without storing a row, and Cancel leaves nothing behind", () => {
     renderView();
-    fireEvent.click(screen.getByRole("button", { name: "Create new note" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "New note" })[0]!);
     expect(screen.getByRole("form", { name: "New note draft" })).toBeInTheDocument();
     expect(createNote).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Create note" })).toBeDisabled();
@@ -67,14 +71,14 @@ describe("NotesView blank compose (#1138)", () => {
   it("creates one note with the typed title, body and hashtags, then opens its link", async () => {
     createNote.mockResolvedValue(created);
     renderView();
-    fireEvent.click(screen.getByRole("button", { name: "Create new note" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "New note" })[0]!);
     fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "Hello" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Content (Markdown)" }), { target: { value: "Body #tag" } });
     fireEvent.click(screen.getByRole("button", { name: "Create note" }));
 
     await waitFor(() => expect(createNote).toHaveBeenCalledTimes(1));
     expect(createNote).toHaveBeenCalledWith({ title: "Hello", markdown_body: "Body #tag", tags: ["tag"] });
-    await waitFor(() => expect(navigateToView).toHaveBeenCalledWith("notes", "/notes/n-new"));
+    await waitFor(() => expect(window.location.pathname).toBe("/notes/n-new"));
     expect(setSelectedNote).toHaveBeenCalledWith(created);
     expect(screen.queryByRole("form", { name: "New note draft" })).not.toBeInTheDocument();
   });
@@ -82,7 +86,7 @@ describe("NotesView blank compose (#1138)", () => {
   it("keeps the draft text when the create fails", async () => {
     createNote.mockResolvedValue(null);
     renderView();
-    fireEvent.click(screen.getByRole("button", { name: "Create new note" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "New note" })[0]!);
     fireEvent.change(screen.getByRole("textbox", { name: "Content (Markdown)" }), { target: { value: "Keep me" } });
     fireEvent.click(screen.getByRole("button", { name: "Create note" }));
     await waitFor(() => expect(createNote).toHaveBeenCalled());
@@ -91,7 +95,7 @@ describe("NotesView blank compose (#1138)", () => {
 
   it("asks before discarding a draft that has text", async () => {
     renderView();
-    fireEvent.click(screen.getByRole("button", { name: "Create new note" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "New note" })[0]!);
     fireEvent.change(screen.getByRole("textbox", { name: "Content (Markdown)" }), { target: { value: "Typed" } });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent("has not been created");
@@ -103,8 +107,7 @@ describe("NotesView blank compose (#1138)", () => {
 
   it("opens a template as an editable draft, and canceling it creates nothing (#1137)", () => {
     renderView();
-    fireEvent.keyDown(screen.getByRole("button", { name: "New note from template or file" }), { key: "Enter" });
-    fireEvent.click(screen.getByRole("menuitem", { name: "Lab template" }));
+    chooseFromMenu("More", "New from template", "Lab template");
     const body = screen.getByRole("textbox", { name: "Content (Markdown)" });
     for (const heading of ["## Objective", "## Procedure", "## Results", "## Next steps"]) {
       expect((body as HTMLTextAreaElement).value).toContain(heading);

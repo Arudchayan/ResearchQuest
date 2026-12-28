@@ -1,4 +1,4 @@
-import { DEMO_USER_ID } from "../lib/demoData";
+import { DEMO_USER_ID } from "../lib/demo";
 import { jsonbBytes } from "./jsonbBytes";
 
 // Older importers check appName, but ignore unknown fields and version bumps.

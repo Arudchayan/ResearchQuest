@@ -16,7 +16,6 @@ async function openLink(page: Page) {
 test.beforeEach(async ({ page, context }) => {
   await page.setViewportSize({ width: 1280, height: 560 });
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
 });
 
 test("fresh focus and stable Back position on an anchored entry", async ({ page }) => {
@@ -52,7 +51,8 @@ test("wheel before the delayed Today chunk resolves cancels the automatic jump",
   await gotoDemoView(page, "/feeds");
   await openLink(page);
   await started;
-  await expect(page.getByText("Loading view…", { exact: true })).toBeVisible();
+  // The view being left stays up, marked busy, until the next one can be shown.
+  await expect(page.locator("#main-content")).toHaveAttribute("aria-busy", "true");
   const main = page.locator("#main-content");
   const box = await main.boundingBox();
   if (!box) throw new Error("No main scroller");

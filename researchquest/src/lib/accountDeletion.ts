@@ -1,9 +1,9 @@
 import { parkedFocusTimerKey } from "../components/focus/focusUtils";
-import { DEMO_FIRST_RUN_PATH, DEMO_WORKSPACE_ENTERED_KEY } from "./demoData";
-import { clearPersistedDemoTables, resetDemoTablesToSeed } from "./demoSupabase";
+import { demo, DEMO_FIRST_RUN_PATH } from "./demo";
 import { forgetDeletedAccountCache } from "./idbCache";
 import { supabase } from "./supabase";
 import { removeUnsavedText } from "./unsavedText";
+import { forgetIdeaLayout } from "../components/ideas/ideaPlace";
 import { saveTaskView } from "../components/tasks/taskView";
 
 export const accountDeletionEnabled = import.meta.env.VITE_ENABLE_ACCOUNT_DELETION === "true";
@@ -53,6 +53,7 @@ export async function deleteOwnAccount(
   // meanwhile. Last, so an editor closing on sign-out cannot leave one behind.
   const results = await Promise.allSettled([purge, logout().finally(() => {
     saveTaskView(userId, null);
+    forgetIdeaLayout(userId);
     removeUnsavedText(userId);
     window.localStorage.removeItem(parkedFocusTimerKey(userId));
   })]);
@@ -60,8 +61,7 @@ export async function deleteOwnAccount(
 }
 
 export function resetDemoWorkspace() {
-  clearPersistedDemoTables();
-  resetDemoTablesToSeed();
-  window.sessionStorage.removeItem(DEMO_WORKSPACE_ENTERED_KEY);
+  demo().clearPersistedDemoTables();
+  demo().resetDemoTablesToSeed();
   window.location.assign(DEMO_FIRST_RUN_PATH);
 }

@@ -114,7 +114,7 @@ function or index that the file creates. Each file runs in one transaction, so o
 is enough. If the result surprises you, read what was run under the other name:
 `SELECT version, name, statements FROM supabase_migrations.schema_migrations ORDER BY version`.
 
-Everything before `1796915200` has to be `t`. Rehearse and apply what is missing
+Everything before `1796915300` has to be `t`. Rehearse and apply what is missing
 first, in file order.
 
 ### 2. Rehearse on a copy of production
@@ -156,7 +156,6 @@ file name without number and ending, so that the ledger tool finds it later. Run
 
 | Migration | Effect | Waits for it | Rollback in `docs/sql/` |
 | --- | --- | --- | --- |
-| `1796915200_idea_evidence_place_quote.sql` | Evidence keeps its place and quotation | Nothing | `rollback-idea-evidence-place-quote.sql` |
 | `1796915300_realtime_delete_owner_notes.sql` | Deleted notes disappear on the owner's other devices | Writes to `notes` while an index is built, then everything on `notes` for a moment | `rollback-realtime-delete-owner.sql` |
 | `1796915301_realtime_delete_owner_papers.sql` | The same for papers | The same for `papers` | the same file |
 | `1796915302_realtime_delete_owner_ideas.sql` | The same for ideas | Everything on `ideas` for a moment | the same file |
@@ -165,6 +164,7 @@ file name without number and ending, so that the ledger tool finds it later. Run
 | `1796915400_shared_request_limits.sql` | Limits hold across instances | Nothing | `rollback-shared-request-limits.sql` |
 | `1796915500_clear_without_table_locks.sql` | Clearing an account locks only its own rows | Nothing | `rollback-clear-without-table-locks.sql` |
 | `1796915600_pin_definer_search_path.sql` | Hardening, no visible effect | Nothing | `rollback-pin-definer-search-path.sql` |
+| `1796915700_idea_evidence_place_quote.sql` | Evidence keeps its place and quotation | Nothing | `rollback-idea-evidence-place-quote.sql` |
 
 The five `realtime_delete_owner` files give up when their table stays busy for three
 seconds, and then have changed nothing; run the file again.
@@ -205,7 +205,7 @@ pnpm exec supabase functions deploy api fetch-paper deep-research delete-account
 
 ### In another order
 
-Nothing breaks. Without `1796915200` the app works, but saving an idea removes the
+Nothing breaks. Without `1796915700` the app works, but saving an idea removes the
 place and quotation of its evidence. Functions without `1796915400` count per
 instance and log `shared_limits_unavailable`. Migrations without the functions
 change nothing but deletes and clearing. An older web app reports the daily AI
@@ -261,6 +261,12 @@ Nothing in the repository can confirm these:
 a whole number is ignored. Failed AI calls count, because they can still cost
 money. A log event `shared_limits_unavailable` means that an instance is counting
 for itself: `cause_code` `PGRST202` says the migration is missing.
+
+Apply `1796915700_idea_evidence_place_quote.sql` before the web release that
+records the place and quotation of evidence. The app also works without it, but
+until then every save through `save_idea_with_links` removes both from the idea
+it saves. An older version of the app does that, and so does `PATCH /ideas/:id`
+with a user session.
 
 ## Check the deployed API contract
 

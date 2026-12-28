@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { MarkdownEditor } from "../../components/editor/MarkdownEditor";
+import { chooseFromMenu } from "../mocks/menu";
 
 // Mock dependencies
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -84,7 +85,6 @@ vi.mock("../../utils/gamification", () => ({
 // Mock text utils
 vi.mock("../../utils/text", () => ({
   countWords: () => 10,
-  estimateReadingTime: () => "1 min",
   deriveTitleFromMarkdown: (body: string) => body.split("\n")[0] || "Untitled Note",
   isPlaceholderNoteTitle: (title?: string | null) =>
     !title?.trim() || title.trim() === "Untitled Note",
@@ -137,6 +137,7 @@ describe("MarkdownEditor print and rich-text copy", () => {
     const { useAppStore } = await import("../../store/appStore");
     const mockState = {
       selectedNote: mockNote,
+      ideas: [],
       setSelectedNote: vi.fn(),
       effectiveTheme: "light",
       topics: [],
@@ -160,17 +161,17 @@ describe("MarkdownEditor print and rich-text copy", () => {
     vi.restoreAllMocks();
   });
 
-  async function typeThen(buttonName: RegExp) {
+  async function typeThen(buttonName: string) {
     render(<MarkdownEditor />);
     await screen.findByDisplayValue(mockNote.title);
     fireEvent.change(await screen.findByTestId("codemirror-mock"), {
       target: { value: "## Latest section\n\nLatest **text** ünï 🧪\n\na < b & \"c\"\n\n<img src=x onerror=alert(1)>\n\n[x](javascript:alert(1))" },
     });
-    fireEvent.click(screen.getByRole("button", { name: buttonName }));
+    chooseFromMenu(/^More actions: /, "Copy or export", buttonName);
   }
 
   it("prints the current text and title without scripts or controls", async () => {
-    await typeThen(/Print Note/i);
+    await typeThen("Print note");
 
     expect(mockOpen).toHaveBeenCalledWith("", "_blank");
     expect(mockPrint).toHaveBeenCalledTimes(1);
@@ -189,7 +190,7 @@ describe("MarkdownEditor print and rich-text copy", () => {
 
   it("offers the Markdown export when the browser blocks the print window", async () => {
     mockOpen.mockReturnValue(null);
-    await typeThen(/Print Note/i);
+    await typeThen("Print note");
 
     expect(toast.error).toHaveBeenCalledWith(
       expect.stringContaining("blocked the print window"),
@@ -198,7 +199,7 @@ describe("MarkdownEditor print and rich-text copy", () => {
   });
 
   it("copies the current text as plain text when HTML clipboard support is absent", async () => {
-    await typeThen(/Copy Rich Text/i);
+    await typeThen("Copy rich text");
 
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(writeText.mock.calls[0]?.[0]).toContain("Latest section\nLatest text ünï 🧪");

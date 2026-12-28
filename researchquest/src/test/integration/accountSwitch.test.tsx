@@ -3,8 +3,8 @@ import type { Session } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../App";
-import { ideaBoardPlaces } from "../../components/ideas/useIdeaBoardRoute";
-import { ideaEditKey, unsavedIdeaEdits, holdIdeaEdit } from "../../components/ideas/ideaEditGuard";
+import { ideaPlace, keepIdeaPlace } from "../../components/ideas/ideaPlace";
+import { keepIdeaEdit, keptIdeaEdits } from "../../components/ideas/ideaEdit";
 import { useFocusRecording } from "../../components/focus/focusRecording";
 import { loadFeedFilters, saveFeedFilters, UNFILTERED } from "../../lib/feedFilters";
 import { getStaleKeysSnapshot, markStaleKeys } from "../../lib/idbCache";
@@ -92,9 +92,9 @@ async function work() {
     saveFeedFilters("user-a", { ...UNFILTERED, q: "Aurora search" });
     markStaleKeys("list:notes:user-a");
     topicPlaces.set("user-a-topic", { top: 1, expanded: {} });
-    ideaBoardPlaces.set("user-a", { searchQuery: "Aurora" } as never);
+    keepIdeaPlace("user-a", { ...ideaPlace("user-a"), query: "Aurora" });
     const values = { title: "Aurora edit", description: "", stage: "Seed" as const, success: "", falsification: "", reviewDate: "" };
-    holdIdeaEdit(ideaEditKey("user-a", "user-a-idea"), { edit: values, base: { ...values, title: "Aurora idea" } });
+    keepIdeaEdit("user-a", "user-a-idea", { edit: values, base: { ...values, title: "Aurora idea" } });
     writeNoteDraft("user-a", "user-a-note", { title: "Aurora note", content: "Aurora draft", base: { title: "", content: "" } });
     toast("Aurora note deleted", { action: { label: "Undo", onClick: vi.fn() } });
     database.intercept = ({ kind }) => (kind === "update" ? OFFLINE : undefined);
@@ -116,10 +116,10 @@ describe("changing accounts in one tab", () => {
     expect(everything()).not.toMatch(/Aurora|user-a/);
     await waitFor(() => expect(document.body.textContent).not.toMatch(/Aurora/));
     expect(window.location.pathname).toBe("/");
-    expect([waitingSaves(), openClash("notes", "user-a-note"), topicPlaces.size, ideaBoardPlaces.get("user-a")])
-      .toEqual([0, undefined, 0, undefined]);
+    expect([waitingSaves(), openClash("notes", "user-a-note"), topicPlaces.size, ideaPlace("user-a").query])
+      .toEqual([0, undefined, 0, ""]);
     expect(getStaleKeysSnapshot().join()).not.toContain("user-a");
-    expect([unsavedIdeaEdits("user-b"), readRecentResults("user-b"), loadFeedFilters("user-b").q]).toEqual([[], null, ""]);
+    expect([keptIdeaEdits("user-b"), readRecentResults("user-b"), loadFeedFilters("user-b").q]).toEqual([[], null, ""]);
     expect(readNoteDraft("user-b", "user-a-note")).toBeNull();
   }, 30_000);
 
@@ -136,7 +136,7 @@ describe("changing accounts in one tab", () => {
     await signOut();
     await signIn("user-a", "Aurora");
     await waitFor(() => expect(database.row("notes", "user-a-note")!.markdown_body).toBe("Aurora offline edit"));
-    expect(unsavedIdeaEdits("user-a")).toEqual([["user-a-idea", expect.objectContaining({ edit: expect.objectContaining({ title: "Aurora edit" }) })]]);
+    expect(keptIdeaEdits("user-a")).toEqual([["user-a-idea", expect.objectContaining({ edit: expect.objectContaining({ title: "Aurora edit" }) })]]);
     expect(readNoteDraft("user-a", "user-a-note")?.content).toBe("Aurora draft");
     expect(useFocusTimerStore.getState()).toMatchObject({ status: "paused", selectedTarget: { title: "Aurora task" } });
   }, 45_000);

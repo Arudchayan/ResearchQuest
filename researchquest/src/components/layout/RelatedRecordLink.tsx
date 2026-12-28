@@ -1,11 +1,9 @@
 import { Loader2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { pathForView } from "../../lib/softNavigation";
+import { Button } from "../ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../ui/tooltip";
 import type { OpenStatus } from "./useOpenRecord";
-
-export const RELATED_RETRY_CLASS =
-  "inline-flex min-h-11 shrink-0 items-center rounded-control border border-border-moderate px-3 text-caption font-medium text-text-primary transition-colors hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 md:min-h-0 md:py-1";
 
 interface RelatedRecordLinkProps {
   readonly id: string;
@@ -36,12 +34,12 @@ export function RelatedRecordLink({ id, type, title, status, onOpen, children }:
             }}
             aria-label={`Navigate to ${type} ${title}`}
             aria-busy={pending}
-            className="block w-full text-left p-2 rounded-md bg-bg-base hover:bg-primary-500/10 border border-border-subtle hover:border-primary-400 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-primary-500"
+            className="block rounded-control px-2 py-1.5 hover:bg-bg-elevated"
           >
             {children}
             {pending && (
-              <span className="mt-1 flex items-center gap-1 text-xs text-text-secondary">
-                <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              <span className="mt-1 flex items-center gap-1 text-caption text-text-secondary">
+                <Loader2 className="size-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 Opening…
               </span>
             )}
@@ -60,9 +58,7 @@ export function RelatedRecordLink({ id, type, title, status, onOpen, children }:
       {status === "error" && (
         <div role="alert" className="mt-1 flex items-center justify-between gap-2 text-caption text-text-secondary">
           <span>Couldn’t open this {type}.</span>
-          <button type="button" onClick={onOpen} className={RELATED_RETRY_CLASS}>
-            Retry
-          </button>
+          <Button type="button" variant="outline" onClick={onOpen}>Retry</Button>
         </div>
       )}
     </div>

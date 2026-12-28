@@ -16,8 +16,8 @@ async function openQuickAdd(page: import("@playwright/test").Page, item: string)
 }
 
 test("Quick add New Task opens a composer that can be cancelled without saving", async ({ page }) => {
-  await openQuickAdd(page, "New Task");
-  const dialog = page.getByRole("dialog", { name: "New Task" });
+  await openQuickAdd(page, "New task");
+  const dialog = page.getByRole("dialog", { name: "New task" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).tap();
   await expect(dialog).toBeHidden();
@@ -26,12 +26,12 @@ test("Quick add New Task opens a composer that can be cancelled without saving",
   await page.reload();
   await expect(page.locator("#main-content")).toBeVisible();
   await expect(page.getByText("Untitled Task")).toHaveCount(0);
-  await expect(page.getByRole("dialog", { name: "New Task" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "New task" })).toHaveCount(0);
 });
 
 test("Quick add New Task saves one named task that survives reload", async ({ page }) => {
-  await openQuickAdd(page, "New Task");
-  const dialog = page.getByRole("dialog", { name: "New Task" });
+  await openQuickAdd(page, "New task");
+  const dialog = page.getByRole("dialog", { name: "New task" });
   await dialog.getByRole("textbox", { name: "Title", exact: true }).fill("Named from quick add");
   await dialog.getByRole("button", { name: "Create" }).tap();
   await expect(dialog).toBeHidden();
@@ -43,9 +43,10 @@ test("Quick add New Task saves one named task that survives reload", async ({ pa
 
 test("Quick add New Idea opens the idea composer without saving a placeholder", async ({ page }) => {
   await openQuickAdd(page, "New Idea");
-  const dialog = page.getByRole("dialog", { name: "Capture New Idea" });
+  const dialog = page.getByRole("dialog", { name: "New idea" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("textbox", { name: "Title", exact: true })).toBeFocused();
+  // A finger opens the keyboard by choosing a field, not by opening the dialog.
+  await expect(dialog).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await page.reload();

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { Session } from "@supabase/supabase-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import App from "../../App";
+import { installSoftLinkInterception } from "../../lib/softNavigation";
 import { createDatabase, installDatabase } from "../mocks/database";
 import { mockSupabaseClient } from "../mocks/supabase";
 
@@ -21,7 +22,12 @@ vi.mock("../../components/notes/NotesView", () => ({
 }));
 vi.mock("../../components/papers/PapersView", () => ({ PapersView: () => <p>Paper list</p> }));
 
+let uninstall = () => {};
 beforeEach(async () => {
+  // No loading ahead: two first imports of a mocked module at once give the real one.
+  Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true } });
+  // As main.tsx does: the navigation is plain links.
+  uninstall = installSoftLinkInterception();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   Object.assign(broken, { tasks: true, notes: false });
   localStorage.clear();
@@ -35,9 +41,12 @@ beforeEach(async () => {
   render(<App />);
   await act(async () => announce("SIGNED_IN", { user: { id: "user-1" } } as Session));
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  uninstall();
+  vi.restoreAllMocks();
+});
 
-const open = (name: string) => userEvent.click(screen.getAllByRole("link", { name })[0]!);
+const open = async (name: string) => userEvent.click((await screen.findAllByRole("link", { name }, { timeout: 10_000 }))[0]!);
 
 it("keeps navigation and the other views when one crashes, and can try it again", async () => {
   expect(await screen.findByText("This view stopped working", undefined, { timeout: 10_000 })).toBeInTheDocument();
@@ -54,6 +63,9 @@ it("keeps navigation and the other views when one crashes, and can try it again"
 
 it("holds a crash of a view that stays mounted", async () => {
   broken.notes = true;
+  // Away from the view that crashed first, so that the next message is about Notes.
+  await open("Papers");
+  await screen.findByText("Paper list");
   await open("Notes");
   expect(await screen.findByText("This view stopped working", undefined, { timeout: 10_000 })).toBeVisible();
   await open("Papers");

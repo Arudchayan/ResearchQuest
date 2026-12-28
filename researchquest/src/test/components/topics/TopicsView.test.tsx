@@ -4,17 +4,13 @@ import { TopicsView } from "../../../components/topics/TopicsView";
 import { useAppStore } from "../../../store/appStore";
 import { useTopics } from "../../../hooks/useTopics";
 
-const demo = vi.hoisted(() => ({ enabled: false, exit: vi.fn() }));
 const confirmSpy = vi.hoisted(() => vi.fn());
 
 vi.mock("../../../lib/supabase", async () => {
   const { mockSupabaseClient } = await import("../../mocks/supabase");
   return {
     supabase: mockSupabaseClient,
-    get isDemoMode() {
-      return demo.enabled;
-    },
-    disableDemoModeAndReload: demo.exit,
+    isDemoMode: false,
   };
 });
 
@@ -83,7 +79,6 @@ const mockTopics = [
 describe("TopicsView", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    demo.enabled = false;
     confirmSpy.mockResolvedValue(true);
     window.history.replaceState(null, "", "/topics");
     useAppStore.setState({
@@ -115,23 +110,6 @@ describe("TopicsView", () => {
     expect(screen.getByText("Machine Learning")).toBeInTheDocument();
     expect(screen.getByText("Data Science")).toBeInTheDocument();
     expect(screen.getByText("Select a topic")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Demo workspace" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Exit demo" })).not.toBeInTheDocument();
-  });
-
-  it("offers one demo exit with or without a topic selected", () => {
-    demo.enabled = true;
-    render(<TopicsView />);
-
-    expect(screen.getByRole("region", { name: "Demo workspace" })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Exit demo" })).toHaveLength(1);
-
-    fireEvent.click(screen.getByRole("button", { name: "Select Data Science" }));
-    expect(screen.getByText("Detail Data Science")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Exit demo" })).toHaveLength(1);
-
-    fireEvent.click(screen.getByRole("button", { name: "Exit demo" }));
-    expect(demo.exit).toHaveBeenCalledWith("/");
   });
 
   it("opens the topics index even when a first-run topic is still selected", async () => {
@@ -169,7 +147,7 @@ describe("TopicsView", () => {
 
     render(<TopicsView />);
 
-    const addButton = screen.getByLabelText("New Topic");
+    const addButton = screen.getByLabelText("New topic");
     fireEvent.click(addButton);
 
     const input = screen.getByPlaceholderText("Topic name...");

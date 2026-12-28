@@ -87,7 +87,7 @@ export function NeedsAttention({ tasks, tomorrowLabel, onOpen, onMoveToTomorrow 
   if (tasks.length === 0) return null;
   return (
     <div className="mt-6 border-t border-border-subtle pt-4">
-      <h3 className="mb-2 font-mono text-caption uppercase tracking-wider text-text-tertiary">
+      <h3 className="mb-2 tabular-nums text-caption text-text-tertiary">
         Needs attention ({tasks.length})
       </h3>
       <ul className="space-y-1">
@@ -108,7 +108,7 @@ export function NeedsAttention({ tasks, tomorrowLabel, onOpen, onMoveToTomorrow 
                   {task.title}
                 </span>
               </span>
-              <Badge variant="destructive" className="shrink-0 font-mono max-sm:hidden">
+              <Badge variant="destructive" className="shrink-0 tabular-nums max-sm:hidden">
                 Overdue
               </Badge>
             </button>
@@ -133,7 +133,7 @@ export function NeedsAttention({ tasks, tomorrowLabel, onOpen, onMoveToTomorrow 
         onClick={() => navigateToView("tasks", "/tasks?filter=overdue")}
         className="mt-2"
       >
-        View all {tasks.length} overdue tasks
+        {tasks.length === 1 ? "View the overdue task" : `View all ${tasks.length} overdue tasks`}
       </Button>
     </div>
   );

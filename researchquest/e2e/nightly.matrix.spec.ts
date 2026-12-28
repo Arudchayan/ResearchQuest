@@ -34,10 +34,10 @@ test.describe("nightly cross-browser matrix", () => {
   test("tasks view is interactive", async ({ page }) => {
     await gotoDemoView(page, "/tasks");
     await expect(
-      page.getByRole("heading", { name: "Task Manager" }),
+      page.getByRole("heading", { name: "Tasks", exact: true }),
     ).toBeVisible({ timeout: 30_000 });
     await expect(
-      page.getByRole("button", { name: "New Task" }).first(),
+      page.getByRole("button", { name: "New task" }).first(),
     ).toBeVisible();
   });
 

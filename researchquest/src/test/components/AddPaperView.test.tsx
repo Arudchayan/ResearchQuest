@@ -7,10 +7,10 @@ import { useAppStore } from "../../store/appStore";
 import { TooltipProvider } from "../../components/ui/tooltip";
 
 const TAB_NAMES = {
-  doi: /doi search/i,
-  search: /keyword search/i,
-  import: /import bibtex/i,
-  manual: /manual entry/i,
+  doi: 'DOI or link',
+  search: "Search",
+  import: "Import file",
+  manual: "By hand",
 } as const;
 
 describe("AddPaperView Component", () => {
@@ -114,14 +114,14 @@ describe("AddPaperView Component", () => {
       await userEvent.click(keywordTab);
 
       expect(
-        screen.getByPlaceholderText(/e.g., CRISPR gene editing/i),
+        screen.getByLabelText("Title or keywords"),
       ).toBeInTheDocument();
 
       const manualTab = screen.getByRole("tab", { name: TAB_NAMES.manual });
       await userEvent.click(manualTab);
 
       expect(
-        screen.getByPlaceholderText(/Enter paper title/i),
+        screen.getByLabelText(/^title/i),
       ).toBeInTheDocument();
     });
 
@@ -147,12 +147,12 @@ describe("AddPaperView Component", () => {
 
       expect(keywordTab).toHaveFocus();
       expect(keywordTab).toHaveAttribute("tabindex", "0");
-      expect(screen.getByPlaceholderText(/e.g., CRISPR gene editing/i)).toBeInTheDocument();
+      expect(screen.getByLabelText("Title or keywords")).toBeInTheDocument();
 
       await userEvent.keyboard("{End}");
       expect(manualTab).toHaveFocus();
       expect(manualTab).toHaveAttribute("tabindex", "0");
-      expect(screen.getByPlaceholderText(/Enter paper title/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/^title/i)).toBeInTheDocument();
 
       await userEvent.keyboard("{Home}");
       expect(doiTab).toHaveFocus();
@@ -172,10 +172,10 @@ describe("AddPaperView Component", () => {
       );
 
       // Trigger an error in DOI tab
-      const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i);
+      const doiInput = screen.getByLabelText("DOI or arXiv link");
       await userEvent.type(doiInput, "10.1234/notfound");
 
-      const searchButton = screen.getByRole("button", { name: /^search$/i });
+      const searchButton = screen.getByRole("button", { name: "Look up" });
       await userEvent.click(searchButton);
 
       await waitFor(() => {
@@ -192,7 +192,7 @@ describe("AddPaperView Component", () => {
     });
   });
 
-  describe("DOI Search", () => {
+  describe("DOI or link", () => {
     it("should search paper by DOI", async () => {
       mockSearchByDOI.mockResolvedValue(mockCrossrefPaper);
 
@@ -204,10 +204,10 @@ describe("AddPaperView Component", () => {
         /></TooltipProvider>,
       );
 
-      const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i);
+      const doiInput = screen.getByLabelText("DOI or arXiv link");
       await userEvent.type(doiInput, "10.1234/test.doi");
 
-      const searchButton = screen.getByRole("button", { name: /^search$/i });
+      const searchButton = screen.getByRole("button", { name: "Look up" });
       await userEvent.click(searchButton);
 
       await waitFor(() => {
@@ -227,7 +227,7 @@ describe("AddPaperView Component", () => {
           <AddPaperView onAdd={mockOnAdd} searchByDOI={mockSearchByDOI} searchByQuery={mockSearchByQuery} />
         </TooltipProvider>,
       );
-      const input = screen.getByLabelText(/enter doi/i);
+      const input = screen.getByLabelText("DOI or arXiv link");
 
       await user.type(input, "10.1234/stalled{Enter}");
       await user.click(screen.getByRole("button", { name: "Cancel lookup" }));
@@ -259,7 +259,7 @@ describe("AddPaperView Component", () => {
         </TooltipProvider>,
       );
       await user.click(screen.getByRole("tab", { name: TAB_NAMES.search }));
-      await user.type(screen.getByLabelText(/search by keywords/i), "paged{Enter}");
+      await user.type(screen.getByLabelText("Title or keywords"), "paged{Enter}");
       await user.click(await screen.findByRole("button", { name: /Work 2/ }));
 
       await user.click(screen.getByRole("button", { name: "Load more results" }));
@@ -283,16 +283,16 @@ describe("AddPaperView Component", () => {
         </TooltipProvider>,
       );
       await user.click(screen.getByRole("tab", { name: TAB_NAMES.search }));
-      const from = screen.getByLabelText("Published from (year)");
+      const from = screen.getByLabelText("From year");
       await user.type(from, "2021");
-      await user.type(screen.getByLabelText("Published to (year)"), "2018");
-      await user.type(screen.getByLabelText(/search by keywords/i), "bounded{Enter}");
+      await user.type(screen.getByLabelText("To year"), "2018");
+      await user.type(screen.getByLabelText("Title or keywords"), "bounded{Enter}");
       expect(screen.getByRole("alert")).toHaveTextContent("The start year is after the end year.");
       expect(mockSearchByQuery).not.toHaveBeenCalled();
 
       await user.clear(from);
       await user.type(from, "2016");
-      await user.type(screen.getByLabelText(/search by keywords/i), "{Enter}");
+      await user.type(screen.getByLabelText("Title or keywords"), "{Enter}");
       expect(mockSearchByQuery.mock.calls[0]![1]).toMatchObject({ fromYear: 2016, toYear: 2018 });
     });
 
@@ -307,7 +307,7 @@ describe("AddPaperView Component", () => {
         /></TooltipProvider>,
       );
 
-      const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i);
+      const doiInput = screen.getByLabelText("DOI or arXiv link");
       await userEvent.type(doiInput, "10.1234/test.doi{Enter}");
 
       await waitFor(() => {
@@ -326,10 +326,10 @@ describe("AddPaperView Component", () => {
         /></TooltipProvider>,
       );
 
-      const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i);
+      const doiInput = screen.getByLabelText("DOI or arXiv link");
       await userEvent.type(doiInput, "10.1234/test.doi");
 
-      const searchButton = screen.getByRole("button", { name: /^search$/i });
+      const searchButton = screen.getByRole("button", { name: "Look up" });
       await act(async () => {
         await userEvent.click(searchButton);
       });
@@ -339,7 +339,7 @@ describe("AddPaperView Component", () => {
       });
 
       const addButton = screen.getByRole("button", {
-        name: /add paper to library/i,
+        name: "Add to library",
       });
       await userEvent.click(addButton);
 
@@ -370,10 +370,10 @@ describe("AddPaperView Component", () => {
         /></TooltipProvider>,
       );
 
-      const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i);
+      const doiInput = screen.getByLabelText("DOI or arXiv link");
       await userEvent.type(doiInput, "10.1234/test.doi");
 
-      const searchButton = screen.getByRole("button", { name: /^search$/i });
+      const searchButton = screen.getByRole("button", { name: "Look up" });
       await act(async () => {
         await userEvent.click(searchButton);
       });
@@ -383,7 +383,7 @@ describe("AddPaperView Component", () => {
       });
 
       const addButton = screen.getByRole("button", {
-        name: /add paper to library/i,
+        name: "Add to library",
       });
       await act(async () => {
         await userEvent.click(addButton);
@@ -393,7 +393,7 @@ describe("AddPaperView Component", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getAllByText(/paper added successfully/i)[0]).toBeInTheDocument();
+        expect(screen.getAllByText("Paper added")[0]).toBeInTheDocument();
       });
     });
 
@@ -408,10 +408,10 @@ describe("AddPaperView Component", () => {
         /></TooltipProvider>,
       );
 
-      const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i);
+      const doiInput = screen.getByLabelText("DOI or arXiv link");
       await userEvent.type(doiInput, "10.1234/notfound");
 
-      const searchButton = screen.getByRole("button", { name: /^search$/i });
+      const searchButton = screen.getByRole("button", { name: "Look up" });
       await userEvent.click(searchButton);
 
       await waitFor(() => {
@@ -422,29 +422,29 @@ describe("AddPaperView Component", () => {
     it("does not add a paper whose DOI is already in the library, even with a different case or prefix", async () => {
       useAppStore.setState({ papers: [existingReactPaper] });
       mockSearchByDOI.mockResolvedValue(reactCrossrefPaper);
-      const mockOnExistingPaper = vi.fn();
+      const mockOnOpenPaper = vi.fn();
 
       render(
         <TooltipProvider delayDuration={0}><AddPaperView
           onAdd={mockOnAdd}
-          onExistingPaper={mockOnExistingPaper}
+          onOpenPaper={mockOnOpenPaper}
           searchByDOI={mockSearchByDOI}
           searchByQuery={mockSearchByQuery}
         /></TooltipProvider>,
       );
 
-      const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i);
+      const doiInput = screen.getByLabelText("DOI or arXiv link");
       await userEvent.type(doiInput, "https://doi.org/10.48550/ARXIV.2210.03629");
-      await userEvent.click(screen.getByRole("button", { name: /^search$/i }));
+      await userEvent.click(screen.getByRole("button", { name: "Look up" }));
 
       await waitFor(() => {
         expect(
-          screen.getByRole("button", { name: /add paper to library/i }),
+          screen.getByRole("button", { name: "Add to library" }),
         ).toBeInTheDocument();
       });
 
       await userEvent.click(
-        screen.getByRole("button", { name: /add paper to library/i }),
+        screen.getByRole("button", { name: "Add to library" }),
       );
 
       await waitFor(() => {
@@ -461,7 +461,7 @@ describe("AddPaperView Component", () => {
       expect(useAppStore.getState().selectedPaper?.id).toBe(
         existingReactPaper.id,
       );
-      expect(mockOnExistingPaper).toHaveBeenCalledWith(existingReactPaper);
+      expect(mockOnOpenPaper).toHaveBeenCalledWith(existingReactPaper);
     });
 
     it("still adds a paper when the DOI is not in the library", async () => {
@@ -476,16 +476,16 @@ describe("AddPaperView Component", () => {
         /></TooltipProvider>,
       );
 
-      const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i);
+      const doiInput = screen.getByLabelText("DOI or arXiv link");
       await userEvent.type(doiInput, "10.1234/test.doi");
-      await userEvent.click(screen.getByRole("button", { name: /^search$/i }));
+      await userEvent.click(screen.getByRole("button", { name: "Look up" }));
 
       await waitFor(() => {
         expect(screen.getByText(mockCrossrefPaper.title)).toBeInTheDocument();
       });
 
       await userEvent.click(
-        screen.getByRole("button", { name: /add paper to library/i }),
+        screen.getByRole("button", { name: "Add to library" }),
       );
 
       await waitFor(() => {
@@ -497,7 +497,7 @@ describe("AddPaperView Component", () => {
     });
   });
 
-  describe("Keyword Search", () => {
+  describe("Search", () => {
     it("should search papers by keywords", async () => {
       const mockResults = [mockCrossrefPaper];
       mockSearchByQuery.mockResolvedValue({ papers: mockResults, nextOffset: null });
@@ -513,9 +513,7 @@ describe("AddPaperView Component", () => {
       const keywordTab = screen.getByRole("tab", { name: TAB_NAMES.search });
       await userEvent.click(keywordTab);
 
-      const searchInput = screen.getByPlaceholderText(
-        /e.g., CRISPR gene editing/i,
-      );
+      const searchInput = screen.getByLabelText("Title or keywords");
       await userEvent.type(searchInput, "quantum computing");
 
       const searchButton = screen.getByRole("button", { name: /^search$/i });
@@ -555,9 +553,7 @@ describe("AddPaperView Component", () => {
       const keywordTab = screen.getByRole("tab", { name: TAB_NAMES.search });
       await userEvent.click(keywordTab);
 
-      const searchInput = screen.getByPlaceholderText(
-        /e.g., CRISPR gene editing/i,
-      );
+      const searchInput = screen.getByLabelText("Title or keywords");
       await userEvent.type(searchInput, "quantum computing");
 
       const searchButton = screen.getByRole("button", { name: /^search$/i });
@@ -601,9 +597,7 @@ describe("AddPaperView Component", () => {
       const keywordTab = screen.getByRole("tab", { name: TAB_NAMES.search });
       await userEvent.click(keywordTab);
 
-      const searchInput = screen.getByPlaceholderText(
-        /e.g., CRISPR gene editing/i,
-      );
+      const searchInput = screen.getByLabelText("Title or keywords");
       await userEvent.type(searchInput, "nonexistent query");
 
       const searchButton = screen.getByRole("button", { name: /^search$/i });
@@ -615,7 +609,7 @@ describe("AddPaperView Component", () => {
     });
   });
 
-  describe("Manual Entry", () => {
+  describe("By hand", () => {
     it("should add paper via manual entry", async () => {
       render(
         <TooltipProvider delayDuration={0}><AddPaperView
@@ -628,7 +622,7 @@ describe("AddPaperView Component", () => {
       const manualTab = screen.getByRole("tab", { name: TAB_NAMES.manual });
       await userEvent.click(manualTab);
 
-      const titleInput = screen.getByPlaceholderText(/enter paper title/i);
+      const titleInput = screen.getByLabelText(/^title/i);
       await userEvent.type(titleInput, "Manual Test Paper");
 
       const authorsInput = screen.getByPlaceholderText(/Doe, John; Smith, Jane/i);
@@ -674,7 +668,7 @@ describe("AddPaperView Component", () => {
         expect(screen.getByText(/Title is required/i)).toBeInTheDocument();
       });
 
-      const titleInput = screen.getByPlaceholderText(/enter paper title/i);
+      const titleInput = screen.getByLabelText(/^title/i);
       expect(titleInput).toHaveFocus();
 
       await userEvent.type(titleInput, "A");
@@ -698,10 +692,10 @@ describe("AddPaperView Component", () => {
       const manualTab = screen.getByRole("tab", { name: TAB_NAMES.manual });
       await userEvent.click(manualTab);
 
-      const titleInput = screen.getByPlaceholderText(/enter paper title/i);
+      const titleInput = screen.getByLabelText(/^title/i);
       await userEvent.type(titleInput, "Manual Test Paper");
 
-      const doiInput = screen.getByPlaceholderText(/10\.1038\/nature12373/i);
+      const doiInput = screen.getByLabelText(/^doi/i);
       await userEvent.type(doiInput, "10.1234/manual.doi");
 
       const urlInput = screen.getByPlaceholderText(/https:\/\/example\.com\/paper/i);
@@ -801,10 +795,10 @@ describe("AddPaperView Component", () => {
         /></TooltipProvider>,
       );
 
-      const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i);
+      const doiInput = screen.getByLabelText("DOI or arXiv link");
       await userEvent.type(doiInput, "10.1234/test.doi");
 
-      const searchButton = screen.getByRole("button", { name: /^search$/i });
+      const searchButton = screen.getByRole("button", { name: "Look up" });
       await userEvent.click(searchButton);
 
       // Should show loading spinner
@@ -826,11 +820,11 @@ describe("AddPaperView Component", () => {
         /></TooltipProvider>,
       );
 
-      const searchButton = screen.getByRole("button", { name: /^search$/i });
+      const searchButton = screen.getByRole("button", { name: "Look up" });
       expect(searchButton).toBeDisabled();
     });
 
-    it('should show loading state on "Add Paper" button during manual entry submission', async () => {
+    it('should show loading state on "Add paper" button during manual entry submission', async () => {
       // Create a promise that we can control resolution of
       let resolveAdd: (value: any) => void;
       const addPromise = new Promise((resolve) => {
@@ -851,7 +845,7 @@ describe("AddPaperView Component", () => {
       await userEvent.click(manualTab);
 
       // Fill form
-      const titleInput = screen.getByPlaceholderText(/enter paper title/i);
+      const titleInput = screen.getByLabelText(/^title/i);
       await userEvent.type(titleInput, "Loading Test Paper");
 
       // Click Add
@@ -863,7 +857,7 @@ describe("AddPaperView Component", () => {
 
       // Verify loading state
       expect(addButton).toBeDisabled();
-      expect(screen.getByText("Adding Paper...")).toBeInTheDocument();
+      expect(screen.getByText("Adding…")).toBeInTheDocument();
 
       // Resolve the promise
       await act(async () => {
@@ -872,8 +866,8 @@ describe("AddPaperView Component", () => {
 
       // Verify loading state cleared
       await waitFor(() => {
-        expect(screen.queryByText("Adding Paper...")).not.toBeInTheDocument();
-        expect(screen.getAllByText(/paper added successfully/i)[0]).toBeInTheDocument();
+        expect(screen.queryByText("Adding…")).not.toBeInTheDocument();
+        expect(screen.getAllByText("Paper added")[0]).toBeInTheDocument();
       });
     });
   });
@@ -890,10 +884,10 @@ describe("AddPaperView Component", () => {
         /></TooltipProvider>,
       );
 
-      const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i);
+      const doiInput = screen.getByLabelText("DOI or arXiv link");
       await userEvent.type(doiInput, "10.1234/test.doi");
 
-      const searchButton = screen.getByRole("button", { name: /^search$/i });
+      const searchButton = screen.getByRole("button", { name: "Look up" });
       await userEvent.click(searchButton);
 
       await waitFor(() => {
@@ -914,10 +908,10 @@ describe("AddPaperView Component", () => {
         /></TooltipProvider>,
       );
 
-      const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i);
+      const doiInput = screen.getByLabelText("DOI or arXiv link");
       await userEvent.type(doiInput, "10.1234/test.doi");
 
-      const searchButton = screen.getByRole("button", { name: /^search$/i });
+      const searchButton = screen.getByRole("button", { name: "Look up" });
       await userEvent.click(searchButton);
 
       await waitFor(() => {
@@ -925,7 +919,7 @@ describe("AddPaperView Component", () => {
       });
     });
 
-    it('should show "et al." for papers with many authors', async () => {
+    it('should count the authors a long list leaves out', async () => {
       const manyAuthorsPaper = {
         ...mockCrossrefPaper,
         authors: ["A1", "A2", "A3", "A4", "A5", "A6", "A7"],
@@ -940,14 +934,14 @@ describe("AddPaperView Component", () => {
         /></TooltipProvider>,
       );
 
-      const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i);
+      const doiInput = screen.getByLabelText("DOI or arXiv link");
       await userEvent.type(doiInput, "10.1234/test.doi");
 
-      const searchButton = screen.getByRole("button", { name: /^search$/i });
+      const searchButton = screen.getByRole("button", { name: "Look up" });
       await userEvent.click(searchButton);
 
       await waitFor(() => {
-        expect(screen.getByText(/et al\./)).toBeInTheDocument();
+        expect(screen.getByText("A1, A2, A3 and 4 more")).toBeInTheDocument();
       });
     });
   });
@@ -965,7 +959,7 @@ describe("AddPaperView Component", () => {
       const importTab = screen.getByRole("tab", { name: TAB_NAMES.import });
       await userEvent.click(importTab);
 
-      expect(screen.getByText(/upload bibtex or ris file/i)).toBeInTheDocument();
+      expect(screen.getByText("BibTeX or RIS file")).toBeInTheDocument();
     });
 
     it("should handle file upload and parsing", async () => {
@@ -991,7 +985,7 @@ describe("AddPaperView Component", () => {
         value: async () => fileContent,
       });
 
-      const input = screen.getByLabelText(/upload bibtex or ris file/i);
+      const input = screen.getByLabelText("BibTeX or RIS file");
       await userEvent.upload(input, file);
 
       await waitFor(() => {
@@ -999,7 +993,7 @@ describe("AddPaperView Component", () => {
         expect(screen.getByText("Test Author")).toBeInTheDocument();
       });
 
-      expect(screen.getByText(/1 papers selected/i)).toBeInTheDocument();
+      expect(screen.getByText("1 paper selected")).toBeInTheDocument();
     });
 
     it("should import selected papers", async () => {
@@ -1025,7 +1019,7 @@ describe("AddPaperView Component", () => {
         value: async () => fileContent,
       });
 
-      const input = screen.getByLabelText(/upload bibtex or ris file/i);
+      const input = screen.getByLabelText("BibTeX or RIS file");
       await userEvent.upload(input, file);
 
       await waitFor(() => {

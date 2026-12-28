@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { chooseMore } from "./inspector";
 
 async function openLibrary(context: BrowserContext, page: Page) {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
   await gotoDemoView(page, "/papers");
   await expect(page.getByRole("button", { name: /^Open paper:/ }).first()).toBeVisible();
 }
@@ -14,8 +14,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     await page.setViewportSize(viewport);
     await openLibrary(context, page);
 
-    const toggle = page.getByRole("button", { name: "Select", exact: true });
-    await toggle.click();
+    await chooseMore(page, "Select papers");
     const bar = page.getByRole("region", { name: "Selected papers" });
     const boxes = page.getByRole("checkbox", { name: /^Select paper:/ });
     await boxes.first().focus();
@@ -27,7 +26,9 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     if (viewport.width < 1024) await expect(bar.getByRole("button", { name: "Export selected" })).toBeInViewport();
 
     // The selection is held by paper, so a new order and a search keep it.
-    await page.getByLabel("Sort papers").selectOption("title_desc");
+    if (viewport.width < 768) await page.getByRole("button", { name: "Filter" }).click();
+    await page.getByRole("combobox", { name: "Sort papers" }).selectOption("title_desc");
+    if (viewport.width < 768) await page.getByRole("button", { name: "Done" }).last().click();
     await page.getByLabel("Search papers").fill("no such paper");
     await expect(bar).toContainText("2 selected (2 hidden by search or filters)");
 
@@ -57,9 +58,9 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     await boxes.first().focus();
     await page.keyboard.press("Escape");
     await expect(bar).toHaveCount(0);
-    await expect(toggle).toBeFocused();
+    await expect(page.getByRole("button", { name: /^Open paper:/ }).first()).toBeFocused();
     await expect(boxes).toHaveCount(0);
-    await toggle.click();
+    await chooseMore(page, "Select papers");
     await expect(bar).toContainText("0 selected");
   });
 }

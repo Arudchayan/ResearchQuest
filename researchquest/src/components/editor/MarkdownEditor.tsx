@@ -1,9 +1,10 @@
-import { useEffect, useCallback, useRef, useState } from "react";
+import { useEffect, useCallback, useRef, useState, type ReactNode } from "react";
 import type { EditorView } from "@codemirror/view";
 import { toast } from "sonner";
 import { useAppStore } from "../../store/appStore";
 import { CitationPicker } from "./CitationPicker";
 import { TopicReturn } from "../topics/TopicReturn";
+import { Section } from "../ui/Section";
 import { TopicSelector } from "../topics/TopicSelector";
 import { NOTE_BODY_MAX_LENGTH } from "../../hooks/useNotes";
 import { persistedNoteTitle } from "../../utils/text";
@@ -26,18 +27,32 @@ import { EditorHeader } from "./sub-components/EditorHeader";
 import { EditorToolbar } from "./sub-components/EditorToolbar";
 import { ConflictNotice, DraftNotice } from "./sub-components/EditorNotices";
 import { EditorFooter } from "./sub-components/EditorFooter";
+import { referenceListChange } from "../../utils/noteReferences";
+import type { CitationStyle } from "../../utils/citation";
 import { LinkDialog } from "./sub-components/LinkDialog";
 import EditorContent from "./sub-components/EditorContent";
+import { useEvidenceForm } from "../evidence/useEvidenceForm";
+import { EvidenceUses } from "../evidence/EvidenceUses";
+import { MenuItem, MenuSeparator } from "../ui/Menu";
 import { useUnsavedForm } from "../../lib/unsavedText";
-import { LinkedPapers } from "./sub-components/LinkedPapers";
+import { LinkedRecords } from "./sub-components/LinkedRecords";
 import { jumpToLine } from "./sub-components/SectionLinks";
 import { NoteReadView } from "./sub-components/NoteReadView";
 
 interface MarkdownEditorProps {
-  readonly onBackToList?: () => void;
+  readonly onClose?: () => void;
+  readonly beside?: boolean;
+  /** Put the cursor in the text as soon as there is an editor. */
+  readonly cursorInText?: boolean;
+  /** How the offline copy stands, when there is one. */
+  readonly offline?: ReactNode;
+  /** Items about the note itself, for More. */
+  readonly menu?: ReactNode;
+  /** Shown above the text. */
+  readonly notices?: ReactNode;
 }
 
-export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
+export function MarkdownEditor({ onClose, beside, cursorInText, offline, menu, notices }: MarkdownEditorProps) {
   const editorViewRef = useRef<EditorView | null>(null);
   const pendingClips = useRef<Array<{ noteId: string; paperId: string; clip: string }>>([]);
   const previewRef = useRef<HTMLDivElement>(null);
@@ -96,7 +111,7 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
   const isWaiting = useIsNoteWaiting(selectedNote?.id);
   const displayedSaveState: DisplaySaveState = clash ? "conflict" : isOverLimit ? "too-long" : isWaiting ? "waiting" : saveState === "error" ? "error" : isDirty ? "pending" : saveState;
 
-  useUnsavedForm(isDirty && !clash ? { label: "note", save: async () => saveNoteRef.current(), autosaves: true } : null);
+  useUnsavedForm(isDirty && !clash ? { label: "note", save: async () => { await saveNoteRef.current(); return true; }, autosaves: true } : null);
 
   // Auto-save on a note-id key, not selectedNote object identity. Skips clean
   // drafts; the unmount flush below covers in-app note switches (the view
@@ -135,6 +150,25 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
     pendingClips.current = pendingClips.current.filter((entry) => entry.noteId !== note.id || entry.paperId !== paperId);
     const removed = await setPaperLinked(note.id, paperId, false);
     if (removed) toast.success("Paper link removed. The note’s text is unchanged.");
+  };
+
+  const { ask, form: evidenceForm } = useEvidenceForm();
+  const useAsEvidence = () => {
+    const view = editorViewRef.current;
+    if (!selectedNote) return;
+    const quote = view?.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to).trim();
+    ask({ source: { kind: "note", id: selectedNote.id }, ...(quote && { quote }) });
+  };
+
+  const addReferences = (style: CitationStyle) => {
+    const view = editorViewRef.current;
+    const linked = selectedNote?.linked_entity_ids ?? [];
+    const cited = useAppStore.getState().papers.filter((paper) => linked.includes(paper.id));
+    if (!view || cited.length === 0) {
+      toast.info("Cite a paper first. The list is made from the papers linked to this note.");
+      return;
+    }
+    view.dispatch({ changes: referenceListChange(view.state.doc.toString(), cited, style), userEvent: "input" });
   };
 
   // Scoped to the editor: Ctrl/Cmd+S saves immediately instead of the
@@ -176,13 +210,10 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
 
   const readReceipt = reader.receipt;
   return (
-    <div className="flex h-full min-h-0 flex-col bg-bg-base" onKeyDown={handleEditorKeyDown}>
-       <EditorHeader title={title} setTitle={setTitle} saveState={displayedSaveState} onSaveNow={handleSaveNow} {...(onBackToList ? { onBackToList } : {})} />
-      <TopicReturn view="notes" itemId={selectedNote.id} />
-      {pendingDraft && <DraftNotice savedAt={pendingDraft.savedAt} onRestore={restoreDraft} onDiscard={discardDraft} />}
-      {clash && <ConflictNotice theirs={clash.theirs as Note | null} onResolve={(choice) => void resolveConflict(choice)} />}
-
+    // Scrolls only when the text would be left with less room than it can be written in.
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-bg-surface" onKeyDown={handleEditorKeyDown}>
       <EditorToolbar
+        record={title || "Untitled"}
         applyFormatting={applyFormatting}
         handleCopyMarkdown={handleCopyMarkdown}
         handleCopyRichText={handleCopyRichText}
@@ -197,35 +228,49 @@ export function MarkdownEditor({ onBackToList }: MarkdownEditorProps) {
         setViewMode={setViewMode}
         previewRef={previewRef}
         onJump={(line) => jumpToLine(previewRef.current, editorViewRef.current, line)}
+        onAddReferences={addReferences}
+        onClose={onClose}
+        beside={beside}
+        menu={<><MenuItem onSelect={useAsEvidence}>Use as evidence</MenuItem><MenuSeparator />{menu}</>}
         {...(userId && selectedNote.user_id === userId ? { onRead: (opener: HTMLButtonElement) => reader.open({
           ownerId: userId, noteId: selectedNote.id, markdown: editorViewRef.current?.state.doc.toString() ?? content,
           title, dirty: isDirty, opener,
         }) } : {})}
       />
+      <EditorHeader title={title} setTitle={setTitle} saveState={displayedSaveState} onSaveNow={handleSaveNow} onEnter={() => editorViewRef.current?.focus()} beside={beside === true} />
+      <TopicReturn view="notes" itemId={selectedNote.id} />
+      {notices}
+      {pendingDraft && <DraftNotice savedAt={pendingDraft.savedAt} onRestore={restoreDraft} onDiscard={discardDraft} />}
+      {clash && <ConflictNotice theirs={clash.theirs as Note | null} onResolve={(choice) => void resolveConflict(choice)} />}
 
-       <div className="border-b border-border-subtle bg-bg-surface px-4 py-3 sm:px-6 sm:py-4">
-        <TopicSelector entityId={selectedNote.id} entityType="note" />
-        <LinkedPapers ids={selectedNote.linked_entity_ids} onRemove={(id) => void removePaperLink(id)} />
-      </div>
+      <EditorContent
+        noteId={selectedNote.id}
+        content={content}
+        setContent={setContent}
+        debouncedContent={debouncedContent}
+        refreshPreview={setDebouncedContent}
+        viewMode={viewMode}
+        effectiveTheme={effectiveTheme}
+        editorViewRef={editorViewRef}
+        previewRef={previewRef}
+        applyFormatting={applyFormatting}
+        openLinkDialog={openLinkDialog}
+        setCitationPickerOpen={setCitationPickerOpen}
+        setViewMode={setViewMode}
+        toggleZenMode={toggleZenMode}
+        cursorInText={cursorInText}
+      />
 
-       <EditorContent
-          noteId={selectedNote.id}
-          content={content}
-          setContent={setContent}
-          debouncedContent={debouncedContent}
-          refreshPreview={setDebouncedContent}
-          viewMode={viewMode}
-          effectiveTheme={effectiveTheme}
-          editorViewRef={editorViewRef}
-          previewRef={previewRef}
-          applyFormatting={applyFormatting}
-          openLinkDialog={openLinkDialog}
-          setCitationPickerOpen={setCitationPickerOpen}
-          setViewMode={setViewMode}
-          toggleZenMode={toggleZenMode}
-       />
+      <EditorFooter wordCount={wordCount} readingTime={readingTime} characterCount={content.length}>
+        <Section title="Topics">
+          <TopicSelector entityId={selectedNote.id} entityType="note" />
+        </Section>
+        <EvidenceUses source={{ kind: "note", id: selectedNote.id }} ask={ask} />
+        <LinkedRecords noteId={selectedNote.id} ids={selectedNote.linked_entity_ids} onRemove={(id) => void removePaperLink(id)} />
+        {offline && <p className="text-caption text-text-secondary">Offline: {offline}</p>}
+      </EditorFooter>
 
-      <EditorFooter wordCount={wordCount} readingTime={readingTime} characterCount={content.length} />
+      {evidenceForm}
 
       {readReceipt && readReceipt.ownerId === userId && readReceipt.noteId === selectedNote.id && selectedNote.user_id === userId && (
         <NoteReadView receipt={readReceipt}

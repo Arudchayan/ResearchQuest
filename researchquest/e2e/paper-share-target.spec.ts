@@ -18,17 +18,17 @@ test("Android-shaped share survives sign-in without lookup or save and is consum
   await expect(page).toHaveURL(/\/papers$/);
   await page.getByLabel(/^Email$/).fill(email!);
   await page.getByLabel(/^Password$/).fill(password!);
-  await page.getByRole("button", { name: /^Sign In$/i }).click();
-  const dialog = page.getByRole("dialog", { name: "Add New Paper" });
-  await expect(dialog.getByLabel(/Enter DOI/)).toHaveValue("10.48550/arxiv.1706.03762");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add paper" });
+  await expect(dialog.getByLabel("DOI or arXiv link")).toHaveValue("10.48550/arxiv.1706.03762");
   await expect(page).toHaveURL(/\/papers$/);
-  await dialog.getByRole("button", { name: "Close", exact: true }).click();
-  await page.getByRole("button", { name: /^Add Paper$/ }).first().click();
-  await expect(dialog.getByLabel(/Enter DOI/)).toHaveValue("");
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("button", { name: "Add paper", exact: true }).first().click();
+  await expect(dialog.getByLabel("DOI or arXiv link")).toHaveValue("");
   await expect.poll(() => mutations).toEqual([]);
 
   await page.goto("/add-paper?url=https%3A%2F%2Fdoi.org%2F10.1000%2Fxyz&title=T");
-  await expect(dialog.getByLabel(/Enter DOI/)).toHaveValue("10.1000/xyz");
+  await expect(dialog.getByLabel("DOI or arXiv link")).toHaveValue("10.1000/xyz");
   await expect(page).toHaveURL(/\/papers$/);
   await page.goto("/add-paper?url=https%3A%2F%2Farxiv.org%2Fabs%2F1706.03762&title=Sample");
   await expect(dialog.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("Sample");

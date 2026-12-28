@@ -28,7 +28,7 @@ test("Feeds pages older leads, reconciles realtime counts, and undoes a promotio
   await enableDemoMode(context);
   await startWithEmptyInbox(context);
   await gotoDemoView(page, "/tasks");
-  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
   const oldest = "Oldest demo lead";
   await insertLeads(page, [oldest, ...Array.from({ length: 100 }, (_, index) => `Lead ${index + 1}`)]);
   const library = page.getByRole("button", { name: "Library", exact: true });
@@ -63,7 +63,7 @@ test("Feeds restores an archived lead to New and explains a backwards date range
   await enableDemoMode(context);
   await startWithEmptyInbox(context);
   await gotoDemoView(page, "/tasks");
-  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
   await insertLeads(page, ["Restorable lead", "Other lead"]);
   const library = page.getByRole("button", { name: "Library", exact: true });
   if (await library.isVisible()) await library.click();
@@ -93,7 +93,7 @@ test("Feeds searches past the first page, counts each status and undoes an archi
   await enableDemoMode(context);
   await startWithEmptyInbox(context);
   await gotoDemoView(page, "/tasks");
-  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
   const oldest = "Needle 100% (a_b)* lead";
   await insertLeads(page, [oldest, ...Array.from({ length: 100 }, (_, index) => `Lead ${index + 1}`)]);
   const library = page.getByRole("button", { name: "Library", exact: true });
@@ -140,7 +140,7 @@ test("Feeds returns to the same lead after opening its saved result from the sec
   await enableDemoMode(context);
   await startWithEmptyInbox(context);
   await gotoDemoView(page, "/tasks");
-  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
   const oldest = "Second page lead";
   await insertLeads(page, [oldest, ...Array.from({ length: 100 }, (_, index) => `Lead ${index + 1}`)]);
   const library = page.getByRole("button", { name: "Library", exact: true });
@@ -154,6 +154,8 @@ test("Feeds returns to the same lead after opening its saved result from the sec
   await page.getByRole("dialog").getByRole("button", { name: "Link existing Paper" }).click();
   await inbox.getByRole("link", { name: `Open saved Paper for ${oldest}` }).click();
   await expect(page).toHaveURL(/\/papers\//);
+  // Until the paper is on screen the inbox is still there, and going back leaves nothing to restore.
+  await expect(inbox).toBeHidden();
   await page.goBack();
   await expect(inbox.getByRole("article", { name: oldest })).toBeFocused();
   await expect(inbox.getByRole("article", { name: oldest })).toBeInViewport();
@@ -177,7 +179,7 @@ test(`Feeds links a later exact ${source} and Undo keeps both papers`, async ({ 
   await enableDemoMode(context);
   await startWithEmptyInbox(context);
   await gotoDemoView(page, "/tasks");
-  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
   const title = "Lead with a shared URL";
   const modulePath = "/src/lib/demoSupabase.ts";
   await page.evaluate(async ({ modulePath, title, source }) => {
@@ -251,7 +253,7 @@ test("Feeds expands a long summary from the keyboard and collapses it in place",
   await enableDemoMode(context);
   await startWithEmptyInbox(context);
   await gotoDemoView(page, "/tasks");
-  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
   const paragraphs = [
     "First paragraph: the abstract opens with the motivation for the study and the setting it addresses.",
     "Second paragraph: the method section describes the corpus, the annotation protocol and the evaluation splits used in the experiments.",

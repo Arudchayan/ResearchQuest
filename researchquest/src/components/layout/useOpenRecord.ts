@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { selectLibraryItem } from "../../lib/libraryQueries";
+import { askBeforeLeaving } from "../../lib/unsavedText";
 import { navigateToView, pathForView } from "../../lib/softNavigation";
 import { resolveViewedEntity } from "../../lib/viewedEntity";
 import { useAppStore } from "../../store/appStore";
@@ -55,11 +56,13 @@ export function useOpenRecord(userId: string | undefined, fromEntityId: string |
         return;
       }
       setAttempt(null);
-      const state = useAppStore.getState();
-      if (type === "note") state.setSelectedNote(data as Note);
-      else if (type === "paper") state.setSelectedPaper(data as Paper);
-      else state.setSelectedIdea(data as Idea);
-      navigateToView(`${type}s`, pathForView(`${type}s`, id));
+      askBeforeLeaving(() => {
+        const state = useAppStore.getState();
+        if (type === "note") state.setSelectedNote(data as Note);
+        else if (type === "paper") state.setSelectedPaper(data as Paper);
+        else state.setSelectedIdea(data as Idea);
+        navigateToView(`${type}s`, pathForView(`${type}s`, id));
+      });
     } catch (error) {
       if (superseded()) return;
       logger.error(`Error opening related ${type}:`, error);

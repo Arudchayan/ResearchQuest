@@ -5,6 +5,7 @@ import {
   __setReloadPageForTests,
   guardImport,
   isChunkLoadFailure,
+  lazyOptional,
   lazyWithReload,
 } from "@/lib/lazyWithReload";
 
@@ -147,5 +148,36 @@ describe("lazyWithReload", () => {
     expect(Comp).toBeDefined();
     // React.lazy components carry the internal $$typeof marker.
     expect((Comp as unknown as { $$typeof: symbol }).$$typeof).toBeDefined();
+  });
+});
+
+describe("lazyOptional", () => {
+  // React keeps the loader on the element type; calling it is what rendering does.
+  const load = (part: unknown) => {
+    const { _init, _payload } = part as { _init: (payload: unknown) => unknown; _payload: unknown };
+    try { return _init(_payload); } catch (thrown) { return thrown; }
+  };
+
+  it("asks again quietly, and gives the part up without an error", async () => {
+    vi.useFakeTimers();
+    const reload = vi.fn();
+    const restore = __setReloadPageForTests(reload);
+    const importer = vi.fn().mockRejectedValue(CHUNK_ERROR);
+    const part = lazyOptional(importer);
+    await expect(Promise.all([load(part), vi.advanceTimersByTimeAsync(120_000)])).resolves.toBeDefined();
+    expect(importer).toHaveBeenCalledTimes(4);
+    expect((load(part) as () => unknown)()).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+    restore();
+    vi.useRealTimers();
+  });
+
+  it("shows the part once it arrives", async () => {
+    vi.useFakeTimers();
+    const Part = () => null;
+    const part = lazyOptional(vi.fn().mockRejectedValueOnce(CHUNK_ERROR).mockResolvedValue({ default: Part }));
+    await Promise.all([load(part), vi.advanceTimersByTimeAsync(5_000)]);
+    expect(load(part)).toBe(Part);
+    vi.useRealTimers();
   });
 });

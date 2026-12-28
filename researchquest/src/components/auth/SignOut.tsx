@@ -1,20 +1,30 @@
 import { useEffect, useRef, useState } from "react";
+import { useIdeas } from "../../hooks/useIdeas";
 import { useNotes } from "../../hooks/useNotes";
+import { usePapers } from "../../hooks/usePapers";
 import { useTasks } from "../../hooks/useTasks";
+import { dropEntry, keepEntry, keptEntries } from "../../lib/keptEntry";
+import { saveForms, todayDraftKey, unsavedForms } from "../../lib/unsavedText";
 import { isHeldBack, resumeKeptEdits, retrySaves, saveRow, unsettledCount } from "../../lib/rowSaves";
-import { IDEAS, NOTES, ROW_TABLES } from "../../lib/rowTables";
+import { IDEAS, NOTES, PAPERS, ROW_TABLES } from "../../lib/rowTables";
 import { signOutOfWorkspace } from "../../lib/signOut";
-import { todayDraftKey, unsavedForms } from "../../lib/unsavedText";
 import { clearComposeDraft, clearNoteDraft, readComposeDraft, readNoteDrafts } from "../../utils/noteDraft";
 import { persistedNoteTitle } from "../../utils/text";
-import { dropIdeaEdit, ideaColumns, ideaEditKey, unsavedIdeaEdits } from "../ideas/ideaEditGuard";
+import { EMPTY_PAPER, manualPaper } from "../entities/AddPaperTabs/manualPaper";
+import { EMPTY_EVIDENCE } from "../evidence/keptEvidence";
+import { storeEvidence } from "../evidence/storeEvidence";
+import { dropPaperEdit, keptPaperEdits, paperUpdates } from "../papers/paperEdit";
+import { dropIdeaEdit, EMPTY_IDEA, ideaColumns, keptIdeaEdits } from "../ideas/ideaEdit";
 import { loadLearningDraft, saveLearningDraft } from "../tasks/learningHandoff";
+import { useAppStore } from "../../store/appStore";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 
 interface Unsaved { label: string; save: () => Promise<unknown> }
 
 const named = (kind: string, title: string) => `${kind} “${title.trim() || "Untitled"}”`;
+/** The list holds only the most recent ideas, so it can lack the one this is for. */
+const evidenceFor = (title: string | undefined) => (title === undefined ? "evidence for an older idea" : named("evidence for", title));
 
 /**
  * Everything this account typed on this device that is not stored. An edit that
@@ -23,6 +33,8 @@ const named = (kind: string, title: string) => `${kind} “${title.trim() || "Un
 function useUnsaved(userId: string) {
   const { createNote } = useNotes(userId);
   const { createTask } = useTasks(userId);
+  const { createIdea, updateIdea } = useIdeas(userId);
+  const { createPaper } = usePapers(userId);
 
   return (): Unsaved[] => {
     const drafts = readNoteDrafts(userId).map(([noteId, { title, content, base, token }]) => ({
@@ -52,11 +64,42 @@ function useUnsaved(userId: string) {
           }
         },
       }] : []),
-      ...unsavedIdeaEdits(userId).map(([ideaId, { edit, base }]) => ({
+      ...keptIdeaEdits(userId).map(([ideaId, { edit, base }]) => ({
         label: named("idea", edit.title),
         save: async () => {
           const { status } = await saveRow(IDEAS, { id: ideaId, userId, changes: ideaColumns(edit), base: ideaColumns(base) });
-          if (status === "saved" || isHeldBack("ideas", ideaId)) dropIdeaEdit(ideaEditKey(userId, ideaId));
+          if (status === "saved" || isHeldBack("ideas", ideaId)) dropIdeaEdit(userId, ideaId);
+        },
+      })),
+      ...keptPaperEdits(userId).map((edit) => ({
+        label: named("paper", edit.opened.title),
+        save: async () => {
+          const { id } = edit.opened;
+          const { updates, errors } = paperUpdates(edit);
+          if (Object.values(errors).some(Boolean)) return;
+          const { status } = await saveRow(PAPERS, { id, userId, changes: updates, base: edit.opened });
+          if (status === "saved" || isHeldBack("papers", id)) dropPaperEdit(userId, id);
+        },
+      })),
+      ...keptEntries(userId, "idea", EMPTY_IDEA).map((kept) => ({
+        label: named("new idea", kept.entry.title),
+        save: async () => { if (kept.entry.title.trim() && await createIdea(kept.entry)) dropEntry(kept); },
+      })),
+      ...keptEntries(userId, "paper", EMPTY_PAPER).map((kept) => ({
+        label: named("new paper", kept.entry.title),
+        save: async () => {
+          const { paper } = manualPaper(kept.entry);
+          if (paper && await createPaper(paper)) dropEntry(kept);
+        },
+      })),
+      ...keptEntries(userId, "evidence", EMPTY_EVIDENCE).map(({ key, entry: evidence }) => ({
+        label: evidenceFor(evidence.newTitle ?? useAppStore.getState().ideas.find(({ id }) => id === evidence.ideaId)?.title),
+        save: async () => {
+          const stored = await storeEvidence(evidence, { createIdea, updateIdea });
+          if (!stored) return;
+          // The idea exists now, so what is missing from it is still to be stored there.
+          if (!stored.whole) keepEntry(userId, "evidence", { ...evidence, newTitle: null, ideaId: stored.ideaId, typedOver: null });
+          dropEntry({ key });
         },
       })),
       ...(today?.trim() ? [{
@@ -91,12 +134,7 @@ export function SignOut({ userId, onStay, onCloseAutoFocus }: {
 
   const saveThenLeave = async (items: Unsaved[], failed: boolean) => {
     setBusy(true);
-    for (const { save } of items) await save();
-    // A form that was saved closes or empties with its next render.
-    const isOpen = () => unsavedForms().some(({ autosaves }) => failed || autosaves);
-    for (let tries = 0; items.length > 0 && isOpen() && tries < 10; tries += 1) {
-      await new Promise((resolve) => { setTimeout(resolve, 50); });
-    }
+    if (items.length > 0) await saveForms(items, () => unsavedForms().filter(({ autosaves }) => failed || autosaves).length);
     const left = findUnsaved();
     if (left.length === 0) return signOutOfWorkspace(userId);
     setBusy(false);

@@ -8,7 +8,7 @@ type IdeaRow = {
   success_criteria: string | null;
   next_review_date: string | null;
   archived_at: string | null;
-  evidence_annotations: Record<string, { stance?: string; rationale?: string }>;
+  evidence_annotations: Record<string, { stance?: string; rationale?: string; locator?: string; quote?: string }>;
   stage_history: { from: string; to: string; reason?: string }[];
   linked_note_ids: string[];
 };
@@ -90,5 +90,23 @@ describe("demo save_idea_with_links research details", () => {
     const unlinked = await save({ p_idea_id: created.id, p_linked_note_ids: [] });
     expect(unlinked.evidence_annotations).toEqual({});
     expect(unlinked.archived_at).toBe("2026-03-05T10:00:00.000Z");
+  });
+
+  // The same cases as ideaEvidencePlaceQuote.test.ts runs on PostgreSQL.
+  it("keeps the place and quotation of evidence as the database does", async () => {
+    const create = (annotations: object) => save({
+      p_linked_note_ids: ["note-0001"], p_linked_paper_ids: ["paper-0009"], p_details: { evidence_annotations: annotations },
+    });
+    const bounded = await create({
+      "paper-0009": { stance: "supports", locator: " p. 4\n", quote: `\n${"q".repeat(2100)}`, colour: "red" },
+      "note-0001": { stance: "maybe", locator: " ", quote: "\n" },
+    });
+    expect(bounded.evidence_annotations).toEqual({ "paper-0009": { stance: "supports", locator: "p. 4", quote: "q".repeat(2000) } });
+
+    const sparse = await create({ "note-0001": { quote: "Only a quotation" }, "paper-0009": { locator: "x".repeat(101) } });
+    const expected = { "note-0001": { quote: "Only a quotation" }, "paper-0009": { locator: "x".repeat(100) } };
+    expect(sparse.evidence_annotations).toEqual(expected);
+    const renamed = await save({ p_idea_id: sparse.id, p_title: "Renamed", p_linked_note_ids: null, p_linked_paper_ids: null });
+    expect(renamed.evidence_annotations).toEqual(expected);
   });
 });

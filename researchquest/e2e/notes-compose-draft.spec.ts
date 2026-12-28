@@ -5,7 +5,7 @@ test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
 });
 
-const cards = (page: Page) => page.locator("[data-note-card]");
+const cards = (page: Page) => page.locator("[data-row-key]");
 
 test("canceling a blank compose stores nothing, and submitting creates one resolvable note", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
@@ -13,7 +13,7 @@ test("canceling a blank compose stores nothing, and submitting creates one resol
   await expect(cards(page).first()).toBeVisible();
   const before = await cards(page).count();
 
-  await page.getByRole("button", { name: "Create new note" }).click();
+  await page.getByRole("button", { name: "New note", exact: true }).click();
   const draft = page.getByRole("form", { name: "New note draft" });
   await expect(draft).toBeVisible();
   // Nothing was written yet, and an empty draft cannot be created.
@@ -28,7 +28,7 @@ test("canceling a blank compose stores nothing, and submitting creates one resol
   await expect(cards(page).first()).toBeVisible();
   await expect(cards(page)).toHaveCount(before);
 
-  await page.getByRole("button", { name: "Create new note" }).click();
+  await page.getByRole("button", { name: "New note", exact: true }).click();
   await page.getByRole("textbox", { name: "Title" }).fill("Compose draft note");
   await page.getByRole("textbox", { name: "Content (Markdown)" }).fill("Body from compose");
   await page.getByRole("button", { name: "Create note", exact: true }).click();
@@ -46,7 +46,7 @@ test("canceling a blank compose stores nothing, and submitting creates one resol
 test("a written draft asks before it is discarded", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   await gotoDemoView(page, "/notes");
-  await page.getByRole("button", { name: "Create new note" }).click();
+  await page.getByRole("button", { name: "New note", exact: true }).click();
   await page.getByRole("textbox", { name: "Content (Markdown)" }).fill("Unsaved thoughts");
   await page.getByRole("button", { name: "Cancel" }).click();
   const dialog = page.getByRole("alertdialog");
@@ -60,7 +60,7 @@ test("a written draft asks before it is discarded", async ({ page }) => {
 
 const startTypedDraft = async (page: Page) => {
   await gotoDemoView(page, "/notes");
-  await page.getByRole("button", { name: "Create new note" }).click();
+  await page.getByRole("button", { name: "New note", exact: true }).click();
   await page.getByRole("textbox", { name: "Title" }).fill("Unfinished thought");
   await page.getByRole("textbox", { name: "Content (Markdown)" }).fill("Do not lose this");
 };
@@ -90,6 +90,6 @@ test("an edited draft survives a reload and is offered back, until discarded", a
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Discard draft" }).click();
   await page.reload();
-  await expect(page.locator("[data-note-card]").first()).toBeVisible();
+  await expect(page.locator("[data-row-key]").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Resume draft" })).toHaveCount(0);
 });

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } fr
 import { useUnsavedForm } from "../../lib/unsavedText";
 import { Button } from "../ui/button";
 import { isDemoMode } from "../../lib/supabase";
-import { compareDemoProjectText } from "../../lib/demoSupabase";
+import { compareText } from "../../utils/sort";
 import {
   canEditResearchProjects, createProjectMilestone, createResearchProject, deleteProjectMilestone,
   deleteResearchProject, readProjectMilestones, readResearchProjects, restoreProjectMilestone,
@@ -526,7 +526,7 @@ function ProjectList({ owner }: { owner: string }) {
         update((data) => ({
           ...data,
           rows: data.rows.map((item) => item.id === project.id ? { ...item, name: draft.trim() } : item)
-            .sort((a, b) => compareDemoProjectText(a.name, b.name) || compareDemoProjectText(a.id, b.id)),
+            .sort((a, b) => compareText(a.name, b.name) || compareText(a.id, b.id)),
         }));
       }}
       deleting={isDeleting} onDelete={() => { void handleDeleteWithUndo(project); }}

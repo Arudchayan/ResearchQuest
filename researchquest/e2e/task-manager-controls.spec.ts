@@ -8,13 +8,13 @@ test.beforeEach(async ({ context, page }) => {
   await gotoDemoView(page, "/tasks");
 });
 
-const newTask = (page: Page) => page.getByRole("button", { name: "New Task", exact: true }).first();
+const newTask = (page: Page) => page.getByRole("button", { name: "New task", exact: true }).first();
 const card = (page: Page, title: string) =>
   page.locator("[data-task-id]").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
 
 async function createTask(page: Page, title: string) {
   await newTask(page).click();
-  const dialog = page.getByRole("dialog", { name: "New Task" });
+  const dialog = page.getByRole("dialog", { name: "New task" });
   await dialog.getByRole("textbox", { name: "Title", exact: true }).fill(title);
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await expect(dialog).toBeHidden();
@@ -22,7 +22,7 @@ async function createTask(page: Page, title: string) {
 
 test("save and add another keeps the composer open for the next task", async ({ page }) => {
   await newTask(page).click();
-  const dialog = page.getByRole("dialog", { name: "New Task" });
+  const dialog = page.getByRole("dialog", { name: "New task" });
   const title = dialog.getByRole("textbox", { name: "Title", exact: true });
   for (const name of ["Batch one", "Batch two"]) {
     await title.fill(name);
@@ -43,7 +43,7 @@ test("a duplicate is unsaved until created, and its link opens it in another tab
 
   await more.click();
   await page.getByRole("menuitem", { name: "Duplicate" }).click();
-  const dialog = page.getByRole("dialog", { name: "Duplicate Task" });
+  const dialog = page.getByRole("dialog", { name: "Duplicate task" });
   await expect(dialog.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("Link fixture");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();

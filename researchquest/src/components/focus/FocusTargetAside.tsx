@@ -99,7 +99,7 @@ export function FocusTargetAside({
             value={freeformDraft}
             onChange={(event) => onFreeformDraftChange(event.target.value)}
             placeholder="Or type what you are working on…"
-            className="min-h-11 min-w-0 flex-1 rounded-sm border border-border-moderate bg-bg-base px-3 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            className="min-h-11 min-w-0 flex-1 rounded-sm border border-border-moderate bg-bg-surface px-3 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
           />
           <Button type="submit" size="sm" disabled={!freeformDraft.trim()}>
             Use
@@ -286,13 +286,13 @@ export function FocusTargetAside({
           type="button"
           variant="ghost"
           onClick={() => togglePanel("suggestions")}
-          className="h-auto min-h-11 w-full justify-between rounded-sm p-4 text-small font-semibold text-text-secondary sm:p-5"
+          className="h-auto min-h-11 w-full justify-between whitespace-normal rounded-sm p-4 text-left text-small font-semibold text-text-secondary sm:p-5"
           aria-expanded={!collapsedPanels.suggestions}
           aria-controls="focus-suggestions"
         >
-          <span className="inline-flex items-center gap-2">
+          <span className="inline-flex min-w-0 items-center gap-2">
             <Sparkles
-              className="h-4 w-4 text-text-tertiary"
+              className="h-4 w-4 shrink-0 text-text-tertiary"
               aria-hidden="true"
             />
             Suggested moves

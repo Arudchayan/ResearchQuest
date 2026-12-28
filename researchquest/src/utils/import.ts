@@ -2,8 +2,7 @@ import { PROJECT_BACKUP_APP, readProjectBackupFile, splitProjectPair, type Resea
 import { taskChecklistAvailable } from "../lib/taskChecklistAvailability";
 import { validTaskSubtasks } from "./taskSubtasks";
 import { isDemoMode, supabase } from "../lib/supabase";
-import { DEMO_USER_ID } from "../lib/demoData";
-import { restoreDemoProjectBackupPair } from "../lib/demoSupabase";
+import { demo, DEMO_USER_ID } from "../lib/demo";
 import { toOwnedBackupGoal, validBackupGoals } from "./backupGoal";
 import { restoreBackupGoals } from "./restoreBackupGoals";
 import { isBackupQuest } from "./backupQuest";
@@ -254,7 +253,7 @@ export async function importBackup(
     if (projectPair && projectPair.researchProjects.length + projectPair.researchMilestones.length > 0) {
       if (userId === DEMO_USER_ID && isDemoMode) {
         try {
-          const receipt = restoreDemoProjectBackupPair(projectPair);
+          const receipt = demo().restoreDemoProjectBackupPair(projectPair);
           imported += receipt.imported;
           skipped += receipt.skipped;
         } catch {

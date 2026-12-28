@@ -26,7 +26,6 @@ async function downloadBrief(page: Page) {
 test("a narrow topic brief downloads exactly the opt-in preview and restores keyboard focus", async ({ context, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
   await gotoDemoView(page, "/topics/topic-repro");
   const { dialog, trigger } = await openBrief(page, true);
   await expect(dialog.getByRole("heading", { name: "Export topic brief" })).toBeFocused();
@@ -61,7 +60,6 @@ test("a narrow topic brief downloads exactly the opt-in preview and restores key
 test("a delayed previous topic or current read failure cannot populate a brief", async ({ context, page }) => {
   await page.setViewportSize({ width: 1280, height: 840 });
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
   await context.route("**/src/lib/demoSupabase.ts", async (route) => {
     const response = await route.fetch();
     await route.fulfill({

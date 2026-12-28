@@ -20,12 +20,7 @@ export function highlightMatch(text: string, query: string | string[]): ReactNod
   // split() puts the captured matches at the odd positions.
   return parts.map((part, index) =>
     index % 2 ? (
-      <mark
-        key={`highlight-${index}`}
-        className="rounded-sm bg-primary-50 px-0.5 py-0.5 text-text-primary"
-      >
-        {part}
-      </mark>
+      <mark key={`highlight-${index}`}>{part}</mark>
     ) : (
       <Fragment key={`text-${index}`}>{part}</Fragment>
     ),

@@ -27,7 +27,6 @@ WITH probe (migration, kind, object, detail) AS (VALUES
   ('1796914600_topic_kind_memo_pins.sql', 'column', 'topics', 'kind'),
   ('1796914920_feed_triage_fields.sql', 'column', 'feed_items', 'triage_note'),
   ('1796914960_paper_locators_position_links.sql', 'column', 'papers', 'citation_key'),
-  ('1796915200_idea_evidence_place_quote.sql', 'function', 'save_idea_with_links', '''locator'''),
   ('1796915300_realtime_delete_owner_notes.sql', 'replica identity', 'notes', 'notes_id_user_id_key'),
   ('1796915301_realtime_delete_owner_papers.sql', 'replica identity', 'papers', 'papers_id_user_id_key'),
   ('1796915302_realtime_delete_owner_ideas.sql', 'replica identity', 'ideas', 'ideas_id_user_id_key'),
@@ -35,7 +34,8 @@ WITH probe (migration, kind, object, detail) AS (VALUES
   ('1796915304_realtime_delete_owner_feed_items.sql', 'replica identity', 'feed_items', 'feed_items_id_user_id_key'),
   ('1796915400_shared_request_limits.sql', 'function', 'consume_request_limit', ''),
   ('1796915500_clear_without_table_locks.sql', 'function', 'research_clear_if_current', 'pg_try_advisory_xact_lock'),
-  ('1796915600_pin_definer_search_path.sql', 'search_path', 'evaluate_user_streaks', 'search_path=public')
+  ('1796915600_pin_definer_search_path.sql', 'search_path', 'evaluate_user_streaks', 'search_path=public'),
+  ('1796915700_idea_evidence_place_quote.sql', 'function', 'save_idea_with_links', '''locator''')
 )
 SELECT migration, CASE kind
   WHEN 'column' THEN EXISTS (

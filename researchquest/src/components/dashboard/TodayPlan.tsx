@@ -20,7 +20,6 @@ import { useLocalDayKey } from "../../hooks/useLocalDayKey";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { ListSkeleton } from "../ui/Skeleton";
-import { OnboardingGuide } from "../layout/OnboardingGuide";
 import { todayDraftKey } from "../../lib/unsavedText";
 import { storeText } from "../../lib/signedOut";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
@@ -243,14 +242,11 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
   return (
     <section aria-labelledby="today-heading">
       <Card className="p-5">
-        <span className="font-mono text-caption text-text-tertiary">
-          01 · TODAY
-        </span>
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border-subtle pb-2">
           <h2
             id="today-heading"
             tabIndex={-1}
-            className="font-serif text-body-lg font-bold text-text-primary"
+            className="text-row font-semibold text-text-primary"
           >
             Today
           </h2>
@@ -261,10 +257,6 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
 
         <SyncErrorNotice error={tasksSyncError} className="mb-4" />
 
-        <div className="mb-4 empty:hidden">
-          <OnboardingGuide variant="contextual" view="dashboard" placement="inline" />
-        </div>
-
         <form onSubmit={handleAdd} className="mb-2 flex flex-wrap gap-x-2">
           <label htmlFor="today-add-title" className="sr-only">
             Add what you will do today
@@ -274,7 +266,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
             value={draft}
             onChange={(event) => updateDraft(event.target.value)}
             placeholder="Gym, CS homework, read a paper…"
-            className="min-h-11 min-w-0 flex-1 rounded-sm border border-border-moderate bg-bg-base px-3 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+            className="min-h-11 min-w-0 flex-1 rounded-sm border border-border-moderate bg-bg-surface px-3 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
           />
           <Button type="submit" disabled={submitting || !draft.trim()}>
             <Plus className="h-4 w-4" aria-hidden="true" />
@@ -373,7 +365,7 @@ export function TodayPlan({ tasksLoading }: { tasksLoading: boolean }) {
                     size="sm"
                     onClick={() => handleStartFocus(task.id)}
                     aria-label={`Open in Focus: ${task.title}`}
-                    title="Open in Focus Studio. The timer starts when you press Start focus there."
+                    title="Open in Focus. The timer starts when you press Start focus there."
                     className="shrink-0"
                   >
                     <Target className="h-4 w-4" aria-hidden="true" />

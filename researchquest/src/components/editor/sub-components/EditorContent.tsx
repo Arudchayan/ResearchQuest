@@ -29,6 +29,7 @@ interface EditorContentProps {
   setCitationPickerOpen: (open: boolean) => void;
   setViewMode: (mode: ViewMode) => void;
   toggleZenMode: () => void;
+  cursorInText?: boolean | undefined;
 }
 
 export default function EditorContent({
@@ -46,6 +47,7 @@ export default function EditorContent({
   setCitationPickerOpen,
   setViewMode,
   toggleZenMode,
+  cursorInText,
 }: EditorContentProps) {
   const previewComponents = useMemo<Components>(() => ({
     ...sectionHeadings(noteId),
@@ -79,7 +81,7 @@ export default function EditorContent({
       // use, and lost on the next render's reconfigure.
       // At the top, clear of the phone's bottom navigation.
       search({ top: true }),
-      EditorView.contentAttributes.of({ "aria-label": "Note editor" }),
+      EditorView.contentAttributes.of({ "aria-label": "Note editor", "aria-describedby": "note-editor-tab" }),
       EditorView.lineWrapping,
       // Ahead of the built-in keys, which would otherwise take Mod-Shift-k
       // (delete line) and Mod-i.
@@ -103,20 +105,23 @@ export default function EditorContent({
   );
 
   return (
-    <div className={`flex min-h-0 flex-1 overflow-hidden ${viewMode === "split" ? "flex-col lg:flex-row" : "flex-col"}`}>
-      <div className={`${viewMode === "split" ? "lg:w-3/5" : "w-full"} ${viewMode === "preview" ? "hidden" : "block"} h-full min-h-0 bg-bg-surface`}>
-        <div className="h-full overflow-auto">
+    <div className={`flex min-h-[min(12rem,60dvh)] flex-1 overflow-hidden ${viewMode === "split" ? "flex-col lg:flex-row" : "flex-col"}`}>
+      <div className={`note-editor flex min-h-0 flex-col ${viewMode === "split" ? "flex-1 lg:basis-3/5" : "w-full flex-1"} ${viewMode === "preview" ? "hidden" : ""}`}>
+        <div className="peer min-h-0 flex-1 overflow-auto">
           <CodeMirror
             value={content}
             height="100%"
             theme={effectiveTheme === "dark" ? githubDark : githubLight}
             extensions={extensions}
             onChange={setContent}
-            className="h-full font-mono text-code"
-            onCreateEditor={(view: EditorView) => { editorViewRef.current = view; }}
+            className="h-full font-mono text-small"
+            onCreateEditor={(view: EditorView) => {
+              editorViewRef.current = view;
+              if (cursorInText) view.focus();
+            }}
             basicSetup={{
-              lineNumbers: true,
-              foldGutter: true,
+              lineNumbers: false,
+              foldGutter: false,
               highlightActiveLine: true,
               bracketMatching: true,
               closeBrackets: true,
@@ -125,13 +130,15 @@ export default function EditorContent({
             }}
           />
         </div>
+        {/* Read out with the editor, and shown while it has focus. */}
+        <p id="note-editor-tab" className="gutter sr-only py-1 text-caption text-text-secondary peer-focus-within:not-sr-only">
+          Tab indents. To leave the text, press Escape, then Tab.
+        </p>
       </div>
 
-      {viewMode === "split" && <div className="hidden lg:block w-px bg-border-subtle shrink-0" />}
-
-      <div className={`${viewMode === "split" ? "lg:w-2/5" : "w-full"} ${viewMode === "edit" ? "hidden" : "block"} h-full min-h-0 overflow-auto bg-bg-base p-4 sm:p-6`}>
-        <div ref={previewRef} onChange={toggleTask} className="prose prose-sm max-w-none dark:prose-invert">
-          <NoteMarkdown markdown={debouncedContent || "*Start typing to see preview...*"} components={previewComponents} />
+      <div className={`${viewMode === "split" ? "min-h-0 flex-1 border-border-subtle max-lg:border-t lg:basis-2/5 lg:border-l" : "min-h-0 w-full flex-1"} ${viewMode === "edit" ? "hidden" : "block"} gutter overflow-auto py-3`}>
+        <div ref={previewRef} onChange={toggleTask} className="prose mx-auto max-w-[68ch] wrap-break-word">
+          <NoteMarkdown markdown={debouncedContent || "*Nothing written yet.*"} components={previewComponents} />
         </div>
       </div>
     </div>

@@ -4,8 +4,8 @@
   "description": "Alpha research workspace for papers, notes, ideas, tasks, and focus sessions.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#FDFDFB",
-  "theme_color": "#FDFDFB",
+  "background_color": "#EFF2F1",
+  "theme_color": "#EFF2F1",
   "icons": [
     {
       "src": "/icon-192.png",
@@ -67,11 +67,11 @@
       "url": "/notes"
     },
     {
-      "name": "Research Library",
+      "name": "Papers",
       "url": "/papers"
     },
     {
-      "name": "Focus Studio",
+      "name": "Focus",
       "url": "/focus"
     }
   ]

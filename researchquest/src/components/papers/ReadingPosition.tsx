@@ -1,7 +1,9 @@
-import { useState } from "react";
-import type { Paper } from "../../types/database";
+import { useEffect, useRef, useState } from "react";
+
 import { useUnsavedForm } from "../../lib/unsavedText";
-import { parseReadingPosition } from "../../utils/paperFields";
+import type { Paper } from "../../types/database";
+import { parseReadingPosition, positionPercent } from "../../utils/paperFields";
+import { Input } from "../ui/input";
 
 /** Where the reader is, saved on leaving the field. Never changes the status. */
 export function ReadingPosition({
@@ -16,44 +18,56 @@ export function ReadingPosition({
   const [draft, setDraft] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
 
+  const sent = useRef<string | null>(null);
   const commit = async () => {
-    if (draft === null) return;
+    if (draft === null) return true;
     const position = parseReadingPosition(draft);
     setInvalid(position === undefined);
-    if (position === undefined) return;
-    if ((position ?? "") === saved || (await onUpdate(paper.id, { reading_position: position }))) {
-      setDraft(null);
-    }
+    if (position === undefined) return false;
+    // Closing the paper blurs the field and then removes it, which is one save, not two.
+    if (sent.current === draft) return true;
+    sent.current = draft;
+    const stored = (position ?? "") === saved || (await onUpdate(paper.id, { reading_position: position }));
+    if (stored) setDraft(null);
+    else sent.current = null;
+    return stored;
   };
+  // What cannot be read cannot be saved either, so that is asked about.
+  useUnsavedForm(draft === null ? null : {
+    label: `reading position “${draft}”`, save: commit, autosaves: parseReadingPosition(draft) !== undefined,
+  });
+  // The browser's Back takes the field away without a blur.
+  const latest = useRef(commit);
+  latest.current = commit;
+  useEffect(() => () => void latest.current(), []);
 
-  useUnsavedForm(draft !== null && draft !== saved ? { label: `reading position “${draft}”`, save: commit } : null);
-
+  const percent = saved.includes(" of ") ? positionPercent(saved) : null;
   return (
     <form
-      className="flex flex-wrap items-center gap-2 text-small text-text-secondary"
+      className="flex min-w-0 flex-wrap items-center gap-2 text-text-secondary"
       onSubmit={(event) => {
         event.preventDefault();
         void commit();
       }}
     >
-      <label htmlFor="paper-position">Position</label>
-      <input
-        id="paper-position"
-        type="text"
+      <Input
+        aria-label="Reading position"
         value={draft ?? saved}
         maxLength={24}
-        placeholder="14 of 32 or 45%"
+        placeholder="Page"
         aria-invalid={invalid}
         aria-describedby={invalid ? "paper-position-error" : undefined}
-        className="w-36 rounded-control border border-border-moderate bg-bg-base px-3 py-2 text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
+        className="w-24 max-w-full"
         onChange={(event) => {
+          sent.current = null;
           setDraft(event.target.value);
           setInvalid(false);
         }}
         onBlur={() => void commit()}
       />
+      {percent !== null && draft === null && <span>{percent}%</span>}
       {invalid && (
-        <span id="paper-position-error" role="alert" className="text-destructive">
+        <span id="paper-position-error" role="alert" className="basis-full text-destructive">
           Enter a page, such as 14 of 32, or a percentage.
         </span>
       )}

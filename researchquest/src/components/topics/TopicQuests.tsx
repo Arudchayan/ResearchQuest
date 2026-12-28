@@ -61,7 +61,7 @@ function History({ quests }: { quests: TopicQuestWithTopic[] }) {
               setFilter(event.target.value);
               setLimit(PAGE);
             }}
-            className="rounded-control border border-border-subtle bg-bg-base px-2 py-1 text-small text-text-primary"
+            className="rounded-control border border-border-subtle bg-bg-surface px-2 py-1 text-small text-text-primary"
           >
             <option value="all">All</option>
             <option value="completed">{LABELS.completed}</option>
@@ -169,10 +169,10 @@ export function TopicQuests({
     if (document.activeElement === document.body) heading.current?.focus();
   };
   return (
-    <div className="bg-bg-surface border border-border-subtle rounded-xl shadow-sm">
+    <div className="bg-bg-surface border border-border-subtle rounded-control">
       <div className="px-6 py-4 border-b border-border-subtle flex items-center justify-between gap-3">
         <div>
-          <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold text-text-primary">Topic Quests</h3>
+          <h3 ref={heading} tabIndex={-1} className="text-lg font-semibold text-text-primary">Topic quests</h3>
           <p className="text-caption text-text-secondary">Small challenges to keep this topic moving.</p>
         </div>
         <Button type="button" size="sm" variant="ghost" disabled={loading} onClick={onRefresh} aria-label="Refresh topic quests">

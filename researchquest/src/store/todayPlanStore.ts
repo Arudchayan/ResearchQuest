@@ -7,7 +7,6 @@
 import { create } from "zustand";
 import { parseDateInput, todayKey } from "../utils/time";
 import type { Task } from "../types/database";
-import { completeOnboardingTip } from "./onboardingTipsStore";
 import { useShellStore } from "./shellStore";
 import { useTasksStore } from "./tasksStore";
 import { onAccountChange } from "../lib/accountState";
@@ -164,7 +163,6 @@ export const useTodayPlanStore = create<TodayPlanState>()((set, get) => {
         return;
       }
       save({ ...rolled, carry, orderedIds: [...rolled.orderedIds, id] });
-      completeOnboardingTip("plan-today");
     },
     unpin: (id) => {
       const rolled = rollDay(get());

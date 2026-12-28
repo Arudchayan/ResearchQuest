@@ -4,7 +4,6 @@ import { enableDemoMode, gotoDemoView } from "./a11y";
 
 test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
 });
 
 test("an untouched demo seed exits without a prompt", async ({ page }) => {
@@ -19,7 +18,7 @@ test("a changed demo workspace offers a backup and cancel keeps the record and r
   await page.getByRole("button", { name: "New Topic" }).click();
   await page.getByRole("textbox", { name: "Topic name" }).fill("Keep this topic");
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(page.locator("#main-content h2.text-2xl", { hasText: /^Keep this topic$/ })).toBeVisible();
+  await expect(page.locator("#main-content h2[data-view-heading]", { hasText: /^Keep this topic$/ })).toBeVisible();
   const route = new URL(page.url()).pathname;
 
   await page.getByRole("button", { name: "Exit demo" }).click();

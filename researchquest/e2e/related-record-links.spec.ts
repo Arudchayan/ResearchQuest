@@ -9,7 +9,7 @@ test("a related record is a real link: new tab leaves this one alone, Enter open
   await page.setViewportSize({ width: 1440, height: 900 });
   await gotoDemoView(page, "/papers/paper-0001");
   const link = page.getByRole("link", { name: /^Navigate to note / }).first();
-  await page.getByRole("button", { name: "Open context panel" }).click();
+  await page.keyboard.press("Control+.");
   await expect(link).toHaveAttribute("href", /^\/notes\/note-/);
   const href = await link.getAttribute("href");
 

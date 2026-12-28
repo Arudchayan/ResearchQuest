@@ -11,7 +11,6 @@ import type { Note, Paper } from "../../types/database";
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 vi.mock("../../utils/gamification", () => ({
   awardXP: vi.fn().mockResolvedValue(undefined),
-  notifyGamificationResult: vi.fn(),
   XP_REWARDS: { UPDATE_NOTE: 0 },
 }));
 
@@ -86,7 +85,7 @@ function resetStore() {
 
 async function citeLibraryPaper() {
   fireEvent.click(
-    screen.getByRole("button", { name: /Insert Citation \(Ctrl/i }),
+    screen.getByRole("button", { name: "Cite" }),
   );
   // The note's linked-papers list names the paper too; pick it in the picker.
   fireEvent.click(await within(await screen.findByRole("dialog")).findByText("Attention Is All You Need"));

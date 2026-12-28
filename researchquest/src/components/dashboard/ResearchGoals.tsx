@@ -126,7 +126,7 @@ export default function ResearchGoals({ owner }: { owner: string }) {
   return (
     <section aria-labelledby={title} className="space-y-3 rounded-surface border border-border-subtle bg-bg-surface p-4 sm:p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id={title} className="font-serif text-lg font-bold">Research Goals</h2>
+        <h2 id={title} className="text-lg font-semibold">Research Goals</h2>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" aria-expanded={manage} onClick={() => setManage(!manage)}>
             {manage ? "Show top goals" : "Manage goals"}
@@ -161,7 +161,7 @@ export default function ResearchGoals({ owner }: { owner: string }) {
       <FormDialog isOpen={editor !== null} onClose={() => setEditor(null)}
         title={editor?.id ? "Edit research goal" : "Add research goal"}
         description="Track a manual target or link it to research activity."
-        submitText="Save goal" isLoading={goals.busy} fitVisibleViewport
+        submitText="Save goal" isLoading={goals.busy}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           (opener.current?.isConnected ? opener.current : addButton.current)?.focus({ preventScroll: true });

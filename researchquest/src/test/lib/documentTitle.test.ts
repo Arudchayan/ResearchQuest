@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_DOCUMENT_TITLE, documentTitleFor, useDocumentTitle } from "../../lib/documentTitle";
+import { documentTitleFor, useDocumentTitle } from "../../lib/documentTitle";
 import { parseRoute, VALID_VIEWS, type AppView } from "../../lib/router";
 
 // Regression for #1534: navigating between workspace views left the tab title unchanged.
@@ -16,7 +16,7 @@ describe("document titles for workspace destinations", () => {
     expect(new Set(titles).size).toBe(VALID_VIEWS.length);
     for (const title of titles) expect(title).toMatch(/^[A-Z][A-Za-z ]+ \| ResearchQuest$/);
     expect(documentTitleFor("dashboard", null)).toBe("Today | ResearchQuest");
-    expect(documentTitleFor("focus", null)).toBe("Focus Studio | ResearchQuest");
+    expect(documentTitleFor("focus", null)).toBe("Focus | ResearchQuest");
   });
 
   it("uses the view title for records, without the record's own text", () => {
@@ -48,10 +48,5 @@ describe("document titles for workspace destinations", () => {
     rerender({ view: "tasks", error: "not-found" });
     expect(document.title).toBe("Page not found | ResearchQuest");
     unmount();
-  });
-
-  it("keeps the default title while the workspace is not shown", () => {
-    renderHook(() => useDocumentTitle("dashboard", null, false));
-    expect(document.title).toBe(DEFAULT_DOCUMENT_TITLE);
   });
 });

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { noteMenu, writeNote } from "./inspector";
 
 const lines = [
   "# Introduction", "", "Early text. [Second methods](#user-content-methods-1) [Bare second](#methods-1) [Missing section](#missing) [Sentinel](#).", "", "## **Methods**", "", "- [ ] Private task", "", "```md", "# Fake heading", "```", "",
@@ -17,12 +18,12 @@ for (const width of [390, 1280]) {
     await gotoDemoView(page, "/notes/note-0006");
     const editor = page.getByRole("textbox", { name: "Note editor" });
     await page.getByRole("radio", { name: "Edit" }).click();
-    await editor.fill(markdown);
+    await writeNote(editor, markdown);
     // Open from Preview, where the CodeMirror view stays mounted but hidden.
     await page.getByRole("radio", { name: "Preview" }).click();
     await expect(page.locator("#user-content-methods-1")).toHaveCount(1);
-    const read = page.getByRole("button", { name: "Read note" });
-    await read.click();
+    const read = page.getByRole("region", { name: "Note", exact: true }).getByRole("button", { name: /^More actions: / });
+    await noteMenu(page, "Read note");
     let dialog = page.getByRole("dialog", { name: /Read note: Weekly reflection/ });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Close reader" })).toBeFocused();
@@ -80,7 +81,7 @@ for (const width of [390, 1280]) {
     await expect(read).toBeFocused();
     await expect(page.getByRole("radio", { name: "Preview" })).toHaveAttribute("aria-checked", "true");
 
-    await read.click();
+    await noteMenu(page, "Read note");
     dialog = page.getByRole("dialog", { name: /Read note:/ });
     await dialog.getByLabel("Jump to section").selectOption({ label: `Methods (line ${targetLine})` });
     await dialog.getByRole("button", { name: "Edit at section" }).click();

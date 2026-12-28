@@ -55,14 +55,14 @@ describe("task edit submission guard", () => {
     saveMock.mockImplementationOnce(() => new Promise<string>((resolve) => { finish = resolve; }));
     render(<TaskManager />);
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    await screen.findByRole("dialog", { name: "Edit Task" });
+    await screen.findByRole("dialog", { name: "Edit task" });
     const form = document.querySelector("form")!;
 
     fireEvent.submit(form);
     fireEvent.submit(form);
     expect(saveMock).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText("Processing...")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Processing/ })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Working…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Working…" })).toBeDisabled();
 
     finish("failed");
     expect(await screen.findByText("Task was not saved. Check the fields and try again.")).toBeInTheDocument();

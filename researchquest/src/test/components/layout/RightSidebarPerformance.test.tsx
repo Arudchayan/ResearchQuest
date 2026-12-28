@@ -70,7 +70,7 @@ describe("RightSidebar Performance", () => {
 
       act(() => useAppStore.setState({ currentView }));
       expect(screen.queryByRole("heading", { name: "Backlinks" })).not.toBeInTheDocument();
-      expect(screen.getByText("Select an item to see details")).toBeInTheDocument();
+      expect(screen.getByText("Open a note, paper or idea to see what links to it.")).toBeInTheDocument();
       expect(mockUseBacklinks).toHaveBeenLastCalledWith(null, null, "user-1", { enabled: true });
       expect(mockUseRelatedItems).toHaveBeenLastCalledWith(null, null, "user-1", { enabled: true });
       expect(useAppStore.getState()).toMatchObject({ selectedNote, selectedPaper, selectedIdea, isRightSidebarOpen: true });

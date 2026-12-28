@@ -2,7 +2,7 @@ import { ConfirmDialog, useConfirmDialog } from "../ui/ConfirmDialog";
 import { logger } from "../../utils/logger";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { isDemoMode, supabase } from "../../lib/supabase";
+import { supabase } from "../../lib/supabase";
 import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { navigateToView } from "../../lib/softNavigation";
@@ -56,11 +56,7 @@ import {
 } from "../../store/topicKindStore";
 import { AddExistingDialog } from "./AddExistingDialog";
 import { ClaimEvidenceMatrix } from "./ClaimEvidenceMatrix";
-import { OnboardingGuide } from "../layout/OnboardingGuide";
-import {
-  DEMO_FIRST_RUN_TOPIC_ID,
-  markDemoWorkspaceEntered,
-} from "../../lib/demoData";
+import { Button } from "../ui/button";
 
 interface TopicDetailViewProps {
   topic: TopicWithCounts;
@@ -69,6 +65,25 @@ interface TopicDetailViewProps {
     updates: { name?: string; description?: string; kind?: TopicKind },
   ) => Promise<boolean>;
   onDelete: (topicId: string) => Promise<boolean>;
+}
+
+/**
+ * Rationales arrive after the rows they belong to, so the end of the page can
+ * still move down. Follows it until the place is reached or the reader scrolls.
+ */
+function scrollWhenTallEnough(content: HTMLElement, top: number, done: () => void) {
+  const panel = content.parentElement!;
+  const grown = new ResizeObserver(() => {
+    panel.scrollTop = top;
+    if (panel.scrollTop >= top - 1) done();
+  });
+  grown.observe(content);
+  const theirs = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+  theirs.forEach((type) => panel.addEventListener(type, done, { passive: true, once: true }));
+  return () => {
+    grown.disconnect();
+    theirs.forEach((type) => panel.removeEventListener(type, done));
+  };
 }
 
 export function TopicDetailView({
@@ -163,7 +178,7 @@ export function TopicDetailView({
   }, [topic.id]);
   const { loadMore } = connected;
   useEffect(() => {
-    if (!place) return;
+    if (!place) return undefined;
     let waiting = questsLoading;
     for (const kind of CONNECTED_KINDS) {
       const category = connected.state[kind];
@@ -174,10 +189,15 @@ export function TopicDetailView({
         void loadMore(kind);
       }
     }
-    if (waiting) return;
-    const panel = root.current?.parentElement;
-    if (panel) panel.scrollTop = place.top;
+    if (waiting) return undefined;
+    const content = root.current;
+    const panel = content?.parentElement;
+    if (panel) {
+      panel.scrollTop = place.top;
+      if (panel.scrollTop < place.top - 1) return scrollWhenTallEnough(content, place.top, () => setPlace(undefined));
+    }
     setPlace(undefined);
+    return undefined;
   }, [connected.state, loadMore, place, questsLoading]);
 
   const rememberPlace = useCallback(() => {
@@ -221,10 +241,7 @@ export function TopicDetailView({
 
   useEffect(() => { setBriefScope(null); setAddKind(null); setMatrixOpen(null); }, [scope]);
 
-  /** Keep the first-run guidance with the starter sample. */
-  const isFirstRunTopic =
-    isDemoMode && topic.id === DEMO_FIRST_RUN_TOPIC_ID;
-
+  /** False while the edit is still only in the form. */
   const handleSave = async () => {
     // Send only the fields this draft changed so another session's edit to the
     // other field is not reverted.
@@ -236,18 +253,17 @@ export function TopicDetailView({
       setIsEditing(false);
       setRemote({});
       setDraftKind(null);
-      return;
+      return true;
     }
-    const success = await onUpdate(topic.id, updates);
     // An edit that clashed is kept, and the notice above the page says so.
-    if (success || isHeldBack("topics", topic.id)) {
-      setIsEditing(false);
-      setRemote({});
-      setDraftKind(null);
-      // The stored value is trimmed; keep the draft in step with it.
-      setName((draft) => (updates.name !== undefined ? draft.trim() : draft));
-      setDescription((draft) => (updates.description !== undefined ? draft.trim() : draft));
-    }
+    if (!(await onUpdate(topic.id, updates)) && !isHeldBack("topics", topic.id)) return false;
+    setIsEditing(false);
+    setRemote({});
+    setDraftKind(null);
+    // The stored value is trimmed; keep the draft in step with it.
+    setName((draft) => (updates.name !== undefined ? draft.trim() : draft));
+    setDescription((draft) => (updates.description !== undefined ? draft.trim() : draft));
+    return true;
   };
 
   const isDirty = name !== base.name || description !== base.description || Boolean(draftKind && draftKind !== savedKind);
@@ -418,35 +434,8 @@ export function TopicDetailView({
         loading={!userId || incomplete(notesState) || incomplete(papersState)}
         hasError={failedLoad(notesState) || failedLoad(papersState)}
       />
-      <div ref={root} className="p-4 sm:p-6 max-w-5xl mx-auto space-y-6">
-      {isFirstRunTopic && (
-        <section
-          aria-label="Getting started with the demo"
-          className="rounded-xl border border-border-subtle bg-bg-surface p-4 shadow-sm sm:p-6"
-        >
-          <p className="mt-1 text-body text-text-secondary">
-            Four sample topics — you’re on AI Agents (four papers, notes and claims).
-            Focus Studio starts empty. Explore freely — nothing here affects
-            real data.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                markDemoWorkspaceEntered();
-                navigateToView("dashboard");
-              }}
-              className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-3 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
-            >
-              Go to full workspace
-            </button>
-          </div>
-          <div className="mt-4">
-            <OnboardingGuide storageKey="rq_demo_onboarding_complete" />
-          </div>
-        </section>
-      )}
-      <div className="bg-bg-surface border border-border-subtle rounded-xl shadow-sm p-4 sm:p-6 space-y-4">
+      <div ref={root} className="gutter max-w-5xl space-y-6 py-4 sm:py-6">
+      <div className="bg-bg-surface border border-border-subtle rounded-control p-4 sm:p-6 space-y-4">
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
           <div className="flex-1 space-y-2">
             {isEditing ? (
@@ -456,10 +445,10 @@ export function TopicDetailView({
                 maxLength={50}
                 placeholder="Topic name..."
                 aria-label="Topic name"
-                className="w-full rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-subtitle font-semibold text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
+                className="w-full rounded-control border border-border-subtle bg-bg-surface px-3 py-2 text-subtitle font-semibold text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
               />
             ) : (
-              <h2 className="text-2xl font-bold text-text-primary">
+              <h2 data-view-heading tabIndex={-1} className="text-record font-semibold text-text-primary outline-none wrap-anywhere">
                 {topic.name}
               </h2>
             )}
@@ -469,7 +458,7 @@ export function TopicDetailView({
                 <select
                   value={draftKind ?? savedKind}
                   onChange={(event) => setDraftKind(event.target.value as TopicKind)}
-                  className="rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary"
+                  className="rounded-control border border-border-subtle bg-bg-surface px-3 py-2 text-small text-text-primary"
                 >
                   {TOPIC_KINDS.map((kind) => (
                     <option key={kind} value={kind}>{TOPIC_KIND_LABELS[kind]}</option>
@@ -490,7 +479,7 @@ export function TopicDetailView({
                 onChange={(event) => setDescription(event.target.value)}
                 rows={4}
                 maxLength={500}
-                className="w-full rounded-control border border-border-subtle bg-bg-base px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
+                className="w-full rounded-control border border-border-subtle bg-bg-surface px-3 py-2 text-small text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
                 placeholder="Describe what belongs in this topic..."
                 aria-label="Topic description"
               />
@@ -509,14 +498,13 @@ export function TopicDetailView({
           <div className="flex flex-col gap-2 md:w-auto">
             {isEditing ? (
               <div className="flex gap-2">
-                <button
+                <Button
                   onClick={handleSave}
-                  className="inline-flex items-center gap-2 rounded-control bg-primary-500 px-3 py-2 text-bg-base transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
                 >
                   <Save className="w-4 h-4" aria-hidden="true" />
                   Save
-                </button>
-                <button
+                </Button>
+                <Button
                   onClick={() => {
                     setIsEditing(false);
                     setRemote({});
@@ -524,25 +512,25 @@ export function TopicDetailView({
                     setName(topic.name);
                     setDescription(topic.description || "");
                   }}
-                  className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                  variant="outline"
                 >
                   <XCircle className="w-4 h-4" aria-hidden="true" />
                   Cancel
-                </button>
+                </Button>
               </div>
             ) : (
               <div className="flex gap-2">
                 <DropdownMenu.Root>
                   <DropdownMenu.Trigger asChild>
-                    <button
-                      className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                    <Button
+                      variant="outline"
                       ref={exportTrigger}
                       title="Export topic"
                       aria-label="Export topic"
                     >
                       <Download className="w-4 h-4" />
                       Export
-                    </button>
+                    </Button>
                   </DropdownMenu.Trigger>
                   <DropdownMenu.Portal>
                     <DropdownMenu.Content
@@ -558,21 +546,21 @@ export function TopicDetailView({
                       }}
                     >
                       <DropdownMenu.Item
-                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus-visible:bg-bg-elevated"
+                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-none hover:bg-bg-elevated focus-visible:bg-bg-elevated"
                         onSelect={() => handleExport("markdown")}
                       >
                         <FileText className="w-4 h-4 text-text-secondary" />
                         Markdown
                       </DropdownMenu.Item>
                       <DropdownMenu.Item
-                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus-visible:bg-bg-elevated"
+                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-none hover:bg-bg-elevated focus-visible:bg-bg-elevated"
                         onSelect={() => handleExport("csv")}
                       >
                         <Table className="w-4 h-4 text-text-secondary" />
                         CSV
                       </DropdownMenu.Item>
                       <DropdownMenu.Item
-                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus-visible:bg-bg-elevated"
+                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-none hover:bg-bg-elevated focus-visible:bg-bg-elevated"
                         onSelect={() => handleExport("json")}
                       >
                         <FileJson className="w-4 h-4 text-text-secondary" />
@@ -580,7 +568,7 @@ export function TopicDetailView({
                       </DropdownMenu.Item>
                       <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
                       <DropdownMenu.Item
-                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-hidden hover:bg-bg-elevated focus-visible:bg-bg-elevated"
+                        className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-small text-text-primary outline-none hover:bg-bg-elevated focus-visible:bg-bg-elevated"
                         onSelect={() => { briefAfterMenu.current = scope; }}
                       >
                         Export topic brief
@@ -588,44 +576,44 @@ export function TopicDetailView({
                     </DropdownMenu.Content>
                   </DropdownMenu.Portal>
                 </DropdownMenu.Root>
-                <button
+                <Button
                   onClick={() => setIsEditing(true)}
-                  className="inline-flex items-center gap-2 rounded-control bg-bg-elevated px-3 py-2 text-text-secondary transition-colors hover:bg-bg-base focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                  variant="outline"
                 >
                   <Pencil className="w-4 h-4" />
                   Edit
-                </button>
-                <button
+                </Button>
+                <Button
                   onClick={() => void onDelete(topic.id)}
-                  className="inline-flex items-center gap-2 rounded-control bg-destructive-bg px-3 py-2 text-destructive transition-colors hover:bg-destructive/20 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2"
+                  variant="ghost"
                 >
                   <Trash2 className="w-4 h-4" />
                   Delete
-                </button>
+                </Button>
               </div>
             )}
           </div>
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-3 bg-bg-elevated rounded-lg border border-border-subtle">
+          <div className="rounded-control bg-bg-elevated p-3">
             <p className="text-caption text-text-secondary">Created</p>
             <p className="text-small font-semibold text-text-primary">
               {new Date(topic.created_at).toLocaleDateString()}
             </p>
           </div>
-          <div className="p-3 bg-bg-elevated rounded-lg border border-border-subtle">
+          <div className="rounded-control bg-bg-elevated p-3">
             <p className="text-caption text-text-secondary">Details edited</p>
             <p className="text-small font-semibold text-text-primary">
               {new Date(topic.updated_at).toLocaleString()}
             </p>
           </div>
-          <div className="p-3 bg-bg-elevated rounded-lg border border-border-subtle">
+          <div className="rounded-control bg-bg-elevated p-3">
             <p className="text-caption text-text-secondary">Last work added</p>
             <p className="text-small font-semibold text-text-primary">
               {!linksRead ? "—" : lastLinkedAt ? new Date(lastLinkedAt).toLocaleString() : "Nothing linked"}
             </p>
           </div>
-          <div className="p-3 bg-bg-elevated rounded-lg border border-border-subtle">
+          <div className="rounded-control bg-bg-elevated p-3">
             <p className="text-caption text-text-secondary">Total links</p>
             <p className="text-small font-semibold text-text-primary">
               {topic.note_count + topic.paper_count + topic.idea_count}
@@ -638,7 +626,7 @@ export function TopicDetailView({
       {userId && (
         <details
           key={scope}
-          className="rounded-xl border border-border-subtle bg-bg-surface"
+          className="rounded-control border border-border-subtle bg-bg-surface"
           onToggle={(event) => setMatrixOpen(event.currentTarget.open ? scope : null)}
         >
           <summary className="cursor-pointer p-4 font-semibold text-text-primary">Claim-to-evidence draft</summary>

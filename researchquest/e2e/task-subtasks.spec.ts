@@ -6,8 +6,8 @@ test("adds, completes and reorders task subtasks by keyboard", async ({ context,
   await page.setViewportSize({ width: 1024, height: 540 });
   await enableDemoMode(context);
   await gotoDemoView(page, "/tasks");
-  await page.getByRole("button", { name: "New Task", exact: true }).first().click();
-  const create = page.getByRole("dialog", { name: "New Task" });
+  await page.getByRole("button", { name: "New task", exact: true }).first().click();
+  const create = page.getByRole("dialog", { name: "New task" });
   await create.getByRole("textbox", { name: "Title", exact: true }).fill("Checklist fixture");
   const add = create.getByRole("button", { name: "Add subtask" });
   await add.press("Enter");
@@ -28,7 +28,7 @@ test("adds, completes and reorders task subtasks by keyboard", async ({ context,
   await card.getByRole("button", { name: "Mark task as complete" }).click();
   await expect(card.getByText("1/2 subtasks")).toBeVisible();
   await card.getByRole("button", { name: "Edit", exact: true }).click();
-  const edit = page.getByRole("dialog", { name: "Edit Task" });
+  const edit = page.getByRole("dialog", { name: "Edit task" });
   await expect(edit.getByRole("textbox", { name: "Subtask 1 title" })).toHaveValue("Compare tables");
   await expect(edit.getByRole("checkbox", { name: "Complete subtask Read methods" })).toBeChecked();
   await edit.getByRole("button", { name: "Delete subtask 1" }).press("Enter");

@@ -17,6 +17,16 @@ export function resetOnAccountChange<T>(store: Pick<StoreApi<T>, "setState" | "g
   onAccountChange(() => store.setState(store.getInitialState(), true));
 }
 
+const keepers = new Set<() => void>();
+
+/** Runs while the old workspace is still on screen, for text that would close with it. */
+export function beforeAccountChange(keep: () => void): void {
+  keepers.add(keep);
+}
+export function leaveAccount(): void {
+  keepers.forEach((keep) => keep());
+}
+
 let account = 0;
 
 /** Taken before a request; false afterwards when the account changed meanwhile, so the answer is not this one's to see. */

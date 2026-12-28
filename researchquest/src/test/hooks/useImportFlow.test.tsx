@@ -16,7 +16,6 @@ vi.mock("sonner", () => ({
 }));
 vi.mock("../../utils/gamification", () => ({
   awardXP: vi.fn().mockResolvedValue(null),
-  notifyGamificationResult: vi.fn(),
   XP_REWARDS: { CREATE_PAPER: 10 },
 }));
 vi.mock("../../utils/export", () => ({ downloadFile: vi.fn() }));

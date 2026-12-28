@@ -4,7 +4,7 @@ const e2ePort = 4174;
 const baseURL = `http://127.0.0.1:${e2ePort}`;
 
 /**
- * Default e2e: Scholar Access gate with stub Supabase (no prod writes).
+ * Default e2e: Sign-in gate with stub Supabase (no prod writes).
  * The first-run click receipt runs separately: `pnpm run test:first-run`.
  *
  * Cross-browser matrix (item 97): Firefox/WebKit/mobile projects are gated
@@ -56,7 +56,7 @@ export default defineConfig({
     timeout: 120_000,
     env: {
       ...process.env,
-      // Stub credentials so the Scholar Access gate renders (not the
+      // Stub credentials so the sign-in gate renders (not the
       // missing-config wart). Demo mode never writes to production.
       VITE_SUPABASE_URL: "https://example.supabase.co",
       VITE_SUPABASE_ANON_KEY:

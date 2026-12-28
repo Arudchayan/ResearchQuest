@@ -1,12 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  demoSupabase,
-  reloadDemoTablesFromStorage,
-  resetDemoTablesToSeed,
-  clearPersistedDemoTables,
-  DEMO_TABLES_STORAGE_KEY,
-  persistDemoTables,
-} from "../../lib/demoSupabase";
+import { DEMO_TABLES_STORAGE_KEY } from "../../lib/demo";
+import { demoSupabase, reloadDemoTablesFromStorage, resetDemoTablesToSeed, clearPersistedDemoTables, persistDemoTables } from "../../lib/demoSupabase";
 import { DEMO_FIRST_RUN_NOTE_ID, DEMO_USER_ID } from "../../lib/demoData";
 
 describe("demoSupabase", () => {

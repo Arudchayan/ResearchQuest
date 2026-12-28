@@ -1,4 +1,4 @@
-import { Archive, Inbox, Plus, RefreshCw, Rss } from "lucide-react";
+import { Archive, Plus, RefreshCw, Rss } from "lucide-react";
 import { useState } from "react";
 import { useFeedItems } from "../../hooks/useFeedItems";
 import { useFeedFilters } from "../../hooks/useFeedFilters";
@@ -18,7 +18,7 @@ import { navigateToView } from "../../lib/softNavigation";
 import { feedSourceAttribution } from "../../utils/feedSources";
 import { Button } from "../ui/button";
 import { EmptyState } from "../ui/EmptyState";
-import { PageHeader } from "../ui/PageHeader";
+import { ViewHeader } from "../ui/ViewHeader";
 import { FeedFilterBar } from "./FeedFilterBar";
 import { FeedItemCard } from "./FeedItemCard";
 import { FeedLeadForm } from "./FeedLeadForm";
@@ -35,8 +35,6 @@ function FeedsInboxEmpty({
 }) {
   return (
     <EmptyState
-      className="surface-card border-dashed"
-      icon={<Inbox className="h-5 w-5" />}
       title={
         filtersNarrowed
           ? "Nothing matches these filters"
@@ -80,33 +78,30 @@ function FeedHeaderActions({
   onToggleSources: () => void;
   onRefresh: () => void;
 }) {
-  const buttonClass =
-    "inline-flex items-center justify-center gap-2 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2";
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <button
-        type="button"
-        onClick={onToggleAddLead}
-        aria-expanded={addingLead}
-        className={buttonClass}
-      >
-        <Plus className="h-4 w-4" aria-hidden="true" />
-        Add lead
-      </button>
-      <button
+      <Button
         type="button"
         onClick={onToggleSources}
         aria-expanded={showingSources}
         aria-controls="feed-sources-panel"
-        className={buttonClass}
+        variant="outline"
       >
         <Rss className="h-4 w-4" aria-hidden="true" />
         Manage sources
-      </button>
-      <button type="button" onClick={onRefresh} className={buttonClass}>
+      </Button>
+      <Button type="button" onClick={onRefresh} variant="outline">
         <RefreshCw className="h-4 w-4" aria-hidden="true" />
         Refresh
-      </button>
+      </Button>
+      <Button
+        type="button"
+        onClick={onToggleAddLead}
+        aria-expanded={addingLead}
+      >
+        <Plus className="h-4 w-4" aria-hidden="true" />
+        Add lead
+      </Button>
     </div>
   );
 }
@@ -149,7 +144,7 @@ function FeedListToolbar({
           variant="outline"
           onClick={onArchive}
           disabled={archiveDisabled}
-          className="text-small"
+          className="h-auto max-w-full whitespace-normal text-small"
         >
           <Archive className="h-3.5 w-3.5" aria-hidden="true" />
           {archiving ? "Archiving…" : "Archive all matching"}
@@ -179,30 +174,30 @@ function FeedItemsFooter({
   return (
     <>
       {error && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-border-moderate bg-bg-surface px-3 py-2">
+        <div className="flex items-center justify-between gap-3 rounded-control border border-border-moderate bg-bg-surface px-3 py-2">
           <p className="text-small text-text-secondary" role="alert">
             {error}
           </p>
-          <button
+          <Button
             type="button"
             onClick={onRetry}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+            variant="outline"
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
             Retry
-          </button>
+          </Button>
         </div>
       )}
       {hasMore && !error && (
-        <button
+        <Button
           type="button"
           data-feed-end
           onClick={onLoadOlder}
           disabled={loadingOlder}
-          className="w-full rounded-xl border border-border-moderate bg-bg-surface px-3 py-2.5 text-small font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+          variant="outline" className="w-full"
         >
           {loadingOlder ? "Loading older…" : `Load older (${remaining} remaining)`}
-        </button>
+        </Button>
       )}
       {showEnd && !hasMore && !error && (
         <button
@@ -285,17 +280,10 @@ export function FeedsView() {
     place.triage(itemId, () => action(itemId));
 
   return (
-    <div className="min-h-full bg-bg-base p-4 sm:p-6 lg:p-8">
-      <div className="mx-auto flex max-w-5xl flex-col gap-6">
-        <PageHeader
-          title={
-            <span className="inline-flex items-center gap-2">
-              <Inbox className="h-5 w-5 text-primary-500" aria-hidden="true" />
-              Feeds
-            </span>
-          }
-          description="Triage incoming leads and turn them into papers, tasks, or notes."
-          actions={
+    <div className="min-h-full bg-bg-surface pb-8">
+        <ViewHeader
+          title="Feeds"
+          action={
             <FeedHeaderActions
               addingLead={leadCapture.open}
               onToggleAddLead={() => leadCapture.setOpen((open) => !open)}
@@ -305,11 +293,12 @@ export function FeedsView() {
             />
           }
         />
+      <div className="gutter flex max-w-5xl flex-col gap-6 pt-2">
 
         <div
           role="note"
           aria-label="Feeds alpha notice"
-          className="rounded-xl border border-gold-strong/30 bg-gold-soft px-4 py-3 text-small text-text-secondary"
+          className="rounded-control bg-bg-elevated px-4 py-3 text-small text-text-secondary"
         >
           <strong className="font-semibold text-text-primary">Alpha:</strong>{" "}
           Items arrive from a connected agent or API key, or you can add a lead
@@ -355,7 +344,7 @@ export function FeedsView() {
           {loading ? (
             <div className="space-y-3" role="status" aria-live="polite">
               {[0, 1, 2].map((index) => (
-                <div key={index} className="surface-card feed-card-fallback h-44 animate-pulse" />
+                <div key={index} className="h-36 rounded-control bg-bg-elevated" />
               ))}
               <span className="sr-only">Loading feeds</span>
             </div>
@@ -370,7 +359,7 @@ export function FeedsView() {
               {footer}
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="border-t border-border-subtle">
               {items.map((item) => (
                 <FeedItemCard
                   key={item.id}
@@ -390,7 +379,7 @@ export function FeedsView() {
                   {...controls.cardProps}
                 />
               ))}
-              {footer}
+              <div className="pt-4">{footer}</div>
             </div>
           )}
         </section>

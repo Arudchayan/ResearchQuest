@@ -38,8 +38,7 @@ const SUMMARY: Record<Unsettled["reason"], (name: string) => string> = {
   refused: (name) => `Your changes to “${name}” could not be saved.`,
 };
 
-const BAR = "flex flex-wrap items-center justify-center gap-x-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-1.5 text-center text-xs text-amber-700 dark:text-amber-300";
-const BAR_ACTION = "inline-flex min-h-6 items-center rounded-control font-medium underline underline-offset-2 hover:no-underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 max-md:min-h-11";
+const BAR = "gutter flex flex-wrap items-center gap-x-3 border-b border-border-subtle bg-warning-bg py-0.5 text-small";
 
 /**
  * Says what is on screen but not stored, for as long as that is true, and lets
@@ -69,15 +68,15 @@ export function UnsavedNotice({ currentView }: { readonly currentView: AppView }
             <span>{online
               ? `The server is not answering. ${where} ${unkept > 0 ? "this message goes" : "sent again shortly"}.`
               : `You're offline. ${where} ${unkept > 0 ? "you reconnect" : "saved when you reconnect"}.`}</span>
-            {online && <button type="button" className={BAR_ACTION} onClick={() => void retrySaves()}>Try now</button>}
+            {online && <Button type="button" variant="ghost" size="sm" onClick={() => void retrySaves()}>Try now</Button>}
           </div>
         )}
         {clash && (
           <div className={BAR}>
             <span>{SUMMARY[clash.reason](nameOf(clash))}{rest.length > 0 && ` ${rest.length} more after this.`}</span>
-            <button ref={opener} type="button" className={BAR_ACTION} onClick={() => setReviewing(clash)}>
+            <Button ref={opener} type="button" variant="ghost" size="sm" onClick={() => setReviewing(clash)}>
               {clash.reason === "changed" ? "Choose a version" : "See your changes"}
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -143,7 +142,7 @@ function ReviewDialog({ clash, onClose, onCloseAutoFocus }: {
       onCloseAutoFocus={onCloseAutoFocus}
       supplementalAction={
         <div className="space-y-4">
-          <div tabIndex={0} role="region" aria-label="What differs" className="max-h-[45vh] space-y-3 overflow-auto rounded-control border border-border-subtle p-3 text-small focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus">
+          <div tabIndex={0} role="region" aria-label="What differs" className="max-h-[45vh] space-y-3 overflow-auto rounded-control border border-border-subtle p-3 text-small">
             {fields.map((key) => (
               <dl key={key} className="space-y-1">
                 <dt className="font-medium text-text-primary">{fieldName(key)}, yours</dt>

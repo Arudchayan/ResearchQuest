@@ -1,69 +1,61 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { addEvidence, createIdea, openIdea } from "./ideas";
+import { inspector } from "./inspector";
 
 const noteTitle = "RAG design notes";
 const paperTitle = "Attention Is All You Need";
+const paperLink = "Vaswani 2017";
 
-test.beforeEach(async ({ context }) => {
+test.beforeEach(async ({ context, page }) => {
   await enableDemoMode(context);
+  await gotoDemoView(page, "/ideas");
 });
 
-async function createIdea(page: Page, title: string) {
-  await page.getByRole("button", { name: "Create a new idea" }).click();
-  const dialog = page.getByRole("dialog", { name: "Capture New Idea" });
-  await dialog.getByLabel("Title").fill(title);
-  await dialog.getByRole("button", { name: "Create Idea" }).click();
-  await expect(dialog).toBeHidden();
-}
-
-async function openIdea(page: Page, title: string) {
-  await page.getByRole("button", { name: `Open idea: ${title}`, exact: true }).click();
-  return page.getByRole("dialog", { name: "Idea Details" });
-}
-
-test("an idea links existing evidence, opens it, and keeps the other link after removal", async ({
-  page,
-}) => {
-  await gotoDemoView(page, "/ideas");
+test("the ledger keeps each source on its side, with its reason, and the rest when one is removed", async ({ page }) => {
   const title = "Evidence linking idea";
   await createIdea(page, title);
-  const details = await openIdea(page, title);
-
-  await details.getByRole("combobox", { name: "Link an existing note" }).selectOption({ label: noteTitle });
-  await details.getByRole("combobox", { name: "Link an existing paper" }).selectOption({ label: paperTitle });
-  await expect(details.getByRole("link", { name: noteTitle })).toBeVisible();
-  await expect(details.getByRole("link", { name: paperTitle })).toBeVisible();
-
-  // Reopen after a reload, then remove only the paper.
-  await page.reload();
-  const reopened = await openIdea(page, title);
-  await expect(reopened.getByRole("link", { name: noteTitle })).toBeVisible();
-  await reopened.getByRole("button", { name: `Remove ${paperTitle} from idea` }).click();
-  await expect(reopened.getByRole("link", { name: paperTitle })).toHaveCount(0);
+  await openIdea(page, title);
+  await addEvidence(page, noteTitle, "Supports", "Reproduces the gain");
+  await addEvidence(page, paperTitle);
 
   await page.reload();
-  const again = await openIdea(page, title);
-  await expect(again.getByRole("link", { name: noteTitle })).toBeVisible();
-  await expect(again.getByRole("link", { name: paperTitle })).toHaveCount(0);
+  let idea = inspector(page);
+  await expect(idea.getByText("1 for, 0 against. 1 not yet judged.", { exact: false })).toBeVisible();
+  await expect(idea.getByRole("list", { name: "For" })).toContainText("Reproduces the gain");
+  await idea.getByRole("button", { name: `Challenges: ${paperTitle}` }).click();
+  const against = idea.getByRole("list", { name: "Against" });
+  await expect(against.getByRole("link", { name: paperLink })).toBeVisible();
+  await against.getByRole("button", { name: `Add reason: ${paperTitle}` }).click();
+  const form = page.getByRole("dialog", { name: "Edit evidence" });
+  await form.getByRole("textbox", { name: "Reason" }).fill("Gain vanishes at scale");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(against).toContainText("Gain vanishes at scale");
+
+  await page.reload();
+  idea = inspector(page);
+  await expect(against).toContainText("Gain vanishes at scale");
+  await idea.getByRole("button", { name: `More actions: ${paperTitle}` }).click();
+  await page.getByRole("menuitem", { name: "Remove from this idea" }).click();
+  await expect(idea.getByRole("link", { name: paperLink })).toHaveCount(0);
+
+  await page.reload();
+  await expect(inspector(page).getByRole("link", { name: noteTitle })).toBeVisible();
+  await expect(inspector(page).getByRole("link", { name: paperLink })).toHaveCount(0);
 });
 
-test("returning from a linked note or paper restores the idea", async ({ page }) => {
-  await gotoDemoView(page, "/ideas");
+test("returning from a source restores the idea", async ({ page }) => {
   const title = "Return to idea";
   await createIdea(page, title);
-  let details = await openIdea(page, title);
-  await details.getByRole("combobox", { name: "Link an existing note" }).selectOption({ label: noteTitle });
-  await details.getByRole("combobox", { name: "Link an existing paper" }).selectOption({ label: paperTitle });
+  const idea = await openIdea(page, title);
+  await addEvidence(page, noteTitle);
+  await addEvidence(page, paperTitle, "Supports");
 
-  for (const [linkName, urlPart] of [
-    [noteTitle, /\/notes\//],
-    [paperTitle, /\/papers\//],
-  ] as const) {
-    await details.getByRole("link", { name: linkName }).click();
-    await expect(page).toHaveURL(urlPart);
+  for (const [name, address] of [[noteTitle, /\/notes\//], [paperLink, /\/papers\//]] as const) {
+    await idea.getByRole("link", { name }).click();
+    await expect(page).toHaveURL(address);
     await page.goBack();
-    details = page.getByRole("dialog", { name: "Idea Details" });
-    await expect(details.getByRole("heading", { name: title })).toBeVisible();
-    await expect(details.getByRole("link", { name: linkName })).toBeVisible();
+    await expect(idea.getByRole("heading", { name: title })).toBeVisible();
+    await expect(idea.getByRole("link", { name })).toBeVisible();
   }
 });

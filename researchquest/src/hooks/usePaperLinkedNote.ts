@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { getPaperTopicOrigin } from "../lib/paperTopicOrigin";
 import { navigateToView } from "../lib/softNavigation";
+import { askBeforeLeaving } from "../lib/unsavedText";
 import { useAppStore } from "../store/appStore";
 import type { Paper } from "../types/database";
 import { logger } from "../utils/logger";
@@ -46,9 +47,11 @@ export function usePaperLinkedNote(paper: Paper) {
         }
       }
 
-      useAppStore.getState().setSelectedNote(newNote);
-      useAppStore.getState().setSelectedPaper(null);
-      navigateToView("notes", `/notes/${newNote.id}`);
+      askBeforeLeaving(() => {
+        useAppStore.getState().setSelectedNote(newNote);
+        useAppStore.getState().setSelectedPaper(null);
+        navigateToView("notes", `/notes/${newNote.id}`);
+      });
     } finally {
       inFlight.current = false;
       setIsCreatingLinkedNote(false);

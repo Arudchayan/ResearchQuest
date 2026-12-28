@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { inspector } from "./inspector";
 
 test("a copied citation keeps italics for rich editors and no markup for plain ones", async ({
   context,
@@ -7,24 +8,23 @@ test("a copied citation keeps italics for rich editors and no markup for plain o
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await enableDemoMode(context);
-  await context.addInitScript(() => sessionStorage.setItem("rq_demo_workspace_entered", "1"));
   await gotoDemoView(page, "/papers");
 
-  await page.getByRole("button", { name: "Add Paper", exact: true }).first().click();
-  const add = page.getByRole("dialog", { name: "Add New Paper" });
-  await add.getByRole("tab", { name: "Manual Entry" }).click();
-  await add.getByLabel(/^Title/).fill("A synthetic study");
-  await add.getByLabel(/^Authors/).fill("García Márquez, Gabriel; {Synthetic Genome Project}");
-  await add.getByLabel(/^Venue|^Journal/).fill("Journal of Fixtures");
-  await add.getByRole("button", { name: /^Add/ }).last().click();
+  await page.getByRole("button", { name: "Add paper", exact: true }).first().click();
+  const add = page.getByRole("dialog", { name: "Add paper" });
+  await add.getByRole("tab", { name: "By hand" }).click();
+  await add.getByLabel("Title").fill("A synthetic study");
+  await add.getByLabel("Authors").fill("García Márquez, Gabriel; {Synthetic Genome Project}");
+  await add.getByLabel("Venue").fill("Journal of Fixtures");
+  await add.getByRole("button", { name: "Add paper" }).click();
 
-  const details = page.getByRole("dialog", { name: "Paper Details" });
+  const details = inspector(page);
   await details.getByRole("button", { name: "Cite paper" }).first().click();
-  const cite = page.getByRole("dialog", { name: "Cite Paper" });
+  const cite = page.getByRole("dialog", { name: "Cite paper" });
   await cite.getByRole("tab", { name: "APA 7" }).click();
   await expect(cite.locator("em")).toHaveText("Journal of Fixtures");
   await cite.getByRole("button", { name: "Copy APA 7" }).click();
-  await expect(cite.getByText("Copied!")).toBeVisible();
+  await expect(cite.getByRole("button", { name: "Copied" })).toBeVisible();
 
   const copied = await page.evaluate(async () => {
     const [item] = await navigator.clipboard.read();

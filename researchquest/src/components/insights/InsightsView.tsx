@@ -8,7 +8,7 @@ import {
   type FocusInsightRow, type InsightRange,
 } from "../../utils/insights";
 import { parseDateInput, todayKey } from "../../utils/time";
-import { PageHeader } from "../ui/PageHeader";
+import { ViewHeader } from "../ui/ViewHeader";
 import { readFocusHistory, readFocusTopicBreakdown } from "./focusHistory";
 
 type Point = { id?: string; label: string; value: number };
@@ -33,8 +33,8 @@ function Chart({ title, summary, values, unit = "Count", summaryRef, headingRef 
   const heading = useId();
   const max = values.reduce((largest, point) => Math.max(largest, point.value), 0);
   return (
-    <section aria-labelledby={heading} className="min-w-0 rounded-lg border border-border-subtle bg-bg-surface p-4">
-      <h2 id={heading} ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="font-serif text-lg font-bold">{title}</h2>
+    <section aria-labelledby={heading} className="min-w-0 rounded-control border border-border-subtle bg-bg-surface p-4">
+      <h2 id={heading} ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="text-row font-semibold">{title}</h2>
       <p className="mt-1 text-sm text-text-secondary">{summary}</p>
       {max > 0 ? (
         <div aria-hidden="true" className="mt-4">
@@ -84,8 +84,8 @@ function FocusTopicStatus({ failed, loading, onRetry, retryRef }: {
 }) {
   const heading = useId();
   return (
-    <section aria-labelledby={heading} className="rounded-lg border border-border-subtle p-4">
-      <h2 id={heading} className="font-serif text-lg font-bold">Focus by topic</h2>
+    <section aria-labelledby={heading} className="rounded-control border border-border-subtle p-4">
+      <h2 id={heading} className="text-row font-semibold">Focus by topic</h2>
       <p role="status" className="mt-1 text-sm text-text-secondary">
         {loading ? "Loading focus by topic…" : "Couldn’t load the focus topic breakdown."}
       </p>
@@ -180,15 +180,15 @@ export default function InsightsView({ owner }: { owner: string | undefined }) {
   }, weeks, now), [owner, papers, notes, ideas, tasks, topics, focus, topicRows, weeks, now]);
 
   return (
-    <div className="mx-auto max-w-6xl">
-      <PageHeader title="Insights" description="See how your research activity changes over time." />
-      <div className="space-y-4 p-4 sm:p-6">
+    <div className="max-w-6xl">
+      <ViewHeader title="Insights" />
+      <div className="gutter space-y-4 pb-8 pt-2">
         <label className="flex w-fit flex-wrap items-center gap-2 text-sm font-medium">
           Weekly date range
           <select value={weeks} onChange={(event) => {
             const value = INSIGHT_RANGES.find((range) => String(range) === event.target.value);
             if (value) setWeeks(value);
-          }} className="min-h-10 rounded border border-border-subtle bg-bg-surface px-2 text-text-primary focus-visible:outline-2 focus-visible:outline-focus">
+          }} className="control-size rounded-control border border-border-moderate bg-bg-surface px-2 text-text-primary focus-visible:outline-2 focus-visible:outline-focus">
             {INSIGHT_RANGES.map((range) => <option key={range} value={range}>Last {range} weeks</option>)}
           </select>
         </label>
@@ -215,7 +215,7 @@ export default function InsightsView({ owner }: { owner: string | undefined }) {
               )}
             </>
           ) : focus?.failed ? (
-            <div role="status" className="rounded-lg border border-border-subtle p-4">
+            <div role="status" className="rounded-control border border-border-subtle p-4">
               <p>Couldn’t load focus history.</p>
               <button type="button" onClick={() => setRetry((attempt) => attempt + 1)} className="min-h-10 rounded px-2 underline focus-visible:outline-2 focus-visible:outline-focus">Retry focus history</button>
             </div>

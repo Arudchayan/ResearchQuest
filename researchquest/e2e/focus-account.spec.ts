@@ -15,13 +15,17 @@ test("signing out sets the intention aside; a reload and signing back in keep it
   await expect(page.getByText(TITLE).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Sign Out" }).click();
+  // The demo offers Exit demo instead, which would start over from the sample data.
+  await page.evaluate(async (path) => {
+    const { signOutOfWorkspace } = await import(path) as typeof import("../src/lib/signOut");
+    await signOutOfWorkspace(undefined);
+  }, "/src/lib/signOut.ts");
   await expect(page.getByLabel(/email/i)).toBeVisible();
   expect(await page.evaluate((key) => localStorage.getItem(key) ?? "", KEY)).not.toContain(TITLE);
 
   await page.getByLabel(/email/i).fill("back@example.com");
   await page.locator('input[type="password"]').fill("password123");
-  await page.getByRole("button", { name: "Sign In", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.locator("#main-content")).toBeVisible();
   await page.goto("/focus");
   await expect(page.getByText(TITLE).first()).toBeVisible();

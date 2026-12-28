@@ -83,7 +83,7 @@ test.describe("Today plan smoke", () => {
   test("Focus pauses on reload and records background completion once", async ({ page }) => {
     await page.clock.install();
     await gotoDemoView(page, "/tasks");
-    await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
     const tasks = page.getByRole("link", { name: "Tasks", exact: true });
     const focus = page.getByRole("link", { name: /^Focus( Studio)?$/ });
     const title = "Read RAG paper and capture three takeaways";

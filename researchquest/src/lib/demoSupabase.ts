@@ -1,7 +1,9 @@
+import { DEMO_RECOVERY_STORAGE_KEY, DEMO_TABLES_STORAGE_KEY, provideDemo } from "./demo";
 import { parseProjectBackupPair, type ResearchProjectBackupPair } from "../utils/projectBackup";
 import { normalizePhraseText, parseSearchQuery } from "./searchPhrases";
 import { demoBadgeEligibility } from "../utils/demoBadgeEligibility";
 import { backupTables as clearBackupTables } from "../utils/backupCollections";
+import { compareText } from "../utils/sort";
 import { validTaskSubtasks } from "../utils/taskSubtasks";
 /**
  * In-memory Supabase-compatible client for ResearchQuest demo mode.
@@ -66,7 +68,6 @@ type QueryResult = {
   count: number | null;
 };
 
-export const DEMO_TABLES_STORAGE_KEY = "rq_demo_tables_v1";
 
 const tables: Record<TableName, Row[]> = {};
 
@@ -78,9 +79,6 @@ function assignTables(next: Record<TableName, Row[]>): void {
 }
 
 let lastDemoSnapshot: string | null = null;
-
-/** Where an unreadable original is kept so it can still be recovered by hand. */
-export const DEMO_RECOVERY_STORAGE_KEY = "rq_demo_tables_v1_recovered";
 
 export interface DemoStorageStatus {
   /** The last write could not be verified in storage: changes live in memory only. */
@@ -333,11 +331,6 @@ function demoClearSnapshotRows() {
   ]));
 }
 
-// Project names and IDs are text, even if a name resembles a date.
-export function compareDemoProjectText(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
 function compareValues(a: unknown, b: unknown, column: string): number {
   if (a == null && b == null) return 0;
   if (a == null) return -1;
@@ -348,7 +341,7 @@ function compareValues(a: unknown, b: unknown, column: string): number {
     if (!Number.isNaN(difference)) return difference;
   }
   if (typeof a === "number" && typeof b === "number") return a - b;
-  return compareDemoProjectText(String(a), String(b));
+  return compareText(String(a), String(b));
 }
 
 function matchesFilter(
@@ -1595,11 +1588,14 @@ export const demoSupabase = {
         const next: Row = {};
         for (const [id, value] of Object.entries((raw ?? {}) as Row)) {
           if (!linked.has(id) || !value || typeof value !== "object") continue;
-          const entry = value as Row;
-          const stance =
-            entry.stance === "supports" || entry.stance === "challenges" ? entry.stance : undefined;
-          const rationale = text(entry.rationale)?.slice(0, 500) ?? undefined;
-          if (stance || rationale) next[id] = { ...(stance ? { stance } : {}), ...(rationale ? { rationale } : {}) };
+          const { stance, rationale, locator, quote } = value as Row;
+          const said = Object.entries({
+            stance: stance === "supports" || stance === "challenges" ? stance : null,
+            rationale: text(rationale)?.slice(0, 500),
+            locator: text(locator)?.slice(0, 100),
+            quote: text(quote)?.slice(0, 2000),
+          }).filter(([, item]) => item);
+          if (said.length > 0) next[id] = Object.fromEntries(said);
         }
         return next;
       };
@@ -1685,3 +1681,16 @@ export const demoSessionUser = {
   email: DEMO_USER_EMAIL,
   user_metadata: { username: DEMO_USERNAME },
 };
+
+provideDemo({
+  demoSupabase,
+  readDemoBadges,
+  reloadDemoTablesFromStorage,
+  readDemoProjectBackupPair,
+  restoreDemoProjectBackupPair,
+  clearPersistedDemoTables,
+  resetDemoTablesToSeed,
+  getDemoStorageStatus,
+  subscribeDemoStorage,
+  dismissDemoRecoveryNotice,
+});

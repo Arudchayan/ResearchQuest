@@ -10,20 +10,6 @@ export function countWords(text: string): number {
 }
 
 /**
- * Estimates reading time based on word count.
- * Assumes average reading speed of 200 words per minute.
- */
-export function estimateReadingTime(text: string): string {
-  const wordCount = countWords(text);
-  const wordsPerMinute = 200;
-  const minutes = Math.ceil(wordCount / wordsPerMinute);
-
-  if (wordCount === 0) return "0 min read";
-  if (minutes <= 1) return "1 min read";
-  return `${minutes} min read`;
-}
-
-/**
  * Extracts a title from markdown content.
  * Finds the first non-empty line and strips leading '#' characters.
  */

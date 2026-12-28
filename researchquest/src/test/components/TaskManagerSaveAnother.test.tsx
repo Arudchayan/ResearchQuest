@@ -27,7 +27,7 @@ describe("TaskManager save and add another", () => {
   it("retains a failed draft, then saves two tasks once each without reopening", async () => {
     createTaskMock.mockResolvedValueOnce(null).mockResolvedValue({ id: "created" });
     render(<TaskManager />);
-    fireEvent.click(screen.getAllByRole("button", { name: "New Task" })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: "New task" })[0]!);
     const title = await screen.findByLabelText("Title");
     const save = () => fireEvent.click(screen.getByRole("button", { name: "Save and add another" }));
     fireEvent.change(title, { target: { value: "First" } });

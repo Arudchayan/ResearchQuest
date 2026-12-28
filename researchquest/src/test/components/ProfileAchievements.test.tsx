@@ -4,7 +4,7 @@ import { ProfileAchievements } from "../../components/layout/ProfileAchievements
 
 const { from, select, eq, mode, readDemoBadges } = vi.hoisted(() => ({ from: vi.fn(), select: vi.fn(), eq: vi.fn(), mode: { demo: false }, readDemoBadges: vi.fn() }));
 vi.mock("../../lib/supabase", () => ({ get isDemoMode() { return mode.demo; }, supabase: { from } }));
-vi.mock("../../lib/demoSupabase", () => ({ readDemoBadges }));
+vi.mock("../../lib/demo", () => ({ demo: () => ({ readDemoBadges }) }));
 vi.mock("../../utils/achievements", () => ({
   ACHIEVEMENT_CATALOGUE: [
     { type: "first_paper", title: "First Paper", description: "Add a paper", rule: "Add 1 paper", xp: 50 },
@@ -45,7 +45,6 @@ describe("read-only profile achievements", () => {
     expect(screen.getByText("(1 / 2 unlocked)")).toBeVisible();
     const locked = screen.getByRole("article", { name: "Note Master - Locked" });
     expect(within(locked).getByText("To unlock: Write 50 notes")).toBeVisible();
-    expect(locked).toHaveClass("grayscale");
     expect(from).toHaveBeenCalledExactlyOnceWith("research_achievements");
     expect(select).toHaveBeenCalledExactlyOnceWith("user_id,achievement_type,earned_at,xp_awarded");
     expect(eq).toHaveBeenCalledExactlyOnceWith("user_id", "a");

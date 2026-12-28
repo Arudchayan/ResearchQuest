@@ -1,12 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { searchButton } from "./shell";
 
 for (const via of ["Search button", "Ctrl+K"] as const) {
   test(`Escape restores the prior keyboard focus after opening search with ${via}`, async ({ page, context, isMobile }) => {
     test.skip(isMobile, "This follows the desktop keyboard tab order");
     await enableDemoMode(context);
     await gotoDemoView(page, "/tasks");
-    const search = page.getByRole("button", { name: "Search or type a command" });
+    const search = searchButton(page);
     const today = page.getByRole("link", { name: "Today", exact: true });
     const opener = via === "Search button" ? search : today;
     await opener.focus();
@@ -35,7 +36,7 @@ for (const source of ["/tasks", "/notes"] as const) {
     test.skip(isMobile, "This follows desktop keyboard navigation");
     await enableDemoMode(context);
     await gotoDemoView(page, source);
-    const opener = page.getByRole("button", { name: "Search or type a command" });
+    const opener = searchButton(page);
     await opener.focus();
     await page.keyboard.press("Enter");
     const input = page.getByRole("combobox", { name: "Command Menu" });
@@ -49,7 +50,8 @@ for (const source of ["/tasks", "/notes"] as const) {
     await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue("RAG design notes");
     await expect(input).toHaveCount(0);
     if (source === "/tasks") {
-      await expect(page.locator("#main-content")).toBeFocused();
+      // A keyboard opening lands on the record's title.
+      await expect(page.getByRole("textbox", { name: "Note title" })).toBeFocused();
     }
     // Let dialog cleanup run. Same-view activation must not use Escape's
     // restore-to-opener path, without making its current body focus a contract.

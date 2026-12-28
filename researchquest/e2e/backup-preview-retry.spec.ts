@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { chooseAccount } from "./shell";
 
 const backup = {
   metadata: { appName: "ResearchQuest", version: "1.0" },
@@ -16,16 +17,19 @@ for (const outcome of ["request error", "missing count", "numeric zero", "focus 
     await context.route("**/src/lib/supabase.ts", async (route) => {
       const response = await route.fetch();
       await route.fulfill({ response, body: `${await response.text()}
-        const demoFrom = demoSupabase.from.bind(demoSupabase);
-        demoSupabase.from = (table) => {
-          const query = demoFrom(table);
-          const select = query.select.bind(query);
-          query.select = (columns, options) =>
-            ["notes", "papers"].includes(table) && columns === "id" && options?.head && options?.count === "exact"
-              ? liveClient.from(table).select(columns, options)
-              : select(columns, options);
-          return query;
-        };
+        const live = createClient("https://missing-supabase-config.invalid", "missing-supabase-anon-key");
+        void import("/src/lib/demoSupabase.ts").then(({ demoSupabase }) => {
+          const demoFrom = demoSupabase.from.bind(demoSupabase);
+          demoSupabase.from = (table) => {
+            const query = demoFrom(table);
+            const select = query.select.bind(query);
+            query.select = (columns, options) =>
+              ["notes", "papers"].includes(table) && columns === "id" && options?.head && options?.count === "exact"
+                ? live.from(table).select(columns, options)
+                : select(columns, options);
+            return query;
+          };
+        });
       ` });
     });
 
@@ -63,8 +67,7 @@ for (const outcome of ["request error", "missing count", "numeric zero", "focus 
     });
 
     await gotoDemoView(page, "/");
-    await page.getByRole("button", { name: "Go to full workspace" }).click();
-    await page.getByRole("button", { name: "Data & Backup" }).click();
+    await chooseAccount(page, "Data and backup");
     const dialog = page.getByRole("dialog", { name: "Data Management" });
     await dialog.getByRole("tab", { name: "Import Data" }).click();
     const marked = outcome === "numeric zero";

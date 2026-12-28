@@ -1,19 +1,14 @@
 import { describe, expect, it } from "vitest";
-import {
-  isSameAuthIdentity,
-  shouldBlockShellForAuthEvent,
-} from "../../lib/authBootstrap";
+import { hasStoredSession, isSameAuthIdentity } from "../../lib/authBootstrap";
 
-describe("shouldBlockShellForAuthEvent", () => {
-  it("does not block the shell on TOKEN_REFRESHED (tab focus / rotation)", () => {
-    expect(shouldBlockShellForAuthEvent("TOKEN_REFRESHED")).toBe(false);
-  });
-
-  it("blocks the shell for sign-in and session bootstrap events", () => {
-    expect(shouldBlockShellForAuthEvent("SIGNED_IN")).toBe(true);
-    expect(shouldBlockShellForAuthEvent("INITIAL_SESSION")).toBe(true);
-    expect(shouldBlockShellForAuthEvent("USER_UPDATED")).toBe(true);
-    expect(shouldBlockShellForAuthEvent("SIGNED_OUT")).toBe(true);
+describe("hasStoredSession", () => {
+  it("recognises the session the auth client keeps, and nothing else", () => {
+    localStorage.clear();
+    localStorage.setItem("rq_theme", "dark");
+    expect(hasStoredSession()).toBe(false);
+    localStorage.setItem("sb-project-auth-token", "{}");
+    expect(hasStoredSession()).toBe(true);
+    localStorage.clear();
   });
 });
 

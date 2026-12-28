@@ -43,7 +43,7 @@ test("Papers stays usable during a failed refresh and retries in place", async (
 
   await gotoDemoView(page, "/papers");
   const title = "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks";
-  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Open paper: ${title}` })).toBeVisible();
   await expect.poll(() => page.evaluate(async (modulePath) => {
     const { readListCache, cacheKeyForList } = await import(modulePath);
     const cached = await readListCache(cacheKeyForList("papers", "demo-user-0001"));
@@ -53,7 +53,7 @@ test("Papers stays usable during a failed refresh and retries in place", async (
   const retryPage = await context.newPage();
   await retryPage.addInitScript(() => sessionStorage.setItem("failPapersRead", "1"));
   await gotoDemoView(retryPage, "/papers");
-  const paper = retryPage.getByRole("heading", { name: title });
+  const paper = retryPage.getByRole("button", { name: `Open paper: ${title}` });
   const error = retryPage.getByRole("alert").filter({ hasText: "Failed to load papers." });
   await expect(error).toBeVisible();
   await expect(paper).toBeVisible();

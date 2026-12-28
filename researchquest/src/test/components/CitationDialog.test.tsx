@@ -39,16 +39,13 @@ describe("CitationDialog", () => {
     render(
       <CitationDialog
         paper={mockPaper}
-        isOpen={true}
+        open
         onOpenChange={() => {}}
       />,
     );
 
-    expect(screen.getByText("Cite Paper")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "BibTeX" })).toHaveAttribute(
-      "data-state",
-      "active",
-    );
+    expect(screen.getByRole("dialog", { name: "Cite paper" })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'BibTeX' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText(/@article{One2023Test/)).toBeInTheDocument();
   });
 
@@ -57,7 +54,7 @@ describe("CitationDialog", () => {
     render(
       <CitationDialog
         paper={mockPaper}
-        isOpen={true}
+        open
         onOpenChange={() => {}}
       />,
     );
@@ -66,7 +63,7 @@ describe("CitationDialog", () => {
     const apaTab = screen.getByRole("tab", { name: "APA 7" });
     await user.click(apaTab);
 
-    expect(apaTab).toHaveAttribute("data-state", "active");
+    expect(apaTab).toHaveAttribute('aria-selected', 'true');
     expect(
       screen.getByText(/One, A., & Two, A. \(2023\)\./),
     ).toBeInTheDocument();
@@ -75,7 +72,7 @@ describe("CitationDialog", () => {
     const mlaTab = screen.getByRole("tab", { name: "MLA 9" });
     await user.click(mlaTab);
 
-    expect(mlaTab).toHaveAttribute("data-state", "active");
+    expect(mlaTab).toHaveAttribute('aria-selected', 'true');
     expect(
       screen.getByText(/One, Author, and Author Two\./),
     ).toBeInTheDocument();
@@ -97,7 +94,7 @@ describe("CitationDialog", () => {
     render(
       <CitationDialog
         paper={mockPaper}
-        isOpen={true}
+        open
         onOpenChange={() => {}}
       />,
     );
@@ -118,7 +115,7 @@ describe("CitationDialog", () => {
       writable: true,
       configurable: true,
     });
-    render(<CitationDialog paper={journalPaper} isOpen onOpenChange={() => {}} />);
+    render(<CitationDialog paper={journalPaper} open onOpenChange={() => {}} />);
     await user.click(screen.getByRole("tab", { name: "APA 7" }));
     await user.click(screen.getByRole("button", { name: /Copy APA/i }));
     return writeText;

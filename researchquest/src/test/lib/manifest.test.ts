@@ -58,7 +58,7 @@ it.each(manifest.icons.filter(icon => icon.type === "image/svg+xml"))(
 );
 
 it("links shortcuts to real views within scope", () => {
-  expect(manifest.shortcuts.map(shortcut => shortcut.name)).toEqual(["Notes", "Research Library", "Focus Studio"]);
+  expect(manifest.shortcuts.map(shortcut => shortcut.name)).toEqual(["Notes", "Papers", "Focus"]);
   expect(manifest.shortcuts.map(({ url }) => {
     expect(url).toMatch(/^\/[a-z]+$/);
     expect(url.startsWith(manifest.scope)).toBe(true);

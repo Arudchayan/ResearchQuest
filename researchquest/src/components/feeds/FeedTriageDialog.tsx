@@ -7,7 +7,7 @@ import { todayKey } from "../../utils/time";
 import { FormDialog } from "../ui/FormDialog";
 
 const controlClass =
-  "mt-1 block w-full rounded-lg border border-border-moderate bg-bg-base px-3 py-2 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
+  "mt-1 block w-full rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
 const labelClass = "block text-small text-text-secondary";
 
 /** One lead's note, snooze date and dismissal reason, saved together. */
@@ -52,7 +52,6 @@ export default function FeedTriageDialog({
       description={item.title}
       submitText={archiving ? "Archive with reason" : "Save"}
       isLoading={saving}
-      fitVisibleViewport
     >
       <label className={labelClass}>
         My note

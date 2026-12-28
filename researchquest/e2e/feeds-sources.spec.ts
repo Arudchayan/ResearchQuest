@@ -50,7 +50,7 @@ async function openFeeds(page: Page, context: Parameters<typeof enableDemoMode>[
   await enableDemoMode(context);
   await startWithEmptyInbox(context);
   await gotoDemoView(page, "/tasks");
-  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
   await seed(page, data);
   const library = page.getByRole("button", { name: "Library", exact: true });
   if (await library.isVisible()) await library.click();

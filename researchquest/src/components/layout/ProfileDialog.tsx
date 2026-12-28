@@ -1,12 +1,16 @@
-import * as Dialog from "@radix-ui/react-dialog";
-import * as Tabs from "@radix-ui/react-tabs";
-import { Trophy, X, Flame, Star, Award } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useShallow } from "zustand/react/shallow";
+
 import { isDemoMode } from "../../lib/supabase";
 import { useAppStore } from "../../store/appStore";
+import { useGamificationStore } from "../../store/gamificationStore";
 import { requestAchievementGrant } from "../../utils/achievementGrant";
-import { getLevelTitle } from "../../utils/gamification";
+import { getLevelTitle, getXPForLevel, XP_REWARDS } from "../../utils/gamification";
 import { ActivityHeatmap } from "../dashboard/ActivityHeatmap";
+import { Dialog, DialogContent } from "../ui/Dialog";
+import { TabList, TabPanel } from "../ui/Tabs";
+import { Progress } from "../ui/Progress";
+import { Section } from "../ui/Section";
 import { ProfileAchievements } from "./ProfileAchievements";
 import { ProfileDailyAllowance } from "./ProfileDailyAllowance";
 
@@ -16,11 +20,56 @@ interface ProfileDialogProps {
   onCloseAutoFocus?: (event: Event) => void;
 }
 
+const XP_PER_LEVEL = 500;
+
+/** What earns points, in the words the rest of the app uses. */
+const EARNING: [string, number][] = [
+  ["Move an idea to its next stage", XP_REWARDS.ADVANCE_IDEA_STAGE],
+  ["Finish a task", XP_REWARDS.COMPLETE_TASK],
+  ["Start an idea", XP_REWARDS.CREATE_IDEA],
+  ["Add a paper", XP_REWARDS.CREATE_PAPER],
+  ["Record what a paper taught you", XP_REWARDS.ADD_PAPER_INSIGHTS],
+  ["Write a note", XP_REWARDS.CREATE_NOTE],
+  ["Focus for a minute, in sessions of 25 or more", XP_REWARDS.FOCUS_SESSION_MINUTE],
+];
+
+const plural = (n: number, noun: string) => `${n.toLocaleString()} ${noun}${n === 1 ? "" : "s"}`;
+
+function Stat({ term, children }: { term: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-caption text-text-secondary">{term}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+/** Holds the open tab inside the dialog, so that every opening starts from the overview. */
+function Sections({ achievements, children }: { achievements: ReactNode; children: ReactNode }) {
+  const [section, setSection] = useState<"overview" | "achievements">("overview");
+  return (
+    <>
+      <TabList
+        group="profile"
+        label="Profile sections"
+        value={section}
+        onChange={setSection}
+        tabs={[{ value: "overview", label: "Overview" }, ...(achievements ? [{ value: "achievements" as const, label: "Achievements" }] : [])]}
+        className="mb-4"
+      />
+      <TabPanel group="profile" value={section}>{section === "overview" ? children : achievements}</TabPanel>
+    </>
+  );
+}
+
 export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialogProps) {
-  // ⚡ PERFORMANCE OPTIMIZATION:
-  // Using a direct selector for a single property instead of subscribing to the entire store.
-  // This prevents ProfileDialog from unnecessarily re-rendering on other state changes.
   const user = useAppStore((state) => state.user);
+  const { freezeTokens, restDays, boost, boostLeft } = useGamificationStore(useShallow((state) => ({
+    freezeTokens: state.streakFreezeTokens,
+    restDays: state.restDays,
+    boost: state.activeBoost,
+    boostLeft: state.boostCountdown,
+  })));
   const userId = user?.id;
 
   // Opening the profile asks the server to grant any badge already earned
@@ -29,146 +78,50 @@ export function ProfileDialog({ open, onClose, onCloseAutoFocus }: ProfileDialog
     if (open && userId && !isDemoMode) void requestAchievementGrant(userId, { immediate: true });
   }, [open, userId]);
 
-  const currentLevel = user?.current_level || 1;
+  const level = user?.current_level || 1;
   const totalXP = user?.total_xp || 0;
-  const xpInLevel = totalXP % 500; // Assuming 500 XP per level as per gamification.ts
-  const progressPercent = Math.min(100, (xpInLevel / 500) * 100);
-  const profileTab = "rounded-control px-3 py-2 text-sm font-semibold text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 data-[state=active]:bg-bg-base data-[state=active]:text-text-primary";
+  const xpInLevel = totalXP % XP_PER_LEVEL;
+  const saved = [
+    freezeTokens > 0 && plural(freezeTokens, "streak freeze"),
+    restDays > 0 && plural(restDays, "rest day"),
+    boost && `${boost.label ?? "Focus boost"}${boostLeft ? `, ${boostLeft} left` : ""}`,
+  ].filter(Boolean);
 
   return (
-    <Dialog.Root open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-tooltip bg-overlay backdrop-blur-xs animate-in fade-in duration-fast" />
-        <Dialog.Content onCloseAutoFocus={onCloseAutoFocus} className="fixed left-1/2 top-1/2 z-tooltip max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-surface border border-border-subtle bg-bg-surface shadow-lg outline-hidden animate-in zoom-in-95 duration-fast">
-          {/* Header */}
-          <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-border-subtle bg-bg-elevated px-4 py-4 sm:px-6">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-primary-500 text-bg-surface shadow-sm">
-                <Trophy className="w-5 h-5" />
-              </div>
-              <div>
-                <Dialog.Title className="text-xl font-bold text-text-primary">
-                  Researcher profile
-                </Dialog.Title>
-                <Dialog.Description className="text-sm text-text-secondary">
-                  Your progress, stats, and badges
-                </Dialog.Description>
-              </div>
-            </div>
-            <Dialog.Close asChild>
-              <button
-                className="p-2 rounded-full text-text-secondary hover:text-text-primary hover:bg-bg-base transition-colors"
-                aria-label="Close profile"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
-            </Dialog.Close>
+    <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
+      <DialogContent
+        title="Researcher profile"
+        description={isDemoMode ? "Progress in the demo stays in this browser." : undefined}
+        size="lg"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
+        <Sections achievements={user && <ProfileAchievements owner={user.id} />}>
+          <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-3">
+            <Stat term="Level">{level}, {getLevelTitle(level)}</Stat>
+            <Stat term="Streak">{plural(user?.current_streak || 0, "day")}, longest {user?.longest_streak || 0}</Stat>
+            <Stat term="Total">{totalXP.toLocaleString()} XP</Stat>
+            {saved.length > 0 && <Stat term="Saved up">{saved.join(" · ")}</Stat>}
+          </dl>
+          <div className="mt-4">
+            <Progress label="Level Progress" value={xpInLevel} max={XP_PER_LEVEL} />
+            <p className="mt-1 text-caption text-text-secondary">
+              {xpInLevel} of {XP_PER_LEVEL} XP. Level {level + 1}, {getLevelTitle(level + 1)}, starts at {getXPForLevel(level).toLocaleString()} XP.
+            </p>
           </div>
-
-          <Tabs.Root defaultValue="overview" key={user?.id} className="p-4 sm:p-6">
-            <Tabs.List aria-label="Profile sections" className="mb-4 flex flex-wrap gap-2 border-b border-border-subtle pb-2">
-              <Tabs.Trigger className={profileTab} value="overview">Overview</Tabs.Trigger>
-              {user && <Tabs.Trigger className={profileTab} value="achievements">Achievements</Tabs.Trigger>}
-            </Tabs.List>
-            <Tabs.Content value="overview" className="space-y-6 sm:space-y-8">
-            {/* Stats Section */}
-            <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* Level Card */}
-              <div className="flex flex-col gap-3 rounded-surface border border-border-subtle bg-bg-base p-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-text-secondary">
-                    Current Rank
-                  </span>
-                  <Star className="h-4 w-4 fill-warning text-warning" />
+          {user && open && <ProfileDailyAllowance owner={user.id} totalXp={totalXP} />}
+          {user && <div className="mt-6"><ActivityHeatmap owner={user.id} profile /></div>}
+          <Section title="What earns XP" level={3} className="mt-6">
+            <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+              {EARNING.map(([action, xp]) => (
+                <div key={action} className="flex justify-between gap-2">
+                  <dt className="text-text-secondary">{action}</dt>
+                  <dd className="shrink-0">{xp} XP</dd>
                 </div>
-                <div>
-                  <div className="text-2xl font-bold text-text-primary">
-                    {getLevelTitle(currentLevel)}
-                  </div>
-                  <div className="text-sm text-text-tertiary">
-                    Level {currentLevel}
-                  </div>
-                </div>
-                <div className="mt-auto pt-2 space-y-1">
-                  <div className="flex justify-between text-caption text-text-secondary">
-                    <span>{xpInLevel} XP</span>
-                    <span>500 XP</span>
-                  </div>
-                  <div
-                    className="h-2 bg-bg-elevated rounded-full overflow-hidden"
-                    role="progressbar"
-                    aria-valuenow={xpInLevel}
-                    aria-valuemin={0}
-                    aria-valuemax={500}
-                    aria-label="Level Progress"
-                  >
-                    <div
-                      className="h-full bg-primary-500 transition-all duration-500"
-                      style={{ width: `${progressPercent}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Streak Card */}
-              <div className="flex flex-col gap-3 rounded-surface border border-border-subtle bg-bg-base p-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-text-secondary">
-                    Consistency
-                  </span>
-                  <Flame className="h-4 w-4 fill-warning text-warning" />
-                </div>
-                <div>
-                  <div className="text-2xl font-bold text-text-primary">
-                    {user?.current_streak || 0} Days
-                  </div>
-                  <div className="text-sm text-text-tertiary">
-                    Current Streak
-                  </div>
-                </div>
-                <div className="mt-auto text-caption text-text-secondary">
-                  Longest streak:{" "}
-                  <span className="font-semibold">
-                    {user?.longest_streak || 0} days
-                  </span>
-                </div>
-              </div>
-
-              {/* Total XP Card */}
-              <div className="flex flex-col gap-3 rounded-surface border border-border-subtle bg-bg-base p-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-text-secondary">
-                    Lifetime Impact
-                  </span>
-                  <Award className="h-4 w-4 text-purple" />
-                </div>
-                <div>
-                  <div className="text-2xl font-bold text-text-primary">
-                    {totalXP.toLocaleString()} XP
-                  </div>
-                  <div className="text-sm text-text-tertiary">
-                    Total Experience
-                  </div>
-                </div>
-                <div className="mt-auto text-caption text-text-secondary">
-                  Keep creating to level up
-                </div>
-              </div>
-            </section>
-
-            {user && open && <ProfileDailyAllowance owner={user.id} totalXp={totalXP} />}
-
-            {user && <ActivityHeatmap owner={user.id} profile />}
-
-            </Tabs.Content>
-            {user && (
-              <Tabs.Content value="achievements">
-                {open && <ProfileAchievements owner={user.id} />}
-              </Tabs.Content>
-            )}
-          </Tabs.Root>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+              ))}
+            </dl>
+          </Section>
+        </Sections>
+      </DialogContent>
+    </Dialog>
   );
 }

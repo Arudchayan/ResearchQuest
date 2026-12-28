@@ -17,7 +17,7 @@ const COMMIT_LABELS: Record<FeedPromoteTarget, string> = {
 };
 
 const FIELD_CLASS =
-  "w-full rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
+  "w-full rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
 
 interface PromotionDraft {
   title: string;
@@ -90,7 +90,7 @@ function ReuseChoice({
   if (!reusable) return null;
   const label = TARGET_LABELS[target];
   return (
-    <fieldset className="space-y-2 rounded-lg border border-border-subtle bg-bg-elevated p-3">
+    <fieldset className="space-y-2 rounded-control border border-border-subtle bg-bg-elevated p-3">
       <legend className="px-1 text-caption font-medium text-text-secondary">
         {reusable.reason === "previous"
           ? `You promoted this lead before and the ${label.toLowerCase()} is still there.`

@@ -58,11 +58,11 @@ describe("AddPaperView Clear Button", () => {
       </TooltipProvider>,
     );
 
-    const doiInput = screen.getByPlaceholderText(/e.g., 10.1038/i);
+    const doiInput = screen.getByLabelText("DOI or arXiv link");
     await userEvent.type(doiInput, "10.1234/test.doi");
 
     // Expect clear button to be present
-    const clearButton = screen.getByRole("button", { name: /clear search/i });
+    const clearButton = screen.getByRole("button", { name: "Clear" });
     expect(clearButton).toBeInTheDocument();
 
     // Click clear button
@@ -74,7 +74,7 @@ describe("AddPaperView Clear Button", () => {
 
     // Verify clear button is gone
     expect(
-      screen.queryByRole("button", { name: /clear search/i }),
+      screen.queryByRole("button", { name: "Clear" }),
     ).not.toBeInTheDocument();
   });
 
@@ -89,16 +89,14 @@ describe("AddPaperView Clear Button", () => {
       </TooltipProvider>,
     );
 
-    const keywordTab = screen.getByText("Keyword Search");
+    const keywordTab = screen.getByText("Search");
     await userEvent.click(keywordTab);
 
-    const searchInput = screen.getByPlaceholderText(
-      /e.g., CRISPR gene editing/i,
-    );
+    const searchInput = screen.getByLabelText("Title or keywords");
     await userEvent.type(searchInput, "quantum computing");
 
     // Expect clear button to be present
-    const clearButton = screen.getByRole("button", { name: /clear search/i });
+    const clearButton = screen.getByRole("button", { name: "Clear" });
     expect(clearButton).toBeInTheDocument();
 
     // Click clear button
@@ -110,7 +108,7 @@ describe("AddPaperView Clear Button", () => {
 
     // Verify clear button is gone
     expect(
-      screen.queryByRole("button", { name: /clear search/i }),
+      screen.queryByRole("button", { name: "Clear" }),
     ).not.toBeInTheDocument();
   });
 });

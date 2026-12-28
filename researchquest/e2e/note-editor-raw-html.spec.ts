@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { writeNote } from "./inspector";
 
 const body = [
   "# Heading",
@@ -40,7 +41,7 @@ test("a note with raw script and style stays editable and saves", async ({ conte
   await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue("Weekly reflection");
 
   const editor = page.locator(".cm-content");
-  await editor.fill(body);
+  await writeNote(editor, body);
   await editor.press("Control+End");
   await editor.press("Enter");
   await editor.pressSequentially("second");

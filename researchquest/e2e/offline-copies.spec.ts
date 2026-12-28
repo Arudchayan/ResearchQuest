@@ -1,5 +1,8 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { buildDemoTables, DEMO_USER_ID } from "../src/lib/demoData";
+import { DEMO_USER_ID } from "../src/lib/demo";
+import { buildDemoTables } from "../src/lib/demoData";
+import { chooseAccount } from "./shell";
+import { chooseMore, inspector } from "./inspector";
 
 const userId = "00000000-0000-4000-8000-000000001511";
 const user = {
@@ -70,7 +73,7 @@ test("clearing device copies reloads them without touching cloud rows or prefere
   await page.evaluate(() => localStorage.setItem("unrelated-preference", "kept"));
   const writes = backend.writes.length;
 
-  await page.getByRole("button", { name: "Data & Backup" }).click();
+  await chooseAccount(page, "Data and backup");
   const dialog = page.getByRole("dialog", { name: "Data Management" });
   await dialog.getByRole("tab", { name: "This device" }).click();
   await dialog.getByRole("button", { name: "Clear saved copies" }).click();
@@ -86,8 +89,8 @@ test("a pinned paper stays readable after disconnecting and losing list copies",
   const title = String(tables.papers[0].title);
   await page.getByRole("link", { name: "Papers", exact: true }).first().click();
   await page.getByRole("button", { name: title }).first().click();
-  await page.getByRole("button", { name: "Pin offline" }).click();
-  await expect(page.getByText(/^Pinned offline · saved/)).toBeVisible();
+  await chooseMore(inspector(page), "Keep offline");
+  await expect(page.getByText(/^Copy saved/)).toBeVisible();
 
   backend.online = false;
   // Stand in for expiry and retention: every list snapshot is gone.
@@ -115,11 +118,11 @@ test("signing out removes the automatic list copies but keeps a pin", async ({ c
   await expect.poll(() => snapshotKeys(page)).toContain(list);
   await page.getByRole("link", { name: "Papers", exact: true }).first().click();
   await page.getByRole("button", { name: String(tables.papers[0].title) }).first().click();
-  await page.getByRole("button", { name: "Pin offline" }).click();
-  await expect(page.getByText(/^Pinned offline · saved/)).toBeVisible();
+  await chooseMore(inspector(page), "Keep offline");
+  await expect(page.getByText(/^Copy saved/)).toBeVisible();
   await page.keyboard.press("Escape");
 
-  await page.getByRole("button", { name: /^(sign|log) ?out$/i }).first().click();
+  await chooseAccount(page, "Sign out");
   await expect(page.getByRole("button", { name: /^Sign In$/i })).toBeVisible();
   await expect.poll(() => snapshotKeys(page)).toEqual([]);
   expect(await page.evaluate(() => new Promise<number>((resolve, reject) => {
@@ -162,7 +165,7 @@ test("an expired list moves from refreshing to offline, and a retry clears both"
   await page.goto("/notes");
 
   const banner = page.getByRole("status").filter({ hasText: "Showing cached data" });
-  const note = page.getByRole("list", { name: "Note results" }).getByText("RAG design notes", { exact: true });
+  const note = page.getByRole("list", { name: "Notes", exact: true }).getByText("RAG design notes", { exact: true });
   await expect(banner).toContainText("Refreshing.");
   await expect(note).toBeVisible();
 

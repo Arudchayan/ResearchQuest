@@ -21,10 +21,10 @@ const routeHeadings = {
   "/topics": "Topics",
   "/topics/topic-ai-agents": "AI Agents for Research",
   "/notes": "Notes",
-  "/papers": "Research Library",
-  "/ideas": "Idea Board",
-  "/tasks": "Task Manager",
-  "/focus": "Focus Studio",
+  "/papers": "Papers",
+  "/ideas": "Ideas",
+  "/tasks": "Tasks",
+  "/focus": "Focus",
   "/feeds": "Feeds",
 } satisfies Record<typeof MAIN_VIEW_ROUTES[number], string>;
 

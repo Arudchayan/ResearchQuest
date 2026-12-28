@@ -75,7 +75,7 @@ describe("TaskManager stored Learning Atlas draft", { timeout: 20_000 }, () => {
     await closed();
     expect(localStorage.getItem(KEY)).toBe(stored);
 
-    await user.click(screen.getAllByRole("button", { name: "New Task" })[0]!);
+    await user.click(screen.getAllByRole("button", { name: "New task" })[0]!);
     await user.click(await screen.findByRole("button", { name: "Cancel" }));
     await closed();
     expect(localStorage.getItem(KEY)).toBe(stored);
@@ -85,7 +85,7 @@ describe("TaskManager stored Learning Atlas draft", { timeout: 20_000 }, () => {
     const user = userEvent.setup();
     render(<TaskManager />);
     await ready();
-    await user.click(screen.getAllByRole("button", { name: "New Task" })[0]!);
+    await user.click(screen.getAllByRole("button", { name: "New task" })[0]!);
     fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Something else" } });
     await user.click(screen.getByRole("button", { name: "Create" }));
     await closed();

@@ -1,4 +1,5 @@
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+
 import {
   isKeepAliveVisible,
   recordKeepAliveVisit,
@@ -12,47 +13,19 @@ interface KeepAlivePanesProps {
   focus: ReactNode;
 }
 
-export function KeepAlivePanes({
-  currentView,
-  notes,
-  focus,
-}: KeepAlivePanesProps) {
+/** Notes and Focus stay mounted once visited, so drafts and a running timer survive a trip elsewhere. */
+export function KeepAlivePanes({ currentView, notes, focus }: KeepAlivePanesProps) {
   const [visited, setVisited] = useState<Set<string>>(() => new Set());
+  const next = recordKeepAliveVisit(visited, currentView);
+  if (next !== visited) setVisited(next);
 
-  useEffect(() => {
-    setVisited((previous) => recordKeepAliveVisit(previous, currentView));
-  }, [currentView]);
+  const pane = (view: KeepAliveView, children: ReactNode) => {
+    if (!shouldMountKeepAlive(view, currentView, visited)) return null;
+    const visible = isKeepAliveVisible(view, currentView);
+    // Full height even while hidden: without it a list inside measures itself
+    // as empty when it comes back, and shows nothing.
+    return <div key={view} hidden={!visible} inert={!visible} className="h-full">{children}</div>;
+  };
 
-  return (
-    <>
-      <KeepAlivePane view="notes" currentView={currentView} visited={visited}>
-        {notes}
-      </KeepAlivePane>
-      <KeepAlivePane view="focus" currentView={currentView} visited={visited}>
-        {focus}
-      </KeepAlivePane>
-    </>
-  );
-}
-
-function KeepAlivePane({
-  view,
-  currentView,
-  visited,
-  children,
-}: {
-  view: KeepAliveView;
-  currentView: string;
-  visited: ReadonlySet<string>;
-  children: ReactNode;
-}) {
-  if (!shouldMountKeepAlive(view, currentView, visited)) {
-    return null;
-  }
-  const visible = isKeepAliveVisible(view, currentView);
-  return (
-    <div hidden={!visible} {...(!visible ? { inert: true } : {})}>
-      <Suspense fallback={null}>{children}</Suspense>
-    </div>
-  );
+  return <>{pane("notes", notes)}{pane("focus", focus)}</>;
 }

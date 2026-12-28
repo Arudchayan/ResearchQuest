@@ -11,7 +11,7 @@ for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await enableDemoMode(context);
     await gotoDemoView(page, "/tasks");
-    await page.getByRole("button", { name: "New Task", exact: true }).first().tap();
+    await page.getByRole("button", { name: "New task", exact: true }).first().tap();
     await page.getByLabel("Title", { exact: true }).fill(title);
     await page.getByLabel("Description (Optional)", { exact: true }).fill(description);
     await page.locator("#task-priority").selectOption("high");
@@ -19,11 +19,15 @@ for (const width of [320, 390]) {
     await page.getByRole("button", { name: "Create", exact: true }).tap();
 
     const heading = page.getByRole("heading", { name: title, exact: true });
-    const card = page.locator("div.rounded-surface.border").filter({ has: heading }).last();
+    const card = page.locator("div.border").filter({ has: heading }).last();
     await expect(heading).toBeVisible();
     const titleWidth = await heading.evaluate((element) => element.getBoundingClientRect().width);
     const cardWidth = await card.evaluate((element) => element.getBoundingClientRect().width);
-    expect(cardWidth - titleWidth).toBeLessThan(40);
+    // The title has the row to itself but for the checkbox; the actions are below it.
+    expect(cardWidth - titleWidth).toBeLessThan(96);
+    const edge = (element: Element) => element.getBoundingClientRect();
+    expect((await card.getByRole("button", { name: "Edit", exact: true }).evaluate(edge)).top)
+      .toBeGreaterThanOrEqual((await heading.evaluate(edge)).bottom);
     await expect(card.getByText("high", { exact: true })).toBeVisible();
     await expect(card.getByText("Aug 15, 2030")).toBeVisible();
 

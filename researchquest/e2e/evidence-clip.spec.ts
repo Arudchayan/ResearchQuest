@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { inspector, writeNote } from "./inspector";
 
 async function selectPaper(page: Page) {
-  await page.getByRole("button", { name: /Insert Citation/ }).click();
+  await page.getByRole("button", { name: "Cite", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "Insert Citation" });
   await picker.getByRole("button", { name: "Capture evidence clip" }).click();
   await picker.getByRole("option", { name: /Retrieval-Augmented Generation/ }).click();
@@ -29,9 +30,9 @@ test("two clips keep their original version, exact locators and source links acr
   }
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await gotoDemoView(page, "/papers/paper-0001");
-  const paper = page.getByRole("dialog", { name: "Paper Details" });
+  const paper = inspector(page);
   await paper.getByRole("button", { name: "Edit paper" }).click();
-  await paper.getByRole("textbox", { name: "Paper title" }).fill("Revised source title");
+  await paper.getByRole("textbox", { name: "Title" }).fill("Revised source title");
   await paper.getByRole("button", { name: "Save changes" }).click();
   await expect(paper.getByRole("heading", { name: "Revised source title" })).toBeVisible();
 
@@ -49,7 +50,7 @@ test("two clips keep their original version, exact locators and source links acr
     localStorage.setItem(key, JSON.stringify(tables));
   }, newSource);
   await gotoDemoView(page, "/papers/paper-0001");
-  await expect(page.getByRole("link", { name: "View Source" })).toHaveAttribute("href", newSource);
+  await expect(paper.getByRole("link", { name: "example.invalid" })).toHaveAttribute("href", newSource);
 
   await gotoDemoView(page, "/notes/note-0006");
   const linkedIds = await page.evaluate(() => {
@@ -78,7 +79,7 @@ test("a clip that exceeds the note limit leaves both the body and paper links un
   await enableDemoMode(context);
   await gotoDemoView(page, "/notes/note-0006");
   await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue("Weekly reflection");
-  await page.locator(".cm-content").fill(("x".repeat(999) + "\n").repeat(99) + "x".repeat(980));
+  await writeNote(page.locator(".cm-content"), ("x".repeat(999) + "\n").repeat(99) + "x".repeat(980));
   await expect.poll(() => page.evaluate(() => {
     const tables = JSON.parse(localStorage.getItem("rq_demo_tables_v1") ?? "{}");
     return tables.notes?.find((entry: { id: string }) => entry.id === "note-0006")?.markdown_body.length;

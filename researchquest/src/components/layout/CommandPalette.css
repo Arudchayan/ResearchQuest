@@ -2,17 +2,21 @@
   max-width: 36rem;
   width: 100%;
   background: var(--bg-surface);
-  border-radius: 8px; /* xl / surface token */
+  border-radius: var(--radius-surface);
   padding: 8px 0;
   font-family: var(--font-sans);
-  box-shadow: 0 16px 70px rgb(0 0 0 / 20%);
-  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-lg);
   position: relative;
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 2rem);
+  overflow: hidden auto;
+  /* Keeps a row that is scrolled to clear of the field above it. */
+  scroll-padding-top: 4rem;
 }
 
 [cmdk-dialog] {
-  z-index: 60; /* matches zIndex.tooltip token */
+  z-index: 60;
   position: fixed;
   left: 50%;
   top: 50%;
@@ -22,10 +26,19 @@
 }
 
 [cmdk-overlay] {
-  z-index: 50; /* matches zIndex.overlay/modal token */
+  z-index: 50;
   position: fixed;
   inset: 0;
   background: var(--overlay);
+}
+
+/* Where the window is too short for the field and its rows, only the rows scroll away. */
+[cmdk-input-wrapper] {
+  position: sticky;
+  top: -8px;
+  z-index: 1;
+  flex-shrink: 0;
+  background: var(--bg-surface);
 }
 
 [cmdk-input] {
@@ -46,49 +59,40 @@
 }
 
 [cmdk-list] {
-  min-height: 300px;
-  max-height: 500px;
+  flex-shrink: 0;
+  min-height: min(300px, 40dvh);
+  max-height: min(500px, 60dvh);
   overflow: auto;
   overscroll-behavior: contain;
-  transition: 100ms ease;
   padding: 0 8px;
 }
 
 [cmdk-group-heading] {
   user-select: none;
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--text-tertiary);
   padding: 8px;
   display: flex;
   align-items: center;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 [cmdk-item] {
   content-visibility: auto;
   cursor: pointer;
-  height: 48px;
-  border-radius: 6px; /* lg token */
-  font-size: 14px;
+  min-height: 40px;
+  border-radius: var(--radius-control);
+  font-size: var(--text-body);
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 12px;
+  padding: 4px 12px;
   color: var(--text-secondary);
   user-select: none;
-  will-change: background, color;
-  transition: all 150ms ease;
 }
 
 [cmdk-item][data-selected='true'] {
-  background: var(--primary-500);
-  color: var(--bg-base);
-}
-
-[cmdk-item][data-selected='true'] svg {
-  color: var(--bg-base);
+  background: var(--primary-50);
+  color: var(--text-primary);
 }
 
 [cmdk-item][data-disabled='true'] {
@@ -98,7 +102,7 @@
 }
 
 [cmdk-empty] {
-  font-size: 14px;
+  font-size: var(--text-body);
   color: var(--text-tertiary);
   text-align: center;
   padding: 48px 0;
@@ -108,31 +112,18 @@
   width: 18px;
   height: 18px;
   color: var(--text-tertiary);
-  transition: color 150ms ease;
 }
 
-.dark [cmdk-root] {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-}
-
-.dark [cmdk-item][data-selected='true'] {
-  background: var(--primary-500);
-  color: var(--bg-base);
-}
-
-.dark [cmdk-item][data-selected='true'] svg {
-  color: var(--bg-base);
-}
-
+/* The field is as wide as the panel, so its lower edge shows focus, not a box in a box. */
 [cmdk-input]:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline: none;
+  border-bottom: 2px solid var(--focus);
+  padding-bottom: 15px;
 }
 
 [cmdk-item].command-palette-result {
   height: auto;
-  min-height: 48px;
+  min-height: 40px;
   padding-top: 8px;
   padding-bottom: 8px;
   align-items: flex-start;
@@ -144,16 +135,12 @@
 }
 
 .command-palette-snippet {
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--text-tertiary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
-}
-
-[cmdk-item][data-selected='true'] .command-palette-snippet {
-  color: rgba(255, 255, 255, 0.85);
 }
 
 [data-search-scope] {
@@ -163,18 +150,18 @@
   gap: 8px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border-subtle);
-  font-size: 12px;
+  font-size: var(--text-caption);
   color: var(--text-primary);
 }
 
 [data-search-scope] select,
 [data-search-scope] input {
-  border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border: 1px solid var(--border-moderate);
+  border-radius: var(--radius-control);
   background: var(--bg-surface);
   color: var(--text-primary);
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 
 [data-search-scope] input {

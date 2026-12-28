@@ -89,7 +89,7 @@ export function ActivityHeatmap({ owner, profile = false }: { owner: string; pro
     state.snapshot?.owner === owner ? state.snapshot : null);
   return (
     <section aria-labelledby={heading} className="min-w-0 space-y-3 rounded-surface border border-border-subtle bg-bg-surface p-4">
-      <Heading id={heading} className="font-serif text-body-lg font-bold text-text-primary">
+      <Heading id={heading} className="text-body-lg font-semibold text-text-primary">
         Research activity
       </Heading>
       {isDemoMode && <p className="text-caption text-text-secondary">Demo workspace activity</p>}

@@ -7,7 +7,7 @@ const VIEW_LABELS: Record<AppView, string> = {
   papers: "Papers",
   ideas: "Ideas",
   tasks: "Tasks",
-  focus: "Focus Studio",
+  focus: "Focus",
   topics: "Topics",
   feeds: "Feeds",
 };

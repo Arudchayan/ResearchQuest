@@ -135,18 +135,18 @@ export default function DeepResearchPanel({
     <section
       ref={panel}
       aria-labelledby="deep-research-heading"
-      className="p-4 sm:p-6 border-b border-border-subtle space-y-3"
+      className="mt-6 space-y-3 border-y border-border-subtle py-4"
     >
       <div className="flex items-center justify-between gap-2">
         <h2
           id="deep-research-heading"
           ref={heading}
           tabIndex={-1}
-          className="text-lg font-semibold text-text-primary"
+          className="font-semibold outline-none"
         >
           Deep research
         </h2>
-        <Button type="button" variant="outline" size="sm" onClick={target.onClose}>
+        <Button type="button" variant="ghost" size="sm" onClick={target.onClose}>
           Close research
         </Button>
       </div>

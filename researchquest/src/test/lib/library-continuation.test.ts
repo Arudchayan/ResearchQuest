@@ -1,8 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  clearPersistedDemoTables, demoSupabase, DEMO_TABLES_STORAGE_KEY,
-  reloadDemoTablesFromStorage, resetDemoTablesToSeed,
-} from "../../lib/demoSupabase";
+import { DEMO_TABLES_STORAGE_KEY } from "../../lib/demo";
+import { clearPersistedDemoTables, demoSupabase, reloadDemoTablesFromStorage, resetDemoTablesToSeed } from "../../lib/demoSupabase";
 import { buildDemoTables } from "../../lib/demoData";
 import { selectLibraryItem, selectLibraryRows } from "../../lib/libraryQueries";
 import {

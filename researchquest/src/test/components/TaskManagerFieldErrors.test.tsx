@@ -44,7 +44,7 @@ describe("TaskManager field-level errors", () => {
   });
 
   async function openNewTask() {
-    fireEvent.click(screen.getAllByRole("button", { name: "New Task" })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: "New task" })[0]!);
     return screen.findByLabelText("Title");
   }
 

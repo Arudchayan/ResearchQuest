@@ -10,11 +10,10 @@ import { cn } from "../../lib/utils";
 import type { FeedSource } from "../../types/database";
 import { feedSourceHealthOf } from "../../utils/feedSourceHealth";
 import { feedSourceUrl } from "../../utils/feedSources";
+import { Button } from "../ui/button";
 
 const FIELD_CLASS =
-  "rounded-lg border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
-const SMALL_BUTTON_CLASS =
-  "rounded-lg border border-border-moderate bg-bg-surface px-2.5 py-1 text-caption font-medium text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
+  "rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus";
 
 function formatChecked(value: string) {
   const date = new Date(value);
@@ -57,16 +56,17 @@ function SourceHealth({
         {label}
         {health ? ` — ${health.detail}` : ""}
       </p>
-      <button
+      <Button
         type="button"
+        variant="outline"
+        size="sm"
         onClick={onCheck}
         disabled={busy}
         aria-label={`${health ? "Retry connection check for" : "Check connection for"} ${source.name}`}
-        className={cn(SMALL_BUTTON_CLASS, "inline-flex items-center gap-1")}
       >
         <RefreshCw className="h-3 w-3" aria-hidden="true" />
         {health?.status === "unavailable" ? "Retry check" : "Check connection"}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -130,16 +130,15 @@ function SourceEditForm({
         className={FIELD_CLASS}
       />
       <div className="flex gap-2">
-        <button
+        <Button
           type="submit"
           disabled={busy || !name.trim()}
-          className="rounded-lg bg-text-primary px-3 py-2 text-small font-medium text-bg-base shadow-sm disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
         >
           Save
-        </button>
-        <button type="button" onClick={onCancel} className={SMALL_BUTTON_CLASS}>
+        </Button>
+        <Button type="button" onClick={onCancel} variant="outline">
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -202,29 +201,29 @@ export function FeedSourceRow({
         >
           <span
             className={cn(
-              "absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all",
+              "absolute top-0.5 h-5 w-5 rounded-full bg-bg-surface transition-all",
               source.enabled ? "left-5.5" : "left-0.5",
             )}
           />
         </button>
-        <button
+        <Button
           type="button"
           onClick={() => setEditing(true)}
           disabled={busy}
           aria-label={`Edit ${source.name}`}
-          className="rounded-lg border border-border-moderate bg-bg-surface p-1.5 text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+          variant="ghost" size="icon"
         >
           <Pencil className="h-4 w-4" aria-hidden="true" />
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
           onClick={onRemove}
           disabled={busy}
           aria-label={`Remove ${source.name}`}
-          className="rounded-lg border border-border-moderate bg-bg-surface p-1.5 text-text-secondary shadow-sm transition-colors hover:border-border-strong hover:text-text-primary disabled:opacity-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+          variant="ghost" size="icon"
         >
           <Trash2 className="h-4 w-4" aria-hidden="true" />
-        </button>
+        </Button>
       </div>
     </li>
   );

@@ -75,33 +75,6 @@ export const dateInputValue = (value: string | undefined | null): string => {
   return parsed ? todayKey(parsed) : "";
 };
 
-export const formatTimeUntil = (dateString: string) => {
-  const due = parseDateInput(dateString);
-  if (!due) {
-    return "unknown";
-  }
-
-  const now = new Date();
-  const diffMs = due.getTime() - now.getTime();
-
-  if (diffMs <= 0) {
-    return "due now";
-  }
-
-  const diffMinutes = Math.floor(diffMs / (1000 * 60));
-  if (diffMinutes < 60) {
-    return `${diffMinutes}m`;
-  }
-
-  const diffHours = Math.floor(diffMinutes / 60);
-  if (diffHours < 24) {
-    return `${diffHours}h`;
-  }
-
-  const diffDays = Math.floor(diffHours / 24);
-  return `${diffDays}d`;
-};
-
 export const formatDateLabel = (dateString: string) => {
   const due = parseDateInput(dateString);
   if (!due) {

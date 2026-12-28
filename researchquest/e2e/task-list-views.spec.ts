@@ -12,8 +12,8 @@ const card = (page: Page, title: string) =>
   page.locator("[data-task-id]").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
 
 async function createTask(page: Page, title: string, dueDate = "") {
-  await page.getByRole("button", { name: "New Task", exact: true }).first().click();
-  const dialog = page.getByRole("dialog", { name: "New Task" });
+  await page.getByRole("button", { name: "New task", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New task" });
   await dialog.getByRole("textbox", { name: "Title", exact: true }).fill(title);
   if (dueDate) await dialog.getByLabel("Due Date").fill(dueDate);
   await dialog.getByRole("button", { name: "Create", exact: true }).click();

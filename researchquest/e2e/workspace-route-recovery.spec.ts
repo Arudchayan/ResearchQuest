@@ -22,14 +22,8 @@ async function invalidLink(page: Page) {
 }
 
 async function chooseFromSidebar(page: Page, name: string, mobile: boolean) {
-  const sidebar = async () => {
-    if (mobile) {
-      await page.getByRole("button", { name: "Open sidebar" }).click();
-      return page.getByRole("dialog", { name: "Main navigation" });
-    }
-    return page.getByRole("complementary", { name: "Sidebar" });
-  };
-  const nav = await sidebar();
+  if (mobile) await page.getByRole("button", { name: "Library", exact: true }).click();
+  const nav = mobile ? page.getByRole("dialog", { name: "Library" }) : page.getByRole("complementary", { name: "Sidebar" });
   await nav.getByRole("link", { name, exact: true }).click();
 }
 
@@ -42,12 +36,12 @@ for (const [name, viewport] of [
     test("malformed workspace route preserves chrome, address and same document across recovery", async ({ page, context }) => {
       await enableDemoMode(context);
       await gotoDemoView(page, "/tasks");
-      await expect(main(page).getByRole("heading", { name: "Task Manager", exact: true })).toBeVisible();
+      await expect(main(page).getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
       await page.getByTestId("app-shell").evaluate(el => { el.setAttribute("data-recovery-fixture", "same-shell"); });
       await invalidLink(page);
       await expect(page).toHaveTitle(/Page not found \| ResearchQuest/);
       await expect(main(page)).toContainText(invalidPath);
-      await expect(main(page).getByRole("heading", { name: "Task Manager", exact: true })).toHaveCount(0);
+      await expect(main(page).getByRole("heading", { name: "Tasks", exact: true })).toHaveCount(0);
       await expect(page.getByTestId("right-panel")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Quick add" })).toHaveCount(0);
       await expect(page.locator('nav[aria-label="Primary"] [aria-current="page"]')).toHaveCount(0);
@@ -64,7 +58,7 @@ for (const [name, viewport] of [
       await expect(page).toHaveURL(/\/topics\/fixture\/extra$/);
       await expect(page.locator('nav[aria-label="Primary"] [aria-current="page"]')).toHaveCount(0);
       await page.goBack();
-      await expect(main(page).getByRole("heading", { name: "Task Manager", exact: true })).toBeVisible();
+      await expect(main(page).getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
       await page.goForward();
       await expect(recovery(page)).toBeVisible();
       await page.goForward();
@@ -78,7 +72,7 @@ for (const [name, viewport] of [
       await gotoDemoView(page, invalidPath);
       await expect(recovery(page)).toBeVisible();
       await chooseFromSidebar(page, "Notes", name === "phone");
-      await page.getByRole("button", { name: "Create new note", exact: true }).click();
+      await page.getByRole("button", { name: "New note", exact: true }).first().click();
       const draft = page.getByRole("form", { name: "New note draft" });
       const title = draft.getByLabel("Title", { exact: true });
       await title.fill("Synthetic unsaved draft");
@@ -91,7 +85,7 @@ for (const [name, viewport] of [
       await expect(confirm).toHaveCount(0);
       await expect(recovery(page)).toBeVisible();
       await expect.poll(() => page.evaluate(() => document.body.style.pointerEvents)).not.toBe("none");
-      await expect(page.getByRole("button", { name: "Go Home" })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Go to Today" })).toBeEnabled();
       await page.goForward();
       await expect(page).toHaveURL(/\/notes$/);
       await expect(confirm).toHaveCount(0);
@@ -137,7 +131,8 @@ for (const [name, viewport] of [
       await page.goBack();
       await expect(page).toHaveURL(/\/notes$/);
       await expect(marker).toHaveCount(1);
-      expect(await marker.evaluate(el => Boolean(el.closest("[hidden][inert]")))).toBeFalsy();
+      // The address changes first; the view follows once it is ready to show.
+      await expect.poll(() => marker.evaluate(el => Boolean(el.closest("[hidden][inert]")))).toBe(false);
       await expect(recovery(page)).toHaveCount(0);
     });
   });
@@ -145,7 +140,7 @@ for (const [name, viewport] of [
 
 test("an unauthenticated malformed route does not expose workspace chrome", async ({ page }) => {
   await page.goto(invalidPath, { waitUntil: "domcontentloaded" });
-  await expect(page.getByText(/Scholar Access/i).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Use demo workspace" })).toBeVisible();
   await expect(page.getByTestId("app-shell")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Page Not Found" })).toHaveCount(0);
 });

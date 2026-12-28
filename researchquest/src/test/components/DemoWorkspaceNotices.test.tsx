@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DemoExitButton, DemoStorageNotice } from "../../components/demo/DemoWorkspaceNotices";
+import { DemoExitDialog, DemoStorageNotice } from "../../components/demo/DemoWorkspaceNotices";
 
 const { status, listeners, exit, backup } = vi.hoisted(() => ({
   status: { current: { degraded: false, modified: false, recovered: [] as string[] } },
@@ -8,11 +9,14 @@ const { status, listeners, exit, backup } = vi.hoisted(() => ({
   exit: vi.fn(),
   backup: vi.fn(),
 }));
-vi.mock("../../lib/demoSupabase", () => ({
-  getDemoStorageStatus: () => status.current,
-  subscribeDemoStorage: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
-  dismissDemoRecoveryNotice: () => update({ recovered: [] }),
-}));
+vi.mock("../../lib/demo", () => {
+  const demo = {
+    getDemoStorageStatus: () => status.current,
+    subscribeDemoStorage: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener); },
+    dismissDemoRecoveryNotice: () => update({ recovered: [] }),
+  };
+  return { DEMO_USER_ID: "demo-user-0001", demo: () => demo };
+});
 vi.mock("../../lib/supabase", () => ({
   isDemoMode: true,
   disableDemoModeAndReload: exit,
@@ -36,16 +40,21 @@ beforeEach(() => {
   listeners.clear();
 });
 
+function Exit() {
+  const [open, setOpen] = useState(false);
+  return <><button onClick={() => setOpen(true)}>Exit demo</button><DemoExitDialog open={open} onClose={() => setOpen(false)} /></>;
+}
+
 describe("demo exit", () => {
   it("leaves immediately for an untouched seed", () => {
-    render(<DemoExitButton />);
+    render(<Exit />);
     fireEvent.click(screen.getByRole("button", { name: "Exit demo" }));
     expect(exit).toHaveBeenCalledWith("/");
   });
 
   it("offers a backup for a changed workspace and cancel keeps it", () => {
     status.current = { degraded: false, modified: true, recovered: [] };
-    render(<DemoExitButton />);
+    render(<Exit />);
     fireEvent.click(screen.getByRole("button", { name: "Exit demo" }));
     expect(screen.getByRole("alertdialog")).toHaveTextContent("Save your demo changes");
     fireEvent.click(screen.getByRole("button", { name: "Stay in demo" }));
@@ -56,7 +65,7 @@ describe("demo exit", () => {
   it("downloads a backup before exiting, and stays if the backup fails", async () => {
     status.current = { degraded: false, modified: true, recovered: [] };
     backup.mockRejectedValueOnce(new Error("Could not read a complete backup."));
-    render(<DemoExitButton />);
+    render(<Exit />);
     fireEvent.click(screen.getByRole("button", { name: "Exit demo" }));
     fireEvent.click(screen.getByRole("button", { name: "Download backup and exit" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was discarded");
@@ -70,7 +79,7 @@ describe("demo exit", () => {
 
   it("can discard explicitly", () => {
     status.current = { degraded: false, modified: true, recovered: [] };
-    render(<DemoExitButton />);
+    render(<Exit />);
     fireEvent.click(screen.getByRole("button", { name: "Exit demo" }));
     fireEvent.click(screen.getByRole("button", { name: "Exit without a backup" }));
     expect(exit).toHaveBeenCalledWith("/");

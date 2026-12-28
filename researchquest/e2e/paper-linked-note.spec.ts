@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { inspector } from "./inspector";
 
 const topicPath = "/topics/topic-ai-agents";
 const paperPath = "/papers/paper-0001";
@@ -23,11 +24,12 @@ test("a note from a topic paper inherits just its origin and it stays editable",
   await expect(page).toHaveURL(
     /\/papers\/paper-0001\?fromTopic=topic-ai-agents$/,
   );
-  const paper = page.getByRole("dialog", { name: "Paper Details" });
+  const paper = inspector(page);
   await expect(
     paper.getByRole("button", { name: `Remove ${originTopic}` }),
   ).toBeVisible();
 
+  await paper.getByRole("button", { name: "Add topic" }).click();
   await paper
     .getByRole("combobox", { name: "Add an existing topic" })
     .fill(otherTopic);
@@ -40,9 +42,12 @@ test("a note from a topic paper inherits just its origin and it stays editable",
   await expect(
     paper.getByRole("button", { name: `Remove ${otherTopic}` }),
   ).toBeVisible();
-  await paper.getByRole("button", { name: "Create linked note" }).click();
+  await paper.getByRole("button", { name: "New note about this paper" }).click();
   await expect(page).toHaveURL(/\/notes\//);
   const noteUrl = page.url();
+  // A note's topics are under Details.
+  const details = page.locator("summary").filter({ hasText: "Details" });
+  await details.click();
   await expect(
     page.getByRole("button", { name: `Remove ${originTopic}` }),
   ).toBeVisible();
@@ -56,7 +61,9 @@ test("a note from a topic paper inherits just its origin and it stays editable",
   ).toBeVisible();
 
   await gotoDemoView(page, noteUrl);
+  await details.click();
   await page.getByRole("button", { name: `Remove ${originTopic}` }).click();
+  await page.getByRole("button", { name: "Add topic" }).click();
   await page
     .getByRole("combobox", { name: "Add an existing topic" })
     .fill(otherTopic);
@@ -65,6 +72,7 @@ test("a note from a topic paper inherits just its origin and it stays editable",
     page.getByRole("button", { name: `Remove ${otherTopic}` }),
   ).toBeVisible();
   await page.reload();
+  await details.click();
   await expect(
     page.getByRole("button", { name: `Remove ${otherTopic}` }),
   ).toBeVisible();
@@ -77,19 +85,18 @@ test("reopening the same paper from the Papers list clears the origin", async ({
   page,
 }) => {
   await gotoDemoView(page, `${paperPath}?fromTopic=topic-ai-agents`);
-  const paper = page.getByRole("dialog", { name: "Paper Details" });
+  const paper = inspector(page);
   await expect(paper).toBeVisible();
-  await paper.getByRole("button", { name: "Close details" }).click();
+  await page.keyboard.press("Escape");
   await expect(paper).toBeHidden();
-  await expect(page).toHaveURL(/\/papers\/paper-0001$/);
+  await expect(page).toHaveURL(/\/papers$/);
 
   await page.getByRole("button", { name: `Open paper: ${paperTitle}` }).click();
-  await paper.getByRole("button", { name: "Create linked note" }).click();
+  // The note written before is listed; another starts beside it.
+  await paper.getByRole("button", { name: "New note about this paper" }).click();
   await expect(page).toHaveURL(/\/notes\//);
-  await expect(
-    page.getByRole("combobox", { name: "Add an existing topic" }),
-  ).toBeVisible();
-  await expect(page.getByText("No topics linked yet.")).toBeVisible();
+  await page.locator("summary").filter({ hasText: "Details" }).click();
+  await expect(page.getByRole("button", { name: "Add topic" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Back to topic/ })).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: `Remove ${originTopic}` }),
@@ -131,8 +138,9 @@ test("retrying a newly created topic links it once without creating it again", a
     });
   });
   await gotoDemoView(page, paperPath);
-  const paper = page.getByRole("dialog", { name: "Paper Details" });
+  const paper = inspector(page);
   const name = "Attachment retry fixture";
+  await paper.getByRole("button", { name: "Add topic" }).click();
   await paper.getByLabel("Create and link new topic").fill(name);
   const add = paper.getByRole("button", { name: "Add", exact: true });
   await expect(add).toHaveAttribute("aria-disabled", "false");
@@ -144,7 +152,7 @@ test("retrying a newly created topic links it once without creating it again", a
 
   await page.keyboard.press("Enter");
   await expect(paper.getByRole("button", { name: `Remove ${name}` })).toBeVisible();
-  await expect(paper.getByRole("heading", { name: "Topics" })).toBeFocused();
+  await expect(paper.getByRole("button", { name: "Done", exact: true })).toBeFocused();
   await expect(retry).toHaveCount(0);
   const writes = await page.evaluate(() => Reflect.get(window, "topicRetryWrites"));
   expect(writes.creates).toBe(1);

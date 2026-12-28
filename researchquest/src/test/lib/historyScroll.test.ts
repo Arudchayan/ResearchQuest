@@ -83,6 +83,40 @@ describe("history scroll", () => {
     expect(main.scrollTop).toBe(130);
   });
 
+  it("leaves a list alone while a record opens over it, and restores it after another view", () => {
+    const pane = (top: number) => {
+      const list = document.createElement("div");
+      list.setAttribute("data-scroll-pane", "");
+      Object.defineProperties(list, { scrollHeight: { value: 5000 }, clientHeight: { value: 400 } });
+      list.scrollTop = top;
+      return list;
+    };
+    window.history.replaceState(null, "", "/papers");
+    const { main, step } = fixture((element) => element.append(pane(900)));
+    const papers = window.history.state;
+    const list = main.firstElementChild as HTMLElement;
+    softNavigate("/papers/p1");
+    step();
+    step();
+    expect(list.scrollTop).toBe(900);
+
+    window.history.replaceState(papers, "", "/papers");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: papers }));
+    step();
+    step();
+    softNavigate("/tasks");
+    main.replaceChildren();
+    step();
+    step();
+    window.history.replaceState(papers, "", "/papers");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: papers }));
+    const again = pane(0);
+    main.append(again);
+    step();
+    step();
+    expect(again.scrollTop).toBe(900);
+  });
+
   it("waits for the lazy route on a cold section link, then scrolls to and focuses the heading", () => {
     window.history.replaceState(null, "", "/insights#focus-heading");
     let now = 0;

@@ -141,7 +141,7 @@ describe("DataManagementDialog", () => {
     render(<DataManagementDialog open={true} onClose={onClose} />);
 
     // Checkboxes are checked by default
-    const downloadBtn = screen.getByText("Download Backup");
+    const downloadBtn = screen.getByRole("button", { name: /Download Backup/ });
     await user.click(downloadBtn);
 
     await waitFor(() => {

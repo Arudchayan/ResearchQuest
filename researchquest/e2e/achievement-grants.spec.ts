@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { buildDemoTables, DEMO_USER_ID } from "../src/lib/demoData";
+import { DEMO_USER_ID } from "../src/lib/demo";
+import { buildDemoTables } from "../src/lib/demoData";
+import { accountButton, chooseAccount } from "./shell";
 
 test("opening the profile grants earned badges on the server and announces them politely (mock transport)", async ({ context, page }) => {
   const owner = "00000000-0000-4000-8000-000000001569";
@@ -67,10 +69,9 @@ test("opening the profile grants earned badges on the server and announces them 
   await page.getByRole("button", { name: /^Sign In$/i }).click();
   await questRead;
   expect(writes).toEqual([]);
-  const opener = page.getByRole("button", { name: "User profile", exact: true }).first();
-  await expect(opener).toBeVisible();
+  await expect(accountButton(page)).toBeVisible();
   expect(grants).toEqual([]);
-  await opener.click();
+  await chooseAccount(page, "Profile");
 
   const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Badge unlocked: First Note" });
   await expect(toast).toBeVisible();
@@ -97,7 +98,7 @@ test("opening the profile grants earned badges on the server and announces them 
   expect(grants).toHaveLength(1);
 
   await page.keyboard.press("Escape");
-  await opener.click();
+  await chooseAccount(page, "Profile");
   await expect(profile).toBeVisible();
   await expect.poll(() => grants.length).toBe(2);
   await expect(profile.getByRole("tab", { name: "Overview", exact: true })).toHaveAttribute("aria-selected", "true");

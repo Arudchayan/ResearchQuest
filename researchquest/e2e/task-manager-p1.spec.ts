@@ -8,8 +8,8 @@ test.beforeEach(async ({ context, page }) => {
 });
 
 async function createTask(page: import("@playwright/test").Page, title: string, description?: string) {
-  await page.getByRole("button", { name: "New Task", exact: true }).first().click();
-  const dialog = page.getByRole("dialog", { name: "New Task" });
+  await page.getByRole("button", { name: "New task", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New task" });
   await dialog.getByRole("textbox", { name: "Title", exact: true }).fill(title);
   if (description) await dialog.getByRole("textbox", { name: "Description (Optional)" }).fill(description);
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
@@ -49,12 +49,12 @@ test("the compact layout toggle keeps its name and reports its state", async ({ 
 });
 
 test("a dirty draft offers Keep editing and an untouched editor closes", async ({ page }) => {
-  await page.getByRole("button", { name: "New Task", exact: true }).first().click();
-  const dialog = page.getByRole("dialog", { name: "New Task" });
+  await page.getByRole("button", { name: "New task", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New task" });
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 
-  await page.getByRole("button", { name: "New Task", exact: true }).first().click();
+  await page.getByRole("button", { name: "New task", exact: true }).first().click();
   const description = dialog.getByRole("textbox", { name: "Description (Optional)" });
   await description.fill("Unsaved thoughts");
   await page.keyboard.press("Escape");
@@ -64,8 +64,8 @@ test("a dirty draft offers Keep editing and an untouched editor closes", async (
 });
 
 test("an overlong title is reported on the title field and clears on correction", async ({ page }) => {
-  await page.getByRole("button", { name: "New Task", exact: true }).first().click();
-  const dialog = page.getByRole("dialog", { name: "New Task" });
+  await page.getByRole("button", { name: "New task", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New task" });
   const title = dialog.getByRole("textbox", { name: "Title", exact: true });
   await title.fill("x".repeat(256));
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
@@ -76,8 +76,8 @@ test("an overlong title is reported on the title field and clears on correction"
 });
 
 test("projects are chosen by name", async ({ page }) => {
-  await page.getByRole("button", { name: "New Task", exact: true }).first().click();
-  const dialog = page.getByRole("dialog", { name: "New Task" });
+  await page.getByRole("button", { name: "New task", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "New task" });
   const project = dialog.getByRole("combobox", { name: "Project (Optional)" });
   const options = await project.locator("option").allTextContents();
   expect(options[0]).toBe("No project");

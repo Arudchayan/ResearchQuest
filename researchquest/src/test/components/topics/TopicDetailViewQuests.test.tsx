@@ -95,7 +95,7 @@ describe("TopicDetailView quests", () => {
 
     renderView();
 
-    expect(screen.getByText("Topic Quests")).toBeInTheDocument();
+    expect(screen.getByText("Topic quests")).toBeInTheDocument();
     expect(
       screen.getByText('Review and enrich "Machine Learning"'),
     ).toBeInTheDocument();

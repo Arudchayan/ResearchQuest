@@ -10,7 +10,7 @@ test.beforeEach(async ({ context }) => {
 test("imports a Markdown file through a preview that writes nothing until confirmed", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   await gotoDemoView(page, "/notes");
-  const cards = page.locator("[data-note-card]");
+  const cards = page.locator("[data-row-key]");
   await expect(cards.first()).toBeVisible();
   const before = await cards.count();
 

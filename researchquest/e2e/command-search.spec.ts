@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { searchButton } from "./shell";
 
 test("finds a note by a phrase inside its body and opens it from search", async ({ page, context, isMobile }) => {
   await enableDemoMode(context);
@@ -10,11 +11,8 @@ test("finds a note by a phrase inside its body and opens it from search", async 
     await route.continue();
   });
   await gotoDemoView(page, "/tasks");
-  await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
-  const search = page.getByRole("button", {
-    name: isMobile ? "Open search" : "Search or type a command",
-    exact: true,
-  });
+  await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
+  const search = searchButton(page);
   try {
     await search.click();
     await expect(page.getByText("Opening search…")).toBeVisible();

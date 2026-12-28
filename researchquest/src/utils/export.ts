@@ -4,13 +4,13 @@ import { summarizeBackup } from "./backupHealth";
 import { backupDigest } from "./backupIntegrity";
 import { beginBackup, recordBackupDownload } from "../store/backupStore";
 import { readCompleteBackupSnapshot, readBackupGoals, readOwnedRows, readUnverifiedWorkspaceBackup } from "./backupRows";
-import { DEMO_USER_ID } from "../lib/demoData";
+import { demo, DEMO_USER_ID } from "../lib/demo";
+import { evidenceBySide, STANCE_LABEL, type Evidence } from "../lib/ideaEvidence";
 import { taskSubtasks } from "./taskSubtasks";
 import type { UserProfile, Note, Paper, Idea, Topic, Task, TopicQuest, ResearchGoal } from "../types/database";
 import { displayAuthors } from "./authorName";
 import { PAPER_WORK_TYPE_LABELS, normalizePaperWorkType } from "./paperWorkType";
 import { isDemoMode } from "../lib/supabase";
-import { readDemoProjectBackupPair } from "../lib/demoSupabase";
 import { logger } from "./logger";
 import { deriveTitleFromMarkdown } from "./text";
 import { formatDueDate } from "./time";
@@ -176,7 +176,7 @@ export async function exportData(input: ExportDataInput & { userId: string; comp
   const topicIds = new Set(input.topics.map(({ id }) => id));
   const unverified = includeResearchGoals && researchGoals === null;
   const demoPair = completeWorkspace && !omitProfile && userId === DEMO_USER_ID && isDemoMode
-    ? readDemoProjectBackupPair() : null;
+    ? demo().readDemoProjectBackupPair() : null;
   const health = await downloadBackup({
     ...entityPayload,
     ...(demoPair ? { researchProjects: demoPair.researchProjects, researchMilestones: demoPair.researchMilestones } : {}),
@@ -388,7 +388,18 @@ export function convertIdeasToJSON(ideas: Idea[]): string {
   return toJSON(ideas);
 }
 
-export function convertIdeasToCSV(ideas: Idea[]): string {
+/** What a paper or note is called in a file, which cannot link to it. */
+export type SourceName = (source: Pick<Evidence, "kind" | "id">) => string;
+const sourceId: SourceName = ({ kind, id }) => `${kind} ${id}`;
+
+/** One line per source: "Attention Is All You Need (Vaswani 2017), p. 4: “…” The reason." */
+function evidenceLine(evidence: Evidence, nameOf: SourceName): string {
+  const { locator, quote, rationale } = evidence;
+  const said = [quote && `“${quote}”`, rationale].filter(Boolean).join(" ").replace(/\s*\n\s*/g, " ");
+  return `${nameOf(evidence)}${locator ? `, ${locator}` : ""}${said ? `: ${said}` : ""}`;
+}
+
+export function convertIdeasToCSV(ideas: Idea[], nameOf: SourceName = sourceId): string {
   if (ideas.length === 0) return "";
   const headers = [
     "Title",
@@ -397,12 +408,17 @@ export function convertIdeasToCSV(ideas: Idea[]): string {
     "Success Criterion",
     "Falsification Criterion",
     "Next Review Date",
+    STANCE_LABEL.supports,
+    STANCE_LABEL.challenges,
+    STANCE_LABEL.unjudged,
     "Archived At",
     "Created At",
     "Updated At",
   ];
 
   const rows = ideas.map((i) => {
+    const { supports, challenges, unjudged } = evidenceBySide(i);
+    const cell = (side: Evidence[]) => side.map((evidence) => evidenceLine(evidence, nameOf)).join("\n");
     return [
       i.title,
       i.description,
@@ -410,6 +426,9 @@ export function convertIdeasToCSV(ideas: Idea[]): string {
       i.success_criteria,
       i.falsification_criteria,
       i.next_review_date,
+      cell(supports),
+      cell(challenges),
+      cell(unjudged),
       i.archived_at,
       i.created_at,
       i.updated_at,
@@ -419,7 +438,7 @@ export function convertIdeasToCSV(ideas: Idea[]): string {
   return toCSV(headers, rows);
 }
 
-export function convertIdeasToMarkdown(ideas: Idea[]): string {
+export function convertIdeasToMarkdown(ideas: Idea[], nameOf: SourceName = sourceId): string {
   if (ideas.length === 0) return "";
   return ideas
     .map((i) => {
@@ -432,6 +451,10 @@ export function convertIdeasToMarkdown(ideas: Idea[]): string {
           ? `## Falsification criterion\n\n${i.falsification_criteria}`
           : "",
       ].filter(Boolean);
+      for (const [stance, side] of Object.entries(evidenceBySide(i))) {
+        if (side.length === 0) continue;
+        criteria.push(`## ${STANCE_LABEL[stance as keyof typeof STANCE_LABEL]}\n\n${side.map((evidence) => `- ${evidenceLine(evidence, nameOf)}`).join("\n")}`);
+      }
       const criteriaBlock = criteria.length > 0 ? `\n\n${criteria.join("\n\n")}` : "";
 
       return `# ${title}\n*Created: ${date}*${stage}\n\n${i.description || "No description provided."}${criteriaBlock}`;

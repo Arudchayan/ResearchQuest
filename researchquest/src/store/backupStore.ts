@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { DEMO_USER_ID } from "../lib/demoData";
+import { DEMO_USER_ID } from "../lib/demo";
 import { resetOnAccountChange } from "../lib/accountState";
 
 export const BACKUP_DAY_MS = 86_400_000;

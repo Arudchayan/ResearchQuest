@@ -3,6 +3,7 @@ import { expect, test } from "./demoNetwork";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { enableDemoMode, gotoDemoView, seededTopicDetailHeading } from "./a11y";
+import { accountButton } from "./shell";
 
 /**
  * First-run receipt: one real click of Use demo workspace must land the loop.
@@ -27,14 +28,11 @@ async function expectSeededFirstRunDoor(page: Page) {
     page.getByRole("region", { name: /Demo workspace/i }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /Go to full workspace/i }),
-  ).toBeVisible();
-  await expect(
     page.getByRole("button", { name: /Exit demo/i }),
   ).toBeVisible();
-  await expect(page.locator('[data-first-run="true"]')).toHaveCount(1);
-  await expect(page.getByRole("link", { name: /^Today$/i })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /^Feeds$/i })).toHaveCount(0);
+  // The demo is the real workspace: nothing is held back on the first visit.
+  await expect(page.getByRole("link", { name: "Today", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Feeds", exact: true })).toBeVisible();
 }
 
 test.describe("first-run demo click", () => {
@@ -62,24 +60,12 @@ test.describe("first-run demo click", () => {
     // Gate card receipt (loop line, solid CTA, quiet Sign In, no Submit).
     await expect(
       page.getByText(
-        "Four sample topics. Papers, notes, and Focus Studio to explore.",
+        "Test your ideas against what you have read.",
       ),
     ).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/Submit application/i)).toHaveCount(0);
 
-    // AuthScreen may have replaced the static shell by now — Sign In should be quiet.
-    const signIn = page.getByRole("button", { name: /^Sign In$/i });
-    if ((await signIn.count()) > 0) {
-      await expect(signIn).toBeVisible();
-      const signInClass = (await signIn.getAttribute("class")) ?? "";
-      expect(signInClass).not.toMatch(/bg-black|bg-primary-500/);
-    }
-
-    const demoClass = (await demoCta.getAttribute("class")) ?? "";
-    // Solid primary: black journal CTA (React) or static .rq-demo styles.
-    expect(
-      demoClass.includes("bg-black") || demoClass.includes("rq-demo"),
-    ).toBeTruthy();
+    await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
 
     await page.screenshot({
       path: path.join(ARTIFACTS_DIR, "first_run_gate_card.png"),
@@ -95,12 +81,6 @@ test.describe("first-run demo click", () => {
     expect(page.url()).toContain(TOPIC_PATH);
 
     await expectSeededFirstRunDoor(page);
-    await expect(
-      page.getByText(
-        "Four sample topics — you’re on AI Agents (four papers, notes and claims). Focus Studio starts empty. Explore freely — nothing here affects real data.",
-      ),
-    ).toBeVisible();
-    await expect(page.getByText(/Welcome to ResearchQuest/i)).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Export topic", exact: true }),
     ).toBeVisible();
@@ -118,47 +98,21 @@ test.describe("first-run demo click", () => {
     });
   });
 
-  test("Go to full workspace stays in demo and opens Today", async ({
-    page,
-    context,
-  }) => {
+  test("hiding the demo bar lasts, and leaving stays in the account menu", async ({ page, context }) => {
     await enableDemoMode(context);
     await gotoDemoView(page, TOPIC_PATH);
-    await expect(
-      page.getByRole("button", { name: /Go to full workspace/i }),
-    ).toBeVisible({ timeout: 15_000 });
+    const bar = page.getByRole("region", { name: "Demo workspace", exact: true });
+    await expect(bar).toContainText("sample data on this device");
+    await bar.getByRole("button", { name: "Hide this message" }).click();
+    await expect(bar).toHaveCount(0);
 
-    await page.getByRole("button", { name: /Go to full workspace/i }).click();
-    await page.waitForURL((url) => url.pathname === "/", { timeout: 15_000 });
-
-    await expect(page.locator('[data-first-run="true"]')).toHaveCount(0);
-    await expect(page.getByRole("link", { name: /^Today$/i })).toBeVisible();
-    await expect(page.getByRole("link", { name: /^Feeds$/i })).toBeVisible();
-    await expect(
-      page.getByText(/Demo workspace — sample data on this device/i),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: /Start Focus Session/i }),
-    ).toBeVisible({ timeout: 15_000 });
-
-    await page.screenshot({
-      path: path.join(ARTIFACTS_DIR, "after_go_to_full_workspace_today.png"),
-      fullPage: true,
-    });
-
+    await page.getByRole("link", { name: "Today", exact: true }).click();
+    await expect(page).toHaveURL((url) => url.pathname === "/");
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.getByRole("link", { name: /^Today$/i })).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(page.locator('[data-first-run="true"]')).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: /Start Focus Session/i }),
-    ).toBeVisible({ timeout: 15_000 });
-
-    await page.screenshot({
-      path: path.join(ARTIFACTS_DIR, "after_reload_stays_on_today.png"),
-      fullPage: true,
-    });
+    await expect(page.getByRole("link", { name: "Today", exact: true })).toBeVisible();
+    await expect(bar).toHaveCount(0);
+    await accountButton(page).click();
+    await expect(page.getByRole("menuitem", { name: "Exit demo" })).toBeVisible();
   });
 });
 

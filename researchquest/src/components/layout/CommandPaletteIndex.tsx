@@ -42,6 +42,7 @@ import {
 import type { Paper } from "../../types/database";
 import { DOI_PATTERN, normalizeDoi } from "../../utils/paperUtils";
 import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
+import { askBeforeLeaving } from "../../lib/unsavedText";
 import { navigateToView } from "../../lib/softNavigation";
 import type { AppView } from "../../lib/router";
 import { libraryItems, planItems } from "./v2/navigation";
@@ -142,12 +143,12 @@ onAccountChange(() => { createInFlight = false; });
 const GLOBAL_SEARCH_DEBOUNCE_MS = 250;
 const navigationItems = [...planItems, ...libraryItems];
 const searchIcons = {
-  note: { icon: FileText, className: "text-primary-500" },
-  paper: { icon: BookOpen, className: "text-info" },
-  idea: { icon: Lightbulb, className: "text-warning" },
-  task: { icon: CheckSquare, className: "text-success" },
-  topic: { icon: Hash, className: "text-purple" },
-} satisfies Record<SearchEntryType, { icon: typeof FileText; className: string }>;
+  note: FileText,
+  paper: BookOpen,
+  idea: Lightbulb,
+  task: CheckSquare,
+  topic: Hash,
+} satisfies Record<SearchEntryType, typeof FileText>;
 
 /** Below every exact, prefix and substring score. */
 const TOKEN_MATCH_SCORE = 5;
@@ -266,8 +267,11 @@ function usePaletteSelection(entries: SearchEntry[], query: string) {
   const [inertTick, setInertTick] = useState(0);
   const selectedHitMissing = selectedValue.startsWith("entity:") &&
     !entries.some((entry) => searchEntryValue(entry) === selectedValue);
+  // A command whose name you are typing stays highlighted when results arrive
+  // later: otherwise Enter opens whichever came first.
+  const namesCommand = selectedValue.toLowerCase().startsWith(query.toLowerCase());
   // Keep deliberate choices unless an updated result set removed the selected hit.
-  const preferred = query && (!selectionMoved || selectedHitMissing)
+  const preferred = query && ((!selectionMoved && !namesCommand) || selectedHitMissing)
     ? entries[0]
     : undefined;
   // A vanished hit never turns into "Create note": fall back to a remaining
@@ -328,7 +332,7 @@ function SearchResultsGroup({
   return (
     <Command.Group heading={heading} forceMount>
       {entries.map((entry) => {
-        const { icon: Icon, className } = searchIcons[entry.type];
+        const Icon = searchIcons[entry.type];
         return (
           <Command.Item
             key={`${entry.type}-${entry.item.id}`}
@@ -336,7 +340,7 @@ function SearchResultsGroup({
             value={valuePrefix + searchEntryValue(entry)}
             className="command-palette-result"
           >
-            <Icon className={className} />
+            <Icon aria-hidden="true" />
             <div className="flex min-w-0 flex-col">
               <span>{highlightMatch(entry.label, terms)}</span>
               {entry.snippet && (
@@ -502,10 +506,10 @@ export function CommandPaletteIndex({
       task: [setSelectedTask, "tasks"],
       topic: [setSelectedTopic, "topics"],
     }[type] as [(entity: never) => void, AppView];
-    select(item as never);
-    if (navigateToView(view, `/${view}/${item.id}`) && userId) {
-      recordRecentResult(userId, `${type}:${item.id}`);
-    }
+    askBeforeLeaving(() => {
+      select(item as never);
+      if (navigateToView(view, `/${view}/${item.id}`) && userId) recordRecentResult(userId, `${type}:${item.id}`);
+    });
   };
 
   // Honest "New X" actions: create the entity for real, then deep-link to it.
@@ -556,11 +560,7 @@ export function CommandPaletteIndex({
 
   const toggleTheme = () => {
     const newTheme = effectiveTheme === "light" ? "dark" : "light";
-    document.body.classList.add("theme-transitioning");
     setTheme(newTheme);
-    setTimeout(() => {
-      document.body.classList.remove("theme-transitioning");
-    }, 300);
     onActionClose();
   };
 
@@ -933,22 +933,22 @@ export function CommandPaletteIndex({
           <Command.Group heading="Actions">
             <Command.Item onSelect={() => handleCreateNote()}>
               <Plus />
-              <span>New Note</span>
+              <span>New note</span>
             </Command.Item>
 
             <Command.Item onSelect={handleAddPaper}>
               <BookOpen />
-              <span>Add Paper…</span>
+              <span>Add paper…</span>
             </Command.Item>
 
             <Command.Item onSelect={handleCreateIdea}>
               <Plus />
-              <span>New Idea</span>
+              <span>New idea</span>
             </Command.Item>
 
             <Command.Item onSelect={handleCreateTask}>
               <Plus />
-              <span>New Task</span>
+              <span>New task</span>
             </Command.Item>
 
             <Command.Item onSelect={() => handleNavigate("topics")}>
@@ -980,17 +980,17 @@ export function CommandPaletteIndex({
 
             <Command.Item onSelect={() => void handleExport()}>
               <Download />
-              <span>Quick Export All Data</span>
+              <span>Quick export all data</span>
             </Command.Item>
 
             <Command.Item onSelect={toggleTheme}>
               {effectiveTheme === "light" ? <Moon /> : <Sun />}
-              <span>Toggle Theme</span>
+              <span>Toggle theme</span>
             </Command.Item>
 
             <Command.Item onSelect={handleToggleZenMode}>
               <Maximize2 />
-              <span>Toggle Zen Mode</span>
+              <span>Toggle zen mode</span>
             </Command.Item>
 
             <Command.Item
@@ -1003,7 +1003,7 @@ export function CommandPaletteIndex({
               }}
             >
               <Keyboard />
-              <span>Keyboard Shortcuts</span>
+              <span>Keyboard shortcuts</span>
             </Command.Item>
           </Command.Group>
 

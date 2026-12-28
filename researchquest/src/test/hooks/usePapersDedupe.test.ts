@@ -25,7 +25,6 @@ vi.mock("../../utils/gamification", () => ({
     streak: 1,
     achievementsEarned: [],
   }),
-  notifyGamificationResult: vi.fn(),
   XP_REWARDS: {
     CREATE_PAPER: 10,
     UPDATE_PAPER_STATUS: 5,
@@ -162,7 +161,7 @@ describe("usePapers server-side DOI dedupe (ARU-657)", () => {
 
       expect(created).toEqual(newPaper);
       expect(capturedInserts).toHaveLength(1);
-      expect(toast.success).toHaveBeenCalledWith("Paper added successfully");
+      expect(toast.success).toHaveBeenCalledWith("Paper added", { id: `created-${created!.id}` });
     });
 
     it("fails open when the duplicate check errors (creation still allowed)", async () => {

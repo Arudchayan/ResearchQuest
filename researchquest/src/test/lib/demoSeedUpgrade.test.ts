@@ -1,8 +1,10 @@
+// @vitest-environment jsdom
 /** Returning visitors: the replaced sample library goes, anything they changed stays. */
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEMO_USER_ID } from "../../lib/demoData";
 import previous from "../fixtures/demo-seed-previous.json";
-import { DEMO_TABLES_STORAGE_KEY, demoSupabase, reloadDemoTablesFromStorage } from "../../lib/demoSupabase";
+import { DEMO_TABLES_STORAGE_KEY } from "../../lib/demo";
+import { demoSupabase, reloadDemoTablesFromStorage } from "../../lib/demoSupabase";
 import { isUntouchedPreviousSeed } from "../../lib/demoSeedUpgrade";
 
 type Tables = Record<string, Record<string, unknown>[]>;

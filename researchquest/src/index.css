@@ -1,10 +1,4 @@
-@import '@fontsource/inter/latin-400.css' layer(base);
-@import '@fontsource/inter/latin-500.css' layer(base);
-@import '@fontsource/inter/latin-600.css' layer(base);
-@import '@fontsource/inter/latin-700.css' layer(base);
-@import '@fontsource/jetbrains-mono/latin-400.css' layer(base);
-@import '@fontsource/playfair-display/latin-400.css' layer(base);
-@import '@fontsource/playfair-display/latin-700.css' layer(base);
+@import './fonts.css' layer(base);
 
 @import 'tailwindcss';
 
@@ -13,284 +7,164 @@
 
 @custom-variant dark (&:is(.dark *));
 
-@utility container {
-  margin-inline: auto;
-  padding-inline: 1rem;
-  @media (width >= --theme(--breakpoint-2xl)) {
-    max-width: none;
-  }
-  @media (width >= 640px) {
-    max-width: 640px;
-    padding-inline: 1rem;
-  }
-  @media (width >= 768px) {
-    max-width: 768px;
-    padding-inline: 1.5rem;
-  }
-  @media (width >= 1024px) {
-    max-width: 1024px;
-    padding-inline: 2rem;
-  }
-  @media (width >= 1280px) {
-    max-width: 1280px;
-    padding-inline: 2rem;
-  }
-  @media (width >= 1440px) {
-    max-width: 1440px;
-  }
-}
-
 /*
-  Theme tokens that alias the runtime CSS variables declared in the light and
-  dark theme blocks below. `inline` makes utilities reference those
-  variables directly (e.g. `bg-bg-surface` -> `var(--bg-surface)`), so light/dark
-  switching keeps working and `--shadow-*` does not self-reference.
+  Colours alias the runtime variables declared in the light and dark blocks
+  below. `inline` makes utilities reference those variables directly, so
+  switching theme keeps working.
 */
 @theme inline {
-  --color-primary-50: var(--primary-50);
-  --color-primary-100: var(--primary-100);
-  --color-primary-500: var(--primary-500);
-  --color-primary-600: var(--primary-600);
-  --color-primary-900: var(--primary-900);
+  --shadow-*: initial;
+
   --color-bg-base: var(--bg-base);
   --color-bg-surface: var(--bg-surface);
   --color-bg-elevated: var(--bg-elevated);
-  --color-bg-layer-3: var(--bg-layer-3);
   --color-text-primary: var(--text-primary);
   --color-text-secondary: var(--text-secondary);
   --color-text-tertiary: var(--text-tertiary);
   --color-border-subtle: var(--border-subtle);
   --color-border-moderate: var(--border-moderate);
   --color-border-strong: var(--border-strong);
+  --color-primary-50: var(--primary-50);
+  --color-primary-500: var(--primary-500);
+  --color-primary-600: var(--primary-600);
+  --color-focus: var(--focus);
+  --color-highlight: var(--highlight);
+  --color-overlay: var(--overlay);
   --color-success: var(--success);
   --color-success-bg: var(--success-bg);
-  --color-success-hover: var(--success-hover);
-  --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
   --color-warning-bg: var(--warning-bg);
-  --color-warning-hover: var(--warning-hover);
-  --color-warning-foreground: var(--warning-foreground);
-  --color-purple: var(--purple);
-  --color-purple-bg: var(--purple-bg);
-  --color-purple-hover: var(--purple-hover);
-  --color-purple-foreground: var(--purple-foreground);
-  --color-stage-seed: var(--stage-seed);
-  --color-stage-seed-bg: var(--stage-seed-bg);
-  --color-stage-seed-hover: var(--stage-seed-hover);
-  --color-stage-seed-foreground: var(--stage-seed-foreground);
-  --color-stage-developing: var(--stage-developing);
-  --color-stage-developing-bg: var(--stage-developing-bg);
-  --color-stage-developing-hover: var(--stage-developing-hover);
-  --color-stage-developing-foreground: var(--stage-developing-foreground);
-  --color-stage-supported: var(--stage-supported);
-  --color-stage-supported-bg: var(--stage-supported-bg);
-  --color-stage-supported-hover: var(--stage-supported-hover);
-  --color-stage-supported-foreground: var(--stage-supported-foreground);
-  --color-stage-mature: var(--stage-mature);
-  --color-stage-mature-bg: var(--stage-mature-bg);
-  --color-stage-mature-hover: var(--stage-mature-hover);
-  --color-stage-mature-foreground: var(--stage-mature-foreground);
-  --color-priority-high: var(--priority-high);
-  --color-priority-high-bg: var(--priority-high-bg);
-  --color-priority-high-hover: var(--priority-high-hover);
-  --color-priority-high-foreground: var(--priority-high-foreground);
-  --color-priority-medium: var(--priority-medium);
-  --color-priority-medium-bg: var(--priority-medium-bg);
-  --color-priority-medium-hover: var(--priority-medium-hover);
-  --color-priority-medium-foreground: var(--priority-medium-foreground);
-  --color-priority-low: var(--priority-low);
-  --color-priority-low-bg: var(--priority-low-bg);
-  --color-priority-low-hover: var(--priority-low-hover);
-  --color-priority-low-foreground: var(--priority-low-foreground);
-  --color-priority-overdue: var(--priority-overdue);
-  --color-priority-overdue-bg: var(--priority-overdue-bg);
-  --color-priority-overdue-hover: var(--priority-overdue-hover);
-  --color-priority-overdue-foreground: var(--priority-overdue-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-bg: var(--destructive-bg);
   --color-destructive-hover: var(--destructive-hover);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-info: var(--info);
-  --color-info-bg: var(--info-bg);
-  --color-info-hover: var(--info-hover);
-  --color-info-foreground: var(--info-foreground);
-  --color-accent: var(--accent);
-  --color-accent-soft: var(--accent-soft);
-  --color-accent-strong: var(--accent-strong);
-  --color-accent-contrast: var(--accent-contrast);
-  --color-violet: var(--violet);
-  --color-violet-soft: var(--violet-soft);
-  --color-violet-strong: var(--violet-strong);
-  --color-gold: var(--gold);
-  --color-gold-soft: var(--gold-soft);
-  --color-gold-strong: var(--gold-strong);
-  --color-coral: var(--coral);
-  --color-coral-soft: var(--coral-soft);
-  --color-coral-strong: var(--coral-strong);
-  --color-blue-500: var(--blue);
-  --color-blue: var(--blue);
-  --color-blue-soft: var(--blue-soft);
-  --color-blue-strong: var(--blue-strong);
-  --color-focus: var(--focus);
-  --color-overlay: var(--overlay);
-  --shadow-sm: var(--shadow-sm);
-  --shadow-md: var(--shadow-md);
-  --shadow-lg: var(--shadow-lg);
-  --shadow-hover: var(--shadow-hover);
+  --color-stage-seed: var(--stage-seed);
+  --color-stage-seed-bg: var(--stage-seed-bg);
+  --color-stage-developing: var(--stage-developing);
+  --color-stage-developing-bg: var(--stage-developing-bg);
+  --color-stage-supported: var(--stage-supported);
+  --color-stage-supported-bg: var(--stage-supported-bg);
+  --color-stage-mature: var(--stage-mature);
+  --color-stage-mature-bg: var(--stage-mature-bg);
+  --color-priority-high: var(--priority-high);
+  --color-priority-high-bg: var(--priority-high-bg);
+  --color-priority-medium: var(--priority-medium);
+  --color-priority-medium-bg: var(--priority-medium-bg);
+  --color-priority-low: var(--priority-low);
+  --color-priority-low-bg: var(--priority-low-bg);
+  --color-priority-overdue: var(--priority-overdue);
+  --color-priority-overdue-bg: var(--priority-overdue-bg);
+  /* Shadows belong to menus, dialogs and toasts. */
+  /* The source names differ on purpose: a token that names itself is invalid and takes the focus ring down with it. */
+  --shadow-md: var(--menu-shadow);
+  --shadow-lg: var(--dialog-shadow);
 }
 
 @theme {
   --breakpoint-2xl: 1440px;
 
+  --font-sans: 'Source Sans 3 Variable', 'Interface Fallback', system-ui, sans-serif;
+  --font-serif: 'STIX Two Text Variable', 'Reading Fallback', Georgia, serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 
+  /*
+    The type scale. Tailwind's own size names resolve to the same steps, so
+    there is no second scale to drift towards.
+  */
+  --text-caption: 0.8125rem; /* 13/18 metadata */
+  --text-caption--line-height: 1.125rem;
+  --text-small: 0.875rem; /* 14/20 controls */
+  --text-small--line-height: 1.25rem;
+  --text-body: 0.9375rem; /* 15/20 interface text */
+  --text-body--line-height: 1.25rem;
+  --text-reading: 1rem; /* 16/25 serif reading text */
+  --text-reading--line-height: 1.5625rem;
+  --text-row: 1.0625rem; /* 17/22 paper rows, section headings */
+  --text-row--line-height: 1.375rem;
+  --text-title: 1.25rem; /* 20/26 view title */
+  --text-title--line-height: 1.625rem;
+  --text-record: 1.4375rem; /* 23/28 title of an open record */
+  --text-record--line-height: 1.75rem;
+  --text-code: 0.875rem; /* 14/20 Markdown source, set in the mono face */
+  --text-code--line-height: 1.25rem;
+  --text-timer: min(3.5rem, 20vw); /* the running focus timer */
+  --text-timer--line-height: 1;
 
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.25rem;
+  --text-body-lg: 1.0625rem;
+  --text-body-lg--line-height: 1.375rem;
+  --text-lg: 1.0625rem;
+  --text-lg--line-height: 1.375rem;
+  --text-subtitle: 1.25rem;
+  --text-subtitle--line-height: 1.625rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.625rem;
+  --text-2xl: 1.4375rem;
+  --text-2xl--line-height: 1.75rem;
+  --text-3xl: 1.4375rem;
+  --text-3xl--line-height: 1.75rem;
 
+  /* No letter-spaced labels: these utilities do not exist here. */
+  --tracking-*: initial;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-  --font-sans: Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif;
-  --font-mono: JetBrains Mono, Fira Code, Courier New, monospace;
-  --font-serif: Playfair Display, Merriweather, Georgia, Times New Roman, serif;
-
-  --text-hero: 3.5rem;
-  --text-hero--line-height: 1.05;
-  --text-hero--letter-spacing: -0.03em;
-  --text-title: 2.25rem;
-  --text-title--line-height: 1.15;
-  --text-title--letter-spacing: -0.02em;
-  --text-subtitle: 1.5rem;
-  --text-subtitle--line-height: 1.3;
-  --text-subtitle--letter-spacing: -0.01em;
-  --text-body-lg: 1.125rem;
-  --text-body-lg--line-height: 1.65;
-  --text-body: 1rem;
-  --text-body--line-height: 1.6;
-  --text-small: 0.875rem;
-  --text-small--line-height: 1.5;
-  --text-small--letter-spacing: 0.01em;
-  --text-caption: 0.75rem;
-  --text-caption--line-height: 1.4;
-  --text-caption--letter-spacing: 0.02em;
-  --text-code: 0.875rem;
-  --text-code--line-height: 1.4;
-
-  --radius-sm: 0.125rem;
-  --radius-md: 0.25rem;
-  --radius-lg: 0.375rem;
-  --radius-xl: 0.5rem;
+  /* 4px on controls, 8px on overlays, 0 on rows and panes. */
   --radius-control: 0.25rem;
   --radius-surface: 0.5rem;
-  --radius-full: 9999px;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.25rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.5rem;
 
-  --z-index-base: 0;
   --z-index-dropdown: 40;
   --z-index-overlay: 50;
   --z-index-modal: 50;
-  --z-index-modal-stacked: 70;
   --z-index-tooltip: 60;
+  --z-index-modal-stacked: 70;
   --z-index-skip-link: 100;
 
-
-  --animate-fade-in: fadeIn 200ms ease-out;
-  --animate-slide-in: slideIn 300ms cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-xp-gain: xpGain 600ms ease-in-out;
-
-  --transition-duration-fast: 200ms;
-  --transition-duration-theme: 300ms;
-
-  --ease-editorial-out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Motion is for overlays only: 120 to 160 ms of opacity and transform. */
+  --animate-fade-in: fadeIn 140ms ease-out;
+  --animate-slide-in: slideIn 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-duration-fast: 120ms;
 
   --height-screen-dynamic: 100dvh;
-  --height-screen-large: 100lvh;
-  --height-screen-small: 100svh;
-
-  --min-height-screen-dynamic: 100dvh;
-  --min-height-screen-large: 100lvh;
-  --min-height-screen-small: 100svh;
 
   @keyframes fadeIn {
-    0% {
+    from {
       opacity: 0;
-    }
-    100% {
-      opacity: 1;
     }
   }
   @keyframes slideIn {
-    0% {
-      transform: translateY(0.75rem);
-      opacity: 0;
-    }
-    100% {
-      transform: translateY(0);
-      opacity: 1;
-    }
-  }
-  @keyframes xpGain {
-    0% {
-      transform: translateY(0);
-      opacity: 1;
-    }
-    100% {
-      transform: translateY(-1.25rem);
+    from {
+      transform: translateY(0.5rem);
       opacity: 0;
     }
   }
 }
 
-/* Toasts sit above the mobile tab bar, which is hidden from 1024px up. */
+/*
+  Toasts sit above the mobile tab bar, which is hidden from 1024px up. While one
+  shows there, AppToaster sets --toast-strip to the height it needs: the shell
+  leaves that much free, and a dialog keeps clear of --toast-reach.
+*/
 html {
   --toast-bottom: calc(env(safe-area-inset-bottom) + 4.5rem);
+  --toast-reach: 0px;
+}
+html[style*='--toast-strip'] {
+  --toast-reach: calc(var(--toast-bottom) + var(--toast-strip));
 }
 
 @media (min-width: 1024px) {
   html {
     --toast-bottom: 1rem;
   }
-}
-
-/*
-  The default border color has changed to `currentcolor` in Tailwind CSS v4,
-  so we've added these compatibility styles to make sure everything still
-  looks the same as it did with Tailwind CSS v3.
-
-  If we ever want to remove these styles, we need to add an explicit border
-  color utility to any element that depends on these defaults.
-*/
-@layer base {
-  *,
-  ::after,
-  ::before,
-  ::backdrop,
-  ::file-selector-button {
-    border-color: var(--color-gray-200, currentcolor);
-  }
-
-  /* Tailwind v4 preflight dropped these v3 defaults; keep them so buttons
-     and placeholders render as before. */
-  input::placeholder,
-  textarea::placeholder {
-    color: #9ca3af;
-  }
-
-  button:not(:disabled),
-  [role='button']:not(:disabled) {
-    cursor: pointer;
+  html[style*='--toast-strip'] {
+    --toast-reach: 0px;
   }
 }
 
@@ -298,245 +172,164 @@ html {
   :root {
     color-scheme: light;
 
-    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-
-    /* Luxe Scholar - Light Mode */
-    /* Deep rich blacks, off-whites, elegant contrast */
-    --primary-50: #F4F4F0;
-    --primary-100: #E6E6DF;
-    --primary-500: #1C1C1A;
-    --primary-600: #141413;
-    --primary-900: #000000;
-    
-    /* Backgrounds - Ivory/Off-white editorial feel */
-    --bg-base: #FDFDFB;
+    --bg-base: #EFF2F1;
     --bg-surface: #FFFFFF;
-    --bg-elevated: #F7F7F4;
-    --bg-layer-3: #FFFFFF;
-    
-    /* Text - High contrast Charcoal/Black */
-    --text-primary: #111111;
-    --text-secondary: #4A4A46;
-     --text-tertiary: #6B6B63;
-    
-    /* Borders - Crisp, subtle lines */
-     --border-subtle: #8C8C84;
-     --border-moderate: #8C8C84;
-     --border-strong: #6B6B63;
-    
-    /* Semantic Colors - Muted, elegant */
-    --success: #2E5C3E;
-    --success-bg: #EEF4F0;
-    --success-hover: #234A31;
-    --success-foreground: #FFFFFF;
-    --warning: #945A17;
-    --warning-bg: #FDF8ED;
-    --warning-hover: #7D4C13;
-    --warning-foreground: #FFFFFF;
-    --purple: #623D70;
-    --purple-bg: #F8F5FA;
-    --purple-hover: #512F5D;
-    --purple-foreground: #FFFFFF;
-    --destructive: #A13F34;
-    --destructive-bg: #FDF1EF;
-    --destructive-hover: #873329;
-    --destructive-foreground: #FFFFFF;
-    --info: #1C1C1A;
-    --info-bg: #F4F4F0;
-    --info-hover: #141413;
-    --info-foreground: #FDFDFB;
-    /* Categorical hues for feeds, radar, sprint, and analysis chips */
-    --accent: #1C1C1A;
-    --accent-soft: #F4F4F0;
-    --accent-strong: #1C1C1A;
-    --accent-contrast: #FDFDFB;
-    --violet: #623D70;
-    --violet-soft: #F8F5FA;
-    --violet-strong: #623D70;
-    --gold: #945A17;
-    --gold-soft: #FDF8ED;
-    --gold-strong: #945A17;
-    --coral: #A13F34;
-    --coral-soft: #FDF1EF;
-    --coral-strong: #A13F34;
-    --blue: #2E5A78;
-    --blue-soft: #EEF3F7;
-    --blue-strong: #2E5A78;
-    --focus: #1C1C1A;
-    --overlay: rgba(17, 17, 17, 0.5);
+    --bg-elevated: #E6EBE9;
 
-    --stage-seed: var(--warning);
-    --stage-seed-bg: var(--warning-bg);
-    --stage-seed-hover: var(--warning-hover);
-    --stage-seed-foreground: var(--warning-foreground);
-    --stage-developing: var(--primary-500);
-    --stage-developing-bg: var(--primary-50);
-    --stage-developing-hover: var(--primary-600);
-    --stage-developing-foreground: var(--bg-base);
-    --stage-supported: var(--success);
-    --stage-supported-bg: var(--success-bg);
-    --stage-supported-hover: var(--success-hover);
-    --stage-supported-foreground: var(--success-foreground);
-    --stage-mature: var(--purple);
-    --stage-mature-bg: var(--purple-bg);
-    --stage-mature-hover: var(--purple-hover);
-    --stage-mature-foreground: var(--purple-foreground);
+    --text-primary: #18211F;
+    --text-secondary: #46524F;
+    --text-tertiary: #5B6764;
 
-    --priority-high: var(--warning);
-    --priority-high-bg: var(--warning-bg);
-    --priority-high-hover: var(--warning-hover);
-    --priority-high-foreground: var(--warning-foreground);
-    --priority-medium: var(--primary-500);
-    --priority-medium-bg: var(--primary-50);
-    --priority-medium-hover: var(--primary-600);
-    --priority-medium-foreground: var(--bg-base);
-    --priority-low: var(--success);
-    --priority-low-bg: var(--success-bg);
-    --priority-low-hover: var(--success-hover);
-    --priority-low-foreground: var(--success-foreground);
-    --priority-overdue: var(--destructive);
-    --priority-overdue-bg: var(--destructive-bg);
-    --priority-overdue-hover: var(--destructive-hover);
-    --priority-overdue-foreground: var(--destructive-foreground);
-    
-    /* Shadows - Minimal, crisp, less diffuse */
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
-    --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.04), 0 1px 3px rgba(0, 0, 0, 0.02);
-    --shadow-lg: 0 12px 24px rgba(0, 0, 0, 0.04), 0 4px 8px rgba(0, 0, 0, 0.02);
-    --shadow-hover: 0 16px 32px rgba(0, 0, 0, 0.06), 0 4px 12px rgba(0, 0, 0, 0.03);
+    /* subtle separates; moderate outlines a control (3:1); strong is its hover. */
+    --border-subtle: #D8DEDC;
+    --border-moderate: #7A8784;
+    --border-strong: #5B6764;
+
+    /* Petrol means action, selection or "Reading". 50 is the selection fill. */
+    --primary-50: #DCEBEE;
+    --primary-500: #0E5566;
+    --primary-600: #0A4351;
+    --focus: #0E5566;
+
+    /* Search matches and quoted evidence, nothing else. */
+    --highlight: #FFE27A;
+
+    --success: #2B6340;
+    --success-bg: #E2EFE7;
+    --warning: #8A5200;
+    --warning-bg: #F8EDDC;
+    --destructive: #A3352B;
+    --destructive-bg: #F9E8E5;
+    --destructive-hover: #8A2B22;
+
+    --stage-mature: #6A3E78;
+    --stage-mature-bg: #F1E9F4;
+
+    --overlay: rgb(16 21 20 / 45%);
+    --menu-shadow: 0 2px 4px rgb(16 21 20 / 6%), 0 6px 20px rgb(16 21 20 / 10%);
+    --dialog-shadow: 0 4px 8px rgb(16 21 20 / 6%), 0 16px 40px rgb(16 21 20 / 16%);
   }
 
   .dark {
     color-scheme: dark;
 
-    /* Luxe Scholar - Dark Mode */
-    /* Deep blacks, soft cream text */
-    --primary-50: #1F1F1E;
-    --primary-100: #2C2C2A;
-    --primary-500: #EDEDE4;
-    --primary-600: #F4F4F0;
-    --primary-900: #FFFFFF;
-    
-    /* Backgrounds - True black to deep charcoal */
-    --bg-base: #080808;
-    --bg-surface: #121211;
-    --bg-elevated: #1A1A19;
-    --bg-layer-3: #222220;
-    
-    /* Text - Cream/Off-white */
-    --text-primary: #F0F0E8;
-    --text-secondary: #A0A09A;
-     --text-tertiary: #A8A89F;
-    
-    /* Borders - Extremely subtle in dark mode */
-     --border-subtle: rgba(255, 255, 255, 0.34);
-     --border-moderate: rgba(255, 255, 255, 0.34);
-     --border-strong: rgba(255, 255, 255, 0.48);
-    
-    /* Semantic Colors */
-    --success: #679E7B;
-    --success-bg: rgba(103, 158, 123, 0.1);
-    --success-hover: #78B78E;
-    --success-foreground: #080808;
-    --warning: #D19C4C;
-    --warning-bg: rgba(209, 156, 76, 0.1);
-    --warning-hover: #E0B464;
-    --warning-foreground: #121211;
-    --purple: #A276B3;
-    --purple-bg: rgba(162, 118, 179, 0.1);
-    --purple-hover: #B589C3;
-    --purple-foreground: #080808;
-    --destructive: #D9877E;
-    --destructive-bg: rgba(217, 135, 126, 0.12);
-    --destructive-hover: #E6A19A;
-    --destructive-foreground: #121211;
-    --info: #EDEDE4;
-    --info-bg: #2C2C2A;
-    --info-hover: #F4F4F0;
-    --info-foreground: #121211;
-    --accent: #EDEDE4;
-    --accent-soft: #2C2C2A;
-    --accent-strong: #EDEDE4;
-    --accent-contrast: #121211;
-    --violet: #A276B3;
-    --violet-soft: rgba(162, 118, 179, 0.12);
-    --violet-strong: #A276B3;
-    --gold: #D19C4C;
-    --gold-soft: rgba(209, 156, 76, 0.12);
-    --gold-strong: #D19C4C;
-    --coral: #D9877E;
-    --coral-soft: rgba(217, 135, 126, 0.12);
-    --coral-strong: #D9877E;
-    --blue: #7FA8C9;
-    --blue-soft: rgba(127, 168, 201, 0.12);
-    --blue-strong: #7FA8C9;
-    --focus: #EDEDE4;
-    --overlay: rgba(0, 0, 0, 0.6);
+    --bg-base: #101514;
+    --bg-surface: #181F1E;
+    --bg-elevated: #222B29;
 
-    --stage-seed: var(--warning);
-    --stage-seed-bg: var(--warning-bg);
-    --stage-seed-hover: var(--warning-hover);
-    --stage-seed-foreground: var(--warning-foreground);
+    --text-primary: #E6ECEA;
+    --text-secondary: #B0BBB8;
+    --text-tertiary: #93A09C;
+
+    --border-subtle: #2C3634;
+    --border-moderate: #74827E;
+    --border-strong: #93A09C;
+
+    --primary-50: #1B353B;
+    --primary-500: #8CC3CF;
+    --primary-600: #A8D5DF;
+    --focus: #8CC3CF;
+
+    --highlight: #5C4A0E;
+
+    --success: #7DBB92;
+    --success-bg: #1C3125;
+    --warning: #DDA24A;
+    --warning-bg: #35290F;
+    --destructive: #E88F84;
+    --destructive-bg: #3D2320;
+    --destructive-hover: #F0A79E;
+
+    --stage-mature: #C09ACD;
+    --stage-mature-bg: #312638;
+
+    --overlay: rgb(0 0 0 / 60%);
+    --menu-shadow: 0 0 0 1px var(--border-subtle), 0 8px 20px rgb(0 0 0 / 40%);
+    --dialog-shadow: 0 0 0 1px var(--border-subtle), 0 16px 40px rgb(0 0 0 / 55%);
+  }
+
+  /* Roles that borrow a colour above, so they follow the theme with it. */
+  :root {
+    --stage-seed: var(--text-secondary);
+    --stage-seed-bg: var(--bg-elevated);
     --stage-developing: var(--primary-500);
     --stage-developing-bg: var(--primary-50);
-    --stage-developing-hover: var(--primary-600);
-    --stage-developing-foreground: var(--bg-base);
     --stage-supported: var(--success);
     --stage-supported-bg: var(--success-bg);
-    --stage-supported-hover: var(--success-hover);
-    --stage-supported-foreground: var(--success-foreground);
-    --stage-mature: var(--purple);
-    --stage-mature-bg: var(--purple-bg);
-    --stage-mature-hover: var(--purple-hover);
-    --stage-mature-foreground: var(--purple-foreground);
 
     --priority-high: var(--warning);
     --priority-high-bg: var(--warning-bg);
-    --priority-high-hover: var(--warning-hover);
-    --priority-high-foreground: var(--warning-foreground);
-    --priority-medium: var(--primary-500);
-    --priority-medium-bg: var(--primary-50);
-    --priority-medium-hover: var(--primary-600);
-    --priority-medium-foreground: var(--bg-base);
-    --priority-low: var(--success);
-    --priority-low-bg: var(--success-bg);
-    --priority-low-hover: var(--success-hover);
-    --priority-low-foreground: var(--success-foreground);
+    --priority-medium: var(--text-primary);
+    --priority-medium-bg: var(--bg-elevated);
+    --priority-low: var(--text-secondary);
+    --priority-low-bg: var(--bg-elevated);
     --priority-overdue: var(--destructive);
     --priority-overdue-bg: var(--destructive-bg);
-    --priority-overdue-hover: var(--destructive-hover);
-    --priority-overdue-foreground: var(--destructive-foreground);
-    
-    /* Shadows - Sharp, elegant */
-    --shadow-sm: 0 0 0 1px rgba(255, 255, 255, 0.04);
-    --shadow-md: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 8px 16px rgba(0, 0, 0, 0.4);
-    --shadow-lg: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 16px 32px rgba(0, 0, 0, 0.6);
-    --shadow-hover: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 24px 48px rgba(0, 0, 0, 0.7);
   }
-  
-  * {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
+
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--border-subtle);
   }
-  
+
   body {
     font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    font-variant-numeric: tabular-nums;
     background-color: var(--bg-base);
     color: var(--text-primary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
-  
-  /* Theme transition */
-  .theme-transitioning,
-  .theme-transitioning * {
-    transition: background-color 300ms ease-in-out,
-                color 300ms ease-in-out,
-                border-color 300ms ease-in-out !important;
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--text-tertiary);
+    opacity: 1;
   }
-  
-  /* Reduced motion for accessibility */
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+
+  /* One focus ring for the whole app. Components only move it (outline-offset) when it would clip. */
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  mark {
+    background: var(--highlight);
+    color: inherit;
+  }
+
+  ::selection {
+    background-color: var(--primary-500);
+    color: var(--bg-base);
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-moderate);
+    border: 2px solid transparent;
+    border-radius: 4px;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--border-strong);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -545,85 +338,118 @@ html {
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
-    /* Opt out of smooth scrolling for users who request reduced motion */
-    .smooth-scroll {
-      scroll-behavior: auto;
-    }
   }
 }
 
 @layer components {
-  /* Custom scrollbar styling - Refined for Luxe Scholar */
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-  
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  
-  ::-webkit-scrollbar-thumb {
-    background: var(--border-moderate);
-    border-radius: 0;
-  }
-  
-  ::-webkit-scrollbar-thumb:hover {
-    background: var(--border-strong);
-  }
-  
-  /* Selection styling - Elegant contrast */
-  ::selection {
-    background-color: var(--primary-500);
-    color: var(--bg-base);
-  }
-  
-  /* Performance Optimizations */
-  
-  /* CSS Containment for sidebar scroll regions only (scoped by class, not
-     element: a global `aside` selector also clips the right-panel aside and
-     would turn any future position:fixed descendant into an
-     aside-relative box, since contain:paint creates a containing block).
-     Audit 2026-09-12: no position:fixed descendants exist inside either
-     aside today — Sidebar overlays (ProfileDialog, DataManagementDialog,
-     XPExplainer, Tooltip/DropdownMenu content) all render through Radix
-     portals into document.body; the mobile drawer, CommandPalette dialog,
-     Zen-mode exit button, and mobile "more" sheet are siblings of the
-     asides, not descendants. Containment therefore stays on the actual
-     scroll containers (.sidebar-scroll) and nowhere else. */
-  .sidebar-scroll {
-    contain: layout style paint;
-  }
-
-  /* Measure-safe content-visibility for long feed-card loading fallbacks
-     only. The intrinsic size matches the skeleton height so enabling it
-     cannot shift layout. */
+  /* Loading feed cards below the fold. The intrinsic size matches the skeleton, so nothing shifts. */
   .feed-card-fallback {
     content-visibility: auto;
     contain-intrinsic-size: auto 152px;
   }
+}
 
-  /* Smooth scrolling with performance */
-  .smooth-scroll {
-    scroll-behavior: smooth;
-    -webkit-overflow-scrolling: touch;
+/*
+  Every control: 32px for a mouse, 44px for a finger or a phone-sized window. In
+  px, because a finger does not grow with the text; the label still does.
+*/
+@utility control-size {
+  min-height: 32px;
+  @media (width < 768px), (pointer: coarse) {
+    min-height: 44px;
   }
-  
-  /* Layer promotion for animated elements */
-  .gpu-accelerated {
-    transform: translateZ(0);
-    backface-visibility: hidden;
-    perspective: 1000px;
+}
+/* A square control, such as an icon button. */
+@utility control-square {
+  min-height: 32px;
+  min-width: 32px;
+  @media (width < 768px), (pointer: coarse) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+/* The side margin shared by a view's header, toolbar and rows. */
+@utility gutter {
+  /* A share of the window at most, so that enlarged text keeps its room. */
+  padding-inline: min(1rem, 5vw);
+  @media (width >= 768px) {
+    padding-inline: 1.5rem;
   }
 }
 
-/* Code highlighting in the note preview. Prose code blocks are dark in both
-   themes, so one set of light token colours serves both. */
-.prose pre :is(.hljs-keyword, .hljs-literal, .hljs-selector-tag, .hljs-type) { color: #c4b5fd; }
-.prose pre :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: #86efac; }
-.prose pre :is(.hljs-number, .hljs-built_in, .hljs-symbol, .hljs-attr) { color: #fcd34d; }
-.prose pre :is(.hljs-title, .hljs-section, .hljs-name) { color: #93c5fd; }
-.prose pre :is(.hljs-comment, .hljs-quote, .hljs-deletion) { color: #a8b3c2; }
+/* The current nav item and the open row. The bar is a border because high-contrast modes drop fills. */
+@utility current-fill {
+  position: relative;
+  background-color: var(--primary-50);
+  color: var(--text-primary);
+  &::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    border-left: 3px solid var(--primary-500);
+  }
+}
+
+/* Text set for reading rather than operating: abstracts, quotations, long descriptions. */
+@utility reading {
+  font-family: var(--font-serif);
+  font-size: var(--text-reading);
+  line-height: var(--text-reading--line-height);
+  max-width: 68ch;
+  overflow-wrap: break-word;
+}
+
+/*
+  Rendered Markdown, in the reading face and our palette. Unlayered, so it wins
+  over the typography plugin's own colours in both themes without a dark variant.
+*/
+.prose {
+  --tw-prose-body: var(--text-primary);
+  --tw-prose-headings: var(--text-primary);
+  --tw-prose-lead: var(--text-secondary);
+  --tw-prose-links: var(--primary-500);
+  --tw-prose-bold: var(--text-primary);
+  --tw-prose-counters: var(--text-secondary);
+  --tw-prose-bullets: var(--border-moderate);
+  --tw-prose-hr: var(--border-subtle);
+  --tw-prose-quotes: var(--text-primary);
+  --tw-prose-quote-borders: var(--border-moderate);
+  --tw-prose-captions: var(--text-secondary);
+  --tw-prose-kbd: var(--text-primary);
+  --tw-prose-kbd-shadows: transparent;
+  --tw-prose-code: var(--text-primary);
+  --tw-prose-pre-code: var(--text-primary);
+  --tw-prose-pre-bg: var(--bg-elevated);
+  --tw-prose-th-borders: var(--border-moderate);
+  --tw-prose-td-borders: var(--border-subtle);
+  font-family: var(--font-serif);
+  font-size: var(--text-reading);
+  line-height: var(--text-reading--line-height);
+}
+.prose :is(h1, h2, h3, h4) {
+  font-weight: 600;
+  line-height: 1.25;
+}
+.prose h1 {
+  font-size: var(--text-record);
+}
+.prose h2 {
+  font-size: var(--text-title);
+}
+.prose :is(h3, h4) {
+  font-size: var(--text-row);
+}
+.prose :is(table, kbd) {
+  font-family: var(--font-sans);
+}
+
+/* Code in rendered notes uses the same few hues as the interface, never purple. */
+.prose pre :is(.hljs-keyword, .hljs-literal, .hljs-selector-tag, .hljs-type) { color: var(--primary-500); }
+.prose pre :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: var(--success); }
+.prose pre :is(.hljs-number, .hljs-built_in, .hljs-symbol, .hljs-attr) { color: var(--warning); }
+.prose pre :is(.hljs-title, .hljs-section, .hljs-name) { font-weight: 600; }
+.prose pre :is(.hljs-comment, .hljs-quote, .hljs-deletion) { color: var(--text-tertiary); }
 
 /* CodeMirror's find and replace panel: app colours and usable target sizes. */
 .cm-editor .cm-panels { background: var(--bg-elevated); color: var(--text-primary); border-color: var(--border-subtle); }
@@ -631,7 +457,7 @@ html {
 .cm-editor .cm-panel.cm-search :is(.cm-textfield, .cm-button) {
   min-height: 2rem;
   border: 1px solid var(--border-moderate);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--bg-surface);
   color: var(--text-primary);
   font-size: inherit;
@@ -639,4 +465,15 @@ html {
 .cm-editor .cm-panel.cm-search [name="close"] { min-width: 2rem; min-height: 2rem; font-size: 1.25rem; }
 @media (pointer: coarse) {
   .cm-editor .cm-panel.cm-search :is(.cm-textfield, .cm-button, [name="close"]) { min-height: 2.75rem; }
+}
+
+/* A note is a page: the text sits on the pane, aligned with its title. */
+.note-editor .cm-editor { background: transparent; }
+/* The caret marks the place; the edge marks the pane, in forced colours too. */
+.note-editor .cm-editor.cm-focused { outline: 2px solid transparent; outline-offset: -2px; box-shadow: inset 2px 0 0 var(--focus); }
+.note-editor .cm-content { padding: 0.5rem 0; }
+.note-editor .cm-line { padding-inline: 1.5rem; }
+.note-editor .cm-scroller { font-family: var(--font-mono); line-height: 1.6; }
+@media (width < 48rem) {
+  .note-editor .cm-line { padding-inline: 1rem; }
 }

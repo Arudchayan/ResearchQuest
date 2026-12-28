@@ -12,14 +12,13 @@ import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import { sameAccount } from "../lib/accountState";
 import { cancelSaves, isFieldPending, resendEdits, saveRow, type Edit, type RowTable, type SaveOutcome, type SettledSave } from "../lib/rowSaves";
-import { awardXP, notifyGamificationResult } from "../utils/gamification";
+import { awardXP } from "../utils/gamification";
 import { sortByUpdatedAt } from "../utils/sort";
 import { dedupeById } from "../utils/collections";
 import { logger } from "../utils/logger";
 import { extractFunctionErrorMessage } from "../utils/errors";
 import { useAppStore } from "../store/appStore";
 import { recordBackupChange } from "../store/backupStore";
-import { completeOnboardingCreate } from "../store/onboardingTipsStore";
 
 export type AppStoreState = ReturnType<typeof useAppStore.getState>;
 
@@ -122,25 +121,13 @@ function asFailure(reason: unknown): { data: null; error: CrudError } {
   return { data: null, error: { message: extractFunctionErrorMessage(reason, "Unknown error occurred") } };
 }
 
-/**
- * Fire-and-forget XP award with gamification notify and a sanitized log on
- * failure. Shared by the factory ops and per-entity conditional awards.
- */
-export function awardXPAndNotify(
-  userId: string,
-  reward: number,
-  action: string,
-  skipXpToast?: boolean,
-): void {
-  awardXP(userId, reward, action)
-    .then((result) =>
-      notifyGamificationResult(
-        result,
-        skipXpToast ? { skipXpToast: true } : undefined,
-      ),
-    )
-    .catch((error) => logger.error("Failed to award XP", error));
+/** Awards XP in the background. Profile shows it; the action's own message is the only one. */
+export function awardXPQuietly(userId: string, reward: number, action: string): void {
+  awardXP(userId, reward, action).catch((error) => logger.error("Failed to award XP", error));
 }
+
+/** The message a create leaves behind. A follow-up with the same id replaces it instead of adding one. */
+export const createdToastId = (entityId: string) => `created-${entityId}`;
 
 export interface EntityCrudConfig<
   T extends { id: string; user_id: string; updated_at: string },
@@ -223,8 +210,8 @@ export interface EntityCrudConfig<
   xpUpdateApplies?: (payload: Partial<T>) => boolean;
 
   /** Unconditional XP awards for create/update. */
-  xpCreate?: { reward: number; action: string; skipXpToast?: boolean };
-  xpUpdate?: { reward: number; action: string; skipXpToast?: boolean };
+  xpCreate?: { reward: number; action: string };
+  xpUpdate?: { reward: number; action: string };
 }
 
 export interface EntityCrudReturn<T, Input, Extra> {
@@ -429,7 +416,8 @@ export function useEntityCrud<
       }
 
       toast.success(
-        `${cfg.entityLabel} ${cfg.createVerb === "add" ? "added" : "created"} successfully`,
+        `${cfg.entityLabel} ${cfg.createVerb === "add" ? "added" : "created"}`,
+        { id: createdToastId(result.data.id) },
       );
       // Pending prepare warning (e.g. dropped unsafe URL) fires next to the
       // success toast, on success only — never on the error paths above.
@@ -439,14 +427,8 @@ export function useEntityCrud<
 
       recordBackupChange(cfg.userId);
       cfg.afterCreate?.(cfg.userId, result.data);
-      completeOnboardingCreate(cfg.table.name);
       if (cfg.xpCreate) {
-        awardXPAndNotify(
-          cfg.userId,
-          cfg.xpCreate.reward,
-          cfg.xpCreate.action,
-          cfg.xpCreate.skipXpToast,
-        );
+        awardXPQuietly(cfg.userId, cfg.xpCreate.reward, cfg.xpCreate.action);
       }
       return result.data;
     },
@@ -488,7 +470,7 @@ export function useEntityCrud<
         if (warning) toast.warning(warning);
         const { xpUpdate } = cfg;
         if (xpUpdate && cfg.xpUpdateApplies?.(payload) !== false) {
-          awardXPAndNotify(userId, xpUpdate.reward, xpUpdate.action, xpUpdate.skipXpToast);
+          awardXPQuietly(userId, xpUpdate.reward, xpUpdate.action);
         }
       };
       const outcome = await saveRow(table, { id, userId, changes: payload, base });

@@ -358,6 +358,20 @@ describe("CommandPalette server search parity (tasks/topics)", () => {
     expect(mocks.createNote).not.toHaveBeenCalled();
   });
 
+  it("keeps the command being typed when results arrive late, so Enter runs it", async () => {
+    mocks.rpc.mockResolvedValue({
+      data: [{ entity_type: "note", entity_id: "note-9", title: "Keyboard shortcuts for reading", rank: 1, snippet: null }],
+      error: null,
+    });
+    render(<CommandPalette />);
+    await openPalette();
+    searchFor("keyboard short");
+    const command = screen.getByRole("option", { name: "Keyboard shortcuts" });
+    await waitFor(() => expect(command).toHaveAttribute("aria-selected", "true"));
+    await screen.findByRole("option", { name: /shortcuts for reading/ });
+    expect(screen.getByRole("option", { name: "Keyboard shortcuts" })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("preserves a deliberate keyboard choice when a server match arrives", async () => {
     const arrive = deferNoteBodyMatch();
     mockTasks = [{ id: "task-1", title: "neuroplasticity task" }];

@@ -149,6 +149,10 @@
     "1796915600_pin_definer_search_path.sql": {
       "decision": "reversible",
       "rollback": "docs/sql/rollback-pin-definer-search-path.sql"
+    },
+    "1796915700_idea_evidence_place_quote.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-idea-evidence-place-quote.sql"
     }
   }
 }

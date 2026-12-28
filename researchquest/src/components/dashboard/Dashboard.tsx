@@ -9,7 +9,6 @@ import {
   Plus,
   Flame,
   Star,
-  Sparkles,
   CheckSquare,
   BookOpen,
   Lightbulb,
@@ -30,7 +29,7 @@ import { Badge, type BadgeVariant } from "../ui/Badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { EmptyState } from "../ui/EmptyState";
-import { PageHeader } from "../ui/PageHeader";
+import { ViewHeader } from "../ui/ViewHeader";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 import { BackupReminder } from "./BackupReminder";
 import { TodayPlan } from "./TodayPlan";
@@ -61,23 +60,11 @@ const formatCount = (count: number, singular: string) =>
   `${count} ${count === 1 ? singular : `${singular}s`}`;
 
 import ResearchGoals from "./ResearchGoals";
-import { displayAuthors } from "../../utils/authorName";
+import { shortAuthors } from "../../utils/authorName";
 import { isArchivedNote } from "../../utils/noteArchive";
-
-interface SectionIndexProps {
-  number: string;
-  label: string;
-}
-
-const SectionIndex = ({ number, label }: SectionIndexProps) => (
-  <span className="font-mono text-caption text-text-tertiary">
-    {number} · {label.toUpperCase()}
-  </span>
-);
 
 function DashboardSection({
   resource,
-  number,
   title,
   icon: Icon,
   viewLabel,
@@ -87,7 +74,6 @@ function DashboardSection({
   children,
 }: {
   resource: DataSyncResource;
-  number: string;
   title: string;
   icon: LucideIcon;
   viewLabel: string;
@@ -107,9 +93,8 @@ function DashboardSection({
 
   return (
     <section>
-      <SectionIndex number={number} label={title} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle pb-2">
-        <h2 className="flex min-w-0 items-center gap-2 font-serif text-body-lg font-bold text-text-primary">
+        <h2 className="flex min-w-0 items-center gap-2 text-row font-semibold text-text-primary">
           <Icon className="h-5 w-5 shrink-0 text-text-tertiary" aria-hidden="true" />
           {title}
         </h2>
@@ -118,7 +103,7 @@ function DashboardSection({
           variant="link"
           size="sm"
           onClick={onOpen}
-          className="shrink-0 px-0 text-small uppercase tracking-wider"
+          className="shrink-0"
         >
           {viewLabel} <ArrowRight aria-hidden="true" />
         </Button>
@@ -129,7 +114,6 @@ function DashboardSection({
           <ListSkeleton count={3} itemType={itemType[resource]} />
         ) : !error && (
           <EmptyState
-            icon={<Icon className="h-5 w-5" />}
             title={empty.title}
             description={empty.description}
             className="rounded-surface border border-dashed border-border-strong bg-bg-elevated"
@@ -353,16 +337,10 @@ export function Dashboard() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-8 p-4 animate-in fade-in sm:p-6 lg:space-y-10 lg:p-8">
-      <PageHeader
-        title={
-          <span className="flex min-w-0 flex-wrap items-center gap-2 wrap-break-word">
-            {greeting}, {user.username || "Scholar"}
-            <Sparkles className="h-6 w-6 shrink-0 text-warning" aria-hidden="true" />
-          </span>
-        }
-        description={<span className="font-serif italic">Ready to make some progress today?</span>}
-        actions={
+    <div className="animate-in fade-in pb-8">
+      <ViewHeader
+        title={<span dir="auto">{greeting}, {user.username || "Scholar"}</span>}
+        action={
           <>
             <Button
               type="button"
@@ -379,12 +357,13 @@ export function Dashboard() {
             </Button>
             <Button type="button" onClick={handleFocusNavigation}>
               <Target aria-hidden="true" />
-              Start Focus Session
+              Start focus session
             </Button>
           </>
         }
       />
 
+      <div className="gutter max-w-7xl space-y-8 pt-2">
       <BackupReminder userId={user.id} demo={isDemoMode} />
       <TodayPlan tasksLoading={tasksLoading} />
 
@@ -394,18 +373,17 @@ export function Dashboard() {
         aria-label="Library counts"
         className="grid grid-cols-2 gap-x-4 gap-y-2 p-4 text-small text-text-secondary sm:grid-cols-3 lg:grid-cols-5"
       >
-        <span>Notes <strong className="font-mono font-medium text-text-primary">{count("notes", activeNotes.length)}</strong></span>
-        <span>Papers <strong className="font-mono font-medium text-text-primary">{count("papers", papers.length)}</strong></span>
-        <span>Ideas <strong className="font-mono font-medium text-text-primary">{count("ideas", ideas.length)}</strong></span>
-        <span>Tasks <strong className="font-mono font-medium text-text-primary">{count("tasks", tasks.length)}</strong></span>
-        <span>Topics <strong className="font-mono font-medium text-text-primary">{count("topics", topics.length)}</strong></span>
+        <span>Notes <strong className="tabular-nums font-medium text-text-primary">{count("notes", activeNotes.length)}</strong></span>
+        <span>Papers <strong className="tabular-nums font-medium text-text-primary">{count("papers", papers.length)}</strong></span>
+        <span>Ideas <strong className="tabular-nums font-medium text-text-primary">{count("ideas", ideas.length)}</strong></span>
+        <span>Tasks <strong className="tabular-nums font-medium text-text-primary">{count("tasks", tasks.length)}</strong></span>
+        <span>Topics <strong className="tabular-nums font-medium text-text-primary">{count("topics", topics.length)}</strong></span>
       </Card>
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         <div className="space-y-8">
           <DashboardSection
             resource="notes"
-            number="02"
-            title="Recent Notes"
+            title="Recent notes"
             icon={FileText}
             viewLabel="View all"
             onOpen={handleNotesNavigation}
@@ -433,10 +411,9 @@ export function Dashboard() {
 
           <DashboardSection
             resource="ideas"
-            number="03"
-            title="Active Ideas"
+            title="Active ideas"
             icon={Lightbulb}
-            viewLabel="View Board"
+            viewLabel="View board"
             onOpen={handleIdeasNavigation}
             loading={ideasLoading}
             empty={{
@@ -468,10 +445,9 @@ export function Dashboard() {
 
           <DashboardSection
             resource="topics"
-            number="04"
-            title="Active Topics"
+            title="Active topics"
             icon={Hash}
-            viewLabel="View Directory"
+            viewLabel="View topics"
             onOpen={handleTopicsNavigation}
             loading={topicsLoading}
             empty={{
@@ -487,14 +463,14 @@ export function Dashboard() {
                 className="flex items-center justify-between gap-3 p-3"
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  <div className="shrink-0 rounded-sm border border-border-moderate bg-bg-base p-2 text-text-primary">
+                  <div className="shrink-0 rounded-control bg-bg-elevated p-2 text-text-tertiary">
                     <Hash className="h-4 w-4" aria-hidden="true" />
                   </div>
                   <span className="truncate text-small font-medium text-text-primary">
                     {topic.name}
                   </span>
                 </div>
-                <span className="shrink-0 font-mono text-caption text-text-tertiary">
+                <span className="shrink-0 tabular-nums text-caption text-text-tertiary">
                   {formatCount(topic.note_count + topic.paper_count + topic.idea_count, "item")}
                 </span>
               </DashboardItem>
@@ -506,10 +482,9 @@ export function Dashboard() {
         <div className="space-y-8">
           <DashboardSection
             resource="papers"
-            number="05"
-            title="Up Next to Read"
+            title="Up next to read"
             icon={BookOpen}
-            viewLabel="View Library"
+            viewLabel="View papers"
             onOpen={handlePapersNavigation}
             loading={papersLoading}
             empty={{
@@ -520,13 +495,13 @@ export function Dashboard() {
           >
             {readingList.map((paper) => (
               <DashboardItem key={paper.id} onOpen={() => handleOpenPaper(paper)} className="flex items-start gap-3 p-3">
-                <div className="shrink-0 rounded-sm border border-border-moderate bg-bg-base p-2 text-text-primary">
+                <div className="shrink-0 rounded-control bg-bg-elevated p-2 text-text-tertiary">
                   <BookOpen className="h-4 w-4" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="truncate font-medium text-text-primary">{paper.title}</h3>
+                  <h3 dir="auto" className="truncate font-serif text-row font-semibold text-text-primary">{paper.title}</h3>
                   <p className="mt-0.5 truncate text-small text-text-secondary">
-                    {displayAuthors(paper.authors ?? []) || "Unknown Author"}
+                    {shortAuthors(paper.authors ?? []) || "No author"}
                   </p>
                 </div>
               </DashboardItem>
@@ -535,10 +510,9 @@ export function Dashboard() {
 
           <DashboardSection
             resource="tasks"
-            number="06"
-            title="Tasks Due Soon"
+            title="Tasks due soon"
             icon={CheckSquare}
-            viewLabel="All Tasks"
+            viewLabel="View tasks"
             onOpen={handleTasksNavigation}
             loading={tasksLoading}
             empty={{
@@ -557,7 +531,7 @@ export function Dashboard() {
                     {task.priority}
                   </Badge>
                   {task.due_date && (
-                    <span className="font-mono text-caption text-text-tertiary">
+                    <span className="tabular-nums text-caption text-text-tertiary">
                       {formatDueDate(task.due_date)}
                     </span>
                   )}
@@ -573,22 +547,21 @@ export function Dashboard() {
 
       {stats && (
         <section aria-labelledby="progress-heading">
-          <SectionIndex number="07" label="Progress" />
           <div className="mb-4 flex items-center gap-3 border-b border-border-subtle pb-2">
             <Activity className="h-5 w-5 text-text-tertiary" aria-hidden="true" />
-            <h2 id="progress-heading" className="font-serif text-subtitle font-bold text-text-primary">
+            <h2 id="progress-heading" className="text-row font-semibold text-text-primary">
               Progress
             </h2>
           </div>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <Card className="p-5 transition-colors hover:border-primary-500">
+            <Card className="p-5">
               <div>
                 <div className="mb-2 flex items-center gap-2 font-semibold text-primary-600">
                   <Star className="h-4 w-4" aria-hidden="true" />
-                  <span className="text-caption uppercase tracking-widest">Level {stats.level}</span>
+                  <span className="text-caption">Level {stats.level}</span>
                 </div>
-                <p className="mb-1 font-serif text-subtitle font-bold text-text-primary">{stats.title}</p>
-                <p className="mb-3 font-mono text-code text-text-secondary">{stats.xp.toLocaleString()} XP total{isDemoMode ? " (demo only)" : ""}</p>
+                <p className="mb-1 text-subtitle font-semibold text-text-primary">{stats.title}</p>
+                <p className="mb-3 tabular-nums text-small text-text-secondary">{stats.xp.toLocaleString()} XP total{isDemoMode ? " (demo only)" : ""}</p>
                 <div
                   className="h-1.5 w-full overflow-hidden rounded-full bg-bg-elevated"
                   aria-label={`Level ${stats.level} progress`}
@@ -601,32 +574,32 @@ export function Dashboard() {
                 </div>
               </div>
             </Card>
-            <Card className="p-5 transition-colors hover:border-warning">
+            <Card className="p-5">
               <div>
                 <div className="mb-2 flex items-center gap-2 font-semibold text-warning">
                   <Flame className="h-4 w-4" aria-hidden="true" />
-                  <span className="text-caption uppercase tracking-widest">Day streak</span>
+                  <span className="text-caption">Day streak</span>
                 </div>
-                <p className="mb-1 font-mono text-subtitle font-bold text-text-primary">
+                <p className="mb-1 tabular-nums text-subtitle font-semibold text-text-primary">
                   {formatCount(stats.streak, "day")}
                   {isDemoMode ? " (demo only)" : ""}
                 </p>
                 <p className="text-small text-text-secondary">Keep it up to earn bonus XP.</p>
               </div>
             </Card>
-            <Card className="p-5 transition-colors hover:border-purple">
+            <Card className="p-5">
               <div>
-                <div className="mb-2 flex items-center gap-2 font-semibold text-purple">
+                <div className="mb-2 flex items-center gap-2 font-semibold text-text-primary">
                   <Target className="h-4 w-4" aria-hidden="true" />
-                  <span className="text-caption uppercase tracking-widest">Today&apos;s focus</span>
+                  <span className="text-caption">Today&apos;s focus</span>
                 </div>
-                <p className="mb-1 font-mono text-subtitle font-bold text-text-primary">{focusMinutesToday} min</p>
+                <p className="mb-1 tabular-nums text-subtitle font-semibold text-text-primary">{focusMinutesToday} min</p>
                 {dailyGoalMin !== null && (
                   <p className="mb-1 text-small text-text-secondary">{dailyGoalLabel(dailyGoalMin, focusMinutesToday)}</p>
                 )}
                 <p className="text-small text-text-secondary">
-                  <span className="font-mono">{pendingTaskCount}</span> pending ·{" "}
-                  <span className="font-mono">{completedTaskCount}</span> completed{" "}
+                  <span className="tabular-nums">{pendingTaskCount}</span> pending ·{" "}
+                  <span className="tabular-nums">{completedTaskCount}</span> completed{" "}
                   {completedTaskCount === 1 ? "task" : "tasks"}
                 </p>
               </div>
@@ -634,6 +607,7 @@ export function Dashboard() {
           </div>
         </section>
       )}
+      </div>
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { TopicDetailView } from "./TopicDetailView";
 import { NewTopicForm } from "./NewTopicForm";
 import { useTopicRoute } from "./useTopicRoute";
 import { UnavailableBanner } from "../ui/RouteUnavailable";
-import { ArrowLeft, ArrowUpDown, Hash, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowUpDown, Search, X } from "lucide-react";
 import { CollectionExportMenu } from "../ui/CollectionExportMenu";
 import { useState, useMemo, useRef, useCallback, useEffect, lazy, Suspense } from "react";
 import { useTopics } from "../../hooks/useTopics";
@@ -16,9 +16,7 @@ import { Button } from "../ui/button";
 import { ConfirmDialog, useConfirmDialog } from "../ui/ConfirmDialog";
 import type { TopicWithCounts } from "../../types/database";
 import { SyncErrorNotice } from "../layout/SyncErrorNotice";
-import { PageHeader } from "../ui/PageHeader";
-import { isDemoMode } from "../../lib/supabase";
-import { DemoExitButton } from "../demo/DemoWorkspaceNotices";
+import { ViewHeader } from "../ui/ViewHeader";
 import { navigateToView } from "../../lib/softNavigation";
 import {
   TOPIC_KIND_LABELS,
@@ -48,20 +46,6 @@ type SortOption =
   | "updated_asc"
   | "count_desc";
 
-function TopicsDemoBanner() {
-  return (
-    <section
-      aria-label="Demo workspace"
-      className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border-subtle bg-bg-surface px-4 py-2"
-    >
-      <p className="text-caption font-semibold uppercase tracking-wide text-primary-500">
-        Demo workspace
-      </p>
-      <DemoExitButton />
-    </section>
-  );
-}
-
 function KindFilter({
   value,
   onChange,
@@ -78,7 +62,7 @@ function KindFilter({
       <select
         value={value}
         onChange={(event) => onChange(event.target.value as TopicKind | "all")}
-        className="min-h-11 w-full cursor-pointer rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
+        className="min-h-11 w-full cursor-pointer rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
         aria-label="Filter topics by kind"
       >
         <option value="all">All kinds</option>
@@ -334,9 +318,10 @@ export function TopicsView() {
     [setSelectedTopic],
   );
 
-  const handleCreateTopic = async (input: { name: string; description?: string; kind: TopicKind }) => {
+  const handleCreateTopic = async (input: { name: string; description?: string; kind: TopicKind }, release: () => void) => {
     const topic = await createTopic(input);
     if (!topic) return false;
+    release();
     setIsCreating(false);
     // Give the new topic its own address so a reload returns to it.
     if (useAppStore.getState().selectedTopic?.id === topic.id) handleSelectTopic(topic);
@@ -351,35 +336,28 @@ export function TopicsView() {
   const topicPanes = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:flex-row">
       <div
-        className={`flex min-h-0 w-full flex-1 shrink-0 flex-col border-b border-border-subtle bg-bg-elevated/60 transition-colors duration-theme md:h-full md:w-80 md:flex-none md:border-b-0 md:border-r ${
+        className={`flex min-h-0 w-full flex-1 shrink-0 flex-col border-b border-border-subtle bg-bg-surface md:h-full md:w-80 md:max-w-2/5 md:flex-none md:border-b-0 md:border-r ${
           selectedTopic ? "hidden md:flex" : "flex"
         }`}
       >
-        <PageHeader
-          title={
-            <span className="inline-flex items-center gap-2">
-              <Hash className="h-5 w-5 text-primary-500" aria-hidden="true" />
-              Topics
-            </span>
-          }
-          actions={
+        <ViewHeader
+          title="Topics"
+          action={
             <>
               <CollectionExportMenu iconLabel="Export topics" onExport={handleExport} />
 
               <Button
                 type="button"
                 onClick={() => setIsCreating(!isCreating)}
-                variant="default"
-                size="icon"
-                aria-label={isCreating ? "Close new topic form" : "New Topic"}
+                aria-label={isCreating ? "Close new topic form" : "New topic"}
               >
-                <Plus className="w-4 h-4" aria-hidden="true" />
+                {isCreating ? "Close" : "New topic"}
               </Button>
             </>
           }
         />
 
-        <div className="space-y-4 border-b border-border-subtle p-4">
+        <div className="gutter space-y-4 border-b border-border-subtle pb-4 pt-2">
           <NewTopicForm
             open={isCreating}
             topics={topics}
@@ -400,7 +378,7 @@ export function TopicsView() {
                 placeholder="Search topics..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-surface py-2 pl-10 pr-12 text-small text-text-primary shadow-sm placeholder:text-text-tertiary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
+                className="min-h-11 w-full rounded-control border border-border-moderate bg-bg-surface py-2 pl-10 pr-12 text-small text-text-primary placeholder:text-text-tertiary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
                 aria-label="Search topics"
               />
               {searchQuery && (
@@ -435,7 +413,7 @@ export function TopicsView() {
               <select
                 value={sortOption}
                 onChange={(e) => setSortOption(e.target.value as SortOption)}
-                className="min-h-11 w-full cursor-pointer rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary shadow-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
+                className="min-h-11 w-full cursor-pointer rounded-control border border-border-moderate bg-bg-surface px-3 py-2 text-small text-text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus md:min-h-0"
                 aria-label="Sort topics"
               >
                 <option value="updated_desc">Last Updated (Newest)</option>
@@ -450,7 +428,7 @@ export function TopicsView() {
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="gutter min-h-0 flex-1 overflow-y-auto py-4">
           {user && !selectedTopic && (
             <Suspense fallback={null}><ResearchProjects key={user.id} owner={user.id} /></Suspense>
           )}
@@ -483,7 +461,7 @@ export function TopicsView() {
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               </Button>
-              <span className="font-serif text-small font-semibold text-text-primary">
+              <span className="text-small font-semibold text-text-primary">
                 Topics
               </span>
             </div>
@@ -497,16 +475,10 @@ export function TopicsView() {
           <div
             role="status"
             aria-live="polite"
-            className="flex h-full min-h-0 flex-col items-center justify-center gap-4 p-6 text-center"
+            className="gutter py-12"
           >
-            <div
-              aria-hidden="true"
-              className="flex h-12 w-12 items-center justify-center rounded-control bg-bg-elevated text-text-tertiary"
-            >
-              <Hash className="h-6 w-6" />
-            </div>
             <div className="flex flex-col gap-2">
-              <h3 className="font-serif text-body-lg font-semibold text-text-primary">
+              <h3 className="text-title font-semibold text-text-primary">
                 Select a topic
               </h3>
               <p className="text-body text-text-secondary">
@@ -521,8 +493,7 @@ export function TopicsView() {
   );
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg-base">
-      {isDemoMode && <TopicsDemoBanner />}
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg-surface">
       {topicPanes}
       <ConfirmDialog
         isOpen={confirming}

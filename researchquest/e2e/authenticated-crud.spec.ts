@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView, seededTopicDetailHeading } from "./a11y";
+import { createIdea, ideaRow, rowMenu } from "./ideas";
 
 /**
  * Item 97 — authenticated CRUD end to end.
  *
- * "Authenticated" here means the demo workspace session (the Scholar Access
+ * "Authenticated" here means the demo workspace session (the sign-in
  * gate's `Use demo workspace` entry): a real signed-in session against the
  * in-memory Supabase-compatible client, exercising UI → hooks → client →
  * store → UI with zero production writes. Each test gets a fresh seeded
@@ -52,15 +53,15 @@ test.describe("tasks CRUD", () => {
 
     await gotoDemoView(page, "/tasks");
     await expect(
-      page.getByRole("heading", { name: "Task Manager" }),
+      page.getByRole("heading", { name: "Tasks", exact: true }),
     ).toBeVisible({ timeout: 15_000 });
 
     // Create. NOTE: the demo realtime echo can render the created row twice
     // (filed bug — useEntityCrud prepend + tasks INSERT merge without
     // dedupe), so row assertions below use .first() and deletion removes
     // every copy.
-    await page.getByRole("button", { name: "New Task" }).first().click();
-    const createDialog = page.getByRole("dialog", { name: "New Task", exact: true });
+    await page.getByRole("button", { name: "New task" }).first().click();
+    const createDialog = page.getByRole("dialog", { name: "New task", exact: true });
     await expect(createDialog).toBeVisible();
     await createDialog.locator("#task-title").fill(title);
     await createDialog.getByRole("button", { name: "Create" }).click();
@@ -73,7 +74,7 @@ test.describe("tasks CRUD", () => {
 
     // Edit.
     await page.getByRole("button", { name: "Edit" }).first().click();
-    const editDialog = page.getByRole("dialog", { name: "Edit Task", exact: true });
+    const editDialog = page.getByRole("dialog", { name: "Edit task", exact: true });
     await expect(editDialog).toBeVisible();
     await editDialog.locator("#task-title").fill(edited);
     await editDialog.getByRole("button", { name: "Update" }).click();
@@ -112,7 +113,7 @@ test.describe("notes CRUD", () => {
     const title = `E2E Note ${Date.now()}`;
 
     await gotoDemoView(page, "/notes");
-    await page.getByRole("button", { name: "Create new note" }).click();
+    await page.getByRole("button", { name: "New note", exact: true }).first().click();
     await page.getByRole("textbox", { name: "Content (Markdown)" }).fill("Seed text");
     await page.getByRole("button", { name: "Create note", exact: true }).click();
 
@@ -125,27 +126,20 @@ test.describe("notes CRUD", () => {
 
     // Autosave (~1s debounce) must persist the title, then the sidebar
     // list shows the new card without any reload.
-    await expect(page.getByText("Saved")).toBeVisible({ timeout: 15_000 });
-    const card = page.locator("[data-note-card]", {
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 15_000 });
+    const card = page.locator("[data-row-key]", {
       hasText: title,
     });
     await expect(card).toBeVisible({ timeout: 15_000 });
 
-    // Delete via the card action + confirm dialog. The delete button is
-    // hover-revealed on desktop (md:opacity-0 until group-hover), so hover
-    // the row first.
-    const row = page.locator("div[data-index]", { has: card });
-    await card.hover();
-    await row.getByRole("button", { name: "Delete note" }).click();
-    await expect(
-      page.getByRole("heading", { name: "Delete note" }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Delete" }).click();
+    // Delete from the row's menu; the message that follows can undo it.
+    await card.getByRole("button", { name: /^More actions/ }).click();
+    await page.getByRole("menuitem", { name: "Delete note" }).click();
     await expect(page.getByText("Note deleted")).toBeVisible({
       timeout: 15_000,
     });
     await expect(
-      page.locator("[data-note-card]", { hasText: title }),
+      page.locator("[data-row-key]", { hasText: title }),
     ).toHaveCount(0);
   });
 });
@@ -157,48 +151,14 @@ test.describe("ideas CRUD", () => {
 
   test("capture, advance, and delete an idea", async ({ page }) => {
     const title = `E2E Idea ${Date.now()}`;
-    // The board also announces moves by title in a visually hidden status, so
-    // target the card heading rather than any text match.
-    const card = page.getByRole("heading", { name: title });
-
     await gotoDemoView(page, "/ideas");
-    await page.getByRole("button", { name: "Create a new idea" }).click();
-    await page.locator("#create-idea-title").fill(title);
-    await page
-      .locator("#create-idea-description")
-      .fill("Hypothesis created by the PR22 e2e suite.");
-    await page.getByRole("button", { name: "Create Idea" }).click();
-
-    await expect(card.first()).toBeVisible({
-      timeout: 15_000,
-    });
-
-    // Filter to our row(s) — the demo realtime echo can render the created
-    // idea twice (same filed bug as tasks) — then advance one stage.
-    await page.getByLabel("Search ideas").fill(title);
-    await page
-      .getByRole("button", { name: "Advance idea to next stage" })
-      .first()
-      .click();
-    await expect(card.first()).toBeVisible({
-      timeout: 15_000,
-    });
-
-    // Delete every copy via the (hover-revealed) card action + confirm.
-    for (let index = 0; index < 3; index++) {
-      const deletes = page.getByRole("button", { name: `Delete ${title}` });
-      if ((await deletes.count()) === 0) break;
-      await card.first().hover();
-      await deletes.first().click();
-      await expect(
-        page.getByRole("heading", { name: "Delete idea" }),
-      ).toBeVisible();
-      await page.getByRole("button", { name: "Delete" }).click();
-    }
-    await expect(page.getByText("Idea deleted").first()).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(card).toHaveCount(0);
+    await createIdea(page, title);
+    await expect(ideaRow(page, title)).toBeFocused();
+    await rowMenu(page, title, "Move to", "Developing");
+    await expect(page.getByRole("listitem").filter({ has: ideaRow(page, title) })).toContainText("Developing");
+    await rowMenu(page, title, "Delete idea");
+    await expect(page.getByText("Idea deleted").first()).toBeVisible();
+    await expect(ideaRow(page, title)).toHaveCount(0);
   });
 });
 
@@ -211,15 +171,15 @@ test.describe("papers CRUD", () => {
     const title = `E2E Paper ${Date.now()}`;
 
     await gotoDemoView(page, "/papers");
-    await page.getByRole("button", { name: "Add Paper" }).first().click();
-    const dialog = page.getByRole("dialog", { name: "Add New Paper" });
+    await page.getByRole("button", { name: "Add paper", exact: true }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Add paper" });
     await expect(dialog).toBeVisible({ timeout: 15_000 });
 
     // Manual entry needs no network (DOI/search tabs hit Crossref).
-    await dialog.getByRole("tab", { name: "Manual Entry" }).click();
+    await dialog.getByRole("tab", { name: "By hand" }).click();
     await dialog.locator("#manual-title").fill(title);
     await dialog.locator("#manual-authors").fill("E2E Author");
-    await dialog.getByRole("button", { name: "Add Paper" }).click();
+    await dialog.getByRole("button", { name: "Add paper", exact: true }).click();
 
     // Successful create closes the dialog; the library lists the new paper.
     await expect(dialog).toBeHidden({ timeout: 15_000 });

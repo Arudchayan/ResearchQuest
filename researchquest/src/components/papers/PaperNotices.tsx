@@ -29,7 +29,7 @@ export function PaperNotices({ notices }: { notices?: PaperNotice[] | undefined 
             key={`${notice.type} ${notice.about} ${notice.doi}`}
             className={`flex items-start gap-2 rounded-control border p-3 text-small ${severe ? "border-destructive bg-destructive-bg text-destructive" : "border-warning bg-warning-bg text-text-primary"}`}
           >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <p className="min-w-0">
               <strong>{label}.</strong> {detail}
               {notice.date && ` Dated ${notice.date}.`}
@@ -40,7 +40,7 @@ export function PaperNotices({ notices }: { notices?: PaperNotice[] | undefined 
                     href={`https://doi.org/${encodeURI(notice.doi)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-block py-1 underline break-all focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+                    className="inline-block py-1 underline underline-offset-2"
                   >
                     {notice.about === "this-work" ? "Read the notice" : "Open the work it is about"}
                   </a>

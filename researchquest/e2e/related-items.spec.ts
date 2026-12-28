@@ -10,15 +10,16 @@ test("Related follows topic changes on the open paper and links each shared topi
 }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await gotoDemoView(page, "/papers/paper-0003");
-  await page.getByRole("button", { name: "Open context panel" }).click();
+  await page.keyboard.press("Control+.");
   const related = page.getByRole("list", { name: /^Topics shared with/ });
   await expect(related.first()).toBeVisible();
   await expect(related.first().getByRole("link", { name: "Reproducible Science" })).toBeVisible();
 
   await page.getByRole("button", { name: "Remove Reproducible Science" }).click();
   await expect(related).toHaveCount(0);
-  await expect(page.getByText("No related items found. Add topics to discover connections.")).toBeVisible();
+  await expect(page.getByText("No related items found.")).toBeVisible();
 
+  await page.getByRole("button", { name: "Add topic" }).click();
   await page.getByRole("combobox", { name: "Add an existing topic" }).fill("Reproducible Science");
   await page.keyboard.press("Enter");
   await expect(related.first()).toBeVisible();

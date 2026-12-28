@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { notePage } from "./inspector";
 
 const noteTitle = "RAG design notes";
 
@@ -18,40 +19,50 @@ test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
 });
 
-test("mobile keyboard selection enters the editor and Back restores focus to the opened note", async ({ page }) => {
+test("mobile keyboard selection focuses the note and Back restores focus to its row", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await gotoDemoView(page, "/notes");
   await tabToNote(page);
   await page.keyboard.press("Enter");
 
-  const editor = page.getByRole("region", { name: "Note editor" });
-  const back = editor.getByRole("button", { name: "Back to notes list" });
-  const title = editor.getByRole("textbox", { name: "Note title" });
+  const title = notePage(page).getByRole("textbox", { name: "Note title" });
   await expect(title).toHaveValue(noteTitle);
-  await expect(editor).toBeInViewport();
-  await expect(editor).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(back).toBeFocused();
-  await page.keyboard.press("Tab");
   await expect(title).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
+  await notePage(page).getByRole("button", { name: "Back to notes" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: `Open note: ${noteTitle}` })).toBeFocused();
 });
 
-test("mobile pointer selection opens the note without focusing the editor region", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await gotoDemoView(page, "/notes");
-  await page.getByRole("button", { name: `Open note: ${noteTitle}` }).click();
-  await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue(noteTitle);
-  await expect(page.getByRole("region", { name: "Note editor" })).not.toBeFocused();
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("tapping a row does not put the cursor in the text", async ({ page }) => {
+    await gotoDemoView(page, "/notes");
+    await page.getByRole("button", { name: `Open note: ${noteTitle}` }).tap();
+    await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue(noteTitle);
+    await expect(page.getByRole("textbox", { name: "Note editor" })).not.toBeFocused();
+    await expect(page.getByRole("textbox", { name: "Note title" })).not.toBeFocused();
+  });
 });
 
-test("desktop keyboard selection keeps focus in the list", async ({ page }) => {
+test("a mouse click on a row puts the cursor in the text", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await gotoDemoView(page, "/notes");
+  await page.getByRole("button", { name: `Open note: ${noteTitle}` }).click();
+  await expect(page.getByRole("textbox", { name: "Note editor" })).toBeFocused();
+  // Escape then Tab leaves the text rather than closing the note.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("textbox", { name: "Note editor" })).not.toBeFocused();
+  await expect(notePage(page)).toBeVisible();
+});
+
+test("keyboard selection beside the list moves focus to the note's title", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   await gotoDemoView(page, "/notes");
   await tabToNote(page);
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue(noteTitle);
+  await expect(page.getByRole("textbox", { name: "Note title" })).toBeFocused();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: `Open note: ${noteTitle}` })).toBeFocused();
 });

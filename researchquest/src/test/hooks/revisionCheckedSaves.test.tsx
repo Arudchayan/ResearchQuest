@@ -1,4 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useIdeas } from "../../hooks/useIdeas";
 import { useNotes } from "../../hooks/useNotes";
@@ -184,6 +185,95 @@ describe("merging with another device", () => {
     });
     expect(database.row("ideas", "i")!.evidence_annotations).toEqual({
       n1: { stance: "supports", rationale: "Because" }, p1: { stance: "challenges" },
+    });
+  });
+
+  it("keeps the evidence two devices added for different sources, with its place and quotation", async () => {
+    const { result } = renderHook(() => useIdeas("user-1"));
+    database.edit("ideas", "i", {
+      linked_paper_ids: ["p1", "p2"], evidence_annotations: { n1: { stance: "supports" }, p2: { stance: "challenges", locator: "p. 9" } },
+    });
+    await act(async () => {
+      const annotation = { stance: "supports" as const, rationale: "Because", locator: "p. 4", quote: "We found." };
+      expect(await result.current.updateIdea("i", { evidence_change: { kind: "paper", use: "p3", annotation } })).toBe(true);
+    });
+    expect(database.row("ideas", "i")).toMatchObject({
+      linked_paper_ids: ["p1", "p2", "p3"],
+      evidence_annotations: {
+        n1: { stance: "supports" },
+        p2: { stance: "challenges", locator: "p. 9" },
+        p3: { stance: "supports", rationale: "Because", locator: "p. 4", quote: "We found." },
+      },
+    });
+    expect(state().ideas[0]).toMatchObject(database.row("ideas", "i")!);
+  });
+
+  describe("a new idea with evidence", () => {
+    const annotation = { stance: "supports" as const, rationale: "Because", locator: "p. 4", quote: "We found." };
+    /** save_idea_with_links, with or without the migration that keeps the place and quotation. */
+    const answerCreate = (keepsPlace: boolean) => mockSupabaseClient.rpc.mockImplementation((async (_name: string, args: Row) => {
+      const { stance, rationale } = annotation;
+      const row = { ...IDEA, id: "new", title: args.p_title, linked_note_ids: [], linked_paper_ids: args.p_linked_paper_ids,
+        evidence_annotations: { p1: keepsPlace ? annotation : { stance, rationale } } };
+      database.tables.ideas!.push(row as unknown as Row);
+      return { data: structuredClone(row), error: null };
+    }) as never);
+    const create = async () => {
+      const { result } = renderHook(() => useIdeas("user-1"));
+      let idea: Awaited<ReturnType<typeof result.current.createIdea>> = null;
+      await act(async () => {
+        idea = await result.current.createIdea({ title: "New", evidence_change: { kind: "paper", use: "p1", annotation } });
+      });
+      return idea;
+    };
+
+    it("is stored in one request", async () => {
+      answerCreate(true);
+      expect(await create()).toMatchObject({ id: "new", linked_paper_ids: ["p1"], evidence_annotations: { p1: annotation } });
+      expect(mockSupabaseClient.rpc).toHaveBeenCalledWith("save_idea_with_links", expect.objectContaining({
+        p_title: "New", p_linked_paper_ids: ["p1"], p_details: { evidence_annotations: { p1: annotation } },
+      }));
+      expect(database.sent("update", "ideas")).toHaveLength(0);
+    });
+
+    it("keeps its place and quotation in a database that does not have the migration yet", async () => {
+      answerCreate(false);
+      expect(await create()).toMatchObject({ evidence_annotations: { p1: annotation } });
+      expect(database.row("ideas", "new")!.evidence_annotations).toEqual({ p1: annotation });
+    });
+
+    it("says so when they could not be stored", async () => {
+      answerCreate(false);
+      database.intercept = ({ kind }) => (kind === "update" ? REJECTED : undefined);
+      expect(await create()).toMatchObject({ evidence_annotations: { p1: { stance: "supports", rationale: "Because" } } });
+      expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("Failed to update idea"));
+    });
+  });
+
+  it("keeps evidence added offline for two sources beside what another device added", async () => {
+    const { result } = renderHook(() => useIdeas("user-1"));
+    act(() => setOnline(false));
+    for (const use of ["p2", "p3"]) {
+      await act(async () => { await result.current.updateIdea("i", { evidence_change: { kind: "paper", use, annotation: { stance: "challenges" } } }); });
+    }
+    database.edit("ideas", "i", { linked_note_ids: ["n1", "n2"], evidence_annotations: { n1: { stance: "supports" }, n2: { quote: "Q" } } });
+    act(() => setOnline(true));
+    await settle();
+    expect(database.row("ideas", "i")).toMatchObject({
+      linked_note_ids: ["n1", "n2"], linked_paper_ids: ["p1", "p2", "p3"],
+      evidence_annotations: { n1: { stance: "supports" }, n2: { quote: "Q" }, p2: { stance: "challenges" }, p3: { stance: "challenges" } },
+    });
+  });
+
+  it("asks which version to keep when two devices judged one source differently", async () => {
+    const { result } = renderHook(() => useIdeas("user-1"));
+    database.edit("ideas", "i", { evidence_annotations: { n1: { stance: "challenges" } } });
+    await act(async () => {
+      expect(await result.current.updateIdea("i", { evidence_change: { annotate: "n1", annotation: { stance: "supports", locator: "p. 4" } } })).toBe(false);
+    });
+    expect(database.row("ideas", "i")!.evidence_annotations).toEqual({ n1: { stance: "challenges" } });
+    expect(openClash("ideas", "i")).toMatchObject({
+      mine: { evidence_annotations: { n1: { stance: "supports", locator: "p. 4" } } }, fields: ["evidence_annotations"],
     });
   });
 

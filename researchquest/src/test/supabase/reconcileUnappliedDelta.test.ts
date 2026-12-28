@@ -277,7 +277,7 @@ describe("1765700000 reconcile unapplied master delta", () => {
     const actions = new Set<string>();
     for (const rel of callers) {
       const src = await readFile(path.join(repoRoot, "researchquest", "src", rel), "utf8");
-      for (const m of src.matchAll(/awardXP(?:AndNotify)?\(\s*\w+\s*,\s*[\w.]+\s*,\s*"(\w+)"/g)) actions.add(m[1]);
+      for (const m of src.matchAll(/awardXP(?:Quietly)?\(\s*\w+\s*,\s*[\w.]+\s*,\s*"(\w+)"/g)) actions.add(m[1]);
       for (const m of src.matchAll(/action:\s*"(\w+)"/g)) actions.add(m[1]);
     }
     expect(actions.size).toBeGreaterThanOrEqual(13);

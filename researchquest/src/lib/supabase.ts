@@ -1,6 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { DEMO_FIRST_RUN_PATH, DEMO_WORKSPACE_ENTERED_KEY } from "./demoData";
-import { clearPersistedDemoTables, demoSupabase } from "./demoSupabase";
+import { demo, DEMO_FIRST_RUN_PATH, DEMO_RECOVERY_STORAGE_KEY, DEMO_TABLES_STORAGE_KEY } from "./demo";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -55,7 +54,6 @@ export function enableDemoModeAndReload(
   }
   try {
     localStorage.setItem(DEMO_MODE_STORAGE_KEY, "1");
-    sessionStorage.removeItem(DEMO_WORKSPACE_ENTERED_KEY);
   } catch {
     // Ignore quota / private-mode errors; navigation still attempts demo.
   }
@@ -72,8 +70,9 @@ export function enableDemoModeAndReload(
 export function disableDemoModeAndReload(nextPath = "/"): void {
   try {
     localStorage.removeItem(DEMO_MODE_STORAGE_KEY);
-    sessionStorage.removeItem(DEMO_WORKSPACE_ENTERED_KEY);
-    clearPersistedDemoTables();
+    localStorage.removeItem(DEMO_TABLES_STORAGE_KEY);
+    // Leaving the demo promises removal, so a preserved unreadable copy goes too.
+    localStorage.removeItem(DEMO_RECOVERY_STORAGE_KEY);
   } catch {
     // Ignore private-mode errors; navigation still leaves demo when the
     // build-time flag is off.
@@ -100,21 +99,17 @@ if (typeof console !== "undefined") {
   }
 }
 
-const liveClient = createClient(
-  hasSupabaseConfig && !isDemoMode
-    ? supabaseUrl
-    : "https://missing-supabase-config.invalid",
-  hasSupabaseConfig && !isDemoMode
-    ? supabaseAnonKey
-    : "missing-supabase-anon-key",
-  {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-    },
-  },
+type Client = Omit<SupabaseClient, "storage">;
+
+/** Resolved on use, so modules that import the client can load before the demo has. */
+const demoClient = () => new Proxy({} as Client, {
+  get: (_, property) => Reflect.get(demo().demoSupabase, property) as unknown,
+});
+
+const liveClient = (): Client => createClient(
+  hasSupabaseConfig ? supabaseUrl : "https://missing-supabase-config.invalid",
+  hasSupabaseConfig ? supabaseAnonKey : "missing-supabase-anon-key",
+  { auth: { persistSession: true, autoRefreshToken: true } },
 );
 
-export const supabase = (
-  isDemoMode ? demoSupabase : liveClient
-) as unknown as Omit<SupabaseClient, "storage">;
+export const supabase: Client = isDemoMode ? demoClient() : liveClient();

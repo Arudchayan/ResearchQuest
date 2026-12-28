@@ -6,7 +6,6 @@ import type { Note } from "../../types/database";
 
 vi.mock("../../utils/gamification", () => ({
   awardXP: vi.fn().mockResolvedValue(undefined),
-  notifyGamificationResult: vi.fn(),
   XP_REWARDS: { UPDATE_NOTE: 0 },
 }));
 
