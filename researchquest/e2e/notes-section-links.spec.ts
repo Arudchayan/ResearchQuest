@@ -21,6 +21,7 @@ test("a copied link to the second of two equal headings reopens the note at that
   await page.waitForURL((url) => /^\/notes\/[^/]+$/.test(url.pathname));
   const path = new URL(page.url()).pathname;
 
+  await page.getByRole("radio", { name: "Split" }).click();
   const findings = page.getByRole("heading", { name: "Findings", exact: true });
   await expect(findings).toHaveCount(2);
   await page.getByRole("button", { name: "Copy link to section Findings" }).nth(1).click();

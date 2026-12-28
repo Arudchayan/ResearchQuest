@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useAppStore } from "../../../store/appStore";
 import { displayNoteTitle } from "../../../utils/text";
+import { Field } from "../../ui/Field";
+import { Input } from "../../ui/input";
 
 interface NoteLinkPickerProps {
   readonly excludeId: string;
@@ -27,20 +29,19 @@ export function NoteLinkPicker({ excludeId, url, onPick }: NoteLinkPickerProps) 
 
   return (
     <div>
-      <label htmlFor="link-note" className="mb-1.5 block text-caption font-semibold text-text-secondary">Find a note</label>
-      <input
-        id="link-note"
-        type="search"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          const first = matches[0];
-          if (first) pick(first.id, displayNoteTitle(first), event.currentTarget.form);
-        }}
-        className="w-full rounded-lg border border-border-moderate bg-bg-surface px-3 py-2.5 text-small text-text-primary shadow-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
-      />
+      <Field label="Find a note">
+        <Input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            const first = matches[0];
+            if (first) pick(first.id, displayNoteTitle(first), event.currentTarget.form);
+          }}
+        />
+      </Field>
       {term && (
         <ul aria-label="Matching notes" className="mt-1">
           {matches.map((note) => (
@@ -48,7 +49,7 @@ export function NoteLinkPicker({ excludeId, url, onPick }: NoteLinkPickerProps) 
               <button
                 type="button"
                 onClick={(event) => pick(note.id, displayNoteTitle(note), event.currentTarget.form)}
-                className="block min-h-11 w-full rounded-control px-2 py-1 text-left hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus"
+                className="control-size block w-full rounded-control px-2 py-1 text-left hover:bg-bg-elevated"
               >
                 <span className="block truncate text-small text-text-primary">{displayNoteTitle(note)}</span>
                 <span className="block truncate text-caption text-text-tertiary">{note.markdown_body.slice(0, 120)}</span>

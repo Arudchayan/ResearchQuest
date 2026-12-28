@@ -5,7 +5,13 @@ test.beforeEach(async ({ context }) => {
   await enableDemoMode(context);
 });
 
-const card = (page: Page, id: string) => page.locator(`[data-note-card="${id}"]`);
+const card = (page: Page, id: string) => page.locator(`[data-row-key="${id}"]`);
+
+async function show(page: Page, side: RegExp) {
+  await page.getByRole("button", { name: /^Filter/ }).click();
+  await page.getByRole("dialog").getByText(side).click();
+  await page.getByRole("button", { name: "Done" }).click();
+}
 
 test("an archived note leaves the active list, stays reachable by link and returns with the same ID", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
@@ -14,18 +20,17 @@ test("an archived note leaves the active list, stays reachable by link and retur
   const title = await titleBox.inputValue();
   expect(title).not.toBe("");
 
-  // Archive from the card in the active list.
-  const row = page.locator("div[data-index]", { has: card(page, "note-0001") });
-  await row.hover();
-  await row.getByRole("button", { name: "Archive note" }).click();
+  // Archive from the row in the active list.
+  await card(page, "note-0001").getByRole("button", { name: /^More actions/ }).click();
+  await page.getByRole("menuitem", { name: "Archive note" }).click();
   await expect(page.getByText("Note archived")).toBeVisible();
 
   // The open note stays open at its link, the list now shows it under Archived.
   await expect(page).toHaveURL(/\/notes\/note-0001$/);
   await expect(page.getByRole("status").filter({ hasText: "This note is archived" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Archived \(\d+\)$/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Remove filter: Archived" })).toBeVisible();
   await expect(card(page, "note-0001")).toBeVisible();
-  await page.getByRole("button", { name: "Active", exact: true }).click();
+  await show(page, /^Active$/);
   await expect(card(page, "note-0001")).toHaveCount(0);
 
   // The archived state survives a reload and the link still resolves.
@@ -36,7 +41,7 @@ test("an archived note leaves the active list, stays reachable by link and retur
   // Explicit Restore: same ID, same title, back in the active list.
   await page.getByRole("button", { name: "Restore note" }).first().click();
   await expect(page.getByText("This note is archived")).toHaveCount(0);
-  await page.getByRole("button", { name: "Active", exact: true }).click();
+  await show(page, /^Active$/);
   await expect(card(page, "note-0001")).toBeVisible();
   await expect(page).toHaveURL(/\/notes\/note-0001$/);
   await expect(titleBox).toHaveValue(title);

@@ -113,7 +113,7 @@ test.describe("notes CRUD", () => {
     const title = `E2E Note ${Date.now()}`;
 
     await gotoDemoView(page, "/notes");
-    await page.getByRole("button", { name: "Create new note" }).click();
+    await page.getByRole("button", { name: "New note", exact: true }).first().click();
     await page.getByRole("textbox", { name: "Content (Markdown)" }).fill("Seed text");
     await page.getByRole("button", { name: "Create note", exact: true }).click();
 
@@ -126,27 +126,20 @@ test.describe("notes CRUD", () => {
 
     // Autosave (~1s debounce) must persist the title, then the sidebar
     // list shows the new card without any reload.
-    await expect(page.getByText("Saved")).toBeVisible({ timeout: 15_000 });
-    const card = page.locator("[data-note-card]", {
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 15_000 });
+    const card = page.locator("[data-row-key]", {
       hasText: title,
     });
     await expect(card).toBeVisible({ timeout: 15_000 });
 
-    // Delete via the card action + confirm dialog. The delete button is
-    // hover-revealed on desktop (md:opacity-0 until group-hover), so hover
-    // the row first.
-    const row = page.locator("div[data-index]", { has: card });
-    await card.hover();
-    await row.getByRole("button", { name: "Delete note" }).click();
-    await expect(
-      page.getByRole("heading", { name: "Delete note" }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Delete" }).click();
+    // Delete from the row's menu; the message that follows can undo it.
+    await card.getByRole("button", { name: /^More actions/ }).click();
+    await page.getByRole("menuitem", { name: "Delete note" }).click();
     await expect(page.getByText("Note deleted")).toBeVisible({
       timeout: 15_000,
     });
     await expect(
-      page.locator("[data-note-card]", { hasText: title }),
+      page.locator("[data-row-key]", { hasText: title }),
     ).toHaveCount(0);
   });
 });

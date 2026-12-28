@@ -2,6 +2,8 @@ import { useId, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef
 import * as Dialog from "@radix-ui/react-dialog";
 import type { Components } from "react-markdown";
 import { NoteMarkdown } from "./NoteMarkdown";
+import { Button } from "../../ui/button";
+import { Select } from "../../ui/input";
 import { HEADING_ID_PREFIX } from "../../../utils/headingAnchors";
 import type { ReadReceipt } from "../hooks/useNoteReader";
 
@@ -29,8 +31,6 @@ export function readSections(root: HTMLElement | null): ReaderSection[] {
     return [{ id: heading.id, title: heading.getAttribute("aria-label") || heading.textContent?.trim() || "Untitled section", line }];
   });
 }
-
-const ACTION = "inline-flex min-h-11 shrink-0 items-center justify-center rounded-control border border-border-moderate px-3 text-small font-medium text-text-primary hover:bg-bg-elevated focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2";
 
 interface NoteReadViewProps {
   receipt: ReadReceipt;
@@ -89,27 +89,27 @@ export function NoteReadView({ receipt, onClose, onCloseAutoFocus }: NoteReadVie
           <div className="shrink-0 border-b border-border-subtle p-3 sm:px-6">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <Dialog.Title className="break-words font-serif text-subtitle font-semibold text-text-primary">Read note: {receipt.title || "Untitled note"}</Dialog.Title>
+                <Dialog.Title className="wrap-break-word font-serif text-record font-semibold">Read note: {receipt.title || "Untitled note"}</Dialog.Title>
                 <Dialog.Description className="text-caption text-text-secondary">
                   Read-only view of the editor text.{receipt.dirty ? " Includes changes that were unsaved when opened." : ""}
                 </Dialog.Description>
               </div>
-              <button ref={closeRef} type="button" className={ACTION} onClick={() => onClose()}>Close reader</button>
+              <Button ref={closeRef} type="button" variant="outline" onClick={() => onClose()}>Close reader</Button>
             </div>
             <div className="mt-3 flex flex-wrap items-end gap-2">
               <div className="min-w-0 flex-1">
                 <label htmlFor={selectId} className="block text-caption text-text-secondary">Jump to section</label>
-                <select id={selectId} className="min-h-11 w-full min-w-0 rounded-control border border-border-moderate bg-bg-surface px-2 text-small text-text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus" value={sectionId} onChange={event => navigate(event.target.value)}>
+                <Select id={selectId} className="w-full" value={sectionId} onChange={event => navigate(event.target.value)}>
                   <option value="">Beginning</option>
                   {sections.map(section => <option key={section.id} value={section.id}>{section.title} (line {section.line})</option>)}
-                </select>
+                </Select>
               </div>
-              <button type="button" className={ACTION} onClick={() => onClose(selected?.line ?? 1)}>Edit at section</button>
+              <Button type="button" variant="outline" onClick={() => onClose(selected?.line ?? 1)}>Edit at section</Button>
             </div>
             {sections.length === 0 && <p className="mt-1 text-caption text-text-tertiary">No headings in this note.</p>}
           </div>
-          <div ref={setBody} onClick={followFragment} aria-label="Note reading content" role="region" tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain p-4 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus sm:p-8">
-            <article className="prose prose-sm mx-auto max-w-3xl break-words">
+          <div ref={setBody} onClick={followFragment} aria-label="Note reading content" role="region" tabIndex={0} className="gutter min-h-0 flex-1 overflow-auto overscroll-contain py-6 focus-visible:-outline-offset-2">
+            <article className="prose mx-auto max-w-[68ch] wrap-break-word">
               <NoteMarkdown markdown={receipt.markdown || "*This note is empty.*"} components={READ_COMPONENTS} />
             </article>
           </div>

@@ -33,7 +33,7 @@ test.describe("realtime live updates", () => {
     const title = `E2E Live Note ${Date.now()}`;
     await gotoDemoView(page, "/notes");
 
-    await page.getByRole("button", { name: "Create new note" }).click();
+    await page.getByRole("button", { name: "New note", exact: true }).first().click();
     await page.getByRole("textbox", { name: "Content (Markdown)" }).fill("Seed text");
     await page.getByRole("button", { name: "Create note", exact: true }).click();
     await page.waitForURL((url) => url.pathname.startsWith("/notes/"), {
@@ -45,7 +45,7 @@ test.describe("realtime live updates", () => {
     const backToList = page.getByRole("button", { name: "Back to notes list" });
     if (await backToList.isVisible()) await backToList.click();
     await expect(
-      page.locator("[data-note-card]", { hasText: title }),
+      page.locator("[data-row-key]", { hasText: title }),
     ).toBeVisible({ timeout: 15_000 });
   });
 });

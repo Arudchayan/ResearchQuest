@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { chooseMore, noteMenu } from "./inspector";
 
 const filler = Array.from({ length: 25 }, (_, i) => `Filler paragraph ${i + 1}.`).join("\n\n");
 
@@ -9,16 +10,23 @@ async function importNote(page: Page, name: string, body: string): Promise<strin
   await page.getByTestId("markdown-import-input").setInputFiles({ name: `${name}.md`, mimeType: "text/markdown", buffer: Buffer.from(body, "utf-8") });
   await page.getByRole("button", { name: "Create note", exact: true }).click();
   await page.waitForURL((url) => /^\/notes\/[^/]+$/.test(url.pathname));
+  await page.getByRole("radio", { name: "Split" }).click();
   await expect(page.getByRole("textbox", { name: "Note editor" })).toBeVisible();
   return new URL(page.url()).pathname;
 }
 
-/** Opens the outline and picks its last heading, waiting for the menu to take focus. */
+/** Opens the outline by keyboard: More, then its submenu. */
+async function openOutline(page: Page) {
+  await page.getByRole("region", { name: "Note", exact: true }).getByRole("button", { name: /^More actions: / }).press("Enter");
+  await page.getByRole("menuitem", { name: "Outline" }).press("ArrowRight");
+}
+
 async function jumpToLastHeading(page: Page) {
-  await press(page, "Outline");
-  await expect(page.getByRole("menuitem").first()).toBeFocused();
+  await openOutline(page);
+  const headings = page.getByRole("menu").last().getByRole("menuitem");
+  await expect(headings.first()).toBeFocused();
   await page.keyboard.press("End");
-  await expect(page.getByRole("menuitem").last()).toBeFocused();
+  await expect(headings.last()).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menu")).toHaveCount(0);
 }
@@ -30,7 +38,7 @@ async function press(page: Page, name: string | RegExp, key = "Enter", role: Par
 
 /** The stored Markdown, read through the editor's own export. */
 async function body(page: Page): Promise<string> {
-  await page.getByRole("button", { name: "Copy Markdown" }).click();
+  await noteMenu(page, "Copy or export", "Copy Markdown");
   return page.evaluate(() => navigator.clipboard.readText());
 }
 
@@ -68,8 +76,8 @@ test("a ticked preview task edits one marker, undoes in the editor and is saved"
 test("the outline lists true headings and jumps without editing, by keyboard", async ({ page }) => {
   const source = `# Study\n\n## Method\n\n${filler}\n\n\`\`\`\n## Fake heading\n\`\`\`\n\n## Results\n\nThe results.\n\n${filler}\n`;
   await importNote(page, "outline", source);
-  await press(page, "Outline");
-  await expect(page.getByRole("menuitem")).toHaveText(["Study", "Method", "Results"]);
+  await openOutline(page);
+  await expect(page.getByRole("menu").last().getByRole("menuitem")).toHaveText(["Study", "Method", "Results"]);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
   await jumpToLastHeading(page);
@@ -79,8 +87,8 @@ test("the outline lists true headings and jumps without editing, by keyboard", a
 
   // Preview only: focus lands on the heading itself.
   await press(page, "Preview", "Enter", "radio");
-  await press(page, "Outline");
-  await expect(page.getByRole("menuitem").first()).toBeFocused();
+  await openOutline(page);
+  await expect(page.getByRole("menu").last().getByRole("menuitem").first()).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("#user-content-study")).toBeFocused();
   await jumpToLastHeading(page);
@@ -124,7 +132,7 @@ test("a note link picked by title opens the target, and its backlink opens the c
   await page.waitForURL((url) => url.pathname === target);
   await expect(title).toHaveValue("Sampling protocol");
 
-  await press(page, "Open context panel");
+  await page.keyboard.press("ControlOrMeta+.");
   const passage = page.getByRole("link", { name: /^Open passage in Review: We follow this/ });
   await passage.focus();
   await page.keyboard.press("Enter");
@@ -140,38 +148,37 @@ test("a cited paper is listed after reload and unlinked without touching the tex
   await page.keyboard.press("ControlOrMeta+Shift+R");
   await expect(page.getByRole("option").first()).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect(page.getByText("Linked papers (1)")).toBeVisible();
+  const linked = page.getByRole("list", { name: "Linked papers" });
+  await page.locator("summary").filter({ hasText: "Details" }).click();
+  await expect(linked.getByRole("listitem")).toHaveCount(1);
   await page.waitForTimeout(1500);
   const cited = await body(page);
   await page.goto(path);
-  await page.getByText("Linked papers (1)").focus();
-  await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: /^Remove link to/ }).focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByText("Linked papers (0)")).toBeFocused();
+  await page.locator("summary").filter({ hasText: "Details" }).press("Enter");
+  await page.getByRole("button", { name: /^Remove link to/ }).press("Enter");
+  await expect(linked.getByRole("listitem")).toHaveCount(0);
   expect(await body(page)).toBe(cited);
   await page.reload();
   await expect(page.getByRole("textbox", { name: "Note editor" })).toBeVisible();
-  await expect(page.getByText(/^Linked papers/)).toHaveCount(0);
+  await page.locator("summary").filter({ hasText: "Details" }).click();
+  await expect(linked).toHaveCount(0);
 });
 
-test("two selected notes export alone while current results stay the default", async ({ page }) => {
+test("picked notes export alone while the view's export takes what is shown", async ({ page }) => {
   await gotoDemoView(page, "/notes");
-  const boxes = page.getByRole("checkbox", { name: / for export$/ });
-  await boxes.nth(0).focus();
-  await page.keyboard.press("Space");
-  await boxes.nth(1).focus();
-  await page.keyboard.press("Space");
-  await page.getByText("2 notes selected for export").press("Enter");
-  await expect(page.getByRole("list", { name: "Selected notes" }).getByRole("listitem")).toHaveCount(2);
-
-  const exported = async (selected: boolean) => {
-    await press(page, "Export notes");
-    if (selected) await page.getByRole("menuitemradio", { name: "Selected: 2 notes" }).press("Enter");
+  const exported = async (open: () => Promise<void>) => {
     const download = page.waitForEvent("download");
-    await page.getByRole("menuitem", { name: "JSON (.json)" }).press("Enter");
+    await open();
     return (JSON.parse(await readFile(await (await download).path(), "utf-8")) as { id: string }[]).length;
   };
-  expect(await exported(true)).toBe(2);
-  expect(await exported(false)).toBeGreaterThan(2);
+  expect(await exported(() => chooseMore(page, "Export", "JSON"))).toBeGreaterThan(2);
+
+  await chooseMore(page, "Select notes");
+  const boxes = page.getByRole("checkbox", { name: /^Select note: / });
+  await boxes.nth(0).press("Space");
+  await boxes.nth(1).press("Space");
+  expect(await exported(async () => {
+    await page.getByRole("button", { name: "Export selected" }).press("Enter");
+    await page.getByRole("menuitem", { name: "JSON" }).press("Enter");
+  })).toBe(2);
 });

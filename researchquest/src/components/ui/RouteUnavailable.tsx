@@ -4,7 +4,7 @@ import { useRouteLookupStore } from "../../store/routeLookupStore";
 import { Button } from "./button";
 
 const NOUNS = { note: "Note", paper: "Paper", idea: "Idea", topic: "Topic", task: "Task" } as const;
-const RESOURCE_NOUNS = { papers: "paper", ideas: "idea", tasks: "task" } as const;
+const RESOURCE_NOUNS = { notes: "note", papers: "paper", ideas: "idea", tasks: "task" } as const;
 
 /** The shared wording for a deep link whose record could not be read. */
 export function UnavailableMessage({ noun, hint }: { readonly noun: keyof typeof NOUNS; readonly hint?: string }) {
@@ -19,7 +19,7 @@ export function UnavailableMessage({ noun, hint }: { readonly noun: keyof typeof
 }
 
 /** A missing bookmark's wording and its way back to the list. */
-export function UnavailableBanner({ noun, onBack, className = "mb-4" }: { readonly noun: "paper" | "idea" | "topic" | "task"; readonly onBack: () => void; readonly className?: string }) {
+export function UnavailableBanner({ noun, onBack, className = "mb-4" }: { readonly noun: keyof typeof NOUNS; readonly onBack: () => void; readonly className?: string }) {
   return (
     <div className={`flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-card border border-border-moderate bg-bg-elevated p-4 ${className}`}>
       <UnavailableMessage noun={noun} />

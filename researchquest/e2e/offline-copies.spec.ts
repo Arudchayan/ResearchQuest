@@ -165,7 +165,7 @@ test("an expired list moves from refreshing to offline, and a retry clears both"
   await page.goto("/notes");
 
   const banner = page.getByRole("status").filter({ hasText: "Showing cached data" });
-  const note = page.getByRole("list", { name: "Note results" }).getByText("RAG design notes", { exact: true });
+  const note = page.getByRole("list", { name: "Notes", exact: true }).getByText("RAG design notes", { exact: true });
   await expect(banner).toContainText("Refreshing.");
   await expect(note).toBeVisible();
 

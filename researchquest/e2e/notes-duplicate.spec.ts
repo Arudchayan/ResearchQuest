@@ -11,9 +11,8 @@ test("duplicating a note makes an independent copy and says the original is unch
   const titleBox = page.getByRole("textbox", { name: "Note title" });
   const originalTitle = await titleBox.inputValue();
 
-  const row = page.locator("div[data-index]", { has: page.locator('[data-note-card="note-0001"]') });
-  await row.hover();
-  await row.getByRole("button", { name: "Duplicate note" }).click();
+  await page.locator('[data-row-key="note-0001"]').getByRole("button", { name: /^More actions/ }).click();
+  await page.getByRole("menuitem", { name: "Duplicate note" }).click();
 
   await page.waitForURL((url) => /^\/notes\/(?!note-0001$)[^/]+$/.test(url.pathname));
   const copyId = new URL(page.url()).pathname.split("/").pop()!;
@@ -22,9 +21,9 @@ test("duplicating a note makes an independent copy and says the original is unch
   await expect(notice).toContainText("the original, which is unchanged");
   // Editing the copy leaves the original alone.
   await titleBox.fill("Alternate synthesis");
-  await expect(page.getByText("Saved")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 15_000 });
   await notice.getByRole("button", { name: "Open original" }).click();
   await expect(page).toHaveURL(/\/notes\/note-0001$/);
   await expect(titleBox).toHaveValue(originalTitle);
-  await expect(page.locator(`[data-note-card="${copyId}"]`)).toBeVisible();
+  await expect(page.locator(`[data-row-key="${copyId}"]`)).toBeVisible();
 });

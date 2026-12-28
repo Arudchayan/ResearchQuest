@@ -50,7 +50,8 @@ for (const source of ["/tasks", "/notes"] as const) {
     await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue("RAG design notes");
     await expect(input).toHaveCount(0);
     if (source === "/tasks") {
-      await expect(page.locator("#main-content")).toBeFocused();
+      // A keyboard opening lands on the record's title.
+      await expect(page.getByRole("textbox", { name: "Note title" })).toBeFocused();
     }
     // Let dialog cleanup run. Same-view activation must not use Escape's
     // restore-to-opener path, without making its current body focus a contract.

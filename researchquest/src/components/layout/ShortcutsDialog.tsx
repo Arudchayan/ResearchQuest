@@ -50,6 +50,9 @@ const SECTIONS: readonly (readonly [title: string, shortcuts: readonly Shortcut[
     ["Bulleted list", [MOD, "Shift", "L"]],
     ["Insert link", [MOD, "Shift", "K"]],
     ["Edit, split or preview", [MOD, "Shift", "E, S or P"]],
+    ["Insert citation", [MOD, "Shift", "R"]],
+    ["Indent", ["Tab"]],
+    ["Leave the note's text", ["Esc", "Tab"]],
   ]],
 ];
 
