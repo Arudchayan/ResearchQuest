@@ -207,7 +207,7 @@ for (const width of WIDTHS) {
       await header.locator("button[aria-haspopup=menu]").last().click();
       const menu = page.getByRole("menu").first();
       await expect(menu).toBeInViewport({ ratio: 0.99 });
-      const submenus = menu.locator("[role=menuitem][aria-haspopup=menu]");
+      const submenus = menu.locator("[role=menuitem]:is([aria-haspopup=menu], [aria-expanded])");
       if (await submenus.count()) {
         await submenus.first().click();
         await expect(page.getByRole("menu").last()).toBeInViewport({ ratio: 0.99 });
