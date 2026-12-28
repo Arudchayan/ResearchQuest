@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import type { FeedSource } from "../types/database";
@@ -14,6 +14,41 @@ import {
 
 export { FEED_SOURCE_KINDS, type FeedSourceDraft, type FeedSourceKind };
 
+/** Each toggle/remove carries its own busy token, independent of a connection probe. */
+function useSourceMutationBusy(userId: string | undefined, maintenanceBusyId: string | null) {
+  const [mutationBusyIds, setMutationBusyIds] = useState<string[]>([]);
+  const mutations = useRef(new Map<string, symbol>());
+  const mutationOwner = useRef(userId);
+
+  useLayoutEffect(() => {
+    if (mutationOwner.current !== userId) {
+      mutationOwner.current = userId;
+      mutations.current.clear();
+      setMutationBusyIds([]);
+    }
+  }, [userId]);
+
+  const beginMutation = useCallback((id: string) => {
+    if (!userId || mutationOwner.current !== userId || mutations.current.has(id)
+      || maintenanceBusyId === id) return null;
+    const token = Symbol(id);
+    mutations.current.set(id, token);
+    setMutationBusyIds([...mutations.current.keys()]);
+    return token;
+  }, [userId, maintenanceBusyId]);
+
+  const ownsMutation = useCallback((id: string, token: symbol) =>
+    mutations.current.get(id) === token, []);
+
+  const finishMutation = useCallback((id: string, token: symbol) => {
+    if (!ownsMutation(id, token)) return;
+    mutations.current.delete(id);
+    setMutationBusyIds([...mutations.current.keys()]);
+  }, [ownsMutation]);
+  useLayoutEffect(() => () => { mutations.current.clear(); }, []);
+  return { mutationBusyIds, beginMutation, ownsMutation, finishMutation };
+}
+
 /**
  * Feed source list/add/remove/disable. Sources are metadata only (alpha):
  * no automatic ingest runs — triage stays manual and promotion is the only
@@ -23,7 +58,9 @@ export function useFeedSources(userId: string | undefined) {
   const [sources, setSources] = useState<FeedSource[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [maintenanceBusyId, setMaintenanceBusyId] = useState<string | null>(null);
+  const { mutationBusyIds, beginMutation, ownsMutation, finishMutation } =
+    useSourceMutationBusy(userId, maintenanceBusyId);
 
   const fetchSources = useCallback(async () => {
     if (!userId) {
@@ -108,25 +145,34 @@ export function useFeedSources(userId: string | undefined) {
           `Remove source "${source?.name ?? sourceId}"? Items already added are kept.`,
         );
       if (!confirmed) return false;
-      const previous = sources;
-      setBusyId(sourceId);
+      if (!source || source.user_id !== userId) return false;
+      const token = beginMutation(sourceId);
+      if (!token) return false;
+      const index = sources.indexOf(source);
       setSources((prev) => prev.filter((item) => item.id !== sourceId));
-      const { error: deleteError } = await supabase
-        .from("feed_sources")
-        .delete()
-        .eq("id", sourceId)
-        .eq("user_id", userId);
-      setBusyId(null);
-      if (deleteError) {
+      try {
+        const { error: deleteError } = await supabase
+          .from("feed_sources")
+          .delete()
+          .eq("id", sourceId)
+          .eq("user_id", userId);
+        if (!ownsMutation(sourceId, token)) return false;
+        if (deleteError) throw deleteError;
+        toast.success("Feed source removed");
+        return true;
+      } catch (deleteError) {
+        if (!ownsMutation(sourceId, token)) return false;
         logger.error("Failed to remove feed source", deleteError);
-        setSources(previous);
+        // Roll back only this removed row, not another row's newer check.
+        setSources((prev) => prev.some((item) => item.id === sourceId) ? prev :
+          [...prev.slice(0, index), source, ...prev.slice(index)]);
         toast.error("Couldn't remove feed source. Retry?");
         return false;
+      } finally {
+        finishMutation(sourceId, token);
       }
-      toast.success("Feed source removed");
-      return true;
     },
-    [sources, userId],
+    [beginMutation, finishMutation, ownsMutation, sources, userId],
   );
 
   const setSourceEnabled = useCallback(
@@ -135,51 +181,53 @@ export function useFeedSources(userId: string | undefined) {
         toast.error("You must be logged in to update feed sources");
         return false;
       }
-      const previous = sources;
-      setBusyId(sourceId);
-      setSources((prev) =>
-        prev.map((item) =>
-          item.id === sourceId
-            ? { ...item, enabled, updated_at: new Date().toISOString() }
-            : item,
-        ),
-      );
-      const { data, error: updateError } = await supabase
-        .from("feed_sources")
-        .update({ enabled })
-        .eq("id", sourceId)
-        .eq("user_id", userId)
-        .select("*")
-        .single();
-      setBusyId(null);
-      if (updateError || !data) {
+      const source = sources.find((item) => item.id === sourceId);
+      if (!source || source.user_id !== userId) return false;
+      const token = beginMutation(sourceId);
+      if (!token) return false;
+      const optimistic = { ...source, enabled, updated_at: new Date().toISOString() };
+      setSources((prev) => prev.map((item) => item.id === sourceId ? optimistic : item));
+      try {
+        const { data, error: updateError } = await supabase
+          .from("feed_sources")
+          .update({ enabled })
+          .eq("id", sourceId)
+          .eq("user_id", userId)
+          .select("*")
+          .single();
+        if (!ownsMutation(sourceId, token)) return false;
+        if (updateError || !data) throw updateError ?? new Error("Missing source");
+        setSources((prev) => prev.map((item) => item === optimistic ? (data as FeedSource) : item));
+        return true;
+      } catch (updateError) {
+        if (!ownsMutation(sourceId, token)) return false;
         logger.error("Failed to update feed source", updateError);
-        setSources(previous);
+        setSources((prev) => prev.map((item) => item === optimistic ? source : item));
         toast.error("Couldn't update feed source. Retry?");
         return false;
+      } finally {
+        finishMutation(sourceId, token);
       }
-      setSources((prev) =>
-        prev.map((item) =>
-          item.id === sourceId ? (data as FeedSource) : item,
-        ),
-      );
-      return true;
     },
-    [sources, userId],
+    [beginMutation, finishMutation, ownsMutation, sources, userId],
   );
 
   const { updateSource, checkSource } = useFeedSourceMaintenance(
     userId,
     sources,
     setSources,
-    setBusyId,
+    setMaintenanceBusyId,
   );
+
+  // Separate row ownership keeps Check A busy while a different row mutates.
+  const busyIds = maintenanceBusyId ? [maintenanceBusyId, ...mutationBusyIds] : mutationBusyIds;
 
   return {
     sources,
     loading,
     error,
-    busyId,
+    busyId: busyIds[0] ?? null,
+    busyIds,
     refreshSources: fetchSources,
     addSource,
     updateSource,
