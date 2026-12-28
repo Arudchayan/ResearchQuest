@@ -64,6 +64,21 @@ export const unsavedForms = (scope?: string): OpenForm[] =>
 
 const askable = (scope?: string) => unsavedForms(scope).filter(({ autosaves }) => !autosaves);
 
+const settled = new Set<() => void>();
+
+function runSettled() {
+  const due = [...settled];
+  settled.clear();
+  due.forEach((run) => run());
+}
+
+/** Runs `then` now, or once the last form that holds text is saved, emptied or closed. True when it ran. */
+export function whenNothingUnsaved(then: () => void): boolean {
+  if (askable().length > 0) settled.add(then);
+  else then();
+  return !settled.has(then);
+}
+
 const warn = (event: BeforeUnloadEvent) => {
   if (askable().length > 0) event.preventDefault();
 };
@@ -87,6 +102,7 @@ export function useUnsavedForm(form: OpenForm | null): () => void {
     window.addEventListener("beforeunload", warn);
     return () => {
       openForms.delete(registered);
+      if (settled.size > 0 && askable().length === 0) queueMicrotask(runSettled);
       if (openForms.size === 0) window.removeEventListener("beforeunload", warn);
     };
   }, [hasText, scope]);

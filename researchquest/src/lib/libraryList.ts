@@ -1,3 +1,5 @@
+import { toast } from "sonner";
+
 import {
   cacheKeyForList,
   clearStaleKeys,
@@ -9,6 +11,7 @@ import {
 import { compareNewestLibraryRows, continuationAfterPage, mergeLibraryPage, type LibraryContinuation } from "./libraryContinuation";
 import { LIBRARY_PAGE_SIZE, selectLibraryItem, selectLibraryRows, type LibraryResource } from "./libraryQueries";
 import { deferUntilSaved, isSaving, isStaleRow } from "./rowRevisions";
+import { whenNothingUnsaved } from "./unsavedText";
 import { useLibraryPagingStore } from "../store/libraryPagingStore";
 import { abortable, checkRows, isValidRow, RowContractError, withDeadline } from "./boundedRead";
 import { describeReadFailure } from "./readFailure";
@@ -183,6 +186,18 @@ export function createLibraryList<T extends LibraryRow>({
     if (getItems().some(item => item.id === row.id)) receive(row);
   }
 
+  /** The open record is gone. A form over it stays while it holds text that is nowhere else. */
+  function closeSelected(id: string) {
+    const notice = `deleted-elsewhere:${id}`;
+    const closed = whenNothingUnsaved(() => {
+      toast.dismiss(notice);
+      if (isActive() && getSelected()?.id === id && !getItems().some(item => item.id === id)) setSelected?.(null);
+    });
+    if (!closed) {
+      toast.warning(`This ${table.slice(0, -1)} was deleted in another tab or on another device. Copy what you typed before you close it.`, { id: notice, duration: Infinity });
+    }
+  }
+
   /** Apply a DELETE event. */
   function remove(id: string) {
     if (!isActive()) return;
@@ -190,7 +205,7 @@ export function createLibraryList<T extends LibraryRow>({
     read?.deleted.add(id);
     read?.arrived.delete(id);
     setItems(getItems().filter(item => item.id !== id));
-    if (getSelected()?.id === id) setSelected?.(null);
+    if (setSelected && getSelected()?.id === id) closeSelected(id);
   }
 
   /** Bring fetched rows up to date with everything seen since the read began. */
@@ -315,7 +330,7 @@ export function createLibraryList<T extends LibraryRow>({
     if (selected) {
       const fresh = items.find(item => item.id === selected.id);
       if (fresh && !isStaleRow(fresh, selected)) setSelected?.(fresh);
-      if (!fresh && (known.has(selected.id) || selected.id === snapshot.missingId)) setSelected?.(null);
+      if (setSelected && !fresh && (known.has(selected.id) || selected.id === snapshot.missingId)) closeSelected(selected.id);
     }
     let paged = 0;
     void writeListCache(cacheKey, mergeLibraryPage(server, [])
