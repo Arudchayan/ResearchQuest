@@ -7,9 +7,11 @@ import { EvidenceForm } from "../../../components/evidence/EvidenceForm";
 import { IdeaDraftDialog } from "../../../components/ideas/IdeaDraftDialog";
 import { EvidenceUses } from "../../../components/evidence/EvidenceUses";
 import type { EvidenceRequest } from "../../../components/evidence/evidenceEntry";
+import { EMPTY_EVIDENCE } from "../../../components/evidence/keptEvidence";
 import { forgetAccount, leaveAccount } from "../../../lib/accountState";
 import { buildDemoTables, DEMO_USER_ID } from "../../../lib/demoData";
 import { demoSupabase, resetDemoTablesToSeed } from "../../../lib/demoSupabase";
+import { keepEntry, keptEntries } from "../../../lib/keptEntry";
 import { leaveQuestion, answerLeaving } from "../../../lib/unsavedText";
 import { isHeldBack, openClash } from "../../../lib/rowSaves";
 import { storedKeys } from "../../../utils/storageKeys";
@@ -340,6 +342,23 @@ describe("the evidence form", () => {
     expect(reason(form)).toHaveValue("Because");
     expect(within(form).getByRole("radio", { name: "Challenges" })).toBeChecked();
     expect(storedKeys("rq:new-entry")).toEqual([]);
+  });
+
+  it("shows and keeps what was recorded when its idea is no longer loaded", async () => {
+    const recorded = { stance: "supports", rationale: "Old", locator: "p. 4", quote: "Recorded." } as const;
+    const change = { annotate: paper.id, annotation: { ...recorded, rationale: "Old, and better" } };
+    const id = "an-older-idea";
+    keepEntry(DEMO_USER_ID, "evidence", {
+      typed: { rationale: "Old, and better" }, change, source: paper, ideaId: id, newTitle: null, typedOver: { id, annotations: { [paper.id]: recorded } },
+    });
+    const { user, form } = open({ source: paper });
+    expect(within(form).getByRole("textbox", { name: "Quotation" })).toHaveValue("Recorded.");
+    expect(within(form).getByRole("radio", { name: "Supports" })).toBeChecked();
+    await user.type(reason(form), " still");
+    act(() => leaveAccount());
+    cleanup();
+    expect(keptEntries(DEMO_USER_ID, "evidence", EMPTY_EVIDENCE).map(({ entry }) => entry.change))
+      .toEqual([{ ...change, annotation: { ...recorded, rationale: "Old, and better still" } }]);
   });
 
   it("has the selected passage again too, and each entry of its own", async () => {

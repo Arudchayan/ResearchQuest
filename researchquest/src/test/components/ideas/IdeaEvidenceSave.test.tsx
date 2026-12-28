@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { useIdeas } from "../../../hooks/useIdeas";
 import { DEMO_USER_ID } from "../../../lib/demoData";
 import { demoSupabase } from "../../../lib/demoSupabase";
+import { openClash } from "../../../lib/rowSaves";
 import { useAppStore } from "../../../store/appStore";
 import type { Idea, Note, Paper } from "../../../types/database";
 
@@ -76,6 +77,22 @@ it("reads an idea that the list lacks, and keeps the rest of its evidence", asyn
     linked_note_ids: ["note-a", "note-b", "note-c"], linked_paper_ids: ["paper-a"],
     evidence_annotations: { ...stored.evidence_annotations, "note-c": annotation },
   });
+});
+
+it("removes a link and its judgement from an idea that the list lacks", async () => {
+  useAppStore.setState({ ideas: [] });
+  await change({ unlink: "note-a" });
+  await waitFor(async () => expect((await read()).linked_note_ids).toEqual(["note-b"]));
+  expect((await read()).evidence_annotations).toEqual({ "paper-a": { stance: "challenges" } });
+});
+
+it("asks before it replaces what an idea that the list lacks records about the same source", async () => {
+  useAppStore.setState({ ideas: [] });
+  const { result } = renderHook(() => useIdeas(DEMO_USER_ID));
+  const annotation = { rationale: "Mine" };
+  expect(await act(() => result.current.updateIdea(stored.id, { evidence_change: { use: "note-a", kind: "note", annotation } }))).toBe(false);
+  expect(openClash("ideas", stored.id)?.fields).toEqual(["evidence_annotations"]);
+  expect((await read()).evidence_annotations).toEqual(stored.evidence_annotations);
 });
 
 it("adds and removes one link without undoing links made elsewhere", async () => {

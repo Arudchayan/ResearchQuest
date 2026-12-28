@@ -57,12 +57,16 @@ export function useEvidenceEntry(request: EvidenceRequest, onSaved: () => void) 
   const open = useStillOpen();
 
   const idea = newTitle === null ? ideas.find(({ id }) => id === ideaId) : undefined;
-  const { recorded, stance, texts } = fieldsFor(idea, { ...start, source }, typed, judged);
+  // An idea that is not loaded cannot say what it records. The kept entry can, for its own idea and source.
+  const kept = newTitle === null && !idea && ideaId !== undefined && ideaId === start.ideaId && source?.id === start.source?.id
+    && "annotation" in start.change ? start.change : undefined;
+  const { recorded, stance, texts } = fieldsFor(idea, { ...start, source }, typed, judged, kept?.annotation);
   const over = (key: EvidenceText) => texts[key].trim().length - EVIDENCE_LIMITS[key];
   const complete = Boolean(source && (idea ?? newTitle?.trim())) && TEXTS.every((key) => over(key) <= 0);
 
   const changeFor = ({ kind, id }: SourceRef): IdeaEvidenceChange => {
     const annotation = { ...texts, stance: stance === "unjudged" ? undefined : stance };
+    if (kept) return { ...kept, annotation };
     // Editing says something about a link, and must not bring one back that was removed elsewhere.
     return recorded ? { annotate: id, annotation } : { kind, use: id, annotation };
   };

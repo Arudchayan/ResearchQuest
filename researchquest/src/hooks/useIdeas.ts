@@ -159,7 +159,8 @@ export function useIdeas(userId: string | undefined) {
     const stored = await readRow("ideas", id, userId);
     const idea = "row" in stored ? (stored.row as Partial<Idea>) : null;
     const evidence = idea && applyEvidenceChange(idea, change);
-    if (evidence) return update(id, { ...fields, ...evidence }, oldStage, { ...idea, ...base });
+    // A judgement without a base was written unseen: replacing one that is recorded is for its writer to decide.
+    if (evidence) return update(id, { ...fields, ...evidence }, oldStage, { ...idea, evidence_annotations: {}, ...base });
     toast.error(idea ? EVIDENCE_NOT_LINKED : "The evidence was not saved, because its idea could not be read.");
     return false;
   }, [update, userId]);

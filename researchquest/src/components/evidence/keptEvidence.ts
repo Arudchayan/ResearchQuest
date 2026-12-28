@@ -52,13 +52,16 @@ const added = (key: EvidenceText, recorded = "", text = "") =>
   !recorded || recorded.includes(text) ? recorded || text : `${recorded}${SEPARATOR[key]}${text}`;
 
 /** What the fields show: what was typed, or else what is recorded for this pair and the passage just selected. */
-export function fieldsFor(idea: EvidenceFields | undefined, { source, place, quote }: EvidenceRequest, typed: Typed, judged: Stance | undefined) {
+export function fieldsFor(
+  idea: EvidenceFields | undefined, { source, place, quote }: EvidenceRequest, typed: Typed, judged: Stance | undefined, kept?: IdeaEvidenceAnnotation,
+) {
   const recorded = idea && source && evidenceOn(idea, source.id);
-  const stance: Stance = judged ?? recorded?.stance ?? "unjudged";
+  const known: IdeaEvidenceAnnotation | undefined = recorded ?? kept;
+  const stance: Stance = judged ?? known?.stance ?? "unjudged";
   const texts: Record<EvidenceText, string> = {
-    rationale: typed.rationale ?? recorded?.rationale ?? "",
-    locator: typed.locator ?? added("locator", recorded?.locator, place),
-    quote: typed.quote ?? added("quote", recorded?.quote, quote),
+    rationale: typed.rationale ?? known?.rationale ?? "",
+    locator: typed.locator ?? added("locator", known?.locator, place),
+    quote: typed.quote ?? added("quote", known?.quote, quote),
   };
   return { recorded, stance, texts };
 }

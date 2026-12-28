@@ -177,6 +177,8 @@ test("dialogs can be read and used at 320 × 568 with 200% text", async ({ page,
   const dialog = page.getByRole("dialog").filter({ visible: true });
   const button = (name: string | RegExp) => page.getByRole("button", { name }).filter({ visible: true }).first();
   const fits = async (what: string, scope = "[role=dialog]") => {
+    // While it fades in, nothing in it counts as visible.
+    await expect(page.locator(scope)).toHaveCSS("opacity", "1");
     await expect.poll(() => controlProblems(page, scope), { message: what }).toEqual([]);
     expect(await page.locator(scope).evaluate((element) => [element, ...element.querySelectorAll("*")]
       .filter((part) => !part.matches("[role=tablist]") && /auto|scroll/.test(getComputedStyle(part).overflowX) && part.scrollWidth - part.clientWidth > 1).length), `${what} scrolls sideways`).toBe(0);
@@ -204,8 +206,23 @@ test("dialogs can be read and used at 320 × 568 with 200% text", async ({ page,
   await fits("evidence form");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("alertdialog", { name: "Save your changes?" })).toBeVisible();
-  await fits("leave question", "[role=alertdialog]");
+  // Before anything is scrolled to.
   expect(await page.getByText("Not saved yet:").evaluate((message) => message.parentElement!.scrollTop)).toBe(0);
+  await fits("leave question", "[role=alertdialog]");
+});
+
+test("a question too long for the window is read with the arrow keys", async ({ page, context }) => {
+  await enableDemoMode(context);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await gotoDemoView(page, "/topics/topic-ai-agents");
+  await enlarge(page, 200);
+  await page.locator("#main-content").getByRole("button", { name: /^Delete/ }).first().press("Enter");
+  const question = page.getByRole("alertdialog");
+  await expect(question).toHaveCSS("opacity", "1");
+  const top = () => question.locator(":focus").evaluate((pane) => pane.scrollTop);
+  expect(await top()).toBe(0);
+  await page.keyboard.press("PageDown");
+  await expect.poll(top).toBeGreaterThan(0);
 });
 
 test("a note can be written and a backup made at 320 × 568 with 200% text", async ({ page, context }) => {
@@ -226,6 +243,24 @@ test("a note can be written and a backup made at 320 × 568 with 200% text", asy
   const picker = page.getByRole("dialog", { name: "Insert Citation" });
   await expect(picker.getByRole("combobox")).toBeInViewport({ ratio: 1 });
   await expect(picker.getByRole("option").first()).toBeInViewport({ ratio: 1 });
+  for (let row = 0; row < 12; row += 1) await page.keyboard.press("ArrowDown");
+  await expect(picker.getByRole("combobox")).toBeInViewport({ ratio: 1 });
+  await expect(picker.locator("[cmdk-item][data-selected=true]")).toBeInViewport({ ratio: 0.95 });
+  await page.keyboard.press("Escape");
+  await expect(text).toBeFocused();
+
+  await page.getByRole("button", { name: /^More actions/ }).filter({ visible: true }).last().click();
+  await expect(page.getByRole("menu")).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.press("Control+k");
+  const search = page.locator("[cmdk-input]");
+  await search.fill("retrieval");
+  const found = page.locator("[cmdk-item][data-selected=true]");
+  await expect(page.locator("[cmdk-item]").filter({ hasText: /retrieval/i }).nth(3)).toBeVisible();
+  for (const key of [...Array(12).fill("ArrowDown"), ...Array(12).fill("ArrowUp")]) await page.keyboard.press(key);
+  await expect(search).toBeInViewport({ ratio: 0.95 });
+  await expect(found).toBeInViewport({ ratio: 0.95 });
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: /account/i }).click();

@@ -10,7 +10,7 @@ import { IconButton } from "./IconButton";
 const TriggerContext = React.createContext<React.RefObject<HTMLButtonElement | null>>({ current: null });
 
 const surface =
-  "z-tooltip max-h-(--radix-dropdown-menu-content-available-height) min-w-48 max-w-[min(22rem,calc(100vw-1rem))] overflow-y-auto rounded-surface border border-border-subtle bg-bg-surface p-1 shadow-md animate-fade-in";
+  "z-tooltip max-h-(--radix-dropdown-menu-content-available-height) min-w-[min(12rem,calc(100vw-1rem))] max-w-[min(22rem,calc(100vw-1rem))] overflow-y-auto rounded-surface border border-border-subtle bg-bg-surface p-1 shadow-md animate-fade-in";
 const item =
   "control-size relative flex w-full cursor-pointer select-none items-center gap-2 rounded-control px-3 py-1 text-small text-text-primary outline-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-highlighted:bg-primary-50 forced-colors:data-highlighted:bg-[Highlight] forced-colors:data-highlighted:text-[HighlightText] forced-colors:forced-color-adjust-none [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-text-secondary";
 

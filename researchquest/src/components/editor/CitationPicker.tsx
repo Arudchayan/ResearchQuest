@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useDismissDuringRouteRecovery } from "../layout/KeepAliveRecoveryContext";
 import { EvidenceClipForm } from "./EvidenceClipForm";
 import { Command } from "cmdk";
@@ -32,6 +32,13 @@ export function CitationPicker({
   const [capture, setCapture] = useState(false);
   const [clipPaper, setClipPaper] = useState<Paper | null>(null);
   const [replace, setReplace] = useState(false);
+  // The dialog gives focus back to its own trigger only, and it has none.
+  const [opener] = useState(() => document.activeElement);
+  useEffect(() => () => {
+    window.setTimeout(() => {
+      if (document.activeElement === document.body && opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+    });
+  }, [opener]);
   const recovering = useDismissDuringRouteRecovery(open, () => onOpenChange(false));
   const handleSelect = (paper: Paper) => {
     if (recovering) return;

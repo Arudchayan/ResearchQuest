@@ -326,3 +326,45 @@ describe("an open paper", () => {
     expect(storedKeys("rq:paper-edit:")).toEqual([]);
   });
 });
+
+describe("a paper added by hand", () => {
+  const added = paper("9", "Added", { updated_at: "2026-01-01T00:00:00Z" });
+  /** Opens the form and types a title. */
+  const fill = async (user: ReturnType<typeof userEvent.setup>, title: string) => {
+    await user.click(screen.getByRole("button", { name: "Add paper" }));
+    await user.click(await screen.findByRole("tab", { name: "By hand" }));
+    await user.type(screen.getByRole("textbox", { name: /^Title/ }), title);
+  };
+  const store = () => {
+    useAppStore.setState({ papers: [added, ...library] });
+    return added;
+  };
+  const submit = () => within(screen.getByRole("dialog")).getByRole("tabpanel").querySelector("form")!.requestSubmit();
+
+  it("opens once it is stored", async () => {
+    crud.createPaper.mockImplementation(() => Promise.resolve(store()));
+    const user = userEvent.setup();
+    render(<PapersView />);
+    await fill(user, "Added");
+    act(submit);
+    await waitFor(() => expect(useAppStore.getState().selectedPaper?.id).toBe("9"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("leaves the next form alone when it was given up before it was stored", async () => {
+    let answer: (() => void) | undefined;
+    crud.createPaper.mockImplementation(() => new Promise((resolve) => { answer = () => resolve(store()); }));
+    const user = userEvent.setup();
+    render(<><PapersView /><LeaveDialog /></>);
+    await fill(user, "Added");
+    act(submit);
+    await waitFor(() => expect(answer).toBeDefined());
+    await user.keyboard("{Escape}");
+    await user.click(await screen.findByRole("button", { name: "Discard" }));
+
+    await fill(user, "Next");
+    await act(async () => answer!());
+    expect(screen.getByRole("textbox", { name: /^Title/ })).toHaveValue("Next");
+    expect(useAppStore.getState().selectedPaper).toBeNull();
+  });
+});

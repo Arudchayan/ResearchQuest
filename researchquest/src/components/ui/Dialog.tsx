@@ -101,8 +101,11 @@ export const DialogContent = React.forwardRef<
           const first = firstFocus?.current ?? body.current?.querySelector<HTMLElement>(FIELD) ?? body.current?.querySelector<HTMLElement>(CONTROL);
           if (!first) return;
           event.preventDefault();
-          const below = first.getBoundingClientRect().bottom > (body.current?.getBoundingClientRect().bottom ?? 0);
-          (below ? node : first)?.focus({ preventScroll: true });
+          const pane = body.current;
+          if (!pane || first.getBoundingClientRect().bottom <= pane.getBoundingClientRect().bottom) return first.focus({ preventScroll: true });
+          // Then the text comes first, and the arrow keys have to scroll it.
+          pane.tabIndex = -1;
+          pane.focus({ preventScroll: true });
         }}
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event);
@@ -123,7 +126,7 @@ export const DialogContent = React.forwardRef<
             </Button>
           </DialogPrimitive.Close>
         </div>
-        <div ref={body} className={cn("min-h-0 overflow-y-auto overscroll-contain px-[min(1.5rem,6vw)] pb-6", !description && "pt-3")}>
+        <div ref={body} className={cn("min-h-0 overflow-y-auto overscroll-contain px-[min(1.5rem,6vw)] pb-6 outline-none", !description && "pt-3")}>
           {description && (
             <DialogPrimitive.Description className="mb-4 text-text-secondary wrap-break-word">{description}</DialogPrimitive.Description>
           )}

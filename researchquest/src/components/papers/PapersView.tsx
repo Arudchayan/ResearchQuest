@@ -130,8 +130,13 @@ export function PapersView() {
   useEffect(() => subscribeAddPaper(() => setAdding(true)), []);
   /** The paper the Add dialog closed on, which gets focus instead of the button that opened it. */
   const landedOn = useRef<string | null>(null);
+  /** Counts the times the dialog closed: the late answer to an add that was given up must leave the next one alone. */
+  const closings = useRef(0);
   const changeAdding = (open: boolean) => {
-    if (!open) setShareDraft(undefined);
+    if (!open) {
+      setShareDraft(undefined);
+      closings.current += 1;
+    }
     setAdding(open);
   };
 
@@ -292,11 +297,11 @@ export function PapersView() {
           <AddPaperView
             shareDraft={shareDraft}
             onAdd={async (data) => {
+              const before = closings.current;
               const paper = await crud.createPaper(data);
-              if (paper) {
-                landedOn.current = paper.id;
-                changeAdding(false);
-              }
+              if (!paper || closings.current !== before) return null;
+              landedOn.current = paper.id;
+              changeAdding(false);
               return paper;
             }}
             onAddBatch={crud.createPapers}

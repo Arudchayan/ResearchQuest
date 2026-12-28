@@ -2186,9 +2186,7 @@ describe.skipIf(!PG17_AVAILABLE)("1765800000 xp integrity hardening (PG17 replic
   });
 
   it("property: random adversary never exceeds lead 2+1/24 or +2 in 23h", () => {
-    const report = replica.exec(`
-RESET ROLE;
-SELECT set_config('app.uid', '${USER_A}', false);
+    replica.exec(`
 CREATE TABLE IF NOT EXISTS public._xp_prop_clock (t timestamptz NOT NULL);
 TRUNCATE public._xp_prop_clock;
 INSERT INTO public._xp_prop_clock (t) VALUES (timestamptz '2026-03-01 08:00:00+00');
@@ -2196,9 +2194,14 @@ CREATE OR REPLACE FUNCTION public.xp_server_now() RETURNS timestamptz
 LANGUAGE sql VOLATILE SET search_path = ''
 AS $fn$ SELECT t FROM public._xp_prop_clock LIMIT 1; $fn$;
 REVOKE ALL ON FUNCTION public.xp_server_now() FROM PUBLIC, anon, authenticated, service_role;
+    `);
+    // A statement of its own, so that it may commit: in one transaction the
+    // 24k versions of each row pile up, and every award reads past them all.
+    replica.exec(`
 DO $prop$
 DECLARE
   run int;
+  finished int := 0;
   day int;
   v_now timestamptz;
   v_first timestamptz;
@@ -2281,13 +2284,15 @@ BEGIN
         RAISE EXCEPTION 'run % day % lead % >= 2+1/24 after second claim', run, day, v_lead;
       END IF;
     END LOOP;
+    finished := finished + 1;
+    COMMIT;
   END LOOP;
+  CREATE TABLE public._xp_prop_runs AS SELECT finished;
 END
 $prop$;
-DROP TABLE public._xp_prop_clock;
-SELECT 'ok';
     `);
-    expect(report.trim().split("\n").filter(Boolean).at(-1)).toBe("ok");
+    expect(replica.exec("SELECT finished FROM public._xp_prop_runs").trim()).toBe("400");
+    replica.exec("DROP TABLE public._xp_prop_runs; DROP TABLE public._xp_prop_clock;");
   }, 90_000);
 
   it("xp_server_now is EXECUTE-able only by its owner; service_role is revoked", () => {
