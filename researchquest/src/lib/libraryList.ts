@@ -189,11 +189,12 @@ export function createLibraryList<T extends LibraryRow>({
   /** The open record is gone. A form over it stays while it holds text that is nowhere else. */
   function closeSelected(id: string) {
     const notice = `deleted-elsewhere:${id}`;
-    const closed = whenNothingUnsaved(() => {
-      toast.dismiss(notice);
+    let waits = false;
+    waits = !whenNothingUnsaved(() => {
+      if (waits) toast.dismiss(notice);
       if (isActive() && getSelected()?.id === id && !getItems().some(item => item.id === id)) setSelected?.(null);
     });
-    if (!closed) {
+    if (waits) {
       toast.warning(`This ${table.slice(0, -1)} was deleted in another tab or on another device. Copy what you typed before you close it.`, { id: notice, duration: Infinity });
     }
   }
