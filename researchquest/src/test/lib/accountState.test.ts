@@ -1,10 +1,12 @@
+// @vitest-environment jsdom
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = join(__dirname, "../..");
 const STORE = /\bcreate(<[^\n]+>)?\(\)?\(/;
-const MODULE_STATE = /^(?:export )?(?:let |const \w+(?:: (?!Readonly)[^=]+)? = new (?:Map|Set|WeakMap)\b(?!.*\(\[))/m;
+// A map or set that starts with contents is a lookup table; one that starts empty is filled later.
+const MODULE_STATE = /^(?:export )?(?:let |const \w+(?:: (?!Readonly)[^=]+)? = new (?:Map|Set|WeakMap)(?:<.*>)?\(\))/m;
 
 /** Module state that says nothing about the signed-in account, or is only reachable with its id. */
 const DEVICE_STATE: Record<string, string> = {
@@ -16,9 +18,10 @@ const DEVICE_STATE: Record<string, string> = {
   "lib/demo.ts": "a loaded chunk",
   "lib/demoSupabase.ts": "the demo's own database",
   "lib/historyScroll.ts": "a counter",
+  "lib/keptEdits.ts": "cleared by the save ledger",
   "lib/lazyWithReload.ts": "a page reload",
   "lib/offlinePins.ts": "listeners",
-  "lib/openForms.ts": "open forms, gone when they unmount",
+  "lib/unsavedText.ts": "open forms, gone when they unmount",
   "lib/paperShareTarget.ts": "a share opened before signing in, handed on once",
   "lib/recordFocus.ts": "the lists on screen, gone when they unmount",
   "lib/rowRevisions.ts": "cleared by the save ledger",
@@ -28,9 +31,6 @@ const DEVICE_STATE: Record<string, string> = {
   "store/topicKindStore.ts": "topic ids and kinds, cleared by signing out",
   "utils/alerts.ts": "an audio context",
   "utils/paperUtils.ts": "weak keys",
-  "utils/paperWorkType.ts": "a lookup table",
-  "utils/risParser.ts": "a lookup table",
-  "utils/tex.ts": "a lookup table",
 };
 
 const sources = readdirSync(root, { recursive: true, encoding: "utf8" })

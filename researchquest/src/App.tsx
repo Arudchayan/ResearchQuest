@@ -11,6 +11,7 @@ import { hasStoredSession, isSameAuthIdentity } from "./lib/authBootstrap";
 import { DEFAULT_DOCUMENT_TITLE } from "./lib/documentTitle";
 import { lazyWithReload } from "./lib/lazyWithReload";
 import { parseRoute } from "./lib/router";
+import { setSignedOut } from "./lib/signedOut";
 import { navigateToView } from "./lib/softNavigation";
 import { hasSupabaseConfig, isDemoMode, supabase } from "./lib/supabase";
 import { preloadView } from "./lib/viewChunks";
@@ -63,6 +64,7 @@ export default function App() {
         if (next && lastAccount && next.id !== lastAccount) navigateToView("dashboard", "/");
         lastAccount = next?.id ?? lastAccount;
       }
+      if (next) setSignedOut(next.id, false);
       setUser(next);
     };
 

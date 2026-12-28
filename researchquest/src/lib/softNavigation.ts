@@ -10,7 +10,7 @@
  * double-notify.
  */
 
-import { askBeforeLeaving, unsavedForms } from "./openForms";
+import { askBeforeLeaving, unsavedForms } from "./unsavedText";
 import { parseRoute, type AppView } from "./router";
 import { useShellStore } from "../store/shellStore";
 

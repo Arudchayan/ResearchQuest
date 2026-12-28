@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useNotes } from "../../hooks/useNotes";
 import { useTasks } from "../../hooks/useTasks";
-import { unsavedForms } from "../../lib/openForms";
+import { saveForms, todayDraftKey, unsavedForms } from "../../lib/unsavedText";
 import { isHeldBack, resumeKeptEdits, retrySaves, saveRow, unsettledCount } from "../../lib/rowSaves";
 import { IDEAS, NOTES, PAPERS, ROW_TABLES } from "../../lib/rowTables";
 import { signOutOfWorkspace } from "../../lib/signOut";
-import { todayDraftKey } from "../../lib/unsavedText";
 import { clearComposeDraft, clearNoteDraft, readComposeDraft, readNoteDrafts } from "../../utils/noteDraft";
 import { persistedNoteTitle } from "../../utils/text";
 import { dropPaperEdit, keptPaperEdits, paperUpdates } from "../papers/paperEdit";
@@ -103,10 +102,8 @@ export function SignOut({ userId, onStay, onCloseAutoFocus }: {
 
   const saveThenLeave = async (items: Unsaved[], failed: boolean) => {
     setBusy(true);
-    // A form that stored its text closes a moment later, and still counts as open here.
-    const stored = new Set<string>();
-    for (const { label, save } of items) if ((await save()) === true) stored.add(label);
-    const left = findUnsaved().filter(({ label }) => !stored.has(label));
+    if (items.length > 0) await saveForms(items, () => unsavedForms().filter(({ autosaves }) => failed || autosaves).length);
+    const left = findUnsaved();
     if (left.length === 0) return signOutOfWorkspace(userId);
     setBusy(false);
     setAsking({ labels: left.map(({ label }) => label), failed });

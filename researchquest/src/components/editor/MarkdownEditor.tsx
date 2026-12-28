@@ -29,7 +29,7 @@ import { ConflictNotice, DraftNotice } from "./sub-components/EditorNotices";
 import { EditorFooter } from "./sub-components/EditorFooter";
 import { LinkDialog } from "./sub-components/LinkDialog";
 import EditorContent from "./sub-components/EditorContent";
-import { useUnsavedForm } from "../../lib/openForms";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { LinkedPapers } from "./sub-components/LinkedPapers";
 import { jumpToLine } from "./sub-components/SectionLinks";
 import { NoteReadView } from "./sub-components/NoteReadView";

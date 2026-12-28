@@ -318,9 +318,10 @@ export function TopicsView() {
     [setSelectedTopic],
   );
 
-  const handleCreateTopic = async (input: { name: string; description?: string; kind: TopicKind }) => {
+  const handleCreateTopic = async (input: { name: string; description?: string; kind: TopicKind }, release: () => void) => {
     const topic = await createTopic(input);
     if (!topic) return false;
+    release();
     setIsCreating(false);
     // Give the new topic its own address so a reload returns to it.
     if (useAppStore.getState().selectedTopic?.id === topic.id) handleSelectTopic(topic);

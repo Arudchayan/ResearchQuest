@@ -5,6 +5,7 @@ import {
   type ManualLeadDraft,
 } from "../../hooks/useManualFeedLead";
 import type { FeedItemType, FeedSource } from "../../types/database";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { Button } from "../ui/button";
 
 const TYPE_LABELS: Record<FeedItemType, string> = {
@@ -38,8 +39,8 @@ export function FeedLeadForm({
   const [draft, setDraft] = useState<ManualLeadDraft>(EMPTY_DRAFT);
   const [problem, setProblem] = useState<string | null>(null);
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const handleSubmit = async (event?: FormEvent) => {
+    event?.preventDefault();
     const nextProblem = validateManualLead(
       draft,
       sources.map((source) => source.id),
@@ -48,6 +49,7 @@ export function FeedLeadForm({
     if (nextProblem) return;
     if (await onSave(draft)) setDraft(EMPTY_DRAFT);
   };
+  useUnsavedForm(draft.title.trim() || draft.url.trim() ? { label: `lead “${draft.title.trim() || draft.url}”`, save: handleSubmit } : null);
 
   return (
     <form

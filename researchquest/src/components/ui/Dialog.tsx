@@ -3,7 +3,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { askBeforeLeaving, FormScope } from "@/lib/openForms";
+import { askBeforeLeaving, FormScope } from "@/lib/unsavedText";
 import { cn } from "@/lib/utils";
 
 /**

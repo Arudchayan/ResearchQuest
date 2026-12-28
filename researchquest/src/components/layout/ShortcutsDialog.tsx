@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 
 import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
-import { askBeforeLeaving } from "../../lib/openForms";
+import { askBeforeLeaving } from "../../lib/unsavedText";
 import type { AppView } from "../../lib/router";
 import { navigateToView } from "../../lib/softNavigation";
 import { useAppStore } from "../../store/appStore";

@@ -406,6 +406,8 @@ describe.each(REMOVALS)("undoing a delete in %s", (table, id, text, hook) => {
     const stored = database.edit(table, id, { [text]: "Theirs", later_column: "Not loaded here" });
     await deleteAndUndo();
     expect(database.row(table, id)).toEqual({ ...stored, updated_at: expect.any(String) });
+    // A new revision, so a tab still holding the deleted one cannot write over it.
+    expect(database.row(table, id)!.updated_at).not.toBe(stored.updated_at);
     expect(shown()[text]).toBe("Theirs");
   });
 

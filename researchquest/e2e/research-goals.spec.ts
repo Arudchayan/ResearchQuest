@@ -87,7 +87,7 @@ test("palette quick export includes the same persisted owner goals", async ({ co
   }]);
 });
 
-test("restore receipt counts only goals actually inserted", async ({ context, page }) => {
+test("a goal whose ID belongs to another account is restored as a copy, and theirs stays untouched", async ({ context, page }) => {
   await enableDemoMode(context);
   await gotoDemoView(page, "/");
   const alreadyUsedId = "2734c7db-c8f4-47d7-b800-fe44b0c43315";
@@ -108,15 +108,22 @@ test("restore receipt counts only goals actually inserted", async ({ context, pa
   await data.getByLabel("Select a ResearchQuest JSON backup").setInputFiles({
     name: "goals.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
       metadata: { appName: "ResearchQuest", version: "1.0" }, notes: [], ideas: [], papers: [], tasks: [], topics: [],
-      researchGoals: [record(alreadyUsedId, "Collision must not appear"), record(newId, "New imported goal")],
+      researchGoals: [record(alreadyUsedId, "Goal restored as a copy"), record(newId, "New imported goal")],
     })),
   });
   await data.getByRole("button", { name: "Import 2 new records" }).click();
-  await expect(data.getByText("Added 1 record. Skipped 0 records with IDs already in use.")).toBeVisible();
-  await expect(data.getByText("1 research goal was not restored.")).toBeVisible();
+  await expect(data.getByText("Added 2 records. Skipped 0 records with IDs already in use.")).toBeVisible();
   await data.getByRole("button", { name: "Done" }).click();
   const goals = page.getByRole("region", { name: "Research Goals" });
   await expect(goals.getByRole("heading", { name: "New imported goal" })).toBeVisible();
-  await expect(goals.getByRole("heading", { name: "Collision must not appear" })).toHaveCount(0);
+  await expect(goals.getByRole("heading", { name: "Goal restored as a copy" })).toBeVisible();
   await expect(goals.getByRole("heading", { name: "Other owner's untouched goal" })).toHaveCount(0);
+  expect(await page.evaluate(async (id) => {
+    const modulePath = "/src/lib/demoSupabase.ts";
+    const { demoSupabase } = await import(modulePath);
+    const { data: rows } = await demoSupabase.from("research_goals").select("id,user_id,title").eq("id", id);
+    return rows;
+  }, alreadyUsedId)).toEqual([
+    { id: alreadyUsedId, user_id: "synthetic-other-owner", title: "Other owner's untouched goal" },
+  ]);
 });

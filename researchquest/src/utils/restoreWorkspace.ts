@@ -11,8 +11,12 @@ export interface RestoredPart {
   tables: Record<string, TableCounts>;
 }
 
-/** The restore function refuses a call above 20 MiB. */
-export const RESTORE_CALL_BYTES = 20 * 1024 * 1024;
+/**
+ * How much one call restores. The function takes up to 20 MiB, but it
+ * stored 0.6 to 1 MiB a second when measured, and Supabase usually stops a
+ * request after 8 seconds.
+ */
+export const RESTORE_CALL_BYTES = 2 * 1024 * 1024;
 
 /** As few parts as fit the limit, in order, so a link never comes before its records. */
 export function splitPlan(plan: RestorePlan, limit = RESTORE_CALL_BYTES): RestorePlan[] {
@@ -73,9 +77,9 @@ function readReceipt(plan: RestorePlan, receipt: Receipt | null): RestoredPart {
 }
 
 /**
- * Restore everything in one transaction when it fits the limit, and in one
- * transaction per part when it does not. Rows already stored are skipped, so
- * after a failure the same backup can be restored again to add the rest.
+ * Restore in parts, each stored whole or not at all. Only a small backup is one
+ * part, so a failure can leave the earlier parts stored. Rows already stored are
+ * skipped, so the same backup can then be restored again to add the rest.
  *
  * Returns false when the database has no restore function yet.
  */

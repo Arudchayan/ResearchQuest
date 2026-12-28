@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { DOI_PATTERN, normalizeDoi } from "../../../hooks/usePapers";
-import { useUnsavedForm } from "../../../lib/openForms";
+import { useUnsavedForm } from "../../../lib/unsavedText";
 import { useAppStore } from "../../../store/appStore";
 import type { Paper, PaperDraft } from "../../../types/database";
 import { findLikelyDuplicate, parseManualAuthors } from "../../../utils/paperUtils";

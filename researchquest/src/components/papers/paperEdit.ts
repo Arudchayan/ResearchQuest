@@ -1,5 +1,6 @@
 import { useAppStore } from "../../store/appStore";
 import type { Paper } from "../../types/database";
+import { storeText } from "../../lib/signedOut";
 import { paperEditPrefix } from "../../lib/unsavedText";
 import { accessLinksText, cleanLocator, parseAccessLinks } from "../../utils/paperFields";
 import { checkPaperIdentifierEdit } from "../../utils/paperIdentifierEdit";
@@ -63,7 +64,7 @@ const keyFor = (userId: string, paperId: string) => `${paperEditPrefix(userId)}$
 /** Kept when the session ends under an open form, until the paper is opened again. */
 export function keepPaperEdit(edit: PaperEdit): void {
   try {
-    localStorage.setItem(keyFor(edit.opened.user_id, edit.opened.id), JSON.stringify(edit));
+    storeText(edit.opened.user_id, keyFor(edit.opened.user_id, edit.opened.id), JSON.stringify(edit));
   } catch {
     // Storage is full or unavailable: the session is over either way.
   }

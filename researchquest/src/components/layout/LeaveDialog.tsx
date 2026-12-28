@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 
-import { answerLeaving, leaveQuestion, subscribeLeaving } from "../../lib/openForms";
+import { answerLeaving, leaveQuestion, saveBeforeLeaving, subscribeLeaving } from "../../lib/unsavedText";
 import { Button } from "../ui/button";
 import { Dialog, DialogActions, DialogContent } from "../ui/Dialog";
 
@@ -12,8 +12,7 @@ export function LeaveDialog() {
 
   const save = async () => {
     setSaving(true);
-    let stored = true;
-    for (const form of question.forms) stored = (await form.save()) && stored;
+    const stored = await saveBeforeLeaving(question);
     setSaving(false);
     // What could not be saved stays open, with its own message beside it.
     answerLeaving(stored);

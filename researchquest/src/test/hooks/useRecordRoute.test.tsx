@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { LeaveDialog } from "../../components/layout/LeaveDialog";
 import { useRecordRoute } from "../../hooks/useRecordRoute";
-import { useUnsavedForm } from "../../lib/openForms";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { installBackGuard, softNavigate } from "../../lib/softNavigation";
 
 const records = [{ id: "a" }, { id: "b" }];
@@ -14,7 +14,7 @@ let select: (record: { id: string } | null) => void;
 
 function Form() {
   const [text, setText] = useState("");
-  useUnsavedForm(text ? { label: "paper “A”", save } : null);
+  useUnsavedForm(text ? { label: "paper “A”", save: async () => { if (await save()) setText(""); } } : null);
   return <input aria-label="Text" value={text} onChange={(event) => setText(event.target.value)} />;
 }
 

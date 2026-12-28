@@ -7,7 +7,7 @@ import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { navigateToView } from "../../lib/softNavigation";
 import { isHeldBack } from "../../lib/rowSaves";
-import { useUnsavedForm } from "../../lib/openForms";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { pathFromTopic, topicPlaces } from "../../lib/paperTopicOrigin";
 import { useTopics } from "../../hooks/useTopics";
 import { useTopicConnectedWork } from "../../hooks/useTopicConnectedWork";

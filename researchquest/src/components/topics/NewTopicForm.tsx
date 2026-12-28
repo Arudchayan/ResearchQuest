@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "../ui/button";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { SimilarTopicHint } from "./SimilarTopicHint";
 import { findSimilarTopic } from "./topicContext";
 import { TOPIC_KIND_LABELS, TOPIC_KINDS, type TopicKind } from "../../store/topicKindStore";
@@ -13,7 +14,8 @@ interface NewTopicFormProps {
   open: boolean;
   topics: TopicWithCounts[];
   onOpenExisting: (topic: TopicWithCounts) => void;
-  onCreate: (input: { name: string; description?: string; kind: TopicKind }) => Promise<boolean>;
+  /** Calls `release` once the topic is stored, before opening it. */
+  onCreate: (input: { name: string; description?: string; kind: TopicKind }, release: () => void) => Promise<boolean>;
 }
 
 export function NewTopicForm({ open, topics, onCreate, onOpenExisting }: NewTopicFormProps) {
@@ -24,13 +26,13 @@ export function NewTopicForm({ open, topics, onCreate, onOpenExisting }: NewTopi
 
   const similar = findSimilarTopic(topics, name);
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async (event?: React.FormEvent) => {
+    event?.preventDefault();
     if (!name.trim() || submitting) return;
     setSubmitting(true);
     try {
       const objective = description.trim();
-      if (await onCreate({ name: name.trim(), kind, ...(objective ? { description: objective } : {}) })) {
+      if (await onCreate({ name: name.trim(), kind, ...(objective ? { description: objective } : {}) }, release)) {
         setName("");
         setDescription("");
         setKind("research");
@@ -39,6 +41,8 @@ export function NewTopicForm({ open, topics, onCreate, onOpenExisting }: NewTopi
       setSubmitting(false);
     }
   };
+
+  const release = useUnsavedForm(name.trim() || description.trim() ? { label: `new topic “${name.trim() || "Untitled"}”`, save: submit } : null);
 
   if (!open) return null;
   return (

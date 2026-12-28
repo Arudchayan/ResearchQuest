@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { selectLibraryItem } from "../../lib/libraryQueries";
-import { askBeforeLeaving } from "../../lib/openForms";
+import { askBeforeLeaving } from "../../lib/unsavedText";
 import { navigateToView, pathForView } from "../../lib/softNavigation";
 import { resolveViewedEntity } from "../../lib/viewedEntity";
 import { useAppStore } from "../../store/appStore";

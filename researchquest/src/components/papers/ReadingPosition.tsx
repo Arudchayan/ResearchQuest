@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { useUnsavedForm } from "../../lib/openForms";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import type { Paper } from "../../types/database";
 import { parseReadingPosition, positionPercent } from "../../utils/paperFields";
 import { Input } from "../ui/input";
@@ -32,7 +32,10 @@ export function ReadingPosition({
     else sent.current = null;
     return stored;
   };
-  useUnsavedForm(draft === null ? null : { label: `page of “${paper.title}”`, save: commit, autosaves: true });
+  // What cannot be read cannot be saved either, so that is asked about.
+  useUnsavedForm(draft === null ? null : {
+    label: `reading position “${draft}”`, save: commit, autosaves: parseReadingPosition(draft) !== undefined,
+  });
   // The browser's Back takes the field away without a blur.
   const latest = useRef(commit);
   latest.current = commit;

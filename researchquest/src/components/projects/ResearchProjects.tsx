@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { Button } from "../ui/button";
 import { isDemoMode } from "../../lib/supabase";
 import { compareText } from "../../utils/sort";
@@ -59,8 +60,8 @@ function AddForm({ label, action, maxLength, onAdd, inputRef }: {
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function submit(event?: FormEvent) {
+    event?.preventDefault();
     if (saving || !draft.trim()) return;
     setSaving(true);
     setProblem("");
@@ -73,6 +74,7 @@ function AddForm({ label, action, maxLength, onAdd, inputRef }: {
       setSaving(false);
     }
   }
+  useUnsavedForm(draft.trim() ? { label: `“${draft.trim()}” (${label.toLowerCase()})`, save: submit } : null);
   return <form className="space-y-1" onSubmit={(event) => { void submit(event); }}>
     <label className="block font-medium" htmlFor={fieldId}>{label}</label>
     <div className="flex gap-2">
@@ -367,8 +369,8 @@ function OptionalNote({ initial, label, action, notice, onSave }: {
   const [feedback, setFeedback] = useState<{ problem?: string; notice?: string }>({});
   const [saving, setSaving] = useState(false);
   const changed = draft.trim() !== (saved ?? "");
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function submit(event?: FormEvent) {
+    event?.preventDefault();
     if (pending.current || !changed) return;
     pending.current = true;
     setSaving(true);
@@ -386,6 +388,7 @@ function OptionalNote({ initial, label, action, notice, onSave }: {
       input.current?.focus();
     }
   }
+  useUnsavedForm(changed ? { label: label.toLowerCase(), save: submit } : null);
   return <form className="space-y-1" onSubmit={(event) => { void submit(event); }}>
     <label htmlFor={id} className="block font-medium">{label}</label>
     <textarea id={id} ref={input} rows={2} maxLength={PROJECT_BRIEF_LIMIT} readOnly={saving}

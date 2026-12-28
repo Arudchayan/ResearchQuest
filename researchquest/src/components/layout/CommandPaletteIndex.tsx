@@ -42,7 +42,7 @@ import {
 import type { Paper } from "../../types/database";
 import { DOI_PATTERN, normalizeDoi } from "../../utils/paperUtils";
 import { exportData, UNVERIFIED_BACKUP_NOTICE } from "../../utils/export";
-import { askBeforeLeaving } from "../../lib/openForms";
+import { askBeforeLeaving } from "../../lib/unsavedText";
 import { navigateToView } from "../../lib/softNavigation";
 import type { AppView } from "../../lib/router";
 import { libraryItems, planItems } from "./v2/navigation";

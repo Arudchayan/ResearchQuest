@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { Button } from "../ui/button";
 
 export default function RenameProject({ name, label, kind, maxLength, onSave }: {
@@ -25,8 +26,8 @@ export default function RenameProject({ name, label, kind, maxLength, onSave }: 
     if (editing) input.current?.focus();
   }, [editing]);
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
+  async function save(event?: FormEvent) {
+    event?.preventDefault();
     if (pending.current || !draft.trim() || draft.trim() === name) return;
     pending.current = true;
     setSaving(true);
@@ -43,6 +44,8 @@ export default function RenameProject({ name, label, kind, maxLength, onSave }: 
       if (current.current) setSaving(false);
     }
   }
+
+  useUnsavedForm(editing && draft.trim() !== name ? { label: `${kind} name “${draft.trim()}”`, save } : null);
 
   function close() {
     setEditing(false);

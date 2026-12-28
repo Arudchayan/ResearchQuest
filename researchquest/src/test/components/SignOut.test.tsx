@@ -1,11 +1,19 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState, type ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SignOut } from "../../components/auth/SignOut";
+import { FeedLeadForm } from "../../components/feeds/FeedLeadForm";
+import { FeedSourcesPanel } from "../../components/feeds/FeedSourcesPanel";
+import { IdeaEvidenceSection } from "../../components/ideas/IdeaEvidenceSection";
+import { ReadingPosition } from "../../components/papers/ReadingPosition";
+import RenameProject from "../../components/projects/RenameProject";
+import { ClaimEvidenceMatrix } from "../../components/topics/ClaimEvidenceMatrix";
+import { NewTopicForm } from "../../components/topics/NewTopicForm";
 import { holdIdeaEdit, ideaEditKey } from "../../components/ideas/ideaEditGuard";
 import { draftOf, keepPaperEdit } from "../../components/papers/paperEdit";
 import { forgetAccount } from "../../lib/accountState";
-import { useUnsavedForm } from "../../lib/openForms";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { useAppStore } from "../../store/appStore";
 import type { Paper } from "../../types/database";
 import { writeComposeDraft, writeNoteDraft } from "../../utils/noteDraft";
@@ -128,7 +136,8 @@ describe("signing out", () => {
 
   it("does not take a form for unsaved that stored its text but has yet to close", async () => {
     function Open() {
-      useUnsavedForm({ label: "paper “X”", save: async () => true });
+      const [open, setOpen] = useState(true);
+      useUnsavedForm(open ? { label: "paper “X”", save: async () => { setTimeout(() => setOpen(false), 120); } } : null);
       return null;
     }
     render(<Open />);
@@ -151,5 +160,67 @@ describe("signing out", () => {
     expect(await screen.findByRole("alertdialog")).toHaveTextContent("paper “X”");
     expect(autosave).toHaveBeenCalledOnce();
     expect(saveForm).not.toHaveBeenCalled();
+  });
+});
+
+describe("signing out with a half-typed form open", () => {
+  const saved = vi.fn<(...args: unknown[]) => Promise<boolean>>();
+  const idea = row("i", { title: "Idea", stage: "Seed", linked_note_ids: ["n"], linked_paper_ids: [] }) as never;
+  const matrix = <ClaimEvidenceMatrix ownerId="user-1" topic={{ id: "t", name: "Mice" }} papers={[]} loading={false} failed={false} />;
+  beforeEach(() => { saved.mockReset().mockResolvedValue(true); });
+
+  it.each<[string, ReactElement, () => Promise<HTMLElement>, string]>([
+    ["new topic", <NewTopicForm open topics={[]} onOpenExisting={vi.fn()} onCreate={saved} />,
+      () => screen.findByLabelText("Topic name"), "new topic “Typed”"],
+    ["feed lead", <FeedLeadForm sources={[]} saving={false} onSave={saved} onCancel={vi.fn()} />,
+      () => screen.findByLabelText("Lead title"), "lead “Typed”"],
+    ["feed source", <FeedSourcesPanel feedSources={{ sources: [], addSource: saved } as never} />,
+      () => screen.findByLabelText("Source name"), "feed source “Typed”"],
+    ["evidence rationale", <IdeaEvidenceSection idea={idea} onUpdate={saved} />, async () => {
+      await userEvent.click(screen.getByRole("button", { name: /Edit evidence details/ }));
+      return screen.findByLabelText(/^Rationale for/);
+    }, "evidence rationale"],
+    ["project name", <RenameProject name="Old" label="Name" kind="project" maxLength={80} onSave={async (draft) => { await saved(draft); }} />, async () => {
+      await press("Rename project");
+      return screen.findByLabelText("Name");
+    }, "project name “OldTyped”"],
+  ])("asks about a %s and can save it", async (_name, form, find, label) => {
+    render(form);
+    await userEvent.type(await find(), "Typed");
+    leave();
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(label);
+    expect(signOut).not.toHaveBeenCalled();
+    await press("Save and sign out");
+    await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+    expect(saved).toHaveBeenCalledOnce();
+  });
+
+  it("does not claim to have saved a position it cannot read", async () => {
+    render(<ReadingPosition paper={row("p", { title: "Paper" }) as never} onUpdate={saved} />);
+    await userEvent.type(screen.getByLabelText("Reading position"), "somewhere");
+    leave();
+    await screen.findByRole("alertdialog");
+    await press("Save and sign out");
+    expect(await screen.findByText(/Still not saved: reading position “somewhere”/)).toBeInTheDocument();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("asks about a claim matrix from its first typed claim until it is a note", async () => {
+    render(matrix);
+    const { unmount } = leave();
+    await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+    unmount();
+    signOut.mockClear();
+
+    await userEvent.type(screen.getByLabelText("Claim"), "Mice sleep");
+    const second = leave();
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("claim matrix of “Mice”");
+    second.unmount();
+    await press("Add claim");
+    leave();
+    await screen.findByRole("alertdialog");
+    await press("Save and sign out");
+    await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+    expect(database.sent("insert", "notes")).toHaveLength(1);
   });
 });

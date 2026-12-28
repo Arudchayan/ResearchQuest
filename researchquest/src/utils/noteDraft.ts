@@ -1,4 +1,5 @@
 import type { NoteComposeDraft } from "../components/notes/noteCompose";
+import { storeText } from "../lib/signedOut";
 import { storedKeys } from "./storageKeys";
 
 /**
@@ -51,7 +52,7 @@ export function readNoteDraft(userId: string, noteId: string): StoredNoteDraft |
 export function writeNoteDraft(userId: string, noteId: string, draft: Omit<NoteDraft, "savedAt">): string | null {
   try {
     const token = JSON.stringify({ ...draft, savedAt: new Date().toISOString(), revision: crypto.randomUUID() });
-    localStorage.setItem(draftKey(userId, noteId), token);
+    storeText(userId, draftKey(userId, noteId), token);
     return token;
   } catch {
     // Quota or private mode: the draft stays in memory only.
@@ -101,7 +102,7 @@ export function readComposeDraft(userId: string): { draft: NoteComposeDraft; tok
 export function writeComposeDraft(userId: string, draft: NoteComposeDraft): string | null {
   try {
     const token = JSON.stringify(draft);
-    localStorage.setItem(draftKey(userId, COMPOSE), token);
+    storeText(userId, draftKey(userId, COMPOSE), token);
     return token;
   } catch {
     return null;
