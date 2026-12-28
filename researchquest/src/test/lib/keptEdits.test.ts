@@ -222,3 +222,39 @@ it("does not leave an older version for another tab when storage is full", async
   await tab.retrySaves();
   expect(stored().title).toBe("Newer");
 });
+
+it("sends nothing for an account that was left while another tab held the record", async () => {
+  const tab = await openTab();
+  await tab.edit({ title: "Mine" });
+  database.intercept = undefined;
+  const before = database.sent("update").length + database.sent("select").length;
+  let release = () => {};
+  void navigator.locks.request("rq:save:notes:r", () => new Promise<void>((resolve) => { release = resolve; }));
+  const sending = tab.retrySaves();
+  await settle();
+  tab.resetSaves();
+  const left = kept().map((key) => localStorage.getItem(key));
+  release();
+  await sending;
+  await settle();
+  expect(database.sent("update").length + database.sent("select").length).toBe(before);
+  expect(kept().map((key) => localStorage.getItem(key))).toEqual(left);
+  expect(left).toHaveLength(1);
+});
+
+it("keeps an open question's text on this device while a later edit is checked against an old copy", async () => {
+  const tab = await openTab();
+  database.edit("notes", "r", { title: "Theirs" });
+  database.intercept = undefined;
+  await tab.edit({ title: "Mine" });
+  expect(tab.unsettledClashes()).toHaveLength(1);
+  const [question] = kept();
+  database.edit("notes", "r", { title: "Newest" });
+  tab.resendEdits({ name: "notes", label: "note", read: () => tab.shown(), show: () => undefined }, [{
+    key: "later", userId: "u", table: "notes", id: "r", changes: { title: "Later" }, known: [{ title: "Newest" }], at: ROW.updated_at,
+  }]);
+  await settle();
+  expect(stored().title).toBe("Later");
+  expect(tab.unsettledClashes()).toHaveLength(1);
+  expect(kept()).toEqual([question]);
+});
