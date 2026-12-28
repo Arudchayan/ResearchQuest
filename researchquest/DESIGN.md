@@ -142,6 +142,6 @@ Short, plain, sentence case. No exclamation marks, emoji, hype or "successfully"
 
 Papers, Notes and Ideas are built from the primitives above. Notes and Ideas leave `scripts/design-tokens.pending.txt` and the guard's `PENDING` list as they land. Today, Tasks, Focus, Topics, Feeds and Insights have the shell, header, tokens and buttons, but still their own cards and toolbars. When you rebuild one:
 
-1. Replace controls with Toolbar, cards with RowList, the detail pane with Inspector, and delete what you replaced. The last user of `PageHeader`, `ui/Skeleton.tsx` or `resource` on SyncErrorNotice deletes that too.
+1. Replace controls with Toolbar, cards with RowList, the detail pane with Inspector, and delete what you replaced. The last user of `ui/Skeleton.tsx` or `resource` on SyncErrorNotice deletes that too.
 2. They already pass `e2e/layout-guard.spec.ts` at every width, in both themes and with enlarged text; keep them passing.
 3. In specs, find an open record with `inspector(page)` from `e2e/inspector.ts`, and header actions with `chooseMore(page, "Export", "CSV (.csv)")`.

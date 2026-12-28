@@ -4,37 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { PageHeader } from "@/components/ui/PageHeader";
 
 describe("view primitives", () => {
-  it("renders a page header with title, description, and actions", () => {
-    render(
-      <PageHeader
-        title="Research library"
-        description="Keep the sources that shape your next idea close at hand."
-        actions={<Button>New paper</Button>}
-      />,
-    );
-
-    expect(screen.getByRole("banner")).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Research library" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Keep the sources that shape your next idea close at hand."),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New paper" })).toBeInTheDocument();
-  });
-
-  it("supports an explicit heading level without changing the visual contract", () => {
-    render(<PageHeader headingLevel={2} title="Research library" />);
-
-    expect(
-      screen.getByRole("heading", { level: 2, name: "Research library" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
-  });
-
   it("exposes empty state status semantics and runs its action", async () => {
     const user = userEvent.setup();
     const handleAction = vi.fn();
