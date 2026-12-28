@@ -31,6 +31,7 @@ async function evaluateRelevance(
       }),
       {
         authenticate: async () => `relevance-${testCase.query}`,
+        sharedLimits: async () => null,
         readEnv: (name: string) =>
           name === "ALLOWED_ORIGINS" ? "http://localhost:5173" : undefined,
         fetch: (async (input: RequestInfo | URL) => {

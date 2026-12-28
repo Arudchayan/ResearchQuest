@@ -83,9 +83,14 @@ curl "$SUPABASE_URL/functions/v1/api/v1/openapi.json"
   `notes:write`, `papers:read`, `papers:write`, `ideas:read`, `ideas:write`,
   `topics:read`, `topics:write`, `tasks:read`, `tasks:write`, `goals:read`,
   `goals:write`, `feeds:read`, `feeds:write`, and `feeds:ingest`.
-- **Rate limiting (alpha)** — authenticated requests are limited in-memory per
-  Edge Function isolate, currently 60 requests per minute per JWT user or API
-  key. Limits reset when isolates restart and are not globally coordinated.
+- **Rate limiting** — 60 requests per minute for an API key and 300 for a
+  signed-in session, counted in the database across all instances
+  (`consume_request_limit`). While that count is unavailable, for example before
+  its migration is applied, each instance counts for itself.
+- **Refused keys** — after 30 invalid, revoked or expired API keys in a minute
+  from one network address (one /64 for IPv6), further refused keys from it get
+  `429` instead of `401` until the minute is over. Valid keys used from the same
+  address are not affected.
 
 ### When you are throttled
 
@@ -98,11 +103,10 @@ A throttled request gets `429` with error code `RATE_LIMITED` and these headers:
 | `X-RateLimit-Limit` | Requests allowed per window |
 | `X-RateLimit-Remaining` | Always `0` on a `429` |
 
-`Retry-After` and `X-RateLimit-Reset` describe the same moment: the oldest
-request in your window expiring. Both are rounded up to a whole second, so they
-can differ by up to one second. Prefer `Retry-After`; it does not depend on your
-clock matching the server's. Slots come back one by one as earlier requests
-expire, not all at once.
+`Retry-After` and `X-RateLimit-Reset` describe the same moment: your next request
+is counted in a new window from then on. Both are rounded up to a whole second,
+so they can differ by up to one second. Prefer `Retry-After`; it does not depend
+on your clock matching the server's.
 
 ```ts
 async function send(request: () => Promise<Response>): Promise<Response> {
@@ -363,8 +367,13 @@ A second promote of the same item returns `409 CONFLICT`.
 ## Tests
 
 ```bash
-deno test --allow-env supabase/functions/api/tests/
+deno test --lock=supabase/functions/deno.lock --frozen --allow-env supabase/functions/api/tests/
 ```
+
+Remote imports name an exact version, because each deploy resolves them again.
+`supabase/functions/deno.lock` holds their checksums for CI; it sits above the
+functions so that it is not bundled with them. After changing an import, run
+the command above with `--frozen=false` and commit the lockfile.
 
 To compare a deployed gateway with this checkout's contract, see "Check the
 deployed API contract" in `docs/deploy-runbook.md`.

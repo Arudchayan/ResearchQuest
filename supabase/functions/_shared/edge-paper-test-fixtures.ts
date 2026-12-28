@@ -1,5 +1,6 @@
 import { deepStrictEqual, strictEqual } from "node:assert/strict";
 import type { EdgePaperDependencies } from "./edge-paper-dependencies.ts";
+import type { SharedLimits } from "./rateLimit.ts";
 
 type Handler = (
   request: Request,
@@ -16,6 +17,8 @@ export function fixture(
       throw new Error("Unexpected provider call");
     },
   env: Record<string, string> = {},
+  /** By default the database has no shared limits yet, so each instance counts alone. */
+  sharedLimits: SharedLimits = () => Promise.resolve(null),
 ) {
   const calls: URL[] = [];
   const authorizations: string[] = [];
@@ -33,6 +36,7 @@ export function fixture(
       return await respond(url, init);
     },
     readEnv: (name) => name === "ALLOWED_ORIGINS" ? appOrigin : env[name],
+    sharedLimits,
   };
   const send = (
     body?: unknown,

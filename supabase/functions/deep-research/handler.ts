@@ -1,4 +1,5 @@
 import type { EdgePaperDependencies } from "../_shared/edge-paper-dependencies.ts";
+import { consumeRateLimit, throttledHeaders } from "../_shared/rateLimit.ts";
 import { readProviderJson } from "../_shared/provider-json.ts";
 
 interface SemanticPaper {
@@ -119,6 +120,9 @@ const RESPONSE_MARGIN_MS = 500;
 const APP_USER_AGENT = "ResearchQuest/1.0 (mailto:research@researchquest.app)";
 const RATE_LIMIT_MAX_REQUESTS = 10;
 const RATE_LIMIT_WINDOW_MS = 60_000;
+/** AI summaries one person can ask for in 24 hours, unless the deployment sets its own. */
+const DEFAULT_DAILY_AI_LIMIT = 50;
+const DAY_MS = 86_400_000;
 const DEFAULT_DEV_ALLOWED_ORIGINS = [
   "http://localhost:5173",
   "http://localhost:5174",
@@ -133,17 +137,6 @@ const PRODUCTION_APP_ORIGINS = [
   "https://research-quest-wine.vercel.app",
   "https://rq.arudchayan.com",
 ];
-
-interface RateLimitBucket {
-  timestamps: number[];
-}
-
-interface RateLimitResult {
-  allowed: boolean;
-  resetAt: number;
-}
-
-const rateLimitBuckets = new Map<string, RateLimitBucket>();
 
 function parseAllowedOrigins(readEnv: EdgePaperDependencies["readEnv"]): string[] {
   const configured = readEnv("ALLOWED_ORIGINS");
@@ -185,32 +178,6 @@ function jsonResponse(body: unknown, status: number, corsHeaders: HeadersInit) {
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
-}
-
-function checkRateLimit(userId: string): RateLimitResult {
-  const now = Date.now();
-  const windowStart = now - RATE_LIMIT_WINDOW_MS;
-  const key = `deep-research:${userId}`;
-  const bucket = rateLimitBuckets.get(key) ?? { timestamps: [] };
-  bucket.timestamps = bucket.timestamps.filter((timestamp) =>
-    timestamp > windowStart
-  );
-
-  if (bucket.timestamps.length >= RATE_LIMIT_MAX_REQUESTS) {
-    rateLimitBuckets.set(key, bucket);
-    return {
-      allowed: false,
-      resetAt: (bucket.timestamps[0] ?? now) + RATE_LIMIT_WINDOW_MS,
-    };
-  }
-
-  bucket.timestamps.push(now);
-  rateLimitBuckets.set(key, bucket);
-  return { allowed: true, resetAt: now + RATE_LIMIT_WINDOW_MS };
-}
-
-function retryAfterSeconds(resetAt: number): string {
-  return String(Math.max(1, Math.ceil((resetAt - Date.now()) / 1000)));
 }
 
 async function fetchWithTimeout(
@@ -415,6 +382,12 @@ function listedClaims(claims: AIClaim[], knownIds: Set<string>): SummaryClaim[] 
   );
 }
 
+/** Zero turns AI summaries off. Anything that is not a whole number is ignored. */
+function dailyAiLimit(readEnv: EdgePaperDependencies["readEnv"]): number {
+  const configured = readEnv("DEEP_RESEARCH_DAILY_AI_LIMIT")?.trim() ?? "";
+  return /^\d{1,6}$/.test(configured) ? Number(configured) : DEFAULT_DAILY_AI_LIMIT;
+}
+
 function synthesisUnavailable(corsHeaders: HeadersInit) {
   return jsonResponse(
     {
@@ -484,7 +457,7 @@ function buildFallbackSummary(query: string, papers: SemanticPaper[]): string {
 
 export async function handleDeepResearch(
   req: Request,
-  { authenticate, fetch, readEnv, now = Date.now }: EdgePaperDependencies,
+  { authenticate, fetch, readEnv, sharedLimits, now = Date.now }: EdgePaperDependencies,
 ): Promise<Response> {
   const deadline = now() + REQUEST_BUDGET_MS;
   const remainingMs = () => deadline - now();
@@ -513,22 +486,24 @@ export async function handleDeepResearch(
       );
     }
 
-    const rateLimit = checkRateLimit(userId);
+    const rateLimit = await consumeRateLimit(
+      sharedLimits,
+      `deep-research:${userId}`,
+      RATE_LIMIT_MAX_REQUESTS,
+      RATE_LIMIT_WINDOW_MS,
+    );
     if (!rateLimit.allowed) {
-      return new Response(
-        JSON.stringify({
-          error: { code: "RATE_LIMITED", message: "Too many requests" },
-        }),
-        {
-          status: 429,
-          headers: {
-            ...corsHeaders,
-            "Content-Type": "application/json",
-            "Retry-After": retryAfterSeconds(rateLimit.resetAt),
-          },
-        },
+      return jsonResponse(
+        { error: { code: "RATE_LIMITED", message: "Too many requests" } },
+        429,
+        { ...corsHeaders, ...throttledHeaders(rateLimit) },
       );
     }
+
+    const aiLimit = dailyAiLimit(readEnv);
+    const openaiKey = aiLimit > 0 ? readEnv("OPENAI_API_KEY") : undefined;
+    // Counts attempts, because a failed call to the model can still cost money.
+    const countAiRequest = () => consumeRateLimit(sharedLimits, `ai-summary:${userId}`, aiLimit, DAY_MS);
 
     // `synthesize: false` searches without AI; `sources` synthesises a screened
     // set without searching again. Neither field: search and synthesise at once.
@@ -559,17 +534,25 @@ export async function handleDeepResearch(
           corsHeaders,
         );
       }
-      const apiKey = readEnv("OPENAI_API_KEY");
-      const budget = remainingMs() - RESPONSE_MARGIN_MS;
-      if (!apiKey || budget < MIN_SYNTHESIS_MS) return synthesisUnavailable(corsHeaders);
+      if (!openaiKey || remainingMs() - RESPONSE_MARGIN_MS < MIN_SYNTHESIS_MS) {
+        return synthesisUnavailable(corsHeaders);
+      }
+      const today = await countAiRequest();
+      if (!today.allowed) {
+        return jsonResponse(
+          { error: { code: "DAILY_LIMIT_REACHED", message: "Daily limit for AI summaries reached" } },
+          429,
+          { ...corsHeaders, ...throttledHeaders(today) },
+        );
+      }
       const ids = selected.map((s) => s.id);
       const ai = await synthesiseWithOpenAI(
         trimmedQuery,
         selected.map((s) => s.paper),
         ids,
-        apiKey,
+        openaiKey,
         fetch,
-        Math.min(SYNTHESIS_TIMEOUT_MS, budget),
+        Math.min(SYNTHESIS_TIMEOUT_MS, remainingMs() - RESPONSE_MARGIN_MS),
       );
       if (!ai) return synthesisUnavailable(corsHeaders);
       return jsonResponse(
@@ -660,18 +643,21 @@ export async function handleDeepResearch(
       }
     }
 
-    const openaiKey = readEnv("OPENAI_API_KEY");
     let aiResult: AISynthesisResult | null = null;
 
     let synthesisSkipped = false;
     if (!searchOnly && sourceSet.length > 0 && openaiKey) {
-      const synthesisBudget = remainingMs() - RESPONSE_MARGIN_MS;
-      if (synthesisBudget < MIN_SYNTHESIS_MS) {
+      if (remainingMs() - RESPONSE_MARGIN_MS < MIN_SYNTHESIS_MS) {
         // A call that cannot finish inside the request deadline is not started:
         // the retrieved papers are returned with the metadata summary instead.
         synthesisSkipped = true;
         reasoningSteps.push(
           "AI synthesis skipped — not enough time left in the request budget; using metadata-based synthesis",
+        );
+      } else if (!(await countAiRequest()).allowed) {
+        synthesisSkipped = true;
+        reasoningSteps.push(
+          "AI synthesis skipped — daily limit for AI summaries reached; using metadata-based synthesis",
         );
       } else {
         reasoningSteps.push("Synthesising research landscape with OpenAI");
@@ -681,7 +667,7 @@ export async function handleDeepResearch(
           sourceSet.map((_, i) => sourceId(i)),
           openaiKey,
           fetch,
-          Math.min(SYNTHESIS_TIMEOUT_MS, synthesisBudget),
+          Math.min(SYNTHESIS_TIMEOUT_MS, remainingMs() - RESPONSE_MARGIN_MS),
         );
       }
     }

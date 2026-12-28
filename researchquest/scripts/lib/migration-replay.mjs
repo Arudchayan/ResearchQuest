@@ -2,8 +2,8 @@
  * Replay migrations on scratch databases in two independent orders and
  * compare the resulting schema contract (#931).
  *
- *  - repo order: filename order — what a clean install / `supabase db reset`
- *    runs;
+ *  - repo order: filename order — what `supabase db push`
+ *    sends an existing project;
  *  - live order: the order recorded in MIGRATION_HISTORY_MAP.md — what an
  *    upgraded environment actually saw.
  *
@@ -132,7 +132,7 @@ export function compareOrders(map, opts = {}) {
 /** Human-readable report; failures name the order that broke. */
 export function formatReplayReport(result) {
   const lines = [];
-  for (const [label, run] of [["repo order (clean install)", result.repo], ["live order (recorded upgrade path)", result.live]]) {
+  for (const [label, run] of [["repo order (existing project)", result.repo], ["live order (recorded upgrade path)", result.live]]) {
     lines.push(`${run.ok ? "PASS" : "FAIL"} ${label}`);
     for (const s of run.steps) {
       if (s.status !== "ok") lines.push(`  ${s.status.toUpperCase()} ${s.file}: ${s.error}`);

@@ -40,7 +40,7 @@
     },
     "1796912603_track_idea_task_promotions.sql": {
       "decision": "forward-only",
-      "recovery": "Adds provenance columns and constraints on ideas and tasks. Drop them in a new forward migration once no client sends them."
+      "recovery": "Adds provenance columns and constraints on ideas and tasks. Drop them in a new forward migration once no client sends them. ideas_id_user_id_key is the replica identity of ideas after 1796915302: run ALTER TABLE public.ideas REPLICA IDENTITY DEFAULT before dropping it, or every update and delete on ideas fails."
     },
     "1796912604_read_backup_snapshot_with_projects.sql": {
       "decision": "forward-only",
@@ -117,6 +117,38 @@
     "1796914960_paper_locators_position_links.sql": {
       "decision": "forward-only",
       "recovery": "Adds seven nullable columns to papers (volume, issue, pages, citation_key, reading_position, captured_from, access_links) with CHECK constraints. Older clients ignore them and the current client saves papers without them when they are missing, so deploy the previous client to back out. Dropping the columns in a new forward migration would delete what users entered or imported."
+    },
+    "1796915300_realtime_delete_owner_notes.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-realtime-delete-owner.sql"
+    },
+    "1796915301_realtime_delete_owner_papers.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-realtime-delete-owner.sql"
+    },
+    "1796915302_realtime_delete_owner_ideas.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-realtime-delete-owner.sql"
+    },
+    "1796915303_realtime_delete_owner_tasks.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-realtime-delete-owner.sql"
+    },
+    "1796915304_realtime_delete_owner_feed_items.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-realtime-delete-owner.sql"
+    },
+    "1796915400_shared_request_limits.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-shared-request-limits.sql"
+    },
+    "1796915500_clear_without_table_locks.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-clear-without-table-locks.sql"
+    },
+    "1796915600_pin_definer_search_path.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-pin-definer-search-path.sql"
     }
   }
 }

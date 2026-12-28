@@ -10,6 +10,8 @@ keyword is stripped and the step reports `ADJUSTED`).
 
 | Need | Command (from `researchquest/`) | Issue |
 | --- | --- | --- |
+| Set up the schema of a new, empty Supabase project | `pnpm run db:bootstrap -- --database-url …` | #1870 |
+| Prove that setup works and matches production's recorded history | `pnpm run check:new-environment` | #1870 |
 | Clean install and recorded live order both reach the same schema | `pnpm run check:migration-replay` | #931 |
 | Propose live-ledger rows from a read-only history dump | `pnpm run ledger:propose -- --live dump.txt` | #1069 |
 | Every migration links a rollback or names its forward-only recovery | `pnpm run check:migration-recovery [-- --strict]` | #1066 |
@@ -19,6 +21,52 @@ keyword is stripped and the step reports `ADJUSTED`).
 | Deployed permissive-policy receipt with waivers | `pnpm run check:policy-receipt -- --database-url …` | #1071 |
 | Backup → clean destination drill (local) | `src/test/supabase/restoreRehearsal.test.ts` | #1065 |
 
+## A new environment (#1870)
+
+```bash
+pnpm run db:bootstrap -- --database-url "$NEW_PROJECT_DATABASE_URL"
+```
+
+Use the direct or session-mode connection string of an **empty** Supabase
+project. The command applies `supabase/baseline.sql`, then every migration newer
+than the version named in that file's header, and records all migration files in
+`supabase_migrations.schema_migrations`. It runs in one transaction and stops if
+the `public` schema already has a table, so it cannot alter an existing project
+and can be repeated after a failure. The baseline makes that check itself, so
+running the file by hand is refused too. From then on, `supabase db push` sends
+that project only what is new. (Production is different: see the rules in
+`supabase/MIGRATION_HISTORY_MAP.md`.)
+
+**Why not replay the migrations?** The chain has never been a complete record.
+The original tables were created by hand on the live project
+(`create_base_schema` and `create_planner_tables` in the history map), and nine
+files between `1764800000` and `1765300000` were never applied there. One of
+them, `1765003000`, cannot be parsed: it calls `NULLIF` with one argument. None
+of this is fixed in place. The map records production against these files, their
+replacement `1765700000` says not to edit them, and a corrected `1765003000`
+would only invite someone to apply XP functions that `1765700000` and later
+files replaced. The baseline goes around them and leaves the chain untouched.
+
+**What the check proves.** `check:new-environment` runs `db:bootstrap` on an empty
+database and compares it with a replay of the whole recorded history: base
+tables, then each file in the order it reached production, without the ones that
+never did (`scripts/lib/full-history.mjs`). Columns, constraints, indexes,
+function bodies, policies, triggers, grants and realtime membership must match.
+It builds twice, with and without default grants to the API roles, because newer
+Supabase projects no longer have them. CI runs it on every pull request.
+
+**What it cannot prove.** The original shape of the hand-made tables is inferred
+from `supabase/tables`, and the map says nothing about files newer than it. Only
+a read-only comparison with the live catalog can confirm those.
+
+**What does not use it.** `supabase start` and `supabase db reset` replay the
+migrations folder and still fail. Use a hosted project for a full stack.
+
+**New migrations** need no baseline change. They must name their own grants
+(`REVOKE ALL … FROM PUBLIC, anon, authenticated, service_role`, then `GRANT`),
+contain no `BEGIN` or `COMMIT`, and avoid `CONCURRENTLY`. To fold accumulated
+migrations in, run `pnpm run db:baseline` and then the check.
+
 ## Two migration paths (#931)
 
 `supabase/MIGRATION_HISTORY_MAP.md` records that live was applied in a
@@ -26,16 +74,15 @@ different order than filename order (`1765600000`, `1765500000`, `1765700000`).
 `check:migration-replay` replays the window from `--from` (default
 `1765500000`) twice, each on a fresh scratch database:
 
-- **repo order** — filename order, what a clean install runs;
+- **repo order** — filename order, what `supabase db push` sends an existing
+  project;
 - **live order** — the order of the recorded live stamps in the map; files
   never applied live are left out, files newer than the map are appended.
 
 Each order passes or fails on its own, then the resulting schema contracts
 (columns, functions, policies; `scripts/lib/schema-projection.mjs`) are
-compared. Migrations before `--from` are represented by the baseline: the
-bootstrap in `scripts/lib/scratch-bootstrap.sql` plus the table snapshots in
-`supabase/tables/*.sql`, because the original base schema was created live and
-has no migration file.
+compared. The tables that existed before `--from` come from
+`scripts/lib/scratch-bootstrap.sql` and the snapshots in `supabase/tables/*.sql`.
 
 ## Ledger proposal (#1069)
 
@@ -51,8 +98,10 @@ resolves each live row to a repo file by name, prints rows to paste into the
 map, and flags a live name with no repo file (`missing`), a name matching
 several files (`ambiguous`), a stamp the map points at a differently named file
 (`name-mismatch`), a second apply of a mapped file (`duplicate-apply`) and map
-rows absent from the dump (`stale-row`). Files not applied yet are listed as
-`unmapped-file` without failing.
+rows absent from the dump (`stale-row`). A file with no live row of its name is
+listed as `unmapped-file` without failing. The command cannot tell whether that
+file is not applied or was applied under another name; run
+`docs/sql/check-applied-migrations.sql`, which looks at the schema itself.
 
 ## Rollback or forward-only (#1066)
 

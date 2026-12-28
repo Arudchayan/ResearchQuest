@@ -7,18 +7,18 @@
  * plus the sorted response status codes. Volatile fields (servers/baseUrl,
  * descriptions, schemas, examples) are intentionally ignored.
  *
- * Run from the repo root:
- *   deno run --allow-read supabase/functions/api/check_openapi_drift.ts
+ * Run: `pnpm run check:openapi-drift` (from researchquest/).
  *
- * Exit 0 when the fixture matches the generator (or SKIP when the generator
- * or YAML parser is unavailable, e.g. no network for the std import).
- * Exit 1 listing drifted operations otherwise.
+ * Exit 0 when the fixture matches the generator, 1 with a list of drifted
+ * operations otherwise.
  *
  * P1 Batch 3 scope note: extending the comparison beyond operationId +
  * status codes (e.g. schemas, required scopes) is deliberately NOT done here —
  * descriptions/examples are volatile by design and schema comparison would
  * turn every additive field into CI noise. Left as-is.
  */
+import { parse as parseYaml } from "jsr:@std/yaml@1.3.0";
+import { getOpenApiDocument } from "./_shared/openapi.ts";
 
 const HTTP_METHODS = new Set(["delete", "get", "patch", "post", "put"]);
 
@@ -53,22 +53,6 @@ function signatures(doc: unknown, label: string): Map<string, OpSig> {
     }
   }
   return out;
-}
-
-let parseYaml: (text: string) => unknown;
-try {
-  ({ parse: parseYaml } = await import("https://deno.land/std@0.224.0/yaml/parse.ts"));
-} catch (error) {
-  console.log(`SKIP: YAML parser unavailable (${(error as Error)?.message ?? error})`);
-  Deno.exit(0);
-}
-
-let getOpenApiDocument: (baseUrl: string) => Record<string, unknown>;
-try {
-  ({ getOpenApiDocument } = await import("./_shared/openapi.ts"));
-} catch (error) {
-  console.log(`SKIP: openapi generator unavailable (${(error as Error)?.message ?? error})`);
-  Deno.exit(0);
 }
 
 const dir = new URL(".", import.meta.url);

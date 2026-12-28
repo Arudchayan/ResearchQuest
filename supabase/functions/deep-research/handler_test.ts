@@ -264,6 +264,7 @@ Deno.test("deep-research: late retrieval keeps its papers and starts no synthesi
     }),
     {
       authenticate: () => Promise.resolve("budget-user"),
+      sharedLimits: () => Promise.resolve(null),
       fetch: (input) => {
         const url = new URL(String(input));
         calls.push(url.hostname);
@@ -366,4 +367,76 @@ Deno.test("deep-research: pages by the provider's next offset, sending no user i
     ["fields", "limit", "offset", "query"],
   );
   deepStrictEqual(Object.keys(sent?.headers ?? {}).sort(), ["Accept", "User-Agent"]);
+});
+
+const selected = {
+  query: "fixture",
+  sources: [{ id: "S1", title: "Retrieval methods", abstract: "Text", year: 2024, authors: ["One"] }],
+};
+
+/** Search and AI both answer; `ai` counts what the owner of the OpenAI key pays for. */
+function aiFixture(env: Record<string, string> = {}) {
+  const ai = { calls: 0 };
+  const f = fixture(
+    handleDeepResearch,
+    (url) => {
+      if (url.hostname === "api.semanticscholar.org") return papersResponse();
+      ai.calls += 1;
+      const content = JSON.stringify({ claims: [{ text: "Claim.", sources: ["S1"] }], keywords: ["k"] });
+      return Response.json({ choices: [{ message: { content } }] });
+    },
+    { OPENAI_API_KEY: "fixture-only", ...env },
+  );
+  return { ...f, ai };
+}
+
+Deno.test("deep-research: past the daily AI limit a summary is refused and a search still works", async () => {
+  const f = aiFixture({ DEEP_RESEARCH_DAILY_AI_LIMIT: "2" });
+  for (const body of [selected, { query: "fixture" }]) {
+    strictEqual((await f.send(body)).status, 200);
+  }
+  strictEqual(f.ai.calls, 2);
+
+  const refused = await f.send(selected);
+  const hours = Number(refused.headers.get("retry-after")) / 3600;
+  ok(hours > 23 && hours <= 24);
+  await assertError(refused, 429, "DAILY_LIMIT_REACHED");
+
+  const { data } = await (await f.send({ query: "fixture" })).json();
+  strictEqual(data.provenance.mode, "metadata");
+  strictEqual(data.papers.length, 1);
+  ok(data.reasoningSteps.some((step: string) => step.includes("daily limit")));
+  strictEqual(f.ai.calls, 2);
+});
+
+Deno.test("deep-research: searching without AI does not use up the daily AI limit", async () => {
+  const f = aiFixture({ DEEP_RESEARCH_DAILY_AI_LIMIT: "1" });
+  for (let search = 0; search < 3; search += 1) {
+    await (await f.send({ query: "fixture", synthesize: false })).json();
+  }
+  strictEqual((await f.send(selected)).status, 200);
+});
+
+Deno.test("deep-research: a daily AI limit of 0 turns AI off", async () => {
+  const f = aiFixture({ DEEP_RESEARCH_DAILY_AI_LIMIT: "0" });
+  await assertError(await f.send(selected), 503, "SYNTHESIS_UNAVAILABLE");
+  const { data } = await (await f.send({ query: "fixture" })).json();
+  strictEqual(data.synthesisAvailable, false);
+  strictEqual(f.ai.calls, 0);
+});
+
+Deno.test("deep-research: a daily AI limit that is not a number leaves the default of 50", async () => {
+  const limits = new Map<string, number>();
+  const f = fixture(
+    handleDeepResearch,
+    papersResponse,
+    { OPENAI_API_KEY: "fixture-only", DEEP_RESEARCH_DAILY_AI_LIMIT: "lots" },
+    (key, limit, windowMs) => {
+      const [name] = key.split(":");
+      limits.set(name, limit);
+      return Promise.resolve({ allowed: name !== "ai-summary", remaining: 0, resetAt: Date.now() + windowMs });
+    },
+  );
+  await assertError(await f.send(selected), 429, "DAILY_LIMIT_REACHED");
+  deepStrictEqual([...limits], [["deep-research", 10], ["ai-summary", 50]]);
 });

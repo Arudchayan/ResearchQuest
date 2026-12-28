@@ -43,6 +43,8 @@ async function failureMessage(step: ResearchFailure["step"], error: unknown): Pr
       return `AI synthesis is unavailable right now. ${kept} Try again in a few minutes.`;
     case "RATE_LIMITED":
       return `Too many research requests. ${kept} Wait a minute and try again.`;
+    case "DAILY_LIMIT_REACHED":
+      return `You have used today's AI summaries. ${kept} Try again tomorrow.`;
     default:
       return `${step === "synthesis" ? "AI synthesis" : "The literature search"} failed. ${kept}`;
   }
