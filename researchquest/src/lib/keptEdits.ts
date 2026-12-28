@@ -90,7 +90,8 @@ export function readKept(userId: string): Edit[] {
     const text = localStorage.getItem(name);
     const edit = parse(text);
     if (!text || edit?.userId !== userId) return [];
-    shared.set(edit.key, text);
+    // A save here may hold an older version. It has yet to see this one.
+    if (!shared.has(edit.key)) shared.set(edit.key, text);
     return [edit];
   }).sort((a, b) => (a.at < b.at ? -1 : 1));
 }
