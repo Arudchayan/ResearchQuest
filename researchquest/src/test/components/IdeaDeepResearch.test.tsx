@@ -266,7 +266,7 @@ describe("deep research on an open idea", () => {
         ),
       },
     });
-    const onUpdate = renderIdea("Original");
+    renderIdea("Original");
     await startSearch();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/unavailable.*try again/i);

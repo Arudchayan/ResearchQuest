@@ -18,7 +18,8 @@ describe.skipIf(!PG_AVAILABLE)("the place and quotation of evidence in PostgreSQ
     const { repo } = buildOrders(repoMigrationFiles(), readHistoryMap().rows, { from: DEFAULT_REPLAY_FROM });
     const replayed = replayOrder(repo, { keep: true });
     db = replayed.scratch!;
-    expect(replayed.steps.filter(({ status }) => status === "failed")).toEqual([]);
+    const failed = replayed.steps.filter(({ status }) => status === "failed");
+    if (failed.length > 0) throw new Error(`Migrations failed: ${JSON.stringify(failed)}`);
     db.exec(`
       -- Parts of the base schema that the scratch bootstrap leaves out.
       ALTER TABLE public.ideas
