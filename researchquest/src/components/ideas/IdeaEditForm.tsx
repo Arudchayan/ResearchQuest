@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import type { useIdeas } from "../../hooks/useIdeas";
+import { useStillOpen } from "../../hooks/useStillOpen";
 import { askBeforeLeaving, useUnsavedForm } from "../../lib/unsavedText";
 import { isHeldBack } from "../../lib/rowSaves";
 import type { Idea } from "../../types/database";
@@ -29,12 +30,7 @@ export function IdeaEditForm({ idea, startAt, onUpdate, onDone }: {
   // From here on the form holds it.
   useEffect(() => dropIdeaEdit(idea.user_id, idea.id), [idea.user_id, idea.id]);
 
-  // A late answer must not close a form that was cancelled and opened again.
-  const open = useRef(true);
-  useEffect(() => {
-    open.current = true;
-    return () => { open.current = false; };
-  }, []);
+  const open = useStillOpen();
 
   const bind = (field: IdeaTextField) => ({
     value: edit[field],

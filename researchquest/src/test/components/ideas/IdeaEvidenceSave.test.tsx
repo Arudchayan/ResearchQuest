@@ -60,6 +60,24 @@ it("keeps every other annotation and link when this tab's copy is incomplete", a
   expect(useAppStore.getState().ideas[0]!.evidence_annotations).toHaveProperty("note-a.rationale", "Written elsewhere");
 });
 
+it("reads an idea that the list lacks, and keeps the rest of its evidence", async () => {
+  useAppStore.setState({ ideas: [] });
+  const { result } = renderHook(() => useIdeas(DEMO_USER_ID));
+  const annotation = { stance: "supports", rationale: "Mine" } as const;
+  const save = (id: string, base?: Partial<Idea>) =>
+    act(() => result.current.updateIdea(id, { evidence_change: { use: "note-c", kind: "note", annotation } }, undefined, base));
+
+  expect(await save("deleted")).toBe(false);
+  expect(toast.error).toHaveBeenCalledWith("The evidence was not saved, because its idea could not be read.");
+
+  // What the form showed as recorded when typing began.
+  expect(await save(stored.id, { evidence_annotations: stored.evidence_annotations })).toBe(true);
+  expect(await read()).toMatchObject({
+    linked_note_ids: ["note-a", "note-b", "note-c"], linked_paper_ids: ["paper-a"],
+    evidence_annotations: { ...stored.evidence_annotations, "note-c": annotation },
+  });
+});
+
 it("adds and removes one link without undoing links made elsewhere", async () => {
   await change({ kind: "note", use: "note-c", annotation: {} });
   await waitFor(async () => expect((await read()).linked_note_ids).toEqual(["note-a", "note-b", "note-c"]));

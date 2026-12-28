@@ -262,6 +262,27 @@ describe("a new idea", () => {
     expect(field()).toHaveValue("");
   });
 
+  it("starts empty and stays open after one was given up whose save has no answer yet", async () => {
+    const user = await show();
+    const field = () => screen.getByRole("textbox", { name: "Idea" });
+    const { rpc } = demoSupabase;
+    let answer: (() => void) | undefined;
+    vi.spyOn(demoSupabase, "rpc").mockImplementationOnce(((name: never, args: never) =>
+      new Promise((resolve) => { answer = () => resolve(rpc.call(demoSupabase, name, args)); })) as never);
+    await user.click(screen.getByRole("button", { name: "New idea" }));
+    await user.type(field(), "Slow");
+    await user.click(screen.getByRole("button", { name: "Create idea" }));
+    await waitFor(() => expect(answer).toBeDefined());
+    await user.keyboard("{Escape}");
+    act(() => answerLeaving(true));
+
+    await user.click(await screen.findByRole("button", { name: "New idea" }));
+    await user.type(field(), "Next");
+    await act(async () => answer!());
+    await screen.findByText("Slow");
+    expect(field()).toHaveValue("Next");
+  });
+
   it("cannot be typed in while it is being saved, and is there again after a session that ended by itself", async () => {
     const user = await show();
     await user.click(screen.getByRole("button", { name: "New idea" }));

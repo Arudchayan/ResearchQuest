@@ -79,9 +79,9 @@ export function BackupExportPanel({ backup, counts, connections }: BackupExportP
       <p role="alert" className="w-full text-small text-destructive empty:sr-only sm:flex-1">{backup.message}</p>
       <p role="status" className="w-full text-small text-text-secondary empty:sr-only sm:flex-1">{backup.status}</p>
       {empty && <p id="backup-empty" className="w-full text-small text-text-primary sm:flex-1">Nothing to back up: there are no records in this selection, no profile and no topic connections. Select a record type or Profile and progress.</p>}
-      <button type="button" aria-disabled={busy || empty} aria-describedby={empty ? "backup-empty" : undefined} onClick={() => { if (!empty) void backup.run(); }} className="inline-flex min-h-10 items-center gap-2 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus aria-disabled:cursor-not-allowed aria-disabled:opacity-50">
-        {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
-        Download Backup <span className="tabular-nums">({linksOnly ? "connections only" : `${unknown.length ? "at least " : ""}${records} records`})</span>
+      <button type="button" aria-disabled={busy || empty} aria-describedby={empty ? "backup-empty" : undefined} onClick={() => { if (!empty) void backup.run(); }} className="inline-flex min-h-10 max-w-full items-center gap-2 rounded-control bg-primary-500 px-4 py-2 text-small font-medium text-bg-surface transition-colors hover:bg-primary-600 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus aria-disabled:cursor-not-allowed aria-disabled:opacity-50">
+        {busy ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4 shrink-0" aria-hidden="true" />}
+        <span className="tabular-nums">Download Backup ({linksOnly ? "connections only" : `${unknown.length ? "at least " : ""}${records} records`})</span>
       </button>
     </div>
   </>;

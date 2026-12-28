@@ -195,6 +195,20 @@ describe("the evidence form", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it("leaves the next form alone when that answer comes after all", async () => {
+    const first = open({ source: paper });
+    await first.user.type(within(first.form).getByRole("combobox", { name: "Idea" }), "Slow");
+    await first.user.click(within(first.form).getByRole("option", { name: "New idea: “Slow”" }));
+    let answer: (() => void) | undefined;
+    nextSave((send) => new Promise((resolve) => { answer = () => resolve(send()); }));
+    await first.user.click(within(first.form).getByRole("button", { name: "Add evidence" }));
+    await waitFor(() => expect(answer).toBeDefined());
+    cleanup();
+    await act(async () => answer!());
+    await waitFor(() => expect(ideaCalled("Slow")).toBeDefined());
+    expect(first.onClose).not.toHaveBeenCalled();
+  });
+
   it("stays open when a new idea was stored without its evidence, and the next save adds it to that idea", async () => {
     const { user, form, onClose } = open({ source: paper, quote: "A passage.", place: "p. 3" });
     await user.type(within(form).getByRole("combobox", { name: "Idea" }), "Stored bare");
@@ -261,6 +275,17 @@ describe("the evidence form", () => {
     await user.click(within(form).getByRole("button", { name: "Change idea" }));
     await user.click(within(form).getByRole("option", { name: "New idea" }));
     expect(reason(form)).toHaveValue("Mine.");
+  });
+
+  it("takes all of a text along that only starts with the same letters as the recorded one", async () => {
+    judgedElsewhere(CITATIONS, "No");
+    const { user, form } = open({ source: paper });
+    await user.click(within(form).getByRole("option", { name: new RegExp(CITATIONS) }));
+    await user.clear(reason(form));
+    await user.type(reason(form), "Not one of them held up.");
+    await user.click(within(form).getByRole("button", { name: "Change idea" }));
+    await user.click(within(form).getByRole("option", { name: new RegExp(PASSAGES) }));
+    expect(reason(form)).toHaveValue("Not one of them held up.");
   });
 
   it("does not call a reason changed elsewhere a clash when nothing was typed over the old one", async () => {

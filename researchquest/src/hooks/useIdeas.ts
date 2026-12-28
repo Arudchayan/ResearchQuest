@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { supabase } from "../lib/supabase";
 import { toast } from "sonner";
 import {
@@ -12,6 +13,7 @@ import {
 } from "./useEntityCrud";
 import { recordBackupChange } from "../store/backupStore";
 import { annotationProblem, applyEvidenceChange, lostEvidence } from "../lib/ideaEvidence";
+import { readRow } from "../lib/rowRequests";
 import { EVIDENCE_NOT_LINKED, IDEAS } from "../lib/rowTables";
 import { sortByUpdatedAt } from "../utils/sort";
 import type { Idea, IdeaStage } from "../types/database";
@@ -149,6 +151,19 @@ export function useIdeas(userId: string | undefined) {
     return IDEAS.read(created.id) ?? created;
   };
 
+  /** A change to the evidence is made to all that the idea holds, so one that the list lacks is read first. */
+  const { update } = crud;
+  const updateIdea: typeof update = useCallback(async (id, updates, oldStage, base) => {
+    const { evidence_change: change, ...fields } = updates;
+    if (!change || !userId || IDEAS.read(id)) return update(id, updates, oldStage, base);
+    const stored = await readRow("ideas", id, userId);
+    const idea = "row" in stored ? (stored.row as Partial<Idea>) : null;
+    const evidence = idea && applyEvidenceChange(idea, change);
+    if (evidence) return update(id, { ...fields, ...evidence }, oldStage, { ...idea, ...base });
+    toast.error(idea ? EVIDENCE_NOT_LINKED : "The evidence was not saved, because its idea could not be read.");
+    return false;
+  }, [update, userId]);
+
   const appendResearch = async (id: string, researchText: string) => {
     if (!userId || useAppStore.getState().user?.id !== userId) {
       throw new Error("Sign in to save research insights.");
@@ -193,7 +208,7 @@ export function useIdeas(userId: string | undefined) {
     loading: crud.loading,
     error: crud.error,
     createIdea,
-    updateIdea: crud.update,
+    updateIdea,
     deleteIdea: crud.deleteWithSnapshot,
     appendResearch,
     restoreIdea: crud.restore,

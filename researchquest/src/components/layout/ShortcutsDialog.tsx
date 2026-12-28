@@ -130,9 +130,9 @@ export function ShortcutsDialog() {
               <h3 className="mb-1 font-semibold">{title}</h3>
               <dl>
                 {shortcuts.map(([does, keys, join]) => (
-                  <div key={does} className="flex items-center justify-between gap-4 border-b border-border-subtle py-1.5 text-small">
+                  <div key={does} className="flex flex-wrap items-center justify-between gap-x-4 border-b border-border-subtle py-1.5 text-small">
                     <dt>{does}</dt>
-                    <dd className="flex shrink-0 items-center gap-1">
+                    <dd className="flex flex-wrap items-center gap-1">
                       {keys.map((key, index) => (
                         <Fragment key={key}>
                           {index > 0 && <span className={join ? "text-caption text-text-secondary" : "sr-only"}>{join ?? "plus"}</span>}

@@ -138,7 +138,7 @@ export function Toolbar({ noun, search, filters, active = [], onClearFilters, so
                 <Dialog.Title className="font-semibold">Filter {noun}</Dialog.Title>
                 {sort && <FilterField label="Sort" className="md:hidden">{sortSelect("w-full")}</FilterField>}
                 {filters}
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   {onClearFilters && (
                     <Button type="button" variant="ghost" disabled={active.length === 0} onClick={onClearFilters}>
                       Clear filters

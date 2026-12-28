@@ -26,7 +26,7 @@ export function LeaveDialog() {
         stacked
         busy={saving}
         // Not autoFocus: that comes before the dialog has noted where focus was.
-        onOpenAutoFocus={(event) => { event.preventDefault(); saveButton.current?.focus(); }}
+        firstFocus={saveButton}
         title="Save your changes?"
         description={`Not saved yet: ${question.forms.map(({ label }) => label).join(", ")}.`}
       >

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import type { useIdeas } from "../../hooks/useIdeas";
+import { useStillOpen } from "../../hooks/useStillOpen";
 import { dropEntry, keepEntry, keptEntries } from "../../lib/keptEntry";
 import { UnsavedForm } from "../../lib/unsavedText";
 import { useAppStore } from "../../store/appStore";
@@ -11,28 +12,31 @@ import { Select, Textarea } from "../ui/input";
 import { EMPTY_IDEA, ideaTextProblem } from "./ideaEdit";
 import { StageOptions } from "./StageOptions";
 
-/** Writes down a new idea. */
-export function IdeaCaptureDialog({ isOpen, onClose, onCreate, onCreated, onCloseAutoFocus }: {
-  isOpen: boolean;
+interface CaptureProps {
   onClose: () => void;
   onCreate: ReturnType<typeof useIdeas>["createIdea"];
   onCreated: (idea: Idea) => void;
   onCloseAutoFocus: (event: Event) => void;
-}) {
+}
+
+/** Writes down a new idea. */
+export function IdeaCaptureDialog({ isOpen, ...props }: CaptureProps & { isOpen: boolean }) {
+  return isOpen && <Capture {...props} />;
+}
+
+function Capture({ onClose, onCreate, onCreated, onCloseAutoFocus }: CaptureProps) {
   const userId = useAppStore((state) => state.user?.id);
-  const [idea, setIdea] = useState(EMPTY_IDEA);
+  const [kept] = useState(() => keptEntries(userId, "idea", EMPTY_IDEA)[0]);
+  const [idea, setIdea] = useState(kept?.entry ?? EMPTY_IDEA);
   const [saving, setSaving] = useState(false);
+  const open = useStillOpen();
   const title = idea.title.trim();
   const titleProblem = title ? ideaTextProblem("title", idea.title) : undefined;
   const descriptionProblem = ideaTextProblem("description", idea.description);
   const incomplete = !title || Boolean(titleProblem ?? descriptionProblem);
 
-  useEffect(() => {
-    const [kept] = isOpen ? keptEntries(userId, "idea", EMPTY_IDEA) : [];
-    if (!kept) return;
-    dropEntry(kept);
-    setIdea(kept.entry);
-  }, [isOpen, userId]);
+  // From here on the form holds it.
+  useEffect(() => { if (kept) dropEntry(kept); }, [kept]);
 
   /** False while the idea is still only in the form. */
   const create = async () => {
@@ -40,17 +44,13 @@ export function IdeaCaptureDialog({ isOpen, onClose, onCreate, onCreated, onClos
     setSaving(true);
     const created = await onCreate(idea).finally(() => setSaving(false));
     if (!created) return false;
-    setIdea(EMPTY_IDEA);
-    onCreated(created);
+    if (open.current) onCreated(created);
     return true;
   };
   return (
     <FormDialog
-      isOpen={isOpen}
-      onClose={() => {
-        setIdea(EMPTY_IDEA);
-        onClose();
-      }}
+      isOpen
+      onClose={onClose}
       onCloseAutoFocus={onCloseAutoFocus}
       title="New idea"
       submitText="Create idea"

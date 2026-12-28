@@ -210,7 +210,8 @@ export function MarkdownEditor({ onClose, beside, cursorInText, offline, menu, n
 
   const readReceipt = reader.receipt;
   return (
-    <div className="flex h-full min-h-0 flex-col bg-bg-surface" onKeyDown={handleEditorKeyDown}>
+    // Scrolls only when the text would be left with less room than it can be written in.
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-bg-surface" onKeyDown={handleEditorKeyDown}>
       <EditorToolbar
         record={title || "Untitled"}
         applyFormatting={applyFormatting}

@@ -176,6 +176,17 @@ describe("signing out", () => {
       expect(database.row("ideas", "i")!.evidence_annotations).toEqual({ p: { rationale: "One" }, q: { rationale: "Two" } });
     });
 
+    it("adds to an idea that the list lacks, and keeps what it has", async () => {
+      const annotations = { a: { rationale: "First" }, b: { rationale: "Second" } };
+      Object.assign(database.tables.ideas![0]!, { linked_paper_ids: ["a", "b"], linked_note_ids: [], evidence_annotations: annotations });
+      keepEntry("user-1", "evidence", evidence("Third", { typedOver: { id: "i", annotations } }));
+      leave();
+      expect(await screen.findByRole("alertdialog")).toHaveTextContent("evidence for an older idea");
+      await press("Save and sign out");
+      await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+      expect(database.row("ideas", "i")).toMatchObject({ linked_paper_ids: ["a", "b", "p"], evidence_annotations: { ...annotations, p: { rationale: "Third" } } });
+    });
+
     it("does not put evidence for an idea without a name into the idea chosen before it", async () => {
       keepEntry("user-1", "evidence", evidence("For another idea", { newTitle: "" }));
       useAppStore.setState({ ideas: database.tables.ideas as never });

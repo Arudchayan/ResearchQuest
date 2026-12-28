@@ -105,7 +105,7 @@ export default function EditorContent({
   );
 
   return (
-    <div className={`flex min-h-0 flex-1 overflow-hidden ${viewMode === "split" ? "flex-col lg:flex-row" : "flex-col"}`}>
+    <div className={`flex min-h-[min(12rem,60dvh)] flex-1 overflow-hidden ${viewMode === "split" ? "flex-col lg:flex-row" : "flex-col"}`}>
       <div className={`note-editor flex min-h-0 flex-col ${viewMode === "split" ? "flex-1 lg:basis-3/5" : "w-full flex-1"} ${viewMode === "preview" ? "hidden" : ""}`}>
         <div className="peer min-h-0 flex-1 overflow-auto">
           <CodeMirror

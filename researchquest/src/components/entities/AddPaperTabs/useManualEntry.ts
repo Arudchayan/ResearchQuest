@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { useStillOpen } from "../../../hooks/useStillOpen";
 import { dropEntry, keepEntry, keptEntries } from "../../../lib/keptEntry";
 import { useUnsavedForm } from "../../../lib/unsavedText";
 import { useAppStore } from "../../../store/appStore";
@@ -22,6 +23,7 @@ export function useManualEntry({ initial, onAdd, onAdded }: {
   const [typed, setTyped] = useState(kept !== undefined);
   const [errors, setErrors] = useState<ManualErrors>({});
   const [saving, setSaving] = useState(false);
+  const open = useStillOpen();
   // A likely duplicate of the form as submitted; editing a field drops it.
   const [match, setMatch] = useState<Paper | null>(null);
   // From here on the form holds it.
@@ -48,6 +50,7 @@ export function useManualEntry({ initial, onAdd, onAdded }: {
     try {
       const created = await onAdd(paper);
       if (!created) return false;
+      if (!open.current) return true;
       setDraft(EMPTY_PAPER);
       setTyped(false);
       release();

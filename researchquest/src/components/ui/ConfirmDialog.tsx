@@ -60,10 +60,7 @@ export function ConfirmDialog({
         title={title}
         description={message}
         busy={isLoading}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          (variant === "info" ? confirmButtonRef : cancelButtonRef).current?.focus();
-        }}
+        firstFocus={variant === "info" ? confirmButtonRef : cancelButtonRef}
         onCloseAutoFocus={(event) => {
           if (recoveryRef.current) {
             event.preventDefault();

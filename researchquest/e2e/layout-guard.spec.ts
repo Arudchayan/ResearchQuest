@@ -198,13 +198,41 @@ test("dialogs can be read and used at 320 × 568 with 200% text", async ({ page,
     await fits(what);
   }
 
-  // The form for one idea, and the question on leaving it.
+  // The form for one idea, and the question on leaving it, which starts at its first word.
   await dialog.getByRole("option").first().click();
   await dialog.getByRole("textbox", { name: "Reason" }).fill("Typed and not saved.");
   await fits("evidence form");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("alertdialog", { name: "Save your changes?" })).toBeVisible();
   await fits("leave question", "[role=alertdialog]");
+  expect(await page.getByText("Not saved yet:").evaluate((message) => message.parentElement!.scrollTop)).toBe(0);
+});
+
+test("a note can be written and a backup made at 320 × 568 with 200% text", async ({ page, context }) => {
+  await enableDemoMode(context);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await gotoDemoView(page, "/notes/note-0001");
+  await enlarge(page, 200);
+  const text = page.locator(".cm-content");
+  await text.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Still room to write");
+  // All but the space between two lines.
+  await expect(text.getByText("Still room to write")).toBeInViewport({ ratio: 0.9 });
+  expect((await page.locator(".cm-scroller").boundingBox())!.height).toBeGreaterThan(200);
+
+  await page.keyboard.press("Control+Shift+R");
+  const picker = page.getByRole("dialog", { name: "Insert Citation" });
+  await expect(picker.getByRole("combobox")).toBeInViewport({ ratio: 1 });
+  await expect(picker.getByRole("option").first()).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: /account/i }).click();
+  await page.getByRole("menuitem", { name: /Data and backup/ }).click();
+  const download = page.getByRole("button", { name: /Download Backup/ });
+  await download.scrollIntoViewIfNeeded();
+  await expect(download).toBeInViewport({ ratio: 1 });
 });
 
 test.describe("forced colours", () => {

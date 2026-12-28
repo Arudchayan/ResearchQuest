@@ -64,7 +64,7 @@ export function SaveAndAddAnother({ savedTitle, disabled, onClick }: {
       <p role="status" className="text-small text-text-secondary empty:sr-only">
         {savedTitle && `Saved “${savedTitle}”. Add the next task.`}
       </p>
-      <Button type="button" variant="outline" className="w-full" disabled={disabled} onClick={onClick}>
+      <Button type="button" variant="outline" className="w-full whitespace-normal" disabled={disabled} onClick={onClick}>
         Save and add another
       </Button>
     </>

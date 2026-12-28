@@ -23,6 +23,8 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 interface Unsaved { label: string; save: () => Promise<unknown> }
 
 const named = (kind: string, title: string) => `${kind} “${title.trim() || "Untitled"}”`;
+/** The list holds only the most recent ideas, so it can lack the one this is for. */
+const evidenceFor = (title: string | undefined) => (title === undefined ? "evidence for an older idea" : named("evidence for", title));
 
 /**
  * Everything this account typed on this device that is not stored. An edit that
@@ -91,7 +93,7 @@ function useUnsaved(userId: string) {
         },
       })),
       ...keptEntries(userId, "evidence", EMPTY_EVIDENCE).map(({ key, entry: evidence }) => ({
-        label: named("evidence for", evidence.newTitle ?? useAppStore.getState().ideas.find(({ id }) => id === evidence.ideaId)?.title ?? ""),
+        label: evidenceFor(evidence.newTitle ?? useAppStore.getState().ideas.find(({ id }) => id === evidence.ideaId)?.title),
         save: async () => {
           const stored = await storeEvidence(evidence, { createIdea, updateIdea });
           if (!stored) return;

@@ -3,6 +3,7 @@ import { toast } from "sonner";
 
 import { createdToastId } from "../../hooks/useEntityCrud";
 import { useIdeas } from "../../hooks/useIdeas";
+import { useStillOpen } from "../../hooks/useStillOpen";
 import { onAccountChange } from "../../lib/accountState";
 import { evidenceOn } from "../../lib/ideaEvidence";
 import { EVIDENCE_LIMITS } from "../../lib/ideaLimits";
@@ -53,6 +54,7 @@ export function useEvidenceEntry(request: EvidenceRequest, onSaved: () => void) 
   const [saving, setSaving] = useState(false);
   /** An idea added from here without all of its evidence. */
   const added = useRef<string | null>(null);
+  const open = useStillOpen();
 
   const idea = newTitle === null ? ideas.find(({ id }) => id === ideaId) : undefined;
   const { recorded, stance, texts } = fieldsFor(idea, { ...start, source }, typed, judged);
@@ -88,7 +90,7 @@ export function useEvidenceEntry(request: EvidenceRequest, onSaved: () => void) 
       return false;
     }
     lastIdeaId = id;
-    onSaved();
+    if (open.current) onSaved();
     // On the idea's own page the evidence is on screen already.
     const isNews = request.ideaId ? request.ideaId !== id : !recorded || added.current === id;
     if (isNews && !isHeldBack("ideas", id)) {

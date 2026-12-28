@@ -515,7 +515,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
   const panelError = error ? <ErrorFallback error={error} resetError={() => setError(null)} title="Data management needs attention" showHomeButton={false} /> : null;
   return <><Dialog.Root open={open} modal={!showClearConfirm && !showAccountConfirm} onOpenChange={(isOpen) => { if (!isOpen && !showClearConfirm && !showAccountConfirm) { cancelInspection(); onClose(); } }}><Dialog.Portal>
     <Dialog.Overlay className="fixed inset-0 z-tooltip bg-overlay animate-in fade-in duration-fast" />
-    <Dialog.Content ref={dialogContentRef} onInteractOutside={(event) => { if (showClearConfirm || showAccountConfirm) event.preventDefault(); }} onCloseAutoFocus={(event) => { if (!dialogContentRef.current) onCloseAutoFocus?.(event); }} className="fixed left-1/2 top-1/2 z-tooltip flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-surface border border-border-subtle bg-bg-surface shadow-lg outline-none animate-in zoom-in-95 duration-fast">
+    <Dialog.Content ref={dialogContentRef} onInteractOutside={(event) => { if (showClearConfirm || showAccountConfirm) event.preventDefault(); }} onCloseAutoFocus={(event) => { if (!dialogContentRef.current) onCloseAutoFocus?.(event); }} className="fixed left-1/2 top-1/2 z-tooltip flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-x-hidden overflow-y-auto rounded-surface border border-border-subtle bg-bg-surface shadow-lg outline-none animate-in zoom-in-95 duration-fast">
       <header className="flex items-start gap-2 px-4 pt-4 sm:px-6">
         <div className="min-w-0 flex-1">
           <Dialog.Title className="text-title font-semibold text-text-primary">Data Management</Dialog.Title>
@@ -528,7 +528,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
         event.currentTarget.value = "";
         if (file) void inspectBackup(file, activeTab === "import");
       }} className="sr-only" aria-label={activeTab === "health" ? "Backup file to check" : "Select a ResearchQuest JSON backup"} />
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-[min(20rem,70dvh)] flex-1 flex-col">
         <TabList group="data" label="Data management actions" value={activeTab} onChange={(value) => { cancelInspection(); setActiveTab(value); }} tabs={TABS} className="px-4 pt-1 sm:px-6" />
         <div className={activeTab === "export" && !panelError ? "flex min-h-0 flex-1 flex-col" : "min-h-0 overflow-y-auto p-4 sm:p-6"}>{panelError || <>
           {isInspecting && <div className="mb-3 flex flex-wrap items-center gap-2">

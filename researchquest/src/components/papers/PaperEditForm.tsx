@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import type { usePapers } from "../../hooks/usePapers";
+import { useStillOpen } from "../../hooks/useStillOpen";
 import { isHeldBack } from "../../lib/rowSaves";
 import { askBeforeLeaving, useUnsavedForm } from "../../lib/unsavedText";
 import type { Paper } from "../../types/database";
@@ -30,12 +31,7 @@ export function PaperEditForm({ paper, onUpdate, onDone }: {
 
   const dirty = (Object.keys(saved) as (keyof PaperDraft)[]).some((field) => draft[field] !== saved[field]);
 
-  // A late answer must not close a form that was cancelled and opened again.
-  const open = useRef(true);
-  useEffect(() => {
-    open.current = true;
-    return () => { open.current = false; };
-  }, []);
+  const open = useStillOpen();
 
   const bind = (field: keyof PaperDraft) => ({
     value: draft[field],

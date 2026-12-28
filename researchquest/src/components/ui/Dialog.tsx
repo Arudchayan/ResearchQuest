@@ -36,6 +36,8 @@ export interface DialogContentProps
   stacked?: boolean | undefined;
   /** Work is in flight, so the dialog cannot be closed. */
   busy?: boolean | undefined;
+  /** Gets the focus first, instead of the first field or control. */
+  firstFocus?: React.RefObject<HTMLElement | null> | undefined;
 }
 
 const FIELD = ":is(input:not([type=hidden],[type=checkbox],[type=radio]),textarea,select):not(:disabled)";
@@ -46,13 +48,14 @@ const CONTROL = ":is(button,input,a[href],[tabindex]):not(:disabled,[tabindex='-
  * starts with the description. End the body with <DialogActions>. It stays inside the visual viewport, so a
  * phone keyboard never covers the actions. It opens with focus on its first
  * field, or its first control when it has none, and hands focus back to whatever
- * opened it. If that is gone by then, prevent `onCloseAutoFocus` and call
+ * opened it. When that control is further down than the window shows, the window
+ * itself has the focus, so that it is read from the top. If that is gone by then, prevent `onCloseAutoFocus` and call
  * focusRecord().
  */
 export const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ title, description, size = "sm", stacked, busy, className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }, forwarded) => {
+>(({ title, description, size = "sm", stacked, busy, firstFocus, className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }, forwarded) => {
   const layer = stacked ? "z-modal-stacked" : "z-modal";
   const [node, setNode] = React.useState<HTMLDivElement | null>(null);
   React.useImperativeHandle(forwarded, () => node as HTMLDivElement, [node]);
@@ -95,10 +98,11 @@ export const DialogContent = React.forwardRef<
           onOpenAutoFocus?.(event);
           if (event.defaultPrevented) return;
           // The close button comes first in the window, and is the last thing anyone opened it for.
-          const first = body.current?.querySelector<HTMLElement>(FIELD) ?? body.current?.querySelector<HTMLElement>(CONTROL);
+          const first = firstFocus?.current ?? body.current?.querySelector<HTMLElement>(FIELD) ?? body.current?.querySelector<HTMLElement>(CONTROL);
           if (!first) return;
           event.preventDefault();
-          first.focus();
+          const below = first.getBoundingClientRect().bottom > (body.current?.getBoundingClientRect().bottom ?? 0);
+          (below ? node : first)?.focus({ preventScroll: true });
         }}
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event);

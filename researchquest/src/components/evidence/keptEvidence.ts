@@ -63,11 +63,13 @@ export function fieldsFor(idea: EvidenceFields | undefined, { source, place, quo
   return { recorded, stance, texts };
 }
 
-/** Only what was typed: without the recorded text it was typed over, as far as that still comes first. */
+/** Only what was typed: without the recorded text, where the typed text stands apart from it. */
 function own(key: EvidenceText, recorded: string | undefined, text: string): string {
   if (!recorded || !text.startsWith(recorded)) return text;
   const rest = text.slice(recorded.length);
-  return rest.startsWith(SEPARATOR[key]) ? rest.slice(SEPARATOR[key].length) : rest.trimStart();
+  if (!rest.trim()) return "";
+  // "p. 42" typed over "p. 4" is all new.
+  return rest.startsWith(SEPARATOR[key]) ? rest.slice(SEPARATOR[key].length) : text;
 }
 
 /**
