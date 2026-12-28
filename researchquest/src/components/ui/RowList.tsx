@@ -37,6 +37,8 @@ export interface RowListProps<T> {
   heading?: ((item: T, index: number) => React.ReactNode) | undefined;
   /** "wide" for idea stages, "none" for a list whose rows never have a margin. */
   margins?: RowMargins | undefined;
+  /** How many rows the view shows in all its lists, when it has several: the columns of a board. */
+  total?: number | undefined;
   className?: string | undefined;
 }
 
@@ -45,7 +47,7 @@ export interface RowListProps<T> {
  * Enter opens. Long lists render only what is on screen, measured against the
  * nearest ScrollPane, so never give a list its own height or overflow.
  */
-export function RowList<T>({ label, items, getKey, children, selectedKey, heading, margins = "default", className }: RowListProps<T>) {
+export function RowList<T>({ label, items, getKey, children, selectedKey, heading, margins = "default", total = items.length, className }: RowListProps<T>) {
   const listRef = React.useRef<HTMLUListElement>(null);
   const [activeKey, setActiveKey] = React.useState<string | null>(null);
   const lastIndex = React.useRef(0);
@@ -58,7 +60,7 @@ export function RowList<T>({ label, items, getKey, children, selectedKey, headin
   if (active < 0) active = Math.min(lastIndex.current, items.length - 1);
   React.useEffect(() => { if (active >= 0) lastIndex.current = active; });
 
-  const virtual = items.length > VIRTUAL_FROM;
+  const virtual = total > VIRTUAL_FROM;
   const [scrollMargin, setScrollMargin] = React.useState(0);
   const virtualizer = useVirtualizer({
     count: items.length,

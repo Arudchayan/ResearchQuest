@@ -54,7 +54,7 @@ export function IdeaBoard({ ideas, stages, onMove, canMove, children }: {
           </h2>
           <ScrollPane className="[&_.gutter]:px-3">
             {column.length > 0 ? (
-              <RowList label={stage} items={column} getKey={(idea) => idea.id}>
+              <RowList label={stage} items={column} total={ideas.length} getKey={(idea) => idea.id}>
                 {(idea) => (
                   <div
                     draggable={canMove}
