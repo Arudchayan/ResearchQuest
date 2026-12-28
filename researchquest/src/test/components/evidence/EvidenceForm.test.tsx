@@ -16,6 +16,7 @@ import { leaveQuestion, answerLeaving } from "../../../lib/unsavedText";
 import { isHeldBack, openClash } from "../../../lib/rowSaves";
 import { storedKeys } from "../../../utils/storageKeys";
 import { useAppStore } from "../../../store/appStore";
+import { useLibraryPagingStore } from "../../../store/libraryPagingStore";
 import type { Idea, Note, Paper } from "../../../types/database";
 
 vi.mock("../../../lib/supabase", async () => ({
@@ -361,6 +362,25 @@ describe("the evidence form", () => {
       .toEqual([{ ...change, annotation: { ...recorded, rationale: "Old, and better still" } }]);
   });
 
+  it("names an idea that is no longer loaded as an older one, and stores the text there", async () => {
+    const idea = ideaCalled(PASSAGES)!;
+    const first = open({ source: paper, ideaId: idea.id });
+    await first.user.type(reason(first.form), "Because");
+    act(() => leaveAccount());
+    cleanup();
+    act(() => useAppStore.setState({ ideas: useAppStore.getState().ideas.filter(({ id }) => id !== idea.id) }));
+
+    const { user, form, onClose } = open({ source: paper });
+    expect(within(form).getByText("An older idea that is not loaded")).toBeVisible();
+    await user.clear(reason(form));
+    await user.type(reason(form), "Because");
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const { data } = await demoSupabase.from("ideas").select("*").eq("id", idea.id).single();
+    expect((data as unknown as Idea).evidence_annotations?.[paper.id]).toEqual({ rationale: "Because" });
+    expect(toast.success).toHaveBeenCalledWith("Used as evidence in an older idea", expect.anything());
+  });
+
   it("has the selected passage again too, and each entry of its own", async () => {
     const id = ideaCalled(PASSAGES)!.id;
     const typed = [[paper, "First"], [{ kind: "paper", id: "paper-0010" }, "Second"]] as const;
@@ -440,4 +460,12 @@ describe("where a source is used", () => {
     await waitFor(() => expect(uses.getAllByRole("listitem")).toHaveLength(2));
     expect(ideaCalled(CITATIONS)!.evidence_annotations!["paper-0009"]).toEqual(before);
   });
+});
+
+it("says that older ideas are left out of the count while some are not loaded", () => {
+  const hint = "Older ideas that are not loaded are left out.";
+  render(<EvidenceUses source={paper} ask={vi.fn()} />);
+  expect(screen.queryByText(hint)).toBeNull();
+  act(() => useLibraryPagingStore.getState().setPage("ideas", { loadOlder: vi.fn(), loading: false, done: false, error: null }));
+  expect(screen.getByText(hint)).toBeVisible();
 });

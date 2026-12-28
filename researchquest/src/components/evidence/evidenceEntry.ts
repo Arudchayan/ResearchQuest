@@ -26,6 +26,12 @@ const TEXTS = Object.keys(EVIDENCE_LIMITS) as EvidenceText[];
 /** Reading for one idea means using many sources in it, so the next form starts from it. */
 let lastIdeaId: string | null = null;
 onAccountChange(() => { lastIdeaId = null; });
+/** An idea by name, mid-sentence. */
+const titleOf = (id: string, newTitle: string | null) => {
+  const title = useAppStore.getState().ideas.find((idea) => idea.id === id)?.title ?? newTitle;
+  return title ? `“${title}”` : "an older idea";
+};
+
 const lastIdea = (ideas: Idea[]) => ideas.find((idea) => idea.id === lastIdeaId && !idea.archived_at)?.id;
 
 /** The form as it opens: what was asked for, or what an ended session left in it. */
@@ -60,7 +66,7 @@ export function useEvidenceEntry(request: EvidenceRequest, onSaved: () => void) 
   const kept = idea || newTitle !== null ? undefined : keptJudgement(start, ideaId, source);
   const { recorded, stance, texts } = fieldsFor(idea, { ...start, source }, typed, judged, kept?.annotation);
   const over = (key: EvidenceText) => texts[key].trim().length - EVIDENCE_LIMITS[key];
-  const complete = Boolean(source && (idea ?? newTitle?.trim())) && TEXTS.every((key) => over(key) <= 0);
+  const complete = Boolean(source && (idea ?? kept ?? newTitle?.trim())) && TEXTS.every((key) => over(key) <= 0);
 
   const changeFor = ({ kind, id }: SourceRef): IdeaEvidenceChange => {
     const annotation = { ...texts, stance: stance === "unjudged" ? undefined : stance };
@@ -82,10 +88,10 @@ export function useEvidenceEntry(request: EvidenceRequest, onSaved: () => void) 
     setSaving(false);
     if (!stored) return false;
     const id = stored.ideaId;
-    const title = useAppStore.getState().ideas.find((option) => option.id === id)?.title ?? newTitle ?? "";
+    const title = titleOf(id, newTitle);
     if (!stored.whole) {
       // The idea exists without all of it, so the form stays and the next try adds the rest.
-      toast.error(`“${title}” was added, but not all of the evidence was stored. Save it again.`, { id: createdToastId(id) });
+      toast.error(`${title} was added, but not all of the evidence was stored. Save it again.`, { id: createdToastId(id) });
       added.current = id;
       setNewTitle(null);
       setIdeaId(id);
@@ -96,7 +102,7 @@ export function useEvidenceEntry(request: EvidenceRequest, onSaved: () => void) 
     // On the idea's own page the evidence is on screen already.
     const isNews = request.ideaId ? request.ideaId !== id : !recorded || added.current === id;
     if (isNews && !isHeldBack("ideas", id)) {
-      toast.success(`Used as evidence in “${title}”`, {
+      toast.success(`Used as evidence in ${title}`, {
         id: createdToastId(id),
         action: { label: "Open idea", onClick: () => navigateToView("ideas", pathForView("ideas", id)) },
       });
@@ -128,7 +134,10 @@ export function useEvidenceEntry(request: EvidenceRequest, onSaved: () => void) 
   };
 
   return {
-    ideas, idea, chooseIdea, startIdea, newTitle, setNewTitle, source, chooseSource, recorded, stance, setStance, saving, complete, save,
+    ideas, idea, chooseIdea, startIdea,
+    /** Meant for an idea that is not loaded, so its title is not known here. */
+    older: kept !== undefined,
+    newTitle, setNewTitle, source, chooseSource, recorded, stance, setStance, saving, complete, save,
     /** Something was typed that is stored nowhere. */
     dirty: Boolean(newTitle?.trim() || Object.values(typed).some((text) => text.trim())),
     putAway: () => keepEntry(userId, "evidence", held()),

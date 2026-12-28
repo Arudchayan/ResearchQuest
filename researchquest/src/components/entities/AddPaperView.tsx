@@ -5,6 +5,7 @@ import { useAppStore } from "../../store/appStore";
 import { Button } from "../ui/button";
 import { TabList, TabPanel } from "../ui/Tabs";
 import { navigateToView } from "../../lib/softNavigation";
+import { askBeforeLeaving } from "../../lib/unsavedText";
 import type { CrossrefPaper, Paper, PaperDraft } from "../../types/database";
 import type { CreatePapersOptions, PaperSearchOptions, PaperSearchPage } from "../../hooks/usePapers";
 import { isValidUrl } from "../../utils/security";
@@ -30,7 +31,8 @@ interface AddPaperViewProps {
     papersData: PaperDraft[],
     options?: CreatePapersOptions,
   ) => Promise<Paper[]>;
-  onExistingPaper?: (paper: Paper) => void;
+  /** A paper is about to be opened, so this form is no longer needed. */
+  onOpenPaper?: (paper: Paper) => void;
   searchByDOI: (doi: string, signal?: AbortSignal) => Promise<CrossrefPaper | null>;
   searchByQuery: (
     query: string,
@@ -55,7 +57,7 @@ const TAB_DESCRIPTIONS: Record<AddPaperTab, string> = {
   manual: "For a paper that has no DOI and is not in Crossref. Only the title is needed.",
 };
 
-export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, searchByQuery, shareDraft }: AddPaperViewProps) {
+export function AddPaperView({ onAdd, onAddBatch, onOpenPaper, searchByDOI, searchByQuery, shareDraft }: AddPaperViewProps) {
   const [activeTab, setActiveTab] = useState<AddPaperTab>(shareDraft && !shareDraft.doi ? "manual" : "doi");
   const [successMessage, setSuccessMessage] = useState("");
   const [isAdding, setIsAdding] = useState(false);
@@ -138,23 +140,20 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
     setSelectedResult,
   ]);
 
+  // Another tab can hold a paper typed by hand: "Keep editing" keeps it, and this form with it.
+  const openPaper = useCallback((paper: Paper) => {
+    askBeforeLeaving(() => {
+      onOpenPaper?.(paper);
+      setSelectedPaper(paper);
+      navigateToView("papers", `/papers/${paper.id}`);
+    });
+  }, [onOpenPaper, setSelectedPaper]);
+
   const showSuccess = useCallback((msg: string, paper?: Paper | null) => {
     setSuccessMessage(msg);
-    if (paper) {
-      setSelectedPaper(paper);
-      navigateToView("papers", `/papers/${paper.id}`);
-    }
+    if (paper) openPaper(paper);
     setTimeout(() => setSuccessMessage(""), 4000);
-  }, [setSelectedPaper]);
-
-  const openExistingPaper = useCallback(
-    (paper: Paper) => {
-      setSelectedPaper(paper);
-      navigateToView("papers", `/papers/${paper.id}`);
-      onExistingPaper?.(paper);
-    },
-    [onExistingPaper, setSelectedPaper],
-  );
+  }, [openPaper]);
 
   const manual = useManualEntry({
     initial: { title: shareDraft?.title ?? "", url: shareDraft?.url ?? "" },
@@ -281,7 +280,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
             className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-control border border-border-subtle bg-bg-elevated p-3 text-small text-text-primary"
           >
             <p>{PAPER_DOI_ALREADY_IN_LIBRARY}</p>
-            <Button type="button" variant="outline" size="sm" onClick={() => openExistingPaper(duplicatePaper)}>
+            <Button type="button" variant="outline" size="sm" onClick={() => openPaper(duplicatePaper)}>
               Open existing paper
             </Button>
           </div>
@@ -379,7 +378,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
         )}
         {activeTab === "manual" && (
           <TabPanel group="add-paper" value="manual">
-            <ManualEntryTab entry={manual} onOpenExisting={openExistingPaper} />
+            <ManualEntryTab entry={manual} onOpenExisting={openPaper} />
           </TabPanel>
         )}
       </div>

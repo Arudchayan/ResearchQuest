@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   annotationProblem, applyEvidenceChange, evidenceBySide, evidenceOf, evidenceOn, evidenceSummary, evidenceTally,
-  lostEvidence, notesAbout, usesOf,
+  judgedOver, lostEvidence, notesAbout, usesOf,
 } from "../../lib/ideaEvidence";
-import type { Idea, Note } from "../../types/database";
+import { mergeFields } from "../../lib/rowMerge";
+import type { Idea, IdeaEvidenceChange, Note } from "../../types/database";
 
 const idea = (fields: Partial<Idea> = {}): Idea => ({
   id: "i", user_id: "u", title: "Idea", stage: "Seed", created_at: "2026-01-01", updated_at: "2026-01-01", ...fields,
@@ -115,5 +116,31 @@ describe("what a database without place and quotation lost", () => {
   it("is nothing once it is stored, or when the source itself is gone", () => {
     expect(lostEvidence(asStored({ stance: "supports", locator: "p. 4", quote: "Q" }), structuredClone(sent) as never)).toBeNull();
     expect(lostEvidence({ linked_paper_ids: ["q"], evidence_annotations: { q: { rationale: "Why" } } }, structuredClone(sent) as never)).toBeNull();
+  });
+});
+
+describe("a judgement written while its idea was not on screen", () => {
+  const read = { linked_note_ids: ["a", "b"], evidence_annotations: { a: { rationale: "Recorded" }, b: { rationale: "Other" } } };
+  const change: IdeaEvidenceChange = { annotate: "a", annotation: { rationale: "Mine" } };
+  /** Saved over what another device stored after `read`. */
+  const saved = (stored: object, seen?: object) => mergeFields(
+    { ...applyEvidenceChange(read, change) }, [{ evidence_annotations: judgedOver(read, change, seen) }], { evidence_annotations: stored },
+  );
+
+  it("asks before it replaces one its writer had not seen, and not when they had", () => {
+    expect(saved(read.evidence_annotations).conflicts).toEqual(["evidence_annotations"]);
+    expect(saved(read.evidence_annotations, { evidence_annotations: { a: { rationale: "Recorded" } } })).toEqual({
+      conflicts: [], fields: { evidence_annotations: { a: { rationale: "Mine" }, b: { rationale: "Other" } } },
+    });
+  });
+
+  it("leaves what another device does to other sources alone, and does not ask about it", () => {
+    const seen = { evidence_annotations: { a: { rationale: "Recorded" }, b: { rationale: "Older still" } } };
+    expect(saved({ a: { rationale: "Recorded" }, b: { rationale: "Changed elsewhere" } }, seen)).toEqual({
+      conflicts: [], fields: { evidence_annotations: { a: { rationale: "Mine" }, b: { rationale: "Changed elsewhere" } } },
+    });
+    expect(saved({ a: { rationale: "Recorded" } }, seen)).toEqual({
+      conflicts: [], fields: { evidence_annotations: { a: { rationale: "Mine" } } },
+    });
   });
 });

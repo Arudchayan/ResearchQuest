@@ -351,6 +351,49 @@ describe("a paper added by hand", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  /** Types a paper by hand, and then looks up another that is added, or found to be in the library. */
+  const leaveTyped = async (user: ReturnType<typeof userEvent.setup>) => {
+    crud.searchPaperByDOI.mockResolvedValue({ title: "Added", authors: [], doi: "10.1000/typed" });
+    crud.createPaper.mockImplementation(() => Promise.resolve(store()));
+    render(<><PapersView /><LeaveDialog /></>);
+    await fill(user, "Typed by hand");
+    await user.click(screen.getByRole("tab", { name: "DOI or link" }));
+    await user.type(screen.getByRole("textbox", { name: "DOI or arXiv link" }), "10.1000/typed{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Add to library" }));
+  };
+  const question = async () => expect(await screen.findByRole("alertdialog")).toHaveTextContent("Not saved yet: new paper “Typed by hand”.");
+  const keepEditing = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: "Keep editing" }));
+    await user.click(await screen.findByRole("tab", { name: "By hand" }));
+    expect(screen.getByRole("textbox", { name: /^Title/ })).toHaveValue("Typed by hand");
+    expect(useAppStore.getState().selectedPaper).toBeNull();
+  };
+
+  it("stays when another is added in its place and the user keeps editing", async () => {
+    const user = userEvent.setup();
+    await leaveTyped(user);
+    await question();
+    await keepEditing(user);
+  });
+
+  it("stays when another is found in the library and the user keeps editing", async () => {
+    useAppStore.setState({ papers: [paper("9", "Added", { doi: "10.1000/typed" }), ...library] });
+    const user = userEvent.setup();
+    await leaveTyped(user);
+    await user.click(await screen.findByRole("button", { name: "Open existing paper" }));
+    await question();
+    await keepEditing(user);
+  });
+
+  it("makes room for the one that was added once the user gives it up", async () => {
+    const user = userEvent.setup();
+    await leaveTyped(user);
+    await question();
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(useAppStore.getState().selectedPaper?.id).toBe("9"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("leaves the next form alone when it was given up before it was stored", async () => {
     let answer: (() => void) | undefined;
     crud.createPaper.mockImplementation(() => new Promise((resolve) => { answer = () => resolve(store()); }));

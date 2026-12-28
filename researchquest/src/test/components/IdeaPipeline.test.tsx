@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { useIdeaTaskPromotion } from "../../hooks/useIdeaTaskPromotion";
+import { answerLeaving, leaveQuestion, UnsavedForm } from "../../lib/unsavedText";
 import type { Idea, Task } from "../../types/database";
 
 const {
@@ -255,6 +256,16 @@ describe("a task from an idea", () => {
     expect(window.location.pathname).toBe("/tasks/task-1");
     expect(createTaskMock).not.toHaveBeenCalled();
     expect(updateIdeaMock).not.toHaveBeenCalled();
+  });
+
+  it("asks about unsaved text before it leaves the idea for its task", () => {
+    setStore({ ...defaultStore, tasks: [{ ...mockTask, source_idea_id: seedIdea.id }] });
+    render(<><Promote /><UnsavedForm form={{ label: "idea", save: () => Promise.resolve() }} /></>);
+    fireEvent.click(screen.getByRole("button", { name: "Open task" }));
+    expect(leaveQuestion()?.forms.map(({ label }) => label)).toEqual(["idea"]);
+    expect(setSelectedIdeaMock).not.toHaveBeenCalled();
+    act(() => answerLeaving(true));
+    expect(setSelectedIdeaMock).toHaveBeenCalledWith(null);
   });
 
   it("does not create an unlinked task or advance the idea when the schema is unavailable", async () => {

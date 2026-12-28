@@ -299,13 +299,10 @@ export function PapersView() {
             onAdd={async (data) => {
               const before = closings.current;
               const paper = await crud.createPaper(data);
-              if (!paper || closings.current !== before) return null;
-              landedOn.current = paper.id;
-              changeAdding(false);
-              return paper;
+              return closings.current === before ? paper : null;
             }}
             onAddBatch={crud.createPapers}
-            onExistingPaper={(paper) => {
+            onOpenPaper={(paper) => {
               landedOn.current = paper.id;
               changeAdding(false);
             }}

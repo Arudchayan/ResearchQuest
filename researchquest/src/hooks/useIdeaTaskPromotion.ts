@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { navigateToView } from "../lib/softNavigation";
 import { isDemoMode, supabase } from "../lib/supabase";
+import { askBeforeLeaving } from "../lib/unsavedText";
 import { useAppStore } from "../store/appStore";
 import type { Idea, IdeaStage, Task } from "../types/database";
 import { createdToastId } from "./useEntityCrud";
@@ -10,10 +11,12 @@ type CreateTask = (fields: Partial<Task>) => Promise<Task | null>;
 type UpdateIdea = (id: string, updates: Partial<Idea>, oldStage: IdeaStage) => Promise<boolean>;
 
 function openTask(task: Task) {
-  const store = useAppStore.getState();
-  store.setSelectedTask(task);
-  store.setSelectedIdea(null);
-  navigateToView("tasks", `/tasks/${task.id}`);
+  askBeforeLeaving(() => {
+    const store = useAppStore.getState();
+    store.setSelectedTask(task);
+    store.setSelectedIdea(null);
+    navigateToView("tasks", `/tasks/${task.id}`);
+  });
 }
 
 export function useIdeaTaskPromotion(createTask: CreateTask, updateIdea: UpdateIdea) {

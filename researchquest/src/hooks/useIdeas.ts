@@ -12,7 +12,7 @@ import {
   type AppStoreState,
 } from "./useEntityCrud";
 import { recordBackupChange } from "../store/backupStore";
-import { annotationProblem, applyEvidenceChange, lostEvidence } from "../lib/ideaEvidence";
+import { annotationProblem, applyEvidenceChange, judgedOver, lostEvidence } from "../lib/ideaEvidence";
 import { readRow } from "../lib/rowRequests";
 import { EVIDENCE_NOT_LINKED, IDEAS } from "../lib/rowTables";
 import { sortByUpdatedAt } from "../utils/sort";
@@ -159,8 +159,7 @@ export function useIdeas(userId: string | undefined) {
     const stored = await readRow("ideas", id, userId);
     const idea = "row" in stored ? (stored.row as Partial<Idea>) : null;
     const evidence = idea && applyEvidenceChange(idea, change);
-    // A judgement without a base was written unseen: replacing one that is recorded is for its writer to decide.
-    if (evidence) return update(id, { ...fields, ...evidence }, oldStage, { ...idea, evidence_annotations: {}, ...base });
+    if (evidence) return update(id, { ...fields, ...evidence }, oldStage, { ...idea, ...base, evidence_annotations: judgedOver(idea, change, base) });
     toast.error(idea ? EVIDENCE_NOT_LINKED : "The evidence was not saved, because its idea could not be read.");
     return false;
   }, [update, userId]);

@@ -129,6 +129,19 @@ export function applyEvidenceChange(idea: EvidenceFields, change: IdeaEvidenceCh
 }
 
 /**
+ * What a change to an idea that is not on screen was written over: the
+ * judgement its writer saw, or none, so that a recorded one they did not see is
+ * not replaced unasked. Every other judgement is as it is stored.
+ */
+export function judgedOver(stored: EvidenceFields, change: IdeaEvidenceChange, seen?: EvidenceFields): NonNullable<EvidenceFields["evidence_annotations"]> {
+  if (!("annotation" in change)) return stored.evidence_annotations ?? {};
+  const id = "use" in change ? change.use : change.annotate;
+  const over = seen?.evidence_annotations?.[id];
+  const others = Object.entries(stored.evidence_annotations ?? {}).filter(([other]) => other !== id);
+  return { ...Object.fromEntries(others), ...(over && { [id]: over }) };
+}
+
+/**
  * The evidence to store again when a new idea came back without a place or
  * quotation that was sent with it; null when nothing was lost. An older
  * save_idea_with_links drops both, and a plain update keeps them.

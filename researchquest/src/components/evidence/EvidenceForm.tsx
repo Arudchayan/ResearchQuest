@@ -61,7 +61,7 @@ function SourceChoice({ entry: { source, chooseSource, idea }, onChosen }: Choic
   );
 }
 
-function IdeaChoice({ entry: { ideas, idea, chooseIdea, startIdea, newTitle, setNewTitle, source }, onChosen }: ChoiceProps) {
+function IdeaChoice({ entry: { ideas, idea, older, chooseIdea, startIdea, newTitle, setNewTitle, source }, onChosen }: ChoiceProps) {
   const [changing, setChanging] = useState(false);
   if (newTitle !== null) {
     return (
@@ -70,7 +70,9 @@ function IdeaChoice({ entry: { ideas, idea, chooseIdea, startIdea, newTitle, set
       </Field>
     );
   }
-  if (idea && !changing) return <Chosen label="Idea" onChange={() => setChanging(true)}>{idea.title}</Chosen>;
+  if ((idea || older) && !changing) {
+    return <Chosen label="Idea" onChange={() => setChanging(true)}>{idea?.title ?? "An older idea that is not loaded"}</Chosen>;
+  }
   return (
     <RecordPicker
       label="Idea"
@@ -92,8 +94,10 @@ function IdeaChoice({ entry: { ideas, idea, chooseIdea, startIdea, newTitle, set
 }
 
 /** What is said about the source, once it is known which one and in which idea. */
-function Statement({ entry: { source, stance, setStance, bind, problem }, judgement }: { entry: EvidenceEntry; judgement: Ref<HTMLDivElement> }) {
-  const what = `This ${source?.kind ?? "source"}`;
+function Statement({ entry, judgement }: { entry: EvidenceEntry; judgement: Ref<HTMLDivElement> }) {
+  const { source, stance, setStance, bind, problem } = entry;
+  if (!source || !(entry.idea || entry.older || entry.newTitle !== null || entry.dirty)) return null;
+  const what = `This ${source.kind}`;
   return (
     <>
       <div ref={judgement} className="flex flex-col items-start gap-1">
@@ -114,6 +118,8 @@ function Statement({ entry: { source, stance, setStance, bind, problem }, judgem
 }
 
 const titleFor = ({ source, ideaId }: EvidenceRequest) => (!ideaId ? "Use as evidence" : source ? "Edit evidence" : "Add evidence");
+
+const submitText = ({ recorded, older }: EvidenceEntry) => (recorded || older ? "Save" : "Add evidence");
 
 /**
  * The one form that records evidence: which source, in which idea, whether it
@@ -146,7 +152,7 @@ export function EvidenceForm({ request, onClose }: { request: EvidenceRequest; o
         event.preventDefault();
         void save();
       }}
-      submitText={entry.recorded ? "Save" : "Add evidence"}
+      submitText={submitText(entry)}
       isLoading={entry.saving}
       isSubmitDisabled={!entry.complete}
     >
@@ -154,7 +160,7 @@ export function EvidenceForm({ request, onClose }: { request: EvidenceRequest; o
       {!request.source && <SourceChoice entry={entry} onChosen={goOn} />}
       {/* The idea can be deleted elsewhere: what was typed then goes to another one. */}
       {(!request.ideaId || !idea) && <IdeaChoice entry={entry} onChosen={goOn} />}
-      {source && (idea || entry.newTitle !== null || entry.dirty) && <Statement entry={entry} judgement={judgement} />}
+      <Statement entry={entry} judgement={judgement} />
     </FormDialog>
   );
 }

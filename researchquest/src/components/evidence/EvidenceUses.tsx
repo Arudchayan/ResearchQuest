@@ -5,6 +5,7 @@ import { STANCE_LABEL, usesOf, type Evidence } from "../../lib/ideaEvidence";
 import { beforeRemoval } from "../../lib/recordFocus";
 import { pathForView } from "../../lib/softNavigation";
 import { useAppStore } from "../../store/appStore";
+import { useHasOlder } from "../../store/libraryPagingStore";
 import { MenuItem, RecordMenu } from "../ui/Menu";
 import { Section } from "../ui/Section";
 import { StatusLabel } from "../ui/StatusLabel";
@@ -26,6 +27,7 @@ function StanceLine({ evidence: { stance, locator } }: { evidence: Evidence }) {
 export function EvidenceUses({ source, ask }: { source: SourceRef; ask: (request: EvidenceRequest) => void }) {
   const ideas = useAppStore((state) => state.ideas);
   const uses = useMemo(() => usesOf(ideas, source.id), [ideas, source.id]);
+  const partial = useHasOlder("ideas");
   const { remove } = useEvidenceActions();
   const list = useRef<HTMLUListElement>(null);
   useRowFocus(list);
@@ -56,6 +58,7 @@ export function EvidenceUses({ source, ask }: { source: SourceRef; ask: (request
           ))}
         </ul>
       )}
+      {partial && <p className="mt-2 text-caption text-text-secondary">Older ideas that are not loaded are left out.</p>}
     </Section>
   );
 }
