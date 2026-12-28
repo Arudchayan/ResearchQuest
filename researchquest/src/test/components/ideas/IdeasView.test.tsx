@@ -188,7 +188,7 @@ describe("what a row can do", () => {
     await waitFor(() => expect(rows()).toEqual(["Delta", "Beta", "Alpha"]));
     await waitFor(() => expect(screen.getByRole("button", { name: "Open idea: Beta" })).toHaveFocus());
     const [, options] = vi.mocked(toast.success).mock.calls.find(([text]) => text === "Idea deleted")!;
-    await act(async () => (options!.action as { onClick: (event: never) => void }).onClick({} as never));
+    await act(async () => (options!.action as { onClick: (event: never) => void }).onClick(new MouseEvent("click") as never));
     await waitFor(() => expect(rows()).toHaveLength(4));
   });
 });

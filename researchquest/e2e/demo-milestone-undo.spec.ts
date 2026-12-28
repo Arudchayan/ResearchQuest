@@ -33,6 +33,8 @@ for (const width of [390, 1280]) {
 
       await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
       if (conflicting) {
+        // The message with "Undo" has gone, and the one that took its place stays.
+        await expect(page.getByRole("button", { name: "Undo", exact: true })).toHaveCount(0);
         await expect(page.getByRole("button", { name: "Retry Undo" })).toBeVisible();
         await expect(page.getByRole("checkbox", { name: title, exact: true })).toHaveCount(0);
       } else {

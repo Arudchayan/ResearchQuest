@@ -80,8 +80,8 @@ export function useUndoDelete<T extends { id: string }>(
               action: {
                 label,
                 onClick: async (event) => {
-                  // Sonner otherwise starts closing before the restore reply.
-                  if (retryFromFailure) event.preventDefault();
+                  // Sonner otherwise closes the message at once, and takes "Retry Undo" with it.
+                  event.preventDefault();
                   if (consumed || version !== actionVersion || expired) return;
                   consumed = true;
                   let restored: unknown;
@@ -97,8 +97,8 @@ export function useUndoDelete<T extends { id: string }>(
                     retryExpiresAt ??= Date.now() + undoWindowMs;
                     const retryDeadline = retryExpiresAt;
                     if (Date.now() < retryDeadline) {
-                      // A late reply can arrive while the first toast is already exiting.
-                      const retryId = retryFromFailure ? `${toastId}-retry` : id;
+                      // Its own message: the first one may have timed out and be on its way off screen.
+                      const retryId = `${toastId}-retry`;
                       if (retryId !== id) toast.dismiss(id);
                       show(
                         "Retry Undo",
