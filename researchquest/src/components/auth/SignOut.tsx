@@ -3,16 +3,16 @@ import { useIdeas } from "../../hooks/useIdeas";
 import { useNotes } from "../../hooks/useNotes";
 import { usePapers } from "../../hooks/usePapers";
 import { useTasks } from "../../hooks/useTasks";
-import { dropEntry, keptEntry } from "../../lib/keptEntry";
+import { dropEntry, keepEntry, keptEntries } from "../../lib/keptEntry";
 import { saveForms, todayDraftKey, unsavedForms } from "../../lib/unsavedText";
 import { isHeldBack, resumeKeptEdits, retrySaves, saveRow, unsettledCount } from "../../lib/rowSaves";
 import { IDEAS, NOTES, PAPERS, ROW_TABLES } from "../../lib/rowTables";
 import { signOutOfWorkspace } from "../../lib/signOut";
 import { clearComposeDraft, clearNoteDraft, readComposeDraft, readNoteDrafts } from "../../utils/noteDraft";
 import { persistedNoteTitle } from "../../utils/text";
-import type { Idea } from "../../types/database";
 import { EMPTY_PAPER, manualPaper } from "../entities/AddPaperTabs/manualPaper";
-import { baseOf, EMPTY_EVIDENCE } from "../evidence/keptEvidence";
+import { EMPTY_EVIDENCE } from "../evidence/keptEvidence";
+import { storeEvidence } from "../evidence/storeEvidence";
 import { dropPaperEdit, keptPaperEdits, paperUpdates } from "../papers/paperEdit";
 import { dropIdeaEdit, EMPTY_IDEA, ideaColumns, keptIdeaEdits } from "../ideas/ideaEdit";
 import { loadLearningDraft, saveLearningDraft } from "../tasks/learningHandoff";
@@ -47,9 +47,6 @@ function useUnsaved(userId: string) {
       },
     }));
     const compose = readComposeDraft(userId);
-    const idea = keptEntry(userId, "idea", EMPTY_IDEA);
-    const paper = keptEntry(userId, "paper", EMPTY_PAPER);
-    const evidence = keptEntry(userId, "evidence", EMPTY_EVIDENCE);
     const today = localStorage.getItem(todayDraftKey(userId));
     const lesson = loadLearningDraft(userId);
     const waiting = unsettledCount(userId);
@@ -82,28 +79,27 @@ function useUnsaved(userId: string) {
           if (status === "saved" || isHeldBack("papers", id)) dropPaperEdit(userId, id);
         },
       })),
-      ...(idea ? [{
-        label: named("new idea", idea.title),
-        save: async () => { if (idea.title.trim() && await createIdea(idea)) dropEntry(userId, "idea"); },
-      }] : []),
-      ...(paper ? [{
-        label: named("new paper", paper.title),
+      ...keptEntries(userId, "idea", EMPTY_IDEA).map((kept) => ({
+        label: named("new idea", kept.entry.title),
+        save: async () => { if (kept.entry.title.trim() && await createIdea(kept.entry)) dropEntry(kept); },
+      })),
+      ...keptEntries(userId, "paper", EMPTY_PAPER).map((kept) => ({
+        label: named("new paper", kept.entry.title),
         save: async () => {
-          const { paper: entry } = manualPaper(paper);
-          if (entry && await createPaper(entry)) dropEntry(userId, "paper");
+          const { paper } = manualPaper(kept.entry);
+          if (paper && await createPaper(paper)) dropEntry(kept);
         },
-      }] : []),
-      ...(evidence ? [{
+      })),
+      ...keptEntries(userId, "evidence", EMPTY_EVIDENCE).map(({ key, entry: evidence }) => ({
         label: named("evidence for", evidence.newTitle ?? useAppStore.getState().ideas.find(({ id }) => id === evidence.ideaId)?.title ?? ""),
         save: async () => {
-          const { ideaId, newTitle, change, typedOver } = evidence;
-          if (Object.keys(change).length === 0) return;
-          const updates = { evidence_change: change } as Partial<Idea>;
-          const stored = newTitle?.trim() ? await createIdea({ title: newTitle, ...updates })
-            : ideaId && ((await updateIdea(ideaId, updates, undefined, baseOf(typedOver, ideaId))) || isHeldBack("ideas", ideaId));
-          if (stored) dropEntry(userId, "evidence");
+          const stored = await storeEvidence(evidence, { createIdea, updateIdea });
+          if (!stored) return;
+          // The idea exists now, so what is missing from it is still to be stored there.
+          if (!stored.whole) keepEntry(userId, "evidence", { ...evidence, newTitle: null, ideaId: stored.ideaId, typedOver: null });
+          dropEntry({ key });
         },
-      }] : []),
+      })),
       ...(today?.trim() ? [{
         label: named("new task", today),
         save: async () => { if (await createTask({ title: today })) localStorage.removeItem(todayDraftKey(userId)); },

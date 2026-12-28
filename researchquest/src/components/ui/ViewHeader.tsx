@@ -6,7 +6,7 @@ import { MoreMenu } from "./Menu";
 export interface ViewHeaderProps {
   /** The view's name, as it appears in the sidebar. The page's one h1. */
   title: ReactNode;
-  /** From useRecordCount: "14", "100+", or null while it is not known. */
+  /** From useRecordCount: "14", "100+" while older records are not loaded, or null while it is not known. */
   count?: string | null | undefined;
   /** How many of them the search and filters leave. Omit while nothing narrows the list. */
   matches?: number | undefined;
@@ -34,7 +34,7 @@ export function ViewHeader({ title, count, matches, countLabel = "", more, actio
             <span className="sr-only"> {countLabel}</span>
           </p>
         )}
-        <Announcement>{matches === undefined ? "" : matches === 0 ? `No ${countLabel} match` : `${shown} ${countLabel} match`}</Announcement>
+        <Announcement>{matches === undefined ? "" : matches === 0 ? `No ${count?.endsWith("+") ? "loaded " : ""}${countLabel} match` : `${shown} ${countLabel} match`}</Announcement>
       </div>
       {more && <MoreMenu>{more}</MoreMenu>}
       {action}

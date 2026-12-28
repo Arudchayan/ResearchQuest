@@ -108,6 +108,8 @@ test("adds a DOI and corrects the source link, and a conflicting DOI changes not
   await details.getByRole("button", { name: "Save changes" }).click();
   await expect(details.getByRole("alert")).toContainText("already in your library");
   await details.getByRole("button", { name: "Cancel" }).click();
+  // The refused DOI is still typed in the form, so Cancel asks first.
+  await page.getByRole("alertdialog", { name: "Save your changes?" }).getByRole("button", { name: "Discard" }).click();
   await expect(details.getByRole("link", { name: /^10\./ })).toHaveAttribute(
     "href",
     "https://doi.org/10.4242/added.later",

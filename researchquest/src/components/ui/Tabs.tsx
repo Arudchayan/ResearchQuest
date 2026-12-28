@@ -41,7 +41,7 @@ export function TabList<T extends string>({ group, label, value, onChange, tabs,
           tabIndex={tab.value === value ? 0 : -1}
           onClick={() => onChange(tab.value)}
           className={cn(
-            "control-size -mb-px shrink-0 border-b-2 px-3 text-small -outline-offset-2",
+            "control-size -mb-px max-w-full shrink-0 border-b-2 px-3 text-small -outline-offset-2",
             tab.value === value ? "border-primary-500 font-semibold" : "border-transparent text-text-secondary hover:text-text-primary",
           )}
         >

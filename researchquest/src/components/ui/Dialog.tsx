@@ -42,8 +42,8 @@ const FIELD = ":is(input:not([type=hidden],[type=checkbox],[type=radio]),textare
 const CONTROL = ":is(button,input,a[href],[tabindex]):not(:disabled,[tabindex='-1'])";
 
 /**
- * The window every modal uses: a title, a close button, a scrolling body.
- * End the body with <DialogActions>. It stays inside the visual viewport, so a
+ * The window every modal uses: a title, a close button, a scrolling body that
+ * starts with the description. End the body with <DialogActions>. It stays inside the visual viewport, so a
  * phone keyboard never covers the actions. It opens with focus on its first
  * field, or its first control when it has none, and hands focus back to whatever
  * opened it. If that is gone by then, prevent `onCloseAutoFocus` and call
@@ -98,7 +98,7 @@ export const DialogContent = React.forwardRef<
           const first = body.current?.querySelector<HTMLElement>(FIELD) ?? body.current?.querySelector<HTMLElement>(CONTROL);
           if (!first) return;
           event.preventDefault();
-          first.focus({ preventScroll: true });
+          first.focus();
         }}
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event);
@@ -108,22 +108,23 @@ export const DialogContent = React.forwardRef<
         }}
         {...props}
       >
-        <div className="flex items-start gap-4 px-6 pt-4">
-          <div className="min-w-0 flex-1 py-1">
-            <DialogPrimitive.Title className="text-title font-semibold">{title}</DialogPrimitive.Title>
-            {description && (
-              <DialogPrimitive.Description className="mt-1 text-text-secondary">
-                {description}
-              </DialogPrimitive.Description>
-            )}
-          </div>
+        <div className="flex items-start gap-x-4 px-[min(1.5rem,6vw)] pt-4">
+          {/* With enlarged text a long title takes a third of the window at most, so the body keeps its room. */}
+          <DialogPrimitive.Title className="my-1 max-h-[calc(var(--dialog-height,100dvh)/3)] min-w-0 flex-1 overflow-y-auto text-title font-semibold wrap-break-word">
+            {title}
+          </DialogPrimitive.Title>
           <DialogPrimitive.Close asChild>
             <Button variant="ghost" size="icon" disabled={busy} aria-label="Close dialog" className="-mr-2">
               <X aria-hidden="true" />
             </Button>
           </DialogPrimitive.Close>
         </div>
-        <div ref={body} className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-6 pt-3">{children}</div>
+        <div ref={body} className={cn("min-h-0 overflow-y-auto overscroll-contain px-[min(1.5rem,6vw)] pb-6", !description && "pt-3")}>
+          {description && (
+            <DialogPrimitive.Description className="mb-4 text-text-secondary wrap-break-word">{description}</DialogPrimitive.Description>
+          )}
+          {children}
+        </div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );
@@ -135,5 +136,5 @@ export const DialogClose = DialogPrimitive.Close;
 
 /** Cancel first, then the one action the dialog exists for. */
 export function DialogActions({ className, ...props }: React.ComponentPropsWithoutRef<"div">) {
-  return <div className={cn("mt-6 flex flex-wrap justify-end gap-2", className)} {...props} />;
+  return <div className={cn("mt-6 flex flex-wrap justify-end gap-2 *:max-w-full *:whitespace-normal", className)} {...props} />;
 }

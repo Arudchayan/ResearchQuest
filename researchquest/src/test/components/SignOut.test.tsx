@@ -155,6 +155,65 @@ describe("signing out", () => {
     expect(storedKeys("rq:new-entry")).toEqual([]);
   });
 
+  describe("with evidence the last session ended on", () => {
+    const evidence = (rationale: string, more: object = {}) =>
+      ({ typed: { rationale }, change: { kind: "paper", use: "p", annotation: { rationale } }, ideaId: "i", newTitle: null, ...more });
+    /** The next new idea is stored with these links and annotations, whatever was sent. */
+    const createsWith = (values: object) => mockSupabaseClient.rpc.mockImplementation((async (_name: string, args: Record<string, unknown>) => {
+      const data = row("new", { title: args["p_title"], stage: args["p_stage"], ...values });
+      database.tables.ideas!.push(data);
+      return { data, error: null };
+    }) as never);
+
+    it("stores every entry, not only the last", async () => {
+      keepEntry("user-1", "evidence", evidence("One"));
+      keepEntry("user-1", "evidence", { ...evidence("Two"), change: { kind: "paper", use: "q", annotation: { rationale: "Two" } } });
+      useAppStore.setState({ ideas: database.tables.ideas as never });
+      leave();
+      await screen.findByRole("alertdialog");
+      await press("Save and sign out");
+      await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+      expect(database.row("ideas", "i")!.evidence_annotations).toEqual({ p: { rationale: "One" }, q: { rationale: "Two" } });
+    });
+
+    it("does not put evidence for an idea without a name into the idea chosen before it", async () => {
+      keepEntry("user-1", "evidence", evidence("For another idea", { newTitle: "" }));
+      useAppStore.setState({ ideas: database.tables.ideas as never });
+      leave();
+      await screen.findByRole("alertdialog");
+      await press("Save and sign out");
+      await screen.findByText(/Still not saved: evidence for “Untitled”/);
+      expect(database.row("ideas", "i")!.evidence_annotations).toBeUndefined();
+      expect(signOut).not.toHaveBeenCalled();
+    });
+
+    it("stays signed in when a new idea was stored without all of it, and adds the rest to that idea", async () => {
+      keepEntry("user-1", "evidence", evidence("Why", { newTitle: "Bare" }));
+      createsWith({ linked_paper_ids: [], evidence_annotations: {} });
+      leave();
+      await screen.findByRole("alertdialog");
+      await press("Save and sign out");
+      await screen.findByText(/Still not saved: evidence for “Bare”/);
+      expect(signOut).not.toHaveBeenCalled();
+      await press("Try again");
+      await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+      expect(database.tables.ideas!.map(({ title }) => title)).toEqual(["Idea", "Bare"]);
+      expect(database.row("ideas", "new")!.evidence_annotations).toEqual({ p: { rationale: "Why" } });
+    });
+
+    it("does not replace a reason that was changed elsewhere since", async () => {
+      Object.assign(database.tables.ideas![0]!, { linked_paper_ids: ["p"], evidence_annotations: { p: { rationale: "Theirs" } } });
+      keepEntry("user-1", "evidence", evidence("Old, and mine", { typedOver: { id: "i", annotations: { p: { rationale: "Old" } } } }));
+      useAppStore.setState({ ideas: database.tables.ideas as never });
+      leave();
+      await screen.findByRole("alertdialog");
+      await press("Save and sign out");
+      await screen.findByText(/Still not saved/);
+      expect(database.row("ideas", "i")!.evidence_annotations).toEqual({ p: { rationale: "Theirs" } });
+      expect(signOut).not.toHaveBeenCalled();
+    });
+  });
+
   it("does not take a form for unsaved that stored its text but has yet to close", async () => {
     function Open() {
       const [open, setOpen] = useState(true);

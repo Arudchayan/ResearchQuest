@@ -166,6 +166,9 @@ export async function saveForms(forms: readonly Pick<OpenForm, "save">[], left: 
 /** Saves what the question is about; true when nothing of it is left to lose. */
 export const saveBeforeLeaving = ({ forms, scope }: LeaveQuestion) => saveForms(forms, () => askable(scope).length);
 
+/** True while leaving after the user gave up what they typed. */
+export const isGivenUp = () => answered;
+
 /** Ends the question: go on with leaving, or stay. */
 export function answerLeaving(go: boolean): void {
   const leave = question?.leave;

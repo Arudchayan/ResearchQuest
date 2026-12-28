@@ -108,6 +108,16 @@ describe("MarkdownEditor drafts, ordering, retry and conflicts", () => {
     expect(stored().markdown_body).toBe("Stored body");
   });
 
+  it("keeps no draft of text that was undone before it was saved", async () => {
+    render(<MarkdownEditor />);
+    type("Stored body, and more");
+    expect(readNoteDraft("user-a", note.id)?.content).toBe("Stored body, and more");
+    type("Stored body");
+    expect(keptText()).toEqual([]);
+    await autosave();
+    expect(stored().updated_at).toBe(note.updated_at);
+  });
+
   it("discards a draft for good", async () => {
     localStorage.setItem(DRAFT_KEY, JSON.stringify({ title: "Title", content: "Lost sentence" }));
     render(<MarkdownEditor />);

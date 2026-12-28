@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { createdToastId } from "../../hooks/useEntityCrud";
@@ -12,10 +12,11 @@ import { navigateToView, pathForView } from "../../lib/softNavigation";
 import { useAppStore } from "../../store/appStore";
 import type { Idea, IdeaEvidenceChange } from "../../types/database";
 import {
-  baseOf, fieldsFor, keptFor, recordedNow, typedOnto,
+  fieldsFor, keptFor, recordedNow, typedOnto,
   type EvidenceRequest, type EvidenceText, type KeptEvidence, type Typed, type TypedOver,
 } from "./keptEvidence";
 import type { SourceRef } from "./sources";
+import { storeEvidence } from "./storeEvidence";
 
 export type { EvidenceRequest, Stance } from "./keptEvidence";
 
@@ -30,21 +31,15 @@ const lastIdea = (ideas: Idea[]) => ideas.find((idea) => idea.id === lastIdeaId 
 function useStart(userId: string | undefined, request: EvidenceRequest): KeptEvidence {
   const [kept] = useState(() => keptFor(userId, request));
   // From here on the form holds it.
-  useEffect(() => { if (kept) dropEntry(userId, "evidence"); }, [kept, userId]);
-  return kept ?? { typed: {}, change: {}, source: request.source, ideaId: request.ideaId ?? lastIdea(useAppStore.getState().ideas) };
-}
-
-/** Whether a new idea came back with all that was recorded in it. */
-function isWhole(created: Idea, { id }: SourceRef, texts: Record<EvidenceText, string>): boolean {
-  const stored = evidenceOn(created, id);
-  return stored !== undefined && TEXTS.every((key) => (stored[key] ?? "") === texts[key].trim());
+  useEffect(() => { if (kept) dropEntry(kept); }, [kept]);
+  return kept?.entry ?? { ...request, typed: {}, change: {}, ideaId: request.ideaId ?? lastIdea(useAppStore.getState().ideas) };
 }
 
 /** One entry of evidence while it is being written: which source, in which idea, and what it says. */
 export function useEvidenceEntry(request: EvidenceRequest, onSaved: () => void) {
   const ideas = useAppStore((state) => state.ideas);
   const userId = useAppStore((state) => state.user?.id);
-  const { createIdea, updateIdea } = useIdeas(userId);
+  const ideaSaves = useIdeas(userId);
   const start = useStart(userId, request);
 
   const [source, setSource] = useState(start.source);
@@ -56,9 +51,11 @@ export function useEvidenceEntry(request: EvidenceRequest, onSaved: () => void) 
   const [typedOver, setTypedOver] = useState<TypedOver | null>(start.typedOver ?? null);
   const [judged, setStance] = useState(start.judged);
   const [saving, setSaving] = useState(false);
+  /** An idea added from here without all of its evidence. */
+  const added = useRef<string | null>(null);
 
   const idea = newTitle === null ? ideas.find(({ id }) => id === ideaId) : undefined;
-  const { recorded, stance, texts } = fieldsFor(idea, { ...request, source }, typed, judged);
+  const { recorded, stance, texts } = fieldsFor(idea, { ...start, source }, typed, judged);
   const over = (key: EvidenceText) => texts[key].trim().length - EVIDENCE_LIMITS[key];
   const complete = Boolean(source && (idea ?? newTitle?.trim())) && TEXTS.every((key) => over(key) <= 0);
 
@@ -68,54 +65,69 @@ export function useEvidenceEntry(request: EvidenceRequest, onSaved: () => void) 
     return recorded ? { annotate: id, annotation } : { kind, use: id, annotation };
   };
 
-  /** The idea it is stored in, or nothing while it is only in the form. */
-  const store = async (from: SourceRef): Promise<Pick<Idea, "id" | "title"> | null> => {
-    const change = { evidence_change: changeFor(from) };
-    if (idea) {
-      return (await updateIdea(idea.id, change, idea.stage, baseOf(typedOver, idea.id))) || isHeldBack("ideas", idea.id) ? idea : null;
-    }
-    const created = await createIdea({ title: newTitle ?? "", ...change });
-    if (!created || isHeldBack("ideas", created.id) || isWhole(created, from, texts)) return created;
-    // The idea exists without all of it, so the form stays and the next try adds the rest.
-    toast.error(`“${created.title}” was added, but not all of the evidence was stored. Save it again.`, { id: createdToastId(created.id) });
-    setNewTitle(null);
-    setIdeaId(created.id);
-    return null;
-  };
+  /** All that the form holds, and the change that stores it. */
+  const held = (): KeptEvidence => ({
+    typed, change: source ? changeFor(source) : {}, source, quote: start.quote, place: start.place,
+    ideaId: newTitle === null ? ideaId : undefined, newTitle, judged, typedOver,
+  });
 
   const save = async (): Promise<boolean> => {
-    if (!source || !complete || saving) return false;
+    if (!complete || saving) return false;
     setSaving(true);
-    const usedIn = await store(source);
+    const stored = await storeEvidence(held(), ideaSaves);
     setSaving(false);
-    if (!usedIn) return false;
-    const { id, title } = usedIn;
+    if (!stored) return false;
+    const id = stored.ideaId;
+    const title = useAppStore.getState().ideas.find((option) => option.id === id)?.title ?? newTitle ?? "";
+    if (!stored.whole) {
+      // The idea exists without all of it, so the form stays and the next try adds the rest.
+      toast.error(`“${title}” was added, but not all of the evidence was stored. Save it again.`, { id: createdToastId(id) });
+      added.current = id;
+      setNewTitle(null);
+      setIdeaId(id);
+      return false;
+    }
     lastIdeaId = id;
     onSaved();
     // On the idea's own page the evidence is on screen already.
-    if (!recorded && !request.ideaId && !isHeldBack("ideas", id)) {
+    const isNews = request.ideaId ? request.ideaId !== id : !recorded || added.current === id;
+    if (isNews && !isHeldBack("ideas", id)) {
       toast.success(`Used as evidence in “${title}”`, {
         id: createdToastId(id),
         action: { label: "Open idea", onClick: () => navigateToView("ideas", pathForView("ideas", id)) },
       });
+    } else if (added.current === id) {
+      toast.dismiss(createdToastId(id));
     }
     return true;
   };
 
+  /** What was typed goes along to another idea or source; what is recorded for this pair stays with it. */
+  const carryTo = (nextIdea: Idea | undefined, nextSource: SourceRef | undefined) => {
+    const before = source && typedOver?.annotations[source.id];
+    const there = nextIdea && nextSource && evidenceOn(nextIdea, nextSource.id);
+    const carried = typedOnto(typed, before, there);
+    setTyped(carried);
+    setTypedOver(nextIdea && Object.keys(carried).length > 0 ? recordedNow(nextIdea) : null);
+  };
   const chooseIdea = (id: string) => {
-    const next = ideas.find((option) => option.id === id);
-    setTypedOver(next ? recordedNow(next) : null);
-    setTyped((current) => typedOnto(next, source, current));
+    carryTo(ideas.find((option) => option.id === id), source);
     setIdeaId(id);
+  };
+  const startIdea = (title: string) => {
+    carryTo(undefined, source);
+    setNewTitle(title);
+  };
+  const chooseSource = (next: SourceRef | undefined) => {
+    carryTo(idea, next);
+    setSource(next);
   };
 
   return {
-    ideas, idea, setIdeaId: chooseIdea, newTitle, setNewTitle, source, setSource, recorded, stance, setStance, saving, complete, save,
+    ideas, idea, chooseIdea, startIdea, newTitle, setNewTitle, source, chooseSource, recorded, stance, setStance, saving, complete, save,
     /** Something was typed that is stored nowhere. */
     dirty: Boolean(newTitle?.trim() || Object.values(typed).some((text) => text.trim())),
-    putAway: () => keepEntry(userId, "evidence", {
-      typed, change: source ? changeFor(source) : {}, source, ideaId, newTitle, judged, typedOver,
-    } satisfies KeptEvidence),
+    putAway: () => keepEntry(userId, "evidence", held()),
     bind: (key: EvidenceText) => ({
       value: texts[key],
       onChange: (event: { target: { value: string } }) => {

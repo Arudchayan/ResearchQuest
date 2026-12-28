@@ -11,7 +11,7 @@ import { forgetAccount, leaveAccount } from "../../../lib/accountState";
 import { buildDemoTables, DEMO_USER_ID } from "../../../lib/demoData";
 import { demoSupabase, resetDemoTablesToSeed } from "../../../lib/demoSupabase";
 import { leaveQuestion, answerLeaving } from "../../../lib/unsavedText";
-import { openClash } from "../../../lib/rowSaves";
+import { isHeldBack, openClash } from "../../../lib/rowSaves";
 import { storedKeys } from "../../../utils/storageKeys";
 import { useAppStore } from "../../../store/appStore";
 import type { Idea, Note, Paper } from "../../../types/database";
@@ -181,6 +181,20 @@ describe("the evidence form", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("can still be given up when a save never answers", async () => {
+    const { user, form, onClose } = open({ source: paper });
+    await user.type(within(form).getByRole("combobox", { name: "Idea" }), "Stuck");
+    await user.click(within(form).getByRole("option", { name: "New idea: “Stuck”" }));
+    await user.type(reason(form), "Because");
+    nextSave(() => new Promise(() => {}));
+    await user.click(within(form).getByRole("button", { name: "Add evidence" }));
+    await waitFor(() => expect(reason(form)).toBeDisabled());
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => answerLeaving(true));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("stays open when a new idea was stored without its evidence, and the next save adds it to that idea", async () => {
     const { user, form, onClose } = open({ source: paper, quote: "A passage.", place: "p. 3" });
     await user.type(within(form).getByRole("combobox", { name: "Idea" }), "Stored bare");
@@ -201,6 +215,8 @@ describe("the evidence form", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(useAppStore.getState().ideas.filter(({ title }) => title === "Stored bare")).toHaveLength(1);
     expect(ideaCalled("Stored bare")!.evidence_annotations).toEqual({ "paper-0009": { rationale: "Why", quote: "A passage.", locator: "p. 3" } });
+    // Takes the place of the message that asked to save again.
+    expect(toast.success).toHaveBeenLastCalledWith("Used as evidence in “Stored bare”", expect.objectContaining({ id: vi.mocked(toast.error).mock.calls.at(-1)![1]!.id }));
   });
 
   it("does not replace a reason that was changed elsewhere while another was typed over it", async () => {
@@ -225,6 +241,41 @@ describe("the evidence form", () => {
     expect(reason(form)).toHaveValue("Recorded.\n\nTyped first.");
   });
 
+  it("takes only what was typed along, however often the idea is changed", async () => {
+    const { user, form } = open({ source: paper });
+    const choose = async (title: string) => {
+      const change = within(form).queryByRole("button", { name: "Change idea" });
+      if (change) await user.click(change);
+      await user.click(within(form).getByRole("option", { name: new RegExp(title) }));
+    };
+    judgedElsewhere(CITATIONS, "Recorded.");
+    await choose(PASSAGES);
+    await user.type(reason(form), "Mine.");
+    for (let round = 0; round < 2; round += 1) {
+      await choose(CITATIONS);
+      expect(reason(form)).toHaveValue("Recorded.\n\nMine.");
+      await choose(PASSAGES);
+      expect(reason(form)).toHaveValue("Mine.");
+    }
+    await choose(CITATIONS);
+    await user.click(within(form).getByRole("button", { name: "Change idea" }));
+    await user.click(within(form).getByRole("option", { name: "New idea" }));
+    expect(reason(form)).toHaveValue("Mine.");
+  });
+
+  it("does not call a reason changed elsewhere a clash when nothing was typed over the old one", async () => {
+    const { user, form, onClose } = open({ source: paper });
+    await user.click(within(form).getByRole("option", { name: new RegExp(CITATIONS) }));
+    const { id } = ideaCalled(CITATIONS)!;
+    judgedElsewhere(CITATIONS, "Newer.");
+    await demoSupabase.from("ideas").update({ evidence_annotations: ideaCalled(CITATIONS)!.evidence_annotations! }).eq("id", id);
+    await user.type(reason(form), " Mine.");
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(openClash("ideas", id)).toBeUndefined();
+    expect(ideaCalled(CITATIONS)!.evidence_annotations!["paper-0009"]!.rationale).toBe("Newer. Mine.");
+  });
+
   it("keeps the fields, and asks for another idea, when the idea is deleted elsewhere", async () => {
     const { user, form } = open({ source: paper, ideaId: ideaCalled(PASSAGES)!.id });
     await user.type(reason(form), "Because");
@@ -232,6 +283,20 @@ describe("the evidence form", () => {
     expect(reason(form)).toHaveValue("Because");
     await user.click(within(form).getByRole("option", { name: new RegExp(CITATIONS) }));
     expect((reason(form) as HTMLTextAreaElement).value).toMatch(/Because$/);
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    // This page is not that idea's, so it says where the evidence went.
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(`Used as evidence in “${CITATIONS}”`, expect.anything()));
+  });
+
+  it("does not say it is used while the save still waits for a connection", async () => {
+    const { user, form, onClose } = open({ source: paper });
+    await user.click(within(form).getByRole("option", { name: new RegExp(PASSAGES) }));
+    const offline = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await user.click(within(form).getByRole("button", { name: "Add evidence" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(isHeldBack("ideas", ideaCalled(PASSAGES)!.id)).toBe(true);
+    expect(toast.success).not.toHaveBeenCalled();
+    offline.mockRestore();
   });
 
   it("has the text again after a session that ended by itself, in the form it was typed in", async () => {
@@ -249,6 +314,26 @@ describe("the evidence form", () => {
     const { form } = open({ source: paper, ideaId: id });
     expect(reason(form)).toHaveValue("Because");
     expect(within(form).getByRole("radio", { name: "Challenges" })).toBeChecked();
+    expect(storedKeys("rq:new-entry")).toEqual([]);
+  });
+
+  it("has the selected passage again too, and each entry of its own", async () => {
+    const id = ideaCalled(PASSAGES)!.id;
+    const typed = [[paper, "First"], [{ kind: "paper", id: "paper-0010" }, "Second"]] as const;
+    for (const [source, text] of typed) {
+      const { user, form } = open({ source, ideaId: id, quote: `Passage ${text}`, place: "abstract" });
+      await user.type(reason(form), text);
+      act(() => leaveAccount());
+      cleanup();
+    }
+    expect(storedKeys("rq:new-entry")).toHaveLength(2);
+    for (const [source, text] of typed) {
+      const { form } = open({ source, ideaId: id });
+      expect(reason(form)).toHaveValue(text);
+      expect(within(form).getByRole("textbox", { name: "Quotation" })).toHaveValue(`Passage ${text}`);
+      expect(within(form).getByRole("textbox", { name: "Place in the source" })).toHaveValue("abstract");
+      cleanup();
+    }
     expect(storedKeys("rq:new-entry")).toEqual([]);
   });
 });

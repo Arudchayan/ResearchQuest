@@ -34,7 +34,7 @@ interface ChoiceProps {
   onChosen: () => void;
 }
 
-function SourceChoice({ entry: { source, setSource, idea }, onChosen }: ChoiceProps) {
+function SourceChoice({ entry: { source, chooseSource, idea }, onChosen }: ChoiceProps) {
   const [changing, setChanging] = useState(false);
   const sources = useAllSources();
   const find = useSourceLookup();
@@ -53,7 +53,7 @@ function SourceChoice({ entry: { source, setSource, idea }, onChosen }: ChoicePr
       autoFocus={changing}
       options={sources.filter(({ id }) => !idea || !evidenceOn(idea, id)).map(({ id, title, cite, text }) => ({ id, title, detail: cite, text }))}
       onPick={(id) => {
-        setSource(sources.find((option) => option.id === id));
+        chooseSource(sources.find((option) => option.id === id));
         setChanging(false);
         onChosen();
       }}
@@ -61,7 +61,7 @@ function SourceChoice({ entry: { source, setSource, idea }, onChosen }: ChoicePr
   );
 }
 
-function IdeaChoice({ entry: { ideas, idea, setIdeaId, newTitle, setNewTitle, source }, onChosen }: ChoiceProps) {
+function IdeaChoice({ entry: { ideas, idea, chooseIdea, startIdea, newTitle, setNewTitle, source }, onChosen }: ChoiceProps) {
   const [changing, setChanging] = useState(false);
   if (newTitle !== null) {
     return (
@@ -82,11 +82,11 @@ function IdeaChoice({ entry: { ideas, idea, setIdeaId, newTitle, setNewTitle, so
         detail: source && evidenceOn(option, source.id) ? `Uses this ${source.kind}` : option.stage,
       }))}
       onPick={(id) => {
-        setIdeaId(id);
+        chooseIdea(id);
         setChanging(false);
         onChosen();
       }}
-      create={{ label: "New idea", onCreate: setNewTitle }}
+      create={{ label: "New idea", onCreate: startIdea }}
     />
   );
 }
@@ -98,7 +98,7 @@ function Statement({ entry: { source, stance, setStance, bind, problem }, judgem
     <>
       <div ref={judgement} className="flex flex-col items-start gap-1">
         <span aria-hidden="true" className="text-small font-semibold">{what}</span>
-        <SegmentedControl label={what} value={stance} onChange={setStance} options={STANCES} className="max-w-full max-sm:[&>label]:px-2" />
+        <SegmentedControl label={what} value={stance} onChange={setStance} options={STANCES} className="max-sm:[&>label]:px-2" />
       </div>
       <Field label="Reason" hint="In your own words." error={problem("rationale")}>
         <Textarea {...bind("rationale")} rows={3} />

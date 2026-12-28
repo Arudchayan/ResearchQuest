@@ -9,7 +9,7 @@ type TitleFieldProps = Omit<ComponentPropsWithoutRef<"textarea">, "onChange" | "
   onEnter: () => void;
 };
 
-/** The title of a note while it is written: large, and as tall as the title is long. */
+/** The title of a note while it is written: large, and as tall as the title is long, as far as that leaves room to write. */
 export function TitleField({ value, onChange, onEnter, className, ...props }: TitleFieldProps) {
   return (
     <textarea
@@ -24,7 +24,7 @@ export function TitleField({ value, onChange, onEnter, className, ...props }: Ti
         event.preventDefault();
         onEnter();
       }}
-      className={cn("field-sizing-content min-w-0 resize-none bg-transparent font-serif text-record font-semibold text-text-primary wrap-break-word placeholder:text-text-tertiary focus-visible:-outline-offset-2", className)}
+      className={cn("field-sizing-content max-h-[min(4lh,30dvh)] min-w-0 resize-none bg-transparent font-serif text-record font-semibold text-text-primary wrap-break-word placeholder:text-text-tertiary focus-visible:-outline-offset-2", className)}
     />
   );
 }

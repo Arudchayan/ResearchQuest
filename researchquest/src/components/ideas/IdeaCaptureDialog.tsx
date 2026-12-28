@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import type { useIdeas } from "../../hooks/useIdeas";
-import { dropEntry, keepEntry, keptEntry } from "../../lib/keptEntry";
+import { dropEntry, keepEntry, keptEntries } from "../../lib/keptEntry";
 import { UnsavedForm } from "../../lib/unsavedText";
 import { useAppStore } from "../../store/appStore";
 import type { Idea, IdeaStage } from "../../types/database";
@@ -28,10 +28,10 @@ export function IdeaCaptureDialog({ isOpen, onClose, onCreate, onCreated, onClos
   const incomplete = !title || Boolean(titleProblem ?? descriptionProblem);
 
   useEffect(() => {
-    const kept = isOpen && keptEntry(userId, "idea", EMPTY_IDEA);
+    const [kept] = isOpen ? keptEntries(userId, "idea", EMPTY_IDEA) : [];
     if (!kept) return;
-    dropEntry(userId, "idea");
-    setIdea(kept);
+    dropEntry(kept);
+    setIdea(kept.entry);
   }, [isOpen, userId]);
 
   /** False while the idea is still only in the form. */
@@ -82,7 +82,7 @@ export function IdeaCaptureDialog({ isOpen, onClose, onCreate, onCreated, onClos
         <Textarea rows={4} value={idea.description} onChange={(event) => setIdea({ ...idea, description: event.target.value })} />
       </Field>
       <Field label="Stage">
-        <Select value={idea.stage} onChange={(event) => setIdea({ ...idea, stage: event.target.value as IdeaStage })} className="w-40">
+        <Select value={idea.stage} onChange={(event) => setIdea({ ...idea, stage: event.target.value as IdeaStage })} className="w-40 max-w-full">
           <StageOptions />
         </Select>
       </Field>

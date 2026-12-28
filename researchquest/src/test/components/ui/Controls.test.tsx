@@ -35,6 +35,8 @@ describe("ViewHeader", () => {
     expect(screen.getByText(/^3 of 100\+/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("3 of 100+ papers match"));
     rerender(<ViewHeader title="Papers" count="100+" matches={0} countLabel="papers" />);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("No loaded papers match"));
+    rerender(<ViewHeader title="Papers" count="14" matches={0} countLabel="papers" />);
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("No papers match"));
     rerender(<ViewHeader title="Papers" count={null} countLabel="papers" />);
     expect(screen.getByRole("banner")).not.toHaveTextContent(/\d/);

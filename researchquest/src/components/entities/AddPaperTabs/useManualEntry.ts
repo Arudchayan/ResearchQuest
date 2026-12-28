@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { dropEntry, keepEntry, keptEntry } from "../../../lib/keptEntry";
+import { dropEntry, keepEntry, keptEntries } from "../../../lib/keptEntry";
 import { useUnsavedForm } from "../../../lib/unsavedText";
 import { useAppStore } from "../../../store/appStore";
 import type { Paper, PaperDraft } from "../../../types/database";
@@ -17,15 +17,15 @@ export function useManualEntry({ initial, onAdd, onAdded }: {
 }) {
   const userId = useAppStore((state) => state.user?.id);
   // A paper sent here from another app comes first; the kept one waits for the next time.
-  const [kept] = useState(() => (Object.values(initial).some(Boolean) ? null : keptEntry(userId, "paper", EMPTY_PAPER)));
-  const [draft, setDraft] = useState(kept ?? { ...EMPTY_PAPER, ...initial });
-  const [typed, setTyped] = useState(kept !== null);
+  const [kept] = useState(() => (Object.values(initial).some(Boolean) ? undefined : keptEntries(userId, "paper", EMPTY_PAPER)[0]));
+  const [draft, setDraft] = useState(kept?.entry ?? { ...EMPTY_PAPER, ...initial });
+  const [typed, setTyped] = useState(kept !== undefined);
   const [errors, setErrors] = useState<ManualErrors>({});
   const [saving, setSaving] = useState(false);
   // A likely duplicate of the form as submitted; editing a field drops it.
   const [match, setMatch] = useState<Paper | null>(null);
   // From here on the form holds it.
-  useEffect(() => { if (kept) dropEntry(userId, "paper"); }, [kept, userId]);
+  useEffect(() => { if (kept) dropEntry(kept); }, [kept]);
 
   const set = (field: ManualField, value: string) => {
     setDraft((current) => ({ ...current, [field]: value }));

@@ -70,7 +70,10 @@ export function RecordPicker({ label, placeholder, options, onPick, create, auto
           const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
           if (step) {
             event.preventDefault();
-            setActive(Math.max(0, Math.min(items.length - 1, active + step)));
+            const next = Math.max(0, Math.min(items.length - 1, active + step));
+            setActive(next);
+            // The focus stays in the field, so nothing else brings the option into view.
+            document.getElementById(`${id}-${items[next]?.key}`)?.scrollIntoView?.({ block: "nearest" });
           } else if (event.key === "Enter") {
             // Enter chooses here; it never submits the form around the field.
             event.preventDefault();
@@ -88,10 +91,10 @@ export function RecordPicker({ label, placeholder, options, onPick, create, auto
             // The field keeps the focus, so that typing goes on narrowing the list.
             onMouseDown={(event) => event.preventDefault()}
             onClick={item.pick}
-            className="control-size flex cursor-pointer items-center gap-2 px-3 py-1.5 text-small not-last:border-b not-last:border-border-subtle hover:bg-bg-elevated aria-selected:current-fill"
+            className="control-size flex cursor-pointer flex-wrap items-center gap-x-2 px-3 py-1.5 text-small not-last:border-b not-last:border-border-subtle hover:bg-bg-elevated aria-selected:current-fill"
           >
-            <span className="min-w-0 flex-1 wrap-break-word">{item.title}</span>
-            {item.detail && <span className="max-w-32 shrink-0 truncate text-caption text-text-secondary">{item.detail}</span>}
+            <span className="line-clamp-3 min-w-0 flex-[1_1_10rem] wrap-break-word">{item.title}</span>
+            {item.detail && <span className="max-w-32 truncate text-caption text-text-secondary">{item.detail}</span>}
           </li>
         ))}
       </ul>

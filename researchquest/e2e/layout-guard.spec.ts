@@ -170,6 +170,43 @@ for (const [width, percent] of [[390, 200], [320, 200], [1280, 200]] as const) {
   });
 }
 
+test("dialogs can be read and used at 320 × 568 with 200% text", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await enableDemoMode(context);
+  await page.setViewportSize({ width: 320, height: 568 });
+  const dialog = page.getByRole("dialog").filter({ visible: true });
+  const button = (name: string | RegExp) => page.getByRole("button", { name }).filter({ visible: true }).first();
+  const fits = async (what: string, scope = "[role=dialog]") => {
+    await expect.poll(() => controlProblems(page, scope), { message: what }).toEqual([]);
+    expect(await page.locator(scope).evaluate((element) => [element, ...element.querySelectorAll("*")]
+      .filter((part) => !part.matches("[role=tablist]") && /auto|scroll/.test(getComputedStyle(part).overflowX) && part.scrollWidth - part.clientWidth > 1).length), `${what} scrolls sideways`).toBe(0);
+  };
+
+  const opened: [string, string, () => Promise<void>][] = [
+    ["cite", "/papers/paper-0001", () => button("Cite paper").click()],
+    ["draft", "/ideas/idea-0003", () => button("Draft from evidence").click()],
+    ["add evidence", "/ideas/idea-0003", () => button("Add evidence").click()],
+    ["new idea", "/ideas", () => button("New idea").click()],
+    ["new task", "/tasks", () => button("New task").click()],
+    ["use as evidence", "/papers/paper-0001", () => button("Use as evidence").click()],
+  ];
+  for (const [what, path, open] of opened) {
+    await gotoDemoView(page, path);
+    await enlarge(page, 200);
+    await open();
+    await expect(dialog).toBeVisible();
+    await fits(what);
+  }
+
+  // The form for one idea, and the question on leaving it.
+  await dialog.getByRole("option").first().click();
+  await dialog.getByRole("textbox", { name: "Reason" }).fill("Typed and not saved.");
+  await fits("evidence form");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("alertdialog", { name: "Save your changes?" })).toBeVisible();
+  await fits("leave question", "[role=alertdialog]");
+});
+
 test.describe("forced colours", () => {
   test.use({ colorScheme: "light", contextOptions: { forcedColors: "active" } });
 

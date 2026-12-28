@@ -1,7 +1,7 @@
-import { keptEntry } from "../../lib/keptEntry";
+import { keptEntries, type Kept } from "../../lib/keptEntry";
 import { evidenceOn, type EvidenceFields, type EvidenceSides } from "../../lib/ideaEvidence";
 import type { EVIDENCE_LIMITS } from "../../lib/ideaLimits";
-import type { Idea, IdeaEvidenceChange } from "../../types/database";
+import type { Idea, IdeaEvidenceAnnotation, IdeaEvidenceChange } from "../../types/database";
 import type { SourceRef } from "./sources";
 
 export interface EvidenceRequest {
@@ -28,11 +28,9 @@ export const baseOf = (typedOver: TypedOver | null | undefined, ideaId: string |
   typedOver && typedOver.id === ideaId ? { evidence_annotations: typedOver.annotations } : undefined;
 
 /** What the form held that was stored nowhere, and the change that would store it. */
-export interface KeptEvidence {
+export interface KeptEvidence extends EvidenceRequest {
   typed: Typed;
   change: IdeaEvidenceChange | object;
-  source?: SourceRef | undefined;
-  ideaId?: string | undefined;
   newTitle?: string | null;
   judged?: Stance | undefined;
   typedOver?: TypedOver | null;
@@ -40,9 +38,11 @@ export interface KeptEvidence {
 export const EMPTY_EVIDENCE: KeptEvidence = { typed: {}, change: {} };
 
 /** What was being written when the session ended, when this is the form for it. */
-export function keptFor(userId: string | undefined, { source, ideaId, quote }: EvidenceRequest): KeptEvidence | null {
-  const kept = quote ? null : keptEntry(userId, "evidence", EMPTY_EVIDENCE);
-  return kept && (!source || source.id === kept.source?.id) && (!ideaId || ideaId === kept.ideaId) ? kept : null;
+export function keptFor(userId: string | undefined, { source, ideaId, quote }: EvidenceRequest): Kept<KeptEvidence> | undefined {
+  // A passage selected just now starts an entry of its own.
+  if (quote) return undefined;
+  return keptEntries(userId, "evidence", EMPTY_EVIDENCE)
+    .find(({ entry }) => (!source || source.id === entry.source?.id) && (!ideaId || ideaId === entry.ideaId));
 }
 
 const SEPARATOR: Record<EvidenceText, string> = { rationale: "\n\n", locator: "; ", quote: "\n\n" };
@@ -63,10 +63,22 @@ export function fieldsFor(idea: EvidenceFields | undefined, { source, place, quo
   return { recorded, stance, texts };
 }
 
-/** Another idea can say something about this source already: what was typed joins it. */
-export function typedOnto(idea: EvidenceFields | undefined, source: SourceRef | undefined, typed: Typed): Typed {
-  const there = idea && source && evidenceOn(idea, source.id);
-  if (!there) return typed;
-  return Object.fromEntries((Object.entries(typed) as [EvidenceText, string][]).map(([key, text]) =>
-    [key, text.trim() ? added(key, there[key], text) : there[key] ?? text]));
+/** Only what was typed: without the recorded text it was typed over, as far as that still comes first. */
+function own(key: EvidenceText, recorded: string | undefined, text: string): string {
+  if (!recorded || !text.startsWith(recorded)) return text;
+  const rest = text.slice(recorded.length);
+  return rest.startsWith(SEPARATOR[key]) ? rest.slice(SEPARATOR[key].length) : rest.trimStart();
+}
+
+/**
+ * Typed text on its way to another idea or source. It leaves behind what was
+ * recorded for the pair it was typed for, and follows what the next pair records.
+ */
+export function typedOnto(typed: Typed, before: IdeaEvidenceAnnotation | undefined, there: IdeaEvidenceAnnotation | undefined): Typed {
+  return Object.fromEntries((Object.entries(typed) as [EvidenceText, string][]).flatMap(([key, text]) => {
+    const mine = own(key, before?.[key]?.trim(), text);
+    const recorded = there?.[key];
+    // Always added, also when it says the same: it has to come off again for a third idea.
+    return mine.trim() ? [[key, recorded ? `${recorded}${SEPARATOR[key]}${mine}` : mine]] : [];
+  }));
 }

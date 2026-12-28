@@ -15,7 +15,7 @@ export interface SegmentedControlProps<T extends string> {
 export function SegmentedControl<T extends string>({ label, value, onChange, options, className }: SegmentedControlProps<T>) {
   const name = useId();
   return (
-    <div role="radiogroup" aria-label={label} className={cn("inline-flex rounded-control border border-border-moderate bg-bg-surface p-px", className)}>
+    <div role="radiogroup" aria-label={label} className={cn("inline-flex max-w-full flex-wrap rounded-control border border-border-moderate bg-bg-surface p-px", className)}>
       {options.map((option) => (
         <label
           key={option.value}

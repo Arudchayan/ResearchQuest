@@ -31,7 +31,7 @@ export function LeaveDialog() {
         description={`Not saved yet: ${question.forms.map(({ label }) => label).join(", ")}.`}
       >
         <DialogActions>
-          <Button type="button" variant="ghost" disabled={saving} className="-ml-3 mr-auto" onClick={() => answerLeaving(true)}>Discard</Button>
+          <Button type="button" variant="ghost" disabled={saving} className="-ml-[min(0.75rem,5vw)] mr-auto" onClick={() => answerLeaving(true)}>Discard</Button>
           <Button type="button" variant="outline" disabled={saving} onClick={() => answerLeaving(false)}>Keep editing</Button>
           <Button ref={saveButton} type="button" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</Button>
         </DialogActions>

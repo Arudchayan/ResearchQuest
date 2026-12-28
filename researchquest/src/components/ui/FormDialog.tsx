@@ -4,6 +4,7 @@ import type { ReactNode, FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogActions, DialogClose, DialogContent } from "@/components/ui/Dialog";
 import { Fields } from "@/components/ui/Field";
+import { isGivenUp } from "@/lib/unsavedText";
 
 export interface FormDialogProps {
   isOpen: boolean;
@@ -38,7 +39,8 @@ export function FormDialog({
     <Dialog
       open={isOpen}
       onOpenChange={(open) => {
-        if (!open && !isLoading) onClose();
+        // A save that never answers must not hold on to someone who chose to discard.
+        if (!open && (!isLoading || isGivenUp())) onClose();
       }}
     >
       <DialogContent

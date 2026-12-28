@@ -336,6 +336,14 @@ export function TaskManager() {
     return true;
   };
 
+  // The next task starts at its title, which takes focus only once the form is unlocked.
+  const toTitle = useRef(false);
+  useEffect(() => {
+    if (isSubmitting || !toTitle.current) return;
+    toTitle.current = false;
+    document.getElementById("task-title")?.focus();
+  }, [isSubmitting]);
+
   const handleAddTask = async (addAnother = false) => {
     if (!form.title.trim() || isSubmitting || savePendingRef.current || duplicateBlocked) return;
     // project_id is UUID-typed in the DB: reject non-UUID input with a
@@ -362,7 +370,7 @@ export function TaskManager() {
         setDuplicateOf(null);
         setSavedTitle(form.title.trim());
         openedSnapshotRef.current = null;
-        document.getElementById("task-title")?.focus();
+        toTitle.current = true;
       } else {
         handleCancelEdit();
         setShowAddModal(false);

@@ -36,8 +36,14 @@ export function useNoteDraft({ userId, baseRef, isHeld, selectedNote, title, con
   const draftNoteId = selectedNote?.id;
   const draftToken = useRef<string | null>(null);
   useEffect(() => {
-    if (!draftNoteId || !userId || pendingDraft || !isDirty || isHeld) return;
-    draftToken.current = writeNoteDraft(userId, draftNoteId, { title, content, base: baseRef.current });
+    if (!draftNoteId || !userId || pendingDraft) return;
+    if (isDirty && !isHeld) {
+      draftToken.current = writeNoteDraft(userId, draftNoteId, { title, content, base: baseRef.current });
+    } else if (!isDirty && draftToken.current && saveState("notes", draftNoteId) === "idle") {
+      // The text is what is stored again: undone, or changed only for a moment while the note opened.
+      clearNoteDraft(userId, draftNoteId, draftToken.current);
+      draftToken.current = null;
+    }
   }, [content, title, isDirty, isHeld, draftNoteId, userId, pendingDraft, baseRef]);
   const restoreDraft = useCallback(() => {
     if (!pendingDraft) return;
