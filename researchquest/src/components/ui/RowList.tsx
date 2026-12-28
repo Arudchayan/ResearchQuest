@@ -248,7 +248,8 @@ export const Row = React.memo(function Row({
           {margin}
         </div>
       )}
-      <div className={cn("flex min-w-0 gap-1", margins !== "none" && "@md:col-start-2", margin && "@max-md:col-span-2 @max-md:row-start-2")}>
+      {/* On a narrow list the title stands below the menu, clear of its touch area. */}
+      <div className={cn("flex min-w-0 gap-1", margins !== "none" && "@md:col-start-2", margin && "@max-md:col-span-2 @max-md:row-start-2 @max-md:mt-1")}>
         {checkable && (
           // As tall as the title's first line: a control of any size sits on its centre.
           <span className="-ml-2 flex h-5.5 shrink-0 items-center max-md:-ml-3.5 pointer-coarse:-ml-3.5">
