@@ -45,7 +45,7 @@ for (const [name, viewport, touch] of [
       const section = (title: string) => written.split(/^## /m).find((part) => part.startsWith(title)) ?? "";
       expect(section("The case for")).toMatch(/\(.+, \d{4}\)/);
       expect(section("The case against")).toContain("More retrieved passages can also hide the relevant one (Liu et al., 2024).");
-      expect(section("References")).toContain("Lost in the middle");
+      expect(section("References")).toContain(PAPER);
       expect(clicks).toBeLessThanOrEqual(8);
     });
   });
