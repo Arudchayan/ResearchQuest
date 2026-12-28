@@ -663,6 +663,7 @@ export function TopicDetailView({
       />
 
       <ConnectedWork
+        key={scope}
         state={connected.state}
         recordedCounts={recordedCounts}
         references={connected.references}
