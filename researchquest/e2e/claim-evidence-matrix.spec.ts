@@ -35,7 +35,7 @@ test("a topic drafts two claims and three traceable edges without saving workspa
   await addEvidence("paper-0001", "supports", "high", "Page 4", "Coverage improved in the comparison");
   await addClaim("All tasks benefit equally");
   await addEvidence("paper-0004", "supports", "low", "Section 3", "The authors report a positive average");
-  await addEvidence("paper-0007", "disputes", "moderate", "Figure 2", "The subgroup results differ");
+  await addEvidence("paper-0002", "disputes", "moderate", "Figure 2", "The subgroup results differ");
 
   const filter = matrix.getByRole("checkbox", { name: "Disputed claims only" });
   await filter.press("Space");
@@ -47,7 +47,7 @@ test("a topic drafts two claims and three traceable edges without saving workspa
     page.waitForEvent("popup"),
     matrix.getByRole("link", { name: /The subgroup results differ/ }).click(),
   ]);
-  await expect(source).toHaveURL(/\/papers\/paper-0007\?fromTopic=topic-ai-agents$/);
+  await expect(source).toHaveURL(/\/papers\/paper-0002\?fromTopic=topic-ai-agents$/);
   await expect(source.getByRole("dialog", { name: "Paper Details" })).toBeVisible();
   await source.close();
   await expect(matrix.getByText("Disputes · Moderate confidence · Figure 2")).toBeVisible();

@@ -7,9 +7,9 @@ const cases = [
     path: "/ideas",
     search: "Search ideas",
     trigger: "Export",
-    query: "A topic-aware research companion",
+    query: "Retrieval makes a model invent less",
     property: "title",
-    excluded: "Narrative-first portfolio for research roles",
+    excluded: "A citation in an AI answer is not evidence that the source says it",
   },
   {
     path: "/topics",
@@ -25,7 +25,7 @@ const cases = [
     trigger: "Export",
     query: "Attention Is All You Need",
     property: "title",
-    excluded: "The CRediT Taxonomy: Credit Where Credit Is Due",
+    excluded: "Beyond authorship: attribution, contribution, collaboration, and credit",
   },
 ] as const;
 
@@ -49,7 +49,7 @@ for (const { path, search, trigger, query, property, excluded } of cases) {
     expect(box.x + box.width).toBeLessThanOrEqual(391);
     const suffix = path === "/papers" ? " — all papers" : "";
     const expectedFormats = ["Markdown (.md)", "CSV (.csv)", "JSON (.json)"];
-    if (path === "/papers") expectedFormats.splice(1, 0, "BibTeX (.bib)", "RIS (.ris)", "References (.md), APA");
+    if (path === "/papers") expectedFormats.splice(1, 0, "BibTeX (.bib)", "RIS (.ris)", "References (.md), APA 7");
     await expect(menu.getByRole("menuitem")).toHaveText(
       expectedFormats.map((format) => format + suffix),
     );

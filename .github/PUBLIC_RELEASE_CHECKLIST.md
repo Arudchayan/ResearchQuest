@@ -12,8 +12,7 @@ blocking item is complete.
 
 ## Quality gates
 
-- [ ] CI `build` job passes on the release commit.
-- [ ] CI `edge-api` job passes on the release commit.
+- [ ] The `CI result` check passes on the release commit.
 - [ ] The `release-receipt` artifact of the release commit records `databaseVerification.status` as `completed` (not `skipped`) with the release revision and migration head when the release includes migrations. A `skipped` receipt means no database dry run happened; run it against staging before releasing.
 - [ ] Vercel production deployment succeeds.
 - [ ] Demo workspace completes the documented first-run flow.
@@ -31,6 +30,6 @@ blocking item is complete.
 
 ## Release
 
-- [ ] Replace the `TBD` date in `CHANGELOG.md`.
+- [ ] Date the release in `CHANGELOG.md`.
 - [ ] Create signed tag `v0.1.0-alpha`.
 - [ ] Publish a GitHub prerelease from the changelog.

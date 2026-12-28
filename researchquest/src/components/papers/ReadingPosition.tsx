@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Paper } from "../../types/database";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { parseReadingPosition } from "../../utils/paperFields";
 
 /** Where the reader is, saved on leaving the field. Never changes the status. */
@@ -24,6 +25,8 @@ export function ReadingPosition({
       setDraft(null);
     }
   };
+
+  useUnsavedForm(draft !== null && draft !== saved ? { label: `reading position “${draft}”`, save: commit } : null);
 
   return (
     <form

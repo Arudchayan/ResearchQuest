@@ -1,0 +1,376 @@
+{
+  "note": "Bibliographic details of every publication the demo shows, checked by web search on 2026-12-26. Change an entry only after checking the publisher or registry record. `statements` are the seeded lines that carry a figure or a locator; check the source again before changing one.",
+  "works": {
+    "10.48550/arXiv.2005.11401": {
+      "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+      "authors": [
+        "Patrick Lewis",
+        "Ethan Perez",
+        "Aleksandra Piktus",
+        "Fabio Petroni",
+        "Vladimir Karpukhin",
+        "Naman Goyal",
+        "Heinrich Küttler",
+        "Mike Lewis",
+        "Wen-tau Yih",
+        "Tim Rocktäschel",
+        "Sebastian Riedel",
+        "Douwe Kiela"
+      ],
+      "doi": "10.48550/arXiv.2005.11401",
+      "publication_date": "2020-05-22",
+      "venue": "Advances in Neural Information Processing Systems 33 (NeurIPS 2020)",
+      "work_type": "proceedings-article",
+      "checked_against": "https://arxiv.org/abs/2005.11401"
+    },
+    "10.1162/tacl_a_00638": {
+      "title": "Lost in the Middle: How Language Models Use Long Contexts",
+      "authors": [
+        "Nelson F. Liu",
+        "Kevin Lin",
+        "John Hewitt",
+        "Ashwin Paranjape",
+        "Michele Bevilacqua",
+        "Fabio Petroni",
+        "Percy Liang"
+      ],
+      "doi": "10.1162/tacl_a_00638",
+      "publication_date": "2024",
+      "venue": "Transactions of the Association for Computational Linguistics",
+      "volume": "12",
+      "pages": "157-173",
+      "work_type": "journal-article",
+      "checked_against": "https://aclanthology.org/2024.tacl-1.9/"
+    },
+    "10.1371/journal.pcbi.1003285": {
+      "title": "Ten Simple Rules for Reproducible Computational Research",
+      "authors": [
+        "Geir Kjetil Sandve",
+        "Anton Nekrutenko",
+        "James Taylor",
+        "Eivind Hovig"
+      ],
+      "doi": "10.1371/journal.pcbi.1003285",
+      "publication_date": "2013-10-24",
+      "venue": "PLoS Computational Biology",
+      "volume": "9",
+      "issue": "10",
+      "pages": "e1003285",
+      "work_type": "journal-article",
+      "checked_against": "https://doi.org/10.1371/journal.pcbi.1003285"
+    },
+    "10.48550/arXiv.1706.03762": {
+      "title": "Attention Is All You Need",
+      "authors": [
+        "Ashish Vaswani",
+        "Noam Shazeer",
+        "Niki Parmar",
+        "Jakob Uszkoreit",
+        "Llion Jones",
+        "Aidan N. Gomez",
+        "Łukasz Kaiser",
+        "Illia Polosukhin"
+      ],
+      "doi": "10.48550/arXiv.1706.03762",
+      "publication_date": "2017-06-12",
+      "venue": "Advances in Neural Information Processing Systems (NIPS 2017)",
+      "work_type": "proceedings-article",
+      "checked_against": "https://arxiv.org/abs/1706.03762"
+    },
+    "10.1145/3290605.3300233": {
+      "title": "Guidelines for Human-AI Interaction",
+      "authors": [
+        "Saleema Amershi",
+        "Dan Weld",
+        "Mihaela Vorvoreanu",
+        "Adam Fourney",
+        "Besmira Nushi",
+        "Penny Collisson",
+        "Jina Suh",
+        "Shamsi Iqbal",
+        "Paul Bennett",
+        "Kori Inkpen",
+        "Jaime Teevan",
+        "Ruth Kikin-Gil",
+        "Eric Horvitz"
+      ],
+      "doi": "10.1145/3290605.3300233",
+      "publication_date": "2019-05",
+      "venue": "Proceedings of the 2019 CHI Conference on Human Factors in Computing Systems",
+      "work_type": "proceedings-article",
+      "checked_against": "https://doi.org/10.1145/3290605.3300233"
+    },
+    "10.1087/20150211": {
+      "title": "Beyond authorship: attribution, contribution, collaboration, and credit",
+      "authors": [
+        "Amy Brand",
+        "Liz Allen",
+        "Micah Altman",
+        "Marjorie Hlava",
+        "Jo Scott"
+      ],
+      "doi": "10.1087/20150211",
+      "publication_date": "2015-04",
+      "venue": "Learned Publishing",
+      "volume": "28",
+      "issue": "2",
+      "pages": "151-155",
+      "work_type": "journal-article",
+      "checked_against": "https://doi.org/10.1087/20150211"
+    },
+    "10.48550/arXiv.2210.03629": {
+      "title": "ReAct: Synergizing Reasoning and Acting in Language Models",
+      "authors": [
+        "Shunyu Yao",
+        "Jeffrey Zhao",
+        "Dian Yu",
+        "Nan Du",
+        "Izhak Shafran",
+        "Karthik Narasimhan",
+        "Yuan Cao"
+      ],
+      "doi": "10.48550/arXiv.2210.03629",
+      "publication_date": "2023",
+      "venue": "International Conference on Learning Representations (ICLR 2023)",
+      "work_type": "proceedings-article",
+      "checked_against": "https://arxiv.org/abs/2210.03629"
+    },
+    "10.1136/bmj.n71": {
+      "title": "The PRISMA 2020 statement: an updated guideline for reporting systematic reviews",
+      "authors": [
+        "Matthew J. Page",
+        "Joanne E. McKenzie",
+        "Patrick M. Bossuyt",
+        "Isabelle Boutron",
+        "Tammy C. Hoffmann",
+        "Cynthia D. Mulrow",
+        "Larissa Shamseer",
+        "Jennifer M. Tetzlaff",
+        "Elie A. Akl",
+        "Sue E. Brennan",
+        "Roger Chou",
+        "Julie Glanville",
+        "Jeremy M. Grimshaw",
+        "Asbjørn Hróbjartsson",
+        "Manoj M. Lalu",
+        "Tianjing Li",
+        "Elizabeth W. Loder",
+        "Evan Mayo-Wilson",
+        "Steve McDonald",
+        "Luke A. McGuinness",
+        "Lesley A. Stewart",
+        "James Thomas",
+        "Andrea C. Tricco",
+        "Vivian A. Welch",
+        "Penny Whiting",
+        "David Moher"
+      ],
+      "doi": "10.1136/bmj.n71",
+      "publication_date": "2021-03-29",
+      "venue": "BMJ",
+      "volume": "372",
+      "pages": "n71",
+      "work_type": "journal-article",
+      "checked_against": "https://pmc.ncbi.nlm.nih.gov/articles/8005924"
+    },
+    "10.18653/v1/2023.findings-emnlp.467": {
+      "title": "Evaluating Verifiability in Generative Search Engines",
+      "authors": [
+        "Nelson F. Liu",
+        "Tianyi Zhang",
+        "Percy Liang"
+      ],
+      "doi": "10.18653/v1/2023.findings-emnlp.467",
+      "publication_date": "2023-12",
+      "venue": "Findings of the Association for Computational Linguistics: EMNLP 2023",
+      "pages": "7001-7025",
+      "work_type": "proceedings-article",
+      "checked_against": "https://aclanthology.org/2023.findings-emnlp.467"
+    },
+    "10.18653/v1/2023.emnlp-main.398": {
+      "title": "Enabling Large Language Models to Generate Text with Citations",
+      "authors": [
+        "Tianyu Gao",
+        "Howard Yen",
+        "Jiatong Yu",
+        "Danqi Chen"
+      ],
+      "doi": "10.18653/v1/2023.emnlp-main.398",
+      "publication_date": "2023-12",
+      "venue": "Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing",
+      "pages": "6465-6488",
+      "work_type": "proceedings-article",
+      "checked_against": "https://aclanthology.org/2023.emnlp-main.398"
+    },
+    "10.1038/s41598-023-41032-5": {
+      "title": "Fabrication and errors in the bibliographic citations generated by ChatGPT",
+      "authors": [
+        "William H. Walters",
+        "Esther Isabelle Wilder"
+      ],
+      "doi": "10.1038/s41598-023-41032-5",
+      "publication_date": "2023-09",
+      "venue": "Scientific Reports",
+      "volume": "13",
+      "pages": "14045",
+      "work_type": "journal-article",
+      "checked_against": "https://doi.org/10.1038/s41598-023-41032-5"
+    },
+    "10.1145/3449287": {
+      "title": "To Trust or to Think: Cognitive Forcing Functions Can Reduce Overreliance on AI in AI-assisted Decision-making",
+      "authors": [
+        "Zana Buçinca",
+        "Maja Barbara Malaya",
+        "Krzysztof Z. Gajos"
+      ],
+      "doi": "10.1145/3449287",
+      "publication_date": "2021-04",
+      "venue": "Proceedings of the ACM on Human-Computer Interaction",
+      "volume": "5",
+      "issue": "CSCW1",
+      "pages": "188",
+      "work_type": "journal-article",
+      "checked_against": "https://arxiv.org/abs/2102.09692"
+    },
+    "10.18653/v1/2021.findings-emnlp.320": {
+      "title": "Retrieval Augmentation Reduces Hallucination in Conversation",
+      "authors": [
+        "Kurt Shuster",
+        "Spencer Poff",
+        "Moya Chen",
+        "Douwe Kiela",
+        "Jason Weston"
+      ],
+      "doi": "10.18653/v1/2021.findings-emnlp.320",
+      "publication_date": "2021-11",
+      "venue": "Findings of the Association for Computational Linguistics: EMNLP 2021",
+      "pages": "3784-3803",
+      "work_type": "proceedings-article",
+      "checked_against": "https://aclanthology.org/2021.findings-emnlp.320"
+    },
+    "10.18653/v1/2021.eacl-main.74": {
+      "title": "Leveraging Passage Retrieval with Generative Models for Open Domain Question Answering",
+      "authors": [
+        "Gautier Izacard",
+        "Edouard Grave"
+      ],
+      "doi": "10.18653/v1/2021.eacl-main.74",
+      "publication_date": "2021-04",
+      "venue": "Proceedings of the 16th Conference of the European Chapter of the Association for Computational Linguistics: Main Volume",
+      "pages": "874-880",
+      "work_type": "proceedings-article",
+      "checked_against": "https://aclanthology.org/2021.eacl-main.74/"
+    }
+  },
+  "leads": {
+    "10.48550/arXiv.2412.18004": {
+      "title": "Correctness is not Faithfulness in RAG Attributions",
+      "authors": [
+        "Jonas Wallat",
+        "Maria Heuss",
+        "Maarten de Rijke",
+        "Avishek Anand"
+      ],
+      "publication_date": "2024-12-23"
+    },
+    "10.48550/arXiv.2310.11511": {
+      "title": "Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection",
+      "authors": [
+        "Akari Asai",
+        "Zeqiu Wu",
+        "Yizhong Wang",
+        "Avirup Sil",
+        "Hannaneh Hajishirzi"
+      ],
+      "publication_date": "2023-10-17"
+    },
+    "10.48550/arXiv.2302.04761": {
+      "title": "Toolformer: Language Models Can Teach Themselves to Use Tools",
+      "authors": [
+        "Timo Schick",
+        "Jane Dwivedi-Yu",
+        "Roberto Dessì",
+        "Roberta Raileanu",
+        "Maria Lomeli",
+        "Luke Zettlemoyer",
+        "Nicola Cancedda",
+        "Thomas Scialom"
+      ],
+      "publication_date": "2023-02-09"
+    }
+  },
+  "statements": [
+    {
+      "text": "Lewis et al. (2020)."
+    },
+    {
+      "text": "- Parametric memory is a pre-trained seq2seq model; non-parametric memory is a dense index of Wikipedia searched by a neural retriever."
+    },
+    {
+      "text": "- Vaswani et al. (2017): self-attention replaces recurrence, so any position can attend to any other."
+    },
+    {
+      "text": "- Liu et al. (2024): having access is not using it. Performance drops when the relevant passage sits in the middle of a long input."
+    },
+    {
+      "text": "- Izacard and Grave (2021): answers got more accurate as the generator read more retrieved passages.",
+      "checked_against": "https://aclanthology.org/2021.eacl-main.74/"
+    },
+    {
+      "text": "- Liu et al. (2024): from 20 to 50 documents added only about 1.5% for GPT-3.5-Turbo and 1% for Claude-1.3.",
+      "checked_against": "https://arxiv.org/abs/2307.03172"
+    },
+    {
+      "text": "- Yao et al. (2023): an agent can fetch evidence step by step instead of loading everything at once."
+    },
+    {
+      "text": "Gap: none of these tells me how to order 30 abstracts for a synthesis prompt."
+    },
+    {
+      "text": "Liu, Zhang and Liang (2023) audit four generative search engines by hand."
+    },
+    {
+      "text": "- Responses read as fluent and informative, yet only about half of generated sentences are fully supported by their citations, and about three in four citations support their sentence.",
+      "checked_against": "https://arxiv.org/abs/2304.09848"
+    },
+    {
+      "text": "Take the two measures into my own protocol. These are 2023 systems, so the rates will have moved."
+    },
+    {
+      "text": "Walters and Wilder (2023): ChatGPT wrote short literature reviews on 42 topics, and every reference was checked.",
+      "checked_against": "https://doi.org/10.1038/s41598-023-41032-5"
+    },
+    {
+      "text": "- Fabricated: 55% of GPT-3.5 citations, 18% of GPT-4 citations.",
+      "checked_against": "https://doi.org/10.1038/s41598-023-41032-5"
+    },
+    {
+      "text": "- Among the real ones, 43% (GPT-3.5) and 24% (GPT-4) had substantive errors.",
+      "checked_against": "https://doi.org/10.1038/s41598-023-41032-5"
+    },
+    {
+      "text": "- Keep a record of how every result was produced (Sandve et al., rule 1).",
+      "checked_against": "https://doi.org/10.1371/journal.pcbi.1003285"
+    },
+    {
+      "text": "- Put all custom scripts under version control (rule 4).",
+      "checked_against": "https://doi.org/10.1371/journal.pcbi.1003285"
+    },
+    {
+      "text": "- Report the full search strategy for each database (PRISMA 2020, item 7).",
+      "checked_against": "https://www.prisma-statement.org/s/PRISMA_2020_expanded_checklist-rp3l.pdf"
+    },
+    {
+      "text": "- Say how many reviewers screened each record and whether they worked independently (item 8).",
+      "checked_against": "https://www.prisma-statement.org/s/PRISMA_2020_expanded_checklist-rp3l.pdf"
+    },
+    {
+      "text": "About a quarter of citations did not support the sentence they followed.",
+      "checked_against": "https://arxiv.org/abs/2304.09848"
+    },
+    {
+      "text": "Going from 20 to 50 documents added only about 1.5% for GPT-3.5-Turbo and 1% for Claude-1.3, and a relevant document in the middle hurt accuracy.",
+      "checked_against": "https://arxiv.org/abs/2307.03172"
+    }
+  ]
+}

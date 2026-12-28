@@ -5,7 +5,7 @@ import { enableDemoMode, gotoDemoView } from "./a11y";
 test.beforeEach(async ({ context, page }) => {
   await context.addInitScript(() => {
     const add = document.addEventListener.bind(document);
-    document.addEventListener = (type, listener, options) => {
+    document.addEventListener = (type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
       if (type === "open-shortcuts-help") document.documentElement?.setAttribute("data-shortcuts-listener-ready", "true");
       add(type, listener, options);
     };
@@ -161,7 +161,8 @@ test("mobile Library Escape returns to Library and preserves the preceding Tab s
 for (const index of [0, 1]) {
   test(`Cite Paper returns focus to opener ${index + 1}`, async ({ page }) => {
     await gotoDemoView(page, "/papers/paper-0007");
-    const opener = page.getByRole("button", { name: /cite|citation/i }).nth(index);
+    // Scoped to the drawer: a paper card behind it has "citations" in its title.
+    const opener = page.getByRole("dialog", { name: "Paper Details" }).getByRole("button", { name: /cite|citation/i }).nth(index);
     await rememberNextTab(page, opener);
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Cite Paper" });

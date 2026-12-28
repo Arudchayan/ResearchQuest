@@ -1,7 +1,7 @@
 /**
  * Production fetch-paper: resolves a DOI via the Crossref public API and returns
- * title, authors, abstract, publication year, container (journal), DOI, and URLs.
- * arXiv DOIs (10.48550/arXiv.*) are registered with DataCite, so those are read there.
+ * bibliographic details plus any retraction or correction notices.
+ * DOIs registered with DataCite (arXiv, Zenodo and others) are read there.
  * Non-DOI identifiers are not implemented; extend before calling this production-ready for broader search.
  */
 import type { EdgePaperDependencies } from "../_shared/edge-paper-dependencies.ts";
@@ -32,6 +32,13 @@ interface CrossrefAuthor {
   given?: string;
   family?: string;
   name?: string;
+  suffix?: string;
+}
+
+interface CrossrefUpdate {
+  DOI?: string;
+  type?: string;
+  updated?: { "date-parts"?: number[][] };
 }
 
 interface CrossrefWork {
@@ -39,6 +46,7 @@ interface CrossrefWork {
   title?: string[];
   author?: CrossrefAuthor[];
   abstract?: string;
+  issued?: { "date-parts"?: number[][] };
   published?: {
     "date-parts"?: number[][];
   };
@@ -46,6 +54,25 @@ interface CrossrefWork {
   "container-title"?: string[];
   publisher?: string;
   type?: string;
+  subtitle?: string[];
+  volume?: string;
+  issue?: string;
+  "journal-issue"?: { issue?: string };
+  page?: string;
+  "article-number"?: string;
+  /** Notices published about this work. */
+  "updated-by"?: CrossrefUpdate[];
+  /** Works this record is a notice about. */
+  "update-to"?: CrossrefUpdate[];
+}
+
+interface PaperNotice {
+  type: "retraction" | "partial-retraction" | "expression-of-concern" | "correction";
+  /** "other-work" means the looked-up record is itself the notice. */
+  about: "this-work" | "other-work";
+  /** The notice's DOI, or for "other-work" the DOI it is about. */
+  doi: string;
+  date?: string;
 }
 
 interface RateLimitBucket {
@@ -222,9 +249,25 @@ export function normalizeAbstract(raw: unknown): string {
     .trim();
 }
 
+/** Only markup publishers are known to deposit; "x<y" in a title is text. */
+const TITLE_MARKUP =
+  /<!--[\s\S]*?-->|<\/?(?:(?:mml|jats):[\w-]+|i|b|em|strong|sub|sup|sc|scp|ovl|u|tt|p|br|italic|bold|span|font|inf|math|m[ions]|mrow|mtext|msub|msup|mfrac)(?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*\/?>/gi;
+
+/** A title or container name as plain text: publishers deposit markup and entities. */
+function cleanText(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return decodeEntitiesOnce(raw.replace(TITLE_MARKUP, "")).replace(/\s+/g, " ").trim();
+}
+
+function fullTitle(title: unknown, subtitle: unknown): string {
+  const main = cleanText(title);
+  const sub = cleanText(subtitle);
+  if (!main || !sub || main.toLowerCase().includes(sub.toLowerCase())) return main;
+  return /[:?!.]$/.test(main) ? `${main} ${sub}` : `${main}: ${sub}`;
+}
+
 /** "YYYY", "YYYY-MM" or "YYYY-MM-DD" from only the parts Crossref supplied. */
-function dateTextFromWork(work: CrossrefWork | null | undefined): string | undefined {
-  const parts = work?.published?.["date-parts"]?.[0];
+function dateText(parts: number[] | undefined): string | undefined {
   const [year, month, day] = parts ?? [];
   if (!Number.isInteger(year) || year < 1000 || year > 9999) return undefined;
   const text = String(year);
@@ -234,40 +277,114 @@ function dateTextFromWork(work: CrossrefWork | null | undefined): string | undef
   return `${withMonth}-${String(day).padStart(2, "0")}`;
 }
 
+const NOTICE_TYPES: Record<string, PaperNotice["type"]> = {
+  retraction: "retraction",
+  withdrawal: "retraction",
+  removal: "retraction",
+  expression_of_concern: "expression-of-concern",
+  correction: "correction",
+  corrigendum: "correction",
+  erratum: "correction",
+  addendum: "correction",
+  partial_retraction: "partial-retraction",
+};
+
+function paperNotices(work: CrossrefWork | null | undefined): PaperNotice[] {
+  const own = normalizeDoi(work?.DOI ?? "");
+  const found = new Map<string, PaperNotice>();
+  /** When each target was last reinstated; an undated reinstatement wins. */
+  const reinstated = new Map<PaperNotice["about"], string>();
+  const read = (updates: CrossrefUpdate[] | undefined, listsTargets: boolean) => {
+    for (const update of Array.isArray(updates) ? updates : []) {
+      const kind = (update.type ?? "").toLowerCase().replace(/-/g, "_");
+      const type = Object.hasOwn(NOTICE_TYPES, kind) ? NOTICE_TYPES[kind] : undefined;
+      const doi = update.DOI ?? "";
+      // Some publishers record a retraction on the work as an update to itself.
+      const about = listsTargets && normalizeDoi(doi) !== own ? "other-work" : "this-work";
+      const date = dateText(update.updated?.["date-parts"]?.[0]);
+      if (kind === "reinstatement") {
+        const when = date ?? "9999";
+        if (when > (reinstated.get(about) ?? "")) reinstated.set(about, when);
+      }
+      if (!type) continue;
+      found.set(`${type} ${about} ${normalizeDoi(doi)}`, { type, about, doi, ...(date && { date }) });
+    }
+  };
+  read(work?.["updated-by"], false);
+  read(work?.["update-to"], true);
+  // Some deposits mark a retraction only in the title.
+  const marked = /^(?:retracted|withdrawn)(?: article)?\s*:/i.test(cleanText(work?.title?.[0]));
+  for (const [key, notice] of found) {
+    const lifted = reinstated.get(notice.about);
+    const retracts = notice.type === "retraction" || notice.type === "partial-retraction";
+    if (retracts && lifted && (notice.date ?? "") <= lifted) found.delete(key);
+  }
+  if (marked && !reinstated.has("this-work") && ![...found.values()].some((n) => n.type === "retraction" && n.about === "this-work")) {
+    found.set("title", { type: "retraction", about: "this-work", doi: "" });
+  }
+  return [...found.values()];
+}
+
+const CJK_NAME = /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}ー・\s]+$/u;
+const NAME_SUFFIX = /^(?:jr\.?|sr\.?|ii|iii|iv)$/i;
+/** A given name with a word that would be taken for the start of the surname. */
+const PARTICLE_IN_GIVEN =
+  /(?:^|\s)(?:['’]?\p{Ll}|(?:Van|Von|De|Den|Der|Del|Della|Di|Da|Du|Dos|Das|La|Le|El|Al|Ibn|St\.?|Ó|Ua|Uí|N[ií]c?|Mac)(?:\s|$))/u;
+
 /**
- * The app stores names as strings: "Family, Given" keeps a multiword surname
- * together and "{Name}" marks an organization. Mirrors `storedAuthorName`.
+ * The app stores names as strings: "Family, Given" says where the surname
+ * starts when "Given Family" would not, "Family, Jr., Given" carries a suffix
+ * and "{Name}" marks an organization. A copy of `storedAuthorName` in the app;
+ * fixtures/author-names.json holds both to the same answers.
  */
 function authorName(author: CrossrefAuthor | undefined): string {
   const given = author?.given?.trim() ?? "";
   const family = author?.family?.trim() ?? "";
-  const whole = family ? (given ? "" : family) : (author?.name?.trim() ?? "");
+  const generation = author?.suffix?.trim() ?? "";
+  const suffix = NAME_SUFFIX.test(generation) ? generation : "";
+  const whole = family ? (given || suffix ? "" : family) : author?.name?.trim() || given;
   if (whole) return whole.includes(" ") ? `{${whole}}` : whole;
-  if (family.includes(" ") && !/^\p{Ll}/u.test(family)) return `${family}, ${given}`;
-  return `${given} ${family}`.trim();
+  const clear = !suffix && !CJK_NAME.test(family + given) && !NAME_SUFFIX.test(family) &&
+    !PARTICLE_IN_GIVEN.test(given) && (!family.includes(" ") || /^['’]?\p{Ll}/u.test(family));
+  return clear ? `${given} ${family}`.trim() : [family, suffix, given].filter(Boolean).join(", ");
+}
+
+/** Keys whose value is empty are left out, so an absent detail stays absent. */
+function present<T extends Record<string, unknown>>(fields: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => Array.isArray(value) ? value.length > 0 : Boolean(value)),
+  ) as Partial<T>;
 }
 
 function formatCrossrefWork(work: CrossrefWork | null | undefined) {
   return {
     doi: work?.DOI || "",
-    title: work?.title?.[0] || "Untitled",
+    title: fullTitle(work?.title?.[0], work?.subtitle?.[0]) || "Untitled",
     authors:
       work?.author?.map((author) =>
         authorName(author),
       ) || [],
     abstract: normalizeAbstract(work?.abstract),
-    publicationDate: work?.published?.["date-parts"]?.[0]?.[0] || null,
-    publicationDateText: dateTextFromWork(work),
+    publicationDate:
+      work?.published?.["date-parts"]?.[0]?.[0] || work?.issued?.["date-parts"]?.[0]?.[0] || null,
+    publicationDateText:
+      dateText(work?.published?.["date-parts"]?.[0]) ?? dateText(work?.issued?.["date-parts"]?.[0]),
     sourceUrl: work?.URL || (work?.DOI ? `https://doi.org/${work.DOI}` : ""),
-    containerTitle: work?.["container-title"]?.[0] || "",
-    publisher: work?.publisher || "",
+    containerTitle: cleanText(work?.["container-title"]?.[0]),
+    publisher: cleanText(work?.publisher),
     type: work?.type || "article",
+    ...present({
+      volume: cleanText(work?.volume),
+      issue: cleanText(work?.issue ?? work?.["journal-issue"]?.issue),
+      pages: cleanText(work?.page ?? work?.["article-number"]),
+      notices: paperNotices(work),
+    }),
   };
 }
 
 interface DataCiteWork {
   doi?: string;
-  titles?: { title?: string }[];
+  titles?: { title?: string; titleType?: string }[];
   creators?: {
     name?: string;
     givenName?: string;
@@ -276,10 +393,23 @@ interface DataCiteWork {
   }[];
   descriptions?: { description?: string; descriptionType?: string }[];
   publicationYear?: number;
+  publisher?: string | { name?: string };
+  types?: { resourceTypeGeneral?: string };
+  container?: { title?: string; volume?: string; issue?: string; firstPage?: string; lastPage?: string };
 }
 
-/** An arXiv record in the same shape as a Crossref one. */
-async function fetchArxivWork(fetch: typeof globalThis.fetch, doi: string) {
+const DATACITE_TYPES: Record<string, string> = {
+  journalarticle: "journal-article",
+  conferencepaper: "proceedings-article",
+  bookchapter: "book-chapter",
+  book: "book",
+  preprint: "preprint",
+  dissertation: "dissertation",
+  report: "report",
+};
+
+/** A DataCite record in the same shape as a Crossref one. */
+async function fetchDataCiteWork(fetch: typeof globalThis.fetch, doi: string) {
   const response = await fetchProvider(
     fetch,
     `https://api.datacite.org/dois/${encodeURIComponent(doi)}`,
@@ -289,19 +419,27 @@ async function fetchArxivWork(fetch: typeof globalThis.fetch, doi: string) {
   if (!response.ok) throw new ProviderFailure("unavailable", "DataCite");
   const body = await readJson<{ data?: { attributes?: DataCiteWork } }>(response, "DataCite");
   const work = body?.data?.attributes;
-  const title = work?.titles?.[0]?.title;
+  const title = work?.titles?.find((item) => !item.titleType)?.title ?? work?.titles?.[0]?.title;
   if (!work || !title) throw new ProviderFailure("invalid", "DataCite");
   // A response without the work's own DOI cannot be verified.
   if (!work.doi || normalizeDoi(work.doi) !== doi) return null;
+  const arxiv = doi.startsWith("10.48550/arxiv.");
   const year = work.publicationYear;
+  const { firstPage, lastPage } = work.container ?? {};
+  const publisher = typeof work.publisher === "string" ? work.publisher : work.publisher?.name;
+  const general = (work.types?.resourceTypeGeneral ?? "").toLowerCase();
   return {
     ...formatCrossrefWork({
       DOI: work.doi,
       title: [title],
+      subtitle: work.titles?.flatMap((item) => item.titleType === "Subtitle" && item.title ? [item.title] : []),
       published: year ? { "date-parts": [[year]] } : undefined,
-      "container-title": ["arXiv"],
-      publisher: "arXiv",
-      type: "preprint",
+      "container-title": [arxiv ? "arXiv" : work.container?.title ?? ""],
+      publisher: arxiv ? "arXiv" : publisher,
+      type: arxiv ? "preprint" : DATACITE_TYPES[general] ?? (general || "other"),
+      volume: work.container?.volume,
+      issue: work.container?.issue,
+      page: firstPage && lastPage && firstPage !== lastPage ? `${firstPage}-${lastPage}` : firstPage,
     }),
     authors: (work.creators ?? []).map((creator) => {
       const { givenName: given, familyName: family, name, nameType } = creator;
@@ -312,6 +450,7 @@ async function fetchArxivWork(fetch: typeof globalThis.fetch, doi: string) {
     abstract: normalizeAbstract(
       work.descriptions?.find((item) => item.descriptionType === "Abstract")?.description,
     ),
+    registry: "datacite",
   };
 }
 
@@ -413,24 +552,19 @@ export async function handleFetchPaper(
           corsHeaders,
         );
       }
-      if (requestedDoi.startsWith("10.48550/arxiv.")) {
-        const arxiv = await fetchArxivWork(fetch, requestedDoi);
-        return arxiv ? jsonResponse({ data: arxiv }, 200, corsHeaders) : jsonResponse(
-          { error: { code: "NOT_FOUND", message: "Paper not found" } },
-          404,
-          corsHeaders,
-        );
-      }
+      const notFound = () =>
+        jsonResponse({ error: { code: "NOT_FOUND", message: "Paper not found" } }, 404, corsHeaders);
+      const fromDataCite = async () => {
+        const work = await fetchDataCiteWork(fetch, requestedDoi);
+        return work ? jsonResponse({ data: work }, 200, corsHeaders) : notFound();
+      };
+      // arXiv DOIs are never registered with Crossref.
+      if (requestedDoi.startsWith("10.48550/arxiv.")) return await fromDataCite();
+
       const crossrefUrl = `https://api.crossref.org/works/${encodeURIComponent(requestedDoi)}`;
       const response = await fetchProvider(fetch, crossrefUrl);
 
-      if (response.status === 404) {
-        return jsonResponse(
-          { error: { code: "NOT_FOUND", message: "Paper not found" } },
-          404,
-          corsHeaders,
-        );
-      }
+      if (response.status === 404) return await fromDataCite();
       if (!response.ok) throw new ProviderFailure("unavailable");
 
       const data = await readJson<{ message?: CrossrefWork }>(response);

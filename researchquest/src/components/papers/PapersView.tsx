@@ -27,6 +27,7 @@ import { AddPaperView } from "../entities/AddPaperView";
 import { PaperDetailView } from "../entities/PaperDetailView";
 import { PaperCard } from "./PaperCard";
 import { PaperSelectionBar } from "./PaperSelectionBar";
+import { convertPapersToBibTeX } from "../../utils/bibtexWriter";
 import { convertPapersToReferences, convertPapersToRIS } from "../../utils/paperBibliography";
 import { PaperYearFilterControls } from "./PaperYearFilterControls";
 import {
@@ -52,7 +53,6 @@ import { usePaperTopicLinks } from "../../hooks/usePaperTopicLinks";
 import { toast } from "sonner";
 import {
   convertPapersToMarkdown,
-  convertPapersToBibTeX,
   convertPapersToCSV,
   convertPapersToJSON,
   downloadFile,

@@ -1,442 +1,465 @@
+/**
+ * References in four styles: APA 7, MLA 9, Chicago 17 (notes and bibliography)
+ * and Harvard as Cite Them Right 12 sets it.
+ *
+ * The wording of every branch comes from the official CSL styles;
+ * `test/fixtures/citations.json` holds their output for awkward real works and
+ * lists the few places this file departs from them.
+ */
 import type { Paper } from "../types/database";
-import { displayAuthor, parseAuthorName } from "./authorName";
-import { bibtexShapeForWorkType, normalizePaperWorkType } from "./paperWorkType";
-import { cleanCitationKey } from "./paperFields";
-
-/**
- * Extracts the year from a date string or year string.
- */
-export function extractYear(dateString?: string): string {
-  if (!dateString) return "n.d.";
-
-  // Any 4-digit run (covers ISO dates, "Oct 25, 2023", bare years)
-  const match = dateString.match(/\d{4}/);
-  if (match) return match[0];
-
-  // Last resort: full Date parsing (e.g. for "two thousand twenty three")
-  const dateYear = new Date(dateString).getFullYear();
-  return isNaN(dateYear) ? "n.d." : dateYear.toString();
-}
-
-/**
- * Escapes a string for use inside a BibTeX braced field value.
- * Order matters: backslash first, then braces, then BibTeX specials.
- * Each of `& % $ # _ ~ ^` is prefixed with a backslash.
- * The citation key and numeric year must NOT be passed through this.
- */
-export function escapeBibTeX(s: string): string {
-  return s
-    .replace(/\\/g, "\\\\")
-    .replace(/\{/g, "\\{")
-    .replace(/\}/g, "\\}")
-    .replace(/([&%$#_~^])/g, "\\$1");
-}
-
-/** First letter of the first given name, and of what follows it. */
-function givenInitials(given: string): string[] {
-  const [first, ...rest] = given.split(" ");
-  return [first?.[0], rest.join(" ")[0]].filter((c): c is string => Boolean(c));
-}
-
-/** "Family, Given[, Jr.]", or the name alone for organizations and mononyms. */
-function invertedName(author: string): string {
-  const { family, given, suffix } = parseAuthorName(author);
-  return [family, given, suffix].filter(Boolean).join(", ");
-}
-
-/** "Family, F. M." with `dot` "." and `gap` " "; "Family, FM" with neither. */
-function initialedName(author: string, dot: string, gap: string): string {
-  const { family, given, suffix } = parseAuthorName(author);
-  const initials = givenInitials(given).map((c) => c + dot).join(gap);
-  return [family, initials, suffix].filter(Boolean).join(", ");
-}
-
-/**
- * Formats authors for APA style.
- * Format: Last, F. M.
- */
-function formatAuthorsAPA(authors: string[]): string {
-  if (!authors || authors.length === 0) return "Anonymous";
-
-  const formatted = authors.map((author) => initialedName(author, ".", " "));
-
-  if (formatted.length === 1) return formatted[0]!;
-  if (formatted.length === 2) return `${formatted[0]!} & ${formatted[1]!}`;
-  if (formatted.length <= 20) {
-    return `${formatted.slice(0, -1).join(", ")}, & ${formatted[formatted.length - 1]!}`;
-  }
-  // For > 20 authors (APA 7th), list first 19, ..., last author
-  return `${formatted.slice(0, 19).join(", ")} ... ${formatted[formatted.length - 1]!}`;
-}
-
-/**
- * Formats authors for MLA style.
- * Format: Last, First M.
- * 1 author: Last, First.
- * 2 authors: Last, First, and First Last.
- * 3+ authors: Last, First, et al.
- */
-function formatAuthorsMLA(authors: string[]): string {
-  if (!authors || authors.length === 0) return "Anonymous";
-
-  const firstFormatted = invertedName(authors[0]!);
-
-  if (authors.length === 1) return firstFormatted;
-
-  if (authors.length === 2) {
-    return `${firstFormatted}, and ${displayAuthor(authors[1]!)}`;
-  }
-
-  return `${firstFormatted}, et al.`;
-}
-
-/**
- * Formats authors for Chicago style.
- * Format: Last, First M.
- * 1 author: Last, First.
- * 2-3 authors: Last, First, and First Last.
- * 4+ authors: Last, First, et al.
- */
-function formatAuthorsChicago(authors: string[]): string {
-  if (!authors || authors.length === 0) return "Anonymous";
-
-  const firstFormatted = invertedName(authors[0]!);
-
-  if (authors.length === 1) return firstFormatted;
-
-  if (authors.length <= 3) {
-    const others = authors.slice(1).map(displayAuthor).join(", and ");
-    return `${firstFormatted}, and ${others}`;
-  }
-
-  return `${firstFormatted}, et al.`;
-}
-
-/**
- * Formats authors for Harvard style.
- * Format: Last, F.M.
- */
-function formatAuthorsHarvard(authors: string[]): string {
-  if (!authors || authors.length === 0) return "Anonymous";
-
-  const formatted = authors.map((author) => initialedName(author, "", ""));
-
-  if (formatted.length === 1) return formatted[0]!;
-  if (formatted.length === 2) return `${formatted[0]!} and ${formatted[1]!}`;
-
-  // Harvard style typically lists all up to a certain number, then et al.
-  // Using simplified rule: > 3 => et al.
-  if (formatted.length > 3) {
-    return `${formatted[0]!} et al.`;
-  }
-
-  return (
-    formatted.slice(0, -1).join(", ") +
-    ` and ${formatted[formatted.length - 1]!}`
-  );
-}
-
-/**
- * Generates a unique BibTeX citation key for a paper. An imported key is kept
- * as the base; otherwise
- * base = `${last}${year}${word}` where last is the first author's last name
- * stripped of `[^a-zA-Z]` (or "anon"), year is the 4-digit year (or "nd"),
- * and word is the first title word stripped of `[^a-zA-Z]` (or "untitled").
- * First use keeps base; collisions get `base-a`, `base-b`, … (hyphenated,
- * deliberately distinct from the import `-2` numeric scheme).
- * The caller-supplied `used` set is updated in place.
- */
-export function makeKey(paper: Paper, used: Set<string>): string {
-  let last = "anon";
-  if (paper.authors && paper.authors.length > 0) {
-    // The last word of the family name, so keys stay short.
-    const family = parseAuthorName(paper.authors[0]!).family.split(" ").pop() ?? "";
-    const stripped = family.replace(/[^a-zA-Z]/g, "");
-    if (stripped) last = stripped;
-  }
-
-  let year = "nd";
-  const y = extractYear(paper.publication_date);
-  if (y !== "n.d.") year = y;
-
-  let word = "untitled";
-  if (paper.title) {
-    const words = paper.title.trim().split(/\s+/).filter(Boolean);
-    if (words.length > 0) {
-      const stripped = words[0]!.replace(/[^a-zA-Z]/g, "");
-      if (stripped) word = stripped;
-    }
-  }
-
-  const base = cleanCitationKey(paper.citation_key) ?? `${last}${year}${word}`;
-  if (!used.has(base)) {
-    used.add(base);
-    return base;
-  }
-  let i = 0;
-  while (true) {
-    const candidate = `${base}-${indexToLetters(i)}`;
-    if (!used.has(candidate)) {
-      used.add(candidate);
-      return candidate;
-    }
-    i++;
-  }
-}
-
-/** 0 -> "a", 25 -> "z", 26 -> "aa", 27 -> "ab", … */
-function indexToLetters(i: number): string {
-  let n = i;
-  let out = "";
-  do {
-    out = String.fromCharCode(97 + (n % 26)) + out;
-    n = Math.floor(n / 26) - 1;
-  } while (n >= 0);
-  return out;
-}
-
-/**
- * Generates a BibTeX citation string for a given paper.
- * @param paper The paper object
- * @param used Optional shared set for bulk-key dedup. When omitted a local
- * set is created, so the single-paper path is unchanged — but collisions
- * across separate single-paper calls are then possible; bulk exports must
- * share one set.
- * @returns The BibTeX string
- */
-export function generateBibTeX(paper: Paper, used?: Set<string>, key?: string): string {
-  const { title, authors, publication_date, doi, source_url, abstract } = paper;
-
-  const seen = used ?? new Set<string>();
-  const citationKey = key ?? makeKey(paper, seen);
-
-  let year = "nd";
-  const y = extractYear(publication_date);
-  if (y !== "n.d.") year = y;
-
-  const fields: string[] = [];
-
-  if (title) fields.push(`  title = {${escapeBibTeX(title)}}`);
-  if (authors && authors.length > 0) {
-    // Organizations, and names containing the word "and" (tested with
-    // /\s+and\s+/i so that "Anderson" is NOT braced), are wrapped in {...}
-    // after escaping so BibTeX keeps them whole.
-    const bibAuthors = authors
-      .map((a) => {
-        const { family, literal } = parseAuthorName(a);
-        const name = literal ? family : a;
-        const braced = (literal && /\s/.test(name)) || /\s+and\s+/i.test(name);
-        const escaped = escapeBibTeX(name);
-        return braced ? `{${escaped}}` : escaped;
-      })
-      .join(" and ");
-    fields.push(`  author = {${bibAuthors}}`);
-  }
-  if (year !== "nd") fields.push(`  year = {${year}}`);
-  const shape = bibtexShapeForWorkType(paper.work_type);
-  if (paper.venue?.trim()) {
-    fields.push(`  ${shape.venueField} = {${escapeBibTeX(paper.venue.trim())}}`);
-  }
-  if (paper.publisher?.trim()) {
-    fields.push(
-      `  ${shape.publisherField} = {${escapeBibTeX(paper.publisher.trim())}}`,
-    );
-  }
-  if (paper.volume) fields.push(`  volume = {${escapeBibTeX(paper.volume)}}`);
-  if (paper.issue) fields.push(`  number = {${escapeBibTeX(paper.issue)}}`);
-  if (paper.pages) fields.push(`  pages = {${escapeBibTeX(paper.pages.replace(/-+/g, "--"))}}`);
-  if (doi) fields.push(`  doi = {${escapeBibTeX(doi)}}`);
-  if (source_url) fields.push(`  url = {${escapeBibTeX(source_url)}}`);
-  if (abstract) {
-    const cleanAbstract = abstract
-      .replace(/\r?\n/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-    fields.push(`  abstract = {${escapeBibTeX(cleanAbstract)}}`);
-  }
-
-  return `@${shape.entryType}{${citationKey},
-${fields.join(",\n")}
-}`;
-}
-
-/**
- * Keys for a whole export. Imported keys are claimed first, the earliest saved
- * paper first, so neither a generated key nor a later twin can take one.
- */
-export function assignKeys(papers: readonly Paper[]): Map<Paper, string> {
-  const used = new Set<string>();
-  const claim = [...papers].sort(
-    (a, b) =>
-      Number(!a.citation_key) - Number(!b.citation_key) ||
-      (a.citation_key ? (a.created_at ?? "").localeCompare(b.created_at ?? "") : 0),
-  );
-  return new Map(claim.map((paper) => [paper, makeKey(paper, used)]));
-}
-
-/** The venue with its volume, issue and pages as the style writes them. */
-function located(paper: Paper, style: CitationStyle): string | undefined {
-  const venue = paper.venue?.trim();
-  if (!venue) return venue;
-  const { volume, issue, pages } = paper;
-  const range = pages?.replace(/-+/g, "–");
-  const pp = range && `${range.includes("–") ? "pp." : "p."} ${range}`;
-  const number = issue ? `(${issue})` : "";
-  const named = [volume && `vol. ${volume}`, issue && `no. ${issue}`];
-  if (style === "mla") return [venue, ...named, pp].filter(Boolean).join(", ");
-  if (style === "chicago") {
-    const issued = [volume, issue && `no. ${issue}`].filter(Boolean).join(", ");
-    return `${venue}${issued && ` ${issued}`}${range ? `: ${range}` : ""}`;
-  }
-  const issued = `${volume ?? ""}${number}`;
-  return [venue, issued, style === "harvard" ? pp : range].filter(Boolean).join(", ");
-}
-
-/** Venue and publisher as sentence-style segments (each ends with a period). */
-function sourceSegments(paper: Paper, style: CitationStyle): string {
-  const parts = [located(paper, style), paper.publisher?.trim()]
-    .filter((part): part is string => Boolean(part))
-    .map((part) => (/[.!?]$/.test(part) ? part : `${part}.`));
-  return parts.length ? ` ${parts.join(" ")}` : "";
-}
+import { isCjkName, surname, type AuthorName } from "./authorName";
+import { parseDate, toReference, type Reference } from "./reference";
+import { headline } from "./titleCase";
 
 export type CitationStyle = "apa" | "mla" | "chicago" | "harvard";
 
-/**
- * Whether the style italicises the work's own title (it stands alone) rather
- * than quoting or leaving it plain inside a container.
- */
-function hasStandaloneTitle(paper: Paper, style: CitationStyle): boolean {
-  const type = normalizePaperWorkType(paper.work_type);
-  if (type === "book" || type === "report") return true;
-  if (type === "dissertation") return style !== "chicago";
-  return type === "preprint" && style === "apa";
+export const CITATION_STYLES: Record<CitationStyle, string> = {
+  apa: "APA 7",
+  mla: "MLA 9",
+  chicago: "Chicago 17",
+  harvard: "Harvard (Cite Them Right)",
+};
+
+/** A stretch of a reference, set in italics or not. */
+export interface CitationRun {
+  text: string;
+  italic: boolean;
 }
 
+export function extractYear(date?: string | null): string {
+  return parseDate(date)?.year ?? "n.d.";
+}
+
+// Styles build one string; these mark its italics until it is split into runs.
+const ON = "\uE000";
+const OFF = "\uE001";
+/** Before a closing quotation mark, which looks like an apostrophe. */
+const CLOSE = "\uE002";
+const APOSTROPHE = "\uE003";
+
+const italic = (text: string) => text && `${ON}${text}${OFF}`;
+const join = (separator: string, ...parts: string[]) => parts.filter(Boolean).join(separator);
+/** Closes a sentence that no period, question mark or exclamation mark closes. */
+function stop(text: string, british = false): string {
+  if (/(?:^|[.?!])(?:\uE002[”’]|\uE001)*$/.test(text)) return text;
+  // American punctuation goes inside a closing quotation mark.
+  const closing = british ? "" : /(?:\uE002[”’])*\uE001?$/.exec(text)![0];
+  const at = text.length - (closing.includes(CLOSE) ? closing.length : 0);
+  return `${text.slice(0, at)}.${text.slice(at)}`;
+}
+const sentences = (...parts: string[]) => parts.filter(Boolean).map((part) => stop(part)).join(" ");
+const british = (...parts: string[]) => parts.filter(Boolean).map((part) => stop(part, true)).join(" ");
+
+const quoted = (text: string) => `“${stop(text)}${CLOSE}”`;
+
+/** Apostrophes that open or close a word: "'90s", "'68", "rock 'n' roll", "'em". */
+const settled = (text: string) =>
+  text
+    .replace(/([\p{L}\p{N}.])['‘’](?=[\p{L}\p{N}])/gu, `$1${APOSTROPHE}`)
+    .replace(/(^|[^\p{L}\p{N}])['‘’](n)['‘’](?![\p{L}\p{N}])/giu, `$1${APOSTROPHE}$2${APOSTROPHE}`)
+    .replace(/(^|[^\p{L}\p{N}])['‘’](?=(?:\d\ds?|t|em|til|tis|twas|cause)(?![\p{L}\p{N}]))/giu, `$1${APOSTROPHE}`);
+
 /**
- * Splits a generated citation around the one span its style italicises: a
- * standalone title, otherwise the journal, proceedings or book containing the
- * work. `emphasis` is empty when there is neither.
+ * Straight quotes to curly ones. Double quotes take the outer marks and single
+ * ones the inner. Quotations within quotations take turns, so one inside a
+ * quoted title changes from double to single.
  */
-export function splitCitationEmphasis(
-  paper: Paper,
-  style: CitationStyle,
-  citation: string,
-): { before: string; emphasis: string; after: string } {
-  const type = normalizePaperWorkType(paper.work_type) ?? "journal-article";
-  const title = paper.title || "Untitled";
-  const titleAt = citation.indexOf(title);
-  let emphasis = "";
-  let at = -1;
-  if (hasStandaloneTitle(paper, style)) {
-    emphasis = title;
-    at = titleAt;
-  } else if (
-    ["journal-article", "proceedings-article", "book-chapter"].includes(type) ||
-    (type === "preprint" && style === "mla")
-  ) {
-    emphasis = paper.venue?.trim() ?? "";
-    if (emphasis) at = citation.indexOf(emphasis, titleAt + title.length);
-  }
-  if (at < 0) return { before: citation, emphasis: "", after: "" };
+function typeset(text: string, marks: readonly [string, string], depth = 0): string {
+  const chars = [...settled(text)];
+  const word = (char: string | undefined) => !!char && /[\p{L}\p{N}]/u.test(char);
+  const kindOf = (char: string) => (/['‘’]/.test(char) ? "'" : /["“”]/.test(char) ? '"' : "");
+  // Where each kind of quotation can last close, so an opening mark knows it has a partner.
+  const lastClose: Record<string, number> = {};
+  chars.forEach((char, i) => {
+    if (/[‘“]/.test(char) || !chars[i - 1]?.trim()) return;
+    if (kindOf(char) !== "'" || !word(chars[i + 1])) lastClose[kindOf(char)] = i;
+  });
+  const open: string[] = [];
+  let turn = depth;
+  return chars
+    .map((char, i) => {
+      const kind = kindOf(char);
+      if (!kind) return char;
+      const before = chars[i - 1];
+      if (open[open.length - 1] === kind && !/[“‘]/.test(char) && before !== " ") {
+        open.pop();
+        return CLOSE + marks[--turn % 2]![1];
+      }
+      if (!/[’”]/.test(char) && !word(before) && (lastClose[kind] ?? 0) > i + 1) {
+        // Single quotations stay single, unless they are inside others.
+        if (!open.length) turn = depth || (kind === "'" ? 1 : 0);
+        open.push(kind);
+        return marks[turn++ % 2]![0];
+      }
+      return kind === "'" ? APOSTROPHE : char;
+    })
+    .join("");
+}
+
+const US = ["“”", "‘’"] as const;
+const UK = ["‘’", "“”"] as const;
+
+const MONTHS = "January February March April May June July August September October November December".split(" ");
+const MLA_MONTHS = "Jan. Feb. Mar. Apr. May June July Aug. Sept. Oct. Nov. Dec.".split(" ");
+
+/**
+ * "JA" and "JRR" are how PubMed writes initials. "ANN" is a name in capitals,
+ * and so is "LI" where the surname is in capitals too.
+ */
+const runTogether = ({ given, family }: AuthorName) =>
+  /^\p{Lu}{2,3}$/u.test(given) &&
+  (!/[AEIOUY]/.test(given.normalize("NFD")) || (given.length < 3 && /\p{Ll}/u.test(family)));
+
+/** "J.R.R." and "JRR" to "J. R. R."; full names stay. */
+const spaced = (name: AuthorName) =>
+  (runTogether(name) ? [...name.given].join(" ") : name.given)
+    .replace(/\.(?=[^\s-])/g, ". ")
+    .replace(/(^|[\s-])(\p{Lu})(?=[\s-]|$)/gu, "$1$2.");
+
+/** "Jean-Paul R." to "J.-P. R."; "ibn" and abbreviations such as "Md." stay. */
+function initials(name: AuthorName, gap: string): string {
+  if (!name.given) return "";
+  const words = spaced(name).split(" ");
+  const named = words.some((word) => /^\P{Ll}/u.test(word));
+  return words
+    .map((word) => {
+      if (named && /^\p{Ll}/u.test(word)) return ` ${word} `;
+      const parts = word.split("-").filter((part, i) => !i || /^\P{Ll}/u.test(part));
+      return parts.map((part) => (/\p{Ll}\.$/u.test(part) ? part : `${[...part][0]}.`)).join("-") + gap;
+    })
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** "Family, Given[, Jr.]", or the whole of a name that is not inverted. */
+function inverted(name: AuthorName, given: string, demote = false): string {
+  if (isCjkName(name)) return name.family + name.given;
+  if (!demote || !name.particle) return join(", ", surname(name), given, name.suffix);
+  return join(", ", name.family, join(" ", given, name.particle), name.suffix);
+}
+
+function straight(name: AuthorName): string {
+  if (isCjkName(name)) return name.family + name.given;
+  return join(" ", spaced(name), surname(name), name.suffix);
+}
+
+/** "3-4" and "3–4" both print with an en dash; "RM-3420-PR" keeps its hyphens. */
+const range = (text: string) => text.replace(/(\d|^[ivxlcdm]+)\s*(?:-+|–|—)\s*(?=[A-Za-z]*\d|[ivxlcdm]+$)/g, "$1–");
+const isMany = (text: string) => /\d\s*[-–,&]\s*\d/.test(text);
+
+/**
+ * Page ranges as each style shortens them: MLA keeps two digits of the second
+ * number, Chicago follows its table (100–104, 107–8, 321–28, 1087–89).
+ */
+function pageRange(pages: string, style: "full" | "mla" | "chicago"): string {
+  return pages.replace(
+    /([A-Za-z]*)(\d+)\s*(?:-+|–|—)\s*([A-Za-z]*)(\d+)/g,
+    (_, prefix: string, first: string, lastPrefix: string, given: string) => {
+      const last = given.length < first.length ? first.slice(0, first.length - given.length) + given : given;
+      const same = prefix === lastPrefix || !lastPrefix;
+      if (style === "full" || !same) return `${prefix}${first}–${same ? prefix : lastPrefix}${last}`;
+      if (last.length !== first.length) return `${prefix}${first}–${last}`;
+      let shared = 0;
+      while (shared < last.length - 1 && first[shared] === last[shared]) shared++;
+      let short = last.slice(shared);
+      if (style === "mla") short = last.slice(Math.min(shared, Math.max(last.length - 2, 0)));
+      else if (first.length < 3 || first.endsWith("00")) short = last;
+      else if (last.length - shared > 1 || first[first.length - 2] !== "0") short = last.slice(Math.min(shared, last.length - 2));
+      return `${prefix}${first}–${short}`;
+    },
+  ).replace(/^([ivxlcdm]+)-+(?=[ivxlcdm]+$)/, "$1–");
+}
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+const doiUrl = (doi: string) =>
+  `https://doi.org/${doi.replace(/[\s"#%<>?[\\\]^`{|}]/g, encodeURIComponent)}`;
+const link = ({ doi, url }: Reference) => (doi ? doiUrl(doi) : url);
+
+/** What each style needs beyond the record itself. */
+interface Parts extends Reference {
+  /** The journal, proceedings or book the work is part of. */
+  container: string;
+  /** The series of a book or report. */
+  series: string;
+  /** Who made the work public: publisher, university, institute or repository. */
+  source: string;
+  link: string;
+}
+
+function parts(reference: Reference, quotes: readonly [string, string], capitals = false): Parts {
+  const { type, venue, publisher } = reference;
+  const contained = /article|chapter/.test(type);
+  const inSeries = type === "book" || (type === "report" && !!publisher);
+  const tidy = (text: string) => typeset(text, quotes);
+  const named = (text: string) => (capitals ? headline(tidy(text)) : tidy(text));
+  const own = type === "dissertation" || type === "report" ? publisher || venue : venue || publisher;
   return {
-    before: citation.slice(0, at),
-    emphasis,
-    after: citation.slice(at + emphasis.length),
+    ...reference,
+    authors: reference.authors.map((name) => ({
+      ...name,
+      family: name.family.replace(/'/g, "’"),
+      given: name.given.replace(/'/g, "’"),
+      particle: name.particle.replace(/'/g, "’"),
+    })),
+    container: contained ? named(venue) : "",
+    series: inSeries ? named(venue) : "",
+    source: tidy(contained || inSeries ? publisher : own),
+    link: link(reference),
   };
 }
 
-/** A title in the quotes its style uses, or bare when it stands alone. */
-function quotedTitle(paper: Paper, style: CitationStyle, mark: string): string {
-  const title = paper.title || "Untitled";
-  if (hasStandaloneTitle(paper, style)) return `${title}.`;
-  return mark === '"' ? `"${title}."` : `${mark}${title}${mark}.`;
+/** "p. 5" or "pp. 5–9". */
+const labelledPages = (pages: string) => pages && `${/[–,]/.test(pages) ? "pp." : "p."} ${pages}`;
+const labelled = (one: string, many: string, text: string) => text && `${isMany(text) ? many : one} ${range(text)}`;
+/** "No. 12", but "NBER Working Paper 12" as it is. */
+const reportNumber = (label: string, issue: string) => (/^\d/.test(issue) ? `${label} ${range(issue)}` : issue);
+const isStandalone = ({ type }: Parts) => /^(?:book|report|dissertation)$/.test(type);
+/** An article or chapter that names no journal or book is set as a work of its own. */
+const isLoose = ({ type, container }: Parts) => /journal|chapter/.test(type) && !container;
+
+function apaAuthors({ authors, moreAuthors }: Parts): string {
+  const names = authors.map((name) => inverted(name, initials(name, " ")));
+  const last = names[names.length - 1] ?? "";
+  if (moreAuthors) return join(", ", ...names.slice(0, 19), names.length ? "et al." : "");
+  if (names.length > 20) return `${names.slice(0, 19).join(", ")}, … ${last}`;
+  return join(", & ", names.slice(0, -1).join(", "), last);
 }
 
-/**
- * Generates an APA 7th edition citation.
- */
-export function generateAPA(paper: Paper): string {
-  const authorText = formatAuthorsAPA(paper.authors);
-  const year = extractYear(paper.publication_date);
-  const title = paper.title || "Untitled";
-
-  let citation = `${authorText} (${year}). ${title}.${sourceSegments(paper, "apa")}`;
-
-  if (paper.doi) {
-    citation += ` https://doi.org/${paper.doi}`;
-  } else if (paper.source_url) {
-    citation += ` ${paper.source_url}`;
-  }
-
-  return citation;
+function apaDate({ type, volume, pages, date }: Parts, letter: string): string {
+  if (!date) return `(n.d.${letter && `-${letter}`})`;
+  // Works with no volume or pages to find them by are dated as fully as they can be.
+  const exact = type === "other" || (type === "proceedings-article" && !volume && !pages);
+  const month = exact && date.month ? `, ${MONTHS[date.month - 1]}` : "";
+  return `(${date.year}${letter}${month}${month && date.day ? ` ${date.day}` : ""})`;
 }
 
-/**
- * Generates an MLA 9th edition citation.
- */
-export function generateMLA(paper: Paper): string {
-  const authorText = formatAuthorsMLA(paper.authors);
-  const title = quotedTitle(paper, "mla", '"');
-  const year = extractYear(paper.publication_date);
-
-  let citation = `${authorText} ${title}`;
-
-  citation += sourceSegments(paper, "mla");
-
-  if (year !== "n.d.") {
-    citation += ` ${year}.`;
+/** What follows the title in brackets, and the work it is part of. */
+function apaPlace(r: Parts): { detail: string; within: string } {
+  const pages = pageRange(r.pages, "full");
+  const volume = r.volume && `Vol. ${range(r.volume)}`;
+  const bracketed = (text: string) => text && `(${text})`;
+  switch (r.type) {
+    case "book":
+      return { detail: bracketed(volume), within: "" };
+    case "report":
+      return { detail: bracketed(join("; ", reportNumber("No.", r.issue), r.series)), within: "" };
+    case "dissertation":
+      return { detail: r.link && r.source && `[${r.source}]`, within: "" };
+    case "book-chapter": {
+      const place = bracketed(join(", ", volume, labelledPages(pages)));
+      return r.container
+        ? { detail: "", within: join(" ", `In ${italic(r.container)}`, place) }
+        : { detail: place, within: "" };
+    }
+    default: {
+      const number = italic(range(r.volume)) + (r.issue && bracketed(range(r.issue)));
+      return { detail: "", within: r.container && join(", ", italic(r.container), number, pages) };
+    }
   }
-
-  if (paper.doi) {
-    citation += ` doi:${paper.doi}.`;
-  } else if (paper.source_url) {
-    citation += ` ${paper.source_url}.`;
-  }
-
-  return citation.trim();
 }
 
-/**
- * Generates a Chicago 17th edition (Notes and Bibliography) citation.
- */
-export function generateChicago(paper: Paper): string {
-  const authorText = formatAuthorsChicago(paper.authors);
-  const title = quotedTitle(paper, "chicago", '"');
-  const year = extractYear(paper.publication_date);
-
-  let citation = `${authorText} ${title}`;
-
-  citation += sourceSegments(paper, "chicago");
-
-  if (year !== "n.d.") {
-    citation += ` (${year}).`;
-  }
-
-  if (paper.doi) {
-    citation += ` https://doi.org/${paper.doi}.`;
-  } else if (paper.source_url) {
-    citation += ` ${paper.source_url}.`;
-  }
-
-  return citation;
+function apa(reference: Reference, letter: string): string {
+  const r = parts(reference, US);
+  const authors = apaAuthors(r);
+  const date = apaDate(r, letter);
+  const { detail, within } = apaPlace(r);
+  const text = typeset(r.title, US);
+  const title = join(" ", r.container ? text : italic(text), detail);
+  // An author that published its own work is not named twice.
+  const unnamed =
+    /article/.test(r.type) || (r.type === "dissertation" && r.link) || r.source === authors;
+  return join(
+    " ",
+    authors ? sentences(authors, date, title) : sentences(title, date),
+    sentences(within, unnamed ? "" : r.source),
+    r.link,
+  );
 }
 
-/**
- * Generates a Harvard style citation.
- */
-export function generateHarvard(paper: Paper): string {
-  const authorText = formatAuthorsHarvard(paper.authors);
-  const year = extractYear(paper.publication_date);
-  const title = quotedTitle(paper, "harvard", "'");
+function mlaDate({ type, date }: Parts): string {
+  if (!date) return "";
+  if (!date.month || /proceedings|chapter|book|dissertation/.test(type)) return date.year;
+  const day = type === "journal-article" || !date.day ? "" : String(date.day);
+  return join(" ", day, MLA_MONTHS[date.month - 1]!, date.year);
+}
 
-  let citation = `${authorText} (${year}) ${title}${sourceSegments(paper, "harvard")}`;
+function mla(reference: Reference): string {
+  const r = parts(reference, US, true);
+  const [first, second] = r.authors;
+  const lead = first ? inverted(first, spaced(first)) : "";
+  const others = r.moreAuthors || r.authors.length > 2 ? "et al." : second ? `and ${straight(second)}` : "";
 
-  if (paper.doi) {
-    citation += ` doi: ${paper.doi}`;
-  } else if (paper.source_url) {
-    citation += ` Available at: ${paper.source_url}`;
+  const date = mlaDate(r);
+  const located = labelledPages(pageRange(r.pages, "mla"));
+  const volume = labelled("vol.", "vols.", r.volume);
+  const article = [italic(r.container), volume, labelled("no.", "nos.", r.issue), date, located];
+  const facts = {
+    "journal-article": article,
+    "proceedings-article": article,
+    "book-chapter": [italic(r.container), volume, r.source, date, located],
+    book: [capital(volume), r.source, date],
+    report: [capital(reportNumber("no.", r.issue)), r.source, date],
+    dissertation: [date],
+    preprint: [r.source, date],
+    other: [r.source, date],
+  }[r.type];
+  return sentences(
+    join(", ", lead, others),
+    isStandalone(r) || isLoose(r) ? italic(headline(typeset(r.title, US))) : quoted(headline(typeset(r.title, US, 1))),
+    join(", ", ...facts, r.link),
+    r.type === "dissertation" ? r.source : r.series,
+  );
+}
+
+function chicagoAuthors({ authors, moreAuthors }: Parts): string {
+  const names = authors.map((name, i) => (i ? straight(name) : inverted(name, spaced(name), true)));
+  if (moreAuthors || names.length > 10) return join(", ", ...names.slice(0, 7), names.length ? "et al." : "");
+  return join(", and ", names.slice(0, -1).join(", "), names[names.length - 1] ?? "");
+}
+
+/** The sentences between the title and the link. */
+function chicagoSource(r: Parts): string[] {
+  const { year = "n.d.", month, day } = r.date ?? {};
+  const monthYear = join(" ", month ? MONTHS[month - 1]! : "", year);
+  const fullDate = month && day ? `${MONTHS[month - 1]} ${day}, ${year}` : monthYear;
+  const pages = pageRange(r.pages, "chicago");
+  if (r.type === "book-chapter" && r.container) {
+    return [`In ${join(", ", italic(r.container), join(":", range(r.volume), pages))}`, join(", ", r.source, year)];
   }
+  if (r.container) {
+    const serial = join(", ", join(" ", italic(r.container), range(r.volume)), labelled("no.", "nos.", r.issue));
+    return [
+      r.volume || r.issue
+        ? join(": ", `${serial} (${monthYear})`, pages)
+        : join(", ", serial, fullDate, pages),
+    ];
+  }
+  const issued = join(", ", r.source, year);
+  switch (r.type) {
+    case "journal-article":
+    case "proceedings-article":
+      return [fullDate];
+    case "book":
+      return [labelled("Vol.", "Vols.", r.volume), r.series, issued];
+    case "report":
+      return [reportNumber("No.", r.issue), r.series, issued];
+    case "book-chapter":
+    case "dissertation":
+      return [issued];
+    default:
+      return [join(", ", r.type === "preprint" ? "Preprint" : "", r.source, fullDate)];
+  }
+}
 
-  return citation;
+function chicago(reference: Reference): string {
+  const r = parts(reference, US, true);
+  const whole = (isStandalone(r) && r.type !== "dissertation") || isLoose(r);
+  const title = whole ? italic(headline(typeset(r.title, US))) : quoted(headline(typeset(r.title, US, 1)));
+  return sentences(chicagoAuthors(r), title, ...chicagoSource(r), r.link);
+}
+
+function harvardAuthors({ authors, moreAuthors }: Parts): string {
+  const names = authors.map((name) => inverted(name, initials(name, "")));
+  if (names.length && (moreAuthors || names.length > 3)) return `${names[0]} ${italic("et al.")}`;
+  return join(" and ", names.slice(0, -1).join(", "), names[names.length - 1] ?? "");
+}
+
+function harvard(reference: Reference, letter: string): string {
+  const r = parts(reference, UK);
+  const authors = harvardAuthors(r);
+  const date = `(${r.date ? r.date.year + letter : join(" ", "no date", letter)})`;
+  const text = isStandalone(r) ? italic(typeset(r.title, UK)) : `‘${typeset(r.title, UK, 1)}’`;
+  const title = r.type === "preprint" ? `${text} [Preprint]` : text;
+  // Without an author, the journal or else the title takes the first place.
+  const lead = authors || (r.type === "journal-article" ? italic(r.container) : "");
+  const start = lead ? join(" ", lead, date, title) : `${title} ${date}`;
+  const available = r.link && `Available at: ${r.link}`;
+  const located = labelledPages(pageRange(r.pages, "full"));
+
+  if (r.type === "journal-article") {
+    const number = range(r.volume) + (r.issue && `(${range(r.issue)})`);
+    return british(join(", ", start, authors ? italic(r.container) : "", number, located), available);
+  }
+  if (/article|chapter/.test(r.type)) {
+    const work = join(lead ? ", " : " ", start, italic(r.container));
+    return r.source
+      ? british(work, join(", ", r.source, located), available)
+      : british(join(", ", work, located), available);
+  }
+  const series = r.series && r.type === "book" ? `(${r.series})` : "";
+  return british(start, r.type === "report" ? r.issue : "", join(" ", r.source, series), available);
+}
+
+/** How many authors each style names before "et al.", given how many there are. */
+const NAMED: Record<CitationStyle, (count: number) => number> = {
+  apa: (count) => count,
+  mla: (count) => (count > 2 ? 1 : count),
+  chicago: (count) => (count > 10 ? 7 : count),
+  harvard: (count) => (count > 3 ? 1 : count),
+};
+
+/** Fixed locale, so the same papers order the same way on every device. */
+const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+
+/**
+ * The order of a reference list: by the names each style prints, a shorter
+ * list first, or by title where there are none. Then APA and Harvard go by
+ * year and title, MLA and Chicago by title. APA puts undated works first and
+ * Harvard last. Never depends on the order the papers arrive in.
+ */
+export function compareForList(style: CitationStyle): (a: Paper, b: Paper) => number {
+  const keys = new Map<Paper, { names: string[]; year: string; title: string }>();
+  const key = (paper: Paper) => {
+    const known = keys.get(paper);
+    if (known) return known;
+    const { authors, title, date, type, venue } = toReference(paper);
+    const names = authors.slice(0, NAMED[style](authors.length)).map((name) => {
+      const own = style === "apa" || style === "mla" ? surname(name) : name.family;
+      return join(", ", own, name.given, name.suffix).replace(/^[^\p{L}\p{N}]+/u, "");
+    });
+    const bare = title.replace(/^[^\p{L}\p{N}]+/u, "");
+    const lead = style === "harvard" && type === "journal-article" && venue ? venue : bare;
+    const made = { names: names.length ? names : [lead], year: date?.year ?? (style === "apa" ? "" : "9999"), title: bare };
+    keys.set(paper, made);
+    return made;
+  };
+  return (a, b) => {
+    const [left, right] = [key(a), key(b)];
+    for (let i = 0; i < Math.min(left.names.length, right.names.length); i++) {
+      const order = collator.compare(left.names[i]!, right.names[i]!);
+      if (order) return order;
+    }
+    const byYear = collator.compare(left.year, right.year);
+    const byTitle = collator.compare(left.title, right.title);
+    return (
+      left.names.length - right.names.length ||
+      (style === "apa" || style === "harvard" ? byYear || byTitle : byTitle || byYear) ||
+      collator.compare(citationText(a, style), citationText(b, style)) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    );
+  };
+}
+
+const FORMATTERS = { apa, mla, chicago, harvard };
+
+/**
+ * The reference for one paper. `letter` tells apart works a list would
+ * otherwise cite the same way: 2020a, 2020b.
+ */
+export function citationRuns(paper: Paper, style: CitationStyle, letter = ""): CitationRun[] {
+  return FORMATTERS[style](toReference(paper), letter)
+    .replace(/\uE002/g, "")
+    .replace(/\uE003/g, "’")
+    .split(ON)
+    .flatMap((piece, i) => {
+      const [text = "", rest = ""] = i ? piece.split(OFF) : ["", piece];
+      return [{ text, italic: true }, { text: rest, italic: false }];
+    })
+    .filter(({ text }) => text);
+}
+
+export function citationText(paper: Paper, style: CitationStyle, letter?: string): string {
+  return citationRuns(paper, style, letter).map(({ text }) => text).join("");
 }

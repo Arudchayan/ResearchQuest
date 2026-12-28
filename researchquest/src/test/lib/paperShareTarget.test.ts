@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, expect, it } from "vitest";
 import { capturePaperShare, parsePaperShare, takePaperShare } from "../../lib/paperShareTarget";
 
@@ -15,9 +16,16 @@ it("extracts DOI from explicit, Android text and title-only resolver URLs", () =
   expect(parse({ text: "doi:10.1000/xyz" })).toEqual({ doi: "10.1000/xyz" });
 });
 
+it("looks up a shared arXiv page, keeping its address for the lookup", () => {
+  expect(parse({ title: "T", url: "https://arxiv.org/html/1706.03762v2" })).toEqual({
+    doi: "https://arxiv.org/abs/1706.03762v2",
+  });
+  expect(parse({ text: "arXiv:1706.03762" })).toEqual({ doi: "https://arxiv.org/abs/1706.03762" });
+});
+
 it("prefills safe links and retains the title as plain input", () => {
-  expect(parse({ title: "<sample>", url: "https://arxiv.org/abs/1706.03762" })).toEqual({
-    title: "<sample>", url: "https://arxiv.org/abs/1706.03762",
+  expect(parse({ title: "<sample>", url: "https://example.org/paper/1" })).toEqual({
+    title: "<sample>", url: "https://example.org/paper/1",
   });
 });
 

@@ -29,6 +29,10 @@ export const CAPTURE_SOURCES = {
 export const captureSource = (value: string | null | undefined): string | undefined =>
   Object.entries(CAPTURE_SOURCES).find(([source]) => source === value)?.[1];
 
+/** The paragraphs of an abstract, which blank lines separate, each on one line. */
+export const paragraphs = (text: string): string[] =>
+  text.split(/\n\s*\n/).map((part) => part.replace(/\s+/g, " ").trim()).filter(Boolean);
+
 export const MAX_ACCESS_LINKS = 10;
 
 /** A volume, issue or page range on one line; page dashes become "-". */

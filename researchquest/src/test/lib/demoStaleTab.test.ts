@@ -73,3 +73,28 @@ describe("demo inserts keep the last-edited time they carry", () => {
     expect(await read()).not.toBe(original);
   });
 });
+
+describe("demo saves name the revision they were made against", () => {
+  beforeEach(() => localStorage.clear());
+
+  it.each(["notes", "papers", "ideas", "tasks", "topics"])("gives every update of %s a new revision, and refuses an older one", async (table) => {
+    vi.useFakeTimers({ now: new Date("2026-12-26T00:00:00Z") });
+    try {
+      const { demoSupabase } = await openTab();
+      const text = table === "topics" ? "name" : "title";
+      const read = async () => ((await demoSupabase.from(table).select("*").limit(1)).data as Record<string, string>[])[0]!;
+      const base = await read();
+      const save = async (value: string, revision: string) => (await demoSupabase.from(table).update({ [text]: value })
+        .eq("id", base.id).eq("updated_at", revision).select()).data as Record<string, string>[];
+      // Both saves fall in the same millisecond.
+      const [first] = await save("First", base.updated_at!);
+      expect(first!.updated_at).not.toBe(base.updated_at);
+      const [second] = await save("Second", first!.updated_at!);
+      expect(second!.updated_at).not.toBe(first!.updated_at);
+      expect(await save("Stale", first!.updated_at!)).toEqual([]);
+      expect((await read())[text]).toBe("Second");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -8,7 +8,7 @@ import { navigateToView } from "../../lib/softNavigation";
 import type { CrossrefPaper, Paper, PaperDraft } from "../../types/database";
 import {
   DOI_PATTERN,
-  sanitizeDoiInput,
+  normalizeDoi,
   type CreatePapersOptions,
   type PaperSearchOptions,
   type PaperSearchPage,
@@ -24,7 +24,7 @@ import {
   PAPER_DOI_ALREADY_IN_LIBRARY,
   parseManualAuthors,
 } from "../../utils/paperUtils";
-import { parseArxivUrl, type ArxivLink } from "../../utils/arxiv";
+import { resolveIdentifier, type Identifier } from "../../utils/identifier";
 import { yearFilterError } from "../../utils/paperYearFilter";
 import { DOISearchTab } from "./AddPaperTabs/DOISearchTab";
 import { KeywordSearchTab } from "./AddPaperTabs/KeywordSearchTab";
@@ -133,7 +133,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
   // DOI State
   const [doiInput, setDoiInput] = useState(shareDraft?.doi ?? "");
   // Set when the last lookup came from an arXiv link rather than a DOI.
-  const [arxivLink, setArxivLink] = useState<ArxivLink | null>(null);
+  const [arxivLink, setArxivLink] = useState<Identifier | null>(null);
 
   // Search State
   const [searchQuery, setSearchQuery] = useState("");
@@ -217,8 +217,8 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
   const handleDOISearchAction = async (doi: string) => {
     setHasSearchedDOI(true);
     setDuplicatePaper(null);
-    const link = parseArxivUrl(doi);
-    setArxivLink(link);
+    const link = resolveIdentifier(doi);
+    setArxivLink(link?.arxivUrl ? link : null);
     await performDOISearch(link?.doi ?? doi);
   };
 
@@ -242,7 +242,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
     try {
       const { draft, urlWarning } = toDraftAndWarning(
         buildPaperPayload(
-          arxivLink ? { ...doiResult, sourceUrl: arxivLink.url } : doiResult,
+          arxivLink?.arxivUrl ? { ...doiResult, sourceUrl: arxivLink.arxivUrl } : doiResult,
         ),
       );
       const created = await onAdd(draft);
@@ -316,7 +316,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
     }
     const trimmedDoi = manualDoi.trim();
     if (trimmedDoi) {
-      const normalized = sanitizeDoiInput(trimmedDoi);
+      const normalized = normalizeDoi(trimmedDoi);
       if (!DOI_PATTERN.test(normalized)) {
         setManualErrors({
           doi: "Invalid DOI format. Expected e.g. 10.1038/nature12373.",
@@ -348,7 +348,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
         title: manualTitle.trim(),
         authors,
         captured_from: "manual",
-        ...(trimmedDoi ? { doi: sanitizeDoiInput(trimmedDoi) } : {}),
+        ...(trimmedDoi ? { doi: normalizeDoi(trimmedDoi) } : {}),
         ...(trimmedUrl ? { source_url: trimmedUrl } : {}),
         ...(trimmedYear ? { publication_date: trimmedYear } : {}),
         ...(trimmedVenue ? { venue: trimmedVenue } : {}),
@@ -546,7 +546,7 @@ export function AddPaperView({ onAdd, onAddBatch, onExistingPaper, searchByDOI, 
               loading={searchLoading}
               isAdding={isAdding}
               doiResult={doiResult}
-              arxivVersion={arxivLink?.version}
+              arxivVersion={arxivLink?.arxivVersion}
               isValidUrl={isValidUrl}
             />
           </div>

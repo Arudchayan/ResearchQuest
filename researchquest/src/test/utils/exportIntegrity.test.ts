@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exportData } from "../../utils/export";
 
@@ -7,8 +8,8 @@ vi.mock("../../lib/supabase", () => ({ supabase: { from, rpc } }));
 const userId = "a1234567-1234-4123-8123-123456789abc";
 const input = { userId, user: null, notes: [], papers: [], ideas: [], tasks: [], topics: [] };
 const reads = (failing: string[]) => from.mockImplementation((table: string) => ({
-  select: () => ({ eq: async () => failing.includes(table)
-    ? { data: null, error: { message: "boom" } } : { data: [], error: null } }),
+  select: () => ({ eq: () => ({ order: () => ({ range: async () => failing.includes(table)
+    ? { data: null, count: null, error: { message: "boom" } } : { data: [], count: 0, error: null } }) }) }),
 }));
 const download = async () => JSON.parse(await (vi.mocked(URL.createObjectURL).mock.lastCall?.[0] as Blob).text());
 

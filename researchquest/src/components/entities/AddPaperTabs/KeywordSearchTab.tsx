@@ -5,6 +5,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "../../ui/tooltip";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { displayAuthors } from "../../../utils/authorName";
+import { PaperNotices } from "../../papers/PaperNotices";
 
 interface KeywordSearchTabProps {
   searchQuery: string;
@@ -180,6 +181,9 @@ export function KeywordSearchTab({
               >
                 <h4 className="font-semibold text-text-primary line-clamp-2">{result.title}</h4>
                 <p className="text-sm text-text-secondary truncate">{displayAuthors(result.authors)}</p>
+                {result.notices?.some((n) => n.type === "retraction" && n.about === "this-work") && (
+                  <p className="text-sm font-semibold text-destructive">Retracted</p>
+                )}
               </button>
             ))}
             {hasMore ? (
@@ -201,6 +205,7 @@ export function KeywordSearchTab({
               <div className="space-y-4">
                 <h3 className="text-xl font-semibold">{selectedResult.title}</h3>
                 <p className="text-sm text-text-secondary">{displayAuthors(selectedResult.authors)}</p>
+                <PaperNotices notices={selectedResult.notices} />
                 <p className="text-sm text-text-tertiary line-clamp-4">{selectedResult.abstract}</p>
                 {selectedResult.sourceUrl && isValidUrl(selectedResult.sourceUrl) && (
                   <a

@@ -6,6 +6,8 @@ import { isDemoMode, supabase } from "../../lib/supabase";
 import { useAppStore } from "../../store/appStore";
 import { useShallow } from "zustand/react/shallow";
 import { navigateToView } from "../../lib/softNavigation";
+import { isHeldBack } from "../../lib/rowSaves";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { pathFromTopic, topicPlaces } from "../../lib/paperTopicOrigin";
 import { useTopics } from "../../hooks/useTopics";
 import { useTopicConnectedWork } from "../../hooks/useTopicConnectedWork";
@@ -237,7 +239,8 @@ export function TopicDetailView({
       return;
     }
     const success = await onUpdate(topic.id, updates);
-    if (success) {
+    // An edit that clashed is kept, and the notice above the page says so.
+    if (success || isHeldBack("topics", topic.id)) {
       setIsEditing(false);
       setRemote({});
       setDraftKind(null);
@@ -246,6 +249,9 @@ export function TopicDetailView({
       setDescription((draft) => (updates.description !== undefined ? draft.trim() : draft));
     }
   };
+
+  const isDirty = name !== base.name || description !== base.description || Boolean(draftKind && draftKind !== savedKind);
+  useUnsavedForm(isEditing && isDirty ? { label: `topic “${topic.name}”`, save: handleSave } : null);
 
   const handleNavigate = useCallback(
     (view: "notes" | "papers" | "ideas", item: Note | Paper | Idea) => {
@@ -419,7 +425,7 @@ export function TopicDetailView({
           className="rounded-xl border border-border-subtle bg-bg-surface p-4 shadow-sm sm:p-6"
         >
           <p className="mt-1 text-body text-text-secondary">
-            Four sample topics — you’re on AI Agents (three papers + a note).
+            Four sample topics — you’re on AI Agents (four papers, notes and claims).
             Focus Studio starts empty. Explore freely — nothing here affects
             real data.
           </p>

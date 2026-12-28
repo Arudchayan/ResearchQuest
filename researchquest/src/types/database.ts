@@ -297,11 +297,28 @@ export interface CrossrefPaper {
   abstract: string;
   publicationDate: number | null;
   /** Date exactly as supplied: "YYYY", "YYYY-MM" or "YYYY-MM-DD". */
-  publicationDateText?: string;
+  publicationDateText?: string | undefined;
   sourceUrl: string;
   containerTitle: string;
   publisher: string;
   type: string;
+  volume?: string;
+  issue?: string;
+  /** A page range or an article number. */
+  pages?: string;
+  notices?: PaperNotice[];
+  /** Set when the record was read from DataCite rather than Crossref. */
+  registry?: "datacite";
+}
+
+/** A retraction or correction the registry reports; not stored on the paper. */
+export interface PaperNotice {
+  type: "retraction" | "partial-retraction" | "expression-of-concern" | "correction";
+  /** "other-work" means the looked-up record is itself the notice. */
+  about: "this-work" | "other-work";
+  /** The notice's DOI, or for "other-work" the DOI it is about. */
+  doi: string;
+  date?: string;
 }
 
 export interface Achievement {

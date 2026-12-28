@@ -5,6 +5,7 @@ import {
   type FeedSourceDraft,
   type FeedSourceKind,
 } from "../../hooks/useFeedSources";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { cn } from "../../lib/utils";
 import type { FeedSource } from "../../types/database";
 import { feedSourceHealthOf } from "../../utils/feedSourceHealth";
@@ -87,15 +88,18 @@ function SourceEditForm({
   const kinds = (FEED_SOURCE_KINDS as readonly string[]).includes(source.kind)
     ? FEED_SOURCE_KINDS
     : [...FEED_SOURCE_KINDS, source.kind as FeedSourceKind];
+  const save = async () => {
+    if (await onSave({ name, kind, url })) onCancel();
+  };
+  const isDirty = name !== source.name || url !== (feedSourceUrl(source.config) ?? "");
+  useUnsavedForm(isDirty ? { label: `feed source “${source.name}”`, save } : null);
   return (
     <form
       aria-label={`Edit ${source.name}`}
       className="grid w-full gap-2 sm:grid-cols-[1fr_9rem_1fr_auto]"
       onSubmit={(event) => {
         event.preventDefault();
-        void onSave({ name, kind, url }).then((saved) => {
-          if (saved) onCancel();
-        });
+        void save();
       }}
     >
       <input

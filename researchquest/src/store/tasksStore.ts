@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { Task } from "../types/database";
+import { resetOnAccountChange } from "../lib/accountState";
 
 /**
  * Tasks slice: the tasks collection (global cache), its selection and
@@ -22,3 +23,5 @@ export const useTasksStore = create<TasksSlice>()((set) => ({
   setTasksLoading: (tasksLoading) => set({ tasksLoading }),
   setSelectedTask: (selectedTask) => set({ selectedTask }),
 }));
+
+resetOnAccountChange(useTasksStore);

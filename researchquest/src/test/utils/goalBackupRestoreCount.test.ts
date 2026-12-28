@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { demoSupabase, resetDemoTablesToSeed } from "../../lib/demoSupabase";
 import { importData } from "../../utils/import";
@@ -55,7 +56,7 @@ afterEach(resetDemoTablesToSeed);
 
 it("reports only the row inserted for the destination, and leaves unseen collisions neutral", async () => {
   await demoSupabase.from("research_goals").insert(makeGoal(id1, A, "Source-owned existing record"));
-  const result = await importData(file(makeGoal(id1.toUpperCase(), A, "Unseen conflict"), makeGoal(id2, A, "New destination goal")), B);
+  const result = await importData(file(makeGoal(id1.toUpperCase(), B, "Unseen conflict"), makeGoal(id2, B, "New destination goal")), B);
   expect(result).toEqual({ success: true, imported: 1, skipped: 0, notRestored: 1, tables: expect.any(Object) });
   expect(await owned(B)).toEqual([{ id: id2, title: "New destination goal" }]);
   expect(await owned(A)).toEqual([{ id: id1, title: "Source-owned existing record" }]);
@@ -69,9 +70,34 @@ it("counts a racing destination insert as preserved, not imported", async () => 
   beforeGoalWrite.mockImplementationOnce(async () => {
     await demoSupabase.from("research_goals").insert(makeGoal(id1, B, "Newer destination title"));
   });
-  const original = file(makeGoal(id1, A, "Older backup title"));
+  const original = file(makeGoal(id1, B, "Older backup title"));
   expect(await importData(original, B)).toEqual({ success: true, imported: 0, skipped: 1, tables: expect.any(Object) });
   expect(await owned(B)).toEqual([{ id: id1, title: "Newer destination title" }]);
   expect(await importData(original, B)).toEqual({ success: true, imported: 0, skipped: 1, tables: expect.any(Object) });
   expect(toast.warning).not.toHaveBeenCalled();
+});
+
+it("restores topic links when the database refuses the goals, and names the goals each time", async () => {
+  beforeGoalWrite.mockRejectedValue(new Error("column progress_source does not exist"));
+  const stamp = "2026-12-01T10:00:00Z";
+  const topic = "0b6b0a52-6a7c-4a9e-9d53-6f6d5a1f1c01";
+  const note = "0b6b0a52-6a7c-4a9e-9d53-6f6d5a1f1c02";
+  const body = JSON.stringify({
+    metadata: { appName: "ResearchQuest", version: "1.0" }, papers: [], tasks: [], ideas: [],
+    topics: [{ id: topic, name: "Synthetic topic", description: "", created_at: stamp, updated_at: stamp }],
+    notes: [{ id: note, title: "Synthetic note", markdown_body: "", created_at: stamp, updated_at: stamp }],
+    topicNotes: [{ id: "0b6b0a52-6a7c-4a9e-9d53-6f6d5a1f1c03", topic_id: topic, note_id: note, created_at: stamp }],
+    researchGoals: [makeGoal(id1, B, "Refused goal")],
+  });
+  const backup = new File([body], "synthetic-links.json");
+  backup.text = async () => body;
+
+  expect(await importData(backup, B)).toEqual({
+    success: false,
+    error: "Already imported 3 records. The research goals could not be restored. The rest of the file is in your library.",
+  });
+  expect(await importData(backup, B)).toEqual({
+    success: false, error: "The research goals could not be restored. The rest of the file is in your library.",
+  });
+  expect((await demoSupabase.from("topic_notes").select("note_id").eq("topic_id", topic)).data).toEqual([{ note_id: note }]);
 });

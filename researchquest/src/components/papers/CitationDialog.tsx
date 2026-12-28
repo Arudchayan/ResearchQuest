@@ -2,16 +2,10 @@ import { logger } from "../../utils/logger";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Tabs from "@radix-ui/react-tabs";
 import { X, Copy, Check, Quote } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import type { Paper } from "../../types/database";
-import {
-  generateBibTeX,
-  generateAPA,
-  generateMLA,
-  generateChicago,
-  generateHarvard,
-  splitCitationEmphasis,
-} from "../../utils/citation";
+import { generateBibTeX } from "../../utils/bibtexWriter";
+import { CITATION_STYLES, citationRuns, type CitationRun, type CitationStyle } from "../../utils/citation";
 import { toast } from "sonner";
 
 interface CitationDialogProps {
@@ -21,7 +15,9 @@ interface CitationDialogProps {
   onCloseAutoFocus?: (event: Event) => void;
 }
 
-type CitationFormat = "bibtex" | "apa" | "mla" | "chicago" | "harvard";
+type CitationFormat = "bibtex" | CitationStyle;
+
+const FORMATS: Record<CitationFormat, string> = { bibtex: "BibTeX", ...CITATION_STYLES };
 
 const escapeHtml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -31,9 +27,15 @@ const escapeHtml = (text: string) =>
  * italics for rich editors. Where rich writing is unavailable or refused, the
  * plain text still lands.
  */
-async function copyCitation(plain: string, before: string, emphasis: string, after: string) {
-  if (emphasis && typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
-    const html = `${escapeHtml(before)}<i>${escapeHtml(emphasis)}</i>${escapeHtml(after)}`;
+async function copyCitation(plain: string, runs: CitationRun[]) {
+  if (
+    runs.some((run) => run.italic) &&
+    typeof ClipboardItem !== "undefined" &&
+    navigator.clipboard.write
+  ) {
+    const html = runs
+      .map(({ text, italic }) => (italic ? `<i>${escapeHtml(text)}</i>` : escapeHtml(text)))
+      .join("");
     try {
       await navigator.clipboard.write([
         new ClipboardItem({
@@ -56,50 +58,23 @@ export function CitationDialog({
   onCloseAutoFocus,
 }: CitationDialogProps) {
   const [format, setFormat] = useState<CitationFormat>("bibtex");
-  const [citation, setCitation] = useState("");
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
-      setCopied(false);
-      updateCitation(format);
-    }
+    if (isOpen) setCopied(false);
+  }, [isOpen, paper]);
+
+  const runs = useMemo<CitationRun[]>(() => {
+    if (!isOpen) return [];
+    if (format !== "bibtex") return citationRuns(paper, format);
+    return [{ text: generateBibTeX(paper), italic: false }];
   }, [isOpen, paper, format]);
-
-  const updateCitation = (fmt: CitationFormat) => {
-    let text = "";
-    switch (fmt) {
-      case "bibtex":
-        text = generateBibTeX(paper);
-        break;
-      case "apa":
-        text = generateAPA(paper);
-        break;
-      case "mla":
-        text = generateMLA(paper);
-        break;
-      case "chicago":
-        text = generateChicago(paper);
-        break;
-      case "harvard":
-        text = generateHarvard(paper);
-        break;
-    }
-    setCitation(text);
-  };
-
-  const { before, emphasis, after } =
-    format === "bibtex"
-      ? { before: citation, emphasis: "", after: "" }
-      : splitCitationEmphasis(paper, format, citation);
 
   const handleCopy = async () => {
     try {
-      await copyCitation(citation, before, emphasis, after);
+      await copyCitation(runs.map((run) => run.text).join(""), runs);
       setCopied(true);
-      toast.success(
-        `${format === "bibtex" ? "BibTeX" : format.toUpperCase()} copied to clipboard`,
-      );
+      toast.success(`${FORMATS[format]} copied to clipboard`);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
       toast.error("Failed to copy to clipboard");
@@ -148,13 +123,13 @@ export function CitationDialog({
           >
             <div className="px-6 border-b border-border-subtle">
               <Tabs.List className="flex gap-4 overflow-x-auto no-scrollbar">
-                {["bibtex", "apa", "mla", "chicago", "harvard"].map((fmt) => (
+                {Object.entries(FORMATS).map(([fmt, label]) => (
                   <Tabs.Trigger
                     key={fmt}
                     value={fmt}
                     className="border-b-2 border-transparent px-1 pb-3 text-sm font-medium text-text-secondary capitalize whitespace-nowrap outline-hidden transition-all hover:text-text-primary data-[state=active]:border-accent data-[state=active]:text-accent-strong"
                   >
-                    {fmt === "bibtex" ? "BibTeX" : fmt.toUpperCase()}
+                    {label}
                   </Tabs.Trigger>
                 ))}
               </Tabs.List>
@@ -163,9 +138,7 @@ export function CitationDialog({
             <div className="p-6 pt-4 flex-1">
               <div className="relative">
                 <pre className="w-full max-h-[400px] overflow-x-auto rounded-lg border border-border-subtle bg-bg-elevated p-4 text-sm font-mono text-text-secondary whitespace-pre-wrap">
-                  {before}
-                  {emphasis && <em>{emphasis}</em>}
-                  {after}
+                  {runs.map(({ text, italic }, i) => (italic ? <em key={i}>{text}</em> : text))}
                 </pre>
                 <button
                   onClick={handleCopy}
@@ -198,7 +171,7 @@ export function CitationDialog({
               )}
               {copied
                 ? "Copied!"
-                : `Copy ${format === "bibtex" ? "BibTeX" : format.toUpperCase()}`}
+                : `Copy ${FORMATS[format]}`}
             </button>
           </div>
         </Dialog.Content>

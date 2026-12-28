@@ -1,399 +1,383 @@
-import { describe, it, expect } from "vitest";
-import { parseBibTeX, parseBibTeXWithWarnings, BibTeXEntry } from "../../utils/bibtexParser";
+import { describe, expect, it } from "vitest";
+import { scannedText } from "../helpers/scannedText";
+import { parseBibTeX } from "../../utils/bibtexParser";
+
+const parse = (input: string) => parseBibTeX(input).entries;
+/** The draft of the first entry of a file. */
+const draft = (input: string) => parse(input)[0]!.draft;
+const notes = (input: string) => parse(input)[0]!.notes ?? [];
 
 describe("parseBibTeX", () => {
-  it("should parse a simple article entry", () => {
-    const input = `
+  it("reads an article into a draft", () => {
+    const [entry] = parse(`
 @article{key1,
   title = {Sample Title},
   author = {Smith, John and Doe, Jane},
   year = {2023},
   journal = {Journal of Testing},
+  volume = 10, number = {3}, pages = {1--9},
+  url = {https://example.com},
+  abstract = {Contact test@example.com for
+    more.
+
+    Second paragraph.},
   doi = {10.1234/5678}
-}
-    `;
-    const result = parseBibTeX(input);
-    expect(result).toHaveLength(1);
-    expect(result[0]).toEqual({
+}`);
+    expect(entry).toEqual({
       id: "key1",
-      type: "article",
-      title: "Sample Title",
-      authors: ["John Smith", "Jane Doe"],
-      year: "2023",
-      journal: "Journal of Testing",
-      doi: "10.1234/5678",
-      raw: input.trim(),
+      draft: {
+        title: "Sample Title",
+        authors: ["John Smith", "Jane Doe"],
+        publication_date: "2023",
+        venue: "Journal of Testing",
+        volume: "10",
+        issue: "3",
+        pages: "1-9",
+        source_url: "https://example.com",
+        abstract: "Contact test@example.com for more.\n\nSecond paragraph.",
+        doi: "10.1234/5678",
+        work_type: "journal-article",
+        citation_key: "key1",
+        captured_from: "bibtex",
+      },
     });
   });
 
-  it("should parse multiple entries", () => {
-    const input = `
-@article{key1,
-  title = {Paper One},
-  year = {2021}
-}
-
-@book{key2,
-  title = {Book Two},
-  year = {2022}
-}
-    `;
-    const result = parseBibTeX(input);
-    expect(result).toHaveLength(2);
-    expect(result[0].id).toBe("key1");
-    expect(result[1].id).toBe("key2");
-  });
-
-  it("should handle unquoted values and numbers", () => {
-    const input = `
-@article{key1,
-  year = 2023,
-  volume = 10,
-  title = "Quoted Title"
-}
-    `;
-    const result = parseBibTeX(input);
-    expect(result[0].year).toBe("2023");
-    expect(result[0].title).toBe("Quoted Title");
-  });
-
-  it("should handle complex author names", () => {
-    const input = `
-@article{key1,
-  author = {Van der Waal, J. and O'Neil, T. and {Corporate Author}}
-}
-    `;
-    const result = parseBibTeX(input);
-    expect(result[0].authors).toEqual([
-      "Van der Waal, J.",
-      "T. O'Neil",
-      "{Corporate Author}",
+  it("reads several entries, however they are spaced and delimited", () => {
+    const { entries } = parseBibTeX(`
+% Encoding: UTF-8. Written by someone@example (at work).
+@article{one,title={Title 1}}@book{two, title = "Title {"}2{"}" }
+@Article(three, title = {Title 3} year = 2020)
+@comment{ @article{ignored, title={x}} }
+@preamble{"\\newcommand{\\x}{y}"}
+@misc{four}`);
+    expect(entries.map((entry) => [entry.id, entry.draft.title, entry.draft.publication_date])).toEqual([
+      ["one", "Title 1", undefined],
+      ["two", 'Title "2"', undefined],
+      ["three", "Title 3", "2020"],
+      ["four", "", undefined],
     ]);
   });
 
-  it("should handle malformed or empty input gracefully", () => {
-    expect(parseBibTeX("")).toEqual([]);
-    expect(parseBibTeX("   ")).toEqual([]);
-    expect(parseBibTeX("not a bibtex file")).toEqual([]);
+  it("finds nothing in empty or unrelated text", () => {
+    for (const input of ["", "   ", "not a bibtex file", "mail me@example.com"]) expect(parse(input)).toEqual([]);
   });
 
-  it("should extract abstract and url", () => {
-    const input = `
-@misc{key1,
-  url = {https://example.com},
-  abstract = {This is a very long abstract that spans multiple lines.}
-}
-    `;
-    const result = parseBibTeX(input);
-    expect(result[0].url).toBe("https://example.com");
-    expect(result[0].abstract).toContain("This is a very long abstract");
+  it("survives field names that mean something to JavaScript", () => {
+    const [entry] = parse("@constructor{k, __proto__ = {x}, constructor = {y}, prototype = {z}, title = {Safe}}");
+    expect(entry!.draft).toMatchObject({ title: "Safe", work_type: "other" });
+    expect(entry!.notes).toContain("Not imported: __proto__, constructor, prototype.");
+  });
+});
+
+describe("TeX", () => {
+  const title = (tex: string) => draft(`@article{k, title = {${tex}}}`).title;
+
+  it.each([
+    [String.raw`{\'E}t\'{e} {\`a} la c\^ote`, "Été à la côte"],
+    [String.raw`G{\"{o}}del, \"Ozg\"ur, na{\"\i}ve, \"{\i}`, "Gödel, Özgür, naïve, ï"],
+    [String.raw`Erd\H{o}s, \v{S}koda, Dvo{\v r}\'ak, \.Istanbul, \c{C}a, \k{e}`, "Erdős, Škoda, Dvořák, İstanbul, Ça, ę"],
+    [String.raw`\L{}\'od\'z, \O rsted, stra{\ss}e, \aa ngstr\"om, {\AE}on, \th{}orn`, "Łódź, Ørsted, straße, ångström, Æon, þorn"],
+    [String.raw`Nguy{\~{\^e}}n, \r{u}, \d{s}, \u{g}, \={a}`, "Nguyễn, ů, ṣ, ğ, ā"],
+    ["1--2 --- ``quoted'' `one' it's", "1–2 — “quoted” ‘one’ it's"],
+    [String.raw`R\&D 5\% \$5 \#1 a\_b \{x\} a~b`, "R&D 5% $5 #1 a_b {x} a b"],
+    [String.raw`\emph{Homo} {\em sapiens} \textsc{dna} \href{https://x.org}{link}`, "Homo sapiens dna link"],
+    [String.raw`$\alpha$-Synuclein, H$_2$O, $10^{-3}$, $n^{5/2}$, 19\textsuperscript{th}`, "α-Synuclein, H₂O, 10⁻³, n^{5/2}, 19th"],
+    [String.raw`$x \leq \infty$ costs $5 and $10`, "x ≤∞ costs $5 and $10"],
+    [String.raw`{{Case}} {P}reserved {{\em {Deep} {Nets}}}`, "Case Preserved Deep Nets"],
+    [String.raw`A\\B\ C\,D\-E`, "A B C DE"],
+  ])("decodes %s", (tex, text) => {
+    expect(title(tex)).toBe(text);
   });
 
-  it("should handle email addresses in abstract without splitting", () => {
-    const input = `
-@article{key1,
-  title = {Paper with Email},
-  abstract = {Contact author at test@example.com for more info.}
-}
-    `;
-    const result = parseBibTeX(input);
-    expect(result).toHaveLength(1);
-    expect(result[0].abstract).toBe(
-      "Contact author at test@example.com for more info.",
+  it("reads the escapes older exports of this app wrote", () => {
+    expect(title(String.raw`n\^\{5/2\} \~x`)).toBe("n^{5/2} x\u0303");
+  });
+
+  it("keeps and reports a command it does not know", () => {
+    const input = String.raw`@article{k, title = {A \mystery{thing}}}`;
+    expect(draft(input).title).toBe(String.raw`A \mysterything`);
+    expect(notes(input)).toEqual([String.raw`Left as written, because the command is not known: \mystery.`]);
+  });
+
+  it("does not decode addresses, except for escapes that do not belong there", () => {
+    const entry = draft(String.raw`@misc{k, title = {T}, doi = {10.1000/A\_b_c}, url = {http://x.org/~a\_b%20c--d}}`);
+    expect(entry).toMatchObject({ doi: "10.1000/a_b_c", source_url: "http://x.org/~a_b%20c--d" });
+  });
+
+  it("does not run out of stack on absurd nesting", () => {
+    const deep = `${"{\\'".repeat(50_000)}e${"}".repeat(50_000)}`;
+    expect(() => parse(`@article{k, title = {${deep}}}`)).not.toThrow();
+  });
+});
+
+describe("abbreviations", () => {
+  it("joins pieces and resolves macros, wherever and in whichever case they are defined", () => {
+    const entry = draft(`
+@article{k, title = "One " # {Two}, journal = JACM # " and Friends", month = "10~" # jan, year = theyear}
+@string{jacm = "Journal of the {ACM}"}
+@string(theyear = 1999)`);
+    expect(entry).toMatchObject({
+      title: "One Two",
+      venue: "Journal of the ACM and Friends",
+      publication_date: "1999-01-10",
+    });
+  });
+
+  it("keeps and reports an abbreviation the file does not define", () => {
+    const input = "@article{k, title = {T}, journal = jacm}";
+    expect(draft(input).venue).toBe("jacm");
+    expect(notes(input)).toEqual(["The journal is the abbreviation “jacm”, which this file does not define."]);
+  });
+});
+
+describe("dates", () => {
+  const date = (fields: string) => draft(`@article{k, title = {T}, ${fields}}`).publication_date;
+
+  it.each([
+    ["year = {2023}", "2023"],
+    ["year = {  2020  }", "2020"],
+    ["year = 2020, month = may", "2020-05"],
+    ["year = 2020, month = {May}, day = 7", "2020-05-07"],
+    ["year = 2020, month = 11", "2020-11"],
+    ["date = {2020-05-22}, year = 1990", "2020-05-22"],
+    ["date = {2020-05/2020-07}", "2020-05"],
+  ])("reads %s", (fields, expected) => {
+    expect(date(fields)).toBe(expected);
+  });
+
+  it.each(["c. 1850", "May 2023", "in press"])("leaves out the year %s and says so", (year) => {
+    const input = `@article{k, title = {T}, year = {${year}}}`;
+    expect(draft(input).publication_date).toBeUndefined();
+    expect(notes(input)).toEqual([`The date “${year}” does not start with a four-digit year and is left out.`]);
+  });
+
+  it.each([
+    ["year = {2023a}", "2023", "Of the date “2023a” only 2023 is kept."],
+    ["year = {2021-2022}", "2021", "Of the date “2021-2022” only 2021 is kept."],
+    ["date = {2020-05/2020-07}", "2020-05", "Of the date “2020-05/2020-07” only 2020-05 is kept."],
+    ["date = {2020-13-45}", "2020", "Of the date “2020-13-45” only 2020 is kept."],
+    ["date = {2021-02-29}", "2021-02", "Of the date “2021-02-29” only 2021-02 is kept."],
+    ["year = 2021, month = feb, day = 31", "2021-02", "The day “31” is left out."],
+    ["year = 2021, month = {Spring}", "2021", "The month “spring” is left out."],
+    ["year = 2021, month = {Nov/Dec}", "2021-11", "Of the months “nov/dec” only the first is kept."],
+    ["date = {2020-05-22}, year = 1990, month = jan", "2020-05-22", "Not imported: year, month."],
+  ])("keeps the possible part of %s and says so", (fields, kept, note) => {
+    const input = `@article{k, title = {T}, ${fields}}`;
+    expect(draft(input).publication_date).toBe(kept);
+    expect(notes(input)).toEqual([note]);
+  });
+
+  it("does not report a year or month that only repeats the date", () => {
+    expect(notes("@article{k, title = {T}, date = {2020-05-22}, year = 2020, month = may}")).toEqual([]);
+  });
+});
+
+describe("authors", () => {
+  const authors = (value: string) => draft(`@article{k, author = {${value}}}`).authors;
+
+  it.each([
+    ["LeCun, Yann and Yoshua Bengio", ["Yann LeCun", "Yoshua Bengio"]],
+    ["O'Neil, T. AND {Corporate and Partners}", ["T. O'Neil", "{Corporate and Partners}"]],
+    ["{{a and b}} and C", ["{a and b}", "C"]],
+    ["{IEEE, Inc.} and Fish-and-Chips", ["{IEEE, Inc.}", "Fish-and-Chips"]],
+    [String.raw`G{\"{o}}del, Kurt and {van der Berg}, Ludwig`, ["Kurt Gödel", "Ludwig van der Berg"]],
+    [String.raw`Gabriel {Garc{\'\i}a M{\'a}rquez}`, ["García Márquez, Gabriel"]],
+    ["Van der Waal, J.", ["Van der Waal, J."]],
+    ["King, Jr., Martin Luther and Martin Luther King, Jr.", ["King, Jr., Martin Luther", "King, Jr., Martin Luther"]],
+    ["Plato and {Plato}", ["Plato", "Plato"]],
+  ])("reads %s", (value, expected) => {
+    expect(authors(value)).toEqual(expected);
+  });
+
+  it("keeps “and others” as a sign that the list is incomplete", () => {
+    const input = "@article{k, title = {T}, author = {LeCun, Yann and others}}";
+    expect(draft(input).authors).toEqual(["Yann LeCun", "others"]);
+    expect(notes(input)).toEqual(["The file names only some of the authors. The list ends in “et al.”."]);
+  });
+
+  it("points out authors separated by commas", () => {
+    const input = "@article{k, title = {T}, author = {Smith, J., Doe, K., Roe, L.}}";
+    expect(draft(input).authors).toEqual(["Smith, J., Doe, K., Roe, L."]);
+    expect(notes(input)).toEqual([
+      "“Smith, J., Doe, K., Roe, L.” is kept as one name. BibTeX separates authors with “and”.",
+    ]);
+  });
+});
+
+describe("biblatex and other programs' habits", () => {
+  it("reads biblatex names for fields", () => {
+    const [entry] = parse(`@article{k, title = {T}, subtitle = {S}, journaltitle = {J}, date = {2008-11},
+      eprint = {2005.11401v4}, eprinttype = {arxiv}, eprintclass = {cs.CL}, doi = {10.1234/x},
+      url = {https://example.org}, urldate = {2020-01-01}, location = {Paris}, keywords = {a, b}}`);
+    expect(entry!.draft).toMatchObject({
+      title: "T: S",
+      venue: "J",
+      publication_date: "2008-11",
+      doi: "10.1234/x",
+      source_url: "https://example.org",
+      access_links: [{ label: "arXiv", url: "https://arxiv.org/abs/2005.11401v4" }],
+    });
+    expect(entry!.notes).toEqual(["Not imported: arXiv category, access date, location, keywords."]);
+  });
+
+  it("finds publisher and type of theses and reports", () => {
+    expect(draft("@phdthesis{k, title = {T}, school = {UC Irvine}}")).toMatchObject({
+      work_type: "dissertation", publisher: "UC Irvine",
+    });
+    expect(draft("@techreport{k, title = {T}, institution = {NASA}, number = {TR-7}}")).toMatchObject({
+      work_type: "report", publisher: "NASA", issue: "TR-7",
+    });
+    expect(notes("@mastersthesis{k, title = {T}}")).toEqual([
+      "Type “mastersthesis” is saved as “Thesis or dissertation”.",
+    ]);
+  });
+
+  it.each([
+    ["Google Scholar", "@article{k, title={T}, journal={arXiv preprint arXiv:1706.03762}, year={2017}}"],
+    ["DBLP", "@article{k, title={T}, journal={CoRR}, volume={abs/1706.03762}, year={2017}}"],
+    ["arXiv", "@misc{k, title={T}, year={2017}, eprint={1706.03762}, archivePrefix={arXiv}}"],
+    ["DataCite", "@misc{k, title={T}, year={2017}, doi={10.48550/ARXIV.1706.03762}}"],
+  ])("recognises an arXiv paper from %s", (_, input) => {
+    expect(draft(input)).toMatchObject({ work_type: "preprint", doi: "10.48550/arxiv.1706.03762" });
+    expect(notes(input)).toEqual([]);
+  });
+
+  it("does not give a journal article the DOI of its preprint", () => {
+    const entry = draft("@article{k, title={T}, journal={Nature}, eprint={1706.03762}, archiveprefix={arXiv}}");
+    expect(entry.doi).toBeUndefined();
+    expect(entry.source_url).toBe("https://arxiv.org/abs/1706.03762");
+  });
+
+  it("takes an address or a DOI from where it is", () => {
+    expect(draft(String.raw`@misc{k, title={T}, howpublished={Available at \url{https://a.b/c_d}}}`).source_url).toBe(
+      "https://a.b/c_d",
     );
+    expect(draft("@article{k, title={T}, url={https://dx.doi.org/10.1234/ABC}}").doi).toBe("10.1234/abc");
   });
 
-  it("should handle nested braces correctly", () => {
-    const input = `
-@article{key1,
-  title = {{This Title Case Is Preserved}},
-  note = {Some {Nested {Braces}} inside}
+  it("fills a chapter in from the book it refers to", () => {
+    const [entry] = parse(`@inproceedings{c, title={Child}, crossref={P}}
+@proceedings{p, title={Proceedings of X}, year={2015}, publisher={Press}}`);
+    expect(entry!.draft).toMatchObject({
+      title: "Child", venue: "Proceedings of X", publication_date: "2015", publisher: "Press",
+    });
+  });
+
+  it("says what it leaves out", () => {
+    expect(
+      notes("@article{k, title={T}, title={Other}, editor={E}, doi={not one}, url={javascript:alert(1)}, issn={}}"),
+    ).toEqual([
+      "“not one” is not a DOI and is left out.",
+      "“javascript:alert(1)” is not a web address and is left out.",
+      "Not imported: editor, second title.",
+    ]);
+  });
+});
+
+describe("what is not imported", () => {
+  it.each([
+    [
+      "@book{k, title={T}, author={A B}, volume={2}, edition={2}, year={1999}, origdate={1999}, translator={A B}}",
+      "Not imported: edition, origdate, translator.",
+    ],
+    [
+      "@incollection{k, title={T}, booktitle={Book}, number={3}, chapter={3}, series={Book}, maintitle={T}}",
+      "Not imported: chapter, series, maintitle.",
+    ],
+    ["@article{k, title={T}, journal={J}, pages={12}, numpages={12}}", "Not imported: numpages."],
+  ])("lists a field by its name, whatever else has its value: %s", (input, note) => {
+    expect(notes(input)).toEqual([note]);
+  });
+
+  it("does not list another name for the same thing", () => {
+    expect(
+      notes(`@article{k, title={T}, journal={Nature}, journaltitle={Nature}, number={3}, issue={3},
+        doi={10.1234/x}, url={https://a.b/c}, bdsk-url-1={https://a.b/c}, bdsk-url-2={https://doi.org/10.1234/X}}`),
+    ).toEqual([]);
+  });
+});
+
+describe("HTML in fields", () => {
+  it.each([
+    ["Deep <i>Homo sapiens</i> genomics &amp; more", "Deep Homo sapiens genomics & more"],
+    [String.raw`R\&amp;D {\&}amp;D and &lt;5 &#8211; H<sub>2</sub>O`, "R&D &D and <5 – H2O"],
+    ["The <b> element, a < b and c > d", "The <b> element, a < b and c > d"],
+  ])("reads %s", (title, text) => {
+    expect(draft(`@article{k, title = {${title}}, journal = {${title}}}`)).toMatchObject({ title: text, venue: text });
+  });
+});
+
+describe("large and hostile files", () => {
+  const scan = (input: string) => scannedText(() => parseBibTeX(input)) / input.length;
+
+  it.each<[string, (n: number) => string]>([
+    ["entries on one line each", (n) => "@article{k, title={A title}, author={Doe, Jane}, year={2000}}\n".repeat(n)],
+    ["entries on one line", (n) => "@a{k,t={x}}".repeat(n)],
+    ["entries that are never closed", (n) => "@a{k, title={x\n".repeat(n)],
+    ["braces without a partner", (n) => `@a{k, ${"{".repeat(n)}`],
+    ["values without an end", (n) => `@a{k${",\nf = {x".repeat(n)}`],
+    ["blank lines in a value", (n) => `@a{k, title={x${"\n ".repeat(n)}`],
+    ["a long word outside the fields", (n) => `@a{k, ${"x".repeat(n)}}`],
+    ["comments that are never closed", (n) => "@comment{".repeat(n)],
+    ["spaces between authors", (n) => `@a{k, author={A${" ".repeat(n)}B}}`],
+  ])("reads each character a limited number of times: %s", (_, build) => {
+    expect(scan(build(2_000))).toBeLessThan(scan(build(250)) * 1.5 + 1);
+  });
+
+  it("stops abbreviations that grow without end", () => {
+    const { entries, warnings } = parseBibTeX(`${"@string{a = a # a # a}\n".repeat(60)}@book{k, title = a}`);
+    expect(entries[0]!.draft.title).toHaveLength(2_000);
+    expect(warnings).toContain("The abbreviation “a” is too long and is cut.");
+  });
+});
+
+describe("damaged files", () => {
+  it("does not let an escaped brace close a value or the entry", () => {
+    expect(draft("@article{k, title = {left \\} right}, year = {2020}}")).toMatchObject({
+      title: "left } right", publication_date: "2020",
+    });
+  });
+
+  it("recovers the fields around a value that is never closed", () => {
+    const { entries } = parseBibTeX(`@article{broken, title = {Unclosed title,
+  author = {Someone, Else},
+  year = {2001}
 }
-    `;
-    const result = parseBibTeX(input);
-    // The parser removes outer braces. {{Title}} -> {Title}
-    expect(result[0].title).toBe("This Title Case Is Preserved");
-    expect(result[0].note).toBe("Some {Nested {Braces}} inside");
+
+@article{after, title = {Fine}}`);
+    expect(entries.map((entry) => entry.id)).toEqual(["broken", "after"]);
+    expect(entries[0]!.draft).toMatchObject({
+      title: "Unclosed title", authors: ["Else Someone"], publication_date: "2001",
+    });
+    expect(entries[0]!.notes).toEqual(["The title is never closed. Check this entry against the file."]);
+    expect(entries[1]!.notes).toBeUndefined();
   });
 
-  it("should handle multiple entries with mixed spacing", () => {
-    const input = `
-@article{key1,title={Title 1}}
-  @book{key2, title = {Title 2} }
-    `;
-    const result = parseBibTeX(input);
-    expect(result).toHaveLength(2);
-    expect(result[0].title).toBe("Title 1");
-    expect(result[1].title).toBe("Title 2");
+  it("reads an entry without its closing brace, and one without a key", () => {
+    const { entries } = parseBibTeX("@book{open, title = {One}\n\n@book{title = {Two}}");
+    expect(entries.map((entry) => entry.draft.title)).toEqual(["One", "Two"]);
+    expect(entries[0]!.notes).toEqual(["The entry is never closed. Check it against the file."]);
+    expect(entries[1]!.draft.citation_key).toBeUndefined();
   });
 
-  describe('Security: Prototype Pollution Prevention', () => {
-    it('should ignore __proto__ field in BibTeX input', () => {
-      const input = `
-@article{pollute1,
-  __proto__ = {polluted: "yes"},
-  title = {Safe Title}
-}
-      `;
-      const result = parseBibTeX(input);
-      const entry = result[0];
-
-      // Verify normal property exists
-      expect(entry.title).toBe('Safe Title');
-
-      // Verify no pollution on the object instance
-      // "constructor" in entry -> false for plain object, but let's check for specific polluted prop
-      expect((entry as any).polluted).toBeUndefined();
-
-      // Verify no pollution on Object.prototype
-      expect((Object.prototype as any).polluted).toBeUndefined();
-
-      // Depending on implementation, __proto__ key might be present as own property or ignored.
-      // Ideally it should be ignored or harmless.
-      // If it exists as own property, it shouldn't affect prototype chain if created properly.
-      // However, safest is to strip it.
-    });
-
-    it('should ignore constructor field to prevent overwriting', () => {
-      const input = `
-@article{pollute2,
-  constructor = {polluted: "yes"}
-}
-      `;
-      const result = parseBibTeX(input);
-      const entry = result[0];
-
-      // Should not overwrite the constructor property
-      expect(entry.constructor).toBe(Object);
-    });
-
-    it('should ignore prototype field', () => {
-       const input = `
-@article{pollute3,
-  prototype = {polluted: "yes"}
-}
-      `;
-      const result = parseBibTeX(input);
-      const entry = result[0];
-      expect((entry as any).prototype).toBeUndefined();
-    });
+  it("warns about fields cut off by an early closing brace", () => {
+    const { warnings } = parseBibTeX("@article{k, title = {T}},\n  year = {2020}\n}\n@book{b, title = {B}}");
+    expect(warnings).toEqual(["Some fields stand after the closing brace of their entry and were not read."]);
   });
+});
 
-  describe("Year anchoring (/^\\d{4}$/ on trimmed value)", () => {
-    it("keeps a plain 4-digit year", () => {
-      const result = parseBibTeX(`@article{k, year = {2023}}`);
-      expect(result[0].year).toBe("2023");
-    });
-
-    it("keeps an unbraced numeric year", () => {
-      const result = parseBibTeX(`@article{k, year = 2021}`);
-      expect(result[0].year).toBe("2021");
-    });
-
-    it("omits year with extra text (no silent partial extract)", () => {
-      const result = parseBibTeX(`@article{k, year = {2023a}}`);
-      expect(result[0].year).toBeUndefined();
-    });
-
-    it("omits date-range years", () => {
-      const result = parseBibTeX(`@article{k, year = {2021-2022}}`);
-      expect(result[0].year).toBeUndefined();
-    });
-
-    it("omits year with surrounding whitespace noise that is not exactly 4 digits", () => {
-      const result = parseBibTeX(`@article{k, year = {  May 2023  }}`);
-      expect(result[0].year).toBeUndefined();
-    });
-
-    it("trims whitespace around a valid year", () => {
-      const result = parseBibTeX(`@article{k, year = {  2020  }}`);
-      expect(result[0].year).toBe("2020");
-    });
-  });
-
-  describe("Brace-depth-aware author splitting", () => {
-    it("splits simple authors", () => {
-      const result = parseBibTeX(`@article{k, author = {Smith, J. and Doe, J.}}`);
-      expect(result[0].authors).toEqual(["J. Smith", "J. Doe"]);
-    });
-
-    it("protects braced corporate author containing 'and'", () => {
-      const result = parseBibTeX(`@article{k, author = {{Corporate and Partners} and Smith, J.}}`);
-      expect(result[0].authors).toEqual(["{Corporate and Partners}", "J. Smith"]);
-    });
-
-    it("leaves Fish-and-Chips untouched", () => {
-      const result = parseBibTeX(`@article{k, author = {Fish-and-Chips}}`);
-      expect(result[0].authors).toEqual(["Fish-and-Chips"]);
-    });
-
-    it("strips braces after splitting so a protected 'and' stays one author", () => {
-      const result = parseBibTeX(`@article{k, author = {{{a and b}} and C}}`);
-      expect(result[0].authors).toEqual(["{a and b}", "C"]);
-    });
-  });
-
-  describe("Author display format (Crossref First Last)", () => {
-    it("splits Last, First lists on 'and' and stores First Last like DOI imports", () => {
-      const result = parseBibTeX(`@article{lecun2015deep,
-  title = {Deep learning},
-  author = {LeCun, Yann and Bengio, Yoshua and Hinton, Geoffrey}
-}`);
-      expect(result[0].authors).toEqual([
-        "Yann LeCun",
-        "Yoshua Bengio",
-        "Geoffrey Hinton",
-      ]);
-    });
-
-    it("keeps First Last lists as separate authors", () => {
-      const result = parseBibTeX(
-        `@article{k, author = {Yann LeCun and Yoshua Bengio and Geoffrey Hinton}}`,
-      );
-      expect(result[0].authors).toEqual([
-        "Yann LeCun",
-        "Yoshua Bengio",
-        "Geoffrey Hinton",
-      ]);
-    });
-
-    it("strips braces around TeX umlauts and von particles", () => {
-      const result = parseBibTeX(
-        String.raw`@article{k, author = {G{\"{o}}del, Kurt and {van der Berg}, Ludwig}}`,
-      );
-      expect(result[0].authors).toEqual(["Kurt Gödel", "Ludwig van der Berg"]);
-    });
-
-    it("normalizes a single Last, First author", () => {
-      const result = parseBibTeX(`@article{k, author = {LeCun, Yann}}`);
-      expect(result[0].authors).toEqual(["Yann LeCun"]);
-    });
-
-    it("keeps a single First Last author", () => {
-      const result = parseBibTeX(`@article{k, author = {Yann LeCun}}`);
-      expect(result[0].authors).toEqual(["Yann LeCun"]);
-    });
-
-    it("drops the BibTeX 'and others' token", () => {
-      const result = parseBibTeX(
-        `@article{k, author = {LeCun, Yann AND others}}`,
-      );
-      expect(result[0].authors).toEqual(["Yann LeCun"]);
-    });
-
-    it("does not reorder a two-comma Jr. name", () => {
-      const result = parseBibTeX(
-        `@article{k, author = {King, Jr., Martin Luther}}`,
-      );
-      expect(result[0].authors).toEqual(["King, Jr., Martin Luther"]);
-    });
-
-    it("does not treat a generational suffix as a given name", () => {
-      const result = parseBibTeX(
-        `@article{k, author = {Martin Luther King, Jr.}}`,
-      );
-      expect(result[0].authors).toEqual(["Martin Luther King, Jr."]);
-    });
-
-    it("keeps commas inside a fully braced corporate author", () => {
-      const result = parseBibTeX(
-        `@article{k, author = {{IEEE, Inc.} and Smith, J.}}`,
-      );
-      expect(result[0].authors).toEqual(["{IEEE, Inc.}", "J. Smith"]);
-    });
-  });
-
-  describe("Backslash escapes", () => {
-    it("unescapes \\{ \\} \\\\ one level in braced values", () => {
-      const result = parseBibTeX(`@article{k, title = {a \\{b\\} c \\\\ d}}`);
-      expect(result[0].title).toBe("a {b} c \\ d");
-    });
-
-    it("does not let an escaped brace close the entry block early", () => {
-      const input = `@article{k, title = {a \\} still title}, year = {2022}}`;
-      const result = parseBibTeX(input);
-      expect(result).toHaveLength(1);
-      expect(result[0].title).toContain("still title");
-      expect(result[0].year).toBe("2022");
-    });
-
-    it("does not let an escaped brace close a braced value early", () => {
-      const result = parseBibTeX(`@article{k, title = {left \\} right}, year = {2020}}`);
-      expect(result[0].title).toBe("left } right");
-    });
-  });
-
-  describe("Duplicate keys (case-sensitive)", () => {
-    it("renames repeats with -2/-3 and preserves originalId", () => {
-      const input = `
-@article{dup, title = {One}, year = {2020}}
-@article{dup, title = {Two}, year = {2021}}
-@article{dup, title = {Three}, year = {2022}}
-      `;
-      const result = parseBibTeX(input);
-      expect(result.map((e) => e.id)).toEqual(["dup", "dup-2", "dup-3"]);
-      expect(result[0].originalId).toBeUndefined();
-      expect(result[1].originalId).toBe("dup");
-      expect(result[2].originalId).toBe("dup");
-    });
-
-    it("does NOT merge keys differing only by case", () => {
-      const input = `
-@article{Key, title = {One}}
-@article{KEY, title = {Two}}
-@article{key, title = {Three}}
-      `;
-      const result = parseBibTeX(input);
-      expect(result.map((e) => e.id)).toEqual(["Key", "KEY", "key"]);
-      const { warnings } = parseBibTeXWithWarnings(input);
-      expect(warnings.duplicateKeys).toEqual([]);
-    });
-
-    it("reports duplicateKeys warnings shape", () => {
-      const input = `
-@article{same, title = {A}}
-@article{same, title = {B}}
-@article{other, title = {C}}
-@article{other, title = {D}}
-      `;
-      const { entries, warnings } = parseBibTeXWithWarnings(input);
-      expect(entries).toHaveLength(4);
-      expect([...warnings.duplicateKeys].sort()).toEqual(["other", "same"]);
-      expect(Array.isArray(warnings.stringYears)).toBe(true);
-    });
-  });
-
-  describe("parseBibTeXWithWarnings shape + @string years", () => {
-    it("returns {entries, warnings:{duplicateKeys, stringYears}}", () => {
-      const res = parseBibTeXWithWarnings(`@article{k, title = {T}}`);
-      expect(res.entries).toHaveLength(1);
-      expect(res.warnings).toEqual({ duplicateKeys: [], stringYears: [] });
-    });
-
-    it("resolves @string-defined valid years", () => {
-      const input = `
-@string{myyear = {2022}}
-@article{k, title = {T}, year = myyear}
-      `;
-      const { entries, warnings } = parseBibTeXWithWarnings(input);
-      expect(entries[0].year).toBe("2022");
-      expect(warnings.stringYears).toEqual([]);
-    });
-
-    it("warns (not silently drops) when a @string-defined year vanishes", () => {
-      const input = `
-@string{badyear = {forthcoming}}
-@article{k, title = {T}, year = badyear}
-      `;
-      const { entries, warnings } = parseBibTeXWithWarnings(input);
-      expect(entries[0].year).toBeUndefined();
-      expect(warnings.stringYears).toContain("k");
-    });
-
-    it("keeps parseBibTeX() returning a bare entries array", () => {
-      const out = parseBibTeX(`@article{k, title = {T}}`);
-      expect(Array.isArray(out)).toBe(true);
-      expect(out[0].id).toBe("k");
-    });
+describe("repeated keys", () => {
+  it("renames repeats, keeps the key as written, and says so once", () => {
+    const { entries, warnings } = parseBibTeX(
+      "@article{dup, title={1}} @article{dup, title={2}} @article{dup, title={3}} @article{DUP, title={4}}",
+    );
+    expect(entries.map((entry) => [entry.id, entry.originalId, entry.draft.citation_key])).toEqual([
+      ["dup", undefined, "dup"],
+      ["dup-2", "dup", "dup-2"],
+      ["dup-3", "dup", "dup-3"],
+      ["DUP", undefined, "DUP"],
+    ]);
+    expect(warnings).toEqual(["Keys used more than once: “dup”. Later entries get a number after the key."]);
   });
 });

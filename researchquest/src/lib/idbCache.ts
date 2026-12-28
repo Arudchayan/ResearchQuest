@@ -1,3 +1,5 @@
+import { onAccountChange } from "./accountState";
+import { hasSignedOut } from "./signedOut";
 /**
  * Read-through list cache (IndexedDB with in-memory fallback).
  *
@@ -314,7 +316,9 @@ async function backendGet(key: string): Promise<CacheEnvelope | null> {
 
 async function backendSet(key: string, envelope: CacheEnvelope): Promise<void> {
   getDeletionChannel();
-  if (belongsToDeletedAccount(key)) return;
+  const owner = ownerForCacheKey(key);
+  // A list still loading, perhaps in another tab, when its account signed out.
+  if (belongsToDeletedAccount(key) || (key.startsWith("list:") && owner && hasSignedOut(owner))) return;
   memoryStore.set(key, envelope);
   uncommitted.set(envelope, "pending");
   if (!idbAvailable()) {
@@ -563,3 +567,5 @@ export function clearAllStaleKeys(): void {
   if (staleSnapshot.length === 0) return;
   emitStaleChange([]);
 }
+
+onAccountChange(clearAllStaleKeys);

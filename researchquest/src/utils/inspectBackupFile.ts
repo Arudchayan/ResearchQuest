@@ -1,15 +1,14 @@
 import type { BackupInspection, BackupInspectionMessage } from "./backupInspection";
-import { validateFileSize } from "./security";
 
+/** For a small file, and what each further MiB adds. */
 const WORKER_TIMEOUT_MS = 30_000;
+const TIMEOUT_MS_PER_MIB = 1_000;
 
 export async function inspectBackupFile(
   file: File,
   signal: AbortSignal,
 ): Promise<BackupInspection> {
   signal.throwIfAborted();
-  const size = validateFileSize(file);
-  if (!size.valid) throw new Error(size.message);
   return new Promise((resolve, reject) => {
     let worker: Worker;
     try {
@@ -31,7 +30,8 @@ export async function inspectBackupFile(
       else resolve(message);
     };
     const abort = () => finish(new DOMException("Canceled", "AbortError"));
-    const timeout = setTimeout(() => finish({ error: "Backup check timed out." }), WORKER_TIMEOUT_MS);
+    const timeout = setTimeout(() => finish({ error: "Backup check timed out." }),
+      WORKER_TIMEOUT_MS + (file.size / 2 ** 20) * TIMEOUT_MS_PER_MIB);
     signal.addEventListener("abort", abort, { once: true });
 
     worker.onmessage = ({ data }: MessageEvent<BackupInspectionMessage>) => finish(data);

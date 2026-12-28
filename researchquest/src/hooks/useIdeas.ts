@@ -9,19 +9,17 @@ import {
   awardXPAndNotify,
   missingRowError,
   type AppStoreState,
-  type CrudResult,
 } from "./useEntityCrud";
 import { recordBackupChange } from "../store/backupStore";
 import { applyEvidenceChange } from "../lib/ideaEvidence";
-import { selectLibraryItem } from "../lib/libraryQueries";
+import { EVIDENCE_NOT_LINKED, IDEAS } from "../lib/rowTables";
 import { sortByUpdatedAt } from "../utils/sort";
-import type { Idea, IdeaStage, IdeaStageEvent } from "../types/database";
+import type { Idea, IdeaStage } from "../types/database";
 import { IDEA_DESCRIPTION_MAX_LENGTH, IDEA_TITLE_MAX_LENGTH } from "../lib/ideaLimits";
 
 const IDEA_TRANSACTION_RPC = "save_idea_with_links" as const;
 const IDEA_CRITERIA_MAX_LENGTH = 2000;
 const IDEA_RATIONALE_MAX_LENGTH = 500;
-const IDEA_STAGE_HISTORY_LIMIT = 100;
 const REVIEW_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Columns written through `p_details`; absent keys keep the stored value. */
@@ -62,59 +60,17 @@ export function useIdeas(userId: string | undefined) {
     entityLabel: "Idea",
     entityPlural: "ideas",
     createVerb: "create",
-    tableName: "ideas",
-    // No `sort` override: ideas use the shared sortByUpdatedAt default.
-    updateGuard: "after",
-    updateReturnsData: true,
+    table: IDEAS,
     resyncSelectedOnDeleteRevert: true,
     insert: async (payload) => {
       const res = await supabase.rpc(IDEA_TRANSACTION_RPC, payload);
-      return { data: res.data ?? null, error: res.error };
-    },
-    update: async (id, payload) => {
-      const { evidence_change: change } = payload;
-      if (change) {
-        return changeStoredIdea(userId, id, (stored) => applyEvidenceChange(stored, change) ??
-          "This evidence is no longer linked to the idea.");
-      }
-      if (isDirectUpdate(payload)) {
-        // A rename, rating or pin must not replay the tab's cached stage, links
-        // or other fields. Ratings and pins leave updated_at (and so the
-        // stage-card order) untouched.
-        const res = await supabase
-          .from("ideas")
-          .update({
-            ...pickDirectFields(payload),
-            ...(typeof payload.title === "string" ? { updated_at: new Date().toISOString() } : {}),
-          })
-          .eq("id", id)
-          .eq("user_id", userId)
-          .select()
-          .single();
-        return { data: res.data ?? null, error: res.error };
-      }
-
-      const res = await supabase.rpc(
-        IDEA_TRANSACTION_RPC,
-        buildUpdateRpcArgs(userId, id, payload),
-      );
       return { data: res.data ?? null, error: res.error };
     },
     delete: async (id) => {
       const { data, error } = await supabase
         .from("ideas").delete().eq("id", id).eq("user_id", userId)
         .select().maybeSingle();
-      // DELETE RETURNING gives Undo the exact version removed, even if a
-      // different tab saved after this tab last read the idea.
       return { data: data ?? null, error: error ?? (data ? null : missingRowError("Idea")) };
-    },
-    restore: async (payload) => {
-      const { data, error } = await supabase.from("ideas")
-        .upsert(payload, { onConflict: "id", ignoreDuplicates: true })
-        .select().maybeSingle();
-      return { data: data ?? null, error: error ?? (data ? null : {
-        message: "This idea already exists. Undo did not replace it.",
-      }) };
     },
     prepareCreate: (ideaData, uid, fail) => {
       // Validate required fields
@@ -158,73 +114,16 @@ export function useIdeas(userId: string | undefined) {
         ...(details ? { p_details: details } : {}),
       };
     },
-    prepareUpdate: (current, updates, fail) => {
-      if (!current) return null;
-
-      if (isDirectUpdate(updates)) return prepareDirectUpdate(updates, fail);
-
-      const { evidence_change: change } = updates;
-      if (change) {
-        if ("annotate" in change && (change.annotation.rationale?.length ?? 0) > IDEA_RATIONALE_MAX_LENGTH) {
-          fail(`Evidence rationale exceeds ${IDEA_RATIONALE_MAX_LENGTH} characters`);
-          return null;
-        }
-        return { evidence_change: change };
-      }
-
-      const mergedForRPC = mergeIdea(current, updates);
-
-      if (mergedForRPC.title.length > IDEA_TITLE_MAX_LENGTH) {
-        fail(`Idea title exceeds ${IDEA_TITLE_MAX_LENGTH} characters`);
+    prepareUpdate: (current, { evidence_change: change, ...updates }, fail) => {
+      const evidence = change ? applyEvidenceChange(current ?? {}, change) : {};
+      if (!evidence) {
+        fail(EVIDENCE_NOT_LINKED);
         return null;
       }
-
-      if (
-        (mergedForRPC.description?.length ?? 0) > IDEA_DESCRIPTION_MAX_LENGTH
-      ) {
-        fail(
-          `Idea description exceeds ${IDEA_DESCRIPTION_MAX_LENGTH} characters`,
-        );
-        return null;
-      }
-
-      const detailError = validateIdeaDetails(mergedForRPC);
-      if (detailError) {
-        fail(detailError);
-        return null;
-      }
-
-      // The RPC preserves stored links and research details that are absent. Do
-      // not send stale values from the cached row with an unrelated edit.
-      for (const key of [...IDEA_DETAIL_KEYS, "linked_note_ids", "linked_paper_ids"] as const) {
-        if (updates[key] === undefined) delete mergedForRPC[key];
-      }
-      return mergedForRPC;
-    },
-    buildOptimisticEntity: (current, _payload, updates) => {
-      const rawDescription = mergedDescription(current, updates);
-      const { stage_change_reason: reason, evidence_change: change, ...visibleUpdates } = updates;
-      const nextStage = updates.stage ?? current.stage;
-      const merged: Idea = {
-        ...current,
-        ...visibleUpdates,
-        ...(nextStage !== current.stage
-          ? { stage_history: appendStageEvent(current, nextStage, reason) }
-          : {}),
-        title: (updates.title ?? current.title).trim(),
-        ...(rawDescription !== undefined
-          ? { description: rawDescription }
-          : {}),
-        stage: updates.stage ?? current.stage,
-        linked_note_ids: updates.linked_note_ids ?? current.linked_note_ids ?? [],
-        linked_paper_ids:
-          updates.linked_paper_ids ?? current.linked_paper_ids ?? [],
-        ...(change ? applyEvidenceChange(current, change) : {}),
-        updated_at: isMetaOnlyUpdate(updates)
-          ? current.updated_at
-          : new Date().toISOString(),
-      };
-      return merged;
+      const { edit, problem } = cleanIdeaEdit({ ...updates, ...evidence });
+      if (!problem) return edit;
+      fail(problem);
+      return null;
     },
     onCreateNullData: (setError) => {
       setError("Idea could not be created. Please try again.");
@@ -265,25 +164,38 @@ export function useIdeas(userId: string | undefined) {
       throw new Error("Sign in to save research insights.");
     }
 
-    const { data: saved, error } = await changeStoredIdea(userId, id, ({ description: stored = "" }) => {
+    // Read from storage, not the tab cache. If another write wins between
+    // read and update, retry against that version; never send cached fields.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const { data: current, error: readError } = await supabase.from("ideas")
+        .select("description,updated_at").eq("id", id).eq("user_id", userId).maybeSingle();
+      if (readError) throw new Error(readError.message);
+      if (!current) throw new Error("This idea no longer exists. Research was not saved.");
       // A retry after a write that did land (lost response) must not append twice.
-      const description = stored?.includes(researchText.trim()) ? stored : ((stored ?? "") + researchText).trim();
+      const stored = current.description ?? "";
+      const description = stored.includes(researchText.trim()) ? stored : (stored + researchText).trim();
       if (description.length > IDEA_DESCRIPTION_MAX_LENGTH) {
-        return `Research was not saved. The description would exceed ${IDEA_DESCRIPTION_MAX_LENGTH} characters.`;
+        throw new Error(`Research was not saved. The description would exceed ${IDEA_DESCRIPTION_MAX_LENGTH} characters.`);
       }
       if (useAppStore.getState().user?.id !== userId) {
-        return "The active account changed. Research was not saved.";
+        throw new Error("The active account changed. Research was not saved.");
       }
-      return { description };
-    });
-    if (error || !saved) throw new Error(error?.message);
+      const { data: saved, error: writeError } = await supabase.from("ideas")
+        .update({ description })
+        .eq("id", id).eq("user_id", userId).eq("updated_at", current.updated_at)
+        .select().maybeSingle();
+      if (writeError) throw new Error(writeError.message);
+      if (!saved) continue;
 
-    const state = useAppStore.getState();
-    if (state.user?.id === userId) {
-      state.setIdeas(sortByUpdatedAt(state.ideas.map((idea) => idea.id === id ? saved : idea)));
-      if (state.selectedIdea?.id === id) state.setSelectedIdea(saved);
-      recordBackupChange(userId);
+      const state = useAppStore.getState();
+      if (state.user?.id === userId) {
+        state.setIdeas(sortByUpdatedAt(state.ideas.map((idea) => idea.id === id ? saved : idea)));
+        if (state.selectedIdea?.id === id) state.setSelectedIdea(saved);
+        recordBackupChange(userId);
+      }
+      return;
     }
+    throw new Error("This idea changed while research was being saved. Retry the save.");
   };
 
   return {
@@ -298,159 +210,49 @@ export function useIdeas(userId: string | undefined) {
   };
 }
 
-/**
- * Change an idea from its stored values, never the tab's copy. When another
- * write lands in between, the change is worked out again from the newer row.
- * `change` returns the columns to write, or why it cannot be made.
- */
-async function changeStoredIdea(
-  userId: string | undefined,
-  id: string,
-  change: (stored: Idea) => Partial<Idea> | string,
-): Promise<CrudResult<Idea>> {
-  for (let attempt = 0; userId && attempt < 3; attempt += 1) {
-    const { data: stored, error: readError } = await selectLibraryItem<Idea>("ideas", userId, id);
-    if (readError || !stored) return { data: null, error: readError ?? missingRowError("Idea") };
-    const updates = change(stored);
-    if (typeof updates === "string") return { data: null, error: { message: updates } };
-    const { data, error } = await supabase.from("ideas").update(updates)
-      .eq("id", id).eq("user_id", userId).eq("updated_at", stored.updated_at)
-      .select().maybeSingle();
-    if (data || error) return { data, error };
-  }
-  return { data: null, error: { message: "This idea changed while it was being saved. Try again." } };
-}
-
-/** Normalize the merged description for an idea update (shared by payload + optimistic builds). */
-function mergedDescription(
-  current: Idea,
-  updates: Partial<Idea>,
-): string | undefined {
-  const rawDescription = Object.prototype.hasOwnProperty.call(
-    updates,
-    "description",
-  )
-    ? (updates.description ?? "").toString().trim()
-    : (current.description ?? "");
-  return rawDescription ? rawDescription : undefined;
-}
-
 const IDEA_RATING_KEYS = ["priority_impact", "priority_effort", "priority_confidence"] as const;
-const IDEA_DIRECT_KEYS = ["title", ...IDEA_RATING_KEYS, "pin_order"] as const;
-type IdeaDirectFields = Partial<Pick<Idea, (typeof IDEA_DIRECT_KEYS)[number]>>;
 
-/** Rename, rating and pin edits touch only their own columns, never the RPC. */
-function isDirectUpdate(updates: Partial<Idea>): boolean {
-  const keys = Object.keys(updates).filter((key) => updates[key as keyof Idea] !== undefined);
-  return (
-    keys.length > 0 &&
-    keys.every((key) => (IDEA_DIRECT_KEYS as readonly string[]).includes(key)) &&
-    (updates.title === undefined || typeof updates.title === "string")
-  );
-}
-
-function prepareDirectUpdate(
-  updates: Partial<Idea>,
-  fail: (message: string) => void,
-): IdeaDirectFields | null {
-  const direct = pickDirectFields(updates);
-  if (typeof direct.title === "string") {
-    const title = direct.title.trim();
-    if (!title || title.length > IDEA_TITLE_MAX_LENGTH) {
-      fail(!title ? "Idea title is required" : `Idea title exceeds ${IDEA_TITLE_MAX_LENGTH} characters`);
-      return null;
-    }
-    direct.title = title;
+/** An edit as it is stored: trimmed, blanks cleared, only the fields it names. */
+function cleanIdeaEdit(updates: Partial<Idea>): { edit: Partial<Idea>; problem: string | null } {
+  const edit = Object.fromEntries(
+    Object.entries(updates).filter(([, value]) => value !== undefined),
+  ) as Partial<Idea> & Record<string, unknown>;
+  if (edit.title !== undefined) edit.title = edit.title.trim();
+  for (const key of ["description", "success_criteria", "falsification_criteria"] as const) {
+    if (key in edit) Object.assign(edit, { [key]: edit[key]?.trim() || null });
   }
-  const badRating = IDEA_RATING_KEYS.some((key) => {
-    const value = direct[key];
-    return value != null && !(Number.isInteger(value) && value >= 1 && value <= 5);
-  });
-  if (badRating) {
-    fail("Ratings must be whole numbers from 1 to 5");
-    return null;
+  if ("evidence_annotations" in edit) edit.evidence_annotations ??= {};
+  for (const key of ["linked_note_ids", "linked_paper_ids"] as const) {
+    if (edit[key]) edit[key] = [...new Set(edit[key])];
   }
-  if (direct.pin_order != null && !(Number.isInteger(direct.pin_order) && direct.pin_order >= 0)) {
-    fail("Pin position is invalid");
-    return null;
+  return { edit, problem: ideaEditProblem(edit) };
+}
+
+const isWholeNumber = (value: number, min: number, max = Infinity) =>
+  Number.isInteger(value) && value >= min && value <= max;
+
+const IDEA_TEXT_LIMITS = [
+  ["title", "Idea title", IDEA_TITLE_MAX_LENGTH],
+  ["description", "Idea description", IDEA_DESCRIPTION_MAX_LENGTH],
+  ["success_criteria", "Success criterion", IDEA_CRITERIA_MAX_LENGTH],
+  ["falsification_criteria", "Falsification criterion", IDEA_CRITERIA_MAX_LENGTH],
+] as const;
+
+/** The limits save_idea_with_links and the table enforce, said before asking them. */
+function ideaEditProblem(edit: Partial<Idea>): string | null {
+  if (edit.title === "") return "Idea title is required";
+  for (const [field, label, limit] of IDEA_TEXT_LIMITS) {
+    if ((edit[field]?.length ?? 0) > limit) return `${label} exceeds ${limit} characters`;
   }
-  return direct;
-}
-
-function pickDirectFields(updates: Partial<Idea>): IdeaDirectFields {
-  const picked: IdeaDirectFields = {};
-  for (const key of IDEA_DIRECT_KEYS) {
-    if (updates[key] !== undefined) (picked as Record<string, unknown>)[key] = updates[key];
+  const annotations = Object.values(edit.evidence_annotations ?? {});
+  if (annotations.some(({ rationale }) => (rationale?.length ?? 0) > IDEA_RATIONALE_MAX_LENGTH)) {
+    return `Evidence rationale exceeds ${IDEA_RATIONALE_MAX_LENGTH} characters`;
   }
-  return picked;
-}
-
-/** True for rating/pin-only edits, which are not content edits. */
-function isMetaOnlyUpdate(updates: Partial<Idea>): boolean {
-  return isDirectUpdate(updates) && updates.title === undefined;
-}
-
-/** Full merged idea used as the RPC payload for save_idea_with_links. */
-function mergeIdea(current: Idea, updates: Partial<Idea>): Idea {
-  return {
-    ...current,
-    ...updates,
-    title: (updates.title ?? current.title).trim(),
-    description: mergedDescription(current, updates),
-    stage: updates.stage ?? current.stage,
-  };
-}
-
-function buildUpdateRpcArgs(
-  userId: string | undefined,
-  id: string,
-  payload: Partial<Idea>,
-) {
-  const details = buildDetailsPayload(payload);
-  const stageReason = payload.stage_change_reason?.trim();
-  return {
-    p_user_id: userId,
-    p_idea_id: id,
-    p_title: payload.title,
-    p_description: payload.description ?? null,
-    p_stage: payload.stage,
-    p_linked_note_ids: payload.linked_note_ids ?? null,
-    p_linked_paper_ids: payload.linked_paper_ids ?? null,
-    ...(stageReason ? { p_stage_reason: stageReason } : {}),
-    ...(details ? { p_details: details } : {}),
-  };
-}
-
-function appendStageEvent(
-  current: Idea,
-  nextStage: IdeaStage,
-  reason: string | undefined,
-): IdeaStageEvent[] {
-  const trimmed = reason?.trim().slice(0, IDEA_RATIONALE_MAX_LENGTH);
-  const history = Array.isArray(current.stage_history) ? current.stage_history : [];
-  return [
-    ...history,
-    {
-      from: current.stage,
-      to: nextStage,
-      at: new Date().toISOString(),
-      ...(trimmed ? { reason: trimmed } : {}),
-    },
-  ].slice(-IDEA_STAGE_HISTORY_LIMIT);
-}
-
-/** Client-side mirror of the limits enforced by save_idea_with_links. */
-function validateIdeaDetails(idea: Partial<Idea>): string | null {
-  for (const [field, label] of [
-    ["success_criteria", "Success criterion"],
-    ["falsification_criteria", "Falsification criterion"],
-  ] as const) {
-    if ((idea[field]?.length ?? 0) > IDEA_CRITERIA_MAX_LENGTH) {
-      return `${label} exceeds ${IDEA_CRITERIA_MAX_LENGTH} characters`;
-    }
-  }
-  if (idea.next_review_date && !REVIEW_DATE_PATTERN.test(idea.next_review_date)) {
+  if (edit.next_review_date && !REVIEW_DATE_PATTERN.test(edit.next_review_date)) {
     return "Review date must be a valid date";
   }
-  return null;
+  if (IDEA_RATING_KEYS.some((key) => edit[key] != null && !isWholeNumber(edit[key], 1, 5))) {
+    return "Ratings must be whole numbers from 1 to 5";
+  }
+  return edit.pin_order != null && !isWholeNumber(edit.pin_order, 0) ? "Pin position is invalid" : null;
 }

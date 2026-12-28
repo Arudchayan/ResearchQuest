@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installHistoryScroll } from "../../lib/historyScroll";
 import { softNavigate } from "../../lib/softNavigation";

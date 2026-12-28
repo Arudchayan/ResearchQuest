@@ -2,6 +2,7 @@ import { logger } from "../utils/logger";
 import { create } from "zustand";
 import { supabase } from "../lib/supabase";
 import type { ActiveBoost, UserProfile } from "../types/database";
+import { onAccountChange } from "../lib/accountState";
 
 interface BoostConfig {
   type: string;
@@ -186,4 +187,9 @@ export const useGamificationStore = create<GamificationState>((set, get) => {
       set({ activeBoost: null, boostCountdown: null });
     },
   };
+});
+
+onAccountChange(() => {
+  useGamificationStore.getState().clearBoostLocally(); // Stops the countdown.
+  useGamificationStore.setState(useGamificationStore.getInitialState(), true);
 });

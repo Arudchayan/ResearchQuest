@@ -7,68 +7,86 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
-permissions: read-all
+permissions:
+  contents: read
 
+# A newer push to a pull request replaces its run. Every other run gets its own
+# group, so a commit on master is never cancelled or dropped from the queue.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # PR9 item 3: fail fast on Supabase env misconfiguration before install/build.
-  env-guard:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-
-      - name: Assert Supabase env shape (fail fast)
-        env:
-          # CI builds the web app with no backend (demo/static gate; e2e
-          # injects stub credentials at serve time). The guard still rejects
-          # .env.example placeholder values and shapeless URLs whenever a URL
-          # IS configured (e.g. via secrets).
-          PLAYWRIGHT_TEST_NO_SUPABASE: "1"
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-        run: node researchquest/scripts/check-supabase-env.mjs
-
-  # Fail fast when PRs collide on supabase/migrations version prefixes
-  # (duplicate timestamps, out-of-order vs master, reserved 1764800000–1765000000).
-  migration-versions:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-
-      - name: Guard migration version prefixes
-        env:
-          # PR base SHA, or the previous commit on push. All-zero "before" on
-          # a new branch is ignored by the script.
-          MIGRATION_VERSION_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node researchquest/scripts/check-migration-versions.mjs
-
-  build:
+  quick:
+    name: Lint, types and guards
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    needs: [env-guard, migration-versions]
+    timeout-minutes: 12
     defaults:
       run:
         working-directory: researchquest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # The migration version guard compares against the base commit.
+          fetch-depth: 0
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 10.12.1
+          package_json_file: researchquest/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Assert Supabase env shape
+        env:
+          # CI builds with no backend (e2e injects stub credentials at serve
+          # time). The guard still rejects placeholder or shapeless values
+          # whenever a URL is configured.
+          PLAYWRIGHT_TEST_NO_SUPABASE: "1"
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+        run: node scripts/check-supabase-env.mjs
+
+      - name: Guard migration version prefixes
+        env:
+          # PR base SHA, or the previous commit on push. An all-zero "before"
+          # on a new branch is ignored by the script.
+          MIGRATION_VERSION_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/check-migration-versions.mjs
+
+      - name: Migration order lint
+        run: pnpm run lint:migrations
+
+      - name: Migration rollback and recovery receipt
+        run: pnpm run check:migration-recovery
+
+      - name: Design-token gate
+        run: pnpm run check:design-tokens
+
+      - name: Lint
+        run: pnpm run lint
+
+      - name: Type check
+        run: pnpm run typecheck
+
+      - name: Strict errors and lint warnings may only fall
+        run: pnpm run check:ratchets
+
+  unit:
+    name: Unit tests and coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: researchquest
     steps:
       - name: Checkout code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -83,13 +101,11 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Lint
-        run: pnpm run lint
-
-      - name: Install PostgreSQL 17 (live XP replica tests)
+      - name: Install PostgreSQL 17 (live replica tests)
         run: |
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
@@ -101,7 +117,7 @@ jobs:
 
       - name: Test with coverage thresholds
         id: coverage
-        run: pnpm run test:coverage:threshold --coverage.reportOnFailure
+        run: pnpm run test:coverage --coverage.reportOnFailure
 
       - name: Write coverage summary
         if: always() && (steps.coverage.outcome == 'success' || steps.coverage.outcome == 'failure')
@@ -116,28 +132,42 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  build:
+    name: Build, bundle and release receipt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: researchquest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 10.12.1
+          package_json_file: researchquest/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
       - name: Production build gate (vitest.build.config)
         run: pnpm run test:build
 
       - name: Build
-        # Exercise the prod build path (build:prod == tsc + vite build;
-        # dead BUILD_MODE/--mode prod flags removed, Vite defaults to production).
         run: pnpm run build:prod
-
-      - name: Write build identity and release receipt
-        run: node scripts/write-build-identity.mjs --receipt release-receipt.json
-
-      - name: Migration order lint
-        run: pnpm run lint:migrations
-
-      - name: Migration rollback / recovery receipt
-        run: pnpm run check:migration-recovery
-
-      - name: Design-token gate
-        run: pnpm run check:design-tokens
 
       - name: Bundle-size budget
         run: pnpm run check:bundle-budget
+
+      - name: Write build identity and release receipt
+        run: node scripts/write-build-identity.mjs --receipt release-receipt.json
 
       - name: Supabase migration dry-run push (optional, guarded)
         env:
@@ -154,64 +184,17 @@ jobs:
           retention-days: 90
           if-no-files-found: error
 
-      - name: Install Playwright Chromium
-        run: pnpm exec playwright install chromium --with-deps
-
-      - name: E2E smoke (no Supabase)
-        id: e2e
-        run: pnpm run test:e2e
-
-      - name: Upload e2e diagnostics
-        if: failure() && steps.e2e.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: e2e-diagnostics
-          path: |
-            researchquest/playwright-report/**/*.html
-            researchquest/playwright-report/trace/**
-            researchquest/playwright-report/**/*.zip
-            researchquest/playwright-report/**/*.png
-            researchquest/test-results/**/trace.zip
-            researchquest/test-results/**/*.png
-          retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Upload disposable axe failure results
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: axe-violations
-          path: researchquest/test-results/**/axe-violations.json
-          if-no-files-found: ignore
-
-      - name: First-run click receipt (Use demo workspace)
-        id: first-run
-        run: pnpm run test:first-run
-
-      - name: Upload first-run diagnostics
-        if: failure() && steps.first-run.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: first-run-diagnostics
-          path: |
-            researchquest/playwright-report/first-run/**/*.html
-            researchquest/playwright-report/first-run/trace/**
-            researchquest/playwright-report/first-run/**/*.zip
-            researchquest/playwright-report/first-run/**/*.png
-            researchquest/test-results/first-run/**/trace.zip
-            researchquest/test-results/first-run/**/*.png
-          retention-days: 7
-          if-no-files-found: ignore
-
-  # PR9 item 9: serve the production bundle and prove it boots.
-  preview-smoke:
+  e2e:
+    name: E2E (shard ${{ matrix.shard }} of 4)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    needs: [build]
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: researchquest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -226,11 +209,65 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Install Playwright Chromium
         run: pnpm exec playwright install chromium --with-deps
+
+      # Each shard serves the app from its own dev server (playwright.config.ts).
+      - name: E2E (no Supabase)
+        id: e2e
+        run: pnpm run test:e2e --shard=${{ matrix.shard }}/4
+
+      - name: Upload e2e diagnostics
+        if: failure() && steps.e2e.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-diagnostics-${{ matrix.shard }}
+          path: |
+            researchquest/playwright-report/**/*.html
+            researchquest/playwright-report/trace/**
+            researchquest/playwright-report/**/*.zip
+            researchquest/playwright-report/**/*.png
+            researchquest/test-results/**/trace.zip
+            researchquest/test-results/**/*.png
+            researchquest/test-results/**/axe-violations.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+  smoke:
+    name: First-run and preview smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: researchquest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 10.12.1
+          package_json_file: researchquest/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install chromium --with-deps
+
+      - name: First-run click receipt (Use demo workspace)
+        id: first-run
+        run: pnpm run test:first-run
 
       - name: Build (stub Supabase env, same as e2e)
         env:
@@ -250,22 +287,23 @@ jobs:
           curl --fail --silent http://127.0.0.1:4174/ > /dev/null
           pnpm run preview-smoke
 
-      - name: Upload preview diagnostics
-        if: failure() && steps.preview.outcome == 'failure'
+      - name: Upload smoke diagnostics
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: preview-diagnostics
+          name: smoke-diagnostics
           path: |
-            researchquest/playwright-report/preview/**/*.html
-            researchquest/playwright-report/preview/trace/**
-            researchquest/playwright-report/preview/**/*.zip
-            researchquest/playwright-report/preview/**/*.png
+            researchquest/playwright-report/first-run/**
+            researchquest/playwright-report/preview/**
+            researchquest/test-results/first-run/**/trace.zip
+            researchquest/test-results/first-run/**/*.png
             researchquest/test-results/preview/**/trace.zip
             researchquest/test-results/preview/**/*.png
           retention-days: 7
           if-no-files-found: ignore
 
   edge-api:
+    name: Edge functions
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -293,3 +331,22 @@ jobs:
 
       - name: OpenAPI drift check (fixture vs generator)
         run: deno run --no-lock --allow-read supabase/functions/api/check_openapi_drift.ts
+
+  # The one check to require in branch protection.
+  result:
+    name: CI result
+    if: always()
+    needs: [quick, unit, build, e2e, smoke, edge-api]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Summarise jobs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          {
+            echo "| Job | Result |"
+            echo "| --- | --- |"
+            jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' <<<"$NEEDS"
+          } >> "$GITHUB_STEP_SUMMARY"
+          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" > /dev/null

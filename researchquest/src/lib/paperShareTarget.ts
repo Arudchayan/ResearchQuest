@@ -1,8 +1,9 @@
-import { DOI_PATTERN, normalizeDoi } from "../utils/paperUtils";
+import { resolveIdentifier } from "../utils/identifier";
 
 export const PAPER_SHARE_PATH = "/add-paper";
 
 export type PaperShareDraft = {
+  /** A DOI, or an arXiv address the DOI lookup also takes. */
   doi?: string;
   title?: string;
   url?: string;
@@ -34,20 +35,15 @@ export function parsePaperShare(search: string): PaperShareDraft {
   const embedded = linkPattern.exec(body)?.[1] ?? linkPattern.exec(title)?.[1];
   const link = explicit || embedded;
   if (!link) {
-    const doi = normalizeDoi(body);
-    if (DOI_PATTERN.test(doi) && doi.length <= 512) return { doi };
+    const shared = resolveIdentifier(body);
+    if (shared && shared.doi.length <= 512) return { doi: shared.arxivUrl ?? shared.doi };
     return title ? { title } : invalid;
   }
   const url = safeSharedUrl(link);
   if (!url) return invalid;
-  if (["doi.org", "dx.doi.org"].includes(url.hostname)) {
-    try {
-      const doi = normalizeDoi(decodeURIComponent(url.pathname.slice(1)));
-      if (DOI_PATTERN.test(doi) && doi.length <= 512) return { doi };
-    } catch {
-      return invalid;
-    }
-  }
+  // The lookup takes an arXiv address too, and keeps it as the source link.
+  const shared = resolveIdentifier(url.href);
+  if (shared && shared.doi.length <= 512) return { doi: shared.arxivUrl ?? shared.doi };
   return { url: url.href, title: title === link ? undefined : title };
 }
 

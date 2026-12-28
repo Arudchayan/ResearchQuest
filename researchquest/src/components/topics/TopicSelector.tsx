@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Plus, X, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "../../lib/supabase";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { TOPIC_LINKS_CHANGED } from "../../lib/topicLinkEvents";
 import { useTopics } from "../../hooks/useTopics";
 import type { TopicEntityType, TopicWithCounts } from "../../types/database";
@@ -166,6 +167,8 @@ function ScopedTopicSelector({ entityId, entityType, userId }: TopicSelectorProp
     setPendingTopic({ id: topic.id, name: topic.name });
     if (await handleAttach(topic) && mounted.current) setPendingTopic(null);
   });
+
+  useUnsavedForm(newTopicName.trim() ? { label: `new topic “${newTopicName.trim()}”`, save: handleCreate } : null);
 
   const retryAttachment = (button: HTMLButtonElement) => runTopicAction(async () => {
     if (!pendingTopic || !await handleAttach(pendingTopic) || !mounted.current) return;

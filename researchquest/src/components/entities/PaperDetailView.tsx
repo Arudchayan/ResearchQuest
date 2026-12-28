@@ -1,3 +1,4 @@
+import { convertPapersToBibTeX } from "../../utils/bibtexWriter";
 import { useDialogFocusReturn } from "../../hooks/useDialogFocusReturn";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -8,7 +9,6 @@ import {
   Save,
   X,
   Link as LinkIcon,
-  Sparkles,
   Trash,
   Quote,
   FileText,
@@ -34,11 +34,13 @@ import { PaperBibliographicDetails } from "../papers/PaperBibliographicDetails";
 import { PaperRefreshButton } from "../papers/PaperRefreshButton";
 import { Tooltip, TooltipTrigger, TooltipContent } from "../ui/tooltip";
 import { usePaperLinkedNote } from "../../hooks/usePaperLinkedNote";
+import type { usePapers } from "../../hooks/usePapers";
+import { isHeldBack } from "../../lib/rowSaves";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import {
   convertPapersToMarkdown,
   convertPapersToCSV,
   convertPapersToJSON,
-  convertPapersToBibTeX,
   downloadFile,
 } from "../../utils/export";
 import { logger } from "../../utils/logger";
@@ -67,7 +69,7 @@ const extraDraft = (paper: Paper): PaperExtraDraft => ({
 
 interface PaperDetailViewProps {
   paper: Paper;
-  onUpdate: (paperId: string, updates: Partial<Paper>) => Promise<boolean>;
+  onUpdate: ReturnType<typeof usePapers>["updatePaper"];
   onDelete?: (paperId: string) => Promise<boolean>;
   /** Looks a DOI up at the provider; enables "Refresh from DOI" when given. */
   onLookupDoi?: (doi: string) => Promise<CrossrefPaper | null>;
@@ -117,6 +119,8 @@ export function PaperDetailView({
     url: paper.source_url ?? "",
     extra: extraDraft(paper),
   });
+  // The stored row at that moment, so a save can tell what changed elsewhere.
+  const openedRef = useRef(paper);
   const lastPaperIdRef = useRef(paper.id);
 
   // Re-sync from the saved paper, but never clobber an in-progress draft
@@ -125,6 +129,7 @@ export function PaperDetailView({
     const idChanged = lastPaperIdRef.current !== paper.id;
     lastPaperIdRef.current = paper.id;
     if (isEditing && !idChanged) return;
+    openedRef.current = paper;
     baselineRef.current = {
       title: paper.title,
       authors: joinAuthors(paper.authors),
@@ -199,13 +204,21 @@ export function PaperDetailView({
       return;
     }
     const generation = ++editGeneration.current;
-    const success = await onUpdate(paper.id, updates);
+    const success = await onUpdate(paper.id, updates, {}, openedRef.current);
+    // An edit that clashed or has to wait is kept, and the notice above the page says so.
+    const held = isHeldBack("papers", paper.id);
     // An old acknowledgment must not dismiss a reopened or newer edit.
-    if (success && generation === editGeneration.current) {
+    if ((success || held) && generation === editGeneration.current) {
       setIsEditing(false);
-      toast.success("Paper updated successfully");
+      if (!held) toast.success("Paper updated successfully");
     }
   };
+
+  const isDirty = JSON.stringify(baselineRef.current) !== JSON.stringify({
+    title: editedTitle, authors: editedAuthors, abstract: editedAbstract, status: editedStatus,
+    doi: editedDoi, url: editedUrl, extra: editedExtra,
+  });
+  useUnsavedForm(isEditing && isDirty ? { label: `paper “${paper.title}”`, save: handleSave } : null);
 
   const handleCancel = () => {
     editGeneration.current += 1;
@@ -216,6 +229,7 @@ export function PaperDetailView({
 
   const handleStatusChange = async (status: ReadingStatus) => {
     const success = await onUpdate(paper.id, { status });
+    if (isHeldBack("papers", paper.id)) return;
     if (success) {
       toast.success(`Marked paper as ${status}`);
     } else {
@@ -249,31 +263,10 @@ export function PaperDetailView({
     }
   };
 
-  const statusCopy: Record<ReadingStatus, { title: string; helper: string }> = {
-    "To Read": {
-      title: "Queue it up",
-      helper:
-        "Skim the abstract and block a quick focus session to unlock your first XP for this paper.",
-    },
-    Reading: {
-      title: "Stay in flow",
-      helper:
-        "Log highlights or open questions while you read—updating progress keeps Focus Studio in sync.",
-    },
-    Read: {
-      title: "Wrap and reflect",
-      helper:
-        "Capture a short summary or next action. Marking papers as read awards bonus XP streak credit.",
-    },
-  };
-
-  const statusOrder: ReadingStatus[] = ["To Read", "Reading", "Read"];
-  const statusForProgress = isEditing ? editedStatus : paper.status;
-  const statusIndex = Math.max(0, statusOrder.indexOf(statusForProgress));
-  // A recorded position stands in for the status estimate until it is read.
-  const position = statusForProgress === "Read" ? null : positionPercent(paper.reading_position);
-  const progressPercent =
-    position ?? Math.round(((statusIndex + 1) / statusOrder.length) * 100);
+  // Progress is only ever what the reader recorded; a status is not a measure.
+  const position = (isEditing ? editedStatus : paper.status) === "Read"
+    ? null
+    : positionPercent(paper.reading_position);
 
   const handleExport = (format: "markdown" | "bibtex" | "csv" | "json") => {
     try {
@@ -561,35 +554,21 @@ export function PaperDetailView({
                   )}
                 </div>
               )}
-              <div className="mt-4 space-y-3">
-                <div className="flex items-center justify-between text-caption text-text-tertiary uppercase tracking-wide">
-                  <span>{statusCopy[statusForProgress].title}</span>
-                  <span>
-                    {position !== null && paper.reading_position?.includes(" of ")
-                      ? `Page ${paper.reading_position} · `
-                      : ""}
-                    {progressPercent}% complete
-                  </span>
-                </div>
-                <div className="h-2 bg-bg-base rounded-full overflow-hidden">
-                  <div
-                    className="h-full w-full origin-left bg-primary-500 transition-transform"
-                    style={{ transform: `scaleX(${progressPercent / 100})` }}
-                    aria-hidden
-                  />
-                </div>
-                <p className="text-sm text-text-secondary leading-relaxed">
-                  {statusCopy[statusForProgress].helper}
-                </p>
-                <div className="flex items-start gap-3 rounded-lg border border-border-subtle bg-bg-elevated/60 p-3">
-                  <Sparkles className="w-4 h-4 text-primary-500 mt-0.5" />
-                  <p className="text-sm text-text-secondary leading-relaxed">
-                    Updating statuses, linking topics, or finishing summaries
-                    all grant XP. Every change is reflected instantly in Focus
-                    Studio so you can track your research momentum.
+              {position !== null && (
+                <div className="mt-4 space-y-2">
+                  <p className="text-caption text-text-tertiary">
+                    {paper.reading_position?.includes(" of ") ? `Page ${paper.reading_position} · ` : ""}
+                    {position}% read
                   </p>
+                  <div className="h-2 bg-bg-base rounded-full overflow-hidden">
+                    <div
+                      className="h-full w-full origin-left bg-primary-500 transition-transform"
+                      style={{ transform: `scaleX(${position / 100})` }}
+                      aria-hidden
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
 
@@ -714,8 +693,8 @@ export function PaperDetailView({
             Reading rhythm
           </h3>
           <p className="text-small text-text-secondary">
-            Update the reading status as you progress through the paper. This
-            helps track your research progress and earns you XP!
+            Set the status as you go, so your library shows what is still
+            unread.
           </p>
         </div>
       </div>

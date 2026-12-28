@@ -119,7 +119,7 @@ test("opens an older saved idea outside the default window from a cold link", as
   await enableDemoMode(context);
   await limitLibraryList(context);
   await page.goto("/ideas/idea-0001");
-  await expect(page.getByRole("heading", { name: "A topic-aware research companion", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Retrieval makes a model invent less", exact: true })).toBeVisible();
 });
 
 test("does not open a record owned by another account", async ({ context, page }) => {
@@ -210,7 +210,7 @@ test("opens another older note within Notes and follows browser Back", async ({ 
   });
   await page.getByRole("link", { name: "Open older Note B" }).click();
   await expect(page).toHaveURL(/\/notes\/note-0002$/);
-  await expect(title).toHaveValue("Interview prep: research narratives");
+  await expect(title).toHaveValue("Protocol: checking a cited claim");
   await page.goBack();
   await expect(page).toHaveURL(/\/notes\/note-0001$/);
   await expect(title).toHaveValue("RAG design notes");
@@ -229,10 +229,10 @@ for (const [table, id] of [["notes", "note-0001"], ["papers", "paper-0004"], ["i
     const reads = () => page.evaluate(() => Reflect.get(window, "__libraryPageReads"));
     expect(await reads()).toEqual([]);
     const title = page.getByRole("textbox", { name: "Note title" });
-    const interview = page.getByRole("button", { name: /Open note: Interview prep/ });
+    const interview = page.getByRole("button", { name: /Open note: Protocol: checking/ });
     if (table === "notes") {
       await expect(title).toHaveValue("RAG design notes");
-      await page.getByRole("searchbox", { name: "Search notes" }).fill("Interview prep");
+      await page.getByRole("searchbox", { name: "Search notes" }).fill("Protocol: checking");
       await expect(interview).toHaveCount(0);
     }
     await load.press("Enter");

@@ -105,8 +105,8 @@ describe("deep-research handler", () => {
       data.papers.map((p: { usedForSynthesis: boolean }) => p.usedForSynthesis),
     ).toEqual([true, true, true, true, true, true, false]);
     expect(data.claims).toEqual([
-      { text: "Known", sourceIds: ["S6"], supported: true },
-      { text: "Unknown", sourceIds: [], supported: false },
+      { text: "Known", sourceIds: ["S6"], citesListedSource: true, supported: true },
+      { text: "Unknown", sourceIds: [], citesListedSource: false, supported: false },
     ]);
     expect(data.provenance).toMatchObject({
       mode: "ai",
@@ -172,7 +172,7 @@ describe("deep-research request latency budget", () => {
       mode: "metadata",
       synthesisProvider: null,
     });
-    expect(data.claims[0]).toMatchObject({ supported: true });
+    expect(data.claims[0]).toMatchObject({ citesListedSource: true });
     expect(data.reasoningSteps.join("\n")).toMatch(
       /synthesis skipped.*request budget/i,
     );
@@ -305,7 +305,7 @@ describe("deep-research unknown citation counts", () => {
     expect(prompt).toContain('[S3] "Exosphere"');
     expect(prompt.match(/\[S\d\] "/g)).toHaveLength(2);
     expect(data.sourceIds).toEqual(["S1", "S3"]);
-    expect(data.claims).toEqual([{ text: "c", sourceIds: ["S3"], supported: true }]);
+    expect(data.claims).toEqual([{ text: "c", sourceIds: ["S3"], citesListedSource: true, supported: true }]);
   });
 
   it.each([

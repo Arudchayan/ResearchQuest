@@ -1,4 +1,4 @@
-import { PROJECT_BACKUP_APP, readProjectBackupFile, type ResearchProjectBackupPair } from "./projectBackup";
+import { PROJECT_BACKUP_APP, readProjectBackupFile, splitProjectPair, type ResearchProjectBackupPair } from "./projectBackup";
 import { taskChecklistAvailable } from "../lib/taskChecklistAvailability";
 import { validTaskSubtasks } from "./taskSubtasks";
 import { isDemoMode, supabase } from "../lib/supabase";
@@ -11,10 +11,9 @@ import { findEligibleTopicLinks, TOPIC_LINK_KINDS } from "./backupTopicLinks";
 import type { ExportData } from "./export";
 import { toast } from "sonner";
 import { logger } from "./logger";
-import { validateFileSize } from "./security";
 import { assertBackupFormat } from "./backupFormat";
-
-type TableCounts = { added: number; alreadyPresent: number; notRestored?: number };
+import { toOwnBackup } from "./backupOwner";
+import { RestoreFailure, restoreWorkspace, type TableCounts } from "./restoreWorkspace";
 
 export type ImportDataResult =
   | {
@@ -106,17 +105,11 @@ async function prepareImportedTasks(data: ExportData, userId: string, canWriteCh
   });
 }
 
-/** Raw-file adapter: size limit, read and parse, then the same writer. */
+/** Raw-file adapter: read and parse, then the same writer. */
 export async function importData(
   file: File,
   userId: string,
 ): Promise<ImportDataResult> {
-  const sizeValidation = validateFileSize(file);
-  if (!sizeValidation.valid) {
-    toast.error(sizeValidation.message);
-    return { success: false, error: sizeValidation.message! };
-  }
-
   let text: string;
   try {
     text = await file.text();
@@ -150,7 +143,7 @@ export async function importBackup(
     return { success: false, error: validated.error };
   }
 
-  const data = validated.data;
+  const data = toOwnBackup(validated.data, userId);
 
   if (data.metadata.appName !== "ResearchQuest" && data.metadata.appName !== PROJECT_BACKUP_APP) {
     toast.error("Invalid backup file: Not a ResearchQuest backup");
@@ -208,33 +201,46 @@ export async function importBackup(
   const tables: Record<string, TableCounts> = {};
   let unlinked: Record<string, string[]> | undefined;
   let projectFailure: string | undefined;
+  let goalsFailed = false;
   let couldNotVerifyCount = false;
-  let workspaceFailure: "rolled-back" | "unconfirmed" | undefined;
+  const addCounts = (table: string, { added, alreadyPresent, notRestored: missed }: TableCounts) => {
+    const total = tables[table] ?? { added: 0, alreadyPresent: 0 };
+    const missing = (total.notRestored ?? 0) + (missed ?? 0);
+    tables[table] = {
+      added: total.added + added, alreadyPresent: total.alreadyPresent + alreadyPresent,
+      ...(missing ? { notRestored: missing } : {}),
+    };
+  };
 
   const upsertOnId = async (table: string, rows: Record<string, unknown>[]): Promise<{ imported: number; skipped: number }> => {
     if (rows.length === 0) return { imported: 0, skipped: 0 };
 
     // Preview counts can go stale. PostgREST reports the rows the
     // INSERT ... ON CONFLICT DO NOTHING statement actually inserted.
-    const { error, count } = await supabase.from(table).upsert(rows, {
-      onConflict: "id",
-      ignoreDuplicates: true,
-      count: "exact",
-    });
-    if (error) {
-      logger.error(`[RQ] import upsert failed: ${table}`, error);
-      throw error;
+    const total = { imported: 0, skipped: 0 };
+    for (let start = 0; start < rows.length; start += 500) {
+      const batch = rows.slice(start, start + 500);
+      const { error, count } = await supabase.from(table).upsert(batch, {
+        onConflict: "id",
+        ignoreDuplicates: true,
+        count: "exact",
+      });
+      if (error) {
+        logger.error(`[RQ] import upsert failed: ${table}`, error);
+        throw error;
+      }
+      if (count === null || !Number.isInteger(count) || count < 0 || count > batch.length) {
+        couldNotVerifyCount = true;
+        throw new Error("The server did not return the number of restored records.");
+      }
+      const existingCount = batch.length - count;
+      imported += count;
+      skipped += existingCount;
+      total.imported += count;
+      total.skipped += existingCount;
+      addCounts(table, { added: count, alreadyPresent: existingCount });
     }
-    if (count === null || !Number.isInteger(count) || count < 0 || count > rows.length) {
-      couldNotVerifyCount = true;
-      throw new Error("The server did not return the number of restored records.");
-    }
-    const tableImported = count;
-    const existingCount = rows.length - count;
-    imported += tableImported;
-    skipped += existingCount;
-    tables[table] = { added: tableImported, alreadyPresent: existingCount };
-    return { imported: tableImported, skipped: existingCount };
+    return total;
   };
 
   try {
@@ -262,28 +268,28 @@ export async function importBackup(
         if (authError || !auth.session || auth.session.user.id !== userId) {
           throw new Error(projectFailure = "The signed-in account changed. Nothing was imported.");
         }
-        // Bind the write to the account that opened the preview, even if the
-        // active session changes while the request is being sent.
-        const { data: receipt, error } = await supabase.rpc("restore_project_backup_pair", {
-          p_source_owner: projectPair.sourceOwner,
-          p_projects: projectPair.researchProjects,
-          p_milestones: projectPair.researchMilestones,
-        }).setHeader("Authorization", `Bearer ${auth.session.access_token}`);
-        if (error || !receipt || typeof receipt !== "object") {
-          throw new Error(projectFailure = "Could not restore Projects and Milestones. No other collections were imported.");
+        for (const { researchProjects, researchMilestones } of splitProjectPair(projectPair)) {
+          // Bind the write to the account that opened the preview, even if the
+          // active session changes while the request is being sent.
+          const { data: receipt, error } = await supabase.rpc("restore_project_backup_pair", {
+            p_source_owner: projectPair.sourceOwner,
+            p_projects: researchProjects,
+            p_milestones: researchMilestones,
+          }).setHeader("Authorization", `Bearer ${auth.session.access_token}`);
+          if (error || !receipt || typeof receipt !== "object") {
+            throw new Error(projectFailure = `Could not restore ${imported ? "all " : ""}Projects and Milestones. No other collections were imported.`);
+          }
+          const values: unknown[] = [
+            receipt.projectsImported, receipt.milestonesImported, receipt.projectsSkipped, receipt.milestonesSkipped,
+          ];
+          if (!values.every((value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
+            || Number(values[0]) + Number(values[2]) !== researchProjects.length
+            || Number(values[1]) + Number(values[3]) !== researchMilestones.length) {
+            throw new Error(projectFailure = "Could not verify the Projects and Milestones restore. No other collections were imported.");
+          }
+          imported += Number(values[0]) + Number(values[1]);
+          skipped += Number(values[2]) + Number(values[3]);
         }
-        const values: unknown[] = [
-          receipt.projectsImported, receipt.milestonesImported, receipt.projectsSkipped, receipt.milestonesSkipped,
-        ];
-        const pairImported = Number(values[0]) + Number(values[1]);
-        const pairSkipped = Number(values[2]) + Number(values[3]);
-        if (!values.every((value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
-          || Number(values[0]) + Number(values[2]) !== projectPair.researchProjects.length
-          || Number(values[1]) + Number(values[3]) !== projectPair.researchMilestones.length) {
-          throw new Error(projectFailure = "Could not verify the Projects and Milestones restore. No other collections were imported.");
-        }
-        imported += pairImported;
-        skipped += pairSkipped;
       }
       // The pair reports one total for both kinds.
       const added = imported;
@@ -311,67 +317,46 @@ export async function importBackup(
       papers: data.papers.map((p) => ({ ...p, user_id: userId })),
       ideas: data.ideas.map((i) => ({ ...i, user_id: userId })),
       tasks,
-      research_goals: (data.researchGoals ?? []).map((goal) => ({ ...toOwnedBackupGoal(goal, userId), id: goal.id.toLowerCase() })),
       topic_quests: (data.topicQuests ?? []).map(({ id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at }) => ({
         id, topic_id, objective, target_count, progress_count, due_date, status, created_at, updated_at, user_id: userId,
       })),
       topic_notes: eligible.topicNotes.map((r) => ({ ...r, user_id: userId })),
       topic_papers: eligible.topicPapers.map((r) => ({ ...r, user_id: userId })),
       topic_ideas: eligible.topicIdeas.map((r) => ({ ...r, user_id: userId })),
+      // Last, because nothing refers to them: an older database can refuse them.
+      research_goals: (data.researchGoals ?? []).map((goal) => ({ ...toOwnedBackupGoal(goal, userId), id: goal.id.toLowerCase() })),
     };
 
-    // The workspace transaction cannot roll back the separately committed pair.
-    workspaceFailure = "unconfirmed";
-    const { data: receipt, error: rpcError } = await supabase.rpc("restore_workspace_backup", { p_data: plan });
-    // PGRST202 means this RPC was not dispatched. A SQL 42883 can come from
-    // inside the function and must not trigger a different writer.
-    if (rpcError?.code !== "PGRST202") {
-      if (rpcError) {
-        if (/^(22|23|42|P0)[0-9A-Z]{3}$/.test(rpcError.code)) workspaceFailure = "rolled-back";
-        throw rpcError;
-      }
-      workspaceFailure = undefined;
-      const receiptRecord = receipt as Record<string, unknown> | null;
-      const counts = [receiptRecord?.imported, receiptRecord?.skipped, receiptRecord?.notRestored ?? 0];
-      const expected = Object.values(plan).reduce((sum, rows) => sum + rows.length, 0);
-      if (!counts.every((value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
-        || Number(counts[0]) + Number(counts[1]) + Number(counts[2]) !== expected) {
-        couldNotVerifyCount = true;
-        throw new Error("The server did not return the number of restored records.");
-      }
-      imported += Number(counts[0]);
-      skipped += Number(counts[1]);
-      notRestored += Number(counts[2]);
-      const perTable = receiptRecord?.tables as Record<string, Record<string, unknown>> | undefined;
-      for (const [table, rows] of Object.entries(plan)) {
-        const entry = rows.length ? perTable?.[table] : undefined;
-        if (!entry) continue;
-        tables[table] = {
-          added: Number(entry.imported), alreadyPresent: Number(entry.skipped),
-          ...(entry.notRestored ? { notRestored: Number(entry.notRestored) } : {}),
-        };
-      }
+    const stored = await restoreWorkspace(plan, (part) => {
+      imported += part.imported;
+      skipped += part.skipped;
+      notRestored += part.notRestored;
+      for (const [table, counts] of Object.entries(part.tables)) addCounts(table, counts);
+    });
+    if (stored) {
       if (plan.research_goals.length > 0) {
         document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
       }
     } else {
-      workspaceFailure = undefined;
       for (const table of ["topics", "notes", "papers", "ideas", "tasks"] as const) {
         await upsertOnId(table, plan[table]);
-      }
-
-      if (data.researchGoals?.length) {
-        const goals = await restoreBackupGoals(data.researchGoals, userId);
-        imported += goals.imported;
-        skipped += goals.skipped;
-        notRestored += goals.notRestored;
-        tables.research_goals = { added: goals.imported, alreadyPresent: goals.skipped, ...(goals.notRestored ? { notRestored: goals.notRestored } : {}) };
-        document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
       }
 
       for (const table of ["topic_quests", "topic_notes", "topic_papers", "topic_ideas"] as const) {
         const written = await upsertOnId(table, plan[table]);
         if (table !== "topic_quests") connections += written.imported;
+      }
+
+      if (data.researchGoals?.length) {
+        const goals = await restoreBackupGoals(data.researchGoals, userId).catch((reason: unknown) => {
+          goalsFailed = true;
+          throw reason;
+        });
+        imported += goals.imported;
+        skipped += goals.skipped;
+        notRestored += goals.notRestored;
+        tables.research_goals = { added: goals.imported, alreadyPresent: goals.skipped, ...(goals.notRestored ? { notRestored: goals.notRestored } : {}) };
+        document.dispatchEvent(new CustomEvent("research-goals-imported", { detail: userId }));
       }
     }
 
@@ -391,13 +376,18 @@ export async function importBackup(
     };
   } catch (error) {
     logger.error("Import failed", error);
+    const outcome = error instanceof RestoreFailure ? error.outcome : couldNotVerifyCount ? "unconfirmed" : null;
     const partial = imported > 0 ? `Already imported ${imported} records. ` : "";
-    const message = projectFailure ?? (workspaceFailure === "rolled-back"
-      ? partial + (imported ? "The remaining restore was rolled back." : "Nothing was imported; the restore was rolled back.")
-      : workspaceFailure === "unconfirmed" || couldNotVerifyCount
+    // What is stored is skipped the next time, whichever part of the file failed.
+    const again = imported > 0 ? " Import the same file again to add the rest." : "";
+    const message = projectFailure ?? (outcome === "rolled-back"
+      ? partial + (imported ? "The remaining restore was rolled back." : "Nothing was imported; the restore was rolled back.") + again
+      : outcome === "unconfirmed"
       ? partial + "The server did not confirm the restore outcome. Check your records before retrying."
+      : goalsFailed
+      ? `${partial}The research goals could not be restored.${imported + skipped > 0 ? " The rest of the file is in your library." : ""}`
       : imported > 0
-      ? partial + "Import stopped before finishing."
+      ? partial + "Import stopped before finishing." + again
       : "Failed to import data. Please check the file and try again.");
     toast.error(message, { id: toastId });
     return { success: false, error: message };

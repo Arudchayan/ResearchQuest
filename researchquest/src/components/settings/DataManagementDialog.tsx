@@ -16,6 +16,8 @@ import { inspectBackupFile } from "../../utils/inspectBackupFile";
 import { countBackupConflicts } from "../../utils/backupConflictCount";
 import { findEligibleTopicLinks } from "../../utils/backupTopicLinks";
 import { importBackup, type ImportDataResult } from "../../utils/import";
+import { toOwnBackup } from "../../utils/backupOwner";
+import { RESTORE_CALL_BYTES } from "../../utils/restoreWorkspace";
 import { downloadFile } from "../../utils/export";
 import { buildRestoreReceipt } from "../../utils/restoreReceipt";
 import { summarizeBackup, type BackupData, type BackupHealth } from "../../utils/backupHealth";
@@ -165,6 +167,8 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
     return (owner, summary) => { if (healthSequence.current === sequence) setHealth({ owner, summary }); };
   });
   const [backup, setBackup] = useState<BackupData | null>(null);
+  /** The file was made by another account, so its records are restored under new IDs. */
+  const [isCopy, setIsCopy] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importIntegrity, setImportIntegrity] = useState<BackupIntegrity>();
   const [includeProjectRestore, setIncludeProjectRestore] = useState(true);
@@ -339,15 +343,17 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
       }
     };
     try {
-      const { parsed, integrity } = await inspectBackupFile(file, controller.signal);
+      const { parsed: contents, integrity } = await inspectBackupFile(file, controller.signal);
       if (stale()) return;
       finishInspection();
       // The health check stops here: it reads the file on this device and
       // sends nothing to the workspace.
       if (!restorePreview) {
-        if (sequence === healthSequence.current) setHealth({ owner, summary: summarizeBackup(parsed), integrity, finding: "Checked on this device only. Use Import Data to compare it with your workspace." });
+        if (sequence === healthSequence.current) setHealth({ owner, summary: summarizeBackup(contents), integrity, finding: "Checked on this device only. Use Import Data to compare it with your workspace." });
         return;
       }
+      // Compared with the workspace under the IDs the restore will use.
+      const parsed = toOwnBackup(contents, owner);
       const selection = Object.fromEntries(ENTITY_KEYS.map(key => [key, (parsed[key] ?? []).length > 0])) as Selection;
       const report = (finding?: string) => {
         if (sequence === healthSequence.current) setHealth({ owner, summary: summarizeBackup(parsed), integrity, finding });
@@ -357,6 +363,7 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
       setImportIntegrity(integrity);
       setImportFile(file);
       setBackup(parsed);
+      setIsCopy(parsed !== contents);
       setImportSelection(selection);
       const result = await readConflictCounts(getConflictChecks(parsed).filter(check => selection[check.category]), owner);
       if (stale()) return;
@@ -528,6 +535,8 @@ export function DataManagementDialog({ open, onClose, onCloseAutoFocus }: DataMa
                 This backup may be incomplete. You can restore the records it contains.
               </p>
             )}
+            {!importResult && isCopy && <p role="status" className="text-small text-text-secondary">This backup is from another account. Its records are added to yours as copies, and the links between them are kept.</p>}
+            {!importResult && importFile && importFile.size > RESTORE_CALL_BYTES / 2 && <p role="status" className="text-small text-text-secondary">This backup may be restored in several steps. If one fails, the records already restored stay, and importing the file again adds the rest.</p>}
             {!importResult && <section aria-label="Backup manifest" className="rounded-surface border border-border-subtle bg-bg-elevated p-4 text-small">
               <p className="font-medium text-text-primary">What this backup contains</p>
               <ul className="mt-2 space-y-1 text-text-secondary">{ENTITY_KEYS.map((key) => <li key={key}>{labels[key]}: {manifestState(backup, key)}</li>)}</ul>

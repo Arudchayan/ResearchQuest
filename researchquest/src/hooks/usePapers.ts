@@ -6,6 +6,7 @@ import {
   XP_REWARDS,
   type GamificationResult,
 } from "../utils/gamification";
+import { PAPERS } from "../lib/rowTables";
 import { sortByUpdatedAt } from "../utils/sort";
 import { dedupeById } from "../utils/collections";
 import { isValidUrl } from "../utils/security";
@@ -42,13 +43,6 @@ import {
 
 const PAPER_TITLE_MAX_LENGTH = 255;
 const PAPER_ABSTRACT_MAX_LENGTH = 5000;
-
-const DOI_TRAILING_JUNK_PATTERN = /[.,;)\]}>]+$/;
-
-/** Normalize a raw DOI input and strip trailing pasted punctuation. */
-export function sanitizeDoiInput(raw: string): string {
-  return normalizeDoi(raw).replace(DOI_TRAILING_JUNK_PATTERN, "");
-}
 
 /** Warn-and-keep copy for single creates that drop an unsafe source URL. */
 export const PAPER_SOURCE_URL_WARNING_SINGLE =
@@ -269,7 +263,7 @@ function cleanPaperDraft(
   };
 
   if (paperData.doi && paperData.doi.trim()) {
-    const normalizedDoi = sanitizeDoiInput(paperData.doi);
+    const normalizedDoi = normalizeDoi(paperData.doi);
     if (!normalizedDoi || !DOI_PATTERN.test(normalizedDoi)) {
       return { ok: false, reason: "doi-invalid" };
     }
@@ -345,31 +339,6 @@ async function fetchExistingDois(
     logger.error("DOI duplicate check failed", error);
   }
   return existing;
-}
-
-// Another saved paper (not `paperId`) that already uses this normalized DOI.
-// Fails open like fetchExistingDois: a transient query failure never blocks an edit.
-async function hasOtherPaperWithDoi(
-  doi: string,
-  paperId: string,
-  userId: string,
-): Promise<boolean> {
-  try {
-    const { data, error } = await supabase
-      .from("papers")
-      .select("id")
-      .eq("user_id", userId)
-      .eq("doi", doi)
-      .neq("id", paperId);
-    if (error) {
-      logger.error("DOI duplicate check failed", error);
-      return false;
-    }
-    return (data ?? []).length > 0;
-  } catch (error) {
-    logger.error("DOI duplicate check failed", error);
-    return false;
-  }
 }
 
 const CREATE_FAIL_REASON_MESSAGE: Record<
@@ -468,11 +437,10 @@ export function usePapers(userId: string | undefined) {
     entityLabel: "Paper",
     entityPlural: "papers",
     createVerb: "add",
-    tableName: "papers",
-    updateReturnsData: true,
+    table: PAPERS,
     clientAssignedId: true,
     resyncSelectedOnDeleteRevert: true,
-    onError: (op, err, setError, toastOptions, options) => {
+    onError: (op, err, setError, options) => {
       if (
         op === "create" &&
         err?.message === "This paper (DOI) is already in your library"
@@ -491,7 +459,7 @@ export function usePapers(userId: string | undefined) {
         if (err?.message === PAPER_DOI_ALREADY_IN_LIBRARY) {
           toast.warning(err.message);
         } else {
-          toast.error("Failed to update paper", toastOptions);
+          toast.error("Failed to update paper");
         }
       } else if (op === "delete") {
         setError(err?.message ?? null);
@@ -527,34 +495,6 @@ export function usePapers(userId: string | undefined) {
         }
       }
       const res = await insertPaper(payload as PaperInsertPayload);
-      return { data: res.data ?? null, error: res.error };
-    },
-    update: async (id, payload) => {
-      if (typeof payload.doi === "string" && userId) {
-        if (await hasOtherPaperWithDoi(normalizeDoi(payload.doi), id, userId)) {
-          return { data: null, error: { message: PAPER_DOI_ALREADY_IN_LIBRARY } };
-        }
-      }
-      const write = (values: Partial<Paper>) =>
-        supabase
-          .from("papers")
-          .update(values as Paper)
-          .eq("id", id)
-          .eq("user_id", userId)
-          .select()
-          .single();
-      let res = await write(payload as Partial<Paper>);
-      if (isMissingColumn(res.error)) {
-        const rest = withoutLaterColumns(payload as Partial<Paper>);
-        if (rest && Object.keys(rest.row).length === 0) {
-          toast.error(PAPER_DETAILS_UNAVAILABLE);
-          return { data: null, error: res.error };
-        }
-        if (rest) {
-          res = await write(rest.row);
-          if (!res.error && rest.lost) toast.warning(`Saved without some details. ${PAPER_DETAILS_UNAVAILABLE}`);
-        }
-      }
       return { data: res.data ?? null, error: res.error };
     },
     prepareUpdate: (current, updates, fail) => {
@@ -594,7 +534,7 @@ export function usePapers(userId: string | undefined) {
           // Clear intent: an empty DOI removes the stored one.
           sanitized.doi = null;
         } else {
-          const normalized = sanitizeDoiInput(raw);
+          const normalized = normalizeDoi(raw);
           if (!DOI_PATTERN.test(normalized)) {
             fail(CREATE_FAIL_REASON_MESSAGE["doi-invalid"]);
             return null;

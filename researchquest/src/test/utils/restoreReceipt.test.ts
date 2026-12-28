@@ -39,7 +39,7 @@ it("tells notes, tasks and links apart without copying record content or account
     tasks: { added: 1, alreadyPresent: 0 },
     topic_notes: { added: 1, alreadyPresent: 0 },
   });
-  expect(receipt).toMatchObject({ backupVersion: "1.0", missingRelatedRecord: { topic_notes: ["rc-orphan"] } });
+  expect(receipt).toMatchObject({ backupVersion: "1.0", missingRelatedRecord: { topic_notes: [expect.any(String)] } });
   expect(buildRestoreReceipt(backup, second, at).restored).toMatchObject({ notes: { added: 0, alreadyPresent: 1 } });
   expect(JSON.stringify(receipt)).not.toMatch(/Private|private-name|someone-else/);
 });

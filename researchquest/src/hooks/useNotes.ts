@@ -1,9 +1,10 @@
 import { useCallback } from "react";
 import { toast } from "sonner";
-import { selectLibraryItem } from "../lib/libraryQueries";
 import { cacheKeyForList, writeListCache } from "../lib/idbCache";
 import { appendUniqueId } from "../utils/collections";
 import { XP_REWARDS } from "../utils/gamification";
+import { storedCopy } from "../lib/rowSaves";
+import { NOTES } from "../lib/rowTables";
 import { useEntityCrud, type AppStoreState } from "./useEntityCrud";
 import { useAppStore } from "../store/appStore";
 import type { Note } from "../types/database";
@@ -20,8 +21,13 @@ const selectNotesLoading = (state: AppStoreState) => state.notesLoading;
 const selectSelectedNote = (state: AppStoreState) => state.selectedNote;
 const selectSetSelectedNote = (state: AppStoreState) => state.setSelectedNote;
 
+/** `keepText`: store the text elsewhere when the note itself is gone. */
+export interface NoteUpdateOptions {
+  keepText?: () => void;
+}
+
 export function useNotes(userId: string | undefined) {
-  const crud = useEntityCrud<Note, Partial<Note>>({
+  const crud = useEntityCrud<Note, Partial<Note>, NoteUpdateOptions>({
     userId,
     items: selectNotes,
     setItems: selectSetNotes,
@@ -31,10 +37,10 @@ export function useNotes(userId: string | undefined) {
     entityLabel: "Note",
     entityPlural: "notes",
     createVerb: "create",
-    tableName: "notes",
+    table: NOTES,
     clientAssignedId: true,
     deferSelectionClear: true,
-    onError: (op, error, setError, toastOptions) => {
+    onError: (op, error, setError, options) => {
       const detail = error?.message || "Unknown error occurred";
       if (op === "restore") {
         toast.error(`Failed to restore note: ${detail}`);
@@ -52,9 +58,10 @@ export function useNotes(userId: string | undefined) {
         delete: `Failed to delete note: ${detail}. The note was kept.`,
       }[op];
       setError(message);
-      toast.error(message, toastOptions);
+      if (error?.code === "PGRST116" && options?.keepText) {
+        toast.error(message, { duration: Infinity, action: { label: "Save as a new note", onClick: options.keepText } });
+      } else toast.error(message);
     },
-    onSnapshotMissing: () => useAppStore.getState().retryDataSync("notes"),
     prepareCreate: (noteData, uid, fail) => {
       if (noteData.markdown_body === undefined) {
         fail("Note content is required");
@@ -120,7 +127,8 @@ export function useNotes(userId: string | undefined) {
     afterUpdateSuccess: (uid) => {
       void writeListCache(
         cacheKeyForList("notes", uid),
-        useAppStore.getState().notes,
+        // An edit that can still fail must not come back from the cache as stored.
+        useAppStore.getState().notes.map((note) => storedCopy("notes", note)),
       );
     },
   });
@@ -135,22 +143,14 @@ export function useNotes(userId: string | undefined) {
     [update],
   );
 
-  // The open note keeps the reader's draft, so its links can be older than the
-  // stored ones. Start from those, or linking one paper would drop others.
   const setPaperLinked = useCallback(
-    async (noteId: string, paperId: string, linked: boolean) => {
-      if (!userId) return false;
-      const { data, error } = await selectLibraryItem<Note>("notes", userId, noteId);
-      if (error || !data) {
-        toast.error(`The paper link was not ${linked ? "added" : "removed"}. Try again.`);
-        return false;
-      }
-      const ids = data.linked_entity_ids ?? [];
+    (noteId: string, paperId: string, linked: boolean) => {
+      const ids = NOTES.read(noteId)?.linked_entity_ids ?? [];
       return update(noteId, {
         linked_entity_ids: linked ? appendUniqueId(ids, paperId).next : ids.filter((id) => id !== paperId),
       });
     },
-    [update, userId],
+    [update],
   );
 
   return {
@@ -159,6 +159,7 @@ export function useNotes(userId: string | undefined) {
     error: crud.error,
     createNote: crud.create,
     updateNote: crud.update,
+    saveNote: crud.save,
     deleteNote: crud.delete,
     restoreNote: crud.restore,
     archiveNote,

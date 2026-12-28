@@ -13,19 +13,17 @@ import { NodeType, Parser, Tree, type Input, type PartialParse } from "@lezer/co
  *
  * Delete the matching alias before adding a linter or using One Dark.
  *
- * Always imported by `@codemirror/lang-html`, which `@codemirror/lang-markdown`
- * uses for HTML typed into a note:
+ * Always imported by `@codemirror/lang-markdown`:
  *
- * - `@codemirror/lang-javascript` and `@codemirror/lang-css`: HTML tags keep
- *   their colouring and completions, but the contents of `<script>`, `<style>`,
- *   `style=` and `on*=` stay uncoloured and get no completions.
+ * - `@codemirror/lang-html`: colours and completes HTML typed into a note. Notes
+ *   never render raw HTML, so it stays plain text in the editor too.
  *
- * Delete both aliases to restore that, or before using either language.
+ * Delete the matching alias to restore it.
  */
 export const lintKeymap = [];
 export const oneDark = [];
 
-/** Accepts the embedded script or style text and finds nothing in it. */
+/** Accepts the raw HTML and finds nothing in it. */
 class PlainTextParser extends Parser {
   configure() {
     return this;
@@ -43,11 +41,5 @@ class PlainTextParser extends Parser {
   }
 }
 
-const plainText = { parser: new PlainTextParser() };
-export const javascriptLanguage = plainText;
-export const typescriptLanguage = plainText;
-export const jsxLanguage = plainText;
-export const tsxLanguage = plainText;
-export const cssLanguage = plainText;
-export const javascript = () => ({ support: [] });
-export const css = javascript;
+export const html = () => ({ language: { parser: new PlainTextParser() }, support: [] });
+export const htmlCompletionSource = () => null;

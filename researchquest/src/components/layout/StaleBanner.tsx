@@ -3,6 +3,7 @@ import {
   subscribeStaleKeys,
   getStaleKeysSnapshot,
 } from "../../lib/idbCache";
+import { useOnline } from "../../hooks/useOnline";
 import { resourcePhase, useShellStore, type AppView, type DataSyncResource } from "../../store/shellStore";
 
 /** The saved lists each screen reads; a stale one elsewhere is not its concern. */
@@ -18,15 +19,6 @@ const VIEW_LISTS: Record<AppView, readonly string[]> = {
   feeds: ["feed_items"],
 };
 
-function subscribeOnline(listener: () => void) {
-  window.addEventListener("online", listener);
-  window.addEventListener("offline", listener);
-  return () => {
-    window.removeEventListener("online", listener);
-    window.removeEventListener("offline", listener);
-  };
-}
-
 /**
  * Shell-level banner shown ONLY while the current screen is rendering stale
  * cached data pending revalidation, naming it and saying whether that is being
@@ -37,7 +29,7 @@ export function StaleBanner({ currentView }: { currentView: AppView }) {
     subscribeStaleKeys,
     getStaleKeysSnapshot,
   );
-  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine);
+  const online = useOnline();
   // `list:<resource>:<userId>`; feed lists have no status here.
   const resources = [...new Set(staleKeys.map((key) => key.split(":")[1]!))]
     .filter((resource) => VIEW_LISTS[currentView].includes(resource));

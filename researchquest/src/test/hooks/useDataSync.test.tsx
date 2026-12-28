@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { useDataSync } from "../../hooks/useDataSync";
+import { forgetAccount } from "../../lib/accountState";
 import { useAppStore } from "../../store/appStore";
 import { mockIdea, mockPaper, mockSupabaseClient } from "../mocks/supabase";
 import { DELETION_STORAGE_PREFIX, cacheKeyForList, clearListCache, forgetDeletedAccountCache, writeListCache } from "../../lib/idbCache";
@@ -38,6 +39,7 @@ const cachedNote: Note = {
 describe("useDataSync sync errors", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    forgetAccount();
     await clearListCache();
     useAppStore.setState({
       notes: [],
@@ -502,7 +504,11 @@ async function finishStaleIdeaRetry(outcome: "finish" | "switch account", newerS
   });
   expect(state().ideas).toContainEqual(promoted);
   expect(state().ideas).toContainEqual(below);
-  if (outcome === "switch account") rerender({ id: "user-2" });
+  if (outcome === "switch account") {
+    // App does both in one step.
+    act(() => forgetAccount());
+    rerender({ id: "user-2" });
+  }
   await act(async () => { release({ data: snapshot, error: null }); await pending; });
   await waitFor(() => expect(state().ideasLoading).toBe(false));
   return { state, reads, other, promoted, below, deleted, selected, page, history, snapshot, notify };

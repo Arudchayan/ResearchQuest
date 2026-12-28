@@ -3,6 +3,7 @@ import { supabase } from "../../lib/supabase";
 import { logger } from "../../utils/logger";
 import { useShellStore } from "../../store/shellStore";
 import { useFocusTimerStore } from "../../store/focusTimerStore";
+import { resetOnAccountChange } from "../../lib/accountState";
 
 /** The write bound at completion; every retry sends this exact row. */
 export interface FocusSessionRow {
@@ -41,6 +42,7 @@ async function insertFocusSession(row: FocusSessionRow): Promise<boolean> {
 
 // This receipt belongs to the current document, not to a mounted route.
 export const useFocusRecording = create<{ receipt: FocusRecording | null }>(() => ({ receipt: null }));
+resetOnAccountChange(useFocusRecording);
 
 const isCurrent = (receipt: FocusRecording) => {
   const timer = useFocusTimerStore.getState();

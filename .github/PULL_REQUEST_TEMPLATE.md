@@ -14,9 +14,7 @@
 
 ## Testing
 
-- [ ] `pnpm test:run` passes
-- [ ] `tsc --noEmit` passes
-- [ ] `pnpm build` passes
+- [ ] `pnpm check` passes
 - [ ] Manual testing performed (describe below)
 
 ## Checklist

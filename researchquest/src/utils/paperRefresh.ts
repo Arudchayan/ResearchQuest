@@ -13,6 +13,9 @@ export type PaperRefreshField =
   | "publication_date"
   | "venue"
   | "publisher"
+  | "volume"
+  | "issue"
+  | "pages"
   | "work_type"
   | "source_url";
 
@@ -41,6 +44,20 @@ function same(a: string, b: string): boolean {
 }
 
 type Candidate = Omit<PaperRefreshChange, "defaultSelected">;
+
+const PUBLICATION_FIELDS: ReadonlySet<PaperRefreshField> = new Set(["venue", "publisher", "work_type"]);
+const PREPRINT_VENUE = /arxiv|preprint|rxiv/i;
+
+/**
+ * A preprint record describes the preprint, so it must not be pre-selected over
+ * where a saved paper was published, even to fill a blank beside the venue.
+ */
+function preprintOverPublished(paper: Paper, incoming: CrossrefPaper): boolean {
+  if (normalizePaperWorkType(incoming.type) !== "preprint" && !/^10\.48550\//.test(incoming.doi ?? "")) return false;
+  const venue = paper.venue?.trim() ?? "";
+  const type = normalizePaperWorkType(paper.work_type);
+  return venue ? !PREPRINT_VENUE.test(venue) : Boolean(type) && type !== "preprint";
+}
 
 function yearCandidate(paper: Paper, incoming: CrossrefPaper): Candidate[] {
   const year = incoming.publicationDate?.toString() ?? "";
@@ -88,6 +105,15 @@ function sourceUrlCandidate(paper: Paper, incoming: CrossrefPaper): Candidate[] 
   ];
 }
 
+const LOCATORS = [["volume", "Volume"], ["issue", "Issue"], ["pages", "Pages"]] as const;
+
+function locatorCandidates(paper: Paper, incoming: CrossrefPaper): Candidate[] {
+  return LOCATORS.map(([field, label]) => {
+    const next = incoming[field]?.trim() ?? "";
+    return { field, label, current: paper[field] ?? "", incoming: next, patch: { [field]: next } };
+  });
+}
+
 function textCandidate(
   field: PaperRefreshField,
   label: string,
@@ -123,11 +149,16 @@ export function buildPaperRefreshChanges(
     ...yearCandidate(paper, incoming),
     ...textCandidate("venue", "Venue", paper.venue ?? "", venue, { venue }),
     ...textCandidate("publisher", "Publisher", paper.publisher ?? "", publisher, { publisher }),
+    ...locatorCandidates(paper, incoming),
     ...workTypeCandidate(paper, incoming),
     ...sourceUrlCandidate(paper, incoming),
   ];
 
+  const keepPublication = preprintOverPublished(paper, incoming);
   return candidates
     .filter((c) => c.incoming.trim() && !same(c.current, c.incoming))
-    .map((c) => ({ ...c, defaultSelected: !c.current.trim() }));
+    .map((c) => ({
+      ...c,
+      defaultSelected: !c.current.trim() && !(keepPublication && PUBLICATION_FIELDS.has(c.field)),
+    }));
 }

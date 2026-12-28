@@ -36,14 +36,6 @@
     "src/**/*.test.ts",
     "src/**/*.test.tsx",
     "src/test/**/*",
-    "src/components/layout/LeftSidebar.tsx",
-    "src/components/layout/SidebarNavTabs.tsx",
-    "src/components/layout/FocusStudioWidget.tsx",
-    "src/components/layout/useSidebarData.ts",
-    "src/components/entities/NoteList.tsx",
-    "src/components/entities/IdeaList.tsx",
-    "src/components/entities/PaperList.tsx",
-    "src/strict-gate/fail.fixture.ts",
     "src/**/*.bench.*"
   ]
 }

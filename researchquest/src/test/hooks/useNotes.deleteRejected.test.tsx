@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { useNotes } from "../../hooks/useNotes";
 import { useAppStore } from "../../store/appStore";
-import { mockSupabaseClient } from "../mocks/supabase";
+import { createDatabase, installDatabase } from "../mocks/database";
 import type { Note } from "../../types/database";
 
 vi.mock("sonner", () => ({
@@ -15,11 +15,10 @@ const note: Note = {
   created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z",
 };
 
-function deleteResult(error: unknown) {
-  const chain: Record<string, unknown> = {};
-  chain.eq = vi.fn(() => chain);
-  chain.then = (resolve: (value: unknown) => unknown) => Promise.resolve({ error }).then(resolve);
-  mockSupabaseClient.from.mockImplementation(() => ({ delete: vi.fn(() => chain) }) as never);
+function deleteResult(error: { code: string; message: string } | null) {
+  const database = createDatabase({ notes: [note] });
+  installDatabase(database);
+  database.intercept = () => (error ? { data: null, error, status: 403 } : undefined);
 }
 
 describe("deleting the open note (#1134)", () => {
@@ -38,7 +37,7 @@ describe("deleting the open note (#1134)", () => {
     expect(deleted).toBe(false);
     expect(useAppStore.getState().selectedNote?.id).toBe("note-1");
     expect(useAppStore.getState().notes.map((entry) => entry.id)).toEqual(["note-1"]);
-    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/permission denied.*The note was kept/), undefined);
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/permission denied.*The note was kept/));
   });
 
   it("keeps the note selected while the delete is pending and clears it once confirmed", async () => {

@@ -24,7 +24,7 @@ export function PaperRefreshButton(props: PaperRefreshButtonProps) {
   return <DoiRefresh key={JSON.stringify([paper.id, doi])} {...props} doi={doi} lookupDoi={lookupDoi} />;
 }
 
-type Preview = { generation: number; paper: Paper; changes: PaperRefreshChange[] };
+type Preview = { generation: number; paper: Paper; changes: PaperRefreshChange[]; notices: CrossrefPaper["notices"] };
 
 function sameField(a: Paper[PaperRefreshField], b: Paper[PaperRefreshField]): boolean {
   return Array.isArray(a) && Array.isArray(b)
@@ -71,7 +71,7 @@ function DoiRefresh({
         toast.error("No provider record was found for this DOI");
         return;
       }
-      const next = { generation: ++generation.current, paper: current, changes: buildPaperRefreshChanges(current, incoming) };
+      const next = { generation: ++generation.current, paper: current, changes: buildPaperRefreshChanges(current, incoming), notices: incoming.notices };
       activePreview.current = next;
       setPreview(next);
     } catch (err) {
@@ -124,6 +124,7 @@ function DoiRefresh({
           key={preview.generation}
           paper={preview.paper}
           changes={preview.changes}
+          notices={preview.notices}
           isOpen
           onOpenChange={(next) => {
             if (!next) closePreview(preview);

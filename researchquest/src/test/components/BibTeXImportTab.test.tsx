@@ -2,12 +2,12 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BibTeXImportTab } from "../../components/entities/AddPaperTabs/BibTeXImportTab";
-import type { BibTeXEntry } from "../../utils/bibtexParser";
+import type { ImportEntry } from "../../utils/referenceImport";
 import { classifyImportRows } from "../../utils/importPreflight";
 
-const entries: BibTeXEntry[] = [
-  { id: "t1", type: "article", title: "Titled Paper", authors: ["Smith, J."] },
-  { id: "u1", type: "article", authors: ["Doe, J."] },
+const entries: ImportEntry[] = [
+  { id: "t1", draft: { title: "Titled Paper", authors: ["Smith, J."] } },
+  { id: "u1", draft: { title: "", authors: ["Doe, J."] } },
 ];
 
 function renderTab(overrides: Partial<Parameters<typeof BibTeXImportTab>[0]> = {}) {
@@ -55,15 +55,24 @@ describe("BibTeXImportTab", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("renders a role=status parse-warnings note for renamed duplicate keys", () => {
-    renderTab({ parseWarnings: { duplicateKeys: ["dup"], stringYears: [] } });
-    const note = screen.getByRole("status");
-    expect(note.textContent).toMatch(/duplicate entry key\(s\) renamed/);
-    expect(note.textContent).toMatch(/dup/);
+  it("shows what concerns the whole file, and nothing when there is nothing", () => {
+    const { unmount } = renderTab({ parseWarnings: ["Keys used more than once: “dup”."] });
+    expect(screen.getByRole("status")).toHaveTextContent("Keys used more than once: “dup”.");
+    unmount();
+    renderTab({ parseWarnings: [] });
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("renders no warnings note when warning lists are empty", () => {
-    renderTab({ parseWarnings: { duplicateKeys: [], stringYears: [] } });
-    expect(screen.queryByRole("status")).toBeNull();
+  it("lists what an entry loses beside it, and describes its checkbox with it", () => {
+    const noted: ImportEntry[] = [
+      { ...entries[0]!, notes: ["Not imported: keywords, access date."] },
+      { id: "t2", draft: { title: "Whole Paper", authors: [] } },
+    ];
+    renderTab({ rows: classifyImportRows(noted, []) });
+    expect(screen.getByRole("checkbox", { name: /Titled Paper/ })).toHaveAccessibleDescription(
+      "Not imported: keywords, access date.",
+    );
+    expect(screen.getByRole("checkbox", { name: /Whole Paper/ })).not.toHaveAccessibleDescription();
+    expect(screen.getByText(/^1 entry has details to check/)).toBeInTheDocument();
   });
 });

@@ -20,11 +20,14 @@ export interface YearFilter {
   toYear: number | null;
 }
 
+/** `sourceIds` is what the claim cites; nothing checks that the source says it. */
 export interface DeepResearchClaim {
   text: string;
   sourceIds: string[];
-  supported: boolean;
 }
+
+export const CLAIMS_NOT_CHECKED =
+  "Claims were not checked against the text of the sources. A source label shows what was cited, not that the source says it.";
 
 export interface DeepResearchProvenance {
   mode: "ai" | "metadata" | "demo";
@@ -159,6 +162,9 @@ export function paperMeta(paper: DeepResearchPaper, maxAuthors: number): string[
 export function evidenceBasis(papers: DeepResearchPaper[]): string {
   const count = (status: DeepResearchPaper["abstractStatus"]) =>
     papers.filter((p) => (p.abstractStatus ?? (p.abstract ? "full" : "missing")) === status).length;
+  if (count("missing") === papers.length) {
+    return `titles and source details only: none of the ${papers.length} source(s) had an abstract, and no full text was read.`;
+  }
   return (
     `abstracts only, no full texts. Of ${papers.length} source(s): ` +
     `${count("full")} complete abstract(s), ${count("partial")} cut off at 300 characters, ` +
@@ -175,9 +181,9 @@ export function formatDeepResearchBlock(result: DeepResearchData): string {
 
   const claimLines = result.claims?.length
     ? result.claims.map((claim) => {
-        const cites = claim.supported
+        const cites = claim.sourceIds.length
           ? claim.sourceIds.map((id) => citationFor(id, papers)).join(" ")
-          : "[unsupported: no matching source]";
+          : "[no source cited]";
         return `${claim.text} ${cites}`.trim();
       })
     : [result.summary];
@@ -194,6 +200,10 @@ export function formatDeepResearchBlock(result: DeepResearchData): string {
     return `- ${label}"${p.title}" — ${authors} (${year} · ${citations})${role}${p.url ? ` ${p.url}` : ""}`;
   });
 
+  // A metadata summary is assembled from provider fields, not written by a model.
+  const unchecked =
+    result.claims?.length && result.provenance?.mode !== "metadata" ? `${CLAIMS_NOT_CHECKED}\n\n` : "";
+
   const excluded = result.screening ? result.screening.returned - papers.length : 0;
   const read = papers.some((p) => p.usedForSynthesis) ? "AI read " : "no AI reading; search returned ";
   const basis = result.screening ? `**Evidence basis:** ${read}${evidenceBasis(papers)}\n` : "";
@@ -204,6 +214,7 @@ export function formatDeepResearchBlock(result: DeepResearchData): string {
 
   return (
     `\n\n${DEEP_RESEARCH_HEADING}\n${PROVENANCE_PREFIX}${provenance}\n\n` +
+    unchecked +
     `${claimLines.join("\n")}\n\n` +
     selection +
     `**Suggested Keywords:** ${result.suggestedKeywords?.join(", ")}\n\n` +

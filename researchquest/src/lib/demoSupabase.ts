@@ -20,6 +20,7 @@ import {
   DEMO_USERNAME,
   type Row as DemoRow,
 } from "./demoData";
+import { isUntouchedPreviousSeed } from "./demoSeedUpgrade";
 import { doisMatch, normalizeDoi } from "../utils/paperUtils";
 import { lookupDoiFromCrossref } from "../utils/doiLookup";
 import { PaperLookupError } from "../utils/paperLookupError";
@@ -138,6 +139,11 @@ function readPersistedTables(onlyIfChanged = false): Record<TableName, Row[]> | 
       lastDemoSnapshot = raw;
       // Leaving also removes the preserved original, so Exit demo must still ask.
       setStorageStatus({ modified: true, recovered: ["workspace"] });
+      return null;
+    }
+    // A visitor who changed nothing gets the current sample library.
+    if (isUntouchedPreviousSeed(record as Record<string, Row[]>)) {
+      localStorage.removeItem(DEMO_TABLES_STORAGE_KEY);
       return null;
     }
     // Validate each collection on its own so one bad table cannot discard the rest.
@@ -596,6 +602,13 @@ function parseOrGroups(filters: string): Array<
   });
 }
 
+/**
+ * The time of an update, always later than the last one: a save names the
+ * revision it was made against, so two updates must never share one.
+ */
+const nextRevision = (row: Row) =>
+  new Date(Math.max(Date.now(), (Date.parse(String(row.updated_at)) || 0) + 1)).toISOString();
+
 class DemoQuery {
   private tableName: TableName;
   private operation: "read" | "insert" | "upsert" | "update" | "delete" = "read";
@@ -896,7 +909,7 @@ class DemoQuery {
         const now = new Date().toISOString();
         if (existing) {
           // Columns left out of the payload keep their stored values.
-          const row: Row = { ...existing, ...JSON.parse(JSON.stringify(input)), updated_at: now };
+          const row: Row = { ...existing, ...JSON.parse(JSON.stringify(input)), updated_at: nextRevision(existing) };
           next[next.indexOf(existing)] = row;
           inserted.push(row);
           events.push({ eventType: "UPDATE", new: row, old: existing });
@@ -910,7 +923,7 @@ class DemoQuery {
           created_at: input.created_at ?? now,
           // Like the database: only the UPDATE trigger stamps updated_at, so an
           // inserted row (for example a backup restore) keeps the value it carries.
-          updated_at: existing ? now : typeof input.updated_at === "string" ? input.updated_at : now,
+          updated_at: typeof input.updated_at === "string" ? input.updated_at : now,
         };
         if (next.some((other) => other.id === row.id || (pair && other.user_id === row.user_id
           && other[pair[0]] === row[pair[0]] && other[pair[1]] === row[pair[1]]))) {
@@ -944,9 +957,7 @@ class DemoQuery {
       const events: Parameters<ChannelSubscription["callback"]>[0][] = [];
       for (const row of matching) {
         const previous = { ...row };
-        const last = typeof row.updated_at === "string" ? Date.parse(row.updated_at) : NaN;
-        const now = new Date((this.tableName === "tasks" || this.tableName === "ideas") && Number.isFinite(last)
-          ? Math.max(Date.now(), last + 1) : Date.now()).toISOString();
+        const now = nextRevision(row);
         Object.entries(this.updatePatch).forEach(([column, value]) => {
           if (value !== undefined) row[column] = value;
         });
@@ -1058,48 +1069,29 @@ const demoFunctions = {
     const body = (options?.body ?? {}) as Record<string, unknown>;
 
     if (functionName === "fetch-paper") {
-      const mockPapers = [
-        {
-          doi: "10.48550/arXiv.2005.11401",
-          title: "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
-          authors: ["Patrick Lewis", "Ethan Perez", "Aleksandra Piktus"],
-          abstract:
-            "Large pre-trained language models struggle to store and access knowledge. RAG combines parametric and non-parametric memory.",
-          publicationDate: 2020,
-          sourceUrl: "https://arxiv.org/abs/2005.11401",
+      // Search and arXiv DOIs are answered from the library's own arXiv records,
+      // so they cannot disagree with it. Other DOIs are asked of Crossref.
+      const catalogue = buildDemoTables()["papers"]!.flatMap((paper) => {
+        const doi = String(paper["doi"]);
+        if (!doi.startsWith("10.48550/")) return [];
+        const date = String(paper["publication_date"]);
+        return [{
+          doi,
+          title: String(paper["title"]),
+          authors: paper["authors"] as string[],
+          abstract: "",
+          publicationDate: Number(date.slice(0, 4)),
+          publicationDateText: date,
+          sourceUrl: String(paper["source_url"]),
           containerTitle: "arXiv",
           publisher: "arXiv",
           type: "preprint",
-        },
-        {
-          doi: "10.48550/arXiv.1706.03762",
-          title: "Attention Is All You Need",
-          authors: ["Ashish Vaswani", "Noam Shazeer", "Niki Parmar"],
-          abstract:
-            "The Transformer architecture replaces recurrence with attention mechanisms.",
-          publicationDate: 2017,
-          sourceUrl: "https://arxiv.org/abs/1706.03762",
-          containerTitle: "arXiv",
-          publisher: "arXiv",
-          type: "preprint",
-        },
-        {
-          doi: "10.48550/arXiv.2210.03629",
-          title: "ReAct: Synergizing Reasoning and Acting in Language Models",
-          authors: ["Shunyu Yao", "Jeffrey Zhao", "Dian Yu"],
-          abstract:
-            "Interleaving reasoning traces and actions enables grounded decision making.",
-          publicationDate: 2022,
-          sourceUrl: "https://arxiv.org/abs/2210.03629",
-          containerTitle: "arXiv",
-          publisher: "arXiv",
-          type: "preprint",
-        },
-      ];
+        }];
+      });
       const doi =
         typeof body.doi === "string" ? normalizeDoi(body.doi) : "";
       if (doi) {
-        const match = mockPapers.find((paper) => doisMatch(paper.doi, doi));
+        const match = catalogue.find((paper) => doisMatch(paper.doi, doi));
         if (match) {
           return { data: { data: match, error: null }, error: null };
         }
@@ -1116,9 +1108,13 @@ const demoFunctions = {
           };
         }
         if (!paper) {
+          // Not NOT_FOUND: DataCite, which the deployed lookup also asks, was not.
           return {
             data: {
-              error: { code: "NOT_FOUND", message: "Paper not found" },
+              error: {
+                code: "NOT_IN_DEMO",
+                message: "Crossref has no record of this DOI, and the demo checks no other registry. Add the paper by hand.",
+              },
             },
             error: null,
           };
@@ -1126,11 +1122,11 @@ const demoFunctions = {
         return { data: { data: paper, error: null }, error: null };
       }
       if (!body.query) {
-        return { data: { data: mockPapers[0], error: null }, error: null };
+        return { data: { data: catalogue[0], error: null }, error: null };
       }
       const from = Number(body.fromYear) || 0;
       const to = Number(body.toYear) || 9999;
-      const eligible = mockPapers.filter(
+      const eligible = catalogue.filter(
         ({ publicationDate }) => publicationDate >= from && publicationDate <= to,
       );
       const offset = Number(body.offset) || 0;
@@ -1160,7 +1156,6 @@ const demoFunctions = {
                 {
                   text: `Demo synthesis of ${sourceIds.length} selected source(s) on "${query}" (simulated, not real findings).`,
                   sourceIds,
-                  supported: true,
                 },
               ],
               suggestedKeywords: ["retrieval-augmented generation", "attention mechanism"],
@@ -1172,34 +1167,41 @@ const demoFunctions = {
       const fromYear = Number(body.fromYear) || null;
       const toYear = Number(body.toYear) || null;
       const offset = Number(body.offset) || 0;
-      // Two pages, the second repeating one work, so paging behaves as it does live.
-      const demoSources = (
-        [
-          [
-            "demo-rag", "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks", 2020, 12000, "Patrick Lewis",
-            "RAG combines parametric and non-parametric memory for knowledge-intensive tasks.", "10.48550/arxiv.2005.11401",
-          ],
-          [
-            "demo-attention", "Attention Is All You Need", 2017, 150000, "Ashish Vaswani",
-            "The Transformer architecture relies entirely on attention mechanisms.", "10.48550/arxiv.1706.03762",
-          ],
-          ["demo-missing", "Demo record with missing metadata", null, null, null, null, null],
-          ["demo-dense", "Demo record: dense passage retrieval", 2021, 40, "Demo Author", null, "10.5555/demo.dense"],
-          ["demo-reproducibility", "Demo record: reproducibility checklist", 2019, 12, "Demo Author", null, null],
-        ] as const
-      ).map(([sourceKey, title, year, citationCount, author, abstract, doi], i) => ({
-        id: `S${i + 1}`,
+      // Real records come from the demo library so that saving one keeps every
+      // author; abstracts and citation counts are not invented for them.
+      const library = buildDemoTables()["papers"]!;
+      const real = (sourceKey: string, id: string) => {
+        const paper = library.find((row) => row["id"] === id)!;
+        const authors = paper["authors"] as string[];
+        return {
+          sourceKey,
+          title: String(paper["title"]),
+          year: Number(String(paper["publication_date"]).slice(0, 4)),
+          citationCount: null,
+          authors: authors.slice(0, 3),
+          allAuthors: authors,
+          abstract: null,
+          doi: String(paper["doi"]).toLowerCase(),
+        };
+      };
+      const invented = (sourceKey: string, title: string, year: number | null, citationCount: number | null, doi: string | null) => ({
         sourceKey,
         title,
         year,
         citationCount,
-        authors: author ? [author] : [],
-        abstract,
+        authors: year ? ["Demo Author"] : [],
+        abstract: null,
         doi,
-        url: null,
-        usedForSynthesis: i < 2,
-      }));
-      const page = (offset ? [demoSources[1], ...demoSources.slice(3)] : demoSources.slice(0, 3)).filter(
+      });
+      // Two pages, the second repeating one work, so paging behaves as it does live.
+      const demoSources = [
+        real("demo-rag", "paper-0001"),
+        real("demo-attention", "paper-0004"),
+        invented("demo-missing", "Demo record with missing metadata", null, null, null),
+        invented("demo-dense", "Demo record: dense passage retrieval", 2021, 40, "10.5555/demo.dense"),
+        invented("demo-reproducibility", "Demo record: reproducibility checklist", 2019, 12, null),
+      ].map((source, i) => ({ ...source, id: `S${i + 1}`, url: null, usedForSynthesis: i < 2 }));
+      const page = (offset ? [demoSources[1]!, ...demoSources.slice(3)] : demoSources.slice(0, 3)).filter(
         ({ year }) =>
           (!fromYear || (year !== null && year >= fromYear)) && (!toYear || (year !== null && year <= toYear)),
       );
@@ -1212,17 +1214,14 @@ const demoFunctions = {
             offset,
             nextOffset: offset ? null : 3,
             reasoningSteps: [
-              "Parsed the query into key concepts and scope.",
-              "Searched the seeded literature for high-signal sources.",
-              "Cross-referenced papers, notes, and ideas for coverage.",
-              "Summarized evidence and flagged gaps.",
+              "Demo search: nothing was sent to a literature provider.",
             ],
-            summary: `Demo deep research on "${query}". The workspace suggests focusing on retrieval, attention, and reproducibility to close the largest evidence gaps.`,
+            summary: `Demo deep research on "${query}" (simulated, not real findings).`,
             suggestedKeywords: [
               "retrieval-augmented generation",
               "attention mechanism",
               "reproducible research",
-              "human-AI collaboration",
+              "citation verification",
             ],
             timestamp: demoTimestamp,
             outcome: "results",
@@ -1233,18 +1232,10 @@ const demoFunctions = {
               retrievalProvider: "demo",
               retrievedAt: demoTimestamp,
             },
-            claims: [
-              {
-                text: "Retrieval-augmented methods pair parametric and non-parametric memory.",
-                sourceIds: ["S1"],
-                supported: true,
-              },
-              {
-                text: "Attention-based architectures underpin most current approaches.",
-                sourceIds: ["S2"],
-                supported: true,
-              },
-            ],
+            claims: [1, 2].map((n) => ({
+              text: `Demo statement ${n} about "${query}" (simulated, not real findings).`,
+              sourceIds: [`S${n}`],
+            })),
             papers: page,
           },
         },
@@ -1645,7 +1636,7 @@ export const demoSupabase = {
             archived_at: has("archived_at") ? (details.archived_at || null) : (existing.archived_at ?? null),
             evidence_annotations: annotationsFor(has("evidence_annotations") ? details.evidence_annotations : existing.evidence_annotations),
             stage_history: stageHistory.slice(-100),
-            updated_at: new Date(Math.max(Date.now(), (Date.parse(String(existing.updated_at)) || 0) + 1)).toISOString(),
+            updated_at: nextRevision(existing),
           });
           emitTable("ideas", { eventType: "UPDATE", new: existing, old: previous });
           persistDemoTables();

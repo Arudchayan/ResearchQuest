@@ -54,12 +54,11 @@ const fakeTable = () => {
       if (column === "id") id = value;
       return builder;
     },
-    select: () => builder,
-    single: async () => {
+    select: async () => {
       writes.push(id);
-      if (refuse.has(id)) return { data: null, error: { message: "offline" } };
+      if (refuse.has(id)) return { data: null, error: { message: "refused" } };
       const row = useAppStore.getState().papers.find((p) => p.id === id)!;
-      return { data: { ...row, ...patch }, error: null };
+      return { data: [{ ...row, ...patch }], error: null };
     },
   };
   return builder;

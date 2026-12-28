@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { startWithEmptyInbox } from "./demoSeed";
 
-// The normal demo stays empty. Seed through its client so this test exercises
-// the real inbox query, realtime subscription, and writes without a live DB.
+// Seed through the demo client so this test exercises the real inbox query,
+// realtime subscription and writes without a live DB.
 async function insertLeads(page: Page, titles: string[]) {
   await page.evaluate(async ({ modulePath, titles }) => {
     const { demoSupabase } = await import(modulePath);
@@ -25,6 +26,7 @@ async function insertLeads(page: Page, titles: string[]) {
 
 test("Feeds pages older leads, reconciles realtime counts, and undoes a promotion", async ({ page, context }) => {
   await enableDemoMode(context);
+  await startWithEmptyInbox(context);
   await gotoDemoView(page, "/tasks");
   await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
   const oldest = "Oldest demo lead";
@@ -45,7 +47,7 @@ test("Feeds pages older leads, reconciles realtime counts, and undoes a promotio
   await expect(count).toHaveText("102 of 102 items");
   await expect(inbox.getByRole("heading", { name: "Realtime demo lead" })).toBeVisible();
 
-  await inbox.getByRole("button", { name: `Promote ${oldest} to Paper` }).click();
+  await inbox.getByRole("button", { name: `Promote Paper: ${oldest}` }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Link existing Paper" }).click();
   await expect(count).toHaveText("101 of 101 items");
   await expect(inbox.getByRole("heading", { name: oldest })).toHaveCount(0);
@@ -59,6 +61,7 @@ test("Feeds pages older leads, reconciles realtime counts, and undoes a promotio
 
 test("Feeds restores an archived lead to New and explains a backwards date range", async ({ page, context }) => {
   await enableDemoMode(context);
+  await startWithEmptyInbox(context);
   await gotoDemoView(page, "/tasks");
   await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
   await insertLeads(page, ["Restorable lead", "Other lead"]);
@@ -83,11 +86,12 @@ test("Feeds restores an archived lead to New and explains a backwards date range
   await expect(inbox.getByRole("heading", { name: "Restorable lead" })).toHaveCount(0);
   await page.getByRole("button", { name: /^New/ }).click();
   await expect(inbox.getByRole("heading", { name: "Restorable lead" })).toBeVisible();
-  await expect(inbox.getByRole("button", { name: "Promote Restorable lead to Task" })).toBeVisible();
+  await expect(inbox.getByRole("button", { name: "Promote Task: Restorable lead" })).toBeVisible();
 });
 
 test("Feeds searches past the first page, counts each status and undoes an archive", async ({ page, context }) => {
   await enableDemoMode(context);
+  await startWithEmptyInbox(context);
   await gotoDemoView(page, "/tasks");
   await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
   const oldest = "Needle 100% (a_b)* lead";
@@ -117,7 +121,7 @@ test("Feeds searches past the first page, counts each status and undoes an archi
   await expect(count).toHaveText("100 of 101 items");
 
   // Undo returns a Triaged lead to Triaged, also after a reload.
-  await inbox.getByRole("button", { name: "Mark Lead 100 as triaged" }).click();
+  await inbox.getByRole("button", { name: "Triage: Lead 100" }).click();
   await expect(inbox.getByRole("article", { name: "Lead 99" })).toBeFocused();
   await expect(bucket("Triaged")).toHaveAccessibleName("Triaged 1");
   await expect(bucket("New")).toHaveAccessibleName("New 100");
@@ -134,6 +138,7 @@ test("Feeds searches past the first page, counts each status and undoes an archi
 
 test("Feeds returns to the same lead after opening its saved result from the second page", async ({ page, context }) => {
   await enableDemoMode(context);
+  await startWithEmptyInbox(context);
   await gotoDemoView(page, "/tasks");
   await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
   const oldest = "Second page lead";
@@ -145,7 +150,7 @@ test("Feeds returns to the same lead after opening its saved result from the sec
   const all = page.getByRole("button", { name: /^All\b/ });
   await all.click();
   await inbox.getByRole("button", { name: "Load older (1 remaining)" }).click();
-  await inbox.getByRole("button", { name: `Promote ${oldest} to Paper` }).click();
+  await inbox.getByRole("button", { name: `Promote Paper: ${oldest}` }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Link existing Paper" }).click();
   await inbox.getByRole("link", { name: `Open saved Paper for ${oldest}` }).click();
   await expect(page).toHaveURL(/\/papers\//);
@@ -158,6 +163,7 @@ test("Feeds returns to the same lead after opening its saved result from the sec
 test("Feeds keeps source management out of the way until asked, on a phone", async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await enableDemoMode(context);
+  await startWithEmptyInbox(context);
   await gotoDemoView(page, "/feeds");
   const sources = page.getByRole("region", { name: "Feed sources" });
   await expect(page.getByRole("group", { name: "Status" })).toBeInViewport();
@@ -169,6 +175,7 @@ test("Feeds keeps source management out of the way until asked, on a phone", asy
 for (const source of ["DOI", "publisher URL"] as const) {
 test(`Feeds links a later exact ${source} and Undo keeps both papers`, async ({ page, context }) => {
   await enableDemoMode(context);
+  await startWithEmptyInbox(context);
   await gotoDemoView(page, "/tasks");
   await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
   const title = "Lead with a shared URL";
@@ -223,7 +230,7 @@ test(`Feeds links a later exact ${source} and Undo keeps both papers`, async ({ 
   }, modulePath);
   const before = await readState();
   expect(before.count).toBeGreaterThanOrEqual(501);
-  await inbox.getByRole("button", { name: `Promote ${title} to Paper` }).click();
+  await inbox.getByRole("button", { name: `Promote Paper: ${title}` }).click();
   const preview = page.getByRole("dialog");
   await expect(preview.getByRole("radio", { name: /reuse existing paper: exact edition/i })).toBeChecked();
   await preview.getByRole("button", { name: "Link existing Paper" }).click();
@@ -242,6 +249,7 @@ test(`Feeds links a later exact ${source} and Undo keeps both papers`, async ({ 
 
 test("Feeds expands a long summary from the keyboard and collapses it in place", async ({ page, context }) => {
   await enableDemoMode(context);
+  await startWithEmptyInbox(context);
   await gotoDemoView(page, "/tasks");
   await expect(page.getByRole("heading", { name: "Task Manager" })).toBeVisible();
   const paragraphs = [

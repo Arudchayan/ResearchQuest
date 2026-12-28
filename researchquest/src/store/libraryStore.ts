@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { Note, Paper, Idea } from "../types/database";
+import { resetOnAccountChange } from "../lib/accountState";
 
 /**
  * Library slice: the notes / papers / ideas collections (global cache),
@@ -52,3 +53,5 @@ export const useLibraryStore = create<LibrarySlice>()((set) => ({
   setSelectedPaper: (selectedPaper) => set({ selectedPaper }),
   setSelectedIdea: (selectedIdea) => set({ selectedIdea }),
 }));
+
+resetOnAccountChange(useLibraryStore);

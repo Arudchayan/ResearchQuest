@@ -11,7 +11,7 @@ import {
 export type ViewMode = "split" | "edit" | "preview";
 export type SaveState = "saving" | "saved" | "error";
 /** Header status: a SaveState, or local edits no write has acknowledged yet. */
-export type DisplaySaveState = SaveState | "pending" | "too-long" | "conflict";
+export type DisplaySaveState = SaveState | "pending" | "waiting" | "too-long" | "conflict";
 
 export function useMarkdownEditor() {
   const { selectedNote, effectiveTheme, user, isZenMode, toggleZenMode } = useAppStore(
@@ -25,7 +25,7 @@ export function useMarkdownEditor() {
   );
 
   const userId = user?.id;
-  const { updateNote, setPaperLinked, createNote } = useNotes(userId);
+  const { saveNote, setPaperLinked, createNote } = useNotes(userId);
 
   const [content, setContent] = useState(selectedNote?.markdown_body || "");
   const [title, setTitle] = useState(selectedNote?.title || "");
@@ -93,7 +93,7 @@ export function useMarkdownEditor() {
     effectiveTheme,
     isZenMode,
     toggleZenMode,
-    updateNote,
+    saveNote,
     setPaperLinked,
     createNote,
     userId,

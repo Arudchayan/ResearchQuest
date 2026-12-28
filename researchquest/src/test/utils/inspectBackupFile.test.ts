@@ -46,10 +46,8 @@ describe("inspectBackupFile", () => {
     await expect(next).resolves.toEqual(result);
     expect(fresh.terminate).toHaveBeenCalledTimes(1);
   });
-  it("preserves size limit and syntax classification, fails closed on unavailable worker", async () => {
+  it("preserves syntax classification, fails closed on unavailable worker", async () => {
     mockWorker();
-    await expect(inspectBackupFile(new File(["x".repeat(5*1024*1024+1)],"oversize.json"), new AbortController().signal)).rejects.toThrow(/5MB/);
-    expect(HeldWorker.instances).toHaveLength(0);
     const pending=inspectBackupFile(large(),new AbortController().signal);
     HeldWorker.instances[0].onmessage?.({data:{error:"This file is not valid JSON."}} as MessageEvent<BackupInspectionMessage>);
     await expect(pending).rejects.toThrow("This file is not valid JSON.");
@@ -60,7 +58,7 @@ describe("inspectBackupFile", () => {
     mockWorker(); vi.useFakeTimers();
     const pending=inspectBackupFile(large(),new AbortController().signal);
     const rejection=pending.catch((error: unknown) => error);
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     await expect(rejection).resolves.toMatchObject({ message: expect.stringMatching(/timed out/) });
     expect(HeldWorker.instances[0].terminate).toHaveBeenCalledTimes(1);
   });

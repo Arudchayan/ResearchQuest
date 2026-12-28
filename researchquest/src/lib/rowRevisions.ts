@@ -40,3 +40,8 @@ export function isSaving(id: string): boolean {
 export function deferUntilSaved(id: string, replay: () => void): boolean {
   return Boolean(saves.get(id)?.replays.push(replay));
 }
+
+/** The records on screen belong to another account now. */
+export function forgetSaves(): void {
+  saves.clear();
+}

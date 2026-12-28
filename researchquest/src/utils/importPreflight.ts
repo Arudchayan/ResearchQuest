@@ -1,17 +1,13 @@
 import { paperDraftProblem, type PaperRowResult } from "../hooks/usePapers";
 import type { Paper, PaperDraft } from "../types/database";
-import type { BibTeXEntry } from "./bibtexParser";
-import {
-  buildPaperPayloadFromBibTeX,
-  findLibraryPaperByDoi,
-  findLikelyDuplicate,
-  normalizeDoi,
-} from "./paperUtils";
+import { doisMatch } from "./identifier";
+import { findLibraryPaperByDoi, findLikelyDuplicate } from "./paperUtils";
+import type { ImportEntry } from "./referenceImport";
 
 export type ImportStatus = "new" | "possible" | "existing" | "repeat" | "incomplete";
 
 export interface ImportRow {
-  entry: BibTeXEntry;
+  entry: ImportEntry;
   draft: PaperDraft;
   status: ImportStatus;
   /** Why the row is incomplete. */
@@ -22,20 +18,19 @@ export interface ImportRow {
 
 /** Classify every entry of a reference file against the library before saving. */
 export function classifyImportRows(
-  entries: readonly BibTeXEntry[],
+  entries: readonly ImportEntry[],
   library: readonly Paper[],
 ): ImportRow[] {
   const earlier: PaperDraft[] = [];
   return entries.map((entry) => {
-    const draft = entry.draft ?? buildPaperPayloadFromBibTeX(entry);
-    const problem =
-      entry.problem ?? (entry.title?.trim() ? paperDraftProblem(draft) : "Missing title");
+    const { draft } = entry;
+    const problem = entry.problem ?? (draft.title.trim() ? paperDraftProblem(draft) : "Missing title");
     if (problem) return { entry, draft, status: "incomplete", problem };
 
     const saved = findLibraryPaperByDoi(library, draft.doi);
     if (saved) return { entry, draft, status: "existing", match: saved };
     const repeated = draft.doi
-      ? earlier.find((row) => row.doi && normalizeDoi(row.doi) === normalizeDoi(draft.doi!))
+      ? earlier.find((row) => row.doi && doisMatch(row.doi, draft.doi!))
       : undefined;
     if (repeated) return { entry, draft, status: "repeat", match: repeated };
 
@@ -61,7 +56,7 @@ export function buildImportReceipt(
   rows: readonly ImportRow[],
   results: ReadonlyMap<string, PaperRowResult>,
 ) {
-  return rows.map(({ entry, status, problem, match }) => {
+  return rows.map(({ entry, draft, status, problem, match }) => {
     const result = results.get(entry.id);
     const disposition = !result
       ? SKIPPED[status]
@@ -73,11 +68,12 @@ export function buildImportReceipt(
     const paperId = result?.paperId ?? (status === "existing" ? match?.id : undefined);
     return {
       sourceKey: (entry.originalId ?? entry.id).slice(0, 200),
-      title: entry.title?.trim().slice(0, 300) ?? "",
+      title: draft.title.trim().slice(0, 300),
       disposition,
       ...(paperId && { paperId }),
       ...(!result && status === "possible" && match?.id && { possibleMatchId: match.id }),
       ...(problem && { detail: problem }),
+      ...(entry.notes && { notes: entry.notes }),
     };
   });
 }

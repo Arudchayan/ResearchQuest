@@ -1,5 +1,5 @@
 import type { Note, Paper, TopicWithCounts } from "../types/database";
-import { generateAPA } from "./citation";
+import { citationText } from "./citation";
 import { normalizeDoi } from "./paperUtils";
 import { deriveTitleFromMarkdown } from "./text";
 
@@ -77,7 +77,7 @@ export function buildTopicBrief(
   if (includedPapers.length) {
     lines.push("## References");
     lines.push(includedPapers.map((paper) => {
-      const citation = markdownText(generateAPA({ ...paper, doi: "", source_url: null }));
+      const citation = markdownText(citationText({ ...paper, doi: "", source_url: null }, "apa"));
       const url = sourceLink(paper);
       return `- ${citation}${url ? ` <${url}>` : ""}`;
     }).join("\n"));

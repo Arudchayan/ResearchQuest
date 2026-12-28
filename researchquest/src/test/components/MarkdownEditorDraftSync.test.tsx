@@ -1,16 +1,18 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
 import { MarkdownEditor } from "../../components/editor/MarkdownEditor";
+import { resetSaves, resumeKeptEdits, retrySaves } from "../../lib/rowSaves";
+import { ROW_TABLES } from "../../lib/rowTables";
 import { useAppStore } from "../../store/appStore";
 import type { Note } from "../../types/database";
 import { readNoteDraft, writeNoteDraft } from "../../utils/noteDraft";
+import { createDatabase, holdRequests, installDatabase, OFFLINE, REJECTED, type Database } from "../mocks/database";
 
-const updateNote = vi.fn<(id: string, updates: Partial<Note>) => Promise<boolean>>();
-const createNote = vi.fn<(input: Partial<Note>) => Promise<Note | null>>();
-
-vi.mock("../../hooks/useNotes", () => ({
-  NOTE_BODY_MAX_LENGTH: 100000,
-  useNotes: () => ({ updateNote, createNote }),
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+vi.mock("../../utils/gamification", async (original) => ({
+  ...(await original<object>()), awardXP: vi.fn().mockResolvedValue(null), notifyGamificationResult: vi.fn(),
 }));
 vi.mock("../../components/topics/TopicSelector", () => ({ TopicSelector: () => null }));
 vi.mock("../../components/editor/sub-components/EditorContent", () => ({
@@ -29,36 +31,45 @@ const note: Note = {
   updated_at: "2026-01-01T00:00:00.000Z",
 };
 
+let database: Database;
+
 function seed(userId = "user-a") {
   useAppStore.setState({ selectedNote: { ...note }, notes: [{ ...note }], user: { id: userId } as never, effectiveTheme: "light", topics: [] });
 }
 
-/** Mirrors the optimistic store write of the real update, then settles later. */
-function applyToStore(updates: Partial<Note>) {
-  const merged = { ...useAppStore.getState().notes[0]!, ...updates };
-  useAppStore.setState({ notes: [merged], selectedNote: merged });
-}
-
 const area = () => screen.getByTestId("codemirror-mock") as HTMLTextAreaElement;
 const type = (value: string) => fireEvent.change(area(), { target: { value } });
-const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+const click = (name: string) => act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+const autosave = () => act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+const stored = () => database.row("notes", note.id)!;
+const base = { title: "Title", content: "Stored body" };
+/** Copies of the note's text this device still holds. */
+const keptText = () => Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)!)
+  .filter((key) => key.startsWith("rq:"));
+const DRAFT_KEY = "rq:note-draft:user-a:note-sync";
 
 describe("MarkdownEditor drafts, ordering, retry and conflicts", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.clearAllMocks();
+    resetSaves();
     localStorage.clear();
-    updateNote.mockReset();
-    createNote.mockReset();
+    database = createDatabase({ notes: [note] });
+    installDatabase(database, "user-a");
     seed();
   });
   afterEach(() => vi.useRealTimers());
 
-  it("offers the unsaved draft back after a reopen, only to the same account", () => {
-    updateNote.mockReturnValue(new Promise(() => {}));
+  it("offers the unsaved draft back after a reopen, only to the same account", async () => {
     const first = render(<MarkdownEditor />);
     type("Sentence typed right before closing the tab");
+    // The browser is closed before the unmount flush can run.
+    const kept = localStorage.getItem(DRAFT_KEY)!;
+    useAppStore.setState({ selectedNote: null });
     first.unmount();
-    updateNote.mockReset();
+    resetSaves();
+    localStorage.clear();
+    localStorage.setItem(DRAFT_KEY, kept);
 
     seed("user-b");
     const other = render(<MarkdownEditor />);
@@ -68,181 +79,264 @@ describe("MarkdownEditor drafts, ordering, retry and conflicts", () => {
     seed("user-a");
     render(<MarkdownEditor />);
     expect(area().value).toBe("Stored body");
-    fireEvent.click(screen.getByRole("button", { name: "Restore draft" }));
+    await click("Restore draft");
     expect(area().value).toBe("Sentence typed right before closing the tab");
     expect(screen.queryByText("Restore draft")).not.toBeInTheDocument();
+    await autosave();
+    expect(stored().markdown_body).toBe("Sentence typed right before closing the tab");
   });
 
-  it("discards a draft for good", () => {
-    updateNote.mockReturnValue(new Promise(() => {}));
-    render(<MarkdownEditor />).unmount();
-    localStorage.setItem("rq:note-draft:user-a:note-sync", JSON.stringify({ title: "Title", content: "Lost sentence" }));
+  it("asks before a restored draft replaces a note that has changed since", async () => {
+    writeNoteDraft("user-a", note.id, { title: "Title", content: "Draft text", base });
+    const theirs = database.edit("notes", note.id, { markdown_body: "Remote edit" });
+    useAppStore.setState({ notes: [theirs as never], selectedNote: theirs as never });
     render(<MarkdownEditor />);
-    fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
+    expect(screen.getByText(/Unsaved edits from .*20\d\d/)).toBeInTheDocument();
+    await click("Restore draft");
+    await autosave();
+    expect(screen.getByText("Edit conflict")).toBeInTheDocument();
+    expect(area().value).toBe("Draft text");
+    expect(stored().markdown_body).toBe("Remote edit");
+  });
+
+  it("treats a draft without a recorded starting point as outdated", async () => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ title: "Title", content: "Old draft" }));
+    render(<MarkdownEditor />);
+    await click("Restore draft");
+    await autosave();
+    expect(screen.getByText("Edit conflict")).toBeInTheDocument();
+    expect(stored().markdown_body).toBe("Stored body");
+  });
+
+  it("discards a draft for good", async () => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ title: "Title", content: "Lost sentence" }));
+    render(<MarkdownEditor />);
+    await click("Discard draft");
     expect(area().value).toBe("Stored body");
-    expect(localStorage.getItem("rq:note-draft:user-a:note-sync")).toBeNull();
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
   });
 
   it("keeps a newer same-text draft from another tab when the save resolves", async () => {
-    let release: (ok: boolean) => void = () => {};
-    updateNote.mockImplementation((_id, updates) => {
-      applyToStore(updates);
-      return new Promise<boolean>((resolve) => { release = resolve; });
-    });
+    const held = holdRequests(database, ({ kind }) => kind === "update");
     const view = render(<MarkdownEditor />);
     type("Identical editable text");
     const older = readNoteDraft("user-a", note.id)?.token;
-    fireEvent.click(screen.getByRole("button", { name: "Save now" }));
-    const newer = writeNoteDraft("user-a", note.id, { title: "Title", content: "Identical editable text" });
+    await click("Save now");
+    const newer = writeNoteDraft("user-a", note.id, { title: "Title", content: "Identical editable text", base });
     expect(newer).not.toBe(older);
-    await act(async () => { release(true); });
+    await act(async () => { held[0]!(); });
     expect(readNoteDraft("user-a", note.id)?.token).toBe(newer);
     view.unmount();
     expect(readNoteDraft("user-a", note.id)?.token).toBe(newer);
   });
 
-  it("leaves a newer draft intact when discarding an older restore notice", () => {
-    writeNoteDraft("user-a", note.id, { title: "Title", content: "Older note" });
+  it("leaves a newer draft intact when discarding an older restore notice", async () => {
+    writeNoteDraft("user-a", note.id, { title: "Title", content: "Older note", base });
     const first = render(<MarkdownEditor />);
-    const newer = writeNoteDraft("user-a", note.id, { title: "Title", content: "Newer note" });
-    fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
+    const newer = writeNoteDraft("user-a", note.id, { title: "Title", content: "Newer note", base });
+    await click("Discard draft");
     expect(readNoteDraft("user-a", note.id)?.token).toBe(newer);
     first.unmount();
     render(<MarkdownEditor />);
-    fireEvent.click(screen.getByRole("button", { name: "Restore draft" }));
+    await click("Restore draft");
     expect(area().value).toBe("Newer note");
   });
 
   it("writes revisions one at a time and does not report Saved for an older acknowledgment", async () => {
-    const releases: Array<(ok: boolean) => void> = [];
-    updateNote.mockImplementation((_id, updates) => {
-      applyToStore(updates);
-      return new Promise<boolean>((resolve) => releases.push(resolve));
-    });
+    const held = holdRequests(database, ({ kind }) => kind === "update");
     render(<MarkdownEditor />);
     type("A");
-    fireEvent.click(screen.getByRole("button", { name: "Save now" }));
+    await click("Save now");
     type("B");
-    fireEvent.click(screen.getByRole("button", { name: "Save now" }));
-    expect(updateNote).toHaveBeenCalledTimes(1);
+    await click("Save now");
+    expect(held).toHaveLength(1);
 
-    await act(async () => { releases[0]!(true); });
-    await flush();
+    await act(async () => { held[0]!(); });
     expect(screen.queryByText("Saved")).not.toBeInTheDocument();
-    expect(updateNote).toHaveBeenCalledTimes(2);
-    expect(updateNote.mock.calls[1]![1].markdown_body).toBe("B");
+    expect(held).toHaveLength(2);
+    expect(database.sent("update")[1]?.values).toMatchObject({ markdown_body: "B" });
 
-    await act(async () => { releases[1]!(true); });
-    await flush();
+    await act(async () => { held[1]!(); });
     expect(screen.getByText("Saved")).toBeInTheDocument();
-    expect(localStorage.getItem("rq:note-draft:user-a:note-sync")).toBeNull();
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
   });
 
   it("retries the same retained body without another edit", async () => {
-    updateNote.mockImplementationOnce(async () => false).mockImplementation(async (_id, updates) => { applyToStore(updates); return true; });
+    database.intercept = ({ kind }) => (kind === "update" ? REJECTED : undefined);
     render(<MarkdownEditor />);
     type("Retained body");
-    await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+    await autosave();
     expect(screen.getByText("Couldn’t save")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
-    await flush();
-    expect(updateNote).toHaveBeenCalledTimes(2);
-    expect(updateNote.mock.calls[1]![1].markdown_body).toBe("Retained body");
+    database.intercept = undefined;
+    await click("Retry save");
+    expect(stored().markdown_body).toBe("Retained body");
     expect(screen.getByText("Saved")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry save" })).not.toBeInTheDocument();
   });
 
+  it("says a save is waiting while the server cannot be reached, and stores the newest text once", async () => {
+    database.intercept = ({ kind }) => (kind === "update" ? OFFLINE : undefined);
+    render(<MarkdownEditor />);
+    type("One");
+    await autosave();
+    expect(screen.getByText("Waiting to save")).toBeInTheDocument();
+    type("Two");
+    await autosave();
+    expect(screen.getByText("Waiting to save")).toBeInTheDocument();
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+
+    database.intercept = undefined;
+    const before = database.sent("update").length;
+    await act(async () => { await retrySaves(); });
+    expect(stored().markdown_body).toBe("Two");
+    expect(database.sent("update")).toHaveLength(before + 1);
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(keptText()).toEqual([]);
+  });
+
+  it("shows a title changed elsewhere beside a body saved here", async () => {
+    database.edit("notes", note.id, { title: "Renamed there" });
+    render(<MarkdownEditor />);
+    type("Local edit");
+    await autosave();
+    expect(stored()).toMatchObject({ title: "Renamed there", markdown_body: "Local edit" });
+    expect(screen.getByLabelText("Note title")).toHaveValue("Renamed there");
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+  });
+
+  it("moves the text to a new note when this one was deleted elsewhere", async () => {
+    render(<MarkdownEditor />);
+    database.remove("notes", note.id);
+    type("Local edit");
+    await autosave();
+    const [, options] = vi.mocked(toast.error).mock.calls.at(-1)!;
+    const { action } = options as { action: { label: string; onClick: () => void } };
+    expect(action.label).toBe("Save as a new note");
+    await act(async () => { action.onClick(); });
+    expect(database.tables.notes).toEqual([expect.objectContaining({ title: "Title", markdown_body: "Local edit" })]);
+    expect(useAppStore.getState().selectedNote?.markdown_body).toBe("Local edit");
+  });
+
   describe("concurrent edits from another tab", () => {
     const openConflict = async () => {
-      updateNote.mockImplementation(async (_id, updates) => { applyToStore(updates); return true; });
       render(<MarkdownEditor />);
       type("Local edit");
-      useAppStore.setState({ notes: [{ ...note, markdown_body: "Remote edit" }] });
-      fireEvent.click(screen.getByRole("button", { name: "Save now" }));
-      await flush();
+      database.edit("notes", note.id, { markdown_body: "Remote edit" });
+      await click("Save now");
       expect(screen.getByText("Edit conflict")).toBeInTheDocument();
-      expect(updateNote).not.toHaveBeenCalled();
+      expect(stored().markdown_body).toBe("Remote edit");
       expect(area().value).toBe("Local edit");
     };
 
-    it("keeps the local draft and writes it only when chosen", async () => {
+    it("shows both versions and writes the local one only when chosen", async () => {
       await openConflict();
-      fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));
-      await flush();
-      expect(updateNote).toHaveBeenCalledTimes(1);
-      expect(updateNote.mock.calls[0]![1].markdown_body).toBe("Local edit");
+      expect(screen.getByRole("region", { name: "The other version", hidden: true })).toHaveTextContent("Remote edit");
+      await click("Keep mine");
+      expect(stored().markdown_body).toBe("Local edit");
+      expect(screen.getByText("Saved")).toBeInTheDocument();
+    });
+
+    it("keeps what was typed after the conflict appeared", async () => {
+      await openConflict();
+      type("Local edit, longer");
+      await autosave();
+      expect(stored().markdown_body).toBe("Remote edit");
+      await click("Keep mine");
+      expect(stored().markdown_body).toBe("Local edit, longer");
+      expect(screen.getByText("Saved")).toBeInTheDocument();
     });
 
     it("adopts the remote text without writing", async () => {
       await openConflict();
-      fireEvent.click(screen.getByRole("button", { name: "Use remote" }));
-      await flush();
+      const writes = database.sent("update").length;
+      await click("Use remote");
       expect(area().value).toBe("Remote edit");
-      expect(updateNote).not.toHaveBeenCalled();
+      await autosave();
+      expect(database.sent("update")).toHaveLength(writes);
       expect(screen.queryByText("Edit conflict")).not.toBeInTheDocument();
+      expect(keptText()).toEqual([]);
+    });
+
+    it("brings the local version back after a reload", async () => {
+      await openConflict();
+      cleanup();
+      resetSaves();
+      const theirs = { ...stored() } as never;
+      useAppStore.setState({ notes: [theirs], selectedNote: theirs });
+      render(<MarkdownEditor />);
+      expect(area().value).toBe("Remote edit");
+      await act(async () => { resumeKeptEdits("user-a", ROW_TABLES); });
+      expect(screen.getByText("Edit conflict")).toBeInTheDocument();
+      expect(area().value).toBe("Local edit");
+    });
+
+    it("shows the local version when the editor opens on a known conflict and mounts twice", async () => {
+      await openConflict();
+      cleanup();
+      resetSaves();
+      const theirs = { ...stored() } as never;
+      useAppStore.setState({ notes: [theirs], selectedNote: theirs });
+      await act(async () => { resumeKeptEdits("user-a", ROW_TABLES); });
+      render(<StrictMode><MarkdownEditor /></StrictMode>);
+      expect(area().value).toBe("Local edit");
+      await click("Keep mine");
+      expect(stored().markdown_body).toBe("Local edit");
     });
 
     it("preserves a newer draft when using the remote version", async () => {
       await openConflict();
-      const newer = writeNoteDraft("user-a", note.id, { title: "Title", content: "Other tab edit" });
-      fireEvent.click(screen.getByRole("button", { name: "Use remote" }));
-      await flush();
+      const newer = writeNoteDraft("user-a", note.id, { title: "Title", content: "Other tab edit", base });
+      await click("Use remote");
       expect(area().value).toBe("Remote edit");
       expect(readNoteDraft("user-a", note.id)?.token).toBe(newer);
     });
+
+    /** Leaves the copy's insert waiting for the test to answer it. */
+    const startCopy = async () => {
+      await openConflict();
+      const held = holdRequests(database, ({ kind }) => kind === "insert");
+      await click("Copy mine to a new note");
+      return held;
+    };
+    const copies = () => database.tables.notes!.filter(({ id }) => id !== note.id);
 
     it("creates one conflict copy and keeps a newer draft written while the copy was pending", async () => {
-      let release: (value: Note) => void = () => {};
-      createNote.mockImplementation(() => new Promise<Note>((resolve) => { release = resolve; }));
-      await openConflict();
-      const button = screen.getByRole("button", { name: "Copy mine to a new note" });
-      fireEvent.click(button);
-      const newer = writeNoteDraft("user-a", note.id, { title: "Title", content: "From tab B" });
-      fireEvent.click(button);
-      expect(createNote).toHaveBeenCalledTimes(1);
-      await act(async () => { release({ ...note, id: "copy", markdown_body: "Local edit" }); });
+      const held = await startCopy();
+      const newer = writeNoteDraft("user-a", note.id, { title: "Title", content: "From tab B", base });
+      await click("Copy mine to a new note");
+      expect(held).toHaveLength(1);
+      await act(async () => { held[0]!(); });
+      expect(copies()).toEqual([expect.objectContaining({ markdown_body: "Local edit", title: "Title (conflict copy)" })]);
       expect(area().value).toBe("Remote edit");
       expect(readNoteDraft("user-a", note.id)?.token).toBe(newer);
     });
 
-    const remoteChangeDuringCopy = async (typed?: string) => {
-      let release: (value: Note) => void = () => {};
-      createNote.mockImplementation(() => new Promise<Note>((resolve) => { release = resolve; }));
-      await openConflict();
-      fireEvent.click(screen.getByRole("button", { name: "Copy mine to a new note" }));
-      if (typed) type(typed);
-      const latest = { ...note, title: "New remote title", markdown_body: "New remote body", updated_at: "2026-01-02T00:00:00.000Z" };
-      act(() => { useAppStore.getState().setNotes([latest]); });
-      await act(async () => { release({ ...note, id: "copy", markdown_body: "Local edit" }); });
-      expect(createNote).toHaveBeenCalledTimes(1);
-      expect(useAppStore.getState().notes).toEqual([latest]);
+    const remoteChange = () => {
+      const latest = database.edit("notes", note.id, { title: "New remote title", markdown_body: "New remote body" });
+      act(() => { useAppStore.getState().setNotes([latest as never]); });
       return latest;
     };
 
     it("adopts remote changes received during a delayed conflict copy", async () => {
-      const latest = await remoteChangeDuringCopy();
+      const held = await startCopy();
+      const latest = remoteChange();
+      await act(async () => { held[0]!(); });
       expect(area().value).toBe("New remote body");
       expect(useAppStore.getState().selectedNote).toEqual(latest);
       expect(screen.queryByText("Edit conflict")).not.toBeInTheDocument();
-      expect(updateNote).not.toHaveBeenCalled();
+      expect(stored()).toEqual(latest);
     });
 
-    it("keeps new local typing and the conflict when remote changes arrive during a delayed copy", async () => {
-      await remoteChangeDuringCopy("More local text while copying");
+    it("keeps new local typing and asks again when remote changes arrive during a delayed copy", async () => {
+      const held = await startCopy();
+      type("More local text while copying");
+      const latest = remoteChange();
+      await act(async () => { held[0]!(); });
+      await autosave();
       expect(area().value).toBe("More local text while copying");
       expect(screen.getByText("Edit conflict")).toBeInTheDocument();
-      await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
-      expect(updateNote).not.toHaveBeenCalled();
-    });
-
-    it("copies the local draft into a separate note", async () => {
-      createNote.mockResolvedValue({ ...note, id: "copy" });
-      await openConflict();
-      fireEvent.click(screen.getByRole("button", { name: "Copy mine to a new note" }));
-      await flush();
-      expect(createNote).toHaveBeenCalledWith(expect.objectContaining({ markdown_body: "Local edit" }));
-      expect(area().value).toBe("Remote edit");
+      expect(stored()).toEqual(latest);
     });
   });
 });

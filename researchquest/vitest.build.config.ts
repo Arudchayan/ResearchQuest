@@ -6,6 +6,5 @@ export default defineConfig({
     environment: "node",
     include: ["src/test/viteProductionBuild.test.ts"],
     pool: "forks",
-    maxWorkers: 2,
   },
 });

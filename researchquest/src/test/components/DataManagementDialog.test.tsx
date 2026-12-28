@@ -652,6 +652,17 @@ describe("DataManagementDialog", () => {
     parse.mockRestore();
   });
 
+  it("says that another account's backup is added as copies, and looks for matches under their new IDs", async () => {
+    mockUpsert.mockImplementation(async (rows: unknown[]) => ({ error: null, count: rows.length }));
+    const user = await uploadBackup({ notes: [{ id: "existing-note", user_id: "someone-else", markdown_body: "Body" }] });
+    expect(await screen.findByText(/This backup is from another account/)).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: "Import 1 new record" }));
+    expect(await screen.findByText("Import complete")).toBeVisible();
+    const [checked, written] = [mockCount.mock.calls[0]![1], mockUpsert.mock.calls[0]![0].map(({ id }: { id: string }) => id)];
+    expect(checked).toEqual(written);
+    expect(checked).not.toContain("existing-note");
+  });
+
   it("shows current and backup values of a differing record and writes nothing for it", async () => {
     mockUpsert.mockImplementation(async (rows: unknown[]) => ({ error: null, count: rows.length }));
     const user = await uploadBackup({ notes: [{ id: "existing-note", title: "Backup title", markdown_body: "same" }, { id: "new-note" }] });

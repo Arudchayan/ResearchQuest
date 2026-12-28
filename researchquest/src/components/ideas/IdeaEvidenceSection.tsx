@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { FileText, BookOpen, Link2Off, X, Pencil } from "lucide-react";
 import { useAppStore } from "../../store/appStore";
+import { useUnsavedForm } from "../../lib/unsavedText";
 import { pathForView } from "../../lib/softNavigation";
 import type {
   Idea,
@@ -253,6 +254,10 @@ export function IdeaEvidenceSection({ idea, onUpdate }: Props) {
     };
     if (await save({ annotate: ref.id, annotation })) setEditingId(null);
   };
+
+  const edited = refs.find(({ id }) => id === editingId);
+  useUnsavedForm(edited && rationaleDraft.trim() !== (edited.annotation.rationale ?? "")
+    ? { label: "evidence rationale", save: () => saveAnnotation(edited) } : null);
 
   return (
     <section aria-labelledby={`idea-evidence-${idea.id}`} className="space-y-3">

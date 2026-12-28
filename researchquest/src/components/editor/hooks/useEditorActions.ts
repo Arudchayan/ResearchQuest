@@ -1,10 +1,7 @@
 import { useCallback } from "react";
-import type { RefObject } from "react";
 import { toast } from "sonner";
 import { downloadFile } from "../../../utils/export";
-import type { Note } from "../../../types/database";
-import type { SaveState } from "./useMarkdownEditor";
-import { useNoteSave } from "./useNoteSave";
+import { useNoteSave, type NoteSaveOptions } from "./useNoteSave";
 import { renderNoteHtml } from "../sub-components/renderNoteHtml";
 
 /** Static print page: no note text is ever concatenated into it, and no script (CSP). */
@@ -29,21 +26,8 @@ const PRINT_SHELL = `<!DOCTYPE html>
   </body>
 </html>`;
 
-interface EditorActionOptions {
-  readonly content: string;
-  readonly title: string;
-  readonly selectedNote: Note | null;
-  readonly userId: string | undefined;
-  readonly draftToken?: RefObject<string | null>;
-  readonly updateNote: (noteId: string, updates: Partial<Note>) => Promise<boolean>;
-  readonly pendingClips: RefObject<Array<{ noteId: string; paperId: string; clip: string }>>;
-  readonly setSaveState: (saveState: SaveState) => void;
-  readonly setContent: (content: string) => void;
-  readonly setTitle: (title: string) => void;
-  readonly createNote: (input: Partial<Note>) => Promise<Note | null>;
-}
-
-export function useEditorActions({ content, title, selectedNote, userId, draftToken, updateNote, setSaveState, pendingClips, setContent, setTitle, createNote }: EditorActionOptions) {
+export function useEditorActions(options: NoteSaveOptions) {
+  const { content, title } = options;
   const handleCopyMarkdown = useCallback(() => {
     if (!content) return;
     navigator.clipboard.writeText(content).then(() => {
@@ -115,7 +99,7 @@ export function useEditorActions({ content, title, selectedNote, userId, draftTo
     doc.close();
   }, [content, title, handleExport]);
 
-  const { saveNote, conflict, resolveConflict } = useNoteSave({ content, title, selectedNote, userId, draftToken, updateNote, setSaveState, pendingClips, setContent, setTitle, createNote });
+  const { saveNote, conflict, resolveConflict } = useNoteSave(options);
 
   return {
     handleCopyMarkdown,
