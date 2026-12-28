@@ -336,7 +336,7 @@ export function TopicsView() {
   const topicPanes = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:flex-row">
       <div
-        className={`flex min-h-0 w-full flex-1 shrink-0 flex-col border-b border-border-subtle bg-bg-surface md:h-full md:w-80 md:flex-none md:border-b-0 md:border-r ${
+        className={`flex min-h-0 w-full flex-1 shrink-0 flex-col border-b border-border-subtle bg-bg-surface md:h-full md:w-80 md:max-w-2/5 md:flex-none md:border-b-0 md:border-r ${
           selectedTopic ? "hidden md:flex" : "flex"
         }`}
       >

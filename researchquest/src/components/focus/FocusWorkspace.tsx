@@ -1156,14 +1156,14 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                 )}
 
                 <form
-                  className="flex w-full flex-col gap-3 rounded-control border border-border-moderate bg-bg-elevated p-4 sm:flex-row sm:items-end"
+                  className="flex w-full flex-col gap-3 rounded-control border border-border-moderate bg-bg-elevated p-4 sm:flex-row sm:flex-wrap sm:items-end"
                   onSubmit={(event) => {
                     event.preventDefault();
                     applyCustomDuration();
                   }}
                   aria-labelledby="custom-duration-label"
                 >
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 basis-40">
                     <label
                       id="custom-duration-label"
                       htmlFor="custom-duration-input"

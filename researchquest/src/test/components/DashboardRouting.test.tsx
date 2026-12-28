@@ -379,8 +379,8 @@ describe("Dashboard navigation", () => {
 
   it("navigates to /papers from the reading list action", () => {
     render(<Dashboard />);
-    // The papers section has a "View Library" button
-    fireEvent.click(screen.getByRole("button", { name: /view library/i }));
+    // The papers section has a "View papers" button
+    fireEvent.click(screen.getByRole("button", { name: /view papers/i }));
     expect(window.location.pathname).toBe("/papers");
     expect(useAppStore.getState().currentView).toBe("papers");
   });

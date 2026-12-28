@@ -29,11 +29,10 @@ const VIEWS = {
 type View = keyof typeof VIEWS;
 
 /**
- * Views that do not use the shared header, toolbar and rows yet. Only the page
- * width is checked for these. Migrate the view, then delete its name: this list
- * may only get shorter.
+ * Views still being rebuilt. Only the page width is checked for these. Finish the
+ * view, then delete its name: this list may only get shorter.
  */
-const PENDING: readonly View[] = ["today", "tasks", "focus", "notes", "note", "ideas", "idea", "topics", "topic", "feeds", "insights"];
+const PENDING: readonly View[] = ["notes", "note", "ideas", "idea"];
 
 const height = (width: number) => (width < 768 ? 844 : 800);
 
@@ -200,11 +199,12 @@ for (const width of WIDTHS) {
   test(`menus, sheets and dialogs stay in the window at ${width}px`, async ({ page, context }) => {
     await enableDemoMode(context);
     await page.setViewportSize({ width, height: height(width) });
-    for (const [view, path] of [["tasks", "/tasks"], ["papers", "/papers"], ["notes", "/notes"], ["ideas", "/ideas"], ["topics", "/topics"], ["feeds", "/feeds"]] as const) {
+    for (const [view, path] of [["tasks", "/tasks"], ["papers", "/papers"], ["notes", "/notes"], ["ideas", "/ideas"], ["topics", "/topics"]] as const) {
       if (PENDING.includes(view)) continue;
       await gotoDemoView(page, path);
       const header = page.getByRole("banner").or(page.locator("#main-content header")).last();
-      await header.getByRole("button", { name: "More", exact: true }).click();
+      // "More", or "Export" where that is all the menu holds.
+      await header.locator("button[aria-haspopup=menu]").last().click();
       const menu = page.getByRole("menu").first();
       await expect(menu).toBeInViewport({ ratio: 0.99 });
       const submenus = menu.locator("[role=menuitem][aria-haspopup=menu]");

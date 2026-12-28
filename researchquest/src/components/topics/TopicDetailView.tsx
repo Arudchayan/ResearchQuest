@@ -447,7 +447,7 @@ export function TopicDetailView({
                 className="w-full rounded-control border border-border-subtle bg-bg-surface px-3 py-2 text-subtitle font-semibold text-text-primary focus:outline-hidden focus:ring-2 focus:ring-focus"
               />
             ) : (
-              <h2 className="text-record font-semibold text-text-primary">
+              <h2 data-view-heading tabIndex={-1} className="text-record font-semibold text-text-primary outline-none wrap-anywhere">
                 {topic.name}
               </h2>
             )}

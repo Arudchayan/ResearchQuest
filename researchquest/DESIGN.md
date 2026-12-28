@@ -122,7 +122,7 @@ Do name items with a verb and a noun: "Select papers". One submenu level at most
 - **Toasts.** One per action, from the hook that did the work. A follow-up updates it through the same `id` (`createdToastId`). None for something the screen already shows, such as a status you just chose.
 - **Loading** shows `RowListSkeleton`; keep old rows on screen while refreshing. **Failure** shows `<SyncErrorNotice error={…}>` above the rows with a way to try again. Don't show "last checked" when all is well (the notice's `resource` prop does; the last view to migrate deletes it).
 - **The address follows the record.** `const { open, close } = useRecordRoute("papers", selected, select)`: opening pushes, Back returns to the list, a reload opens the record, and a deleted record leaves no dead link. Never only set state. Navigation is an `<a href>`, so it opens in a new tab.
-- **Unsaved text.** A form calls `const release = useUnsavedForm(dirty ? { label, save } : null)`. Row changes, navigation, Back, Close, Escape and sign-out then ask by themselves. Call `release()` when you close it after saving; use `askBeforeLeaving(leave)` for another way out. A field that saves by itself says `autosaves: true` and is saved instead of asked about.
+- **Unsaved text.** A form calls `const release = useUnsavedForm(dirty ? { label, save } : null)`. Row changes, navigation, Back, Close, Escape and sign-out then ask by themselves. A form counts as saved once it closes or is empty, so what fails stays open with its message. Call `release()` when you close it after saving; use `askBeforeLeaving(leave)` for another way out. A field that saves by itself says `autosaves: true` and is saved instead of asked about.
 - **Lazy parts.** Views load through `src/lib/viewChunks.ts`, and extras the page can do without through `lazyOptional`, which never takes the workspace down. Never import a view, the editor or `lib/demoSupabase` from the shell.
 
 ## Accessibility
@@ -140,8 +140,8 @@ Short, plain, sentence case. No exclamation marks, emoji, hype or "successfully"
 
 ## What is not rebuilt
 
-Papers, Notes and Ideas are built from the primitives above. Today, Tasks, Focus, Topics, Feeds and Insights have the shell, header, tokens and buttons, but still their own cards and toolbars. When you rebuild one:
+Papers, Notes and Ideas are built from the primitives above. Notes and Ideas leave `scripts/design-tokens.pending.txt` and the guard's `PENDING` list as they land. Today, Tasks, Focus, Topics, Feeds and Insights have the shell, header, tokens and buttons, but still their own cards and toolbars. When you rebuild one:
 
 1. Replace controls with Toolbar, cards with RowList, the detail pane with Inspector, and delete what you replaced. The last user of `PageHeader`, `ui/Skeleton.tsx` or `resource` on SyncErrorNotice deletes that too.
-2. Remove your files from `scripts/design-tokens.pending.txt` and your view from `PENDING` in `e2e/layout-guard.spec.ts`. Both lists only shrink.
+2. They already pass `e2e/layout-guard.spec.ts` at every width, in both themes and with enlarged text; keep them passing.
 3. In specs, find an open record with `inspector(page)` from `e2e/inspector.ts`, and header actions with `chooseMore(page, "Export", "CSV (.csv)")`.

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session, User } from "@supabase/supabase-js";
 import App from "../../App";
 import { useAppStore } from "../../store/appStore";
@@ -85,6 +85,8 @@ const storedProfileId = () =>
 describe("account bootstrap and auth events", () => {
   let baseFrom: ReturnType<typeof mockSupabaseClient.from.getMockImplementation>;
 
+  // The workspace is a chunk of its own; the first test should not pay for loading it.
+  beforeAll(async () => { await import("../../Workspace"); }, 30_000);
   beforeEach(() => {
     vi.clearAllMocks();
     baseFrom = mockSupabaseClient.from.getMockImplementation();
