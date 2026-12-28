@@ -107,6 +107,29 @@ describe.each([["with Web Locks", true], ["without Web Locks", false]])("an edit
     expect(stored().title).toBe("Newer");
     expect(kept()).toEqual([]);
   });
+
+  it("sends that version too when another record is edited meanwhile", async () => {
+    const first = await openTab();
+    await first.edit({ title: "Older" });
+    const [name] = kept();
+    const second = await openTab();
+    const held = holdRequests(database, ({ kind }) => kind === "update");
+    const sending = first.retrySaves();
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    await second.edit({ title: "Newer" });
+    tellOtherTabs(name!, localStorage.getItem(name!));
+    // The news of an edit to another record makes this tab read all of them.
+    const other = { key: "other", userId: "u", table: "notes", id: "s", changes: { title: "S" }, known: [], at: "2026-12-02T00:00:00.000Z" };
+    localStorage.setItem("rq:unsaved-edit:u:other", JSON.stringify(other));
+    tellOtherTabs("rq:unsaved-edit:u:other", JSON.stringify(other));
+    // The tab that made the edit is gone, so only this one can send it.
+    second.resetSaves();
+    database.intercept = undefined;
+    held[0]!();
+    await sending;
+    await first.retrySaves();
+    expect(stored().title).toBe("Newer");
+  });
 });
 
 describe("an edit another tab is done with", () => {
@@ -221,4 +244,40 @@ it("does not leave an older version for another tab when storage is full", async
   database.intercept = undefined;
   await tab.retrySaves();
   expect(stored().title).toBe("Newer");
+});
+
+it("sends nothing for an account that was left while another tab held the record", async () => {
+  const tab = await openTab();
+  await tab.edit({ title: "Mine" });
+  database.intercept = undefined;
+  const before = database.sent("update").length + database.sent("select").length;
+  let release = () => {};
+  void navigator.locks.request("rq:save:notes:r", () => new Promise<void>((resolve) => { release = resolve; }));
+  const sending = tab.retrySaves();
+  await settle();
+  tab.resetSaves();
+  const left = kept().map((key) => localStorage.getItem(key));
+  release();
+  await sending;
+  await settle();
+  expect(database.sent("update").length + database.sent("select").length).toBe(before);
+  expect(kept().map((key) => localStorage.getItem(key))).toEqual(left);
+  expect(left).toHaveLength(1);
+});
+
+it("keeps an open question's text on this device while a later edit is checked against an old copy", async () => {
+  const tab = await openTab();
+  database.edit("notes", "r", { title: "Theirs" });
+  database.intercept = undefined;
+  await tab.edit({ title: "Mine" });
+  expect(tab.unsettledClashes()).toHaveLength(1);
+  const [question] = kept();
+  database.edit("notes", "r", { title: "Newest" });
+  tab.resendEdits({ name: "notes", label: "note", read: () => tab.shown(), show: () => undefined }, [{
+    key: "later", userId: "u", table: "notes", id: "r", changes: { title: "Later" }, known: [{ title: "Newest" }], at: ROW.updated_at,
+  }]);
+  await settle();
+  expect(stored().title).toBe("Later");
+  expect(tab.unsettledClashes()).toHaveLength(1);
+  expect(kept()).toEqual([question]);
 });
