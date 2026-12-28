@@ -4,12 +4,15 @@ import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EvidenceForm } from "../../../components/evidence/EvidenceForm";
+import { IdeaDraftDialog } from "../../../components/ideas/IdeaDraftDialog";
 import { EvidenceUses } from "../../../components/evidence/EvidenceUses";
 import type { EvidenceRequest } from "../../../components/evidence/evidenceEntry";
-import { forgetAccount } from "../../../lib/accountState";
+import { forgetAccount, leaveAccount } from "../../../lib/accountState";
 import { buildDemoTables, DEMO_USER_ID } from "../../../lib/demoData";
-import { resetDemoTablesToSeed } from "../../../lib/demoSupabase";
+import { demoSupabase, resetDemoTablesToSeed } from "../../../lib/demoSupabase";
 import { leaveQuestion, answerLeaving } from "../../../lib/unsavedText";
+import { openClash } from "../../../lib/rowSaves";
+import { storedKeys } from "../../../utils/storageKeys";
 import { useAppStore } from "../../../store/appStore";
 import type { Idea, Note, Paper } from "../../../types/database";
 
@@ -33,8 +36,26 @@ function open(request: EvidenceRequest) {
   return { onClose, user: userEvent.setup(), form: screen.getByRole("dialog") };
 }
 
+type Rpc = typeof demoSupabase.rpc;
+/** The next save goes through `change` on its way to the database. */
+const nextSave = (change: (send: () => ReturnType<Rpc>, args: Record<string, unknown>) => unknown) => {
+  const { rpc } = demoSupabase;
+  vi.spyOn(demoSupabase, "rpc").mockImplementationOnce(((name: string, args: Record<string, unknown>) =>
+    change(() => rpc.call(demoSupabase, name as never, args as never) as never, args)) as never);
+};
+const reason = (form: HTMLElement) => within(form).getByRole("textbox", { name: "Reason" });
+const judgedElsewhere = (title: string, rationale: string) => act(() => {
+  useAppStore.setState({
+    ideas: useAppStore.getState().ideas.map((idea) => (idea.title === title
+      ? { ...idea, evidence_annotations: { ...idea.evidence_annotations, "paper-0009": { stance: "supports" as const, rationale } } }
+      : idea)),
+  });
+});
+
 beforeEach(() => {
+  vi.restoreAllMocks();
   vi.clearAllMocks();
+  localStorage.clear();
   forgetAccount();
   resetDemoTablesToSeed();
   const { ideas, papers, notes } = buildDemoTables();
@@ -141,6 +162,131 @@ describe("the evidence form", () => {
     expect(leaveQuestion()).not.toBeNull();
     act(() => answerLeaving(true));
     expect(first.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("holds still while it saves, and gives the field back when that fails", async () => {
+    const { user, form, onClose } = open({ source: paper });
+    await user.type(within(form).getByRole("combobox", { name: "Idea" }), "Held");
+    await user.click(within(form).getByRole("option", { name: "New idea: “Held”" }));
+    await user.type(reason(form), "Because");
+    let answer: ((reply: unknown) => void) | undefined;
+    nextSave(() => new Promise((resolve) => { answer = resolve; }));
+    act(() => reason(form).closest("form")!.requestSubmit());
+    await waitFor(() => expect(reason(form)).toBeDisabled());
+    await waitFor(() => expect(answer).toBeDefined());
+    await act(async () => answer!({ data: null, error: { message: "rejected", code: "23514" }, status: 400 }));
+    await waitFor(() => expect(reason(form)).toBeEnabled());
+    expect(reason(form)).toHaveFocus();
+    expect(reason(form)).toHaveValue("Because");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("stays open when a new idea was stored without its evidence, and the next save adds it to that idea", async () => {
+    const { user, form, onClose } = open({ source: paper, quote: "A passage.", place: "p. 3" });
+    await user.type(within(form).getByRole("combobox", { name: "Idea" }), "Stored bare");
+    await user.click(within(form).getByRole("option", { name: "New idea: “Stored bare”" }));
+    await user.type(reason(form), "Why");
+    // As when the paper was deleted on another device a moment ago.
+    nextSave((send, args) => {
+      Object.assign(args, { p_linked_paper_ids: [], p_details: { ...(args["p_details"] as object), evidence_annotations: {} } });
+      return send();
+    });
+    await user.click(within(form).getByRole("button", { name: "Add evidence" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("not all of the evidence was stored"), expect.anything()));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalledWith(expect.stringContaining("Used as evidence"), expect.anything());
+    expect(reason(form)).toHaveValue("Why");
+
+    await user.click(within(form).getByRole("button", { name: "Add evidence" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(useAppStore.getState().ideas.filter(({ title }) => title === "Stored bare")).toHaveLength(1);
+    expect(ideaCalled("Stored bare")!.evidence_annotations).toEqual({ "paper-0009": { rationale: "Why", quote: "A passage.", locator: "p. 3" } });
+  });
+
+  it("does not replace a reason that was changed elsewhere while another was typed over it", async () => {
+    const id = ideaCalled(CITATIONS)!.id;
+    const { user, form } = open({ source: paper, ideaId: id });
+    await user.type(reason(form), " And mine.");
+    await demoSupabase.from("ideas").update({ evidence_annotations: { "paper-0009": { stance: "supports", rationale: "Theirs." } } }).eq("id", id);
+    judgedElsewhere(CITATIONS, "Theirs.");
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(openClash("ideas", id)).toBeDefined());
+    const { data } = await demoSupabase.from("ideas").select("*").eq("id", id).maybeSingle();
+    expect((data as unknown as Idea).evidence_annotations).toMatchObject({ "paper-0009": { rationale: "Theirs." } });
+  });
+
+  it("adds what was typed to what the idea chosen next records already", async () => {
+    const { user, form } = open({ source: paper });
+    await user.click(within(form).getByRole("option", { name: new RegExp(PASSAGES) }));
+    await user.type(reason(form), "Typed first.");
+    judgedElsewhere(CITATIONS, "Recorded.");
+    await user.click(within(form).getByRole("button", { name: "Change idea" }));
+    await user.click(within(form).getByRole("option", { name: new RegExp(CITATIONS) }));
+    expect(reason(form)).toHaveValue("Recorded.\n\nTyped first.");
+  });
+
+  it("keeps the fields, and asks for another idea, when the idea is deleted elsewhere", async () => {
+    const { user, form } = open({ source: paper, ideaId: ideaCalled(PASSAGES)!.id });
+    await user.type(reason(form), "Because");
+    act(() => useAppStore.setState({ ideas: useAppStore.getState().ideas.filter(({ title }) => title !== PASSAGES) }));
+    expect(reason(form)).toHaveValue("Because");
+    await user.click(within(form).getByRole("option", { name: new RegExp(CITATIONS) }));
+    expect((reason(form) as HTMLTextAreaElement).value).toMatch(/Because$/);
+  });
+
+  it("has the text again after a session that ended by itself, in the form it was typed in", async () => {
+    const id = ideaCalled(PASSAGES)!.id;
+    const first = open({ source: paper, ideaId: id });
+    await first.user.type(reason(first.form), "Because");
+    await first.user.click(within(first.form).getByRole("radio", { name: "Challenges" }));
+    act(() => leaveAccount());
+    cleanup();
+
+    const other = open({ source: { kind: "paper", id: "paper-0010" }, ideaId: id });
+    expect(reason(other.form)).toHaveValue("");
+    cleanup();
+
+    const { form } = open({ source: paper, ideaId: id });
+    expect(reason(form)).toHaveValue("Because");
+    expect(within(form).getByRole("radio", { name: "Challenges" })).toBeChecked();
+    expect(storedKeys("rq:new-entry")).toEqual([]);
+  });
+});
+
+describe("sources outside the loaded part of the library", () => {
+  const unload = () => act(() => useAppStore.setState({ papers: useAppStore.getState().papers.filter(({ id }) => id !== "paper-0009") }));
+
+  it("are read by their id, and only called missing once they were looked for", async () => {
+    unload();
+    const { form } = open({ source: paper, ideaId: ideaCalled(PASSAGES)!.id });
+    expect(form).toHaveTextContent("Paper not loaded yet");
+    expect(await within(form).findByText(/Liu 2023/)).toBeInTheDocument();
+    cleanup();
+    const gone = open({ source: { kind: "paper", id: "paper-gone" }, ideaId: ideaCalled(PASSAGES)!.id });
+    expect(await within(gone.form).findByText(/Paper not in your library/)).toBeInTheDocument();
+  });
+
+  it("are in the draft, which waits when they cannot be read", async () => {
+    unload();
+    const rows = () => useAppStore.getState().notes.length;
+    const before = rows();
+    const user = userEvent.setup();
+    const { from } = demoSupabase;
+    const offline = vi.spyOn(demoSupabase, "from").mockImplementation(((table: string) => {
+      if (table === "papers") throw new Error("Failed to fetch");
+      return from.call(demoSupabase, table as never);
+    }) as never);
+    render(<IdeaDraftDialog idea={ideaCalled(CITATIONS)!} onClose={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Create note" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("couldn’t be loaded")));
+    expect(rows()).toBe(before);
+
+    offline.mockRestore();
+    await user.click(screen.getByRole("button", { name: "Create note" }));
+    await waitFor(() => expect(rows()).toBe(before + 1));
+    const draft = useAppStore.getState().notes.find(({ tags }) => tags?.includes("draft"))!;
+    expect(draft.markdown_body).toContain("Liu");
+    expect(draft.markdown_body).not.toContain("not found in your library");
   });
 });
 

@@ -498,7 +498,7 @@ export function ConnectedWork({ state, recordedCounts, references, loading, onRe
 
   return (
     <div className="bg-bg-surface border border-border-subtle rounded-control">
-      <div className="px-6 py-4 border-b border-border-subtle space-y-3">
+      <div className="gutter py-4 border-b border-border-subtle space-y-3">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-lg font-semibold text-text-primary">Connected work</h3>

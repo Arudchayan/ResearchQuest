@@ -125,8 +125,22 @@ test.describe("mobile navigation", () => {
         for (const [index, path] of paths.entries()) {
           await open.tap();
           const link = links.nth(index);
-          if (method === "keyboard") await link.press("Enter");
-          else await link.tap();
+          if (method === "keyboard") {
+            await expect(links.first()).toBeVisible();
+            // In the order they are shown, each in view when its turn comes.
+            await sheet.getByRole("button", { name: "Close" }).or(sheet).first().focus();
+            for (let tabs = 0; tabs < 12 && !(await link.evaluate((node) => node === document.activeElement)); tabs += 1) {
+              await page.keyboard.press("Tab");
+              const at = await links.evaluateAll((nodes) => nodes.indexOf(document.activeElement as never));
+              expect(at).toBeLessThanOrEqual(index);
+            }
+            await expect(link).toBeFocused();
+            expect(await link.evaluate((node) => {
+              const { x, y, width: wide, height: high } = node.getBoundingClientRect();
+              return node.contains(document.elementFromPoint(x + wide / 2, y + high / 2));
+            })).toBe(true);
+            await page.keyboard.press("Enter");
+          } else await link.tap();
           await expect(sheet).toBeHidden();
           await expect(page).toHaveURL((url) => url.pathname === path);
         }

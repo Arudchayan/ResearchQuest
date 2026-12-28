@@ -2,7 +2,8 @@ import { useRef } from "react";
 import type { ReactNode, FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogActions, DialogContent } from "@/components/ui/Dialog";
+import { Dialog, DialogActions, DialogClose, DialogContent } from "@/components/ui/Dialog";
+import { Fields } from "@/components/ui/Field";
 
 export interface FormDialogProps {
   isOpen: boolean;
@@ -64,11 +65,11 @@ export function FormDialog({
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <form onSubmit={onSubmit}>
-          <div className="space-y-4">{children}</div>
+          <Fields saving={isLoading} className="space-y-4">{children}</Fields>
           <DialogActions>
-            <Button type="button" variant="outline" onClick={onClose} disabled={isLoading}>
-              {cancelText}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={isLoading}>{cancelText}</Button>
+            </DialogClose>
             <Button type="submit" disabled={isSubmitDisabled || isLoading} aria-live="polite" aria-atomic="true">
               {isLoading ? "Working\u2026" : submitText}
             </Button>

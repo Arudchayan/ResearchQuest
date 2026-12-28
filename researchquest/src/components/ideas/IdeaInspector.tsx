@@ -17,7 +17,7 @@ import { TopicReturn } from "../topics/TopicReturn";
 import { TopicSelector } from "../topics/TopicSelector";
 import { Button } from "../ui/button";
 import { Select } from "../ui/input";
-import { MenuItem, MenuSeparator, MenuSub, MoreMenu } from "../ui/Menu";
+import { MenuItem, MenuSeparator, MenuSub, RecordMenu } from "../ui/Menu";
 import { Section } from "../ui/Section";
 import { Inspector, MetaList } from "../ui/SplitView";
 import { EvidenceLedger } from "./EvidenceLedger";
@@ -51,7 +51,7 @@ function IdeaFacts({ idea, onUpdate, onMove, offline }: {
       items={[
         ["Stage", (
           <div className="-mt-1 mb-1">
-            <Select aria-label="Stage" value={idea.stage} onChange={(event) => onMove(event.target.value as IdeaStage)} className="w-40">
+            <Select aria-label="Stage" value={idea.stage} onChange={(event) => onMove(event.target.value as IdeaStage)} className="w-40 max-w-full">
               <StageOptions />
             </Select>
           </div>
@@ -92,7 +92,7 @@ function IdeaActions({ idea, onUpdate, onDraft, onEdit, editRef, onResearch, onD
         <span>Draft<span className="max-[22rem]:hidden"> from evidence</span></span>
       </Button>
       <Button ref={editRef} type="button" variant="ghost" aria-label="Edit idea" onClick={onEdit}>Edit</Button>
-      <MoreMenu>
+      <RecordMenu record={idea.title}>
         <MenuItem onSelect={onResearch}>Deep research</MenuItem>
         <MenuItem disabled={promotion.pendingIdeaId !== null} onSelect={() => void promotion.promote(idea)}>
           {promotion.byIdea.has(idea.id) ? "Open task" : "Make a task"}
@@ -107,7 +107,7 @@ function IdeaActions({ idea, onUpdate, onDraft, onEdit, editRef, onResearch, onD
           {archived ? "Restore from archive" : "Archive idea"}
         </MenuItem>
         <MenuItem destructive onSelect={() => void onDelete(idea)}>Delete idea</MenuItem>
-      </MoreMenu>
+      </RecordMenu>
     </>
   );
 }

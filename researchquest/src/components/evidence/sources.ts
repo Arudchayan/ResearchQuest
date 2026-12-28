@@ -6,6 +6,7 @@ import type { Note, Paper, SourceKind } from "../../types/database";
 import { displayAuthors } from "../../utils/authorName";
 import { citationKey } from "../../utils/citationKey";
 import { displayNoteTitle } from "../../utils/text";
+import { useLinkedRows } from "./linkedSources";
 
 export interface SourceRef {
   kind: SourceKind;
@@ -36,19 +37,20 @@ const noteSource = (note: Note): Source => {
   return { kind: "note", id: note.id, cite: "Note", title, href: pathForView("notes", note.id), text: title, updated: note.updated_at };
 };
 
-/** Finds the paper or note behind a piece of evidence; null when it is deleted or not loaded. */
+/** Finds the paper or note behind a piece of evidence; null when it is deleted or not read yet. */
 export function useSourceLookup(): (ref: SourceRef) => Source | null {
   const papers = useAppStore((state) => state.papers);
   const notes = useAppStore((state) => state.notes);
+  const linked = useLinkedRows();
   return useMemo(() => {
     const paperOf = new Map(papers.map((paper) => [paper.id, paper]));
     const noteOf = new Map(notes.map((note) => [note.id, note]));
     return ({ kind, id }) => {
-      const paper = kind === "paper" && paperOf.get(id);
-      const note = kind === "note" && noteOf.get(id);
+      const paper = kind === "paper" && (paperOf.get(id) ?? linked.papers[id]);
+      const note = kind === "note" && (noteOf.get(id) ?? linked.notes[id]);
       return paper ? paperSource(paper) : note ? noteSource(note) : null;
     };
-  }, [papers, notes]);
+  }, [papers, notes, linked]);
 }
 
 /** Everything that can be used as evidence, last changed first. */
@@ -62,5 +64,6 @@ export function useAllSources(): Source[] {
   );
 }
 
-/** What to call a source that cannot be found. */
-export const missingSource = (kind: SourceKind) => `${kind === "paper" ? "Paper" : "Note"} not in your library`;
+/** What to call a source that `useSourceLookup` did not find. */
+export const missingSource = ({ kind, id }: SourceRef) =>
+  `${kind === "paper" ? "Paper" : "Note"} ${useLinkedRows.getState()[`${kind}s`][id] === null ? "not in your library" : "not loaded yet"}`;

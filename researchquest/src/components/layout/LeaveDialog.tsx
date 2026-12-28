@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
 import { answerLeaving, leaveQuestion, saveBeforeLeaving, subscribeLeaving } from "../../lib/unsavedText";
 import { Button } from "../ui/button";
@@ -8,6 +8,7 @@ import { Dialog, DialogActions, DialogContent } from "../ui/Dialog";
 export function LeaveDialog() {
   const question = useSyncExternalStore(subscribeLeaving, leaveQuestion);
   const [saving, setSaving] = useState(false);
+  const saveButton = useRef<HTMLButtonElement>(null);
   if (!question) return null;
 
   const save = async () => {
@@ -24,13 +25,15 @@ export function LeaveDialog() {
         role="alertdialog"
         stacked
         busy={saving}
+        // Not autoFocus: that comes before the dialog has noted where focus was.
+        onOpenAutoFocus={(event) => { event.preventDefault(); saveButton.current?.focus(); }}
         title="Save your changes?"
         description={`Not saved yet: ${question.forms.map(({ label }) => label).join(", ")}.`}
       >
         <DialogActions>
           <Button type="button" variant="ghost" disabled={saving} className="-ml-3 mr-auto" onClick={() => answerLeaving(true)}>Discard</Button>
           <Button type="button" variant="outline" disabled={saving} onClick={() => answerLeaving(false)}>Keep editing</Button>
-          <Button type="button" autoFocus disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</Button>
+          <Button ref={saveButton} type="button" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</Button>
         </DialogActions>
       </DialogContent>
     </Dialog>

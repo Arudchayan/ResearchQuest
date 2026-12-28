@@ -23,7 +23,8 @@ export async function openIdea(page: Page, title: string): Promise<Locator> {
 
 /** Picks from the "…" menu of an idea's row: `rowMenu(page, title, "Move to", "Seed")`. */
 export async function rowMenu(page: Page, title: string, ...items: string[]) {
-  await page.getByRole("button", { name: `More actions: ${title}`, exact: true }).click();
+  // An open idea has the same menu; the list comes first.
+  await page.getByRole("button", { name: `More actions: ${title}`, exact: true }).first().click();
   for (const name of items) await page.getByRole("menuitem", { name, exact: true }).or(page.getByRole("menuitemradio", { name, exact: true })).click();
 }
 

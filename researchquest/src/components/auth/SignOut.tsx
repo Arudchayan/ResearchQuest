@@ -1,15 +1,22 @@
 import { useEffect, useRef, useState } from "react";
+import { useIdeas } from "../../hooks/useIdeas";
 import { useNotes } from "../../hooks/useNotes";
+import { usePapers } from "../../hooks/usePapers";
 import { useTasks } from "../../hooks/useTasks";
+import { dropEntry, keptEntry } from "../../lib/keptEntry";
 import { saveForms, todayDraftKey, unsavedForms } from "../../lib/unsavedText";
 import { isHeldBack, resumeKeptEdits, retrySaves, saveRow, unsettledCount } from "../../lib/rowSaves";
 import { IDEAS, NOTES, PAPERS, ROW_TABLES } from "../../lib/rowTables";
 import { signOutOfWorkspace } from "../../lib/signOut";
 import { clearComposeDraft, clearNoteDraft, readComposeDraft, readNoteDrafts } from "../../utils/noteDraft";
 import { persistedNoteTitle } from "../../utils/text";
+import type { Idea } from "../../types/database";
+import { EMPTY_PAPER, manualPaper } from "../entities/AddPaperTabs/manualPaper";
+import { baseOf, EMPTY_EVIDENCE } from "../evidence/keptEvidence";
 import { dropPaperEdit, keptPaperEdits, paperUpdates } from "../papers/paperEdit";
-import { dropIdeaEdit, ideaColumns, keptIdeaEdits } from "../ideas/ideaEdit";
+import { dropIdeaEdit, EMPTY_IDEA, ideaColumns, keptIdeaEdits } from "../ideas/ideaEdit";
 import { loadLearningDraft, saveLearningDraft } from "../tasks/learningHandoff";
+import { useAppStore } from "../../store/appStore";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 
@@ -24,6 +31,8 @@ const named = (kind: string, title: string) => `${kind} “${title.trim() || "Un
 function useUnsaved(userId: string) {
   const { createNote } = useNotes(userId);
   const { createTask } = useTasks(userId);
+  const { createIdea, updateIdea } = useIdeas(userId);
+  const { createPaper } = usePapers(userId);
 
   return (): Unsaved[] => {
     const drafts = readNoteDrafts(userId).map(([noteId, { title, content, base, token }]) => ({
@@ -38,6 +47,9 @@ function useUnsaved(userId: string) {
       },
     }));
     const compose = readComposeDraft(userId);
+    const idea = keptEntry(userId, "idea", EMPTY_IDEA);
+    const paper = keptEntry(userId, "paper", EMPTY_PAPER);
+    const evidence = keptEntry(userId, "evidence", EMPTY_EVIDENCE);
     const today = localStorage.getItem(todayDraftKey(userId));
     const lesson = loadLearningDraft(userId);
     const waiting = unsettledCount(userId);
@@ -70,6 +82,28 @@ function useUnsaved(userId: string) {
           if (status === "saved" || isHeldBack("papers", id)) dropPaperEdit(userId, id);
         },
       })),
+      ...(idea ? [{
+        label: named("new idea", idea.title),
+        save: async () => { if (idea.title.trim() && await createIdea(idea)) dropEntry(userId, "idea"); },
+      }] : []),
+      ...(paper ? [{
+        label: named("new paper", paper.title),
+        save: async () => {
+          const { paper: entry } = manualPaper(paper);
+          if (entry && await createPaper(entry)) dropEntry(userId, "paper");
+        },
+      }] : []),
+      ...(evidence ? [{
+        label: named("evidence for", evidence.newTitle ?? useAppStore.getState().ideas.find(({ id }) => id === evidence.ideaId)?.title ?? ""),
+        save: async () => {
+          const { ideaId, newTitle, change, typedOver } = evidence;
+          if (Object.keys(change).length === 0) return;
+          const updates = { evidence_change: change } as Partial<Idea>;
+          const stored = newTitle?.trim() ? await createIdea({ title: newTitle, ...updates })
+            : ideaId && ((await updateIdea(ideaId, updates, undefined, baseOf(typedOver, ideaId))) || isHeldBack("ideas", ideaId));
+          if (stored) dropEntry(userId, "evidence");
+        },
+      }] : []),
       ...(today?.trim() ? [{
         label: named("new task", today),
         save: async () => { if (await createTask({ title: today })) localStorage.removeItem(todayDraftKey(userId)); },

@@ -144,7 +144,7 @@ function FeedListToolbar({
           variant="outline"
           onClick={onArchive}
           disabled={archiveDisabled}
-          className="text-small"
+          className="h-auto max-w-full whitespace-normal text-small"
         >
           <Archive className="h-3.5 w-3.5" aria-hidden="true" />
           {archiving ? "Archiving…" : "Archive all matching"}

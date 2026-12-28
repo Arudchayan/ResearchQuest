@@ -956,7 +956,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                   )}
 
                   <div className="mt-4 w-full space-y-2 sm:mt-6">
-                    <div className="flex items-center justify-between gap-4 text-caption text-text-secondary">
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 text-caption text-text-secondary">
                       <span>Time remaining</span>
                       <span className="tabular-nums">
                         {!subdued
@@ -1116,7 +1116,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                 )}
 
                 <div
-                  className="grid w-full gap-2 sm:grid-cols-2"
+                  className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2"
                   role="group"
                   aria-label="Session length presets"
                 >
@@ -1131,7 +1131,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                       disabled={following}
                       onClick={() => applySessionLength(preset.value)}
                       aria-pressed={chosenLength === preset.value}
-                      className="h-auto min-h-11 justify-start"
+                      className="h-auto min-h-11 flex-wrap justify-start"
                     >
                       <span className="tabular-nums">
                         {preset.minutes} min
@@ -1203,7 +1203,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center justify-between gap-3 text-small text-text-tertiary sm:justify-end">
+                  <div className="flex flex-wrap items-center justify-between gap-3 text-small text-text-tertiary sm:justify-end">
                     <span id="custom-duration-hint">
                       whole minutes, {MIN_CUSTOM_MINUTES}–{MAX_CUSTOM_MINUTES}
                     </span>
@@ -1275,7 +1275,7 @@ export function FocusWorkspace({ userId }: FocusWorkspaceProps) {
                       <Clock aria-hidden="true" /> Hide seconds
                     </Button>
 
-                    <label className="flex w-full items-center justify-center gap-2 text-small text-text-secondary">
+                    <label className="flex w-full flex-wrap items-center justify-center gap-2 text-small text-text-secondary">
                       Daily target (minutes)
                       <Input
                         type="number"

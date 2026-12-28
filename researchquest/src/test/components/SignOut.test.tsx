@@ -11,7 +11,9 @@ import RenameProject from "../../components/projects/RenameProject";
 import { ClaimEvidenceMatrix } from "../../components/topics/ClaimEvidenceMatrix";
 import { NewTopicForm } from "../../components/topics/NewTopicForm";
 import { draftOf, keepPaperEdit } from "../../components/papers/paperEdit";
+import { EMPTY_PAPER } from "../../components/entities/AddPaperTabs/manualPaper";
 import { forgetAccount } from "../../lib/accountState";
+import { keepEntry } from "../../lib/keptEntry";
 import { useUnsavedForm } from "../../lib/unsavedText";
 import { useAppStore } from "../../store/appStore";
 import type { Paper } from "../../types/database";
@@ -131,6 +133,26 @@ describe("signing out", () => {
     await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
     expect(database.row("papers", "p")!.title).toBe("New title");
     expect(storedKeys("rq:paper-edit:")).toEqual([]);
+  });
+
+  it("stores what was typed for something new when the last session ended by itself", async () => {
+    keepEntry("user-1", "idea", { title: "New idea", description: "Half", stage: "Seed" });
+    keepEntry("user-1", "paper", { ...EMPTY_PAPER, title: "New paper", authors: "Doe, Jane" });
+    keepEntry("user-1", "evidence", { typed: { rationale: "Why" }, change: { kind: "paper", use: "p", annotation: { rationale: "Why" } }, ideaId: "i", newTitle: null });
+    useAppStore.setState({ ideas: database.tables.ideas as never });
+    mockSupabaseClient.rpc.mockImplementation((async (_name: string, args: Record<string, unknown>) => {
+      const data = row("new", { title: args["p_title"], description: args["p_description"], stage: args["p_stage"] });
+      database.tables.ideas!.push(data);
+      return { data, error: null };
+    }) as never);
+    leave();
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("new idea “New idea”, new paper “New paper”, evidence for “Idea”");
+    await press("Save and sign out");
+    await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+    expect(database.tables.ideas!.map(({ title }) => title)).toEqual(["Idea", "New idea"]);
+    expect(database.tables.papers).toEqual([expect.objectContaining({ title: "New paper", authors: ["Doe, Jane"] })]);
+    expect(database.row("ideas", "i")!.evidence_annotations).toEqual({ p: { rationale: "Why" } });
+    expect(storedKeys("rq:new-entry")).toEqual([]);
   });
 
   it("does not take a form for unsaved that stored its text but has yet to close", async () => {

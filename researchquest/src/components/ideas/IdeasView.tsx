@@ -20,6 +20,7 @@ import { Button } from "../ui/button";
 import { ExportMenuItems } from "../ui/CollectionExportMenu";
 import { EmptyState } from "../ui/EmptyState";
 import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
+import { NoMatches } from "../ui/NoMatches";
 import { MenuItem, MenuSeparator, MenuSub } from "../ui/Menu";
 import { RefreshMenuItem } from "../ui/RefreshMenuItem";
 import { RouteUnavailableBanner } from "../ui/RouteUnavailable";
@@ -67,13 +68,7 @@ function IdeaToolbar({ list, inputRef }: { list: IdeaList; inputRef: Ref<HTMLInp
 
 /** What stands in for the rows when there are none to show. */
 function NoIdeas({ narrowed, onClear, onNew }: { narrowed: boolean; onClear: () => void; onNew: () => void }) {
-  return narrowed ? (
-    <EmptyState
-      title="No ideas match"
-      description="Try other words, or take a filter away."
-      action={<Button type="button" variant="outline" onClick={onClear}>Clear search and filters</Button>}
-    />
-  ) : (
+  return narrowed ? <NoMatches table="ideas" onClear={onClear} /> : (
     <EmptyState
       title="No ideas yet"
       description="An idea is a statement you want to test. Write one down, then collect the papers and notes that support or challenge it."

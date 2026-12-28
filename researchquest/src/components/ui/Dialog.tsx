@@ -130,6 +130,9 @@ export const DialogContent = React.forwardRef<
 });
 DialogContent.displayName = "DialogContent";
 
+/** Closes the dialog as Escape does, so it asks about unsaved text. */
+export const DialogClose = DialogPrimitive.Close;
+
 /** Cancel first, then the one action the dialog exists for. */
 export function DialogActions({ className, ...props }: React.ComponentPropsWithoutRef<"div">) {
   return <div className={cn("mt-6 flex flex-wrap justify-end gap-2", className)} {...props} />;

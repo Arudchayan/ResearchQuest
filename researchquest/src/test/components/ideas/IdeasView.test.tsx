@@ -1,12 +1,13 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { IdeasView } from "../../../components/ideas/IdeasView";
-import { forgetAccount } from "../../../lib/accountState";
+import { forgetAccount, leaveAccount } from "../../../lib/accountState";
 import { buildDemoTables, DEMO_USER_ID } from "../../../lib/demoData";
 import { demoSupabase, resetDemoTablesToSeed } from "../../../lib/demoSupabase";
+import { answerLeaving, leaveQuestion } from "../../../lib/unsavedText";
 import { useAppStore } from "../../../store/appStore";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import type { Idea } from "../../../types/database";
@@ -239,8 +240,12 @@ describe("a new idea", () => {
     expect(field()).toHaveAccessibleDescription("3 characters over the limit of 255.");
     expect(screen.getByRole("button", { name: "Create idea" })).toBeDisabled();
     fireEvent.change(field(), { target: { value: "Epsilon" } });
+    // Neither Cancel nor Escape drops it without a question.
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    await user.click(screen.getByRole("button", { name: "New idea" }));
+    expect(leaveQuestion()?.forms.map(({ label }) => label)).toEqual(["new idea “Epsilon”"]);
+    act(() => answerLeaving(false));
+    await user.keyboard("{Escape}");
+    act(() => answerLeaving(false));
     expect(field()).toHaveValue("Epsilon");
     await user.selectOptions(screen.getByRole("combobox", { name: "Stage" }), "Supported");
     await user.click(screen.getByRole("button", { name: "Create idea" }));
@@ -248,6 +253,34 @@ describe("a new idea", () => {
     expect(useAppStore.getState().ideas.find(({ title }) => title === "Epsilon")).toMatchObject({ stage: "Supported" });
     await user.click(screen.getByRole("button", { name: "New idea" }));
     expect(field()).toHaveValue("");
+
+    // What was given up does not come back.
+    fireEvent.change(field(), { target: { value: "Zeta" } });
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    act(() => answerLeaving(true));
+    await user.click(await screen.findByRole("button", { name: "New idea" }));
+    expect(field()).toHaveValue("");
+  });
+
+  it("cannot be typed in while it is being saved, and is there again after a session that ended by itself", async () => {
+    const user = await show();
+    await user.click(screen.getByRole("button", { name: "New idea" }));
+    const field = () => screen.getByRole("textbox", { name: "Idea" });
+    await user.type(field(), "Eta");
+    act(() => leaveAccount());
+    cleanup();
+
+    await show();
+    await user.click(screen.getByRole("button", { name: "New idea" }));
+    expect(field()).toHaveValue("Eta");
+    let answer!: () => void;
+    const { rpc } = demoSupabase;
+    vi.spyOn(demoSupabase, "rpc").mockImplementationOnce(((...args: Parameters<typeof rpc>) =>
+      new Promise<void>((resolve) => { answer = resolve; }).then(() => rpc.apply(demoSupabase, args))) as never);
+    await user.keyboard("{Enter}");
+    expect(field()).toBeDisabled();
+    await act(async () => answer());
+    expect(await screen.findByRole("button", { name: "Open idea: Eta" })).toBeInTheDocument();
   });
 
   it("opens from an address that asks for one", async () => {

@@ -124,7 +124,10 @@ describe("PaperInspector edit drafts and authors", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "First saved title" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(onUpdate).toHaveBeenCalledExactlyOnceWith("p1", { title: "First saved title" }, {}, paper);
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    // What is being saved holds still, so nothing is typed that neither the record nor the form would have.
+    expect(screen.getByLabelText("Abstract")).toBeDisabled();
+    rerender(ui({ ...paper, id: "p2" }));
+    rerender(ui(paper));
     fireEvent.click(screen.getByRole("button", { name: "Edit paper" }));
     fireEvent.change(screen.getByLabelText("Abstract"), { target: { value: "New unsaved abstract" } });
 

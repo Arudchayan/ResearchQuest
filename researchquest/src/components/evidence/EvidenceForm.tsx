@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode, type Ref } from "react";
 
 import { evidenceOn, STANCE_LABEL } from "../../lib/ideaEvidence";
 import { IDEA_TITLE_MAX_LENGTH } from "../../lib/ideaLimits";
-import { useUnsavedForm, type OpenForm } from "../../lib/unsavedText";
+import { UnsavedForm } from "../../lib/unsavedText";
 import { Button } from "../ui/button";
 import { Field } from "../ui/Field";
 import { FormDialog } from "../ui/FormDialog";
@@ -10,15 +10,10 @@ import { Input, Textarea } from "../ui/input";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { useEvidenceEntry, type EvidenceEntry, type EvidenceRequest, type Stance } from "./evidenceEntry";
 import { RecordPicker } from "./RecordPicker";
+import { useLinkedSources } from "./linkedSources";
 import { missingSource, useAllSources, useSourceLookup } from "./sources";
 
 const STANCES = (Object.keys(STANCE_LABEL) as Stance[]).map((value) => ({ value, label: STANCE_LABEL[value] }));
-
-/** Registers with the dialog it is in, which is why it is a component. */
-function Unsaved({ form }: { form: OpenForm | null }) {
-  useUnsavedForm(form);
-  return null;
-}
 
 /** What was chosen, with the way back to choosing. */
 function Chosen({ label, onChange, children }: { label: string; onChange: () => void; children: ReactNode }) {
@@ -47,7 +42,7 @@ function SourceChoice({ entry: { source, setSource, idea }, onChosen }: ChoicePr
     const found = find(source);
     return (
       <Chosen label={source.kind === "paper" ? "Paper" : "Note"} onChange={() => setChanging(true)}>
-        {found ? `${found.title} (${found.cite})` : missingSource(source.kind)}
+        {found ? `${found.title} (${found.cite})` : missingSource(source)}
       </Chosen>
     );
   }
@@ -127,6 +122,7 @@ const titleFor = ({ source, ideaId }: EvidenceRequest) => (!ideaId ? "Use as evi
 export function EvidenceForm({ request, onClose }: { request: EvidenceRequest; onClose: () => void }) {
   const entry = useEvidenceEntry(request, onClose);
   const { source, idea, save } = entry;
+  useLinkedSources(source ? [source] : []);
   const find = useSourceLookup();
   const judgement = useRef<HTMLDivElement>(null);
   const goOn = () => {
@@ -136,7 +132,7 @@ export function EvidenceForm({ request, onClose }: { request: EvidenceRequest; o
   const found = source && find(source);
   // What the form does not ask for, because the page it was opened from knows it.
   const given = [
-    request.source && (found ? `${found.title} (${found.cite})` : missingSource(request.source.kind)),
+    request.source && (found ? `${found.title} (${found.cite})` : missingSource(request.source)),
     request.ideaId && idea?.title,
   ].filter(Boolean).join(", in: ");
 
@@ -154,10 +150,11 @@ export function EvidenceForm({ request, onClose }: { request: EvidenceRequest; o
       isLoading={entry.saving}
       isSubmitDisabled={!entry.complete}
     >
-      <Unsaved form={entry.dirty ? { label: `evidence from “${found?.title ?? "a source"}”`, save } : null} />
+      <UnsavedForm form={entry.dirty ? { label: `evidence from “${found?.title ?? "a source"}”`, save, putAway: entry.putAway } : null} />
       {!request.source && <SourceChoice entry={entry} onChosen={goOn} />}
-      {!request.ideaId && <IdeaChoice entry={entry} onChosen={goOn} />}
-      {source && (idea || entry.newTitle !== null) && <Statement entry={entry} judgement={judgement} />}
+      {/* The idea can be deleted elsewhere: what was typed then goes to another one. */}
+      {(!request.ideaId || !idea) && <IdeaChoice entry={entry} onChosen={goOn} />}
+      {source && (idea || entry.newTitle !== null || entry.dirty) && <Statement entry={entry} judgement={judgement} />}
     </FormDialog>
   );
 }

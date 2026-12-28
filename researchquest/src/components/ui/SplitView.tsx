@@ -123,7 +123,10 @@ export function useRecordPane(recordKey: string, onClose: () => void, focusTitle
   React.useLayoutEffect(() => {
     const section = ref.current;
     return () => {
-      if (!section?.contains(document.activeElement)) return;
+      const focused = document.activeElement;
+      // Discard, in the question about unsaved text, closes the record and is gone itself by now.
+      const asked = focused === document.body || focused?.closest("[role=alertdialog]");
+      if (!section || !(asked || section.contains(focused))) return;
       const key = keyRef.current;
       // By then whatever closed it may have put focus somewhere itself.
       window.requestAnimationFrame(() => { if (!section.isConnected && document.activeElement === document.body) focusRecord(key); });
@@ -210,13 +213,15 @@ export function MetaList({ items }: { items: readonly (readonly [term: string, v
   const known = items.filter(([, value]) => value !== null && value !== undefined && value !== "" && value !== false);
   if (known.length === 0) return null;
   return (
-    <dl className="my-5 grid grid-cols-[4.5rem_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2.5 border-y border-border-subtle py-4 text-small">
-      {known.map(([term, value]) => (
-        <React.Fragment key={term}>
-          <dt className="text-right text-text-secondary">{term}</dt>
-          <dd dir="auto" className="min-w-0 wrap-break-word">{value}</dd>
-        </React.Fragment>
-      ))}
-    </dl>
+    <div className="@container my-5 border-y border-border-subtle py-4">
+      <dl className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2.5 text-small @max-2xs:grid-cols-1 @max-2xs:gap-y-0">
+        {known.map(([term, value]) => (
+          <React.Fragment key={term}>
+            <dt className="text-right text-text-secondary @max-2xs:text-left">{term}</dt>
+            <dd dir="auto" className="min-w-0 wrap-break-word @max-2xs:mb-2.5">{value}</dd>
+          </React.Fragment>
+        ))}
+      </dl>
+    </div>
   );
 }

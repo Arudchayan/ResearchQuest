@@ -4,7 +4,7 @@ import type { Paper } from "../../../types/database";
 import { displayAuthors } from "../../../utils/authorName";
 import { PAPER_WORK_TYPES, PAPER_WORK_TYPE_LABELS } from "../../../utils/paperWorkType";
 import { Button } from "../../ui/button";
-import { Field } from "../../ui/Field";
+import { Field, Fields } from "../../ui/Field";
 import { Input, Select, Textarea } from "../../ui/input";
 import type { ManualEntry, ManualField } from "./useManualEntry";
 
@@ -35,8 +35,8 @@ export function ManualEntryTab({ entry, onOpenExisting }: { entry: ManualEntry; 
         event.preventDefault();
         void submit();
       }}
-      className="space-y-4"
     >
+      <Fields saving={saving} className="space-y-4">
       <Field label="Title" error={errors.title} hint={room(draft.title.length, 255)}>
         <Input {...field("title", 255)} required placeholder="As it appears on the paper" />
       </Field>
@@ -88,6 +88,7 @@ export function ManualEntryTab({ entry, onOpenExisting }: { entry: ManualEntry; 
       <div className="flex justify-end">
         <Button type="submit" disabled={saving}>{saving ? "Adding…" : "Add paper"}</Button>
       </div>
+      </Fields>
     </form>
   );
 }

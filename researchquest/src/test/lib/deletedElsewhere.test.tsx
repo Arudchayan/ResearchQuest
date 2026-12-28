@@ -1,9 +1,10 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { beforeEach, expect, it, vi } from "vitest";
 import { PaperInspector } from "../../components/papers/PaperInspector";
 import { createLibraryList } from "../../lib/libraryList";
+import { answerLeaving } from "../../lib/unsavedText";
 import { useAppStore } from "../../store/appStore";
 import type { Paper } from "../../types/database";
 
@@ -50,7 +51,8 @@ it("keeps the form and its text when the record is deleted under it, until the f
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(screen.getByLabelText("Abstract")).toHaveValue("Old and new");
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(papers().selectedPaper).toBeNull();
+  act(() => answerLeaving(true));
+  await waitFor(() => expect(papers().selectedPaper).toBeNull());
   expect(toast.dismiss).toHaveBeenCalled();
 });
 
@@ -62,5 +64,7 @@ it("leaves the record open when it was brought back before the form closed", asy
   await act(async () => { papersList.remove("p"); });
   await act(async () => { papersList.receive({ ...PAPER, updated_at: "2026-12-02T00:00:00Z" }, true); });
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  act(() => answerLeaving(true));
+  expect(screen.queryByRole("textbox", { name: "Abstract" })).toBeNull();
   expect(papers().selectedPaper).toMatchObject({ id: "p" });
 });

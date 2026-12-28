@@ -15,6 +15,7 @@ import { ConfirmDialog, useConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState } from "../ui/EmptyState";
 import { Select } from "../ui/input";
 import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
+import { NoMatches } from "../ui/NoMatches";
 import { Menu, MenuItem, MenuSeparator, MenuSub } from "../ui/Menu";
 import { RefreshMenuItem } from "../ui/RefreshMenuItem";
 import { RouteUnavailableBanner } from "../ui/RouteUnavailable";
@@ -70,15 +71,7 @@ function NoteToolbar({ list, inputRef }: { list: NoteList; inputRef: React.Ref<H
 
 /** What stands in for the rows when there are none to show. */
 function NoNotes({ list, onNew, onClear }: { list: NoteList; onNew: () => void; onClear: () => void }) {
-  if (list.query || list.filters.tag) {
-    return (
-      <EmptyState
-        title="No notes match"
-        description="Try other words, or take a filter away."
-        action={<Button type="button" variant="outline" onClick={onClear}>Clear search and filters</Button>}
-      />
-    );
-  }
+  if (list.query || list.filters.tag) return <NoMatches table="notes" onClear={onClear} />;
   return list.filters.show === "archived" ? (
     <EmptyState
       title="No archived notes"

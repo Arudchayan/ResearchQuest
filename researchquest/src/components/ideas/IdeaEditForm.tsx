@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { useIdeas } from "../../hooks/useIdeas";
-import { useUnsavedForm } from "../../lib/unsavedText";
+import { askBeforeLeaving, useUnsavedForm } from "../../lib/unsavedText";
 import { isHeldBack } from "../../lib/rowSaves";
 import type { Idea } from "../../types/database";
 import { Button } from "../ui/button";
-import { Field } from "../ui/Field";
+import { Field, Fields } from "../ui/Field";
 import { Textarea } from "../ui/input";
 import { dropIdeaEdit, editOf, ideaColumns, ideaUpdates, keepIdeaEdit, keptIdeaEdit, type IdeaTextField } from "./ideaEdit";
 
@@ -68,7 +68,8 @@ export function IdeaEditForm({ idea, startAt, onUpdate, onDone }: {
   useUnsavedForm(dirty ? { label: `idea “${idea.title}”`, save, putAway: () => keepIdeaEdit(idea.user_id, idea.id, { edit, base }) } : null);
 
   return (
-    <form aria-label="Edit idea" onSubmit={(event) => { event.preventDefault(); void save(); }} className="mt-4 flex flex-col gap-4">
+    <form aria-label="Edit idea" onSubmit={(event) => { event.preventDefault(); void save(); }} className="mt-4">
+      <Fields saving={saving} className="flex flex-col gap-4">
       <Field label="Idea" hint="A statement that evidence can support or challenge." error={errors.title}>
         <Textarea {...bind("title")} rows={2} required onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} />
       </Field>
@@ -82,9 +83,10 @@ export function IdeaEditForm({ idea, startAt, onUpdate, onDone }: {
         <Textarea {...bind("falsification")} rows={3} />
       </Field>
       <div className="sticky -bottom-8 -mb-8 flex justify-end gap-2 border-t border-border-subtle bg-bg-surface py-3">
-        <Button type="button" variant="outline" onClick={onDone}>Cancel</Button>
+        <Button type="button" variant="outline" onClick={() => askBeforeLeaving(onDone)}>Cancel</Button>
         <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save changes"}</Button>
       </div>
+      </Fields>
     </form>
   );
 }

@@ -87,6 +87,24 @@ function controlProblems(page: Page, scope = "body") {
       }
     }
 
+    // Scrolling to a control can move its pane sideways, which would hide that it did not fit.
+    for (const pane of document.querySelectorAll<HTMLElement>("[data-scroll-pane]")) {
+      const spare = pane.scrollWidth - pane.clientWidth;
+      if (pane.checkVisibility({ visibilityProperty: true }) && spare > 1) problems.add(`a pane scrolls ${spare}px sideways`);
+    }
+
+    // The facts of a row share a line only while there is room for both.
+    for (const row of document.querySelectorAll<HTMLElement>("[data-row-key]")) {
+      const parts = [...row.querySelectorAll<HTMLElement>("[data-row-fact]")].map((part) => {
+        const range = document.createRange();
+        range.selectNodeContents(part);
+        return { text: part.textContent, box: range.getBoundingClientRect() };
+      });
+      const [a, b] = parts;
+      if (a && b && Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left) > 1 && Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top) > 1)
+        problems.add(`row: “${a.text}” runs into “${b.text}”`);
+    }
+
     for (const search of document.querySelectorAll<HTMLElement>("main input[type=search]")) {
       if (search.checkVisibility() && search.offsetWidth < 200) problems.add(`search is ${search.offsetWidth}px wide`);
     }
@@ -132,7 +150,7 @@ for (const theme of AXE_THEMES) {
 /** The browser's own text size, which only rem follows. */
 const enlarge = (page: Page, percent: number) => page.addStyleTag({ content: `html { font-size: ${percent}% !important }` });
 
-for (const [width, percent] of [[390, 200], [320, 150], [1280, 200]] as const) {
+for (const [width, percent] of [[390, 200], [320, 200], [1280, 200]] as const) {
   test(`everything stays on screen at ${width}px with ${percent}% text`, async ({ page, context }) => {
     test.setTimeout(90_000);
     await enableDemoMode(context);

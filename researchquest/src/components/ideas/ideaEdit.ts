@@ -20,6 +20,9 @@ export interface KeptIdeaEdit {
   base: IdeaEdit;
 }
 
+/** The form for a new idea, as it starts. */
+export const EMPTY_IDEA = { title: "", description: "", stage: "Seed" as IdeaStage };
+
 export const editOf = (idea: Idea): IdeaEdit => ({
   title: idea.title,
   description: idea.description ?? "",

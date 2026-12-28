@@ -11,13 +11,14 @@ export const todayDraftKey = (userId: string) => `researchquest-today-draft:${en
 export const learningDraftKey = (userId: string) => `rq_learning_handoff_draft_${userId}`;
 export const ideaEditPrefix = (userId: string) => `rq:idea-edit:${userId}:`;
 export const paperEditPrefix = (userId: string) => `rq:paper-edit:${userId}:`;
+export const entryPrefix = (userId: string) => `rq:new-entry:${userId}:`;
 
 /** Remove all of it, for good: nothing still open may write it back. Throws if storage does. */
 export function removeUnsavedText(userId: string): void {
   setSignedOut(userId, true);
   removeAllNoteDrafts(userId);
   removeKeptEdits(userId);
-  for (const prefix of [ideaEditPrefix(userId), paperEditPrefix(userId)]) {
+  for (const prefix of [ideaEditPrefix(userId), paperEditPrefix(userId), entryPrefix(userId)]) {
     storedKeys(prefix).forEach((key) => localStorage.removeItem(key));
   }
   localStorage.removeItem(todayDraftKey(userId));
@@ -107,6 +108,12 @@ export function useUnsavedForm(form: OpenForm | null): () => void {
     };
   }, [hasText, scope]);
   return useCallback(() => { latest.current = null; }, []);
+}
+
+/** `useUnsavedForm` for the fields of a dialog: closing it asks only about forms rendered inside it. */
+export function UnsavedForm({ form }: { form: OpenForm | null }) {
+  useUnsavedForm(form);
+  return null;
 }
 
 beforeAccountChange(() => unsavedForms().forEach((form) => form.putAway?.()));

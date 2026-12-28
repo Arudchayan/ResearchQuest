@@ -14,6 +14,25 @@ export interface FieldProps {
   children: React.ReactElement<React.AriaAttributes & { id?: string }>;
 }
 
+/**
+ * The fields of a form. While they are saved they cannot be typed in: the text
+ * would be in neither the record nor the form that closes. Focus comes back
+ * when the save fails.
+ */
+export function Fields({ saving, className, children }: { saving: boolean; className?: string; children: React.ReactNode }) {
+  const left = React.useRef<Element | null>(null);
+  React.useLayoutEffect(() => {
+    if (saving) {
+      left.current = document.activeElement;
+      return;
+    }
+    const field = left.current;
+    left.current = null;
+    if (field instanceof HTMLElement && field.isConnected && document.activeElement === document.body) field.focus();
+  }, [saving]);
+  return <fieldset disabled={saving} className={cn("min-w-0", className)}>{children}</fieldset>;
+}
+
 /** A labelled control with its hint or error, wired together for assistive technology. */
 export function Field({ label, hint, error, className, children }: FieldProps) {
   const generated = React.useId();

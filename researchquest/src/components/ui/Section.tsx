@@ -24,7 +24,7 @@ export function Section({ title, count, action, level: own, children, className 
   const Heading = `h${level}` as const;
   return (
     <section aria-labelledby={id} className={cn("mt-6 first:mt-0", className)}>
-      <div className="mb-2 flex min-h-8 items-center gap-2">
+      <div className="mb-2 flex min-h-8 flex-wrap items-center gap-x-2">
         <Heading id={id} className="font-semibold">{title}</Heading>
         {count !== undefined && <span className="text-text-tertiary">{count.toLocaleString()}</span>}
         {action && <div className="ml-auto">{action}</div>}

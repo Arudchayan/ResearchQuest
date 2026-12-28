@@ -1,16 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { useIdeas } from "../../hooks/useIdeas";
+import { dropEntry, keepEntry, keptEntry } from "../../lib/keptEntry";
+import { UnsavedForm } from "../../lib/unsavedText";
+import { useAppStore } from "../../store/appStore";
 import type { Idea, IdeaStage } from "../../types/database";
 import { Field } from "../ui/Field";
 import { FormDialog } from "../ui/FormDialog";
 import { Select, Textarea } from "../ui/input";
-import { ideaTextProblem } from "./ideaEdit";
+import { EMPTY_IDEA, ideaTextProblem } from "./ideaEdit";
 import { StageOptions } from "./StageOptions";
 
-const EMPTY = { title: "", description: "", stage: "Seed" as IdeaStage };
-
-/** Writes down a new idea. Text that was not saved is there again when the dialog is opened again. */
+/** Writes down a new idea. */
 export function IdeaCaptureDialog({ isOpen, onClose, onCreate, onCreated, onCloseAutoFocus }: {
   isOpen: boolean;
   onClose: () => void;
@@ -18,24 +19,38 @@ export function IdeaCaptureDialog({ isOpen, onClose, onCreate, onCreated, onClos
   onCreated: (idea: Idea) => void;
   onCloseAutoFocus: (event: Event) => void;
 }) {
-  const [idea, setIdea] = useState(EMPTY);
+  const userId = useAppStore((state) => state.user?.id);
+  const [idea, setIdea] = useState(EMPTY_IDEA);
   const [saving, setSaving] = useState(false);
-  const titleProblem = idea.title.trim() ? ideaTextProblem("title", idea.title) : undefined;
+  const title = idea.title.trim();
+  const titleProblem = title ? ideaTextProblem("title", idea.title) : undefined;
   const descriptionProblem = ideaTextProblem("description", idea.description);
-  const incomplete = !idea.title.trim() || Boolean(titleProblem ?? descriptionProblem);
+  const incomplete = !title || Boolean(titleProblem ?? descriptionProblem);
 
+  useEffect(() => {
+    const kept = isOpen && keptEntry(userId, "idea", EMPTY_IDEA);
+    if (!kept) return;
+    dropEntry(userId, "idea");
+    setIdea(kept);
+  }, [isOpen, userId]);
+
+  /** False while the idea is still only in the form. */
   const create = async () => {
-    if (incomplete || saving) return;
+    if (incomplete || saving) return false;
     setSaving(true);
     const created = await onCreate(idea).finally(() => setSaving(false));
-    if (!created) return;
-    setIdea(EMPTY);
+    if (!created) return false;
+    setIdea(EMPTY_IDEA);
     onCreated(created);
+    return true;
   };
   return (
     <FormDialog
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={() => {
+        setIdea(EMPTY_IDEA);
+        onClose();
+      }}
       onCloseAutoFocus={onCloseAutoFocus}
       title="New idea"
       submitText="Create idea"
@@ -46,6 +61,11 @@ export function IdeaCaptureDialog({ isOpen, onClose, onCreate, onCreated, onClos
         void create();
       }}
     >
+      <UnsavedForm
+        form={title || idea.description.trim()
+          ? { label: `new idea “${title || "Untitled"}”`, save: create, putAway: () => keepEntry(userId, "idea", idea) }
+          : null}
+      />
       <Field label="Idea" hint="A statement that evidence can support or challenge." error={titleProblem}>
         <Textarea
           rows={2}

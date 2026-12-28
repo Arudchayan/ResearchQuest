@@ -22,6 +22,7 @@ import { ExportMenuItems, type PaperExportScope } from "../ui/CollectionExportMe
 import { Dialog, DialogContent } from "../ui/Dialog";
 import { EmptyState } from "../ui/EmptyState";
 import { LibraryLoadOlder } from "../ui/LibraryLoadOlder";
+import { NoMatches } from "../ui/NoMatches";
 import { MenuItem, MenuSeparator, MenuSub } from "../ui/Menu";
 import { RefreshMenuItem } from "../ui/RefreshMenuItem";
 import { RouteUnavailableBanner } from "../ui/RouteUnavailable";
@@ -77,13 +78,7 @@ function PaperRow({ paper, query, open, picked, onOpen, onPick }: {
 
 /** What stands in for the rows when there are none to show. */
 function NoPapers({ narrowed, onClear, onAdd }: { narrowed: boolean; onClear: () => void; onAdd: () => void }) {
-  return narrowed ? (
-    <EmptyState
-      title="No papers match"
-      description="Try other words, or take a filter away."
-      action={<Button type="button" variant="outline" onClick={onClear}>Clear search and filters</Button>}
-    />
-  ) : (
+  return narrowed ? <NoMatches table="papers" onClear={onClear} /> : (
     <EmptyState
       title="No papers yet"
       description="Add one by DOI, arXiv link or title, or import a BibTeX or RIS file."

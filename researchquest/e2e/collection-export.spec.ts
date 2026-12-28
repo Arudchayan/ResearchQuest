@@ -56,6 +56,22 @@ test("the library exports what is shown or everything, in every format", async (
     return { name: file.suggestedFilename(), text: await readFile(await file.path(), "utf8") };
   };
 
+  // All of it is reachable from the keyboard and on the screen, and Escape goes back to where it was opened.
+  const more = page.getByRole("button", { name: "More", exact: true });
+  await more.press("Enter");
+  await page.getByRole("menuitem", { name: "Export" }).press("Enter");
+  // On a phone the choices open in place, below "Export".
+  const formats = page.getByRole("group", { name: "Export" });
+  await expect(formats.getByRole("menuitem")).toHaveText([
+    "Markdown (.md)", "BibTeX (.bib)", "RIS (.ris)", "References (.md), APA 7", "CSV (.csv)", "JSON (.json)",
+  ]);
+  const box = (await formats.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(391);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(more).toBeFocused();
+
   const total = (JSON.parse((await exported("JSON (.json)")).text) as unknown[]).length;
   expect(total).toBeGreaterThan(1);
 

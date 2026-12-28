@@ -246,7 +246,7 @@ export const Row = React.memo(function Row({
       )}
     >
       {margin && (
-        <div id={`${id}m`} dir="auto" className="text-left text-caption text-text-secondary @md:truncate @md:pt-0.5 @md:text-right">
+        <div id={`${id}m`} data-row-fact="" dir="auto" className="text-left text-caption text-text-secondary @md:truncate @md:pt-0.5 @md:text-right">
           {margin}
         </div>
       )}
@@ -254,7 +254,7 @@ export const Row = React.memo(function Row({
       <div className={cn("flex min-w-0 gap-1", margins !== "none" && "@md:col-start-2", margin && "@max-md:col-span-2 @max-md:row-start-2 @max-md:mt-1")}>
         {checkable && (
           // As tall as the title's first line: a control of any size sits on its centre.
-          <span className="-ml-2 flex h-5.5 shrink-0 items-center max-md:-ml-3.5 pointer-coarse:-ml-3.5">
+          <span className="-ml-2 flex h-5.5 shrink-0 items-center max-md:-ml-[min(0.875rem,4vw)] pointer-coarse:-ml-[min(0.875rem,4vw)]">
             <Checkbox
               checked={checked}
               onChange={(event) => onCheckedChange?.(event.target.checked)}
@@ -277,11 +277,12 @@ export const Row = React.memo(function Row({
         </div>
       </div>
       {(trailing || actions || menu) && (
-        <div className={cn("flex h-5.5 items-center justify-between gap-2 @max-md:col-start-2 @max-md:row-start-1", margin && "@max-md:h-4.5")}>
-          {trailing && <div id={`${id}t`} className="max-w-48 truncate text-caption text-text-secondary">{trailing}</div>}
+        // Too narrow for one line, as with enlarged text: the fact goes below, and the menu keeps its corner.
+        <div className={cn("flex h-5.5 items-center justify-between gap-2 @max-md:col-start-2 @max-md:row-start-1 @max-2xs:contents", margin && "@max-md:h-4.5")}>
+          {trailing && <div id={`${id}t`} data-row-fact="" className="max-w-48 truncate text-caption text-text-secondary @max-2xs:col-span-2 @max-2xs:row-start-3 @max-2xs:max-w-full">{trailing}</div>}
           {(actions || (menu && !picking)) && (
             <RowContext.Provider value={{ tabIndex, label, margins }}>
-              <div className="relative z-10 -mr-2 ml-auto flex shrink-0 items-center max-md:-mr-3.5 pointer-coarse:-mr-3.5">
+              <div className="relative z-10 -mr-2 ml-auto flex shrink-0 items-center max-md:-mr-[min(0.875rem,4vw)] pointer-coarse:-mr-[min(0.875rem,4vw)] @max-2xs:col-start-2 @max-2xs:row-start-1 @max-2xs:h-5.5">
                 {actions}
                 {menu && !picking && <RecordMenu record={label} tabIndex={tabIndex}>{menu}</RecordMenu>}
               </div>

@@ -1,11 +1,14 @@
 import type { DisplaySaveState } from "../hooks/useMarkdownEditor";
 import { Button } from "../../ui/button";
+import { TitleField } from "../../ui/TitleField";
 
 interface EditorHeaderProps {
   title: string;
   setTitle: (title: string) => void;
   saveState: DisplaySaveState;
   onSaveNow: () => void;
+  /** Enter in the title: go on to the text. */
+  onEnter: () => void;
   /** Next to the list, whose own title is the page's first heading. */
   beside: boolean;
 }
@@ -21,22 +24,20 @@ const STATUS: Record<DisplaySaveState, { text: string; tone: string; alert?: boo
 };
 
 /** The note's title, and whether what you see is stored. */
-export function EditorHeader({ title, setTitle, saveState, onSaveNow, beside }: EditorHeaderProps) {
+export function EditorHeader({ title, setTitle, saveState, onSaveNow, onEnter, beside }: EditorHeaderProps) {
   const { text, tone, alert } = STATUS[saveState];
   return (
     <div className="gutter flex shrink-0 flex-wrap items-center gap-x-3">
       {/* The title is a field, so the page needs a heading of its own. */}
       <h1 className="sr-only" aria-level={beside ? 2 : undefined}>{title || "Untitled"}</h1>
-      <input
-        type="text"
+      <TitleField
         value={title}
-        onChange={(event) => setTitle(event.target.value)}
+        onChange={setTitle}
+        onEnter={onEnter}
         maxLength={255}
-        data-view-heading=""
-        dir="auto"
         aria-label="Note title"
         placeholder="Title"
-        className="min-w-48 flex-1 bg-transparent py-1 font-serif text-record font-semibold text-text-primary placeholder:text-text-tertiary focus-visible:-outline-offset-2"
+        className="flex-[1_1_min(12rem,100%)] py-1"
       />
       <div className="ml-auto flex items-center gap-1">
         <span role={alert ? "alert" : "status"} className={`text-caption ${tone}`}>{text}</span>

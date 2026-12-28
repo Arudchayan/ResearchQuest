@@ -86,7 +86,7 @@
   --text-record--line-height: 1.75rem;
   --text-code: 0.875rem; /* 14/20 Markdown source, set in the mono face */
   --text-code--line-height: 1.25rem;
-  --text-timer: 3.5rem; /* the running focus timer */
+  --text-timer: min(3.5rem, 20vw); /* the running focus timer */
   --text-timer--line-height: 1;
 
   --text-xs: 0.8125rem;

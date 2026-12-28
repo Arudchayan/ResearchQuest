@@ -5,6 +5,7 @@ import { NOTE_BODY_MAX_LENGTH, NOTE_TITLE_MAX_LENGTH } from "../../hooks/useNote
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/IconButton";
 import { useRecordPane } from "../ui/SplitView";
+import { TitleField } from "../ui/TitleField";
 import type { NoteComposeDraft } from "./noteCompose";
 
 interface NoteComposerProps {
@@ -52,21 +53,22 @@ export function NoteComposer({ draft, isCreating, onChange, onCreate, onCancel }
         </div>
         <p className="gutter text-caption text-text-secondary">{draft.origin}. Not saved until you choose Create note.</p>
         <label htmlFor={`${id}-title`} className="sr-only">Title</label>
-        <input
+        <TitleField
           id={`${id}-title`}
-          data-view-heading=""
-          type="text"
           value={draft.title}
           maxLength={NOTE_TITLE_MAX_LENGTH}
+          readOnly={isCreating}
           placeholder="Untitled Note"
-          onChange={(event) => onChange({ ...draft, title: event.target.value })}
-          className="gutter shrink-0 bg-transparent py-2 font-serif text-record font-semibold placeholder:text-text-tertiary focus-visible:-outline-offset-2"
+          onChange={(title) => onChange({ ...draft, title })}
+          onEnter={() => document.getElementById(`${id}-body`)?.focus()}
+          className="gutter shrink-0 py-2"
         />
         <label htmlFor={`${id}-body`} className="sr-only">Content (Markdown)</label>
         <textarea
           id={`${id}-body`}
           value={draft.body}
           spellCheck={false}
+          readOnly={isCreating}
           aria-invalid={tooLong}
           aria-describedby={nearLimit ? `${id}-count` : undefined}
           placeholder="Start writing"

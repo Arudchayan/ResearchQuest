@@ -57,7 +57,7 @@ export function ReadingPosition({
         placeholder="Page"
         aria-invalid={invalid}
         aria-describedby={invalid ? "paper-position-error" : undefined}
-        className="w-24"
+        className="w-24 max-w-full"
         onChange={(event) => {
           sent.current = null;
           setDraft(event.target.value);

@@ -37,7 +37,7 @@ export function ReviewDate({ idea, onChange }: { idea: Idea; onChange: (date: st
         value={draft ?? saved}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => { if (draft !== null) void (isWhole(draft) ? commit(draft) : setDraft(null)); }}
-        className="w-40"
+        className="w-40 max-w-full"
       />
       {due && <StatusLabel tone="warning">Due</StatusLabel>}
       {saved && (

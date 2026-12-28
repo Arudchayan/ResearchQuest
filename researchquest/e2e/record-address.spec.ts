@@ -74,6 +74,34 @@ test("an unsaved edit stops another row, a link and Back until it is settled", a
   await expect(row(page, /^Open paper: ReAct, revised/)).toBeVisible();
 });
 
+for (const [view, name, edit] of [["papers", REACT, "Edit paper"], ["ideas", /^Open idea: Retrieving more passages/, "Edit idea"]] as const) {
+  test(`the question about unsaved text in ${view} gives focus back`, async ({ page }) => {
+    await gotoDemoView(page, `/${view}`);
+    await row(page, name).click();
+    await inspector(page).getByRole("button", { name: edit }).click();
+    const field = inspector(page).getByRole("textbox", { name: view === "papers" ? "Title" : "Idea", exact: true });
+    await field.fill("Changed");
+    const question = page.getByRole("alertdialog", { name: "Save your changes?" });
+    const cancel = inspector(page).getByRole("button", { name: "Cancel" });
+
+    for (const answer of ["Keep editing", "Escape"]) {
+      await cancel.press("Enter");
+      await expect(question.getByRole("button", { name: "Save" })).toBeFocused();
+      if (answer === "Escape") await page.keyboard.press("Escape");
+      else await question.getByRole("button", { name: answer }).press("Enter");
+      await expect(question).toHaveCount(0);
+      await expect(cancel).toBeFocused();
+      await expect(field).toHaveValue("Changed");
+    }
+
+    // Giving it up closes the record, and its row in the list has the focus again.
+    await inspector(page).getByRole("button", { name: "Close", exact: true }).press("Enter");
+    await question.getByRole("button", { name: "Discard" }).press("Enter");
+    await expect(field).toHaveCount(0);
+    await expect(row(page, name)).toBeFocused();
+  });
+}
+
 test("closing Add paper asks about a paper typed in by hand", async ({ page }) => {
   await page.getByRole("button", { name: "Add paper" }).click();
   const dialog = page.getByRole("dialog", { name: "Add paper" });

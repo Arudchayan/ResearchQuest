@@ -5,6 +5,7 @@ import { focusRecord } from "../../lib/recordFocus";
 import type { Idea, IdeaEvidenceStance } from "../../types/database";
 import { useRowFocus } from "../../hooks/useRowFocus";
 import type { EvidenceRequest } from "../evidence/evidenceEntry";
+import { useLinkedSources } from "../evidence/linkedSources";
 import { missingSource, useSourceLookup } from "../evidence/sources";
 import { useEvidenceActions } from "../evidence/useEvidenceActions";
 import { Button } from "../ui/button";
@@ -33,7 +34,7 @@ function Source({ evidence: { kind, id, locator }, find, linkIsMain }: { evidenc
           <a href={source.href} {...(linkIsMain && { "data-row-main": "" })} className="font-semibold text-primary-500 underline-offset-2 hover:underline">
             {paper ? source.cite : source.title}
           </a>
-        ) : missingSource(kind)}
+        ) : missingSource({ kind, id })}
         {locator && <span className="text-text-secondary">, {locator}</span>}
       </p>
       {source && (paper
@@ -60,7 +61,7 @@ function EntryMenu({ evidence, book, name }: { evidence: Evidence; book: Book; n
 /** Judging one source after another: the focus goes from the first button here to the first of the next. */
 function Judge({ evidence, book, name }: { evidence: Evidence; book: Book; name: string }) {
   return (
-    <div className="flex gap-2 @max-xl:order-last @max-xl:mt-2 @max-xl:w-full">
+    <div className="flex flex-wrap gap-2 @max-xl:order-last @max-xl:mt-2 @max-xl:w-full">
       {SIDES.map((side, index) => (
         <Button
           key={side}
@@ -81,7 +82,7 @@ function Judge({ evidence, book, name }: { evidence: Evidence; book: Book; name:
 /** One source and what the user says about it: which, why, and the passage. */
 function Entry({ evidence, book }: { evidence: Evidence; book: Book }) {
   const { id, kind, stance, rationale, quote } = evidence;
-  const name = book.find({ kind, id })?.title ?? missingSource(kind);
+  const name = book.find({ kind, id })?.title ?? missingSource({ kind, id });
   return (
     <li data-row-key={id} className="border-b border-border-subtle py-3 first:pt-0 last:border-b-0 last:pb-0">
       <div className="flex items-start gap-x-2 @max-xl:flex-wrap">
@@ -119,6 +120,7 @@ function Entries({ title, entries, book, className }: { title: string; entries: 
 export function EvidenceLedger({ idea, ask }: { idea: Idea; ask: (request: EvidenceRequest) => void }) {
   const { supports, challenges, unjudged } = evidenceBySide(idea);
   const empty = supports.length + challenges.length + unjudged.length === 0;
+  useLinkedSources([...supports, ...challenges, ...unjudged]);
   const find = useSourceLookup();
   const actions = useEvidenceActions();
   const [moved, setMoved] = useState("");
@@ -130,7 +132,7 @@ export function EvidenceLedger({ idea, ask }: { idea: Idea; ask: (request: Evide
     const index = stance ? -1 : unjudged.findIndex((other) => other.id === id);
     return (index < 0 ? undefined : unjudged[index + 1] ?? unjudged[index - 1])?.id;
   };
-  const nameOf = (evidence: Evidence) => find(evidence)?.title ?? missingSource(evidence.kind);
+  const nameOf = (evidence: Evidence) => find(evidence)?.title ?? missingSource(evidence);
 
   const book: Book = {
     find,

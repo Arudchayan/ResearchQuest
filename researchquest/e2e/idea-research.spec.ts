@@ -134,6 +134,15 @@ test("ideas in the order of their next review say which are due, until they are 
   await details.getByRole("button", { name: "Mark reviewed" }).click();
   await expect(details.getByRole("button", { name: "Mark reviewed" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /^Review due/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await (await openIdea(page, later)).getByRole("button", { name: "Clear review date" }).click();
+  await expect(rows.filter({ hasText: later })).not.toContainText(/Review \w+ \d+/);
+
+  await page.reload();
+  await expect(inspector(page).getByLabel("Next review date")).toHaveValue("");
+  await sortIdeas(page, "Next review");
+  await expect(rows.first()).toBeVisible();
+  for (const title of [due, later]) await expect(rows.filter({ hasText: title })).not.toContainText(/Review/);
 });
 
 test("a rename in one tab keeps the stage, review date and evidence that another tab saved", async ({
@@ -175,6 +184,7 @@ test("a rename in one tab keeps the stage, review date and evidence that another
 test("Undo restores the version actually removed by a stale tab", async ({ page, context }) => {
   const title = "Two-tab idea deletion";
   const renamed = title + " updated";
+  const date = localDate(10);
   await gotoDemoView(page, "/ideas");
   await createIdea(page, title);
 
@@ -183,7 +193,11 @@ test("Undo restores the version actually removed by a stale tab", async ({ page,
   await expect(ideaRow(stale, title)).toBeVisible();
 
   const details = await openIdea(page, title);
+  await details.getByRole("combobox", { name: "Stage" }).selectOption("Developing");
   await addEvidence(page, "RAG design notes", "Supports");
+  await addEvidence(page, "Attention Is All You Need");
+  await details.getByLabel("Next review date").fill(date);
+  await expect(details.getByRole("button", { name: "Clear review date" })).toBeVisible();
   await details.getByRole("button", { name: "Edit idea" }).click();
   await details.getByRole("textbox", { name: "Idea", exact: true }).fill(renamed);
   await details.getByRole("button", { name: "Save changes" }).click();
@@ -194,6 +208,9 @@ test("Undo restores the version actually removed by a stale tab", async ({ page,
   await stale.reload();
   const restored = await openIdea(stale, renamed);
   await expect(restored.getByRole("list", { name: "For" })).toContainText("RAG design notes");
+  await expect(restored.getByRole("list", { name: "Not yet judged" })).toContainText("Attention Is All You Need");
+  await expect(restored.getByRole("combobox", { name: "Stage" })).toHaveValue("Developing");
+  await expect(restored.getByLabel("Next review date")).toHaveValue(date);
 });
 
 test("Deep Research appends to the stored description when the open details are stale", async ({

@@ -54,7 +54,7 @@ export function StageLabel({ stage }: { stage: IdeaStage }) {
       {stage}
       <span aria-hidden="true" className="inline-flex gap-0.5">
         {[1, 2, 3, 4].map((step) => (
-          <span key={step} className={cn("size-1.5 rounded-full border border-current", step <= reached && "bg-current")} />
+          <span key={step} className={cn("size-1.5 rounded-full border border-current", step <= reached && "bg-current forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:forced-color-adjust-none")} />
         ))}
       </span>
     </span>

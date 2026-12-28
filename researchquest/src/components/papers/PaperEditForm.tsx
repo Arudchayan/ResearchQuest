@@ -3,10 +3,10 @@ import { toast } from "sonner";
 
 import type { usePapers } from "../../hooks/usePapers";
 import { isHeldBack } from "../../lib/rowSaves";
-import { useUnsavedForm } from "../../lib/unsavedText";
+import { askBeforeLeaving, useUnsavedForm } from "../../lib/unsavedText";
 import type { Paper } from "../../types/database";
 import { Button } from "../ui/button";
-import { Field } from "../ui/Field";
+import { Field, Fields } from "../ui/Field";
 import { Input, Textarea } from "../ui/input";
 import { draftOf, dropPaperEdit, keepPaperEdit, keptPaperEdit, paperUpdates, type PaperDraft } from "./paperEdit";
 
@@ -65,7 +65,8 @@ export function PaperEditForm({ paper, onUpdate, onDone }: {
   useUnsavedForm(dirty ? { label: `paper “${paper.title}”`, save, putAway: () => keepPaperEdit({ opened, draft }) } : null);
 
   return (
-    <form aria-label="Edit paper" onSubmit={(event) => { event.preventDefault(); void save(); }} className="mt-4 flex flex-col gap-4">
+    <form aria-label="Edit paper" onSubmit={(event) => { event.preventDefault(); void save(); }} className="mt-4">
+      <Fields saving={saving} className="flex flex-col gap-4">
       <Field label="Title" error={errors.title}>
         <Textarea {...bind("title")} rows={2} maxLength={255} required autoFocus onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} />
       </Field>
@@ -90,9 +91,10 @@ export function PaperEditForm({ paper, onUpdate, onDone }: {
         <Textarea {...bind("abstract")} rows={10} maxLength={10000} className="font-serif text-reading" />
       </Field>
       <div className="sticky -bottom-8 -mb-8 flex justify-end gap-2 border-t border-border-subtle bg-bg-surface py-3">
-        <Button type="button" variant="outline" onClick={onDone}>Cancel</Button>
+        <Button type="button" variant="outline" onClick={() => askBeforeLeaving(onDone)}>Cancel</Button>
         <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save changes"}</Button>
       </div>
+      </Fields>
     </form>
   );
 }

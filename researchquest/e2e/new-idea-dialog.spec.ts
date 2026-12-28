@@ -34,6 +34,12 @@ test("New idea keeps focus in the dialog through forward and reverse Tab", async
   }
 
   await page.keyboard.press("Escape");
+  const question = page.getByRole("alertdialog", { name: "Save your changes?" });
+  await question.getByRole("button", { name: "Keep editing" }).press("Enter");
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue("Keyboard order idea");
+  await page.keyboard.press("Escape");
+  await question.getByRole("button", { name: "Discard" }).press("Enter");
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();
 });

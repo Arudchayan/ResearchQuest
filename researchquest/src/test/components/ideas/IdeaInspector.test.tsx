@@ -47,7 +47,7 @@ const show = () => {
   return { ...view, user: userEvent.setup() };
 };
 const entries = (side: string) => within(screen.getByRole("list", { name: side }));
-const choose = async (user: ReturnType<typeof userEvent.setup>, item: string, menu = "More") => {
+const choose = async (user: ReturnType<typeof userEvent.setup>, item: string, menu = `More actions: ${current().title}`) => {
   await user.click(screen.getByRole("button", { name: menu }));
   await user.click(await screen.findByRole("menuitem", { name: item }));
 };
@@ -85,7 +85,7 @@ describe("the evidence of an open idea", () => {
     expect(within(screen.getByRole("region", { name: "Against" })).getByText("Nothing recorded yet.")).toBeInTheDocument();
     // An entry without a reason asks for one; a source that was deleted can still be taken away.
     expect(entries("For").getByRole("button", { name: `Add reason: ${IZACARD}` })).toBeInTheDocument();
-    expect(entries("For").getByText("Paper not in your library")).toBeInTheDocument();
+    expect(await entries("For").findByText("Paper not in your library")).toBeInTheDocument();
     expect(entries("For").getByRole("button", { name: "More actions: Paper not in your library" })).toBeInTheDocument();
   });
 
@@ -212,7 +212,7 @@ describe("what surrounds the evidence", () => {
 
   it("keeps deleting, archiving, exporting and a task within reach", async () => {
     const { user } = show();
-    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("button", { name: `More actions: ${current().title}` }));
     (await screen.findByRole("menuitem", { name: "Export idea" })).focus();
     await user.keyboard("{ArrowRight}");
     await user.click(await screen.findByRole("menuitem", { name: "CSV" }));

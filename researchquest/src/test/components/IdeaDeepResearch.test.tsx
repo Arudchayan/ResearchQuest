@@ -113,7 +113,7 @@ function renderIdea(description: string) {
 
 /** Opens the research panel and starts a search with the idea title. */
 async function startSearch() {
-  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  await userEvent.click(screen.getByRole("button", { name: /^More actions: Test Idea/ }));
   await userEvent.click(await screen.findByRole("menuitem", { name: "Deep research" }));
   await userEvent.click(await screen.findByRole("button", { name: "Search sources" }, { timeout: 10_000 }));
 }
