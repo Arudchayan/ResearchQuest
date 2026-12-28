@@ -1,6 +1,6 @@
 import { Menu, X, ChevronsDown, Search } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Sidebar } from "./Sidebar";
 import { MobileTabBar } from "./MobileTabBar";
 import { RightSidebar } from "../RightSidebar";
@@ -13,6 +13,8 @@ import { OnboardingGuide } from "../OnboardingGuide";
 import { DemoStorageNotice } from "../../demo/DemoWorkspaceNotices";
 import { isDemoFirstRunPath } from "../../../lib/demoData";
 
+const FocusTimerIndicator = lazy(() => import("../../focus/FocusTimerIndicator"));
+
 interface AppShellProps {
   children: ReactNode;
   recoveringRoute?: boolean;
@@ -20,6 +22,9 @@ interface AppShellProps {
 
 export function AppShell({ children, recoveringRoute = false }: AppShellProps) {
   const mainRef = useRef<HTMLElement>(null);
+  const currentView = useAppStore(state => state.currentView);
+  const [focusVisited, setFocusVisited] = useState(false);
+  useEffect(() => { if (currentView === "focus") setFocusVisited(true); }, [currentView]);
   useEffect(() => {
     if (mainRef.current) return installHistoryScroll(mainRef.current);
   }, []);
@@ -232,6 +237,9 @@ export function AppShell({ children, recoveringRoute = false }: AppShellProps) {
           </header>
         )}
 
+        {showChrome && !recoveringRoute && focusVisited && currentView !== "focus" && (
+          <Suspense fallback={null}><FocusTimerIndicator /></Suspense>
+        )}
         <DemoStorageNotice />
 
         {/* Content Area */}
