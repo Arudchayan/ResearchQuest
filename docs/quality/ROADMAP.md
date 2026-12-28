@@ -11,13 +11,13 @@ keeps its evidence for and against, and a cited draft comes out.
 | Release | What it brings | Where |
 |---|---|---|
 | 1. Lists that lose nothing | Lists read whole records, and stay when a refresh fails | On `master` ([1871](https://github.com/Arudchayan/ResearchQuest/pull/1871)) |
-| 2. Never lose work | Checked saves, offline edits, full backups, correct references, a demo of real papers, faster checks | [Pull request 1872](https://github.com/Arudchayan/ResearchQuest/pull/1872) |
-| 3. Backend | A database that can be built from the repository, shared request limits, a daily AI limit | Branch `claude/backend-hardening` ([1870](https://github.com/Arudchayan/ResearchQuest/issues/1870)) |
-| 4. Redesign | One layout for every list and record, rebuilt Papers, Notes and Ideas, evidence with its place and quotation, cited drafts | Branches `claude/redesign-foundation`, `claude/redesign-notes` and `claude/redesign-ideas` ([1867](https://github.com/Arudchayan/ResearchQuest/issues/1867), [1868](https://github.com/Arudchayan/ResearchQuest/issues/1868)) |
+| 2. Never lose work | Checked saves, offline edits, full backups, correct references, a demo of real papers, faster checks | On `master` ([1872](https://github.com/Arudchayan/ResearchQuest/pull/1872)) |
+| 3. Backend | A database that can be built from the repository, shared request limits, a daily AI limit | On `master` ([1880](https://github.com/Arudchayan/ResearchQuest/pull/1880)); the owner still has to apply it ([1876](https://github.com/Arudchayan/ResearchQuest/issues/1876)) |
+| 4. Redesign | One layout for every list and record, rebuilt Papers, Notes and Ideas, evidence with its place and quotation, cited drafts | [Pull request 1879](https://github.com/Arudchayan/ResearchQuest/pull/1879) ([1867](https://github.com/Arudchayan/ResearchQuest/issues/1867), [1868](https://github.com/Arudchayan/ResearchQuest/issues/1868)) |
 
 ## Next, in this order
 
-1. [1876](https://github.com/Arudchayan/ResearchQuest/issues/1876) The owner applies the database changes and deploys the backend functions, once release 3 is on `master`.
+1. [1876](https://github.com/Arudchayan/ResearchQuest/issues/1876) The owner applies the database changes and deploys the backend functions.
 2. [1059](https://github.com/Arudchayan/ResearchQuest/issues/1059) Undo brings back a deleted record with its links. Then [1513](https://github.com/Arudchayan/ResearchQuest/issues/1513) and [1514](https://github.com/Arudchayan/ResearchQuest/issues/1514), so that Undo outlives its message.
 3. [1874](https://github.com/Arudchayan/ResearchQuest/issues/1874) Topics around a live matrix of ideas and sources ([plan](plans/topics.md)).
 4. [1873](https://github.com/Arudchayan/ResearchQuest/issues/1873) Today, Tasks and Focus ([plan](plans/today-tasks-focus.md)).
