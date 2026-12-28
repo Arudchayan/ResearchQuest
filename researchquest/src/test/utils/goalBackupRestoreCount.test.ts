@@ -77,8 +77,8 @@ it("counts a racing destination insert as preserved, not imported", async () => 
   expect(toast.warning).not.toHaveBeenCalled();
 });
 
-it("restores topic links when the database refuses the goals", async () => {
-  beforeGoalWrite.mockRejectedValueOnce(new Error("column progress_source does not exist"));
+it("restores topic links when the database refuses the goals, and names the goals each time", async () => {
+  beforeGoalWrite.mockRejectedValue(new Error("column progress_source does not exist"));
   const stamp = "2026-12-01T10:00:00Z";
   const topic = "0b6b0a52-6a7c-4a9e-9d53-6f6d5a1f1c01";
   const note = "0b6b0a52-6a7c-4a9e-9d53-6f6d5a1f1c02";
@@ -92,6 +92,12 @@ it("restores topic links when the database refuses the goals", async () => {
   const backup = new File([body], "synthetic-links.json");
   backup.text = async () => body;
 
-  expect((await importData(backup, B)).success).toBe(false);
+  expect(await importData(backup, B)).toEqual({
+    success: false,
+    error: "Already imported 3 records. The research goals could not be restored. The rest of the file is in your library.",
+  });
+  expect(await importData(backup, B)).toEqual({
+    success: false, error: "The research goals could not be restored. The rest of the file is in your library.",
+  });
   expect((await demoSupabase.from("topic_notes").select("note_id").eq("topic_id", topic)).data).toEqual([{ note_id: note }]);
 });

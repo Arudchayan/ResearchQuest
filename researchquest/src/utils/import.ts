@@ -201,6 +201,7 @@ export async function importBackup(
   const tables: Record<string, TableCounts> = {};
   let unlinked: Record<string, string[]> | undefined;
   let projectFailure: string | undefined;
+  let goalsFailed = false;
   let couldNotVerifyCount = false;
   const addCounts = (table: string, { added, alreadyPresent, notRestored: missed }: TableCounts) => {
     const total = tables[table] ?? { added: 0, alreadyPresent: 0 };
@@ -347,7 +348,10 @@ export async function importBackup(
       }
 
       if (data.researchGoals?.length) {
-        const goals = await restoreBackupGoals(data.researchGoals, userId);
+        const goals = await restoreBackupGoals(data.researchGoals, userId).catch((reason: unknown) => {
+          goalsFailed = true;
+          throw reason;
+        });
         imported += goals.imported;
         skipped += goals.skipped;
         notRestored += goals.notRestored;
@@ -380,6 +384,8 @@ export async function importBackup(
       ? partial + (imported ? "The remaining restore was rolled back." : "Nothing was imported; the restore was rolled back.") + again
       : outcome === "unconfirmed"
       ? partial + "The server did not confirm the restore outcome. Check your records before retrying."
+      : goalsFailed
+      ? `${partial}The research goals could not be restored.${imported + skipped > 0 ? " The rest of the file is in your library." : ""}`
       : imported > 0
       ? partial + "Import stopped before finishing." + again
       : "Failed to import data. Please check the file and try again.");

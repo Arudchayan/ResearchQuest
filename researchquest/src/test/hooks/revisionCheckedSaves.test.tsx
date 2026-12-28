@@ -253,6 +253,22 @@ describe("edits the server could not be asked to store", () => {
     expect(openClash("notes", "n")).toBeUndefined();
   });
 
+  it("stores the old text again when the reply to deleting it was lost", async () => {
+    const { result } = renderHook(() => useNotes("user-1"));
+    database.intercept = ({ kind }) => {
+      if (kind === "update") database.edit("notes", "n", { markdown_body: "" });
+      return OFFLINE;
+    };
+    await act(async () => { await result.current.updateNote("n", { markdown_body: "" }); });
+    expect(database.row("notes", "n")!.markdown_body).toBe("");
+    await act(async () => { await result.current.updateNote("n", { markdown_body: NOTE.markdown_body }); });
+    database.intercept = undefined;
+    act(() => setOnline(true));
+    await settle();
+    expect(database.row("notes", "n")!.markdown_body).toBe(NOTE.markdown_body);
+    expect([saveState("notes", "n"), openClash("notes", "n"), unsettledCount("user-1")]).toEqual(["idle", undefined, 0]);
+  });
+
   it("asks instead of overwriting when the record changed while this device was offline", async () => {
     const { result } = renderHook(() => useNotes("user-1"));
     act(() => setOnline(false));

@@ -199,14 +199,14 @@ export function showUnsettledEdits(): void {
 // The write
 
 type Attempt = SettledSave<AnyRow> | "waiting";
-type Plan = { fields: Fields; values: Fields } | { stop: Attempt };
+type Plan = { fields: Fields; values: Fields } | { stop: () => Attempt };
 
 /** What has to be written to `target` to make the edit, if anything can be. */
 function planWrite(entry: Entry, edit: Edit, target: AnyRow): Plan {
   const { fields, conflicts } = mergeFields(edit.changes, edit.known, target);
-  if (conflicts.length) return { stop: { status: "conflict", clash: clashOf(entry, edit, "changed", target, conflicts) } };
+  if (conflicts.length) return { stop: () => ({ status: "conflict", clash: clashOf(entry, edit, "changed", target, conflicts) }) };
   const values = entry.table.derive?.(fields, target) ?? fields;
-  return Object.keys(values).length > 0 ? { fields, values } : { stop: { status: "saved", row: target } };
+  return Object.keys(values).length > 0 ? { fields, values } : { stop: () => ({ status: "saved", row: target }) };
 }
 
 /** What to send of this job: the version shared by all tabs, marked as sent. Null when it is settled. */
@@ -232,8 +232,10 @@ async function attempt(entry: Entry, job: Job): Promise<Attempt> {
   const { userId } = job.edit;
   const started = account;
   let target = server && table.covers?.(job.edit.changes, server) !== false ? server : null;
+  let asked = false;
   let refused: string | null | undefined;
   for (let tries = 0; tries < ATTEMPTS; tries += 1) {
+    if (started !== account) return { status: "cancelled" };
     if (navigator.onLine === false) return "waiting";
     const edit = takeEdit(job);
     if (!edit) return settledElsewhere(entry, job);
@@ -241,11 +243,17 @@ async function attempt(entry: Entry, job: Job): Promise<Attempt> {
       const stored = await readRow(table.name, id, userId);
       if ("stop" in stored) return stored.stop;
       target = stored.row;
+      asked = true;
       // The revision matched and still nothing was written: a refusal, not a race.
       if (target.updated_at === refused) return { status: "failed", error: { message: "The change was not accepted" } };
     }
     const plan = planWrite(entry, edit, target);
-    if ("stop" in plan) return plan.stop;
+    if ("stop" in plan) {
+      // This tab's copy is out of date when a reply was lost, so only the server can say what it has.
+      if (asked) return plan.stop();
+      target = null;
+      continue;
+    }
     const refusal = table.refuse ? await table.refuse(id, plan.fields, userId, target) : null;
     if (refusal) return { status: "failed", error: refusal };
     if (started !== account) return { status: "cancelled" };
@@ -354,10 +362,12 @@ async function sendNext(entry: Entry, job: Job): Promise<boolean> {
 async function run(entry: Entry): Promise<void> {
   if (entry.running) return;
   entry.running = true;
+  const started = account;
   let more = true;
   while (more && entry.jobs.length > 0) {
     const job = entry.jobs[0]!;
-    more = await withRecordLock(job.edit, () => sendNext(entry, job));
+    // The account can change while another tab holds the lock.
+    more = await withRecordLock(job.edit, async () => started === account && sendNext(entry, job));
   }
   if (more) entry.running = false;
 }
