@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
-import { inspector } from "./inspector";
+import { inspector, writeNote } from "./inspector";
 
 async function selectPaper(page: Page) {
   await page.getByRole("button", { name: "Cite", exact: true }).click();
@@ -79,7 +79,7 @@ test("a clip that exceeds the note limit leaves both the body and paper links un
   await enableDemoMode(context);
   await gotoDemoView(page, "/notes/note-0006");
   await expect(page.getByRole("textbox", { name: "Note title" })).toHaveValue("Weekly reflection");
-  await page.locator(".cm-content").fill(("x".repeat(999) + "\n").repeat(99) + "x".repeat(980));
+  await writeNote(page.locator(".cm-content"), ("x".repeat(999) + "\n").repeat(99) + "x".repeat(980));
   await expect.poll(() => page.evaluate(() => {
     const tables = JSON.parse(localStorage.getItem("rq_demo_tables_v1") ?? "{}");
     return tables.notes?.find((entry: { id: string }) => entry.id === "note-0006")?.markdown_body.length;

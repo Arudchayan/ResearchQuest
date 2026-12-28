@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { writeNote } from "./inspector";
 
 test("discarding a displayed draft keeps the newer draft from another tab in storage", async ({ context, page: a }) => {
   await enableDemoMode(context);
@@ -18,7 +19,7 @@ test("discarding a displayed draft keeps the newer draft from another tab in sto
 
   await b.clock.install({ time: new Date("2026-06-15T12:00:00") });
   await b.clock.pauseAt(new Date("2026-06-15T12:00:01"));
-  await b.locator(".cm-content").fill("Newer draft from tab B");
+  await writeNote(b.locator(".cm-content"), "Newer draft from tab B");
   await b.clock.runFor(100);
   await expect.poll(() => b.evaluate((storageKey) => localStorage.getItem(storageKey), key))
     .toContain("Newer draft from tab B");

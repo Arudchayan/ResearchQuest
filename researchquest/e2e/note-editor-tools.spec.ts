@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
-import { noteMenu } from "./inspector";
+import { noteMenu, writeNote } from "./inspector";
 
 const SNIPPET = "def square(n):\n    return n * n\nprint(square(3))";
 
@@ -20,7 +20,7 @@ test.beforeEach(async ({ context }) => {
 
 test("find and replace opens from the toolbar and returns focus to the editor", async ({ page }) => {
   const editor = await openNote(page);
-  await editor.fill("alpha one\nalpha two\nalpha three");
+  await writeNote(editor, "alpha one\nalpha two\nalpha three");
   await layout(page, "Preview").click();
 
   await noteMenu(page, "Find and replace");
@@ -47,7 +47,7 @@ for (const mode of ["Edit", "Split"] as const) {
   test(`rich-text copy right after typing has the current text in ${mode} mode`, async ({ page }) => {
     const editor = await openNote(page);
     await layout(page, mode).click();
-    await editor.fill("Fresh **bold** ünï 研究 🧪");
+    await writeNote(editor, "Fresh **bold** ünï 研究 🧪");
     await noteMenu(page, "Copy or export", "Copy rich text");
     await expect(page.getByText("Rich text copied to clipboard")).toBeVisible();
 
@@ -76,7 +76,7 @@ test("print uses the text typed before the preview caught up", async ({ context,
   });
   const editor = await openNote(page);
   await layout(page, "Edit").click();
-  await editor.fill("Printed now: 1 < 2 & **done**\n\n```\ncode\n```");
+  await writeNote(editor, "Printed now: 1 < 2 & **done**\n\n```\ncode\n```");
   await noteMenu(page, "Copy or export", "Print note");
 
   const printed = () => page.evaluate(() => (window as unknown as { printed?: { title: string; body: string } }).printed);
@@ -89,7 +89,7 @@ test("print uses the text typed before the preview caught up", async ({ context,
 test("a citation follows the selected sentence unless replacement is chosen", async ({ page }) => {
   const editor = await openNote(page);
   const insert = async (replace: boolean) => {
-    await editor.fill("Keep this full sentence.");
+    await writeNote(editor, "Keep this full sentence.");
     await editor.press("Control+a");
     await page.getByRole("button", { name: "Cite", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Insert Citation" });
@@ -106,7 +106,7 @@ test("a citation follows the selected sentence unless replacement is chosen", as
 
 test("the link dialog keeps brackets and parentheses intact", async ({ page }) => {
   const editor = await openNote(page);
-  await editor.fill("");
+  await writeNote(editor, "");
   await layout(page, "Split").click();
   await noteMenu(page, "Insert link");
   const dialog = page.getByRole("dialog");
@@ -124,7 +124,7 @@ test("the link dialog keeps brackets and parentheses intact", async ({ page }) =
 test("a selected snippet becomes a highlighted block that copies exactly", async ({ page }) => {
   const editor = await openNote(page);
   await layout(page, "Split").click();
-  await editor.fill(SNIPPET);
+  await writeNote(editor, SNIPPET);
   await editor.press("Control+a");
   await noteMenu(page, "Insert code block", "Python");
 
@@ -142,7 +142,7 @@ test("a selected snippet becomes a highlighted block that copies exactly", async
 test("the More menu on a phone reaches code blocks and find", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const editor = await openNote(page);
-  await editor.fill("x = 1");
+  await writeNote(editor, "x = 1");
   await editor.press("Control+a");
 
   await noteMenu(page, "Insert code block", "Python");

@@ -24,3 +24,14 @@ export const notePage = (page: Page): Locator => page.getByRole("region", { name
 
 /** A command from the open note's More menu. */
 export const noteMenu = (page: Page, ...items: (string | RegExp)[]) => chooseMore(notePage(page), ...items);
+
+/**
+ * Replace a note's text as a person does. `fill` selects what the editor has
+ * drawn so far, which can be only part of the note.
+ */
+export async function writeNote(editor: Locator, text: string) {
+  await editor.click();
+  await editor.press("ControlOrMeta+a");
+  if (text) await editor.page().keyboard.insertText(text);
+  else await editor.press("Delete");
+}

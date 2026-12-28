@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView } from "./a11y";
-import { noteMenu } from "./inspector";
+import { noteMenu, writeNote } from "./inspector";
 
 const lines = [
   "# Introduction", "", "Early text. [Second methods](#user-content-methods-1) [Bare second](#methods-1) [Missing section](#missing) [Sentinel](#).", "", "## **Methods**", "", "- [ ] Private task", "", "```md", "# Fake heading", "```", "",
@@ -18,7 +18,7 @@ for (const width of [390, 1280]) {
     await gotoDemoView(page, "/notes/note-0006");
     const editor = page.getByRole("textbox", { name: "Note editor" });
     await page.getByRole("radio", { name: "Edit" }).click();
-    await editor.fill(markdown);
+    await writeNote(editor, markdown);
     // Open from Preview, where the CodeMirror view stays mounted but hidden.
     await page.getByRole("radio", { name: "Preview" }).click();
     await expect(page.locator("#user-content-methods-1")).toHaveCount(1);
