@@ -9,7 +9,7 @@ import {
 } from "../../../scripts/lib/scratch-pg.mjs";
 
 const NEWEST_IN_HISTORY_MAP = 1765700000;
-const ROLLOUT = { first: 1796915200, last: 1796915600 };
+const ROLLOUT = { first: 1796915300, last: 1796915700 };
 const version = (file: string) => Number(file.split("_")[0]);
 const check = readText(path.join(REPO_ROOT, "docs/sql/check-applied-migrations.sql"));
 const recovery = JSON.parse(readText(path.join(REPO_ROOT, "supabase/MIGRATION_RECOVERY.json"))).migrations;
