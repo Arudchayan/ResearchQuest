@@ -10,7 +10,10 @@ import { RecordMenu } from "./Menu";
 /** Below this every row is rendered, so the browser's own find-in-page works. */
 const VIRTUAL_FROM = 80;
 
-/** The column of facts before the titles, one width for the whole list so that every title lines up. */
+/**
+ * The column of facts before the titles, one width for the whole list so that every title lines up.
+ * The last column never gives up its fact: the title, which can be cut, takes what is left.
+ */
 const COLUMNS = {
   default: "@md:grid-cols-[6rem_minmax(0,40rem)_minmax(max-content,1fr)]",
   wide: "@md:grid-cols-[7rem_minmax(0,40rem)_minmax(max-content,1fr)]",
@@ -34,6 +37,8 @@ export interface RowListProps<T> {
   heading?: ((item: T, index: number) => React.ReactNode) | undefined;
   /** "wide" for idea stages, "none" for a list whose rows never have a margin. */
   margins?: RowMargins | undefined;
+  /** How many rows the view shows in all its lists, when it has several: the columns of a board. */
+  total?: number | undefined;
   className?: string | undefined;
 }
 
@@ -42,7 +47,7 @@ export interface RowListProps<T> {
  * Enter opens. Long lists render only what is on screen, measured against the
  * nearest ScrollPane, so never give a list its own height or overflow.
  */
-export function RowList<T>({ label, items, getKey, children, selectedKey, heading, margins = "default", className }: RowListProps<T>) {
+export function RowList<T>({ label, items, getKey, children, selectedKey, heading, margins = "default", total = items.length, className }: RowListProps<T>) {
   const listRef = React.useRef<HTMLUListElement>(null);
   const [activeKey, setActiveKey] = React.useState<string | null>(null);
   const lastIndex = React.useRef(0);
@@ -55,7 +60,7 @@ export function RowList<T>({ label, items, getKey, children, selectedKey, headin
   if (active < 0) active = Math.min(lastIndex.current, items.length - 1);
   React.useEffect(() => { if (active >= 0) lastIndex.current = active; });
 
-  const virtual = items.length > VIRTUAL_FROM;
+  const virtual = total > VIRTUAL_FROM;
   const [scrollMargin, setScrollMargin] = React.useState(0);
   const virtualizer = useVirtualizer({
     count: items.length,
@@ -245,7 +250,8 @@ export const Row = React.memo(function Row({
           {margin}
         </div>
       )}
-      <div className={cn("flex min-w-0 gap-1", margins !== "none" && "@md:col-start-2", margin && "@max-md:col-span-2 @max-md:row-start-2")}>
+      {/* On a narrow list the title stands below the menu, clear of its touch area. */}
+      <div className={cn("flex min-w-0 gap-1", margins !== "none" && "@md:col-start-2", margin && "@max-md:col-span-2 @max-md:row-start-2 @max-md:mt-1")}>
         {checkable && (
           // As tall as the title's first line: a control of any size sits on its centre.
           <span className="-ml-2 flex h-5.5 shrink-0 items-center max-md:-ml-3.5 pointer-coarse:-ml-3.5">

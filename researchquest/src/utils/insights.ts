@@ -68,7 +68,7 @@ export function aggregateInsights(input: Inputs, weeks: InsightRange, now: Date)
     return { label: todayKey(day).slice(0, 7), value: 0 };
   });
   const status = STATUS.map((label) => ({ label, value: 0 }));
-  const stages = IDEA_STAGES.map(({ id }) => ({ label: id, value: 0 }));
+  const stages = IDEA_STAGES.map((label) => ({ label, value: 0 }));
   const topicSeconds = new Map<string, number>();
   const topics = new Map(input.topics.map(({ id, name }) => [id, name]));
 

@@ -10,9 +10,9 @@ import { beforeRemoval, focusRecord } from "@/lib/recordFocus";
 interface Item { id: string; name: string }
 const items = (count: number): Item[] => Array.from({ length: count }, (_, i) => ({ id: `p${i}`, name: `Paper ${i}` }));
 
-function List({ rows, onOpen = () => {}, selected }: { rows: Item[]; onOpen?: (id: string) => void; selected?: string }) {
+function List({ rows, total, onOpen = () => {}, selected }: { rows: Item[]; total?: number; onOpen?: (id: string) => void; selected?: string }) {
   return (
-    <RowList label="Papers" items={rows} getKey={(row) => row.id} selectedKey={selected}>
+    <RowList label="Papers" items={rows} total={total} getKey={(row) => row.id} selectedKey={selected}>
       {(row) => (
         <Row
           label={row.name}
@@ -174,11 +174,11 @@ describe("focus after a record changes", () => {
 describe("long lists", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  function long() {
+  function long(count = 400, total?: number) {
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(59);
     vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(590);
-    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(59 * 400);
-    const { container } = render(<div data-scroll-pane=""><List rows={items(400)} /></div>);
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(59 * count);
+    const { container } = render(<div data-scroll-pane=""><List rows={items(count)} total={total} /></div>);
     const pane = container.firstElementChild as HTMLElement;
     pane.scrollTo = ((options: ScrollToOptions) => {
       pane.scrollTop = options.top ?? 0;
@@ -197,6 +197,11 @@ describe("long lists", () => {
     await user.tab();
     await user.keyboard("{End}");
     await waitFor(() => expect(row(399)).toHaveFocus());
+  });
+
+  it("counts the rows of every list in the view, so a board of short columns is a long list too", () => {
+    const { list } = long(70, 280);
+    expect(within(list).getAllByRole("listitem").length).toBeLessThan(40);
   });
 
   it("keeps the row with the focus, and so its tab stop, when it is scrolled away", async () => {

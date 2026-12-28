@@ -32,7 +32,7 @@ type View = keyof typeof VIEWS;
  * Views still being rebuilt. Only the page width is checked for these. Finish the
  * view, then delete its name: this list may only get shorter.
  */
-const PENDING: readonly View[] = ["notes", "note", "ideas", "idea"];
+const PENDING: readonly View[] = ["notes", "note"];
 
 const height = (width: number) => (width < 768 ? 844 : 800);
 

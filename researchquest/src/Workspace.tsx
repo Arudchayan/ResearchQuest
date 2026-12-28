@@ -48,7 +48,7 @@ const TaskManager = lazyWithReload(() => viewChunks.tasks().then((m) => ({ defau
 const FocusWorkspace = lazyWithReload(() => viewChunks.focus().then((m) => ({ default: m.FocusWorkspace })));
 const PapersView = lazyWithReload(() => viewChunks.papers().then((m) => ({ default: m.PapersView })));
 const NotesView = lazyWithReload(() => viewChunks.notes().then((m) => ({ default: m.NotesView })));
-const IdeasBoard = lazyWithReload(() => viewChunks.ideas().then((m) => ({ default: m.IdeasBoard })));
+const IdeasView = lazyWithReload(() => viewChunks.ideas().then((m) => ({ default: m.IdeasView })));
 const TopicsView = lazyWithReload(() => viewChunks.topics().then((m) => ({ default: m.TopicsView })));
 const FeedsView = lazyWithReload(() => viewChunks.feeds().then((m) => ({ default: m.FeedsView })));
 const InsightsView = lazyWithReload(viewChunks.insights);
@@ -243,7 +243,7 @@ function WorkspaceViews({ userId }: { userId: string }) {
   ) : shown === "dashboard" ? <Dashboard />
     : shown === "tasks" ? <TaskManager />
     : shown === "papers" ? <PapersView />
-    : shown === "ideas" ? <IdeasBoard />
+    : shown === "ideas" ? <IdeasView />
     : shown === "topics" ? <TopicsView />
     : shown === "feeds" ? <FeedsView />
     : shown === "insights" ? <InsightsView owner={userId} />

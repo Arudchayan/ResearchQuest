@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildReviewQueue,
-  listIdeaEvidence,
+  isReviewDue,
   localDateISO,
   readStageHistory,
   stageNeedsReadinessReview,
-  summarizeIdeaEvidence,
 } from "../../../components/ideas/ideaResearch";
 import type { Idea } from "../../../types/database";
 
@@ -29,35 +27,6 @@ describe("stageNeedsReadinessReview", () => {
   });
 });
 
-describe("evidence summary", () => {
-  it("counts stances and keeps legacy links readable as unclassified", () => {
-    const legacy = idea({ linked_note_ids: ["n1"], linked_paper_ids: ["p1"] });
-    expect(listIdeaEvidence(legacy).map((ref) => ref.annotation)).toEqual([{}, {}]);
-    expect(summarizeIdeaEvidence(legacy)).toMatchObject({ total: 2, unclassified: 2 });
-
-    const classified = idea({
-      linked_note_ids: ["n1", "n2"],
-      linked_paper_ids: ["p1"],
-      evidence_annotations: {
-        n1: { stance: "supports", rationale: "Replicates" },
-        p1: { stance: "challenges" },
-      },
-    });
-    expect(summarizeIdeaEvidence(classified)).toEqual({
-      total: 3,
-      notes: 2,
-      papers: 1,
-      supporting: 1,
-      challenging: 1,
-      unclassified: 1,
-    });
-  });
-
-  it("is empty for an idea with no links", () => {
-    expect(summarizeIdeaEvidence(idea())).toMatchObject({ total: 0, supporting: 0 });
-  });
-});
-
 describe("readStageHistory", () => {
   it("returns well-formed events and ignores malformed stored ones", () => {
     const events = readStageHistory(
@@ -73,23 +42,12 @@ describe("readStageHistory", () => {
   });
 });
 
-describe("review queue", () => {
-  it("splits due from upcoming, drops cleared and archived ideas, and sorts by date", () => {
-    const today = "2026-06-15";
-    const queue = buildReviewQueue(
-      [
-        idea({ id: "yesterday", next_review_date: "2026-06-14" }),
-        idea({ id: "today", next_review_date: "2026-06-15" }),
-        idea({ id: "next-week", next_review_date: "2026-06-22" }),
-        idea({ id: "cleared", next_review_date: null }),
-        idea({ id: "never" }),
-        idea({ id: "archived", next_review_date: "2026-06-01", archived_at: "2026-06-02T00:00:00Z" }),
-        idea({ id: "older", next_review_date: "2026-05-01" }),
-      ],
-      today,
-    );
-    expect(queue.due.map((i) => i.id)).toEqual(["older", "yesterday", "today"]);
-    expect(queue.upcoming.map((i) => i.id)).toEqual(["next-week"]);
+describe("review date", () => {
+  it("is due from its own day on, and never for an archived idea or one without a date", () => {
+    const due = (overrides: Partial<Idea>) => isReviewDue(idea(overrides), "2026-06-15");
+    expect(["2026-05-01", "2026-06-15", "2026-06-16"].map((date) => due({ next_review_date: date }))).toEqual([true, true, false]);
+    expect([due({}), due({ next_review_date: null })]).toEqual([false, false]);
+    expect(due({ next_review_date: "2026-05-01", archived_at: "2026-06-02T00:00:00Z" })).toBe(false);
   });
 
   it("formats the local calendar date, not the UTC one", () => {

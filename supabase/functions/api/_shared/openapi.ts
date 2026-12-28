@@ -193,6 +193,16 @@ const entitySchemas: Record<string, unknown> = {
           properties: {
             stance: { type: "string", enum: ["supports", "challenges"] },
             rationale: { type: "string", maxLength: 500 },
+            locator: {
+              type: "string",
+              maxLength: 100,
+              description: 'The place in the source, such as "p. 4".',
+            },
+            quote: {
+              type: "string",
+              maxLength: 2000,
+              description: "A passage quoted from the source.",
+            },
           },
         },
       },

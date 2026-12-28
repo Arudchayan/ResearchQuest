@@ -34,16 +34,21 @@ const {
   mockAttachTopic: vi.fn(),
 }));
 
-vi.mock("../../store/appStore", () => ({
-  useAppStore: {
-    getState: () => ({
-      user: { id: "user1" },
-      setSelectedNote: mockSetSelectedNote,
-      setSelectedPaper: mockSetSelectedPaper,
-      setCurrentView: mockSetCurrentView,
-    }),
-  },
-}));
+vi.mock("../../store/appStore", () => {
+  const state = {
+    user: { id: "user1" },
+    ideas: [],
+    notes: [],
+    papers: [],
+    setSelectedNote: mockSetSelectedNote,
+    setSelectedPaper: mockSetSelectedPaper,
+    setCurrentView: mockSetCurrentView,
+  };
+  const useAppStore = (select: (store: typeof state) => unknown) => select(state);
+  return { useAppStore: Object.assign(useAppStore, { getState: () => state }) };
+});
+
+vi.mock("../../hooks/useIdeas", () => ({ useIdeas: () => ({}) }));
 
 vi.mock("../../hooks/useNotes", () => ({
   useNotes: () => ({
@@ -120,7 +125,7 @@ describe("PaperInspector Actions", () => {
     expect(screen.getByText("44%")).toBeInTheDocument();
   });
 
-  it("should render the Create Linked Note button", () => {
+  it("offers a new note about the paper", () => {
     render(
       <TooltipProvider delayDuration={0}>
         <PaperInspector
@@ -133,7 +138,7 @@ describe("PaperInspector Actions", () => {
 
     // Look for the button by aria-label since we replaced title
     const createButton = screen.getByRole("button", {
-      name: "Create linked note",
+      name: "New note about this paper",
     });
     expect(createButton).toBeInTheDocument();
   });
@@ -153,7 +158,7 @@ describe("PaperInspector Actions", () => {
     );
 
     const createButton = screen.getByRole("button", {
-      name: "Create linked note",
+      name: "New note about this paper",
     });
     fireEvent.click(createButton);
 
@@ -185,7 +190,7 @@ describe("PaperInspector Actions", () => {
       </TooltipProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Create linked note" }));
+    fireEvent.click(screen.getByRole("button", { name: "New note about this paper" }));
     await waitFor(() => expect(window.location.pathname).toBe("/notes/note1"));
     expect(mockGetTopicIds).toHaveBeenCalledWith("paper1", "paper");
     expect(mockAttachTopic).toHaveBeenCalledExactlyOnceWith(
@@ -208,7 +213,7 @@ describe("PaperInspector Actions", () => {
       </TooltipProvider>,
     );
 
-    const createButton = screen.getByRole("button", { name: "Create linked note" });
+    const createButton = screen.getByRole("button", { name: "New note about this paper" });
     fireEvent.click(createButton);
     await waitFor(() => expect(mockGetTopicIds).toHaveBeenCalledOnce());
     fireEvent.click(createButton);
@@ -232,7 +237,7 @@ describe("PaperInspector Actions", () => {
       </TooltipProvider>,
     );
 
-    const createButton = screen.getByRole("button", { name: "Create linked note" });
+    const createButton = screen.getByRole("button", { name: "New note about this paper" });
     fireEvent.click(createButton);
     await waitFor(() => expect(createButton).toBeEnabled());
     fireEvent.click(createButton);
@@ -255,7 +260,7 @@ describe("PaperInspector Actions", () => {
       );
 
       fireEvent.click(
-        screen.getByRole("button", { name: "Create linked note" }),
+        screen.getByRole("button", { name: "New note about this paper" }),
       );
       await waitFor(() =>
         expect(window.location.pathname).toBe("/notes/note1"),
@@ -276,7 +281,7 @@ describe("PaperInspector Actions", () => {
       </TooltipProvider>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Create linked note" }));
+    fireEvent.click(screen.getByRole("button", { name: "New note about this paper" }));
     await waitFor(() => expect(window.location.pathname).toBe("/notes/note1"));
     expect(mockSetSelectedNote).toHaveBeenCalledWith(note);
   });

@@ -46,7 +46,7 @@ export function sharedChunks(src: string, graph: ModuleGraph) {
 
   const today = staticImports(path.join(src, "components/dashboard/Dashboard.tsx"), graph, loaded)
   const small = (id: string) =>
-    [...staticImports(id, graph, loaded)].reduce((sum, next) => sum + (graph.getModuleInfo(next)?.code?.length ?? 0), 0) < 100_000
+    [...staticImports(id, graph, loaded)].reduce((sum, next) => sum + (graph.getModuleInfo(next)?.code?.length ?? 0), 0) < 200_000
   const ours = /\/src\/|\/node_modules\/(lucide-react|@radix-ui|@tanstack)\//
   const chunks = new Map([...frame].map((id) => [id, "workspace"]))
   for (const [id, count] of uses)

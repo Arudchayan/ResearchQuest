@@ -1,32 +1,34 @@
 import { expect, test } from "@playwright/test";
 
 import { enableDemoMode, gotoDemoView } from "./a11y";
+import { inspector } from "./inspector";
 
-test("New Idea keeps focus in the dialog through forward and reverse Tab", async ({ context, page }) => {
+test("New idea keeps focus in the dialog through forward and reverse Tab", async ({ context, page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await enableDemoMode(context);
   await gotoDemoView(page, "/ideas");
-  const opener = page.getByRole("button", { name: "Create a new idea" });
+  const opener = page.getByRole("button", { name: "New idea", exact: true });
   await opener.focus();
   await page.keyboard.press("Enter");
 
-  const dialog = page.getByRole("dialog", { name: "Capture New Idea" });
-  const title = dialog.getByRole("textbox", { name: "Title", exact: true });
+  const dialog = page.getByRole("dialog", { name: "New idea" });
+  const title = dialog.getByRole("textbox", { name: "Idea", exact: true });
   await expect(title).toBeFocused();
   await title.fill("Keyboard order idea");
 
   const stops = [
     dialog.getByRole("textbox", { name: "Description" }),
-    dialog.getByRole("combobox", { name: "Starting stage (optional)" }),
+    dialog.getByRole("combobox", { name: "Stage" }),
     dialog.getByRole("button", { name: "Cancel" }),
-    dialog.getByRole("button", { name: "Create Idea" }),
+    dialog.getByRole("button", { name: "Create idea" }),
+    dialog.getByRole("button", { name: "Close dialog" }),
     title,
   ];
   for (const stop of stops) {
     await page.keyboard.press("Tab");
     await expect(stop).toBeFocused();
   }
-  for (const stop of [stops[3], stops[2], stops[1], stops[0], title]) {
+  for (const stop of [stops[4], stops[3], stops[2], stops[1], stops[0], title]) {
     await page.keyboard.press("Shift+Tab");
     await expect(stop).toBeFocused();
   }
@@ -40,22 +42,22 @@ for (const viewport of [
   { width: 844, height: 390 },
   { width: 667, height: 375 },
 ]) {
-  test.describe(`New Idea on a short landscape touch screen ${viewport.width}×${viewport.height}`, () => {
+  test.describe(`New idea on a short landscape touch screen ${viewport.width}×${viewport.height}`, () => {
     test.use({ hasTouch: true });
 
     test("keeps Create and Cancel reachable by scrolling the dialog", async ({ context, page }) => {
       await page.setViewportSize(viewport);
       await enableDemoMode(context);
       await gotoDemoView(page, "/ideas");
-      await page.getByRole("button", { name: "Create a new idea" }).tap();
+      await page.getByRole("button", { name: "New idea", exact: true }).tap();
 
-      const dialog = page.getByRole("dialog", { name: "Capture New Idea" });
-      await dialog.getByRole("textbox", { name: "Title", exact: true }).fill("Landscape idea");
+      const dialog = page.getByRole("dialog", { name: "New idea" });
+      await dialog.getByRole("textbox", { name: "Idea", exact: true }).fill("Landscape idea");
       const box = await dialog.boundingBox();
       expect(box!.y).toBeGreaterThanOrEqual(0);
       expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
 
-      const create = dialog.getByRole("button", { name: "Create Idea" });
+      const create = dialog.getByRole("button", { name: "Create idea" });
       await create.scrollIntoViewIfNeeded();
       await expect(create).toBeInViewport();
       await expect(dialog.getByRole("button", { name: "Cancel" })).toBeInViewport();
@@ -72,13 +74,13 @@ test("captures at a chosen starting stage without advancement credit", async ({ 
   await gotoDemoView(page, "/ideas");
 
   const capture = async (name: string, stage?: string) => {
-    await page.getByRole("button", { name: "Create a new idea" }).click();
-    const dialog = page.getByRole("dialog", { name: "Capture New Idea" });
-    await dialog.getByRole("textbox", { name: "Title", exact: true }).fill(name);
-    const select = dialog.getByRole("combobox", { name: "Starting stage (optional)" });
+    await page.getByRole("button", { name: "New idea", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "New idea" });
+    await dialog.getByRole("textbox", { name: "Idea", exact: true }).fill(name);
+    const select = dialog.getByRole("combobox", { name: "Stage" });
     await expect(select).toHaveValue("Seed");
     if (stage) await select.selectOption(stage);
-    await dialog.getByRole("button", { name: "Create Idea" }).click();
+    await dialog.getByRole("button", { name: "Create idea" }).click();
     await expect(dialog).toBeHidden();
   };
   await capture("Untouched default idea");
@@ -99,6 +101,7 @@ test("captures at a chosen starting stage without advancement credit", async ({ 
   ]);
 
   await page.reload();
+  await page.getByRole("radio", { name: "Board" }).check();
   for (const [stage, name] of [
     ["Seed", "Untouched default idea"],
     ["Supported", "Already supported idea"],
@@ -111,25 +114,24 @@ test("shows the limit on an over-length edit and saves the shortened text", asyn
   await page.setViewportSize({ width: 1280, height: 900 });
   await enableDemoMode(context);
   await gotoDemoView(page, "/ideas");
-  await page.getByRole("button", { name: "Create a new idea" }).click();
-  const dialog = page.getByRole("dialog", { name: "Capture New Idea" });
-  await dialog.getByRole("textbox", { name: "Title", exact: true }).fill("Limit check");
-  await dialog.getByRole("button", { name: "Create Idea" }).click();
+  await page.getByRole("button", { name: "New idea", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New idea" });
+  await dialog.getByRole("textbox", { name: "Idea", exact: true }).fill("Limit check");
+  await dialog.getByRole("button", { name: "Create idea" }).click();
 
   await page.getByRole("button", { name: "Open idea: Limit check" }).click();
-  const details = page.getByRole("dialog", { name: "Idea Details" });
+  const details = inspector(page);
   await details.getByRole("button", { name: "Edit idea" }).click();
-  const description = details.getByRole("textbox", { name: "Idea description" });
+  const description = details.getByRole("textbox", { name: "Description" });
   await description.fill(`First line\nLast line ${"x".repeat(5000)}`);
-  await expect(description).toHaveAccessibleDescription(/5021\/5000.*21 over the limit/);
+  await expect(description).toHaveAccessibleDescription("21 characters over the limit of 5,000.");
   await details.getByRole("button", { name: "Save changes" }).click();
-  await expect(details.getByText("Shorten the text that is over its limit, then save.")).toBeVisible();
+  await expect(description).toHaveAttribute("aria-invalid", "true");
 
   await description.fill("First line\nLast line");
   await details.getByRole("button", { name: "Save changes" }).click();
   await expect(description).toBeHidden();
   await page.reload();
-  await page.getByRole("button", { name: "Open idea: Limit check" }).click();
   await details.getByRole("button", { name: "Edit idea" }).click();
   await expect(description).toHaveValue("First line\nLast line");
 });

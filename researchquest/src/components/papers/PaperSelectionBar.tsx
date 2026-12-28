@@ -10,6 +10,7 @@ import { READING_STATUSES, readingStatusText } from "../../utils/readingStatus";
 import { Button } from "../ui/button";
 import { CollectionExportMenu, type PaperExportScope } from "../ui/CollectionExportMenu";
 import { Select } from "../ui/input";
+import { SelectionBar } from "../ui/SelectionBar";
 
 interface PaperSelectionBarProps {
   /** Every picked paper, including any the search or filters hide. */
@@ -32,15 +33,11 @@ const OUTCOME = { changed: "Changed", unchanged: "Already set", failed: "Failed"
 /** Writes in flight at once, so a large selection is not one burst. */
 const BATCH = 5;
 
-/** What can be done to the picked papers. The last row of the list's column, so nothing is covered. */
+/** What can be done to the picked papers. */
 export function PaperSelectionBar({ selected, shown, onSelectionChange, onExport, onUpdate }: PaperSelectionBarProps) {
   const [status, setStatus] = useState<ReadingStatus | "">("");
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const shownIds = new Set(shown.map((paper) => paper.id));
-  const selectedIds = new Set(selected.map((paper) => paper.id));
-  const hidden = selected.filter((paper) => !shownIds.has(paper.id)).length;
 
   const change = async (to: ReadingStatus, targets: Paper[]) => {
     setBusy(true);
@@ -80,59 +77,44 @@ export function PaperSelectionBar({ selected, shown, onSelectionChange, onExport
   };
 
   return (
-    <div role="region" aria-label="Selected papers" className="gutter shrink-0 border-t border-border-moderate bg-bg-elevated py-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <p role="status" className="mr-auto font-semibold">
-          {selected.length} selected{hidden > 0 && <span className="font-normal text-text-secondary"> ({hidden} hidden by search or filters)</span>}
-        </p>
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={busy || shown.every((paper) => selectedIds.has(paper.id))}
-          onClick={() => onSelectionChange(new Set([...selectedIds, ...shownIds]))}
-        >
-          Select all {shown.length} shown
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={busy || selected.length === 0}
-          onClick={() => {
-            setReport(null);
-            onSelectionChange(new Set());
-          }}
-        >
-          Clear selection
-        </Button>
-        <Select aria-label="New reading status" value={status} onChange={(event) => setStatus(event.target.value as ReadingStatus | "")} className="w-32">
-          <option value="">Set status</option>
-          {READING_STATUSES.map((value) => <option key={value} value={value}>{readingStatusText(value)}</option>)}
-        </Select>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy || !status || selected.length === 0}
-          onClick={() => {
-            if (!status) return;
-            setReport(null);
-            void change(status, selected);
-          }}
-        >
-          {busy ? "Applying…" : "Apply"}
-        </Button>
-        <CollectionExportMenu papers={{ selectedCount: selected.length }} onExport={onExport} />
-      </div>
-      {report && (
+    <SelectionBar
+      label="Selected papers"
+      selected={selected}
+      shown={shown}
+      busy={busy}
+      onSelect={(ids) => {
+        if (ids.size === 0) setReport(null);
+        onSelectionChange(ids);
+      }}
+      report={report && (
         <StatusReport
           report={report}
           busy={busy}
           // Only what is still picked, and still in the library, can be submitted.
           onRetry={(ids) => void change(report.status, selected.filter((paper) => ids.has(paper.id)))}
-          retryable={selectedIds}
+          retryable={new Set(selected.map((paper) => paper.id))}
           onDismiss={() => setReport(null)}
         />
       )}
-    </div>
+    >
+      <Select aria-label="New reading status" value={status} onChange={(event) => setStatus(event.target.value as ReadingStatus | "")} className="w-32">
+        <option value="">Set status</option>
+        {READING_STATUSES.map((value) => <option key={value} value={value}>{readingStatusText(value)}</option>)}
+      </Select>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={busy || !status || selected.length === 0}
+        onClick={() => {
+          if (!status) return;
+          setReport(null);
+          void change(status, selected);
+        }}
+      >
+        {busy ? "Applying…" : "Apply"}
+      </Button>
+      <CollectionExportMenu papers={{ selectedCount: selected.length }} onExport={onExport} />
+    </SelectionBar>
   );
 }
 

@@ -3,6 +3,5 @@ src/components/editor/sub-components/EditorContent.tsx
 src/components/editor/sub-components/LinkDialog.tsx
 src/components/editor/sub-components/NoteLinkPicker.tsx
 src/components/editor/sub-components/NoteReadView.tsx
-src/components/entities/IdeaDetailView.tsx
 src/components/notes/NoteComposer.tsx
 src/components/notes/NotesSidebar.tsx

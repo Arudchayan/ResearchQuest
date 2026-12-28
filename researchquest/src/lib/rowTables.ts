@@ -82,12 +82,12 @@ const linkedTo = (...copies: Partial<Idea>[]) => {
   return new Set([...of("linked_note_ids"), ...of("linked_paper_ids")]);
 };
 
-const RATIONALE_MAX_LENGTH = 500;
+const STAGE_REASON_MAX_LENGTH = 500;
 const STAGE_HISTORY_LIMIT = 100;
 const PLACE_KEEPING = ["priority_impact", "priority_effort", "priority_confidence", "pin_order"];
 
 function stageEvent(idea: Idea, stage: Idea["stage"], reason: unknown): IdeaStageEvent {
-  const text = typeof reason === "string" ? reason.trim().slice(0, RATIONALE_MAX_LENGTH) : "";
+  const text = typeof reason === "string" ? reason.trim().slice(0, STAGE_REASON_MAX_LENGTH) : "";
   return { from: idea.stage, to: stage, at: new Date().toISOString(), ...(text ? { reason: text } : {}) };
 }
 

@@ -15,59 +15,23 @@ const idea = (overrides: Partial<Idea> = {}): Idea => ({
 });
 
 describe("IdeaStageReviewDialog", () => {
-  it("warns about missing evidence but still lets the user continue with a reason", async () => {
+  it("says that there is no evidence, and still lets the idea move, with a reason", async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
-    render(
-      <IdeaStageReviewDialog
-        move={{ idea: idea(), nextStage: "Supported" }}
-        onCancel={vi.fn()}
-        onConfirm={onConfirm}
-      />,
-    );
-    expect(screen.getByText(/No evidence is linked yet/)).toBeInTheDocument();
-    await user.type(
-      screen.getByLabelText("Reason for moving forward (optional)"),
-      " Pilot data ",
-    );
-    await user.click(screen.getByRole("button", { name: "Move to Supported anyway" }));
+    render(<IdeaStageReviewDialog move={{ idea: idea(), nextStage: "Supported" }} onCancel={vi.fn()} onConfirm={onConfirm} />);
+    expect(screen.getByRole("dialog", { name: "Move to Supported" })).toHaveTextContent("Recorded so far: No evidence yet.");
+    await user.type(screen.getByLabelText("Why now?"), " Pilot data ");
+    await user.click(screen.getByRole("button", { name: "Move to Supported" }));
     expect(onConfirm).toHaveBeenCalledWith("Pilot data");
   });
 
-  it("acknowledges linked evidence and offers a plain continue", async () => {
+  it("counts what is recorded, and can be called off", async () => {
     const user = userEvent.setup();
     const onCancel = vi.fn();
-    render(
-      <IdeaStageReviewDialog
-        move={{
-          idea: idea({
-            linked_note_ids: ["n1"],
-            linked_paper_ids: ["p1"],
-            evidence_annotations: { n1: { stance: "supports" }, p1: { stance: "challenges" } },
-          }),
-          nextStage: "Supported",
-        }}
-        onCancel={onCancel}
-        onConfirm={vi.fn()}
-      />,
-    );
-    expect(screen.getByText("Evidence linked: 1 note, 1 paper.")).toBeInTheDocument();
-    expect(screen.getByText("1 supporting, 1 challenging, 0 unclassified.")).toBeInTheDocument();
-    expect(screen.queryByText(/No evidence is linked yet/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Move to Supported" })).toBeInTheDocument();
+    const evidence = { linked_note_ids: ["n1"], linked_paper_ids: ["p1"], evidence_annotations: { p1: { stance: "supports" as const } } };
+    render(<IdeaStageReviewDialog move={{ idea: idea(evidence), nextStage: "Mature" }} onCancel={onCancel} onConfirm={vi.fn()} />);
+    expect(screen.getByRole("dialog")).toHaveTextContent("1 for, 0 against. 1 not yet judged. You have not recorded any counter-evidence.");
     await user.click(screen.getByRole("button", { name: "Keep in Developing" }));
     expect(onCancel).toHaveBeenCalled();
-  });
-
-  it("flags linked evidence with no supporting source", () => {
-    render(
-      <IdeaStageReviewDialog
-        move={{ idea: idea({ linked_note_ids: ["n1"] }), nextStage: "Mature" }}
-        onCancel={vi.fn()}
-        onConfirm={vi.fn()}
-      />,
-    );
-    expect(screen.getByText(/None of the linked evidence is marked as supporting/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Move to Mature anyway" })).toBeInTheDocument();
   });
 });

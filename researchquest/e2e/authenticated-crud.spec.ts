@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { enableDemoMode, gotoDemoView, seededTopicDetailHeading } from "./a11y";
+import { createIdea, ideaRow, rowMenu } from "./ideas";
 
 /**
  * Item 97 — authenticated CRUD end to end.
@@ -157,48 +158,14 @@ test.describe("ideas CRUD", () => {
 
   test("capture, advance, and delete an idea", async ({ page }) => {
     const title = `E2E Idea ${Date.now()}`;
-    // The board also announces moves by title in a visually hidden status, so
-    // target the card heading rather than any text match.
-    const card = page.getByRole("heading", { name: title });
-
     await gotoDemoView(page, "/ideas");
-    await page.getByRole("button", { name: "Create a new idea" }).click();
-    await page.locator("#create-idea-title").fill(title);
-    await page
-      .locator("#create-idea-description")
-      .fill("Hypothesis created by the PR22 e2e suite.");
-    await page.getByRole("button", { name: "Create Idea" }).click();
-
-    await expect(card.first()).toBeVisible({
-      timeout: 15_000,
-    });
-
-    // Filter to our row(s) — the demo realtime echo can render the created
-    // idea twice (same filed bug as tasks) — then advance one stage.
-    await page.getByLabel("Search ideas").fill(title);
-    await page
-      .getByRole("button", { name: "Advance idea to next stage" })
-      .first()
-      .click();
-    await expect(card.first()).toBeVisible({
-      timeout: 15_000,
-    });
-
-    // Delete every copy via the (hover-revealed) card action + confirm.
-    for (let index = 0; index < 3; index++) {
-      const deletes = page.getByRole("button", { name: `Delete ${title}` });
-      if ((await deletes.count()) === 0) break;
-      await card.first().hover();
-      await deletes.first().click();
-      await expect(
-        page.getByRole("heading", { name: "Delete idea" }),
-      ).toBeVisible();
-      await page.getByRole("button", { name: "Delete" }).click();
-    }
-    await expect(page.getByText("Idea deleted").first()).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(card).toHaveCount(0);
+    await createIdea(page, title);
+    await expect(ideaRow(page, title)).toBeFocused();
+    await rowMenu(page, title, "Move to", "Developing");
+    await expect(page.getByRole("listitem").filter({ has: ideaRow(page, title) })).toContainText("Developing");
+    await rowMenu(page, title, "Delete idea");
+    await expect(page.getByText("Idea deleted").first()).toBeVisible();
+    await expect(ideaRow(page, title)).toHaveCount(0);
   });
 });
 

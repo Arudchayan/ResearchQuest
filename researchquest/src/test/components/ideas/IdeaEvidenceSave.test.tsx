@@ -1,7 +1,5 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { IdeaEvidenceSection } from "../../../components/ideas/IdeaEvidenceSection";
 import { useIdeas } from "../../../hooks/useIdeas";
 import { DEMO_USER_ID } from "../../../lib/demoData";
 import { demoSupabase } from "../../../lib/demoSupabase";
@@ -31,24 +29,14 @@ const incomplete = { ...stored, linked_note_ids: ["note-b"], evidence_annotation
 const read = async () =>
   (await demoSupabase.from("ideas").select("*").eq("id", stored.id).single()).data as unknown as Idea;
 
-function Harness() {
-  const { ideas, updateIdea } = useIdeas(DEMO_USER_ID);
-  const idea = ideas.find(({ id }) => id === stored.id);
-  return idea ? (
-    <>
-      <IdeaEvidenceSection idea={idea} onUpdate={updateIdea} />
-      <button onClick={() => void updateIdea(idea.id, { success_criteria: "Replicates" })}>Edit criteria</button>
-    </>
-  ) : null;
-}
+type Change = NonNullable<Parameters<ReturnType<typeof useIdeas>["updateIdea"]>[1]["evidence_change"]>;
 
-async function annotate(id: string, rationale: string) {
-  const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: `Edit evidence details for ${id}` }));
-  await user.selectOptions(screen.getByLabelText(`Stance for ${id}`), "supports");
-  await user.type(screen.getByLabelText(`Rationale for ${id}`), rationale);
-  await user.click(screen.getByRole("button", { name: "Save evidence details" }));
+/** Saves a change the way the evidence form and the ledger do. */
+async function change(evidence_change: Change) {
+  const { result } = renderHook(() => useIdeas(DEMO_USER_ID));
+  await act(async () => { await result.current.updateIdea(stored.id, { evidence_change }, "Developing"); });
 }
+const annotate = (id: string, rationale: string) => change({ annotate: id, annotation: { stance: "supports", rationale } });
 
 beforeEach(async () => {
   vi.restoreAllMocks();
@@ -63,22 +51,20 @@ beforeEach(async () => {
 });
 
 it("keeps every other annotation and link when this tab's copy is incomplete", async () => {
-  render(<Harness />);
   await annotate("note-b", "Mine");
   await waitFor(async () => expect((await read()).evidence_annotations).toEqual({
     ...stored.evidence_annotations, "note-b": { stance: "supports", rationale: "Mine" },
   }));
   expect((await read()).linked_note_ids).toEqual(["note-a", "note-b"]);
   // The tab now shows what was missing from its copy.
-  expect(await screen.findByText("Written elsewhere")).toBeInTheDocument();
+  expect(useAppStore.getState().ideas[0]!.evidence_annotations).toHaveProperty("note-a.rationale", "Written elsewhere");
 });
 
 it("adds and removes one link without undoing links made elsewhere", async () => {
-  render(<Harness />);
-  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Link an existing note" }), "note-c");
+  await change({ kind: "note", use: "note-c", annotation: {} });
   await waitFor(async () => expect((await read()).linked_note_ids).toEqual(["note-a", "note-b", "note-c"]));
 
-  await userEvent.click(screen.getByRole("button", { name: "Remove paper-a from idea" }));
+  await change({ unlink: "paper-a" });
   await waitFor(async () => expect((await read()).linked_paper_ids).toEqual([]));
   expect(await read()).toMatchObject({
     linked_note_ids: ["note-a", "note-b", "note-c"],
@@ -88,7 +74,6 @@ it("adds and removes one link without undoing links made elsewhere", async () =>
 });
 
 it("works the change out again when another device saves in between", async () => {
-  render(<Harness />);
   // The other device's write lands after this tab read the row.
   const from = demoSupabase.from.bind(demoSupabase);
   let raced = false;
@@ -114,7 +99,6 @@ it("works the change out again when another device saves in between", async () =
 });
 
 it("says so when the evidence was unlinked elsewhere, and does not link it again", async () => {
-  render(<Harness />);
   await demoSupabase.from("ideas").update({ linked_note_ids: ["note-a"] }).eq("id", stored.id);
   await annotate("note-b", "Mine");
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
@@ -123,8 +107,8 @@ it("says so when the evidence was unlinked elsewhere, and does not link it again
 });
 
 it("leaves stored links and annotations alone when another field is edited", async () => {
-  render(<Harness />);
-  await act(async () => { screen.getByRole("button", { name: "Edit criteria" }).click(); });
+  const { result } = renderHook(() => useIdeas(DEMO_USER_ID));
+  await act(async () => { await result.current.updateIdea(stored.id, { success_criteria: "Replicates" }); });
   await waitFor(async () => expect((await read()).success_criteria).toBe("Replicates"));
   expect(await read()).toMatchObject({
     linked_note_ids: stored.linked_note_ids, linked_paper_ids: stored.linked_paper_ids,

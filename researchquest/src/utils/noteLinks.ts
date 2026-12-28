@@ -15,6 +15,10 @@ function plainText(markdown: string): string {
     .replace(/\\(.)|[*_`~]/g, "$1");
 }
 
+/** The beginning of a Markdown text as one line of plain text. */
+export const firstWords = (markdown: string): string =>
+  markdown.slice(0, 400).split("\n").map(plainText).join(" ").replace(/\s+/g, " ").trim().slice(0, 200);
+
 /** Where a note's body links to `/notes/<noteId>`, with the text around each link. */
 export function noteLinkPassages(body: string, noteId: string, origin = window.location.origin): LinkPassage[] {
   const path = `/notes/${noteId}`;

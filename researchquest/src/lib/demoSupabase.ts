@@ -1588,11 +1588,14 @@ export const demoSupabase = {
         const next: Row = {};
         for (const [id, value] of Object.entries((raw ?? {}) as Row)) {
           if (!linked.has(id) || !value || typeof value !== "object") continue;
-          const entry = value as Row;
-          const stance =
-            entry.stance === "supports" || entry.stance === "challenges" ? entry.stance : undefined;
-          const rationale = text(entry.rationale)?.slice(0, 500) ?? undefined;
-          if (stance || rationale) next[id] = { ...(stance ? { stance } : {}), ...(rationale ? { rationale } : {}) };
+          const { stance, rationale, locator, quote } = value as Row;
+          const said = Object.entries({
+            stance: stance === "supports" || stance === "challenges" ? stance : null,
+            rationale: text(rationale)?.slice(0, 500),
+            locator: text(locator)?.slice(0, 100),
+            quote: text(quote)?.slice(0, 2000),
+          }).filter(([, item]) => item);
+          if (said.length > 0) next[id] = Object.fromEntries(said);
         }
         return next;
       };

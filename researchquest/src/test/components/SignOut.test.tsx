@@ -1,16 +1,15 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SignOut } from "../../components/auth/SignOut";
 import { FeedLeadForm } from "../../components/feeds/FeedLeadForm";
 import { FeedSourcesPanel } from "../../components/feeds/FeedSourcesPanel";
-import { IdeaEvidenceSection } from "../../components/ideas/IdeaEvidenceSection";
+import { keepIdeaEdit } from "../../components/ideas/ideaEdit";
 import { ReadingPosition } from "../../components/papers/ReadingPosition";
 import RenameProject from "../../components/projects/RenameProject";
 import { ClaimEvidenceMatrix } from "../../components/topics/ClaimEvidenceMatrix";
 import { NewTopicForm } from "../../components/topics/NewTopicForm";
-import { holdIdeaEdit, ideaEditKey } from "../../components/ideas/ideaEditGuard";
 import { draftOf, keepPaperEdit } from "../../components/papers/paperEdit";
 import { forgetAccount } from "../../lib/accountState";
 import { useUnsavedForm } from "../../lib/unsavedText";
@@ -63,7 +62,7 @@ describe("signing out", () => {
     writeComposeDraft("user-1", { origin: "Blank", title: "New", body: "Half a thought", baseTitle: "", baseBody: "" });
     localStorage.setItem("researchquest-today-draft:user-1", "Order primers");
     const edit = { title: "Idea", description: "Typed", stage: "Seed" as const, success: "", falsification: "", reviewDate: "" };
-    act(() => holdIdeaEdit(ideaEditKey("user-1", "i"), { edit, base: { ...edit, description: "Old" } }));
+    keepIdeaEdit("user-1", "i", { edit, base: { ...edit, description: "Old" } });
     leave();
     expect(await screen.findByRole("alertdialog")).toHaveTextContent("note “Protocol”, new note “New”, idea “Idea” and 1 more");
     expect(signOut).not.toHaveBeenCalled();
@@ -165,7 +164,6 @@ describe("signing out", () => {
 
 describe("signing out with a half-typed form open", () => {
   const saved = vi.fn<(...args: unknown[]) => Promise<boolean>>();
-  const idea = row("i", { title: "Idea", stage: "Seed", linked_note_ids: ["n"], linked_paper_ids: [] }) as never;
   const matrix = <ClaimEvidenceMatrix ownerId="user-1" topic={{ id: "t", name: "Mice" }} papers={[]} loading={false} failed={false} />;
   beforeEach(() => { saved.mockReset().mockResolvedValue(true); });
 
@@ -176,10 +174,6 @@ describe("signing out with a half-typed form open", () => {
       () => screen.findByLabelText("Lead title"), "lead “Typed”"],
     ["feed source", <FeedSourcesPanel feedSources={{ sources: [], addSource: saved } as never} />,
       () => screen.findByLabelText("Source name"), "feed source “Typed”"],
-    ["evidence rationale", <IdeaEvidenceSection idea={idea} onUpdate={saved} />, async () => {
-      await userEvent.click(screen.getByRole("button", { name: /Edit evidence details/ }));
-      return screen.findByLabelText(/^Rationale for/);
-    }, "evidence rationale"],
     ["project name", <RenameProject name="Old" label="Name" kind="project" maxLength={80} onSave={async (draft) => { await saved(draft); }} />, async () => {
       await press("Rename project");
       return screen.findByLabelText("Name");

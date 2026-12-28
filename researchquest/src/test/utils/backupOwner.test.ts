@@ -16,6 +16,7 @@ const [NOTE, OTHER_NOTE, PAPER, IDEA, TASK, TOPIC, PROJECT, STRANGER] = ["1", "2
   string, string, string, string, string, string, string, string];
 const at = "2026-01-01T00:00:00+00:00";
 const row = (id: string, values: object) => ({ id, user_id: A, created_at: at, updated_at: at, ...values });
+const EVIDENCE = { stance: "challenges", rationale: "Small sample", locator: "p. 4", quote: "Twelve people\ntook part." };
 const backup = {
   metadata: { appName: "ResearchQuest", version: "1.0" },
   user: { id: A },
@@ -29,7 +30,7 @@ const backup = {
   papers: [row(PAPER, { title: "Paper", authors: [], status: "To Read", topic_ids: [TOPIC] })],
   ideas: [row(IDEA, {
     title: "Idea", description: `From /papers/${PAPER}`, stage: "Seed", linked_note_ids: [NOTE], linked_paper_ids: [PAPER],
-    evidence_annotations: { [NOTE]: { stance: "supports" }, [PAPER]: { stance: "challenges", rationale: "Small sample" } },
+    evidence_annotations: { [NOTE]: { stance: "supports" }, [PAPER]: EVIDENCE },
   })],
   tasks: [row(TASK, { title: "Task", completed: false, priority: "low", source_idea_id: IDEA, project_id: PROJECT })],
   topics: [row(TOPIC, { name: "Topic", description: "" })],
@@ -66,7 +67,7 @@ describe("a backup made by another account", () => {
     expect(paper!.topic_ids).toEqual([topic!.id]);
     expect(idea).toMatchObject({
       description: `From /papers/${paper!.id}`, linked_note_ids: [reading!.id], linked_paper_ids: [paper!.id],
-      evidence_annotations: { [reading!.id]: { stance: "supports" }, [paper!.id]: { stance: "challenges", rationale: "Small sample" } },
+      evidence_annotations: { [reading!.id]: { stance: "supports" }, [paper!.id]: EVIDENCE },
     });
     expect(task).toMatchObject({ source_idea_id: idea!.id });
     expect(only("topic_notes")).toMatchObject({ topic_id: topic!.id, note_id: reading!.id, pinned_at: at });

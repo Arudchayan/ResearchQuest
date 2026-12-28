@@ -117,6 +117,10 @@
     "1796914960_paper_locators_position_links.sql": {
       "decision": "forward-only",
       "recovery": "Adds seven nullable columns to papers (volume, issue, pages, citation_key, reading_position, captured_from, access_links) with CHECK constraints. Older clients ignore them and the current client saves papers without them when they are missing, so deploy the previous client to back out. Dropping the columns in a new forward migration would delete what users entered or imported."
+    },
+    "1796915200_idea_evidence_place_quote.sql": {
+      "decision": "reversible",
+      "rollback": "docs/sql/rollback-idea-evidence-place-quote.sql"
     }
   }
 }
