@@ -51,6 +51,10 @@ const SEPARATOR: Record<EvidenceText, string> = { rationale: "\n\n", locator: ";
 const added = (key: EvidenceText, recorded = "", text = "") =>
   !recorded || recorded.includes(text) ? recorded || text : `${recorded}${SEPARATOR[key]}${text}`;
 
+/** An idea that is not loaded cannot say what it records. A kept entry can, for its own idea and source. */
+export const keptJudgement = ({ ideaId, source, change }: KeptEvidence, id: string | undefined, on: SourceRef | undefined) =>
+  id && id === ideaId && on?.id === source?.id && "annotation" in change ? change : undefined;
+
 /** What the fields show: what was typed, or else what is recorded for this pair and the passage just selected. */
 export function fieldsFor(
   idea: EvidenceFields | undefined, { source, place, quote }: EvidenceRequest, typed: Typed, judged: Stance | undefined, kept?: IdeaEvidenceAnnotation,

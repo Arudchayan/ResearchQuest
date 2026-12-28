@@ -258,7 +258,9 @@ test("a note can be written and a backup made at 320 × 568 with 200% text", asy
   await search.fill("retrieval");
   const found = page.locator("[cmdk-item][data-selected=true]");
   await expect(page.locator("[cmdk-item]").filter({ hasText: /retrieval/i }).nth(3)).toBeVisible();
-  for (const key of [...Array(12).fill("ArrowDown"), ...Array(12).fill("ArrowUp")]) await page.keyboard.press(key);
+  for (const key of ["ArrowDown", "ArrowUp"]) {
+    for (let row = 0; row < 12; row += 1) await page.keyboard.press(key);
+  }
   await expect(search).toBeInViewport({ ratio: 0.95 });
   await expect(found).toBeInViewport({ ratio: 0.95 });
   await page.keyboard.press("Escape");

@@ -13,7 +13,7 @@ import { navigateToView, pathForView } from "../../lib/softNavigation";
 import { useAppStore } from "../../store/appStore";
 import type { Idea, IdeaEvidenceChange } from "../../types/database";
 import {
-  fieldsFor, keptFor, recordedNow, typedOnto,
+  fieldsFor, keptFor, keptJudgement, recordedNow, typedOnto,
   type EvidenceRequest, type EvidenceText, type KeptEvidence, type Typed, type TypedOver,
 } from "./keptEvidence";
 import type { SourceRef } from "./sources";
@@ -57,9 +57,7 @@ export function useEvidenceEntry(request: EvidenceRequest, onSaved: () => void) 
   const open = useStillOpen();
 
   const idea = newTitle === null ? ideas.find(({ id }) => id === ideaId) : undefined;
-  // An idea that is not loaded cannot say what it records. The kept entry can, for its own idea and source.
-  const kept = newTitle === null && !idea && ideaId !== undefined && ideaId === start.ideaId && source?.id === start.source?.id
-    && "annotation" in start.change ? start.change : undefined;
+  const kept = idea || newTitle !== null ? undefined : keptJudgement(start, ideaId, source);
   const { recorded, stance, texts } = fieldsFor(idea, { ...start, source }, typed, judged, kept?.annotation);
   const over = (key: EvidenceText) => texts[key].trim().length - EVIDENCE_LIMITS[key];
   const complete = Boolean(source && (idea ?? newTitle?.trim())) && TEXTS.every((key) => over(key) <= 0);
