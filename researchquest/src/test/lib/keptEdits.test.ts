@@ -107,6 +107,29 @@ describe.each([["with Web Locks", true], ["without Web Locks", false]])("an edit
     expect(stored().title).toBe("Newer");
     expect(kept()).toEqual([]);
   });
+
+  it("sends that version too when another record is edited meanwhile", async () => {
+    const first = await openTab();
+    await first.edit({ title: "Older" });
+    const [name] = kept();
+    const second = await openTab();
+    const held = holdRequests(database, ({ kind }) => kind === "update");
+    const sending = first.retrySaves();
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    await second.edit({ title: "Newer" });
+    tellOtherTabs(name!, localStorage.getItem(name!));
+    // The news of an edit to another record makes this tab read all of them.
+    const other = { key: "other", userId: "u", table: "notes", id: "s", changes: { title: "S" }, known: [], at: "2026-12-02T00:00:00.000Z" };
+    localStorage.setItem("rq:unsaved-edit:u:other", JSON.stringify(other));
+    tellOtherTabs("rq:unsaved-edit:u:other", JSON.stringify(other));
+    // The tab that made the edit is gone, so only this one can send it.
+    second.resetSaves();
+    database.intercept = undefined;
+    held[0]!();
+    await sending;
+    await first.retrySaves();
+    expect(stored().title).toBe("Newer");
+  });
 });
 
 describe("an edit another tab is done with", () => {
