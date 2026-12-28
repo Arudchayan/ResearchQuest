@@ -5,6 +5,7 @@
  * Non-DOI identifiers are not implemented; extend before calling this production-ready for broader search.
  */
 import type { EdgePaperDependencies } from "../_shared/edge-paper-dependencies.ts";
+import { consumeRateLimit, throttledHeaders } from "../_shared/rateLimit.ts";
 import { readProviderJson } from "../_shared/provider-json.ts";
 
 const APP_USER_AGENT = "ResearchQuest/1.0 (mailto:research@researchquest.app)";
@@ -74,17 +75,6 @@ interface PaperNotice {
   doi: string;
   date?: string;
 }
-
-interface RateLimitBucket {
-  timestamps: number[];
-}
-
-interface RateLimitResult {
-  allowed: boolean;
-  resetAt: number;
-}
-
-const rateLimitBuckets = new Map<string, RateLimitBucket>();
 
 function parseAllowedOrigins(readEnv: EdgePaperDependencies["readEnv"]): string[] {
   const configured = readEnv("ALLOWED_ORIGINS");
@@ -461,35 +451,9 @@ function jsonResponse(body: unknown, status: number, corsHeaders: HeadersInit) {
   });
 }
 
-function checkRateLimit(userId: string): RateLimitResult {
-  const now = Date.now();
-  const windowStart = now - RATE_LIMIT_WINDOW_MS;
-  const key = `fetch-paper:${userId}`;
-  const bucket = rateLimitBuckets.get(key) ?? { timestamps: [] };
-  bucket.timestamps = bucket.timestamps.filter((timestamp) =>
-    timestamp > windowStart
-  );
-
-  if (bucket.timestamps.length >= RATE_LIMIT_MAX_REQUESTS) {
-    rateLimitBuckets.set(key, bucket);
-    return {
-      allowed: false,
-      resetAt: (bucket.timestamps[0] ?? now) + RATE_LIMIT_WINDOW_MS,
-    };
-  }
-
-  bucket.timestamps.push(now);
-  rateLimitBuckets.set(key, bucket);
-  return { allowed: true, resetAt: now + RATE_LIMIT_WINDOW_MS };
-}
-
-function retryAfterSeconds(resetAt: number): string {
-  return String(Math.max(1, Math.ceil((resetAt - Date.now()) / 1000)));
-}
-
 export async function handleFetchPaper(
   req: Request,
-  { authenticate, fetch, readEnv }: EdgePaperDependencies,
+  { authenticate, fetch, readEnv, sharedLimits }: EdgePaperDependencies,
 ): Promise<Response> {
   const corsHeaders = buildCorsHeaders(req, readEnv);
 
@@ -516,20 +480,17 @@ export async function handleFetchPaper(
       );
     }
 
-    const rateLimit = checkRateLimit(userId);
+    const rateLimit = await consumeRateLimit(
+      sharedLimits,
+      `fetch-paper:${userId}`,
+      RATE_LIMIT_MAX_REQUESTS,
+      RATE_LIMIT_WINDOW_MS,
+    );
     if (!rateLimit.allowed) {
-      return new Response(
-        JSON.stringify({
-          error: { code: "RATE_LIMITED", message: "Too many requests" },
-        }),
-        {
-          status: 429,
-          headers: {
-            ...corsHeaders,
-            "Content-Type": "application/json",
-            "Retry-After": retryAfterSeconds(rateLimit.resetAt),
-          },
-        },
+      return jsonResponse(
+        { error: { code: "RATE_LIMITED", message: "Too many requests" } },
+        429,
+        { ...corsHeaders, ...throttledHeaders(rateLimit) },
       );
     }
 

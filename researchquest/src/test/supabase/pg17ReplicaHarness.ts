@@ -51,10 +51,9 @@ export interface Replica {
   stop: () => void;
 }
 
-const BOOTSTRAP_SQL = readFileSync(
-  path.join(repoRoot, "researchquest", "scripts", "lib", "scratch-bootstrap.sql"),
-  "utf8",
-);
+const BOOTSTRAP_SQL = ["scratch-platform.sql", "scratch-bootstrap.sql"]
+  .map((file) => readFileSync(path.join(repoRoot, "researchquest", "scripts", "lib", file), "utf8"))
+  .join("\n");
 
 export function startReplica(opts?: {
   through?: "1765700000" | "1765800000";

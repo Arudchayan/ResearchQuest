@@ -1,5 +1,6 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import type { EdgePaperDependencies } from "./edge-paper-dependencies.ts";
+import { databaseLimits } from "./rateLimit.ts";
 
 function getRequiredEnv(name: string): string {
   const value = Deno.env.get(name);
@@ -24,4 +25,11 @@ export const paperEdgeDependencies: EdgePaperDependencies = {
   },
   fetch: (input, init) => fetch(input, init),
   readEnv: (name) => Deno.env.get(name),
+  sharedLimits: databaseLimits(() =>
+    createClient(
+      getRequiredEnv("SUPABASE_URL"),
+      getRequiredEnv("SUPABASE_SERVICE_ROLE_KEY"),
+      { auth: { persistSession: false, autoRefreshToken: false } },
+    )
+  ),
 };

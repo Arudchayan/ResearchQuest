@@ -1,6 +1,7 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 import { getVerifiedJwtUser } from "../api/_shared/auth.ts";
 import { buildCorsHeaders } from "../api/_shared/cors.ts";
+import { databaseLimits } from "../_shared/rateLimit.ts";
 import { createDeleteAccountHandler } from "./handler.ts";
 
 const auth = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };
@@ -25,5 +26,6 @@ Deno.serve(createDeleteAccountHandler({
     const { error } = await client("SUPABASE_SERVICE_ROLE_KEY").auth.admin.deleteUser(id, false);
     return !error;
   },
+  sharedLimits: databaseLimits(() => client("SUPABASE_SERVICE_ROLE_KEY")),
   audit: (outcome) => console.info("[RQ] account deletion", outcome),
 }));

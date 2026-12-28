@@ -52,7 +52,7 @@ function normalizeTableName(raw: string): string {
 
 function tablesFromSchema(sql: string): string[] {
   const names: string[] = [];
-  const pattern = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][\w."]*)/gi;
+  const pattern = /CREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][\w."]*)/gi;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(sql)) !== null) {
     names.push(normalizeTableName(match[1]));
@@ -237,7 +237,7 @@ describe("supabase RLS migration audit", () => {
     for (const file of tableFiles) {
       for (const table of tablesFromSchema(file.sql)) tables.add(table);
     }
-    expect(tables.size).toBe(22);
+    expect(tables.size).toBe(23);
 
     const allMigrations = migrations.map((file) => file.sql).join("\n");
     const missing: string[] = [];

@@ -72,7 +72,8 @@ Deno.test("each failed request gets its own reference, including 4xx and unknown
   });
   assertEquals(result.map((entry) => entry.status), [401, 404]);
   assertNotEqual(result[0].body.error.request_id, result[1].body.error.request_id);
-  const events = logs.filter((line) => line.startsWith("{")).map((line) => JSON.parse(line));
+  const events = logs.filter((line) => line.startsWith("{")).map((line) => JSON.parse(line))
+    .filter((event) => event.event === "api_error");
   assertEquals(
     events.map((event) => [event.request_id, event.route, event.status]),
     [

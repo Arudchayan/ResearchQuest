@@ -115,6 +115,9 @@ jobs:
           sudo apt-get install -y postgresql-17
           /usr/lib/postgresql/17/bin/initdb --version
 
+      - name: Build a new environment from the repository
+        run: pnpm run check:new-environment
+
       - name: Test with coverage thresholds
         id: coverage
         run: pnpm run test:coverage --coverage.reportOnFailure
@@ -315,11 +318,15 @@ jobs:
         with:
           deno-version: v2.x
 
+      # --frozen fails when an import is missing from the lockfile or changed since.
+      - name: Type check every function against the lockfile
+        run: deno check --lock=supabase/functions/deno.lock --frozen supabase/functions/*/index.ts
+
       - name: API gateway unit tests
-        run: deno test --allow-env supabase/functions/api/tests/
+        run: deno test --lock=supabase/functions/deno.lock --frozen --allow-env supabase/functions/api/tests/
 
       - name: Account deletion unit tests
-        run: deno test --allow-env supabase/functions/delete-account/
+        run: deno test --lock=supabase/functions/deno.lock --frozen --allow-env supabase/functions/delete-account/
 
       - name: Paper and research Edge handler tests (offline)
         run: >-
@@ -330,7 +337,7 @@ jobs:
         run: test -f supabase/functions/api/openapi.fixture.yaml
 
       - name: OpenAPI drift check (fixture vs generator)
-        run: deno run --no-lock --allow-read supabase/functions/api/check_openapi_drift.ts
+        run: deno run --lock=supabase/functions/deno.lock --frozen --allow-read supabase/functions/api/check_openapi_drift.ts
 
   # The one check to require in branch protection.
   result:

@@ -6,7 +6,7 @@
 import {
   assertEquals,
   assertExists,
-} from "https://deno.land/std@0.224.0/assert/mod.ts";
+} from "jsr:@std/assert@1.0.19";
 import {
   generateApiKeySecret,
   hasScope,
@@ -15,10 +15,10 @@ import {
   sha256Hex,
 } from "../_shared/http.ts";
 import {
-  _resetRateLimitBuckets,
+  _resetRateLimits,
   checkRateLimit,
   rateLimitHeaders,
-} from "../_shared/rateLimit.ts";
+} from "../../_shared/rateLimit.ts";
 import { getOpenApiDocument } from "../_shared/openapi.ts";
 import { buildCorsHeaders, getAllowedOrigins } from "../_shared/cors.ts";
 import {
@@ -69,7 +69,7 @@ Deno.test("parseBearerToken", () => {
 });
 
 Deno.test("rate limit allows then blocks", () => {
-  _resetRateLimitBuckets();
+  _resetRateLimits();
   const key = "test-rl";
   for (let i = 0; i < 3; i++) {
     const r = checkRateLimit(key, 3, 60_000);
@@ -80,7 +80,7 @@ Deno.test("rate limit allows then blocks", () => {
   assertEquals(blocked.remaining, 0);
   const headers = rateLimitHeaders(blocked);
   assertExists(headers["X-RateLimit-Limit"]);
-  _resetRateLimitBuckets();
+  _resetRateLimits();
 });
 
 Deno.test("openapi stub contains health, keys, entities, and feeds paths", () => {

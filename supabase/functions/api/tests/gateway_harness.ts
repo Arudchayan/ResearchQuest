@@ -2,7 +2,7 @@
  * Loads the real dispatcher (index.ts) without opening a port, and answers its
  * Supabase calls from a function the test provides.
  */
-import { _resetRateLimitBuckets } from "../_shared/rateLimit.ts";
+import { _resetRateLimits } from "../../_shared/rateLimit.ts";
 
 export type Backend = (request: Request, url: URL) => Promise<Response> | Response;
 
@@ -51,10 +51,11 @@ export async function callGateway(
   path: string,
   init: RequestInit,
   answer: Backend,
+  { keepLimits = false } = {},
 ): Promise<Response> {
   const handler = await load();
   backend = answer;
-  _resetRateLimitBuckets(); // rate_limit_test.ts covers the quota
+  if (!keepLimits) _resetRateLimits();
   const headers = new Headers(init.headers);
   if (!headers.has("Authorization")) {
     headers.set("Authorization", "Bearer rq_synthetic");

@@ -1,53 +1,6 @@
--- Scratch-database bootstrap shared by the PG17 replica test harness and
--- the schema-operations tooling (replay, contract, receipts).
--- Master's table shapes, Supabase roles, auth.uid() stubbed from app.uid.
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-
-CREATE SCHEMA IF NOT EXISTS auth;
-
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    CREATE ROLE anon NOLOGIN NOINHERIT;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    CREATE ROLE authenticated NOLOGIN NOINHERIT;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-    CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
-  END IF;
-END $$;
-
-GRANT anon, authenticated, service_role TO CURRENT_USER;
-
-GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
-GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
-
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  GRANT ALL ON TABLES TO anon, authenticated, service_role;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
-
-CREATE TABLE IF NOT EXISTS auth.users (
-  id uuid PRIMARY KEY,
-  email text,
-  raw_user_meta_data jsonb DEFAULT '{}'::jsonb,
-  created_at timestamptz DEFAULT now()
-);
-
-CREATE OR REPLACE FUNCTION auth.uid()
-RETURNS uuid
-LANGUAGE sql
-STABLE
-SET search_path = ''
-AS $fn$
-  SELECT NULLIF(current_setting('app.uid', true), '')::uuid
-$fn$;
-
-GRANT EXECUTE ON FUNCTION auth.uid() TO anon, authenticated, service_role;
-
+-- Table shapes for replaying only the later migrations (the window that starts at
+-- 1765500000). Runs after scratch-platform.sql. A database built from nothing uses
+-- supabase/baseline.sql instead.
 CREATE TABLE public.user_profiles (
   id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   username varchar(255),
@@ -131,7 +84,7 @@ CREATE TABLE public.feed_sources (
 
 CREATE TABLE public.feed_items (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   source_id uuid
 );
 

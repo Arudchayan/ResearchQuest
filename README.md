@@ -40,8 +40,14 @@ sample data in your browser only. To use your own Supabase project:
 cp .env.example .env   # set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY
 ```
 
-Apply `supabase/migrations/` to that project first. Every `VITE_*` value is
-built into the browser bundle, so never put a password or a service key in one.
+Create its tables first, on an empty project:
+
+```sh
+pnpm run db:bootstrap -- --database-url "$DATABASE_URL"   # needs psql
+```
+
+Every `VITE_*` value is built into the browser bundle, so never put a password
+or a service key in one.
 
 ## Layout
 
@@ -50,7 +56,8 @@ built into the browser bundle, so never put a password or a service key in one.
 | `researchquest/src` | React app: `components`, `hooks`, `store`, `lib`, `utils` |
 | `researchquest/e2e` | Playwright specs |
 | `researchquest/scripts` | Build, release and database checks |
-| `supabase/migrations` | Database schema, applied in filename order |
+| `supabase/baseline.sql` | Schema for a new project, generated from the migration history |
+| `supabase/migrations` | Schema changes for existing projects, applied one at a time |
 | `supabase/functions` | Deno edge functions: [`api`](supabase/functions/api/README.md), `fetch-paper`, `deep-research`, `delete-account` |
 | `docs` | [Deploy](docs/deploy-runbook.md), [schema operations](docs/schema-operations.md), [study-link handoff](docs/learning-platform-handoff.md) |
 
