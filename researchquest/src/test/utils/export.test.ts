@@ -354,6 +354,23 @@ describe("idea brief export with evaluation criteria", () => {
     );
   });
 
+  it("exports each source with its stance, place, quotation and reason", () => {
+    const judged = {
+      ...idea, linked_paper_ids: ["p1", "p2"], linked_note_ids: ["n1"],
+      evidence_annotations: {
+        p1: { stance: "supports" as const, locator: "p. 4", quote: "It works.", rationale: "Same\nsetting" },
+        p2: { stance: "challenges" as const },
+      },
+    };
+    const nameOf = ({ id }: { id: string }) => ({ p1: "First (Yao 2022)", p2: "Second (Li 2023)" })[id] ?? "My note";
+    const md = convertIdeasToMarkdown([judged], nameOf);
+    expect(md).toContain("## Supports\n\n- First (Yao 2022), p. 4: “It works.” Same setting\n\n## Challenges\n\n- Second (Li 2023)\n\n## Not yet judged\n\n- My note");
+    const [header, row] = convertIdeasToCSV([judged], nameOf).split("\n");
+    expect(header).toContain("Next Review Date,Supports,Challenges,Not yet judged,Archived At");
+    expect(row).toContain('"First (Yao 2022), p. 4: “It works.” Same setting",Second (Li 2023),My note');
+    expect(convertIdeasToMarkdown([idea], nameOf)).not.toContain("## Supports");
+  });
+
   it("exports the criteria and review date as CSV columns", () => {
     const [header, row] = convertIdeasToCSV([idea]).split("\n");
     expect(header).toContain("Success Criterion,Falsification Criterion,Next Review Date");
